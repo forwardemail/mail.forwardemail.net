@@ -113,3 +113,13 @@ updates:
       - dependency-name: '*'
         update-types:
           - version-update:semver-major
+      # Tauri is built from the copy in src-tauri/vendor/tauri (2.10.x), and
+      # its plugins and JS packages have to stay on the minor that goes with
+      # it. A plugin one minor on asks for a newer tauri, which cargo then
+      # adds beside the vendored one, with a newer tao and wry (the window
+      # and webview crates held back on purpose). These move by hand, with
+      # the vendored copy and the @tauri-apps packages. Patch releases still
+      # come through.
+      - dependency-name: 'tauri*'
+        update-types:
+          - version-update:semver-minor
