@@ -9,7 +9,7 @@
   import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
   import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
   import { onMount } from 'svelte';
-  import { Remote } from '../../utils/remote';
+  import { calendarBackendFor, type CalendarBackend } from '../../backends/calendar';
   import { isDemoBlockedError } from '../../utils/demo-mode';
   import { Local } from '../../utils/storage';
   import { db } from '../../utils/db';
@@ -112,45 +112,20 @@
       (cal as Record<string, unknown>)?.label ||
       '') as string;
 
-  const extractList = (response: unknown): unknown[] => {
-    if (Array.isArray(response)) return response;
-    const r = response as { Result?: unknown[]; calendars?: unknown[] };
-    return r?.Result || r?.calendars || [];
-  };
-
-  const extractEventsList = (response: unknown): unknown[] => {
-    if (Array.isArray(response)) return response;
-    const r = response as { Result?: unknown[]; events?: unknown[] };
-    return r?.Result || r?.events || [];
-  };
-
-  // Walks the server's paginated event list looking for a matching UID.
   // The server auto-imports incoming text/calendar invites, so a cache-only
   // lookup misses the freshly-imported event and would create a duplicate.
-  const fetchEventByUid = async (uid: string): Promise<Record<string, unknown> | null> => {
-    if (!uid) return null;
-    const target = uid.toLowerCase();
-    const PAGE_SIZE = 100;
-    const MAX_PAGES = 20;
-    for (let page = 1; page <= MAX_PAGES; page += 1) {
-      let resp: unknown;
-      try {
-        resp = await Remote.request('CalendarEvents', { page, limit: PAGE_SIZE });
-      } catch {
-        return null;
-      }
-      const list = extractEventsList(resp) as Array<Record<string, unknown>>;
-      const match = list.find((ev) => {
-        const candidates = [ev.uid, ev.UID, ev.id, ev.event_id];
-        return candidates.some((c) => typeof c === 'string' && c.toLowerCase() === target);
-      });
-      if (match) return match;
-      if (list.length < PAGE_SIZE) return null;
-    }
-    return null;
-  };
+  const fetchEventByUid = (uid: string): Promise<Record<string, unknown> | null> =>
+    calendarBackend().findEventByUid(uid);
 
   const accountKey = (): string => (Local.get('email') as string) || 'default';
+
+  // The Forward Email API, or the account's own CalDAV server. The card is
+  // only given calendar={true} when there is one.
+  const calendarBackend = (): CalendarBackend => {
+    const backend = calendarBackendFor(accountKey());
+    if (!backend) throw new Error('This account has no calendar');
+    return backend;
+  };
 
   const defaultCalendarKey = (): string => `default_calendar_id_${accountKey()}`;
 
@@ -187,8 +162,9 @@
     // Eagerly fetch the calendar list so the picker is populated before the
     // user clicks Add. Failures fall back to the on-demand fetch in handleAdd.
     try {
-      const calendarsResp = await Remote.request('Calendars', {});
-      const list = extractList(calendarsResp) as Array<Record<string, unknown>>;
+      const list = ((await calendarBackend().listCalendars()) || []) as Array<
+        Record<string, unknown>
+      >;
       calendarList = list;
       selectedCalendarId = pickCalendarId(list);
     } catch {
@@ -246,8 +222,7 @@
     try {
       let list = calendarList;
       if (!list?.length) {
-        const calendarsResp = await Remote.request('Calendars', {});
-        list = extractList(calendarsResp) as Array<Record<string, unknown>>;
+        list = ((await calendarBackend().listCalendars()) || []) as Array<Record<string, unknown>>;
         calendarList = list;
       }
       const calendarId = selectedCalendarId || pickCalendarId(list);
@@ -302,18 +277,14 @@
         response = remoteMatch || cachedEventMatch || {};
       } else if (wasUpdate) {
         response =
-          ((await Remote.request(
-            'CalendarEventUpdate',
-            { id: matchId, calendar_id: calendarId, ical },
-            { method: 'PUT', pathOverride: `/v1/calendar-events/${matchId}` },
-          )) as Record<string, unknown>) || {};
+          ((await calendarBackend().updateEvent(String(matchId), calendarId, ical)) as Record<
+            string,
+            unknown
+          >) || {};
       } else {
         response =
-          ((await Remote.request(
-            'CalendarEventCreate',
-            { calendar_id: calendarId, ical },
-            { method: 'POST' },
-          )) as Record<string, unknown>) || {};
+          ((await calendarBackend().createEvent(calendarId, ical)) as Record<string, unknown>) ||
+          {};
       }
       await persistAddedToCache(calendarId, response);
       dispatchCalendarChange(wasUpdate ? 'updated' : 'created');
@@ -357,11 +328,7 @@
     }
 
     try {
-      await Remote.request(
-        'CalendarEventDelete',
-        { calendar_id: calendarId },
-        { method: 'DELETE', pathOverride: `/v1/calendar-events/${persistId}` },
-      );
+      await calendarBackend().deleteEvent(String(persistId), calendarId);
       // Notify the calendar view only after the server confirms, so a
       // triggered refetch cannot re-surface the not-yet-deleted event.
       dispatchCalendarChange('deleted');

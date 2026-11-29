@@ -1506,6 +1506,8 @@ pub fn run() {
             #[cfg(desktop)]
             mail::dav_delete,
             #[cfg(desktop)]
+            mail::dav_delete_collection,
+            #[cfg(desktop)]
             mail::dav_create_calendar,
             #[cfg(desktop)]
             mail::dav_set_property,

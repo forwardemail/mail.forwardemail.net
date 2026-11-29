@@ -161,7 +161,8 @@
   import GetStartedCard from './components/GetStartedCard.svelte';
   import CatchallPasswordsCard from './components/CatchallPasswordsCard.svelte';
   import OutgoingServerCard from './components/OutgoingServerCard.svelte';
-  import { capabilitiesFor } from '../backends/capabilities';
+  import DavServerCard from './components/DavServerCard.svelte';
+  import { capabilitiesFor, capabilitiesVersion } from '../backends/capabilities';
   import { imapSettingsFor } from '../backends/imap-account';
   import PushNotificationSettings from './components/PushNotificationSettings.svelte';
   import { hasWebPushKey } from '../utils/web-push.js';
@@ -2403,7 +2404,11 @@
 
   // What this account's server offers. An account on a custom IMAP server has
   // no filters, calendar, storage quota or push service to configure.
-  const accountCapabilities = $derived(capabilitiesFor($currentAccount || aliasEmail));
+  // Read again when a server is saved for the account (capabilitiesVersion).
+  const accountCapabilities = $derived.by(() => {
+    void $capabilitiesVersion;
+    return capabilitiesFor($currentAccount || aliasEmail);
+  });
   // The account's own mail server, when it is not Forward Email's. Everything
   // about that server is gathered in one section, and the cards that only
   // mean something for a Forward Email account are left out.
@@ -3531,14 +3536,18 @@
             </dl>
             <p class="mt-4 text-sm text-muted-foreground">
               To change these, sign out of this account under General and sign in again. Settings
-              and labels for this account are kept on this device. Contacts, Calendar and Filters
-              are not available for it.
+              and labels for this account are kept on this device. Calendar is available once a
+              calendar server is added below. Contacts and Filters are not available for it yet.
             </p>
           </Card.Content>
         </Card.Root>
 
         {#if $currentAccount}
           <OutgoingServerCard
+            account={$currentAccount}
+            onToast={(message, type) => toasts?.show?.(message, type)}
+          />
+          <DavServerCard
             account={$currentAccount}
             onToast={(message, type) => toasts?.show?.(message, type)}
           />

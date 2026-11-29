@@ -747,11 +747,40 @@ with server-side Sent handling.
 
 ## 6. Calendar and Contacts over CalDAV and CardDAV
 
-Status on 2026-11-29: the Rust engine part is built and passes live tests
-against a CalDAV server; the webview side (the seam below, the screens,
-sign-in and Settings) is not built yet. This is phase 5, moved ahead of mobile
-so that a desktop user with no Forward Email account gets Calendar and
-Contacts as well as mail.
+Status on 2026-11-29: Calendar over CalDAV is built end to end on desktop:
+engine, webview backend, the Calendar screen, invitations and a Settings
+card. It has unit and live tests but has not been tried by hand in the app.
+Contacts over CardDAV has its engine commands but is not wired to the
+Contacts screen yet. This is phase 5, moved ahead of mobile so that a desktop
+user with no Forward Email account gets Calendar and Contacts as well as mail.
+
+### Built in the webview
+
+- `src/backends/calendar.ts`: `CalendarBackend` with `forwardEmailCalendar`
+  (the API calls the screen always made, pagination included) and
+  `DavCalendar`. `calendarBackendFor(account)` picks one, or null for an
+  account on a custom server with no calendar server. `Calendar.svelte` and
+  `CalendarInviteCard.svelte` call only this.
+- `DavCalendar` keeps what it read (etag and parsed record per href, and the
+  sync token per calendar) for the life of the page, so opening Calendar
+  again fetches only what changed. Moving an event to another calendar writes
+  it there first, then deletes the old copy.
+- `eventRecordFromIcal` turns the stored iCalendar text into the fields the
+  API returns (`summary`, `start_date`, `end_date`, `status`,
+  `component_type`, ...). A time with a TZID is converted with
+  `zonedWallClockToUTC`, not ical.js, which treats an unregistered zone as
+  floating.
+- `src/backends/dav-account.ts`: the `dav` field on the account record (url,
+  username, password, allowLocal, and whether calendars and contacts were
+  found). `src/backends/dav-engine.ts`: handles and the command wrappers.
+- Capabilities: `calendar` is true for an IMAP account whose saved server has
+  calendars. `capabilitiesVersion` is bumped on save so the tab appears
+  without a restart.
+- Settings, Mail Server section: `DavServerCard.svelte` (address, username,
+  password defaulting to the incoming one, checked before it is saved).
+- App Lock and sign-out close the DAV handle with the IMAP and SMTP ones.
+- Not built: offering the calendar server during IMAP sign-in, SRV
+  discovery, OAuth (Google) for CalDAV, CardDAV in the Contacts screen.
 
 ### What the screens already expect
 

@@ -20,7 +20,7 @@
   import { sanitizeQuotedHtml } from '../utils/sanitize.js';
   import { i18n } from '../utils/i18n';
   import { Local } from '../utils/storage';
-  import { Remote } from '../utils/remote';
+  import { calendarBackendFor, type CalendarBackend } from '../backends/calendar';
   import { isDemoBlockedError } from '../utils/demo-mode';
   import { db } from '../utils/db';
   import { isValidEmail, normalizeEmail, recipientsToList } from '../utils/address';
@@ -186,9 +186,6 @@
   let viewportWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1024);
 
   const MOBILE_BREAKPOINT = 768;
-  const MAX_PAGINATION_PAGES = 10_000;
-  const CALENDARS_PAGE_SIZE = 50;
-  const CALENDAR_EVENTS_PAGE_SIZE = 500;
   const getCalendarId = (cal: unknown) =>
     (cal as Record<string, unknown>)?.id ||
     (cal as Record<string, unknown>)?.calendar_id ||
@@ -223,51 +220,30 @@
   const getAllEventsCacheKey = (accountKey: string) => `calendar_events_${accountKey}_all`;
   const getCalendarPrefsKey = (accountKey: string) => `calendar_prefs_${accountKey}`;
 
-  const getCalendarsList = (response: unknown): unknown[] => {
-    if (Array.isArray(response)) return response;
-    return (
-      (response as { Result?: unknown[]; calendars?: unknown[] })?.Result ||
-      (response as { calendars?: unknown[] })?.calendars ||
-      []
-    );
+  /**
+   * Where this account's calendars are: the Forward Email API, or the
+   * account's own CalDAV server (src/backends/calendar.ts). The Calendar tab
+   * is only offered when there is one (capabilities.calendar).
+   */
+  const calendarBackend = (): CalendarBackend => {
+    const backend = calendarBackendFor(getAccountKey());
+    if (!backend) throw new Error('This account has no calendar');
+    return backend;
   };
 
-  const getCalendarEventsList = (response: unknown): unknown[] => {
-    if (Array.isArray(response)) return response;
-    return (
-      (response as { Result?: unknown[]; events?: unknown[] })?.Result ||
-      (response as { events?: unknown[] })?.events ||
-      []
-    );
+  const loadCalendarsList = async (requestId: number): Promise<unknown[] | null> => {
+    const isCurrent = () => requestId === loadRequestId;
+    const list = await calendarBackend().listCalendars({ isCurrent });
+    return isCurrent() ? list : null;
   };
 
-  const loadPaginatedCalendarResource = async (
+  const loadEventsList = async (
     requestId: number,
-    endpoint: 'Calendars' | 'CalendarEvents',
-    params: Record<string, unknown>,
-    pageSize: number,
-    getList: (response: unknown) => unknown[],
+    calendarId: string | null,
   ): Promise<unknown[] | null> => {
-    const items: unknown[] = [];
-
-    for (let page = 1; page < MAX_PAGINATION_PAGES; page += 1) {
-      const response = await Remote.request(endpoint, {
-        ...params,
-        page,
-        limit: pageSize,
-      });
-
-      if (requestId !== loadRequestId) return null;
-
-      const batch = getList(response);
-      items.push(...batch);
-
-      if (batch.length < pageSize) {
-        break;
-      }
-    }
-
-    return items;
+    const isCurrent = () => requestId === loadRequestId;
+    const list = await calendarBackend().listEvents(calendarId, { isCurrent });
+    return isCurrent() ? list : null;
   };
 
   // Map Apple CalDAV internal constants to user-friendly display names
@@ -1595,23 +1571,18 @@
 
         if (existing) {
           try {
-            const payload = {
-              id: (existing as Record<string, unknown>).id,
-              calendar_id: calendarId,
-              ical: icalPayload,
-            };
-            await Remote.request('CalendarEventUpdate', payload, {
-              method: 'PUT',
-              pathOverride: `/v1/calendar-events/${(existing as Record<string, unknown>).id}`,
-            });
+            await calendarBackend().updateEvent(
+              String((existing as Record<string, unknown>).id),
+              String(calendarId),
+              icalPayload,
+            );
             updated++;
           } catch (err) {
             console.error('Failed to update event:', err);
           }
         } else {
           try {
-            const payload = { calendar_id: calendarId, ical: icalPayload };
-            await Remote.request('CalendarEventCreate', payload, { method: 'POST' });
+            await calendarBackend().createEvent(String(calendarId), icalPayload);
             imported++;
           } catch (err) {
             console.error('Failed to create event:', err);
@@ -2044,13 +2015,7 @@
     attempt = 1,
   ): Promise<void> => {
     try {
-      const list = await loadPaginatedCalendarResource(
-        requestId,
-        'CalendarEvents',
-        {},
-        CALENDAR_EVENTS_PAGE_SIZE,
-        getCalendarEventsList,
-      );
+      const list = await loadEventsList(requestId, null);
       if (!list || requestId !== loadRequestId) return;
       const mapped = applyPendingEventMutations(mapCalendarEvents(list));
       allEvents = mapped;
@@ -2088,13 +2053,7 @@
       return;
     }
     try {
-      const list = await loadPaginatedCalendarResource(
-        requestId,
-        'CalendarEvents',
-        { calendar_id: calendarId },
-        CALENDAR_EVENTS_PAGE_SIZE,
-        getCalendarEventsList,
-      );
+      const list = await loadEventsList(requestId, calendarId);
       if (!list || requestId !== loadRequestId) return;
       const mapped = applyPendingEventMutations(mapCalendarEvents(list, calendarId));
       allEvents = mapped;
@@ -2190,7 +2149,7 @@
     if (!name) return;
     savingCalendar = true;
     try {
-      const createdResponse = await Remote.request('CalendarCreate', {
+      const createdResponse = await calendarBackend().createCalendar({
         name,
         color: newCalendarColor,
       });
@@ -2262,14 +2221,7 @@
     persistCalendarPrefs(getAccountKey(), selectedCalendarIds).catch(() => {});
 
     try {
-      await Remote.request(
-        'CalendarDelete',
-        {},
-        {
-          method: 'DELETE',
-          pathOverride: `/v1/calendars/${encodeURIComponent(removedCalendarId)}`,
-        },
-      );
+      await calendarBackend().deleteCalendar(removedCalendarId);
       // Reconcile with the server in the background.
       fetchCalendars().catch(() => {});
     } catch (err: unknown) {
@@ -2317,13 +2269,7 @@
     }
 
     try {
-      const list = await loadPaginatedCalendarResource(
-        requestId,
-        'Calendars',
-        {},
-        CALENDARS_PAGE_SIZE,
-        getCalendarsList,
-      );
+      const list = await loadCalendarsList(requestId);
       if (!list || requestId !== loadRequestId) return;
       const finalList = Array.isArray(list) ? (list as unknown[]) : [];
       calendars = finalList;
@@ -3353,9 +3299,10 @@
     const payload = { calendar_id: resolvedCalendarId, ical: icalData };
     let created: Record<string, unknown>;
     try {
-      created = (await Remote.request('CalendarEventCreate', payload, {
-        method: 'POST',
-      })) as Record<string, unknown>;
+      created = (await calendarBackend().createEvent(payload.calendar_id, payload.ical)) as Record<
+        string,
+        unknown
+      >;
     } catch (err) {
       if (pendingEventMutations.get(tempId)?.token !== token) {
         // The account changed while the request was out (resetCalendarState
@@ -3667,11 +3614,7 @@
 
     try {
       await serializeEventWrite(persistId, () =>
-        Remote.request(
-          'CalendarEventUpdate',
-          { id: persistId, calendar_id: calendarId, ical: icalData },
-          { method: 'PUT', pathOverride: `/v1/calendar-events/${persistId}` },
-        ),
+        calendarBackend().updateEvent(persistId, calendarId, icalData),
       );
       if (pendingEventMutations.get(id)?.token === token) {
         pendingEventMutations.delete(id);
@@ -3820,11 +3763,7 @@
 
     try {
       await serializeEventWrite(taskId, () =>
-        Remote.request(
-          'CalendarEventUpdate',
-          { id: taskId, calendar_id: calendarId, ical: icalData },
-          { method: 'PUT', pathOverride: `/v1/calendar-events/${taskId}` },
-        ),
+        calendarBackend().updateEvent(taskId, calendarId, icalData),
       );
       if (pendingEventMutations.get(taskId)?.token === token) {
         pendingEventMutations.delete(taskId);
@@ -3885,11 +3824,7 @@
 
     try {
       await serializeEventWrite(persistId, () =>
-        Remote.request(
-          'CalendarEventDelete',
-          { calendar_id: calendarId },
-          { method: 'DELETE', pathOverride: `/v1/calendar-events/${persistId}` },
-        ),
+        calendarBackend().deleteEvent(persistId, calendarId),
       );
       if (pendingEventMutations.get(persistId)?.token === token) {
         pendingEventMutations.delete(persistId);
@@ -4005,11 +3940,7 @@
 
     try {
       await serializeEventWrite(ctx.masterId, () =>
-        Remote.request(
-          'CalendarEventUpdate',
-          { id: ctx.masterId, calendar_id: ctx.calendarId, ical: newIcal },
-          { method: 'PUT', pathOverride: `/v1/calendar-events/${ctx.masterId}` },
-        ),
+        calendarBackend().updateEvent(ctx.masterId, ctx.calendarId, newIcal),
       );
       if (pendingEventMutations.get(ctx.masterId)?.token === token) {
         pendingEventMutations.delete(ctx.masterId);
@@ -4085,11 +4016,7 @@
         end: range.end,
         reminderMinutes: Number(editEvent.notify) || 0,
       });
-      await Remote.request(
-        'CalendarEventUpdate',
-        { id: ctx.masterId, calendar_id: ctx.calendarId, ical: newIcal },
-        { method: 'PUT', pathOverride: `/v1/calendar-events/${ctx.masterId}` },
-      );
+      await calendarBackend().updateEvent(ctx.masterId, ctx.calendarId, newIcal);
       // The server has the override now, so close both dialogs before the
       // local re-expansion below. Anything that throws past this point must
       // not leave a stale dialog over a change that already went through.

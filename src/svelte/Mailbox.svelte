@@ -264,7 +264,7 @@
     openMessageTab,
   } from '../stores/tabStore';
   import { isTauriDesktop } from '../utils/platform.js';
-  import { capabilitiesFor } from '../backends/capabilities';
+  import { capabilitiesFor, capabilitiesVersion } from '../backends/capabilities';
   import {
     messageMatchesHint,
     takeNotificationMessageHint,
@@ -784,7 +784,11 @@
   let currentAccount = storeToStore(mailboxView?.currentAccount, '');
   // What this account's server offers. An account on a custom IMAP server has
   // mail only, so the links to Contacts, Calendar and Tasks are left out.
-  const accountCapabilities = $derived(capabilitiesFor($currentAccount || Local.get('email')));
+  // Read again when a server is saved for the account (capabilitiesVersion).
+  const accountCapabilities = $derived.by(() => {
+    void $capabilitiesVersion;
+    return capabilitiesFor($currentAccount || Local.get('email'));
+  });
   // The storage meter links to Forward Email billing, except in store builds
   // and for an account whose storage is on its own mail server.
   const noBillingLink = $derived(hidePurchaseLinks || !accountCapabilities.storagePlan);

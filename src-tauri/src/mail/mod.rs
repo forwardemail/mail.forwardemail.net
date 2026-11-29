@@ -888,6 +888,23 @@ pub async fn dav_create_calendar(
         .await
 }
 
+/// Delete a whole calendar or address book, with everything in it.
+#[tauri::command]
+pub async fn dav_delete_collection(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    kind: dav::Kind,
+    href: String,
+) -> Result<(), MailError> {
+    main_only(&window)?;
+    state
+        .dav(&handle)
+        .await?
+        .delete_collection(kind, &href)
+        .await
+}
+
 /// Rename ("name") or recolour ("color") a calendar or address book.
 #[tauri::command]
 pub async fn dav_set_property(

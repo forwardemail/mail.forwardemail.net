@@ -1,0 +1,384 @@
+/**
+ * Calendars of an account on a custom server come from its CalDAV server
+ * through the mail engine. The engine is stood in for by a small server that
+ * keeps etags and sync tokens the way RFC 4791 and RFC 6578 describe; the
+ * backend, the id mapping and the iCalendar reading are the real code.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const h = vi.hoisted(() => ({
+  remoteRequest: vi.fn(),
+  accounts: [] as Array<Record<string, unknown>>,
+}));
+
+vi.mock('../../src/utils/storage', () => ({
+  Local: { get: () => null },
+  Accounts: { getAll: () => h.accounts },
+}));
+vi.mock('../../src/utils/platform.js', () => ({ isTauriDesktop: false }));
+vi.mock('../../src/utils/remote', () => ({
+  Remote: { request: (...a: unknown[]) => h.remoteRequest(...a) },
+}));
+
+import { setMailEngineForTests } from '../../src/backends/engine-bridge';
+import {
+  calendarBackendFor,
+  davId,
+  eventRecordFromIcal,
+  forwardEmailCalendar,
+  hrefOfDavId,
+  resetCalendarBackend,
+} from '../../src/backends/calendar';
+
+const ADA = 'ada@example.org';
+const HOME = '/dav/cal/ada/';
+const WORK = `${HOME}work/`;
+const HOMECAL = `${HOME}home/`;
+
+const ics = (uid: string, summary: string, start = 'DTSTART:20261105T120000Z') =>
+  [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    `UID:${uid}`,
+    start,
+    'DTEND:20261105T130000Z',
+    `SUMMARY:${summary}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n');
+
+/** A CalDAV server in miniature: what the engine commands would reach. */
+function fakeServer() {
+  let rev = 0;
+  const calendars = new Map<string, { name: string; color: string }>([
+    [WORK, { name: 'Work', color: '#CC3333FF' }],
+    [HOMECAL, { name: 'Home', color: '#3366CCFF' }],
+  ]);
+  const items = new Map<string, { data: string; etag: string; rev: number }>();
+  const removed = new Map<string, number>();
+  const write = (href: string, data: string) => {
+    rev += 1;
+    items.set(href, { data, etag: `"e${rev}"`, rev });
+    removed.delete(href);
+  };
+  write(`${WORK}standup.ics`, ics('standup', 'Stand-up'));
+  write(`${WORK}review.ics`, ics('review', 'Review'));
+  write(`${HOMECAL}dentist.ics`, ics('dentist', 'Dentist'));
+  const calls: Array<{ cmd: string; args: Record<string, unknown> }> = [];
+  const inCollection = (collection: string, href: string) =>
+    href.startsWith(collection) && !href.slice(collection.length).includes('/');
+
+  const invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
+    calls.push({ cmd, args });
+    switch (cmd) {
+      case 'dav_open':
+        return {
+          handle: 'h1',
+          calendars: true,
+          contacts: false,
+          calendarHome: HOME,
+          contactsHome: null,
+        };
+      case 'dav_collections':
+        return [...calendars].map(([href, c]) => ({
+          href,
+          name: c.name,
+          color: c.color,
+          description: null,
+          order: null,
+          syncToken: `t${rev}`,
+          supportsSync: true,
+          etag: null,
+        }));
+      case 'dav_changes': {
+        const collection = String(args.href);
+        const since = args.token ? Number(String(args.token).slice(1)) : null;
+        const changed = [...items]
+          .filter(([href, i]) => inCollection(collection, href) && (since == null || i.rev > since))
+          .map(([href, i]) => ({ href, etag: i.etag }));
+        const deleted =
+          since == null
+            ? []
+            : [...removed]
+                .filter(([href, r]) => inCollection(collection, href) && r > since)
+                .map(([href]) => href);
+        return { full: since == null, token: `t${rev}`, changed, deleted };
+      }
+      case 'dav_get':
+        return (args.hrefs as string[]).map((href) => {
+          const item = items.get(href);
+          return item
+            ? { href, etag: item.etag, data: item.data, status: null }
+            : { href, etag: null, data: null, status: 404 };
+        });
+      case 'dav_put': {
+        const href = String(args.href);
+        const existing = items.get(href);
+        if (args.etag == null && existing) throw { kind: 'conflict', message: 'exists' };
+        if (args.etag != null && existing?.etag !== args.etag) {
+          throw { kind: 'conflict', message: 'changed elsewhere' };
+        }
+        write(href, String(args.data));
+        return items.get(href)!.etag;
+      }
+      case 'dav_delete': {
+        const href = String(args.href);
+        const existing = items.get(href);
+        if (existing && existing.etag !== args.etag) throw { kind: 'conflict', message: 'x' };
+        items.delete(href);
+        rev += 1;
+        removed.set(href, rev);
+        return null;
+      }
+      case 'dav_create_calendar':
+        calendars.set(String(args.href), { name: String(args.name), color: String(args.color) });
+        return null;
+      case 'dav_delete_collection':
+        calendars.delete(String(args.href));
+        return null;
+      default:
+        throw { kind: 'input', message: `unexpected ${cmd}` };
+    }
+  };
+  return { invoke, calls, items, write, calendars };
+}
+
+let server: ReturnType<typeof fakeServer>;
+
+const signInAda = (dav: Record<string, unknown> | null) => {
+  h.accounts = [
+    {
+      email: ADA,
+      kind: 'imap',
+      imap: { host: 'mail.example.org', port: 993, security: 'tls', username: ADA, password: 'pw' },
+      ...(dav ? { dav } : {}),
+    },
+  ];
+};
+
+beforeEach(() => {
+  server = fakeServer();
+  setMailEngineForTests(server.invoke);
+  h.remoteRequest.mockReset();
+  signInAda({
+    url: 'https://dav.example.org',
+    username: ADA,
+    password: 'pw',
+    calendars: true,
+    contacts: false,
+  });
+  resetCalendarBackend(ADA);
+});
+
+afterEach(() => setMailEngineForTests(null));
+
+const titles = (events: unknown[] | null) =>
+  (events || []).map((e) => (e as { summary: string }).summary).sort();
+
+describe('which calendar an account has', () => {
+  it('is the Forward Email API for a Forward Email account', () => {
+    h.accounts = [{ email: 'bob@forwardemail.net', aliasAuth: 'bob@forwardemail.net:pw' }];
+    expect(calendarBackendFor('bob@forwardemail.net')).toBe(forwardEmailCalendar);
+  });
+
+  it('is none for an account on a custom server with no calendar server', () => {
+    signInAda(null);
+    expect(calendarBackendFor(ADA)).toBeNull();
+  });
+
+  it('is its CalDAV server otherwise, and nothing is asked of the API', async () => {
+    const backend = calendarBackendFor(ADA)!;
+    expect(backend).not.toBe(forwardEmailCalendar);
+    await backend.listCalendars();
+    await backend.listEvents(null);
+    expect(h.remoteRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('reading', () => {
+  it('lists calendars with ids that lead back to their hrefs', async () => {
+    const calendars = (await calendarBackendFor(ADA)!.listCalendars())!;
+    expect(calendars.map((c) => [c.name, c.color])).toEqual([
+      ['Work', '#CC3333'],
+      ['Home', '#3366CC'],
+    ]);
+    expect(hrefOfDavId(calendars[0].id)).toBe(WORK);
+  });
+
+  it('reads every calendar once, then fetches only what changed', async () => {
+    const backend = calendarBackendFor(ADA)!;
+    expect(titles(await backend.listEvents(null))).toEqual(['Dentist', 'Review', 'Stand-up']);
+    const fetchedFirst = server.calls.filter((c) => c.cmd === 'dav_get');
+    expect(fetchedFirst.flatMap((c) => c.args.hrefs as string[])).toHaveLength(3);
+
+    // Another device edits one event and adds one.
+    server.write(`${WORK}review.ics`, ics('review', 'Review (moved)'));
+    server.write(`${WORK}retro.ics`, ics('retro', 'Retro'));
+    server.calls.length = 0;
+
+    expect(titles(await backend.listEvents(null))).toEqual([
+      'Dentist',
+      'Retro',
+      'Review (moved)',
+      'Stand-up',
+    ]);
+    const refetched = server.calls
+      .filter((c) => c.cmd === 'dav_get')
+      .flatMap((c) => c.args.hrefs as string[])
+      .sort();
+    expect(refetched).toEqual([`${WORK}retro.ics`, `${WORK}review.ics`]);
+  });
+
+  it('drops an event the server reports removed', async () => {
+    const backend = calendarBackendFor(ADA)!;
+    const events = (await backend.listEvents(davId(WORK))) as Array<{ id: string; etag: string }>;
+    const standup = events.find((e) => hrefOfDavId(e.id).endsWith('standup.ics'))!;
+    await server.invoke('dav_delete', { href: hrefOfDavId(standup.id), etag: standup.etag });
+    expect(titles(await backend.listEvents(davId(WORK)))).toEqual(['Review']);
+  });
+});
+
+describe('writing', () => {
+  it('creates an event in the calendar, named after its UID', async () => {
+    const backend = calendarBackendFor(ADA)!;
+    const created = (await backend.createEvent(davId(WORK), ics('party@x.example', 'Party'))) as {
+      id: string;
+      calendar_id: string;
+      summary: string;
+    };
+    expect(hrefOfDavId(created.id)).toBe(`${WORK}party@x.example.ics`);
+    expect(created.calendar_id).toBe(davId(WORK));
+    expect(created.summary).toBe('Party');
+  });
+
+  it('gives an event with an unusual UID a safe name of its own', async () => {
+    const backend = calendarBackendFor(ADA)!;
+    const created = (await backend.createEvent(davId(WORK), ics('a/../../b c', 'Odd'))) as {
+      id: string;
+    };
+    const href = hrefOfDavId(created.id);
+    expect(href.startsWith(WORK)).toBe(true);
+    expect(href.slice(WORK.length)).toMatch(/^[0-9a-f-]{36}\.ics$/);
+  });
+
+  it('replaces an event with the etag it was read with', async () => {
+    const backend = calendarBackendFor(ADA)!;
+    const events = (await backend.listEvents(davId(WORK))) as Array<{ id: string; etag: string }>;
+    const review = events.find((e) => hrefOfDavId(e.id).endsWith('review.ics'))!;
+    await backend.updateEvent(review.id, davId(WORK), ics('review', 'Review v2'));
+    const put = server.calls.find((c) => c.cmd === 'dav_put')!;
+    expect(put.args.etag).toBe(review.etag);
+    expect(server.items.get(`${WORK}review.ics`)!.data).toContain('Review v2');
+  });
+
+  it('does not overwrite a change made elsewhere first', async () => {
+    const backend = calendarBackendFor(ADA)!;
+    const events = (await backend.listEvents(davId(WORK))) as Array<{ id: string }>;
+    const review = events.find((e) => hrefOfDavId(e.id).endsWith('review.ics'))!;
+    server.write(`${WORK}review.ics`, ics('review', 'Theirs'));
+    await expect(
+      backend.updateEvent(review.id, davId(WORK), ics('review', 'Mine')),
+    ).rejects.toMatchObject({ kind: 'conflict' });
+    expect(server.items.get(`${WORK}review.ics`)!.data).toContain('Theirs');
+  });
+
+  it('moves an event to another calendar by writing it there first', async () => {
+    const backend = calendarBackendFor(ADA)!;
+    const events = (await backend.listEvents(davId(WORK))) as Array<{ id: string }>;
+    const review = events.find((e) => hrefOfDavId(e.id).endsWith('review.ics'))!;
+    const moved = (await backend.updateEvent(
+      review.id,
+      davId(HOMECAL),
+      ics('review', 'Review'),
+    )) as { id: string };
+    expect(hrefOfDavId(moved.id).startsWith(HOMECAL)).toBe(true);
+    expect(server.items.has(`${WORK}review.ics`)).toBe(false);
+    const order = server.calls.filter((c) => ['dav_put', 'dav_delete'].includes(c.cmd));
+    expect(order.map((c) => c.cmd)).toEqual(['dav_put', 'dav_delete']);
+  });
+
+  it('creates and deletes a calendar under the home the server named', async () => {
+    const backend = calendarBackendFor(ADA)!;
+    const created = (await backend.createCalendar({
+      name: 'Trips & Travel',
+      color: '#33aa55',
+    })) as {
+      id: string;
+    };
+    const href = hrefOfDavId(created.id);
+    expect(href).toMatch(/^\/dav\/cal\/ada\/trips-travel-[0-9a-f]{8}\/$/);
+    expect(server.calendars.get(href)?.color).toBe('#33AA55FF');
+    await backend.deleteCalendar(created.id);
+    expect(server.calendars.has(href)).toBe(false);
+  });
+});
+
+describe('reading iCalendar text into the fields the screen uses', () => {
+  it('converts a time in a named zone with the zone database', () => {
+    const record = eventRecordFromIcal(
+      ics('z', 'Call', 'DTSTART;TZID=America/New_York:20260706T090000'),
+      `${WORK}z.ics`,
+      WORK,
+      '"e1"',
+    )!;
+    // 09:00 in New York in July is 13:00 UTC (EDT, UTC-4).
+    expect(record.start_date).toBe('2026-07-06T13:00:00.000Z');
+    expect(record.timezone).toBe('America/New_York');
+  });
+
+  it('keeps a UTC time as it is', () => {
+    const record = eventRecordFromIcal(ics('u', 'Lunch'), `${WORK}u.ics`, WORK, null)!;
+    expect(record.start_date).toBe('2026-11-05T12:00:00.000Z');
+    expect(record.end_date).toBe('2026-11-05T13:00:00.000Z');
+  });
+
+  it('reads a task as a task', () => {
+    const todo = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VTODO',
+      'UID:t1',
+      'SUMMARY:File taxes',
+      'DUE:20261130T170000Z',
+      'STATUS:IN-PROCESS',
+      'PERCENT-COMPLETE:40',
+      'END:VTODO',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    const record = eventRecordFromIcal(todo, `${WORK}t1.ics`, WORK, null)!;
+    expect(record).toMatchObject({
+      component_type: 'VTODO',
+      summary: 'File taxes',
+      status: 'IN-PROCESS',
+      percent_complete: 40,
+      end_date: '2026-11-30T17:00:00.000Z',
+    });
+  });
+
+  it('uses the series, not an override, for a recurring event', () => {
+    const series = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      'UID:s1',
+      'RECURRENCE-ID:20261110T090000Z',
+      'DTSTART:20261110T100000Z',
+      'SUMMARY:Moved once',
+      'END:VEVENT',
+      'BEGIN:VEVENT',
+      'UID:s1',
+      'DTSTART:20261103T090000Z',
+      'RRULE:FREQ=WEEKLY',
+      'SUMMARY:Weekly',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    expect(eventRecordFromIcal(series, `${WORK}s1.ics`, WORK, null)!.summary).toBe('Weekly');
+  });
+
+  it('gives back nothing for text that is not iCalendar', () => {
+    expect(eventRecordFromIcal('not a calendar', `${WORK}x.ics`, WORK, null)).toBeNull();
+  });
+});
