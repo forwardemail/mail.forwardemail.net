@@ -9,6 +9,9 @@ const h = vi.hoisted(() => ({
   queueEmail: vi.fn(),
   commitHeldSend: vi.fn(),
   deleteDraft: vi.fn(),
+  backendDelete: vi.fn(),
+  backendFor: vi.fn(),
+  remoteRequest: vi.fn(),
 }));
 
 vi.mock('../../src/utils/outbox-service', () => ({
@@ -18,6 +21,19 @@ vi.mock('../../src/utils/outbox-service', () => ({
 }));
 vi.mock('../../src/utils/draft-service', () => ({
   deleteDraft: (...args: unknown[]) => h.deleteDraft(...args),
+}));
+
+vi.mock('../../src/backends', () => ({
+  requireMailBackend: (account: string) => {
+    h.backendFor(account);
+    return { deleteMessage: (...args: unknown[]) => h.backendDelete(...args) };
+  },
+}));
+vi.mock('../../src/utils/remote', () => ({
+  Remote: { request: (...args: unknown[]) => h.remoteRequest(...args) },
+}));
+vi.mock('../../src/utils/db', () => ({
+  db: { messages: { where: () => ({ equals: () => ({ delete: async () => 0 }) }) } },
 }));
 
 import {
@@ -64,6 +80,9 @@ beforeEach(async () => {
   });
   h.commitHeldSend.mockReset().mockResolvedValue({ ok: true });
   h.deleteDraft.mockReset().mockResolvedValue(undefined);
+  h.backendDelete.mockReset().mockResolvedValue(undefined);
+  h.backendFor.mockReset();
+  h.remoteRequest.mockReset().mockResolvedValue({});
   failures.length = 0;
 });
 
@@ -104,5 +123,27 @@ describe('pending send controller', () => {
     expect(h.queueEmail).toHaveBeenCalledTimes(1);
     expect(h.queueEmail.mock.calls[0][1]).toMatchObject({ id: 'outbox_3_abc', undoHold: true });
     expect(h.commitHeldSend).toHaveBeenCalledWith('me@test.com', 'outbox_3_abc');
+  });
+
+  it("deletes the sent draft on the account's own server, not through the API", async () => {
+    // An account on a custom IMAP server: its draft ids mean nothing to
+    // Forward Email, and nothing about the account may be sent there.
+    window.dispatchEvent(
+      new CustomEvent('outbox-sent', {
+        detail: {
+          id: 'outbox_4_abc',
+          account: 'ada@imap.example',
+          subject: 'Hi',
+          serverDraftId: 'INBOX.Drafts:42',
+          sourceMessageId: null,
+          draftId: null,
+        },
+      }),
+    );
+
+    await vi.waitFor(() => expect(h.backendDelete).toHaveBeenCalledTimes(1));
+    expect(h.backendFor).toHaveBeenCalledWith('ada@imap.example');
+    expect(h.backendDelete).toHaveBeenCalledWith('INBOX.Drafts:42', { permanent: true });
+    expect(h.remoteRequest).not.toHaveBeenCalled();
   });
 });
