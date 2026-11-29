@@ -745,6 +745,131 @@ through the API (`MessageCreate`) the same way the IMAP path appends it.
 Confirm with the backend that this is right and that it does not conflict
 with server-side Sent handling.
 
+## 6. Calendar and Contacts over CalDAV and CardDAV
+
+Status: designed 2026-11-29, not built. This is phase 5, moved ahead of
+mobile so that a desktop user with no Forward Email account gets Calendar and
+Contacts as well as mail.
+
+### What the screens already expect
+
+`Calendar.svelte` and `Contacts.svelte` read Forward Email API objects that
+already carry the standard data: an event has `uid`, `calendar_id` and the
+whole iCalendar text in `ical`, a contact has `uid` and the vCard text in
+`content`. The screens parse those texts themselves (`ical-datetime.ts`,
+`vcard-generate.ts`). A CalDAV or CardDAV server stores exactly those texts.
+So the DAV side produces the same objects and the screens change very little.
+
+### The seam
+
+Two small interfaces next to `MailBackend`, in `src/backends/`:
+
+- `CalendarBackend`: `listCalendars`, `createCalendar`, `updateCalendar`,
+  `deleteCalendar`, `listEvents(calendarId, range?)`, `createEvent`,
+  `updateEvent`, `deleteEvent`.
+- `ContactsBackend`: `listContacts`, `createContact`, `updateContact`,
+  `deleteContact`. One address book is shown, as today; a server with several
+  shows the default one (the first in the home set, or one named by the user).
+
+These are the thirteen `Calendar*` and `Contacts*` actions in `remote.js`.
+`ForwardEmailCalendar` and `ForwardEmailContacts` wrap those calls unchanged.
+`DavCalendar` and `DavContacts` talk to the engine. The capability flags
+`calendar` and `contacts` become true for an IMAP account that has a DAV
+server saved, so the tabs come back only then.
+
+Ids: an object's id is its href on the server (base64url), the same trick as
+IMAP message ids. `calendar_id` is the collection href. Each object also keeps
+its `etag`.
+
+### Rust engine: `src-tauri/src/mail/dav.rs`
+
+HTTP goes through `reqwest` (already in the tree through the updater) with the
+same certificate rules as IMAP: the operating system's store, no "accept
+anyway". XML is parsed in Rust with `quick-xml`, which expands no external
+entities, and the webview gets JSON. The webview never builds or reads DAV
+XML and never sees a server URL it could change.
+
+Commands, all main window only and all behind the build switch:
+
+| Command                                  | Does                                                                                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `dav_discover(email)`                    | RFC 6764: `/.well-known/caldav` and `carddav` on the address's domain, then SRV `_caldavs._tcp`. Address only, like `mail_autoconfig` |
+| `dav_test(settings)`                     | Signs in, finds the principal and the calendar and address book home sets. Returns what it found                                      |
+| `dav_open(settings)`                     | Same as test, keeps the result, returns a handle                                                                                      |
+| `dav_close(handle)`                      | Drops the handle and its password                                                                                                     |
+| `dav_collections(handle, kind)`          | PROPFIND depth 1 on the home set: href, name, colour, ctag, sync token, supported components                                          |
+| `dav_changes(handle, collection, token)` | `sync-collection` REPORT (RFC 6578). Falls back to an etag listing when the server has no sync support                                |
+| `dav_get(handle, collection, hrefs)`     | `calendar-multiget` / `addressbook-multiget` REPORT, in batches                                                                       |
+| `dav_put(handle, href, body, etag?)`     | PUT with `If-Match` (update) or `If-None-Match: *` (create). Returns the new etag                                                     |
+| `dav_delete(handle, href, etag)`         | DELETE with `If-Match`                                                                                                                |
+| `dav_mkcol` / `dav_proppatch`            | Create a calendar (MKCALENDAR), rename or recolour it                                                                                 |
+
+**Hosts.** A handle may only reach the hosts found while it was opened,
+including where a redirect went during discovery (iCloud answers on
+`caldav.icloud.com` and moves each user to a `pNN-caldav.icloud.com` host).
+Every later request is checked against that list. An href in a server reply
+that points anywhere else is dropped.
+
+### Sync
+
+- First open of a collection: list it, multiget everything in the requested
+  range, keep the sync token.
+- After that: `sync-collection` with the token gives changed and removed
+  hrefs; only the changed ones are fetched. A server that answers 403/409 for
+  an old token gets a full listing again.
+- No sync support: compare the collection's ctag, and if it moved, compare
+  etags.
+- When: on opening the tab, every few minutes while it is open, and after
+  each change the user makes. DAV has no push. The existing calendar cache
+  and its optimistic changes (`calendar-pending.ts`) stay as they are.
+
+### Writes and conflicts
+
+Every change carries the etag it was based on. A `412 Precondition Failed`
+means someone else changed it first: fetch the server copy, show it, and say
+the change was not saved. The app never overwrites without `If-Match`.
+
+### Invitations
+
+`CalendarInviteCard` gets `calendar={true}` for an account with a DAV
+calendar: "Add to calendar" is a `dav_put` of the invitation's event into the
+default calendar. Replies (Accept, Decline) stay an iTIP REPLY by email
+through the account's own outgoing server, as today, because server-side
+scheduling (RFC 6638) is not something every server does.
+
+### Accounts and credentials
+
+- The account record gets `dav: { url, username, auth }` next to `imap` and
+  `smtp`. The password is a field on the record like the others (App Lock
+  vault or device seal). By default it is the IMAP password; a separate one
+  can be entered for providers that want an app password per service.
+- At IMAP sign-in, `dav_discover` runs on the address only after the user
+  presses "Find settings for this address", the same rule as autoconfig. If it
+  finds a server, the form offers to add Calendar and Contacts. It can also be
+  added later from the Mail Server section of Settings.
+- OAuth: Google has CalDAV and CardDAV behind separate scopes
+  (`https://www.googleapis.com/auth/calendar`, `.../carddav`), which would be
+  added to the Google sign-in. Microsoft 365 and Outlook.com have no CalDAV
+  or CardDAV at all (Graph only), so those accounts keep Calendar and Contacts
+  hidden.
+
+### What is known to vary between servers
+
+Fastmail, iCloud (app-specific password), Nextcloud, Radicale, Baïkal
+(sabre/dav) and Google all speak these protocols, with known
+differences: Google needs OAuth, iCloud moves users between hosts, Radicale
+has no scheduling, some servers lack `sync-collection`. Each gets a row in the
+live tests rather than a special case in code where possible.
+
+### Tests
+
+- Unit tests for `DavCalendar` and `DavContacts` against a stand-in engine,
+  as for `ImapBackend`.
+- Rust tests for the XML parsing with replies captured from real servers.
+- Live tests in the style of `pnpm test:mail-engine`, against Radicale and
+  Baïkal (sabre/dav, the code behind Nextcloud's calendar), so that a lenient
+  server and a strict one are both covered.
+
 ## Nothing goes to Forward Email
 
 An account on a custom mail server is not a Forward Email account. Nothing of

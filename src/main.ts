@@ -3,6 +3,7 @@ import * as mailboxActions from './stores/mailboxActions';
 import { createStarfield } from './utils/starfield';
 import { Local, Accounts, reconcileOrphanedAccountData } from './utils/storage';
 import { imapSettingsFor } from './backends/imap-account';
+import { preconnectApi } from './utils/api-preconnect';
 import { keyboardShortcuts, TAB_SHORTCUTS } from './utils/keyboard-shortcuts';
 import { i18n } from './utils/i18n';
 import { createToastHost } from './svelte/toastsHost';
@@ -2411,6 +2412,9 @@ async function bootstrap() {
   // keys in the terminal client were lost. They are only enabled on the
   // mailbox (updateShortcutState), so the sign-in page is unaffected.
   initKeyboardShortcuts();
+
+  // Only when a Forward Email account (or the sign-in page) will use the API.
+  preconnectApi();
 
   // A web notification opened in a new window carries its target in the URL.
   // Read it before anything below rewrites the URL (the sign-in and App Lock
