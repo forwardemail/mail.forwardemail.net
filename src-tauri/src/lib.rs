@@ -1489,6 +1489,26 @@ pub fn run() {
             mail::smtp_open,
             mail::smtp_close,
             mail::smtp_send,
+            #[cfg(desktop)]
+            mail::dav_test,
+            #[cfg(desktop)]
+            mail::dav_open,
+            #[cfg(desktop)]
+            mail::dav_close,
+            #[cfg(desktop)]
+            mail::dav_collections,
+            #[cfg(desktop)]
+            mail::dav_changes,
+            #[cfg(desktop)]
+            mail::dav_get,
+            #[cfg(desktop)]
+            mail::dav_put,
+            #[cfg(desktop)]
+            mail::dav_delete,
+            #[cfg(desktop)]
+            mail::dav_create_calendar,
+            #[cfg(desktop)]
+            mail::dav_set_property,
             renderer_watchdog::renderer_heartbeat,
             renderer_watchdog::renderer_watchdog_status,
             #[cfg(target_os = "macos")]
