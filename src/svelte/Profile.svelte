@@ -18,7 +18,7 @@
   import Camera from '@lucide/svelte/icons/camera';
   import { pickFiles } from '../utils/file-picker';
   import { isTauriDesktop } from '../utils/platform.js';
-  import { capabilitiesFor } from '../backends/capabilities';
+  import { capabilitiesFor, capabilitiesVersion } from '../backends/capabilities';
   import {
     accounts,
     currentAccount,
@@ -56,7 +56,11 @@
   let imageUnsub: Unsubscriber | null = null;
 
   // An account on a custom IMAP server has mail only.
-  const accountCapabilities = $derived(capabilitiesFor($currentAccount));
+  // Read again when a server is saved for the account (capabilitiesVersion).
+  const accountCapabilities = $derived.by(() => {
+    void $capabilitiesVersion;
+    return capabilitiesFor($currentAccount);
+  });
   let nameValue = $state('');
   let photoValue = $state('');
   let photoError = $state('');

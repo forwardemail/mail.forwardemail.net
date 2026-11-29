@@ -97,6 +97,7 @@ fn finds_the_calendars_from_the_host_alone() {
         let found = account.found();
         assert!(found.calendars);
         assert!(!found.contacts, "the test server has no address books");
+        assert_eq!(found.calendar_home.as_deref(), Some(HOME));
     });
 }
 
@@ -261,7 +262,7 @@ fn creating_an_event_that_exists_is_refused() {
 
 #[test]
 #[ignore = "needs the test server: pnpm test:mail-engine"]
-fn creates_and_renames_a_calendar() {
+fn creates_renames_and_deletes_a_calendar() {
     run(async {
         let account = open().await;
         let href = format!("{HOME}trips/");
@@ -276,6 +277,19 @@ fn creates_and_renames_a_calendar() {
         let calendars = account.collections(Kind::Calendar).await.unwrap();
         let trips = calendars.iter().find(|c| c.href == href).expect("created");
         assert_eq!(trips.name.as_deref(), Some("Holidays"));
+
+        account
+            .delete_collection(Kind::Calendar, &href)
+            .await
+            .unwrap();
+        let calendars = account.collections(Kind::Calendar).await.unwrap();
+        assert!(calendars.iter().all(|c| c.href != href));
+        // The home holding every calendar cannot be deleted through this.
+        let err = account
+            .delete_collection(Kind::Calendar, HOME)
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, "input");
     });
 }
 

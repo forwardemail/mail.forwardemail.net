@@ -216,6 +216,9 @@ pub struct DavAccount {
 pub struct Found {
     pub calendars: bool,
     pub contacts: bool,
+    /// The paths new calendars and address books are created under.
+    pub calendar_home: Option<String>,
+    pub contacts_home: Option<String>,
 }
 
 impl DavAccount {
@@ -223,6 +226,8 @@ impl DavAccount {
         Found {
             calendars: self.calendars.is_some(),
             contacts: self.contacts.is_some(),
+            calendar_home: self.calendars.as_ref().map(|h| h.path.clone()),
+            contacts_home: self.contacts.as_ref().map(|h| h.path.clone()),
         }
     }
 
@@ -509,6 +514,20 @@ impl DavAccount {
         {
             Ok(_) => Ok(()),
             // Already gone is what was asked for.
+            Err(err) if err.kind == "missing" => Ok(()),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Delete a whole calendar or address book. Never the home itself.
+    pub async fn delete_collection(&self, kind: Kind, href: &str) -> Result<(), MailError> {
+        let (home, href) = self.inside(kind, href)?;
+        let home = home.clone();
+        if href.trim_end_matches('/') == home.path.trim_end_matches('/') {
+            return Err(MailError::input("That is not a calendar or address book"));
+        }
+        match self.run(&home.origin, Delete::new(href).force()).await {
+            Ok(_) => Ok(()),
             Err(err) if err.kind == "missing" => Ok(()),
             Err(err) => Err(err),
         }

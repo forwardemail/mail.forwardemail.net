@@ -131,6 +131,8 @@ describe('with a calendar (a Forward Email account)', () => {
     await show(true);
     expect(button('Add to calendar')).toBeDefined();
     expect(button('Save event file (.ics)')).toBeUndefined();
-    expect(h.remoteRequest).toHaveBeenCalledWith('Calendars', {});
+    // Paged like the Calendar screen, so an account with many calendars
+    // sees all of them in the picker.
+    expect(h.remoteRequest).toHaveBeenCalledWith('Calendars', expect.objectContaining({ page: 1 }));
   });
 });

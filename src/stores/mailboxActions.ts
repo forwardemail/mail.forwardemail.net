@@ -69,6 +69,8 @@ import {
 } from '../backends';
 import { closeMailAccount } from '../backends/imap-engine';
 import { closeSmtpAccount } from '../backends/smtp-engine';
+import { closeDavAccount } from '../backends/dav-engine';
+import { resetCalendarBackend } from '../backends/calendar';
 import { forgetAccessToken } from '../backends/oauth';
 import { config } from '../config';
 import { createInboxUpdater } from '../utils/websocket-updater';
@@ -2367,6 +2369,8 @@ export const signOut = async () => {
     // drops its password from the mail engine's memory.
     void closeMailAccount(currentEmail);
     void closeSmtpAccount(currentEmail);
+    void closeDavAccount(currentEmail);
+    resetCalendarBackend(currentEmail);
     forgetAccessToken(currentEmail);
     resetMailBackend(currentEmail);
     // Search workers write their index on a debounce and on flush. Make them

@@ -99,6 +99,7 @@ import {
 import { capabilitiesFor } from './backends/capabilities';
 import { closeAllMailAccounts } from './backends/imap-engine';
 import { closeAllSmtpAccounts } from './backends/smtp-engine';
+import { closeAllDavAccounts } from './backends/dav-engine';
 import { sentNeedsReadingAgain } from './backends/smtp-send';
 import { forgetAllAccessTokens } from './backends/oauth';
 import { repliedMessageToArchive, type RepliedMessageTarget } from './utils/answered-flag';
@@ -544,6 +545,7 @@ const authRecoveryPolicy = createAuthRecoveryPolicy({
 globalThis.addEventListener('fe:vault-locked', () => {
   void closeAllMailAccounts();
   void closeAllSmtpAccounts();
+  void closeAllDavAccounts();
   forgetAllAccessTokens();
 });
 
