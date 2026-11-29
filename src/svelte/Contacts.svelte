@@ -8,7 +8,7 @@
   import { isTauriDesktop } from '../utils/platform.js';
   import { showNativeContactMenu } from '../utils/native-context-menu';
   import { adjacentContact, listArrowStep, opensContactMenu } from '../utils/contact-list-nav';
-  import { Remote } from '../utils/remote';
+  import { contactsBackendFor, type ContactsBackend } from '../backends/contacts';
   import { isDemoBlockedError } from '../utils/demo-mode';
   import { Local } from '../utils/storage';
   import { isValidEmail } from '../utils/address';
@@ -151,8 +151,18 @@
   let vcardImportInput = $state<HTMLInputElement | undefined>(undefined);
   let lastAccount = Local.get('email') || '';
   let loadRequestId = 0;
-  const CONTACTS_PAGE_SIZE = 500;
   const activeEmail = $derived($currentAccount || Local.get('email') || '');
+
+  /**
+   * Where this account's contacts are: the Forward Email API, or the account's
+   * own CardDAV server (src/backends/contacts.ts). The Contacts tab is only
+   * offered when there is one (capabilities.contacts).
+   */
+  const contactsBackend = (): ContactsBackend => {
+    const backend = contactsBackendFor(activeEmail || Local.get('email') || '');
+    if (!backend) throw new Error('This account has no contacts');
+    return backend;
+  };
   const totalContacts = $derived(contacts.length);
   const filteredContacts = $derived(filtered.length);
   const hasSearchQuery = $derived((query || '').trim().length > 0);
@@ -471,16 +481,10 @@
           const payload = { content: vcardContent };
 
           if (existing) {
-            await Remote.request('ContactsUpdate', payload, {
-              method: 'PUT',
-              pathOverride: `/v1/contacts/${encodeURIComponent(existing.id || '')}`,
-            });
+            await contactsBackend().updateContact(existing.id || '', payload);
             updated++;
           } else {
-            await Remote.request('ContactsCreate', payload, {
-              method: 'POST',
-              pathOverride: '/v1/contacts',
-            });
+            await contactsBackend().createContact(payload);
             imported++;
           }
         } catch {
@@ -611,35 +615,10 @@
     navigate?.('/mailbox#search=' + encodeURIComponent(contact?.email || ''));
   };
 
-  const getContactsList = (response: unknown): unknown[] => {
-    if (Array.isArray(response)) return response;
-    return (
-      (response as { Result?: unknown[]; contacts?: unknown[] })?.Result ||
-      (response as { contacts?: unknown[] })?.contacts ||
-      []
-    );
-  };
-
   const loadAllContacts = async (requestId: number) => {
-    const allContacts: Record<string, unknown>[] = [];
-
-    for (let page = 1; page < 10_000; page += 1) {
-      const response = await Remote.request('Contacts', {
-        page,
-        limit: CONTACTS_PAGE_SIZE,
-      });
-
-      if (requestId !== loadRequestId) return null;
-
-      const pageContacts = getContactsList(response) as Record<string, unknown>[];
-      allContacts.push(...pageContacts);
-
-      if (pageContacts.length < CONTACTS_PAGE_SIZE) {
-        break;
-      }
-    }
-
-    return allContacts;
+    const isCurrent = () => requestId === loadRequestId;
+    const list = await contactsBackend().listContacts({ isCurrent });
+    return isCurrent() ? (list as Record<string, unknown>[] | null) : null;
   };
 
   const load = async () => {
@@ -778,10 +757,10 @@
       };
       if (draft.id) {
         const id = draft.id;
-        const updated = (await Remote.request('ContactsUpdate', payload, {
-          method: 'PUT',
-          pathOverride: `/v1/contacts/${encodeURIComponent(id)}`,
-        })) as Record<string, unknown>;
+        const updated = (await contactsBackend().updateContact(id, payload)) as Record<
+          string,
+          unknown
+        >;
         const vcardData = parseVCard(updated?.content as string);
         const emails = getContactEmails(updated, vcardData);
         contacts = contacts.map((c) =>
@@ -812,14 +791,10 @@
         draft = selectedContact ? { ...selectedContact } : null;
         toasts?.show?.('Contact updated', 'success');
       } else {
-        const created = (await Remote.request(
-          'ContactsCreate',
-          { ...payload, uid: contactData.uid },
-          {
-            method: 'POST',
-            pathOverride: '/v1/contacts',
-          },
-        )) as Record<string, unknown>;
+        const created = (await contactsBackend().createContact({
+          ...payload,
+          uid: contactData.uid,
+        })) as Record<string, unknown>;
         const vcardData = parseVCard(created?.content as string);
         const emails = getContactEmails(created, vcardData);
         const mapped: Contact = {
@@ -907,10 +882,10 @@
       };
       if (modalMode === 'edit' && modalContact.id) {
         const id = modalContact.id;
-        const updated = (await Remote.request('ContactsUpdate', payload, {
-          method: 'PUT',
-          pathOverride: `/v1/contacts/${encodeURIComponent(id)}`,
-        })) as Record<string, unknown>;
+        const updated = (await contactsBackend().updateContact(id, payload)) as Record<
+          string,
+          unknown
+        >;
         const vcardData = parseVCard(updated?.content as string);
         const emails = getContactEmails(updated, vcardData);
         contacts = contacts.map((c) =>
@@ -942,14 +917,10 @@
         draft = selectedContact ? { ...selectedContact } : null;
         toasts?.show?.('Contact updated', 'success');
       } else {
-        const created = (await Remote.request(
-          'ContactsCreate',
-          { ...payload, uid: contactData.uid },
-          {
-            method: 'POST',
-            pathOverride: '/v1/contacts',
-          },
-        )) as Record<string, unknown>;
+        const created = (await contactsBackend().createContact({
+          ...payload,
+          uid: contactData.uid,
+        })) as Record<string, unknown>;
         const vcardData = parseVCard(created?.content as string);
         const emails = getContactEmails(created, vcardData);
         const mapped: Contact = {
@@ -1032,11 +1003,7 @@
     cancelDelete();
 
     try {
-      await Remote.request(
-        'ContactsDelete',
-        {},
-        { method: 'DELETE', pathOverride: `/v1/contacts/${encodeURIComponent(targetId)}` },
-      );
+      await contactsBackend().deleteContact(targetId);
     } catch (err) {
       const httpStatus =
         (err as { status?: number })?.status || (err as { statusCode?: number })?.statusCode;

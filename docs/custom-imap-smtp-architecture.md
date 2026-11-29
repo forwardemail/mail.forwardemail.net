@@ -747,12 +747,13 @@ with server-side Sent handling.
 
 ## 6. Calendar and Contacts over CalDAV and CardDAV
 
-Status on 2026-11-29: Calendar over CalDAV is built end to end on desktop:
-engine, webview backend, the Calendar screen, invitations and a Settings
-card. It has unit and live tests but has not been tried by hand in the app.
-Contacts over CardDAV has its engine commands but is not wired to the
-Contacts screen yet. This is phase 5, moved ahead of mobile so that a desktop
-user with no Forward Email account gets Calendar and Contacts as well as mail.
+Status on 2026-11-29: Calendar over CalDAV and Contacts over CardDAV are
+built end to end on desktop: engine, webview backends, the Calendar and
+Contacts screens, invitations, compose address suggestions and a Settings
+card. They have unit tests, and CalDAV has live tests; neither has been tried
+by hand in the app, and CardDAV has no live test yet. This is phase 5, moved
+ahead of mobile so that a desktop user with no Forward Email account gets
+Calendar and Contacts as well as mail.
 
 ### Built in the webview
 
@@ -779,8 +780,18 @@ user with no Forward Email account gets Calendar and Contacts as well as mail.
 - Settings, Mail Server section: `DavServerCard.svelte` (address, username,
   password defaulting to the incoming one, checked before it is saved).
 - App Lock and sign-out close the DAV handle with the IMAP and SMTP ones.
-- Not built: offering the calendar server during IMAP sign-in, SRV
-  discovery, OAuth (Google) for CalDAV, CardDAV in the Contacts screen.
+- `src/backends/contacts.ts`: `ContactsBackend` with `forwardEmailContacts`
+  (the same calls, 500 a page, and an explicit auth header for the compose
+  address cache) and `DavContacts`, which uses the first address book in the
+  home. `Contacts.svelte` and `contact-cache.js` call only this. A card
+  without a UID gets one before it is stored (RFC 6352 section 5.1 requires
+  it), and an edited card keeps the UID it had. Records carry `full_name`,
+  `emails`, `phone_numbers` and the vCard in `content`, read with ical.js.
+- Capabilities: `contacts` is true for an IMAP account whose saved server has
+  an address book. A server with only one of the two is accepted.
+- Not built: offering the server during IMAP sign-in, SRV discovery, OAuth
+  (Google) for CalDAV and CardDAV, choosing among several address books, and
+  a CardDAV live test (needs Radicale or Baïkal).
 
 ### What the screens already expect
 

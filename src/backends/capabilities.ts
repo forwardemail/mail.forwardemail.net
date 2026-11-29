@@ -2,9 +2,9 @@
  * What an account's server can do, without building its backend.
  *
  * The UI asks this to decide what to show: an account on a custom IMAP server
- * has mail, and Calendar only when a CalDAV server was saved for it
- * (dav-account.ts). Without one, Calendar, Contacts and Filters would only
- * ever show an error.
+ * has mail, and Calendar and Contacts only when its saved CalDAV/CardDAV
+ * server has them (dav-account.ts). Without one, Calendar, Contacts and
+ * Filters would only ever show an error.
  */
 
 import { writable } from 'svelte/store';
@@ -50,9 +50,8 @@ export const IMAP_CAPABILITIES: Readonly<BackendCapabilities> = Object.freeze({
 export function capabilitiesFor(account?: string | null): Readonly<BackendCapabilities> {
   if (!imapSettingsFor(account)) return FORWARD_EMAIL_CAPABILITIES;
   const dav = davSettingsFor(account);
-  // Contacts over CardDAV is not wired to the Contacts screen yet.
-  if (dav?.calendars) return { ...IMAP_CAPABILITIES, calendar: true };
-  return IMAP_CAPABILITIES;
+  if (!dav) return IMAP_CAPABILITIES;
+  return { ...IMAP_CAPABILITIES, calendar: dav.calendars, contacts: dav.contacts };
 }
 
 /**
