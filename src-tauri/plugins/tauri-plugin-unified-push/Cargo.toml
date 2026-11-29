@@ -6,6 +6,12 @@ authors = ["Forward Email <support@forwardemail.net>"]
 license = "BUSL-1.1"
 edition = "2021"
 rust-version = "1.77.2"
+# Named, as in the other plugins here, although build.rs is found without it.
+# Dependabot checks out the manifests without the files beside them. With no
+# build.rs on disk and none named, cargo refuses the manifest ("links to ...
+# but does not have a custom build script"), and every Cargo update failed.
+# A named build script is accepted there.
+build = "build.rs"
 links = "tauri-plugin-unified-push"
 
 [dependencies]
