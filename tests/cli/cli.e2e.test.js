@@ -382,7 +382,19 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
     await session.waitFor('Welcome to Forward Email!');
     session.click('Calendar');
     const screen = await session.waitFor('Team Meeting', { label: 'the event in the month grid' });
-    expect(screen).toContain('Lunch with');
+    // The demo lunch is a week from today (src/utils/demo-data.js). The grid
+    // shows this month in whole weeks from Sunday, so in the last days of a
+    // month the lunch is past its end, and must not be drawn in it.
+    const today = new Date();
+    const lunch = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7);
+    const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    const gridEnd = new Date(
+      monthEnd.getFullYear(),
+      monthEnd.getMonth(),
+      monthEnd.getDate() + (6 - monthEnd.getDay()),
+    );
+    if (lunch <= gridEnd) expect(screen).toContain('Lunch with');
+    else expect(screen).not.toContain('Lunch with');
 
     // Opening an event shows it, and the client keeps running
     session.click('Team Meeting');
