@@ -36,6 +36,32 @@
   </screenshots>
   <!-- scripts/sync-version.cjs prepends a release entry on every version bump. -->
   <releases>
+    <release version="1.1.0" date="2026-11-29">
+      <description>
+        <p>New</p>
+        <ul>
+          <li>Decrypt and sign with a YubiKey or smartcard through the system GnuPG (#149)</li>
+          <li>Make the global shortcut configurable (#146)</li>
+          <li>Customizable quick action buttons in the message view (#165)</li>
+          <li>Message details colour SPF, DKIM and DMARC by result and show the message size. A new Reading setting chooses what opens after you archive, delete or move a message</li>
+        </ul>
+        <p>Fixes</p>
+        <ul>
+          <li>Keep decrypted mail off disk unless App Lock is on (#148)</li>
+          <li>Secret-scan job</li>
+          <li>Show messages from before September 2001 in their real year (#153)</li>
+          <li>Undo send is now reliable when the app is in the background or open in more than one tab</li>
+          <li>Require a native confirmation before the app may use GnuPG</li>
+          <li>Bound the session decrypt cache and keep encrypted subjects out of the search index</li>
+          <li>Signatures checked through GnuPG now show as verified only for keys you trust in your keyring</li>
+          <li>Show an encrypted message's real subject in the reader when App Lock is off</li>
+          <li>Draw Reply in the terminal client's quick action bar and fix the CLI tests</li>
+          <li>Signing in with an address at an internationalized domain (such as præstehaven.dk) now works in the iOS and desktop apps</li>
+          <li>Let Dependabot update Cargo again and skip the two patched npm packages</li>
+          <li>Pin tauri to the vendored version so lockfile updates cannot drop it</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.0.14" date="2026-11-21">
       <description>
         <p>Fixes</p>

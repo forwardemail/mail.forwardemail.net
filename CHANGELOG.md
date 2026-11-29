@@ -6,6 +6,30 @@ release notes are taken from here. To change what a commit says, add a
 `Release-note: <text>` line to its message (or `Release-note: none` to leave
 it out).
 
+## 1.1.0 (2026-11-29)
+
+### New
+
+- Decrypt and sign with a YubiKey or smartcard through the system GnuPG (#149)
+- Make the global shortcut configurable (#146) _(Desktop)_
+- Customizable quick action buttons in the message view (#165)
+- Message details colour SPF, DKIM and DMARC by result and show the message size. A new Reading setting chooses what opens after you archive, delete or move a message
+
+### Fixes
+
+- Keep decrypted mail off disk unless App Lock is on (#148)
+- Secret-scan job
+- Show messages from before September 2001 in their real year (#153)
+- Undo send is now reliable when the app is in the background or open in more than one tab
+- Require a native confirmation before the app may use GnuPG
+- Bound the session decrypt cache and keep encrypted subjects out of the search index
+- Signatures checked through GnuPG now show as verified only for keys you trust in your keyring
+- Show an encrypted message's real subject in the reader when App Lock is off
+- Draw Reply in the terminal client's quick action bar and fix the CLI tests
+- Signing in with an address at an internationalized domain (such as præstehaven.dk) now works in the iOS and desktop apps
+- Let Dependabot update Cargo again and skip the two patched npm packages
+- Pin tauri to the vendored version so lockfile updates cannot drop it
+
 ## 1.0.14 (2026-11-21)
 
 ### Fixes
