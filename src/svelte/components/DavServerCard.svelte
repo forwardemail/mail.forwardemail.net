@@ -1,10 +1,12 @@
 <script lang="ts">
   /**
-   * The calendar server (CalDAV) of an account on a custom IMAP server.
+   * The calendar and contacts server (CalDAV and CardDAV) of an account on a
+   * custom IMAP server.
    *
-   * A Forward Email account keeps its calendars on Forward Email, so this
-   * card is only shown for accounts on a custom server. Saving checks the
-   * server first and keeps what it found, so Calendar appears right away.
+   * A Forward Email account keeps its calendars and contacts on Forward Email,
+   * so this card is only shown for accounts on a custom server. Saving checks
+   * the server first and keeps what it found, so Calendar and Contacts appear
+   * right away.
    * The settings are kept on this device with the account (dav-account.ts).
    *
    * Desktop only, and only where the email frame is isolated from the app,
@@ -27,6 +29,7 @@
   } from '../../backends/dav-account';
   import { closeDavAccount, testDavServer, type DavFound } from '../../backends/dav-engine';
   import { resetCalendarBackend } from '../../backends/calendar';
+  import { resetContactsBackend } from '../../backends/contacts';
   import { davErrorText } from '../../backends/dav-errors';
   import { mailEngineEnabled } from '../../backends/engine-bridge';
 
@@ -109,8 +112,8 @@
     }
     try {
       const result = await testDavServer(server);
-      if (!result.calendars) {
-        error = 'The server signed you in but has no calendars for this account.';
+      if (!result.calendars && !result.contacts) {
+        error = 'The server signed you in but has no calendars or address books for this account.';
         return null;
       }
       return { server, result };
@@ -143,9 +146,10 @@
         calendars: checked.result.calendars,
         contacts: checked.result.contacts,
       };
-      // The engine and the calendar still hold the old server.
+      // The engine, the calendar and the address book still hold the old server.
       await closeDavAccount(account);
       resetCalendarBackend(account);
+      resetContactsBackend(account);
       if (!saveDavSettings(account, settings)) {
         error = 'The settings could not be saved. Unlock the app and try again.';
         return;
@@ -153,18 +157,23 @@
       saved = settings;
       editing = false;
       password = '';
-      onToast?.('Calendar server saved. Calendar is now available for this account.', 'success');
+      onToast?.(`${foundText(settings)} now available for this account.`, 'success');
     } finally {
       busy = '';
     }
   };
 
   const remove = async () => {
-    if (!confirm('Remove the calendar server? Calendar will no longer show for this account.')) {
+    if (
+      !confirm(
+        'Remove the calendar and contacts server? Calendar and Contacts will no longer show for this account.',
+      )
+    ) {
       return;
     }
     await closeDavAccount(account);
     resetCalendarBackend(account);
+    resetContactsBackend(account);
     if (!saveDavSettings(account, null)) {
       onToast?.('The settings could not be changed. Unlock the app and try again.', 'error');
       return;
@@ -172,8 +181,16 @@
     saved = null;
     editing = false;
     fillForm();
-    onToast?.('Calendar server removed', 'success');
+    onToast?.('Calendar and contacts server removed', 'success');
   };
+
+  /** "Calendar and Contacts are", "Calendar is" or "Contacts are". */
+  const foundText = (found: { calendars: boolean; contacts: boolean }) =>
+    found.calendars && found.contacts
+      ? 'Calendar and Contacts are'
+      : found.calendars
+        ? 'Calendar is'
+        : 'Contacts are';
 
   const host = (value: string) => {
     try {
@@ -187,9 +204,9 @@
 {#if allowed && incoming}
   <Card.Root data-testid="dav-server">
     <Card.Header>
-      <Card.Title>Calendar server</Card.Title>
+      <Card.Title>Calendar and contacts server</Card.Title>
       <Card.Description>
-        Add your provider's CalDAV server to use Calendar with {account}.
+        Add your provider's CalDAV and CardDAV server to use Calendar and Contacts with {account}.
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-3">
@@ -200,7 +217,11 @@
         >
           <div class="min-w-0">
             <p class="truncate font-mono text-sm">{host(saved.url)}</p>
-            <p class="truncate text-sm text-muted-foreground">Signed in as {saved.username}</p>
+            <p class="truncate text-sm text-muted-foreground">
+              {[saved.calendars && 'Calendar', saved.contacts && 'Contacts']
+                .filter(Boolean)
+                .join(' and ')}, signed in as {saved.username}
+            </p>
           </div>
           <div class="flex shrink-0 gap-2">
             <Button
@@ -227,7 +248,7 @@
             <Label for="dav-url">Server address</Label>
             <Input
               id="dav-url"
-              placeholder="https://caldav.example.com"
+              placeholder="https://dav.example.com"
               autocomplete="off"
               autocapitalize="off"
               spellcheck="false"
@@ -235,7 +256,7 @@
               oninput={() => (found = null)}
             />
             <p class="text-xs text-muted-foreground">
-              Usually just your provider's domain. The calendars on it are found from there.
+              Usually just your provider's domain. Calendars and address books are found from there.
             </p>
           </div>
           <div class="space-y-1.5">
@@ -273,7 +294,7 @@
             <p class="text-sm text-destructive" role="alert">{error}</p>
           {:else if found}
             <p class="text-sm text-muted-foreground" role="status">
-              The server accepted the sign-in and has calendars for this account.
+              The server accepted the sign-in. {foundText(found)} available on it.
             </p>
           {/if}
           <div class="flex flex-wrap gap-2">
@@ -305,14 +326,14 @@
             editing = true;
           }}
         >
-          Add a calendar server
+          Add a calendar and contacts server
         </Button>
       {/if}
 
       <p class="text-sm text-muted-foreground">
         The settings are checked when you save them and kept on this device only, protected by App
-        Lock. Calendars are read from your server while this app is open; nothing about them goes to
-        Forward Email.
+        Lock. Calendars and contacts are read from your server while this app is open; nothing about
+        them goes to Forward Email.
       </p>
     </Card.Content>
   </Card.Root>

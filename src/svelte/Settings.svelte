@@ -3544,8 +3544,9 @@
             </dl>
             <p class="mt-4 text-sm text-muted-foreground">
               To change these, sign out of this account under General and sign in again. Settings
-              and labels for this account are kept on this device. Calendar is available once a
-              calendar server is added below. Contacts and Filters are not available for it yet.
+              and labels for this account are kept on this device. Calendar and Contacts are
+              available once a calendar and contacts server is added below. Filters are not
+              available for it yet.
             </p>
           </Card.Content>
         </Card.Root>

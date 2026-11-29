@@ -1368,14 +1368,18 @@ viewModel.navigate = (path, options) => {
     return;
   }
 
-  // An account on a custom IMAP server has no calendar or contacts. Their
-  // links are hidden for it, but a shortcut, a notification or an old link
-  // can still ask for the page, which would only show a failed request.
+  // An account on a custom IMAP server has Calendar and Contacts only when a
+  // server for them is saved. Their links are hidden otherwise, but a
+  // shortcut, a notification or an old link can still ask for the page,
+  // which would only show a failed request.
   if (targetRoute === 'calendar' || targetRoute === 'contacts') {
     const offered = capabilitiesFor(Local.get('email'));
     if (targetRoute === 'calendar' ? !offered.calendar : !offered.contacts) {
+      const what = targetRoute === 'calendar' ? 'Calendar' : 'Contacts';
       toasts?.show?.(
-        `${targetRoute === 'calendar' ? 'Calendar' : 'Contacts'} needs a Forward Email account.`,
+        `To use ${what} with this account, add your provider's ${
+          targetRoute === 'calendar' ? 'calendar' : 'contacts'
+        } server in Settings under Mail Server.`,
         'info',
       );
       return;
