@@ -1185,3 +1185,7 @@ fn a_sign_in_nobody_finishes_times_out_and_frees_the_port() {
         assert!(stray.await.unwrap().contains(" 404"));
     });
 }
+
+/// Calendars against a CalDAV server, run by the same script.
+#[path = "live_dav.rs"]
+mod dav;

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Runs the Rust mail engine's tests against a real IMAP and SMTP server.
+ * Runs the Rust mail engine's tests against a real IMAP and SMTP server,
+ * and its calendar tests against a CalDAV server (dav-test-server.mjs).
  *
  * The server is ImapKit: in memory, strict about the RFCs, and reset to the
  * mailboxes below before each test. This starts it on free local ports,
@@ -14,6 +15,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import imapkit from 'imapkit';
+import { startDavServer } from './dav-test-server.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -143,6 +145,7 @@ const server = imapkit({
   rest: { port: 0, host: '127.0.0.1' },
 });
 await server.start(0, '127.0.0.1');
+const dav = await startDavServer();
 
 const smtp = server.smtpServer?.server ?? server.smtpServer;
 const env = {
@@ -151,8 +154,11 @@ const env = {
   MAIL_TEST_SMTP_PORT: String(smtp.address().port),
   MAIL_TEST_CONTROL_PORT: String(server.restServer.address().port),
   MAIL_TEST_OAUTH_PORT: String(server.oauthServer.address().port),
+  MAIL_TEST_DAV_PORT: String(dav.port),
+  MAIL_TEST_DAV_CONTROL_PORT: String(dav.controlPort),
 };
 
+// mail::live covers mail and calendars (mail::live::dav).
 const filter = process.argv[2] ? `mail::live::${process.argv[2]}` : 'mail::live';
 const cargo = spawn(
   'cargo',
@@ -163,5 +169,6 @@ const cargo = spawn(
 
 cargo.on('exit', async (code, signal) => {
   await server.stop().catch(() => {});
+  await dav.stop().catch(() => {});
   process.exit(signal ? 1 : (code ?? 1));
 });

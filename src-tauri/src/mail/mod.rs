@@ -16,6 +16,7 @@
 //! - no command returns a password
 
 mod autoconfig;
+mod dav;
 mod error;
 mod imap;
 mod lean;
@@ -85,6 +86,8 @@ pub struct MailState {
     counter: AtomicU64,
     /// Held while a sign-in page is open, so there is one at a time.
     signing_in: Mutex<()>,
+    /// Calendar and contacts servers, by handle (dav.rs).
+    davs: Mutex<HashMap<String, Arc<dav::DavAccount>>>,
 }
 
 /// Count one more event in the last minute, or refuse it.
@@ -132,6 +135,15 @@ impl MailState {
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         format!("mail-{n}-{nanos:x}")
+    }
+
+    async fn dav(&self, handle: &str) -> Result<Arc<dav::DavAccount>, MailError> {
+        self.davs
+            .lock()
+            .await
+            .get(handle)
+            .cloned()
+            .ok_or_else(|| MailError::new("handle", "This calendar server is not connected"))
     }
 
     async fn account(&self, handle: &str) -> Result<Arc<Account>, MailError> {
@@ -726,6 +738,173 @@ pub async fn smtp_send(
     }
     state.note_send()?;
     smtp::send(&settings, &from, &recipients, &bytes).await
+}
+
+/// Sign in to a calendar and contacts server and say what it has, to check
+/// settings before they are saved.
+#[tauri::command]
+pub async fn dav_test(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    dav: dav::DavSettings,
+) -> Result<dav::Found, MailError> {
+    main_only(&window)?;
+    state.note_sign_in()?;
+    Ok(dav::discover(&dav, dav::system_connect()).await?.found())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DavOpened {
+    handle: String,
+    #[serde(flatten)]
+    found: dav::Found,
+}
+
+/// Sign in, keep what discovery found, and return the handle the other
+/// calendar and contacts commands take.
+#[tauri::command]
+pub async fn dav_open(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    dav: dav::DavSettings,
+) -> Result<DavOpened, MailError> {
+    main_only(&window)?;
+    state.note_sign_in()?;
+    let account = dav::discover(&dav, dav::system_connect()).await?;
+    let found = account.found();
+    let mut davs = state.davs.lock().await;
+    if davs.len() >= MAX_ACCOUNTS {
+        return Err(MailError::new("rate", "Too many accounts are connected"));
+    }
+    let handle = state.new_handle();
+    davs.insert(handle.clone(), Arc::new(account));
+    Ok(DavOpened { handle, found })
+}
+
+/// Forget a calendar server and its password.
+#[tauri::command]
+pub async fn dav_close(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+) -> Result<(), MailError> {
+    main_only(&window)?;
+    state.davs.lock().await.remove(&handle);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn dav_collections(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    kind: dav::Kind,
+) -> Result<Vec<dav::Collection>, MailError> {
+    main_only(&window)?;
+    state.dav(&handle).await?.collections(kind).await
+}
+
+#[tauri::command]
+pub async fn dav_changes(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    kind: dav::Kind,
+    href: String,
+    token: Option<String>,
+) -> Result<dav::Changes, MailError> {
+    main_only(&window)?;
+    state
+        .dav(&handle)
+        .await?
+        .changes(kind, &href, token.as_deref())
+        .await
+}
+
+#[tauri::command]
+pub async fn dav_get(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    kind: dav::Kind,
+    collection: String,
+    hrefs: Vec<String>,
+) -> Result<Vec<dav::Fetched>, MailError> {
+    main_only(&window)?;
+    state
+        .dav(&handle)
+        .await?
+        .get(kind, &collection, &hrefs)
+        .await
+}
+
+/// Create (no etag) or replace one event or contact. Returns its new etag
+/// when the server gives one.
+#[tauri::command]
+pub async fn dav_put(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    kind: dav::Kind,
+    href: String,
+    data: String,
+    etag: Option<String>,
+) -> Result<Option<String>, MailError> {
+    main_only(&window)?;
+    if data.is_empty() || data.len() > MAX_APPEND_BYTES {
+        return Err(MailError::input("The item is empty or too large"));
+    }
+    state.dav(&handle).await?.put(kind, &href, data, etag).await
+}
+
+#[tauri::command]
+pub async fn dav_delete(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    kind: dav::Kind,
+    href: String,
+    etag: String,
+) -> Result<(), MailError> {
+    main_only(&window)?;
+    state.dav(&handle).await?.delete(kind, &href, etag).await
+}
+
+#[tauri::command]
+pub async fn dav_create_calendar(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    href: String,
+    name: String,
+    color: Option<String>,
+) -> Result<(), MailError> {
+    main_only(&window)?;
+    state
+        .dav(&handle)
+        .await?
+        .create_calendar(&href, &name, color.as_deref())
+        .await
+}
+
+/// Rename ("name") or recolour ("color") a calendar or address book.
+#[tauri::command]
+pub async fn dav_set_property(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    kind: dav::Kind,
+    href: String,
+    property: String,
+    value: Option<String>,
+) -> Result<(), MailError> {
+    main_only(&window)?;
+    state
+        .dav(&handle)
+        .await?
+        .set_property(kind, &href, &property, value.as_deref())
+        .await
 }
 
 #[cfg(test)]

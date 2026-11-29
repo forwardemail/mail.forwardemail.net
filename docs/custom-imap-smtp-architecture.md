@@ -747,8 +747,10 @@ with server-side Sent handling.
 
 ## 6. Calendar and Contacts over CalDAV and CardDAV
 
-Status: designed 2026-11-29, not built. This is phase 5, moved ahead of
-mobile so that a desktop user with no Forward Email account gets Calendar and
+Status on 2026-11-29: the Rust engine part is built and passes live tests
+against a CalDAV server; the webview side (the seam below, the screens,
+sign-in and Settings) is not built yet. This is phase 5, moved ahead of mobile
+so that a desktop user with no Forward Email account gets Calendar and
 Contacts as well as mail.
 
 ### What the screens already expect
@@ -783,32 +785,55 @@ its `etag`.
 
 ### Rust engine: `src-tauri/src/mail/dav.rs`
 
-HTTP goes through `reqwest` (already in the tree through the updater) with the
-same certificate rules as IMAP: the operating system's store, no "accept
-anyway". XML is parsed in Rust with `quick-xml`, which expands no external
-entities, and the webview gets JSON. The webview never builds or reads DAV
-XML and never sees a server URL it could change.
+Requests and replies come from [libdav](https://git.sr.ht/~whynothugo/libdav)
+(ISC, pinned to 0.11.2), by the author of vdirsyncer and pimsync. It is used
+only through its I/O-free request layer (`DavRequest`): each request type
+builds an `http::Request` and parses the reply, and the engine does the
+sending. Replies are parsed with `roxmltree`, which refuses DTDs. The webview
+never builds or reads DAV XML and never sees a server URL it could change.
+
+The sending is `hyper` over the engine's own connection code (`net.rs`), so
+DAV gets the IMAP rules unchanged: TLS always, the operating system's
+certificate store, no "accept anyway", and no address on this machine or the
+local network unless the user allowed it. Replies are capped at 32 MB and
+each request at 60 seconds. `hyper`, `hyper-util`, `http` and
+`http-body-util` were already compiled in for the updater.
+
+Calendars are created with MKCALENDAR (RFC 4791), sent through libdav's
+request trait. libdav itself uses Extended MKCOL (RFC 5689), which
+caldav-adapter (the CalDAV code Forward Email runs) does not accept; MKCOL is
+tried only when a server answers MKCALENDAR with 405 or 501.
 
 Commands, all main window only and all behind the build switch:
 
-| Command                                  | Does                                                                                                                                  |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `dav_discover(email)`                    | RFC 6764: `/.well-known/caldav` and `carddav` on the address's domain, then SRV `_caldavs._tcp`. Address only, like `mail_autoconfig` |
-| `dav_test(settings)`                     | Signs in, finds the principal and the calendar and address book home sets. Returns what it found                                      |
-| `dav_open(settings)`                     | Same as test, keeps the result, returns a handle                                                                                      |
-| `dav_close(handle)`                      | Drops the handle and its password                                                                                                     |
-| `dav_collections(handle, kind)`          | PROPFIND depth 1 on the home set: href, name, colour, ctag, sync token, supported components                                          |
-| `dav_changes(handle, collection, token)` | `sync-collection` REPORT (RFC 6578). Falls back to an etag listing when the server has no sync support                                |
-| `dav_get(handle, collection, hrefs)`     | `calendar-multiget` / `addressbook-multiget` REPORT, in batches                                                                       |
-| `dav_put(handle, href, body, etag?)`     | PUT with `If-Match` (update) or `If-None-Match: *` (create). Returns the new etag                                                     |
-| `dav_delete(handle, href, etag)`         | DELETE with `If-Match`                                                                                                                |
-| `dav_mkcol` / `dav_proppatch`            | Create a calendar (MKCALENDAR), rename or recolour it                                                                                 |
+| Command                                                  | Does                                                                                                                     |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `dav_test(dav)`                                          | Signs in and finds the principal and the calendar and address book homes. Says which it found. Rate limited like sign-in |
+| `dav_open(dav)`                                          | Same, keeps the result, returns a handle and what was found                                                              |
+| `dav_close(handle)`                                      | Drops the handle and its password                                                                                        |
+| `dav_collections(handle, kind)`                          | The calendars or address books: href, name, colour, description, order, sync token, whether it supports sync             |
+| `dav_changes(handle, kind, href, token?)`                | `sync-collection` (RFC 6578). No token, a refused token or no sync support gives a full etag listing with `full: true`   |
+| `dav_get(handle, kind, collection, hrefs)`               | `calendar-multiget` / `addressbook-multiget`, up to 50 hrefs a call                                                      |
+| `dav_put(handle, kind, href, data, etag?)`               | PUT with `If-Match` (replace) or `If-None-Match: *` (create). Returns the new etag when the server gives one             |
+| `dav_delete(handle, kind, href, etag)`                   | DELETE with `If-Match`. Already gone counts as done                                                                      |
+| `dav_create_calendar(handle, href, name, color?)`        | MKCALENDAR, with Extended MKCOL as the fallback                                                                          |
+| `dav_set_property(handle, kind, href, property, value?)` | PROPPATCH of the name, or a calendar's colour                                                                            |
 
-**Hosts.** A handle may only reach the hosts found while it was opened,
-including where a redirect went during discovery (iCloud answers on
-`caldav.icloud.com` and moves each user to a `pNN-caldav.icloud.com` host).
-Every later request is checked against that list. An href in a server reply
-that points anywhere else is dropped.
+`kind` is `calendar` or `contacts`. Errors have the same shape as the mail
+commands: `auth` (401), `conflict` (412), `missing` (404/410),
+`unsupported`, `quota` (507), `forbidden`, `input`.
+
+**Where a handle can reach.** Discovery starts at the address the user gave;
+for a bare host it also tries `/.well-known/caldav` and
+`/.well-known/carddav`. Redirects are followed to https only, at most five.
+The calendar and address book homes keep the host they were found on (iCloud
+answers on `caldav.icloud.com` and moves each user to a `pNN-caldav.icloud.com`
+host). After that, every href from the webview has to be inside one of those
+homes: no `..` or `.` segments, no query, no line breaks. An href in a server
+reply that points outside the home is dropped.
+
+Not built yet: SRV lookup (`_caldavs._tcp`, RFC 6764). DNS is unsigned, so
+it would come last, as it does for mail autoconfig.
 
 ### Sync
 
@@ -863,12 +888,26 @@ live tests rather than a special case in code where possible.
 
 ### Tests
 
-- Unit tests for `DavCalendar` and `DavContacts` against a stand-in engine,
-  as for `ImapBackend`.
-- Rust tests for the XML parsing with replies captured from real servers.
-- Live tests in the style of `pnpm test:mail-engine`, against Radicale and
-  Baïkal (sabre/dav, the code behind Nextcloud's calendar), so that a lenient
-  server and a strict one are both covered.
+- `cargo test --lib mail::dav`: address checks, the home boundary, redirects,
+  hosts kept across a move, and status codes as error kinds.
+- `pnpm test:mail-engine` also starts `scripts/dav-test-server.mjs`:
+  [caldav-adapter](https://github.com/forwardemail/caldav-adapter) (MIT,
+  maintained by Forward Email, a dev dependency like ImapKit) on Koa, with
+  in-memory storage reset before each test and a plain HTTP control port.
+  `src-tauri/src/mail/live_dav.rs` runs discovery from a bare host, a wrong
+  password, listing calendars, a full read then only what changed (including
+  a removal), a stale etag refused with the server copy intact, create over
+  an existing event refused, creating and renaming a calendar, and the
+  account boundary.
+- Found by the first run: caldav-adapter does not accept Extended MKCOL
+  (hence MKCALENDAR above), and `net.rs` connects to the first address DNS
+  returns only, with no fallback to the next. `localhost` resolving to `::1`
+  first while a server listens on `127.0.0.1` fails; the tests use
+  `127.0.0.1`. This applies to IMAP and SMTP too.
+- Still to do: CardDAV has no live test. caldav-adapter is CalDAV only and no
+  published CardDAV test server was found; Radicale or Baïkal (sabre/dav) is
+  the plan, which needs Docker or a local install. Unit tests for
+  `DavCalendar` and `DavContacts` come with the webview side.
 
 ## Nothing goes to Forward Email
 
