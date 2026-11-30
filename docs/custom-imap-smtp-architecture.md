@@ -1116,6 +1116,29 @@ The test server's certificate is its own, so these tests connect with a
 verifier that exists only in test builds. The engine itself only ever trusts
 the operating system's certificate store.
 
+### Against Forward Email's servers
+
+`pnpm test:forward-email` runs the engine against Forward Email's own hosts
+with an account of yours (`src-tauri/src/mail/live_forward_email.rs`). It
+uses the operating system's certificate store and the real DNS lookups, as
+the app does. It checks that the lookups suggest imap., smtp., caldav. and
+carddav.forwardemail.net, signs in to IMAP and lists the folders, signs in to
+SMTP without sending, and finds the calendar and address book homes. With
+`FE_LIVE_WRITE=1` it also sends one message to the account itself, waits for
+it in the inbox and deletes it.
+
+`FE_LIVE_EMAIL` names the alias. The generated password is asked for without
+echoing it, or read from `FE_LIVE_PASSWORD`. The script refuses to run when
+`CI` is set, and a plain `cargo test` skips these tests.
+
+### A test copy of the desktop app
+
+`pnpm tauri:build:test` builds a debug app named "Forward Email Test" with
+the identifier `net.forwardemail.mail.test` (`src-tauri/tauri.test.conf.json`).
+It keeps its own storage, so accounts added while testing never reach the
+installed app, and the installed app does not take over its launch. Debug
+builds have custom servers switched on.
+
 ### In the desktop app
 
 `e2e-webview/specs/custom-server.spec.ts` drives the real app over
