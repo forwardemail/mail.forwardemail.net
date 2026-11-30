@@ -22,6 +22,8 @@ mod imap;
 mod lean;
 #[cfg(test)]
 mod live;
+#[cfg(test)]
+mod live_forward_email;
 mod net;
 mod oauth;
 mod smtp;
