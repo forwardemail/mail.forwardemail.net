@@ -147,13 +147,13 @@ function fakeServer() {
 
 let server: ReturnType<typeof fakeServer>;
 
-const signInAda = (dav: Record<string, unknown> | null) => {
+const signInAda = (caldav: Record<string, unknown> | null) => {
   h.accounts = [
     {
       email: ADA,
       kind: 'imap',
       imap: { host: 'mail.example.org', port: 993, security: 'tls', username: ADA, password: 'pw' },
-      ...(dav ? { dav } : {}),
+      ...(caldav ? { caldav } : {}),
     },
   ];
 };
@@ -162,13 +162,7 @@ beforeEach(() => {
   server = fakeServer();
   setMailEngineForTests(server.invoke);
   h.remoteRequest.mockReset();
-  signInAda({
-    url: 'https://dav.example.org',
-    username: ADA,
-    password: 'pw',
-    calendars: true,
-    contacts: false,
-  });
+  signInAda({ url: 'https://caldav.example.org', username: ADA });
   resetCalendarBackend(ADA);
 });
 
@@ -194,6 +188,11 @@ describe('which calendar an account has', () => {
     await backend.listCalendars();
     await backend.listEvents(null);
     expect(h.remoteRequest).not.toHaveBeenCalled();
+    // No password was saved for it, so the incoming mail password is used.
+    expect(server.calls.find((c) => c.cmd === 'dav_open')!.args).toMatchObject({
+      kind: 'calendar',
+      dav: { url: 'https://caldav.example.org', password: 'pw' },
+    });
   });
 });
 

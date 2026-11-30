@@ -2,13 +2,13 @@
  * What an account's server can do, without building its backend.
  *
  * The UI asks this to decide what to show: an account on a custom IMAP server
- * has mail, and Calendar and Contacts only when its saved CalDAV/CardDAV
- * server has them (dav-account.ts). Without one, Calendar, Contacts and
- * Filters would only ever show an error.
+ * has mail, Calendar only once a calendar (CalDAV) server is saved for it,
+ * and Contacts only once a contacts (CardDAV) server is (dav-account.ts).
+ * Without them, Calendar, Contacts and Filters would only ever show an error.
  */
 
 import { writable } from 'svelte/store';
-import { davSettingsFor } from './dav-account';
+import { storedDavServerFor } from './dav-account';
 import { imapSettingsFor } from './imap-account';
 import type { BackendCapabilities } from './types';
 
@@ -49,14 +49,15 @@ export const IMAP_CAPABILITIES: Readonly<BackendCapabilities> = Object.freeze({
 
 export function capabilitiesFor(account?: string | null): Readonly<BackendCapabilities> {
   if (!imapSettingsFor(account)) return FORWARD_EMAIL_CAPABILITIES;
-  const dav = davSettingsFor(account);
-  if (!dav) return IMAP_CAPABILITIES;
-  return { ...IMAP_CAPABILITIES, calendar: dav.calendars, contacts: dav.contacts };
+  const calendar = Boolean(storedDavServerFor(account, 'calendar'));
+  const contacts = Boolean(storedDavServerFor(account, 'contacts'));
+  if (!calendar && !contacts) return IMAP_CAPABILITIES;
+  return { ...IMAP_CAPABILITIES, calendar, contacts };
 }
 
 /**
- * Bumped when an account's servers change on this device (a calendar server
- * saved or removed), so screens that derive what to show from
+ * Bumped when an account's servers change on this device (a calendar or
+ * contacts server saved or removed), so screens that derive what to show from
  * `capabilitiesFor` read it again without a change of account.
  */
 export const capabilitiesVersion = writable(0);

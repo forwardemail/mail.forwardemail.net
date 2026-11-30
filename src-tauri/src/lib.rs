@@ -1444,6 +1444,8 @@ pub fn run() {
             #[cfg(desktop)]
             mail::mail_autoconfig,
             #[cfg(desktop)]
+            mail::dav_autoconfig,
+            #[cfg(desktop)]
             mail::mail_test,
             #[cfg(desktop)]
             mail::mail_open,

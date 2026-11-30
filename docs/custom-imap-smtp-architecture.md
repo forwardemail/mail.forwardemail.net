@@ -771,15 +771,32 @@ Calendar and Contacts as well as mail.
   `component_type`, ...). A time with a TZID is converted with
   `zonedWallClockToUTC`, not ical.js, which treats an unregistered zone as
   floating.
-- `src/backends/dav-account.ts`: the `dav` field on the account record (url,
-  username, password, allowLocal, and whether calendars and contacts were
-  found). `src/backends/dav-engine.ts`: handles and the command wrappers.
-- Capabilities: `calendar` is true for an IMAP account whose saved server has
-  calendars. `capabilitiesVersion` is bumped on save so the tab appears
-  without a restart.
-- Settings, Mail Server section: `DavServerCard.svelte` (address, username,
-  password defaulting to the incoming one, checked before it is saved).
-- App Lock and sign-out close the DAV handle with the IMAP and SMTP ones.
+- The calendar server and the contacts server are set apart. Providers often
+  put them on different hosts (Forward Email has `caldav.forwardemail.net`
+  and `carddav.forwardemail.net`, Fastmail and some self-hosted setups split
+  the same way), sometimes with a different app password for each.
+- `src/backends/dav-account.ts`: the `caldav` and `carddav` fields on the
+  account record, each optional (url, username, allowLocal, and a password
+  only when it differs from the incoming mail one; without it the incoming
+  mail password is used, so changing that does not leave these behind). A
+  record written before the split (`dav`, one server with what it had) is
+  read as the same server for each kind it had, and moved to the two fields
+  the first time either is saved or removed.
+- `src/backends/dav-engine.ts`: one handle per account and kind, opened with
+  `dav_open(dav, kind)`, which looks for that home only. Changing one server
+  closes only its handle.
+- Capabilities: `calendar` is true for an IMAP account with a calendar server
+  saved, `contacts` with a contacts server saved. Without them the Calendar
+  and Contacts buttons, tabs and screens stay hidden, and an old link or
+  shortcut gets a toast pointing to Settings. `capabilitiesVersion` is bumped
+  on save so the tab appears without a restart.
+- Settings, Mail Server section: `DavServerCard.svelte` twice, "Calendar
+  server" and "Contacts server" (address, username, password defaulting to
+  the incoming one, checked before it is saved). "Look up" fills the address
+  from `dav_autoconfig`. `dav_test` still looks for both homes, so when the
+  server entered for one has the other too and none is set for it, the card
+  offers to use it for both.
+- App Lock and sign-out close the DAV handles with the IMAP and SMTP ones.
 - `src/backends/contacts.ts`: `ContactsBackend` with `forwardEmailContacts`
   (the same calls, 500 a page, and an explicit auth header for the compose
   address cache) and `DavContacts`, which uses the first address book in the
@@ -787,9 +804,8 @@ Calendar and Contacts as well as mail.
   without a UID gets one before it is stored (RFC 6352 section 5.1 requires
   it), and an edited card keeps the UID it had. Records carry `full_name`,
   `emails`, `phone_numbers` and the vCard in `content`, read with ical.js.
-- Capabilities: `contacts` is true for an IMAP account whose saved server has
-  an address book. A server with only one of the two is accepted.
-- Not built: offering the server during IMAP sign-in, SRV discovery, OAuth
+- Not built: offering the servers during IMAP sign-in, the SRV TXT `path`
+  record (discovery uses the host's well-known path instead), OAuth
   (Google) for CalDAV and CardDAV, choosing among several address books, and
   a CardDAV live test (needs Radicale or Baïkal).
 
@@ -848,8 +864,9 @@ Commands, all main window only and all behind the build switch:
 
 | Command                                                  | Does                                                                                                                     |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `dav_autoconfig(email)`                                  | Suggests the calendar and contacts server addresses from DNS only (below). Rate limited like mail autoconfig             |
 | `dav_test(dav)`                                          | Signs in and finds the principal and the calendar and address book homes. Says which it found. Rate limited like sign-in |
-| `dav_open(dav)`                                          | Same, keeps the result, returns a handle and what was found                                                              |
+| `dav_open(dav, kind)`                                    | Same for one kind only (finding none is an error), keeps the result, returns a handle                                    |
 | `dav_close(handle)`                                      | Drops the handle and its password                                                                                        |
 | `dav_collections(handle, kind)`                          | The calendars or address books: href, name, colour, description, order, sync token, whether it supports sync             |
 | `dav_changes(handle, kind, href, token?)`                | `sync-collection` (RFC 6578). No token, a refused token or no sync support gives a full etag listing with `full: true`   |
@@ -864,16 +881,28 @@ commands: `auth` (401), `conflict` (412), `missing` (404/410),
 `unsupported`, `quota` (507), `forbidden`, `input`.
 
 **Where a handle can reach.** Discovery starts at the address the user gave;
-for a bare host it also tries `/.well-known/caldav` and
-`/.well-known/carddav`. Redirects are followed to https only, at most five.
+for a bare host it also tries `/.well-known/caldav` (calendar) and
+`/.well-known/carddav` (contacts). A 404 at every address reads as "no
+calendar server (or contacts server) was found there". Redirects are followed to https only, at most five.
 The calendar and address book homes keep the host they were found on (iCloud
 answers on `caldav.icloud.com` and moves each user to a `pNN-caldav.icloud.com`
 host). After that, every href from the webview has to be inside one of those
 homes: no `..` or `.` segments, no query, no line breaks. An href in a server
 reply that points outside the home is dropped.
 
-Not built yet: SRV lookup (`_caldavs._tcp`, RFC 6764). DNS is unsigned, so
-it would come last, as it does for mail autoconfig.
+**Finding the addresses** (`autoconfig.rs`, `find_dav`), only when the user
+presses "Look up", and only DNS is asked; nothing is fetched and no directory
+is told anything:
+
+1. the domain's MX record: a domain on Forward Email gets
+   `https://caldav.forwardemail.net` and `https://carddav.forwardemail.net`
+2. `_caldavs._tcp.<domain>` and `_carddavs._tcp.<domain>` (RFC 6764 section
+   3), each on its own, so they can name different hosts. Plain `_caldav` and
+   `_carddav` records are not used: the engine speaks only HTTPS to these
+   servers. DNS is unsigned, so the card says to check an address found this
+   way.
+
+Nothing is assumed from the IMAP host name.
 
 ### Sync
 
@@ -904,11 +933,12 @@ scheduling (RFC 6638) is not something every server does.
 
 ### Accounts and credentials
 
-- The account record gets `dav: { url, username, auth }` next to `imap` and
-  `smtp`. The password is a field on the record like the others (App Lock
-  vault or device seal). By default it is the IMAP password; a separate one
-  can be entered for providers that want an app password per service.
-- At IMAP sign-in, `dav_discover` runs on the address only after the user
+- The account record gets `caldav` and `carddav` next to `imap` and `smtp`
+  (see above). A password, when one is kept, is a field on the record like
+  the others (App Lock vault or device seal). By default it is the IMAP
+  password; a separate one can be entered for providers that want an app
+  password per service.
+- Planned: at IMAP sign-in, `dav_autoconfig` runs on the address only after the user
   presses "Find settings for this address", the same rule as autoconfig. If it
   finds a server, the form offers to add Calendar and Contacts. It can also be
   added later from the Mail Server section of Settings.
@@ -934,7 +964,8 @@ live tests rather than a special case in code where possible.
   [caldav-adapter](https://github.com/forwardemail/caldav-adapter) (MIT,
   maintained by Forward Email, a dev dependency like ImapKit) on Koa, with
   in-memory storage reset before each test and a plain HTTP control port.
-  `src-tauri/src/mail/live_dav.rs` runs discovery from a bare host, a wrong
+  `src-tauri/src/mail/live_dav.rs` runs discovery from a bare host, opening
+  for one kind (and the error for a kind the server lacks), a wrong
   password, listing calendars, a full read then only what changed (including
   a removal), a stale etag refused with the server copy intact, create over
   an existing event refused, creating and renaming a calendar, and the

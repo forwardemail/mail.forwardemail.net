@@ -12,7 +12,7 @@
 import ICAL from 'ical.js';
 import { Remote } from '../utils/remote';
 import { zonedWallClockToUTC } from '../utils/ical-datetime';
-import { davSettingsFor } from './dav-account';
+import { storedDavServerFor } from './dav-account';
 import {
   davChanges,
   davCollections,
@@ -20,7 +20,7 @@ import {
   davDelete,
   davDeleteCollection,
   davGet,
-  davHomes,
+  davHome,
   davPut,
 } from './dav-engine';
 import { MailEngineError } from './engine-bridge';
@@ -435,7 +435,7 @@ export class DavCalendar implements CalendarBackend {
   }
 
   async createCalendar({ name, color }: { name: string; color?: string }) {
-    const { calendarHome } = await davHomes(this.account);
+    const calendarHome = await davHome(this.account, 'calendar');
     if (!calendarHome) {
       throw new MailEngineError('unsupported', 'This server has no calendars for this account');
     }
@@ -477,7 +477,7 @@ const davBackends = new Map<string, DavCalendar>();
 /** Where this account's calendars are, or null when it has none. */
 export function calendarBackendFor(account?: string | null): CalendarBackend | null {
   const key = String(account || '').toLowerCase();
-  if (davSettingsFor(key)?.calendars) {
+  if (storedDavServerFor(key, 'calendar')) {
     let backend = davBackends.get(key);
     if (!backend) {
       backend = new DavCalendar(key);
@@ -486,7 +486,7 @@ export function calendarBackendFor(account?: string | null): CalendarBackend | n
     return backend;
   }
   // An account on a custom server without a calendar server has none.
-  if (davSettingsFor(key) || isCustomServer(key)) return null;
+  if (isCustomServer(key)) return null;
   return forwardEmailCalendar;
 }
 

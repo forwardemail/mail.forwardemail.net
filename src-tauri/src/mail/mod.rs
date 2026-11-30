@@ -740,6 +740,26 @@ pub async fn smtp_send(
     smtp::send(&settings, &from, &recipients, &bytes).await
 }
 
+/// Suggest calendar and contacts server addresses for an address, from DNS
+/// only. Answers with nothing when none are found; that is not an error.
+#[tauri::command]
+pub async fn dav_autoconfig(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    email: String,
+) -> Result<Option<autoconfig::DavFound>, MailError> {
+    main_only(&window)?;
+    if autoconfig::split_address(&email).is_none() {
+        return Err(MailError::input("Enter your full email address first"));
+    }
+    allow(
+        &state.lookups,
+        LOOKUPS_PER_MINUTE,
+        "Too many lookups. Wait a minute and try again.",
+    )?;
+    Ok(autoconfig::find_dav(&email, &autoconfig::Live::new()).await)
+}
+
 /// Sign in to a calendar and contacts server and say what it has, to check
 /// settings before they are saved.
 #[tauri::command]
@@ -750,7 +770,9 @@ pub async fn dav_test(
 ) -> Result<dav::Found, MailError> {
     main_only(&window)?;
     state.note_sign_in()?;
-    Ok(dav::discover(&dav, dav::system_connect()).await?.found())
+    Ok(dav::discover(&dav, dav::system_connect(), None)
+        .await?
+        .found())
 }
 
 #[derive(serde::Serialize)]
@@ -762,16 +784,19 @@ pub struct DavOpened {
 }
 
 /// Sign in, keep what discovery found, and return the handle the other
-/// calendar and contacts commands take.
+/// calendar and contacts commands take. A handle is for one kind: the
+/// account's calendar server or its contacts server, which may be different
+/// hosts with different passwords.
 #[tauri::command]
 pub async fn dav_open(
     window: WebviewWindow,
     state: State<'_, MailState>,
     dav: dav::DavSettings,
+    kind: dav::Kind,
 ) -> Result<DavOpened, MailError> {
     main_only(&window)?;
     state.note_sign_in()?;
-    let account = dav::discover(&dav, dav::system_connect()).await?;
+    let account = dav::discover(&dav, dav::system_connect(), Some(kind)).await?;
     let found = account.found();
     let mut davs = state.davs.lock().await;
     if davs.len() >= MAX_ACCOUNTS {

@@ -78,7 +78,7 @@ async fn control(method: &str, path: &str) -> String {
 
 async fn open() -> DavAccount {
     reset().await;
-    dav::discover(&settings(&host(), PASSWORD), test_connect())
+    dav::discover(&settings(&host(), PASSWORD), test_connect(), None)
         .await
         .expect("discovery")
 }
@@ -103,10 +103,38 @@ fn finds_the_calendars_from_the_host_alone() {
 
 #[test]
 #[ignore = "needs the test server: pnpm test:mail-engine"]
+fn opened_for_one_kind_it_finds_only_that_and_says_when_there_is_none() {
+    run(async {
+        reset().await;
+        let calendars = dav::discover(
+            &settings(&host(), PASSWORD),
+            test_connect(),
+            Some(Kind::Calendar),
+        )
+        .await
+        .expect("the calendar home");
+        assert_eq!(calendars.found().calendar_home.as_deref(), Some(HOME));
+        assert_eq!(calendars.found().contacts_home, None);
+
+        let err = dav::discover(
+            &settings(&host(), PASSWORD),
+            test_connect(),
+            Some(Kind::Contacts),
+        )
+        .await
+        .err()
+        .expect("the test server has no address books");
+        assert_eq!(err.kind, "unsupported", "{}", err.message);
+        assert!(err.message.contains("contacts"), "{}", err.message);
+    });
+}
+
+#[test]
+#[ignore = "needs the test server: pnpm test:mail-engine"]
 fn a_wrong_password_says_so() {
     run(async {
         reset().await;
-        let err = dav::discover(&settings(&host(), "wrong"), test_connect())
+        let err = dav::discover(&settings(&host(), "wrong"), test_connect(), None)
             .await
             .err()
             .expect("a wrong password must not sign in");

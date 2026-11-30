@@ -211,10 +211,14 @@ pub fn provider_domains(exchanger: &str, own_domain: &str) -> Vec<String> {
     out
 }
 
+fn is_forward_email(exchanger: &str) -> bool {
+    let exchanger = exchanger.trim_end_matches('.').to_ascii_lowercase();
+    exchanger == "forwardemail.net" || exchanger.ends_with(".forwardemail.net")
+}
+
 /// Providers recognised from the mail exchanger alone, with no request made.
 fn known_provider(exchanger: &str, email: &str) -> Option<(Option<Server>, Option<Server>)> {
-    let exchanger = exchanger.trim_end_matches('.').to_ascii_lowercase();
-    if exchanger == "forwardemail.net" || exchanger.ends_with(".forwardemail.net") {
+    if is_forward_email(exchanger) {
         let server = |host: &str, port: u16| Server {
             host: host.to_string(),
             port,
@@ -323,6 +327,59 @@ async fn service_server(
         });
     }
     None
+}
+
+/// Suggested calendar (CalDAV) and contacts (CardDAV) server addresses.
+/// They are looked up apart because they are often on different hosts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DavFound {
+    /// "provider" or "dns".
+    pub source: &'static str,
+    pub caldav: Option<String>,
+    pub carddav: Option<String>,
+}
+
+/// Suggest the calendar and contacts servers for an address: a provider
+/// recognised from the domain's mail exchanger, then the domain's
+/// `_caldavs._tcp` and `_carddavs._tcp` records (RFC 6764 section 3). Only
+/// DNS is asked; nothing is fetched and the directory is not told anything.
+/// Plain `_caldav._tcp` records are not used, since the engine only speaks
+/// HTTPS to these servers.
+pub async fn find_dav(email: &str, sources: &impl Sources) -> Option<DavFound> {
+    let (_, domain) = split_address(email.trim())?;
+    if let Some(exchanger) = sources.exchanger(&domain).await {
+        if is_forward_email(&exchanger) {
+            return Some(DavFound {
+                source: "provider",
+                caldav: Some("https://caldav.forwardemail.net".to_string()),
+                carddav: Some("https://carddav.forwardemail.net".to_string()),
+            });
+        }
+    }
+    let caldav = dav_service(sources, &format!("_caldavs._tcp.{domain}.")).await;
+    let carddav = dav_service(sources, &format!("_carddavs._tcp.{domain}.")).await;
+    if caldav.is_none() && carddav.is_none() {
+        return None;
+    }
+    Some(DavFound {
+        source: "dns",
+        caldav,
+        carddav,
+    })
+}
+
+async fn dav_service(sources: &impl Sources, name: &str) -> Option<String> {
+    let (target, port) = sources.service(name).await?;
+    let host = target.trim_end_matches('.').to_ascii_lowercase();
+    // A target of "." says the service is not offered.
+    if host.is_empty() || port == 0 || !net::valid_host(&host) {
+        return None;
+    }
+    Some(if port == 443 {
+        format!("https://{host}")
+    } else {
+        format!("https://{host}:{port}")
+    })
 }
 
 fn query_value(value: &str) -> String {
@@ -768,6 +825,65 @@ mod tests {
                 "kim@smallshop.example"
             ))
         );
+    }
+
+    #[tokio::test]
+    async fn a_domain_on_forward_email_gets_its_separate_calendar_and_contacts_hosts() {
+        let script = Script::default().exchanger("smallshop.example", "mx2.forwardemail.net.");
+        let found = find_dav("ada@smallshop.example", &script).await.unwrap();
+        assert_eq!(found.source, "provider");
+        assert_eq!(
+            found.caldav.as_deref(),
+            Some("https://caldav.forwardemail.net")
+        );
+        assert_eq!(
+            found.carddav.as_deref(),
+            Some("https://carddav.forwardemail.net")
+        );
+        assert!(
+            script
+                .asked()
+                .iter()
+                .all(|a| a.starts_with("MX ") || a.starts_with("SRV ")),
+            "only DNS is asked: {:?}",
+            script.asked()
+        );
+    }
+
+    #[tokio::test]
+    async fn calendar_and_contacts_service_records_are_read_apart() {
+        let script = Script::default()
+            .exchanger("example.org", "mx.example.org.")
+            .service("_caldavs._tcp.example.org.", "cal.example.org.", 443)
+            .service("_carddavs._tcp.example.org.", "dav.other.example.", 8443);
+        let found = find_dav("ada@example.org", &script).await.unwrap();
+        assert_eq!(found.source, "dns");
+        assert_eq!(found.caldav.as_deref(), Some("https://cal.example.org"));
+        assert_eq!(
+            found.carddav.as_deref(),
+            Some("https://dav.other.example:8443")
+        );
+        assert!(
+            script
+                .asked()
+                .iter()
+                .all(|a| a.starts_with("MX ") || a.starts_with("SRV ")),
+            "only DNS is asked: {:?}",
+            script.asked()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_service_record_saying_not_offered_gives_nothing_for_that_service() {
+        let script = Script::default()
+            .service("_caldavs._tcp.example.org.", ".", 0)
+            .service("_carddavs._tcp.example.org.", "dav.example.org.", 443);
+        let found = find_dav("ada@example.org", &script).await.unwrap();
+        assert_eq!(found.caldav, None);
+        assert_eq!(found.carddav.as_deref(), Some("https://dav.example.org"));
+        let none = Script::default();
+        assert_eq!(find_dav("ada@example.org", &none).await, None);
+        assert_eq!(find_dav("not an address", &none).await, None);
     }
 
     #[tokio::test]

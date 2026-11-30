@@ -8,9 +8,9 @@
  */
 
 import { invokeEngine, MailEngineError, onMailEngineReset } from './engine-bridge';
-import { davSettingsFor, type DavServer } from './dav-account';
+import { davServerFor, type DavKind, type DavServer } from './dav-account';
 
-export type DavKind = 'calendar' | 'contacts';
+export type { DavKind } from './dav-account';
 
 export interface DavFound {
   calendars: boolean;
@@ -55,29 +55,62 @@ const engineSettings = (server: DavServer) => ({
   allowLocal: Boolean(server.allowLocal),
 });
 
-/** Sign in and say what the server has. Nothing is kept. */
+/**
+ * Sign in and say what the server has, calendars and address books both, so
+ * a server entered for one can be offered for the other. Nothing is kept.
+ */
 export function testDavServer(server: DavServer): Promise<DavFound> {
   return invokeEngine<DavFound>('dav_test', { dav: engineSettings(server) });
+}
+
+export interface DavSuggestion {
+  /** A provider recognised from the domain's mail server, or DNS records. */
+  source: 'provider' | 'dns';
+  calendar: string | null;
+  contacts: string | null;
+}
+
+const httpsUrl = (value: unknown) =>
+  typeof value === 'string' && /^https:\/\/[^/\s]+/i.test(value) ? value : null;
+
+/**
+ * Look up the calendar and contacts server addresses for an email address.
+ * Only DNS is asked (src-tauri/src/mail/autoconfig.rs, find_dav). Resolves
+ * with null when nothing is published.
+ */
+export async function findDavServers(email: string): Promise<DavSuggestion | null> {
+  const answer = await invokeEngine<Record<string, unknown> | null>('dav_autoconfig', {
+    email: String(email || '').trim(),
+  });
+  if (!answer) return null;
+  const calendar = httpsUrl(answer.caldav);
+  const contacts = httpsUrl(answer.carddav);
+  if (!calendar && !contacts) return null;
+  return { source: answer.source === 'provider' ? 'provider' : 'dns', calendar, contacts };
 }
 
 interface Opened extends DavFound {
   handle: string;
 }
 
+/** Open handles, one per account and kind: the two may be different servers. */
 const opened = new Map<string, Promise<Opened>>();
 onMailEngineReset(() => opened.clear());
 
-function open(account: string): Promise<Opened> {
-  const key = account.toLowerCase();
+const handleKey = (account: string, kind: DavKind) => `${account.toLowerCase()}\n${kind}`;
+
+const NONE: Record<DavKind, string> = {
+  calendar: 'This account has no calendar server',
+  contacts: 'This account has no contacts server',
+};
+
+function open(account: string, kind: DavKind): Promise<Opened> {
+  const key = handleKey(account, kind);
   let pending = opened.get(key);
   if (!pending) {
-    const settings = davSettingsFor(account);
-    if (!settings) {
-      return Promise.reject(
-        new MailEngineError('unsupported', 'This account has no calendar or contacts server'),
-      );
-    }
-    pending = invokeEngine<Opened>('dav_open', { dav: engineSettings(settings) });
+    const server = davServerFor(account, kind);
+    if (!server) return Promise.reject(new MailEngineError('unsupported', NONE[kind]));
+    pending = invokeEngine<Opened>('dav_open', { dav: engineSettings(server), kind });
     opened.set(key, pending);
     pending.catch(() => {
       if (opened.get(key) === pending) opened.delete(key);
@@ -86,25 +119,31 @@ function open(account: string): Promise<Opened> {
   return pending;
 }
 
-/** What discovery found for an account, opening it if needed. */
-export async function davHomes(account: string): Promise<DavFound> {
-  const { handle: _handle, ...found } = await open(account);
-  return found;
+/** Where new calendars or address books of an account go, opening it if needed. */
+export async function davHome(account: string, kind: DavKind): Promise<string | null> {
+  const found = await open(account, kind);
+  return kind === 'calendar' ? found.calendarHome : found.contactsHome;
 }
 
 /**
- * Run one command on an account's handle. When Rust no longer knows the
- * handle (the app process restarted under this page) it is opened again and
- * the command tried once more. Every command here is safe to repeat: a
- * create carries If-None-Match and a replace carries the etag it was based on.
+ * Run one command on an account's handle for one kind. When Rust no longer
+ * knows the handle (the app process restarted under this page) it is opened
+ * again and the command tried once more. Every command here is safe to
+ * repeat: a create carries If-None-Match and a replace carries the etag it
+ * was based on.
  */
-async function call<T>(account: string, cmd: string, args: Record<string, unknown>): Promise<T> {
-  const key = account.toLowerCase();
+async function call<T>(
+  account: string,
+  kind: DavKind,
+  cmd: string,
+  args: Record<string, unknown>,
+): Promise<T> {
+  const key = handleKey(account, kind);
   for (let attempt = 0; ; attempt += 1) {
-    const pending = open(account);
+    const pending = open(account, kind);
     try {
       const { handle } = await pending;
-      return await invokeEngine<T>(cmd, { ...args, handle });
+      return await invokeEngine<T>(cmd, { ...args, kind, handle });
     } catch (err) {
       const stale = err instanceof MailEngineError && err.kind === 'handle';
       if (!stale || attempt > 0) throw err;
@@ -114,10 +153,10 @@ async function call<T>(account: string, cmd: string, args: Record<string, unknow
 }
 
 export const davCollections = (account: string, kind: DavKind) =>
-  call<DavCollection[]>(account, 'dav_collections', { kind });
+  call<DavCollection[]>(account, kind, 'dav_collections', {});
 
 export const davChanges = (account: string, kind: DavKind, href: string, token: string | null) =>
-  call<DavChanges>(account, 'dav_changes', { kind, href, token });
+  call<DavChanges>(account, kind, 'dav_changes', { href, token });
 
 export async function davGet(
   account: string,
@@ -128,7 +167,7 @@ export async function davGet(
   const out: DavFetched[] = [];
   for (let i = 0; i < hrefs.length; i += DAV_MULTIGET_BATCH) {
     const batch = hrefs.slice(i, i + DAV_MULTIGET_BATCH);
-    out.push(...(await call<DavFetched[]>(account, 'dav_get', { kind, collection, hrefs: batch })));
+    out.push(...(await call<DavFetched[]>(account, kind, 'dav_get', { collection, hrefs: batch })));
   }
   return out;
 }
@@ -140,20 +179,20 @@ export const davPut = (
   href: string,
   data: string,
   etag: string | null,
-) => call<string | null>(account, 'dav_put', { kind, href, data, etag });
+) => call<string | null>(account, kind, 'dav_put', { href, data, etag });
 
 export const davDelete = (account: string, kind: DavKind, href: string, etag: string) =>
-  call<void>(account, 'dav_delete', { kind, href, etag });
+  call<void>(account, kind, 'dav_delete', { href, etag });
 
 export const davDeleteCollection = (account: string, kind: DavKind, href: string) =>
-  call<void>(account, 'dav_delete_collection', { kind, href });
+  call<void>(account, kind, 'dav_delete_collection', { href });
 
 export const davCreateCalendar = (
   account: string,
   href: string,
   name: string,
   color: string | null,
-) => call<void>(account, 'dav_create_calendar', { href, name, color });
+) => call<void>(account, 'calendar', 'dav_create_calendar', { href, name, color });
 
 export const davSetProperty = (
   account: string,
@@ -161,11 +200,9 @@ export const davSetProperty = (
   href: string,
   property: 'name' | 'color',
   value: string | null,
-) => call<void>(account, 'dav_set_property', { kind, href, property, value });
+) => call<void>(account, kind, 'dav_set_property', { href, property, value });
 
-/** Forget an account's calendar server in the engine, password included. */
-export async function closeDavAccount(account: string): Promise<void> {
-  const key = account.toLowerCase();
+async function closeHandle(key: string): Promise<void> {
   const pending = opened.get(key);
   if (!pending) return;
   opened.delete(key);
@@ -177,7 +214,16 @@ export async function closeDavAccount(account: string): Promise<void> {
   }
 }
 
-/** Forget every calendar server in the engine. For when the app locks. */
+/**
+ * Forget an account's calendar or contacts server in the engine, password
+ * included, or both when no kind is given.
+ */
+export async function closeDavAccount(account: string, kind?: DavKind): Promise<void> {
+  const kinds: DavKind[] = kind ? [kind] : ['calendar', 'contacts'];
+  await Promise.all(kinds.map((k) => closeHandle(handleKey(account, k))));
+}
+
+/** Forget every calendar and contacts server in the engine. For when the app locks. */
 export async function closeAllDavAccounts(): Promise<void> {
-  await Promise.all([...opened.keys()].map((account) => closeDavAccount(account)));
+  await Promise.all([...opened.keys()].map((key) => closeHandle(key)));
 }
