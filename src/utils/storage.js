@@ -848,12 +848,15 @@ export const Accounts = {
       const smtp = credentials.smtp || (existingIndex >= 0 ? accounts[existingIndex].smtp : null);
       if (smtp) accountData.smtp = smtp;
 
-      // A calendar and contacts server (src/backends/dav-account.ts) belongs
-      // to an account on a custom server. Signing in again on the same server
-      // keeps it; signing in with a Forward Email password drops it.
+      // The calendar and contacts servers (src/backends/dav-account.ts)
+      // belong to an account on a custom server. Signing in again on the same
+      // server keeps them; signing in with a Forward Email password drops them.
       if (accountData.kind === 'imap') {
-        const dav = credentials.dav || (existingIndex >= 0 ? accounts[existingIndex].dav : null);
-        if (dav) accountData.dav = dav;
+        for (const field of ['caldav', 'carddav', 'dav']) {
+          const value =
+            credentials[field] || (existingIndex >= 0 ? accounts[existingIndex][field] : null);
+          if (value) accountData[field] = value;
+        }
       }
 
       if (existingIndex >= 0) {
@@ -904,16 +907,6 @@ export const Accounts = {
    */
   setSmtp(email, smtp) {
     return this.setField(email, 'smtp', smtp);
-  },
-
-  /**
-   * Save or clear an account's calendar and contacts server.
-   * @param {string} email - Account email
-   * @param {Object|null} dav - Server settings, or null to remove them
-   * @returns {boolean} False when the account is not found or the vault is locked
-   */
-  setDav(email, dav) {
-    return this.setField(email, 'dav', dav);
   },
 
   /**

@@ -126,13 +126,13 @@ function fakeServer() {
 
 let server: ReturnType<typeof fakeServer>;
 
-const signInAda = (dav: Record<string, unknown> | null) => {
+const signInAda = (carddav: Record<string, unknown> | null) => {
   h.accounts = [
     {
       email: ADA,
       kind: 'imap',
       imap: { host: 'mail.example.org', port: 993, security: 'tls', username: ADA, password: 'pw' },
-      ...(dav ? { dav } : {}),
+      ...(carddav ? { carddav } : {}),
     },
   ];
 };
@@ -141,13 +141,7 @@ beforeEach(() => {
   server = fakeServer();
   setMailEngineForTests(server.invoke);
   h.remoteRequest.mockReset();
-  signInAda({
-    url: 'https://dav.example.org',
-    username: ADA,
-    password: 'pw',
-    calendars: false,
-    contacts: true,
-  });
+  signInAda({ url: 'https://carddav.example.org', username: ADA, password: 'card-pw' });
   resetContactsBackend(ADA);
 });
 
@@ -172,6 +166,11 @@ describe('which address book an account has', () => {
     expect(capabilitiesFor(ADA)).toMatchObject({ contacts: true, calendar: false });
     await contactsBackendFor(ADA)!.listContacts();
     expect(h.remoteRequest).not.toHaveBeenCalled();
+    // Signed in to the contacts server with its own password, for contacts only.
+    expect(server.calls.find((c) => c.cmd === 'dav_open')!.args).toMatchObject({
+      kind: 'contacts',
+      dav: { url: 'https://carddav.example.org', password: 'card-pw' },
+    });
   });
 });
 

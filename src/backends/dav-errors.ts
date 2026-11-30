@@ -1,22 +1,39 @@
-/** What to tell the user when a calendar server (CalDAV) cannot be used. */
+/** What to tell the user when a calendar (CalDAV) or contacts (CardDAV) server cannot be used. */
 
 import { imapSignInErrorText } from './imap-errors';
+import type { DavKind } from './dav-account';
 
-const TEXT: Record<string, string> = {
-  auth: 'The calendar server did not accept that username and password. Some providers want an app password for calendars.',
-  tls: 'A secure connection to the calendar server could not be made. The address has to start with https://.',
-  input: 'Check the server address, username and password. The address has to start with https://.',
-  unsupported:
-    'No calendar server was found at that address. Try the exact CalDAV address your provider gives.',
-  forbidden: 'The calendar server refused this account.',
-  conflict: 'It was changed somewhere else first. Your change was not saved.',
-  quota: 'The calendar server has no room for this.',
+const WORDS: Record<DavKind, { server: string; things: string; protocol: string }> = {
+  calendar: { server: 'calendar server', things: 'calendars', protocol: 'CalDAV' },
+  contacts: { server: 'contacts server', things: 'contacts', protocol: 'CardDAV' },
 };
 
-export function davErrorText(error: unknown): string {
-  const kind = (error as { kind?: unknown })?.kind;
-  if (typeof kind === 'string' && TEXT[kind]) return TEXT[kind];
+function text(kind: string, k: DavKind): string | null {
+  const { server, things, protocol } = WORDS[k];
+  switch (kind) {
+    case 'auth':
+      return `The ${server} did not accept that username and password. Some providers want an app password for ${things}.`;
+    case 'tls':
+      return `A secure connection to the ${server} could not be made. The address has to start with https://.`;
+    case 'input':
+      return 'Check the server address, username and password. The address has to start with https://.';
+    case 'unsupported':
+      return `No ${server} was found at that address. Try the exact ${protocol} address your provider gives.`;
+    case 'forbidden':
+      return `The ${server} refused this account.`;
+    case 'conflict':
+      return 'It was changed somewhere else first. Your change was not saved.';
+    case 'quota':
+      return `The ${server} has no room for this.`;
+    default:
+      return null;
+  }
+}
+
+export function davErrorText(error: unknown, kind: DavKind = 'calendar'): string {
+  const errorKind = (error as { kind?: unknown })?.kind;
+  const known = typeof errorKind === 'string' ? text(errorKind, kind) : null;
   // Network, timeout, a server on the local network and the rest read the
   // same as for mail.
-  return imapSignInErrorText(error);
+  return known ?? imapSignInErrorText(error);
 }

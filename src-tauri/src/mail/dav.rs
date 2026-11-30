@@ -857,18 +857,32 @@ fn home_from(found: &Uri, answered: &Origin) -> Result<Home, MailError> {
 }
 
 /// Sign in and find the principal and its calendar and address book homes.
-pub async fn discover(settings: &DavSettings, connect: Connect) -> Result<DavAccount, MailError> {
+///
+/// With `only`, just that home is looked for, and finding none is an error.
+/// Calendars and address books are often on different hosts (Forward Email
+/// has caldav.forwardemail.net and carddav.forwardemail.net), so each is
+/// opened from its own address.
+pub async fn discover(
+    settings: &DavSettings,
+    connect: Connect,
+    only: Option<Kind>,
+) -> Result<DavAccount, MailError> {
     settings.validate()?;
     let authorization = settings.authorization();
     let allow_local = settings.allow_local;
     let start = settings.start()?;
 
     // The principal: at the address given, then at the well-known paths of
-    // its host when the address was just a host.
+    // its host when the address was just a host (RFC 6764 section 5).
     let mut candidates = vec![start.clone()];
     if matches!(start.path(), "" | "/") {
-        for well_known in ["/.well-known/caldav", "/.well-known/carddav"] {
-            candidates.push(resolve_location(&start, well_known)?);
+        let well_known: &[&str] = match only {
+            Some(Kind::Calendar) => &["/.well-known/caldav"],
+            Some(Kind::Contacts) => &["/.well-known/carddav"],
+            None => &["/.well-known/caldav", "/.well-known/carddav"],
+        };
+        for path in well_known {
+            candidates.push(resolve_location(&start, path)?);
         }
     }
     let mut principal: Option<(Uri, Origin)> = None;
@@ -897,12 +911,20 @@ pub async fn discover(settings: &DavSettings, connect: Connect) -> Result<DavAcc
         }
     }
     let (principal, answered) = principal.ok_or_else(|| {
-        last_error.unwrap_or_else(|| {
-            MailError::new(
-                "unsupported",
-                "No calendar or contacts server was found there",
-            )
-        })
+        let none = MailError::new(
+            "unsupported",
+            match only {
+                Some(Kind::Calendar) => "No calendar server was found there",
+                Some(Kind::Contacts) => "No contacts server was found there",
+                None => "No calendar or contacts server was found there",
+            },
+        );
+        match last_error {
+            // A 404 at every address means there is no such server there,
+            // not that something was deleted.
+            Some(err) if err.kind != "missing" => err,
+            _ => none,
+        }
     })?;
     let principal_home = home_from(&principal, &answered)?;
     let principal_uri = {
@@ -922,37 +944,47 @@ pub async fn discover(settings: &DavSettings, connect: Connect) -> Result<DavAcc
         calendars: None,
         contacts: None,
     };
-    if let Ok((hrefs, origin)) = find_hrefs(
-        &account.connect,
-        &account.authorization,
-        allow_local,
-        &principal_uri,
-        &names::CALENDAR_HOME_SET,
-    )
-    .await
-    {
-        if let Some(href) = hrefs.first() {
-            account.calendars = Some(home_from(href, &origin)?);
+    if only != Some(Kind::Contacts) {
+        if let Ok((hrefs, origin)) = find_hrefs(
+            &account.connect,
+            &account.authorization,
+            allow_local,
+            &principal_uri,
+            &names::CALENDAR_HOME_SET,
+        )
+        .await
+        {
+            if let Some(href) = hrefs.first() {
+                account.calendars = Some(home_from(href, &origin)?);
+            }
         }
     }
-    if let Ok((hrefs, origin)) = find_hrefs(
-        &account.connect,
-        &account.authorization,
-        allow_local,
-        &principal_uri,
-        &names::ADDRESSBOOK_HOME_SET,
-    )
-    .await
-    {
-        if let Some(href) = hrefs.first() {
-            account.contacts = Some(home_from(href, &origin)?);
+    if only != Some(Kind::Calendar) {
+        if let Ok((hrefs, origin)) = find_hrefs(
+            &account.connect,
+            &account.authorization,
+            allow_local,
+            &principal_uri,
+            &names::ADDRESSBOOK_HOME_SET,
+        )
+        .await
+        {
+            if let Some(href) = hrefs.first() {
+                account.contacts = Some(home_from(href, &origin)?);
+            }
         }
     }
-    if account.calendars.is_none() && account.contacts.is_none() {
-        return Err(MailError::new(
-            "unsupported",
-            "The server has no calendars or address books for this account",
-        ));
+    match only {
+        Some(kind) => {
+            account.home(kind)?;
+        }
+        None if account.calendars.is_none() && account.contacts.is_none() => {
+            return Err(MailError::new(
+                "unsupported",
+                "The server has no calendars or address books for this account",
+            ));
+        }
+        None => {}
     }
     Ok(account)
 }

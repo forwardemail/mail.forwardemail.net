@@ -110,13 +110,7 @@ describe('compose address suggestions for an account on a custom server', () => 
     h.accounts = [
       {
         ...imapRecord,
-        dav: {
-          url: 'https://dav.example.org',
-          username: ADA,
-          password: 'pw',
-          calendars: false,
-          contacts: true,
-        },
+        carddav: { url: 'https://carddav.example.org', username: ADA },
       },
     ];
     const contacts = await getContacts({ forceRefresh: true });

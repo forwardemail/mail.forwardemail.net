@@ -12,7 +12,7 @@
 
 import ICAL from 'ical.js';
 import { Remote } from '../utils/remote';
-import { davSettingsFor } from './dav-account';
+import { storedDavServerFor } from './dav-account';
 import { davChanges, davCollections, davDelete, davGet, davPut } from './dav-engine';
 import { davId, hrefOfDavId } from './calendar';
 import { MailEngineError } from './engine-bridge';
@@ -263,7 +263,7 @@ const davBackends = new Map<string, DavContacts>();
 /** Where this account's contacts are, or null when it has none. */
 export function contactsBackendFor(account?: string | null): ContactsBackend | null {
   const key = String(account || '').toLowerCase();
-  if (davSettingsFor(key)?.contacts) {
+  if (storedDavServerFor(key, 'contacts')) {
     let backend = davBackends.get(key);
     if (!backend) {
       backend = new DavContacts(key);
