@@ -522,7 +522,16 @@ has to be isolated first.
   others take a handle. A handle cannot be pointed at a different server.
 - `mail_test` and `mail_open` are rate limited in Rust and refuse loopback,
   link-local and private address ranges unless the user ticks "this is a
-  server on my network" in the form.
+  server on my network" in the form. Every address a host name resolves to
+  is checked, and the connection is made to one of those exact addresses,
+  tried in order until one answers.
+- A page that reloads opens its accounts again. `mail_open`, `smtp_open` and
+  `dav_open` return the handle already open for exactly the same settings,
+  without signing in or counting against the limit; only the right password
+  gets that. New credentials for the same server and username (a new
+  password, a fresh access token) replace the old entry, and its connections
+  are closed. Before this, every reload left an IMAP session and an IDLE
+  connection behind, and after 16 reloads the app refused to connect.
 - `mail_autoconfig` takes an address, not a host. It only fetches the URL
   shapes listed under
   sign-in, over HTTPS, with a size cap, a short timeout and no redirects to
@@ -1144,13 +1153,20 @@ builds have custom servers switched on.
 `e2e-webview/specs/custom-server.spec.ts` drives the real app over
 WebDriver. It signs in with only the incoming server, entered by hand, reads
 the inbox, follows the set-up card to Settings → Servers, sets up sending
-and the calendar there, and opens Calendar. The e2e global setup starts
-ImapKit and the CalDAV test server in its own process, so no Docker is needed
-and it runs on every CI row.
+and the calendar there, and opens Calendar. It also checks the two ways
+sign-in most often fails: a wrong password (the error, the settings kept,
+then signing in with the right one) and a server whose certificate is not
+trusted. The e2e global setup starts ImapKit and the CalDAV test server in
+its own process, so no Docker is needed and it runs on every CI row.
+
+Each test starts a new app instance. Reloading the page between tests left
+the previous test's engine handles in Rust and sometimes an IndexedDB the
+new page could not open, so a later test's inbox never loaded.
 
 Those servers use a certificate in `e2e-webview/fixtures/tls`, issued for
 localhost and 127.0.0.1 by a CA made only for these tests; its key was
-deleted once the certificate was signed. A build with the `webdriver`
+deleted once the certificate was signed. `untrusted.crt` is self-signed for
+the same names, for the certificate test. A build with the `webdriver`
 feature trusts only that CA when `FE_E2E_TRUST_CA` names it
 (`src-tauri/src/mail/net.rs`). Release builds never have the feature, so
 they never contain the code.

@@ -76,6 +76,46 @@ impl Account {
     }
 }
 
+/// A calendar or contacts server as it was opened.
+struct DavEntry {
+    settings: dav::DavSettings,
+    kind: dav::Kind,
+    account: Arc<dav::DavAccount>,
+}
+
+/// The handle of an entry opened with exactly these settings. A page that
+/// reloads opens its accounts again, and gets the same handle back instead of
+/// leaving the old entry (and for IMAP, its connections) behind.
+fn handle_with<V>(map: &HashMap<String, V>, same: impl Fn(&V) -> bool) -> Option<String> {
+    map.iter()
+        .find(|(_, value)| same(value))
+        .map(|(handle, _)| handle.clone())
+}
+
+/// Take out the entries a new sign-in to the same login replaces, such as
+/// one with an expired access token or an old password.
+fn take_where<V>(map: &mut HashMap<String, V>, replaced: impl Fn(&V) -> bool) -> Vec<V> {
+    let handles: Vec<String> = map
+        .iter()
+        .filter(|(_, value)| replaced(value))
+        .map(|(handle, _)| handle.clone())
+        .collect();
+    handles
+        .into_iter()
+        .filter_map(|handle| map.remove(&handle))
+        .collect()
+}
+
+/// Sign out of an account's connections and stop its watcher.
+async fn close_account(account: Arc<Account>) {
+    account.stop_watching();
+    for connection in [&account.session, &account.downloads] {
+        if let Some(mut session) = connection.lock().await.take() {
+            let _ = tokio::time::timeout(Duration::from_secs(5), session.logout()).await;
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct MailState {
     accounts: Mutex<HashMap<String, Arc<Account>>>,
@@ -89,7 +129,7 @@ pub struct MailState {
     /// Held while a sign-in page is open, so there is one at a time.
     signing_in: Mutex<()>,
     /// Calendar and contacts servers, by handle (dav.rs).
-    davs: Mutex<HashMap<String, Arc<dav::DavAccount>>>,
+    davs: Mutex<HashMap<String, DavEntry>>,
 }
 
 /// Count one more event in the last minute, or refuse it.
@@ -130,6 +170,22 @@ impl MailState {
         )
     }
 
+    /// Remember an outgoing server, or return the handle it already has.
+    async fn open_sender(&self, smtp: smtp::SmtpSettings) -> Result<String, MailError> {
+        smtp.validate()?;
+        let mut senders = self.senders.lock().await;
+        if let Some(handle) = handle_with(&senders, |open| **open == smtp) {
+            return Ok(handle);
+        }
+        take_where(&mut senders, |open| open.same_login(&smtp));
+        if senders.len() >= MAX_ACCOUNTS {
+            return Err(MailError::new("rate", "Too many accounts are connected"));
+        }
+        let handle = self.new_handle();
+        senders.insert(handle.clone(), Arc::new(smtp));
+        Ok(handle)
+    }
+
     fn new_handle(&self) -> String {
         let n = self.counter.fetch_add(1, Ordering::Relaxed);
         let nanos = SystemTime::now()
@@ -144,7 +200,7 @@ impl MailState {
             .lock()
             .await
             .get(handle)
-            .cloned()
+            .map(|entry| entry.account.clone())
             .ok_or_else(|| MailError::new("handle", "This calendar server is not connected"))
     }
 
@@ -324,23 +380,33 @@ pub async fn mail_open(
     imap: ImapSettings,
 ) -> Result<String, MailError> {
     main_only(&window)?;
+    if let Some(handle) = handle_with(&*state.accounts.lock().await, |open| open.settings == imap) {
+        return Ok(handle);
+    }
     state.note_sign_in()?;
     let session = imap::login(&imap).await?;
-    let mut accounts = state.accounts.lock().await;
-    if accounts.len() >= MAX_ACCOUNTS {
-        return Err(MailError::new("rate", "Too many accounts are connected"));
+    let (handle, replaced) = {
+        let mut accounts = state.accounts.lock().await;
+        let replaced = take_where(&mut accounts, |open| open.settings.same_login(&imap));
+        if accounts.len() >= MAX_ACCOUNTS {
+            return Err(MailError::new("rate", "Too many accounts are connected"));
+        }
+        let handle = state.new_handle();
+        accounts.insert(
+            handle.clone(),
+            Arc::new(Account {
+                settings: imap,
+                session: Mutex::new(Some(session)),
+                downloads: Mutex::new(None),
+                counter: imap::ChangeCounter::default(),
+                watcher: StdMutex::new(None),
+            }),
+        );
+        (handle, replaced)
+    };
+    for account in replaced {
+        close_account(account).await;
     }
-    let handle = state.new_handle();
-    accounts.insert(
-        handle.clone(),
-        Arc::new(Account {
-            settings: imap,
-            session: Mutex::new(Some(session)),
-            downloads: Mutex::new(None),
-            counter: imap::ChangeCounter::default(),
-            watcher: StdMutex::new(None),
-        }),
-    );
     Ok(handle)
 }
 
@@ -354,12 +420,7 @@ pub async fn mail_close(
     main_only(&window)?;
     let account = state.accounts.lock().await.remove(&handle);
     if let Some(account) = account {
-        account.stop_watching();
-        for connection in [&account.session, &account.downloads] {
-            if let Some(mut session) = connection.lock().await.take() {
-                let _ = tokio::time::timeout(Duration::from_secs(5), session.logout()).await;
-            }
-        }
+        close_account(account).await;
     }
     Ok(())
 }
@@ -691,14 +752,7 @@ pub async fn smtp_open(
     smtp: smtp::SmtpSettings,
 ) -> Result<String, MailError> {
     main_only(&window)?;
-    smtp.validate()?;
-    let mut senders = state.senders.lock().await;
-    if senders.len() >= MAX_ACCOUNTS {
-        return Err(MailError::new("rate", "Too many accounts are connected"));
-    }
-    let handle = state.new_handle();
-    senders.insert(handle.clone(), Arc::new(smtp));
-    Ok(handle)
+    state.open_sender(smtp).await
 }
 
 /// Forget an outgoing server and its password.
@@ -797,15 +851,33 @@ pub async fn dav_open(
     kind: dav::Kind,
 ) -> Result<DavOpened, MailError> {
     main_only(&window)?;
+    {
+        let davs = state.davs.lock().await;
+        let same = |open: &DavEntry| open.kind == kind && open.settings == dav;
+        if let Some(handle) = handle_with(&davs, same) {
+            let found = davs[&handle].account.found();
+            return Ok(DavOpened { handle, found });
+        }
+    }
     state.note_sign_in()?;
     let account = dav::discover(&dav, dav::system_connect(), Some(kind)).await?;
     let found = account.found();
     let mut davs = state.davs.lock().await;
+    take_where(&mut davs, |open| {
+        open.kind == kind && open.settings.url == dav.url && open.settings.username == dav.username
+    });
     if davs.len() >= MAX_ACCOUNTS {
         return Err(MailError::new("rate", "Too many accounts are connected"));
     }
     let handle = state.new_handle();
-    davs.insert(handle.clone(), Arc::new(account));
+    davs.insert(
+        handle.clone(),
+        DavEntry {
+            settings: dav,
+            kind,
+            account: Arc::new(account),
+        },
+    );
     Ok(DavOpened { handle, found })
 }
 
@@ -971,6 +1043,70 @@ pub async fn dav_set_property(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sender(username: &str, password: &str) -> smtp::SmtpSettings {
+        smtp::SmtpSettings {
+            host: "smtp.example.com".into(),
+            port: 465,
+            security: imap::Security::Tls,
+            username: username.into(),
+            password: password.into(),
+            auth: imap::Auth::Password,
+            allow_local: false,
+        }
+    }
+
+    #[test]
+    fn reopening_the_same_server_gives_the_same_handle() {
+        tauri::async_runtime::block_on(async {
+            let state = MailState::default();
+            let first = state.open_sender(sender("ana", "one")).await.unwrap();
+            // More reloads than the account limit: none of them is refused.
+            for _ in 0..MAX_ACCOUNTS + 4 {
+                assert_eq!(
+                    state.open_sender(sender("ana", "one")).await.unwrap(),
+                    first
+                );
+            }
+            assert_eq!(state.senders.lock().await.len(), 1);
+        });
+    }
+
+    #[test]
+    fn a_new_password_for_the_same_login_replaces_the_old_one() {
+        tauri::async_runtime::block_on(async {
+            let state = MailState::default();
+            let old = state.open_sender(sender("ana", "one")).await.unwrap();
+            let new = state.open_sender(sender("ana", "two")).await.unwrap();
+            assert_ne!(old, new);
+            let senders = state.senders.lock().await;
+            assert!(
+                !senders.contains_key(&old),
+                "the old password is still kept"
+            );
+            assert_eq!(senders[&new].password, "two");
+        });
+    }
+
+    #[test]
+    fn another_login_on_the_same_server_is_kept_apart() {
+        tauri::async_runtime::block_on(async {
+            let state = MailState::default();
+            let ana = state.open_sender(sender("ana", "one")).await.unwrap();
+            let ben = state.open_sender(sender("ben", "one")).await.unwrap();
+            assert_ne!(ana, ben);
+            assert_eq!(state.senders.lock().await.len(), 2);
+        });
+    }
+
+    #[test]
+    fn the_same_login_ignores_the_case_of_the_host() {
+        let mut other = sender("ana", "two");
+        other.host = "SMTP.Example.com".into();
+        assert!(sender("ana", "one").same_login(&other));
+        other.port = 587;
+        assert!(!sender("ana", "one").same_login(&other));
+    }
 
     #[test]
     fn sign_ins_are_limited_per_minute() {

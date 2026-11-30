@@ -63,8 +63,9 @@ const env = {
 };
 
 // mail::live covers mail, calendars (mail::live::dav) and contacts
-// (mail::live::carddav).
-const filter = process.argv[2] ? `mail::live::${process.argv[2]}` : 'mail::live';
+// (mail::live::carddav). The trailing :: keeps out mail::live_forward_email,
+// which signs in to Forward Email and has its own runner.
+const filter = `mail::live::${process.argv[2] ?? ''}`;
 const cargo = spawn(
   'cargo',
   // One at a time: the tests share the servers and reset them as they start.

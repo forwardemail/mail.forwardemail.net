@@ -47,7 +47,7 @@ pub enum Auth {
 }
 
 // No Debug: the password must never reach a log line.
-#[derive(Clone, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImapSettings {
     pub host: String,
@@ -63,6 +63,14 @@ pub struct ImapSettings {
 }
 
 impl ImapSettings {
+    /// The same mailbox: one server and one username. A new password or
+    /// access token for it replaces the old one.
+    pub fn same_login(&self, other: &Self) -> bool {
+        self.host.trim().eq_ignore_ascii_case(other.host.trim())
+            && self.port == other.port
+            && self.username == other.username
+    }
+
     pub fn validate(&self) -> Result<(), MailError> {
         if !net::valid_host(self.host.trim()) {
             return Err(MailError::input("That is not a valid server name"));

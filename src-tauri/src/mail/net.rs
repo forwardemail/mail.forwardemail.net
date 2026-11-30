@@ -70,22 +70,26 @@ pub fn valid_host(host: &str) -> bool {
     })
 }
 
-/// Resolve the host and pick the address to connect to. The connection is
-/// made to this exact address, so a second DNS answer cannot swap in a local
-/// one after the check.
-async fn resolve(host: &str, port: u16, allow_local: bool) -> Result<SocketAddr, MailError> {
+/// Resolve the host to the addresses to connect to. Connections are made to
+/// these exact addresses, so a second DNS answer cannot swap in a local one
+/// after the check. Every address is checked, not just the first.
+async fn resolve(host: &str, port: u16, allow_local: bool) -> Result<Vec<SocketAddr>, MailError> {
     if !valid_host(host) {
         return Err(MailError::input("That is not a valid server name"));
     }
     if port == 0 {
         return Err(MailError::input("That is not a valid port"));
     }
-    let addrs: Vec<SocketAddr> =
-        tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::lookup_host((host, port)))
-            .await
-            .map_err(|_| MailError::timeout("looking up the server"))?
-            .map_err(|e| MailError::new("network", format!("Could not find the server: {e}")))?
-            .collect();
+    let mut addrs: Vec<SocketAddr> = Vec::new();
+    for addr in tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::lookup_host((host, port)))
+        .await
+        .map_err(|_| MailError::timeout("looking up the server"))?
+        .map_err(|e| MailError::new("network", format!("Could not find the server: {e}")))?
+    {
+        if !addrs.contains(&addr) {
+            addrs.push(addr);
+        }
+    }
     if addrs.is_empty() {
         return Err(MailError::new("network", "Could not find the server"));
     }
@@ -95,7 +99,31 @@ async fn resolve(host: &str, port: u16, allow_local: bool) -> Result<SocketAddr,
             "That server is on this computer or the local network",
         ));
     }
-    Ok(addrs[0])
+    Ok(addrs)
+}
+
+/// Try each address in the order DNS gave them until one answers. A host
+/// name often has an IPv6 and an IPv4 address and the server may listen on
+/// only one of them (localhost is ::1 first on macOS, for one). All the
+/// attempts share one deadline: each gets an equal share of the time that is
+/// left, so an address that never answers cannot use up the time for the
+/// ones after it, and the last one gets whatever remains.
+async fn connect_any(addrs: &[SocketAddr], within: Duration) -> Result<TcpStream, MailError> {
+    let deadline = tokio::time::Instant::now() + within;
+    let mut last = MailError::new("network", "Could not find the server");
+    for (i, addr) in addrs.iter().enumerate() {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if left.is_zero() {
+            return Err(MailError::timeout("connecting to the server"));
+        }
+        let share = left / (addrs.len() - i) as u32;
+        last = match tokio::time::timeout(share, TcpStream::connect(addr)).await {
+            Ok(Ok(stream)) => return Ok(stream),
+            Ok(Err(e)) => MailError::new("network", format!("Could not connect: {e}")),
+            Err(_) => MailError::timeout("connecting to the server"),
+        };
+    }
+    Err(last)
 }
 
 pub async fn connect_plain(
@@ -103,11 +131,8 @@ pub async fn connect_plain(
     port: u16,
     allow_local: bool,
 ) -> Result<TcpStream, MailError> {
-    let addr = resolve(host, port, allow_local).await?;
-    let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr))
-        .await
-        .map_err(|_| MailError::timeout("connecting to the server"))?
-        .map_err(|e| MailError::new("network", format!("Could not connect: {e}")))?;
+    let addrs = resolve(host, port, allow_local).await?;
+    let stream = connect_any(&addrs, CONNECT_TIMEOUT).await?;
     let _ = stream.set_nodelay(true);
     Ok(stream)
 }
@@ -222,5 +247,60 @@ mod tests {
         ] {
             assert!(!valid_host(bad), "{bad}");
         }
+    }
+
+    /// A port on this machine that nothing listens on.
+    async fn closed_port() -> SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap()
+    }
+
+    #[test]
+    fn connects_to_the_next_address_when_the_first_refuses() {
+        tauri::async_runtime::block_on(async {
+            let refused = closed_port().await;
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let open = listener.local_addr().unwrap();
+            let stream = connect_any(&[refused, open], Duration::from_secs(5))
+                .await
+                .expect("the second address should have answered");
+            assert_eq!(stream.peer_addr().unwrap(), open);
+        });
+    }
+
+    #[test]
+    fn reports_the_last_failure_when_no_address_answers() {
+        tauri::async_runtime::block_on(async {
+            let first = closed_port().await;
+            let second = closed_port().await;
+            let error = connect_any(&[first, second], Duration::from_secs(5))
+                .await
+                .expect_err("nothing listens on either port");
+            assert_eq!(error.kind, "network");
+            assert!(
+                error.message.starts_with("Could not connect"),
+                "{}",
+                error.message
+            );
+        });
+    }
+
+    #[test]
+    fn localhost_reaches_a_server_listening_on_ipv4_only() {
+        tauri::async_runtime::block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            connect_plain("localhost", port, true)
+                .await
+                .expect("localhost should reach 127.0.0.1 even when ::1 comes first");
+        });
+    }
+
+    #[test]
+    fn refuses_localhost_unless_the_server_is_on_my_network() {
+        tauri::async_runtime::block_on(async {
+            let error = connect_plain("localhost", 993, false).await.unwrap_err();
+            assert_eq!(error.kind, "local");
+        });
     }
 }
