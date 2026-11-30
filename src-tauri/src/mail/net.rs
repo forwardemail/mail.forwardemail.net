@@ -112,14 +112,41 @@ pub async fn connect_plain(
     Ok(stream)
 }
 
+/// Builds for the WebDriver tests (the `webdriver` feature, which a release
+/// never has) trust only the certificate authority in the file FE_E2E_TRUST_CA
+/// names, when it is set. The tests' local mail and calendar servers use a
+/// certificate from it (e2e-webview/fixtures/tls). Every other build, and a
+/// test build without the variable, uses the operating system's store.
+#[cfg(feature = "webdriver")]
+fn e2e_roots() -> Option<Result<tokio_rustls::rustls::RootCertStore, String>> {
+    use tokio_rustls::rustls::pki_types::{pem::PemObject, CertificateDer};
+    let path = std::env::var_os("FE_E2E_TRUST_CA")?;
+    Some((|| {
+        let mut roots = tokio_rustls::rustls::RootCertStore::empty();
+        for cert in CertificateDer::pem_file_iter(&path).map_err(|e| e.to_string())? {
+            roots
+                .add(cert.map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(roots)
+    })())
+}
+
 fn tls_config() -> Result<Arc<ClientConfig>, MailError> {
     static CONFIG: OnceLock<Result<Arc<ClientConfig>, String>> = OnceLock::new();
     CONFIG
         .get_or_init(|| {
             let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
-            let config = ClientConfig::builder_with_provider(provider)
+            let builder = ClientConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()
-                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+            #[cfg(feature = "webdriver")]
+            if let Some(roots) = e2e_roots() {
+                return Ok(Arc::new(
+                    builder.with_root_certificates(roots?).with_no_client_auth(),
+                ));
+            }
+            let config = builder
                 .with_platform_verifier()
                 .map_err(|e| e.to_string())?
                 .with_no_client_auth();

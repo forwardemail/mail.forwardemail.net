@@ -6,7 +6,8 @@
  * in memory and reset to the calendars below before each test.
  *
  * Served over HTTPS with ImapKit's test certificate (localhost), so the tests
- * reach it the same way they reach the IMAP server.
+ * reach it the same way they reach the IMAP server, or with the `credentials`
+ * ({ key, cert }) given to startDavServer.
  *
  *   /.well-known/caldav     301 to /dav/
  *   /dav/...                CalDAV
@@ -274,7 +275,7 @@ function controlApp() {
   return app;
 }
 
-export async function startDavServer({ host = '127.0.0.1' } = {}) {
+export async function startDavServer({ host = '127.0.0.1', credentials } = {}) {
   const app = new Koa();
   app.use(
     caldavAdapter({
@@ -296,7 +297,7 @@ export async function startDavServer({ host = '127.0.0.1' } = {}) {
   );
 
   const server = https.createServer(
-    {
+    credentials ?? {
       key: readFileSync(path.join(certDir, 'server.key')),
       cert: readFileSync(path.join(certDir, 'server.crt')),
     },

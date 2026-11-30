@@ -1,6 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { TestProject } from 'vitest/node';
+import { startTestServers } from './test-servers.js';
 
 const READY_TIMEOUT_MS = 30_000;
 // The intermediary prints this marker to stdout once its listener is bound.
@@ -13,7 +15,11 @@ const READY_MARKER = /tauri-webdriver running on port/i;
 const REPORTS_DIR = path.resolve('./reports');
 fs.mkdirSync(REPORTS_DIR, { recursive: true });
 
-export default async function globalSetup() {
+export default async function globalSetup(project: TestProject) {
+  // Started first: the app inherits FE_E2E_TRUST_CA through tauri-webdriver.
+  const testServers = await startTestServers();
+  project.provide('testServers', testServers.servers);
+
   const stdoutPath = path.join(REPORTS_DIR, 'tauri-webdriver.stdout.log');
   const stderrPath = path.join(REPORTS_DIR, 'tauri-webdriver.stderr.log');
   const stdoutLog = fs.createWriteStream(stdoutPath);
@@ -70,6 +76,7 @@ export default async function globalSetup() {
     if (driver.exitCode === null && !driver.killed) driver.kill('SIGTERM');
     stdoutLog.end();
     stderrLog.end();
+    await testServers.stop();
     throw err;
   }
 
@@ -77,5 +84,6 @@ export default async function globalSetup() {
     if (driver.exitCode === null && !driver.killed) driver.kill('SIGTERM');
     stdoutLog.end();
     stderrLog.end();
+    await testServers.stop();
   };
 }

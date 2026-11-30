@@ -729,17 +729,24 @@
 
   let feedbackModalOpen = $state(false);
 
-  const sectionIds = new Set([
-    'general',
-    'appearance',
-    'privacy',
-    'folders',
-    'filters',
-    'search',
-    'advanced',
-    'shortcuts',
-    'help',
-  ]);
+  const allSections = [
+    { id: 'general', label: 'General' },
+    { id: 'server', label: 'Servers' },
+    { id: 'appearance', label: 'Appearance' },
+    { id: 'privacy', label: 'Privacy & Security' },
+    { id: 'folders', label: 'Folders & Labels' },
+    { id: 'filters', label: 'Filters' },
+    { id: 'calendar', label: 'Calendar' },
+    { id: 'search', label: 'Search' },
+    { id: 'advanced', label: 'Advanced' },
+    { id: 'shortcuts', label: 'Keyboard Shortcuts' },
+    { id: 'help', label: 'About & Help' },
+  ];
+
+  // The sections a link can open (#server, #calendar...). Built from the list
+  // above so a new section can be linked to: Servers and Calendar were left
+  // out of a hand-kept copy, and their links opened General.
+  const sectionIds = new Set(allSections.map((sec) => sec.id));
 
   const formatStorageValue = (bytes = 0) => {
     if (!bytes) return '0 GB';
@@ -2387,20 +2394,6 @@
       resettingStorage = false;
     }
   };
-
-  const allSections = [
-    { id: 'general', label: 'General' },
-    { id: 'server', label: 'Servers' },
-    { id: 'appearance', label: 'Appearance' },
-    { id: 'privacy', label: 'Privacy & Security' },
-    { id: 'folders', label: 'Folders & Labels' },
-    { id: 'filters', label: 'Filters' },
-    { id: 'calendar', label: 'Calendar' },
-    { id: 'search', label: 'Search' },
-    { id: 'advanced', label: 'Advanced' },
-    { id: 'shortcuts', label: 'Keyboard Shortcuts' },
-    { id: 'help', label: 'About & Help' },
-  ];
 
   // What this account's server offers. An account on a custom IMAP server has
   // no filters, calendar, storage quota or push service to configure.
