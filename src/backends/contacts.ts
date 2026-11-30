@@ -13,7 +13,15 @@
 import ICAL from 'ical.js';
 import { Remote } from '../utils/remote';
 import { storedDavServerFor } from './dav-account';
-import { davChanges, davCollections, davDelete, davGet, davPut } from './dav-engine';
+import {
+  davChanges,
+  davCollections,
+  davCreateAddressBook,
+  davDelete,
+  davGet,
+  davHome,
+  davPut,
+} from './dav-engine';
 import { davId, hrefOfDavId } from './calendar';
 import { MailEngineError } from './engine-bridge';
 import { imapSettingsFor } from './imap-account';
@@ -167,9 +175,20 @@ export class DavContacts implements ContactsBackend {
   private async addressBook(): Promise<string> {
     if (this.book) return this.book;
     const books = await davCollections(this.account, 'contacts');
-    const first = books[0]?.href;
+    let first = books[0]?.href;
     if (!first) {
-      throw new MailEngineError('unsupported', 'This server has no address book for this account');
+      // A new account on some servers (Radicale, for one) has a home for
+      // address books but none in it. Other clients create one, and so does
+      // this one, so Contacts works the first time it is opened.
+      const home = await davHome(this.account, 'contacts');
+      if (!home) {
+        throw new MailEngineError(
+          'unsupported',
+          'This server has no address book for this account',
+        );
+      }
+      first = `${home.endsWith('/') ? home : `${home}/`}contacts/`;
+      await davCreateAddressBook(this.account, first, 'Contacts');
     }
     this.book = first;
     return first;

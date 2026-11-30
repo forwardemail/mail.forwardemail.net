@@ -37,6 +37,7 @@
   import { linkToOpen } from '../utils/tracking-params';
   import PgpBadges from './components/PgpBadges.svelte';
   import SenderWarningBanner from './components/SenderWarningBanner.svelte';
+  import AccountSetupCard from './components/AccountSetupCard.svelte';
   import UnsubscribeButton from './components/UnsubscribeButton.svelte';
   import { blockSender } from '../stores/filtersStore';
   import { isPgpSignedNodemailer } from '../utils/pgp-signed-parts';
@@ -7006,6 +7007,12 @@
             {checkingConnectivity ? 'Checking…' : 'Retry'}
           </button>
         </div>
+      {/if}
+      {#if $currentAccount}
+        <AccountSetupCard
+          account={$currentAccount}
+          onOpenSettings={() => navigate('/mailbox/settings#server')}
+        />
       {/if}
       <div
         class="flex items-center gap-3 px-4 py-2 bg-muted/50 dark:bg-background"

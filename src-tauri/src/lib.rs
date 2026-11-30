@@ -1512,6 +1512,8 @@ pub fn run() {
             #[cfg(desktop)]
             mail::dav_create_calendar,
             #[cfg(desktop)]
+            mail::dav_create_address_book,
+            #[cfg(desktop)]
             mail::dav_set_property,
             renderer_watchdog::renderer_heartbeat,
             renderer_watchdog::renderer_watchdog_status,

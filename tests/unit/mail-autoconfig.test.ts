@@ -116,7 +116,7 @@ describe('looking up settings for an address', () => {
   });
 });
 
-describe('signing in with a suggested outgoing server', () => {
+describe('signing in to a custom server', () => {
   const imap = {
     host: 'imap.bigmail.example',
     port: 993,
@@ -124,59 +124,22 @@ describe('signing in with a suggested outgoing server', () => {
     username: KIM,
     password: 'correct horse',
   };
-  const suggestedSmtp = {
-    host: 'smtp.bigmail.example',
-    port: 587,
-    security: 'starttls' as const,
-    username: 'kim',
-  };
 
-  it('saves it when the server takes the same password', async () => {
-    await signInWithImap(KIM, imap, { staySignedIn: true, suggestedSmtp });
-    expect(only('smtp_test')[0].args).toEqual({
-      smtp: { ...suggestedSmtp, password: 'correct horse' },
-    });
-    expect(h.add).toHaveBeenCalledWith(
-      KIM,
-      { kind: 'imap', imap, smtp: { ...suggestedSmtp, password: 'correct horse' } },
-      true,
-    );
-  });
-
-  it('signs in without it when the outgoing server refuses the password', async () => {
-    engine = (cmd) => {
-      if (cmd === 'smtp_test') throw new MailEngineError('auth', 'Authentication failed');
-      return null;
-    };
-    await signInWithImap(KIM, imap, { staySignedIn: true, suggestedSmtp });
+  it('waits for the incoming server only, and saves just that', async () => {
+    await signInWithImap(KIM, imap, { staySignedIn: true });
+    expect(calls.map((c) => c.cmd)).toEqual(['mail_test']);
     expect(h.add).toHaveBeenCalledWith(KIM, { kind: 'imap', imap }, true);
     expect(h.setActive).toHaveBeenCalledWith(KIM);
   });
 
-  it('does not hold up sign-in for an outgoing server that never answers', async () => {
-    vi.useFakeTimers();
-    engine = (cmd) => (cmd === 'smtp_test' ? new Promise(() => {}) : null);
-    const signedIn = signInWithImap(KIM, imap, { staySignedIn: true, suggestedSmtp });
-    await vi.advanceTimersByTimeAsync(10_000);
-    await signedIn;
-    expect(h.add).toHaveBeenCalledWith(KIM, { kind: 'imap', imap }, true);
-  });
-
-  it('never tries the outgoing server when the incoming one refuses the sign-in', async () => {
+  it('saves nothing when the incoming server refuses the sign-in', async () => {
     engine = (cmd) => {
       if (cmd === 'mail_test') throw new MailEngineError('auth', 'Invalid credentials');
       return null;
     };
-    await expect(
-      signInWithImap(KIM, imap, { staySignedIn: true, suggestedSmtp }),
-    ).rejects.toMatchObject({ kind: 'auth' });
-    expect(only('smtp_test')).toEqual([]);
+    await expect(signInWithImap(KIM, imap, { staySignedIn: true })).rejects.toMatchObject({
+      kind: 'auth',
+    });
     expect(h.add).not.toHaveBeenCalled();
-  });
-
-  it('tests nothing extra when no outgoing server was suggested', async () => {
-    await signInWithImap(KIM, imap, { staySignedIn: false });
-    expect(only('smtp_test')).toEqual([]);
-    expect(h.add).toHaveBeenCalledWith(KIM, { kind: 'imap', imap }, false);
   });
 });

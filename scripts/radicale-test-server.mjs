@@ -13,7 +13,8 @@
  *
  * On a second, plain HTTP port that serves nothing else (like the CalDAV test
  * server's control port):
- *   POST /__test/reset          put testuser's collections back as below
+ *   POST /__test/reset          put testuser's collections back as below, and
+ *                               remove anything newuser created
  *   GET  /__test/cards/:book    each card in one of testuser's address books,
  *                               as "=== <href>" followed by the card text
  *
@@ -105,7 +106,12 @@ export async function dockerAvailable() {
   }
 }
 
-function request(port, method, pathname, { body = '', headers = {} } = {}) {
+function request(
+  port,
+  method,
+  pathname,
+  { body = '', headers = {}, user = USER, password = PASSWORD } = {},
+) {
   return new Promise((resolve, reject) => {
     const req = https.request(
       {
@@ -116,7 +122,7 @@ function request(port, method, pathname, { body = '', headers = {} } = {}) {
         servername: 'localhost',
         ca: readFileSync(path.join(certDir, 'server.crt')),
         headers: {
-          Authorization: `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString('base64')}`,
+          Authorization: `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`,
           'Content-Length': Buffer.byteLength(body),
           ...headers,
         },
@@ -143,6 +149,12 @@ async function expectStatus(promise, ok, what) {
 }
 
 async function reset(port) {
+  // newuser goes back to having nothing, as on a fresh install.
+  await expectStatus(
+    request(port, 'DELETE', '/newuser/contacts/', { user: 'newuser', password: 'newpass' }),
+    [200, 204, 404],
+    "delete newuser's address book",
+  );
   for (const collection of ['contacts', 'calendar']) {
     await expectStatus(
       request(port, 'DELETE', `/${USER}/${collection}/`),

@@ -22,7 +22,7 @@ use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Bytes;
 use hyper_util::rt::TokioIo;
 use libdav::caldav::{CreateCalendar, FindCalendars, GetCalendarResources};
-use libdav::carddav::{FindAddressBooks, GetAddressBookResources};
+use libdav::carddav::{CreateAddressBook, FindAddressBooks, GetAddressBookResources};
 use libdav::dav::{
     Delete, FindPropertyHrefs, GetProperties, ListResources, PutResource, SetProperty,
     SyncCollection, SyncCollectionParseError,
@@ -560,6 +560,19 @@ impl DavAccount {
             }
             other => other.map(|_| ()),
         }
+    }
+
+    /// Create an address book with Extended MKCOL (RFC 6352 section 6.3.1).
+    /// For an account whose home has none yet, as on a fresh Radicale.
+    pub async fn create_address_book(&self, href: &str, name: &str) -> Result<(), MailError> {
+        let (home, href) = self.inside(Kind::Contacts, href)?;
+        let home = home.clone();
+        self.run(
+            &home.origin,
+            CreateAddressBook::new(href).with_display_name(name),
+        )
+        .await?;
+        Ok(())
     }
 
     /// Rename or recolour a collection. `property` is "name" or "color".

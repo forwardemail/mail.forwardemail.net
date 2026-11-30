@@ -30,6 +30,7 @@ import {
   withVCardUid,
 } from '../../src/backends/contacts';
 import { capabilitiesFor } from '../../src/backends/capabilities';
+import { closeDavAccount } from '../../src/backends/dav-engine';
 
 const ADA = 'ada@example.org';
 const BOOK = '/dav/card/ada/default/';
@@ -190,6 +191,55 @@ describe('reading', () => {
       .filter((c) => c.cmd === 'dav_get')
       .flatMap((c) => c.args.hrefs as string[]);
     expect(fetched).toEqual([`${BOOK}zoe.vcf`]);
+  });
+});
+
+describe('a new account with no address book yet', () => {
+  it('gets one named Contacts the first time Contacts is opened, and only once', async () => {
+    const books: string[] = [];
+    const created: Array<Record<string, unknown>> = [];
+    setMailEngineForTests(async (cmd, args = {}) => {
+      switch (cmd) {
+        case 'dav_open':
+          return {
+            handle: 'h2',
+            calendars: false,
+            contacts: true,
+            calendarHome: null,
+            contactsHome: '/dav/card/ada/',
+          };
+        case 'dav_collections':
+          return books.map((href) => ({
+            href,
+            name: 'Contacts',
+            color: null,
+            description: null,
+            order: null,
+            syncToken: 't0',
+            supportsSync: true,
+            etag: null,
+          }));
+        case 'dav_create_address_book':
+          created.push(args);
+          books.push(String(args.href));
+          return null;
+        case 'dav_changes':
+          return { full: true, token: 't0', changed: [], deleted: [] };
+        default:
+          throw { kind: 'input', message: `unexpected ${cmd}` };
+      }
+    });
+    await closeDavAccount(ADA);
+    resetContactsBackend(ADA);
+    await expect(contactsBackendFor(ADA)!.listContacts()).resolves.toEqual([]);
+    expect(created).toEqual([
+      { kind: 'contacts', handle: 'h2', href: '/dav/card/ada/contacts/', name: 'Contacts' },
+    ]);
+
+    // Opened again later: it is there now, so nothing more is created.
+    resetContactsBackend(ADA);
+    await contactsBackendFor(ADA)!.listContacts();
+    expect(created).toHaveLength(1);
   });
 });
 

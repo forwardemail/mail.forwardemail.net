@@ -16,6 +16,7 @@
   import { probeOpaqueFrameSupport } from '../utils/frame-isolation-probe';
   import { imapSignInErrorText } from '../backends/imap-errors';
   import { mailEngineEnabled } from '../backends/engine-bridge';
+  import { finishAccountSetup } from '../backends/account-setup';
   import {
     findMailSettings,
     suggestionSourceText,
@@ -114,16 +115,33 @@
     }
   };
 
-  // Settings looked up for the typed address. The lookup runs only when the
-  // user asks for it, because it tells Thunderbird's directory the domain.
+  // Settings looked up for the typed address. Signing in runs the lookup
+  // when the server fields have not been filled in by hand, so most people
+  // only ever type their address and password. The form says beforehand that
+  // the lookup tells Thunderbird's directory the domain.
   let lookupBusy = $state(false);
   let lookupNote = $state('');
   let lookupHint = $state('');
   let suggestion = $state<{ email: string; found: MailSuggestion } | null>(null);
+  // The server fields, shown when the lookup found nothing, when the server
+  // could not be reached, or when the user asks for them.
+  let serverFields = $state(false);
 
-  const handleFindSettings = async () => {
-    const address = (email || '').trim();
-    if (lookupBusy || submitRequest) return;
+  const lookedUpFor = (address: string) =>
+    suggestion !== null && suggestion.email.toLowerCase() === address.toLowerCase();
+
+  // What signing in will use, in one line, while the fields are hidden.
+  const serverSummary = $derived(
+    !serverFields && imapHost && lookedUpFor((email || '').trim())
+      ? `${imapHost}:${imapPort} · ${imapSecurity === 'tls' ? 'SSL/TLS' : 'STARTTLS'}`
+      : '',
+  );
+
+  /**
+   * Look up the settings for an address and fill the form. Resolves with
+   * true when there is an incoming server to sign in to.
+   */
+  const lookUp = async (address: string): Promise<boolean> => {
     lookupBusy = true;
     lookupNote = '';
     lookupHint = '';
@@ -131,8 +149,8 @@
     try {
       const found = await findMailSettings(address);
       if (!found?.imap) {
-        lookupNote = 'No settings are published for this address. Enter them below.';
-        return;
+        lookupNote = 'No settings are published for this address. Enter your server below.';
+        return false;
       }
       imapHost = found.imap.host;
       imapPort = String(found.imap.port);
@@ -149,13 +167,49 @@
           ? `${label} signs in through its own page. Use "Sign in with ${label}" below.`
           : `${label} usually refuses your normal password here. Use an app password if your account has one.`;
       }
+      return true;
     } catch (error) {
       // The engine's own words: not a full address, or too many lookups.
       lookupNote =
-        (error as Error)?.message || 'The lookup could not be run. Enter the settings below.';
+        (error as Error)?.message || 'The lookup could not be run. Enter your server below.';
+      return false;
     } finally {
       lookupBusy = false;
     }
+  };
+
+  const signInToCustomServer = async (address: string) => {
+    if (!serverFields && !lookedUpFor(address)) {
+      if (!(await lookUp(address))) {
+        serverFields = true;
+        return false;
+      }
+      // A password is refused by a provider that signs in through its own
+      // page; the hint says which button to use instead.
+      const provider = suggestion?.found.signInWith;
+      if (provider && oauthProviders.includes(provider)) return false;
+    }
+    if (!imapHost.trim()) {
+      serverFields = true;
+      submitError = 'Enter your incoming mail server.';
+      return false;
+    }
+    await signInWithImap(
+      address,
+      {
+        host: imapHost.trim(),
+        port: Number(imapPort),
+        security: imapSecurity,
+        username: imapUsername.trim() || address,
+        password,
+        allowLocal: imapAllowLocal,
+      },
+      { staySignedIn: signMe },
+    );
+    // The outgoing, calendar and contacts servers are found while the inbox
+    // is already open; the card above the message list shows how it went.
+    void finishAccountSetup(address, { suggestedSmtp: suggestedSmtpFor(address) });
+    return true;
   };
 
   // The outgoing server that came with the settings in the form, as long as
@@ -261,7 +315,9 @@
   let submitErrorAdditional = $state('');
   let demoLoading = $state(false);
 
-  const submitButtonText = $derived(submitRequest ? 'Signing in...' : 'Sign In');
+  const submitButtonText = $derived(
+    lookupBusy ? 'Finding your server...' : submitRequest ? 'Signing in...' : 'Sign In',
+  );
 
   // Check if user has at least one logged-in account with usable credentials.
   // Stale account entries (left over from a previous session whose credentials
@@ -356,18 +412,7 @@
 
     try {
       if (customServer) {
-        await signInWithImap(
-          trimmedEmail,
-          {
-            host: imapHost.trim(),
-            port: Number(imapPort),
-            security: imapSecurity,
-            username: imapUsername.trim() || trimmedEmail,
-            password,
-            allowLocal: imapAllowLocal,
-          },
-          { staySignedIn: signMe, suggestedSmtp: suggestedSmtpFor(trimmedEmail) },
-        );
+        if (!(await signInToCustomServer(trimmedEmail))) return;
       } else {
         await signInWithAliasPassword(trimmedEmail, password, { staySignedIn: signMe });
       }
@@ -386,6 +431,9 @@
       } else {
         if (customServer) {
           submitError = imapSignInErrorText(error);
+          // A wrong password is fixed in the password field. Anything else
+          // (no answer, a certificate, the wrong port) may be the settings.
+          if ((error as { kind?: string })?.kind !== 'auth') serverFields = true;
         } else if ((error as { status?: number })?.status === 408) {
           submitError =
             'Sign in timed out while loading folders for this mailbox. Please try again.';
@@ -454,82 +502,100 @@
         </div>
 
         {#if customServer}
-          <div class="grid gap-2" data-testid="imap-settings">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="imap-find-settings"
-              disabled={lookupBusy || submitRequest || !(email || '').includes('@')}
-              onclick={handleFindSettings}
+          <p class="text-xs text-muted-foreground" data-testid="imap-lookup-note">
+            {lookupNote ||
+              "Your server settings are looked up when you sign in: your domain's own settings, then Thunderbird's public directory, which is sent your domain only, never your address."}
+          </p>
+          {#if lookupHint}
+            <p class="text-xs text-foreground" data-testid="imap-lookup-hint">{lookupHint}</p>
+          {/if}
+          {#if serverSummary}
+            <div
+              class="flex items-center justify-between gap-2 text-xs"
+              data-testid="imap-server-summary"
             >
-              {lookupBusy ? 'Looking…' : 'Find settings for this address'}
-            </Button>
-            <p class="text-xs text-muted-foreground" data-testid="imap-lookup-note">
-              {lookupNote ||
-                "Asks your mail domain and Thunderbird's public directory. The directory is sent your domain only, not your address."}
+              <span class="truncate font-mono text-muted-foreground">{serverSummary}</span>
+              <button
+                type="button"
+                class="text-fg-link underline-offset-4 hover:underline"
+                onclick={() => (serverFields = true)}
+              >
+                Change
+              </button>
+            </div>
+          {:else if !serverFields}
+            <p class="text-xs">
+              <button
+                type="button"
+                class="text-fg-link underline-offset-4 hover:underline"
+                data-testid="imap-enter-settings"
+                onclick={() => (serverFields = true)}
+              >
+                Enter server settings yourself
+              </button>
             </p>
-            {#if lookupHint}
-              <p class="text-xs text-foreground" data-testid="imap-lookup-hint">{lookupHint}</p>
-            {/if}
-            <Label for="imap-host" class="text-xs text-muted-foreground">IMAP server</Label>
-            <Input
-              id="imap-host"
-              type="text"
-              placeholder="imap.example.com"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck={false}
-              bind:value={imapHost}
-              required
-            />
-            <div class="grid grid-cols-2 gap-2">
-              <div class="grid gap-1">
-                <Label for="imap-security" class="text-xs text-muted-foreground">Security</Label>
-                <select
-                  id="imap-security"
-                  class="h-9 rounded-md border border-input bg-background px-2 text-sm"
-                  value={imapSecurity}
-                  onchange={(e) => setImapSecurity((e.currentTarget as HTMLSelectElement).value)}
-                >
-                  <option value="tls">SSL/TLS</option>
-                  <option value="starttls">STARTTLS</option>
-                </select>
+          {/if}
+          {#if serverFields}
+            <div class="grid gap-2" data-testid="imap-settings">
+              <Label for="imap-host" class="text-xs text-muted-foreground">IMAP server</Label>
+              <Input
+                id="imap-host"
+                type="text"
+                placeholder="imap.example.com"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck={false}
+                bind:value={imapHost}
+                required
+              />
+              <div class="grid grid-cols-2 gap-2">
+                <div class="grid gap-1">
+                  <Label for="imap-security" class="text-xs text-muted-foreground">Security</Label>
+                  <select
+                    id="imap-security"
+                    class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                    value={imapSecurity}
+                    onchange={(e) => setImapSecurity((e.currentTarget as HTMLSelectElement).value)}
+                  >
+                    <option value="tls">SSL/TLS</option>
+                    <option value="starttls">STARTTLS</option>
+                  </select>
+                </div>
+                <div class="grid gap-1">
+                  <Label for="imap-port" class="text-xs text-muted-foreground">Port</Label>
+                  <Input
+                    id="imap-port"
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    bind:value={imapPort}
+                    required
+                  />
+                </div>
               </div>
-              <div class="grid gap-1">
-                <Label for="imap-port" class="text-xs text-muted-foreground">Port</Label>
-                <Input
-                  id="imap-port"
-                  type="text"
-                  inputmode="numeric"
-                  autocomplete="off"
-                  bind:value={imapPort}
-                  required
-                />
-              </div>
-            </div>
-            <Label for="imap-username" class="text-xs text-muted-foreground">
-              Username (leave empty to use the email address)
-            </Label>
-            <Input
-              id="imap-username"
-              type="text"
-              placeholder={email || 'you@example.com'}
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck={false}
-              bind:value={imapUsername}
-            />
-            <div class="flex items-center gap-2">
-              <Checkbox id="imap-local" bind:checked={imapAllowLocal} />
-              <Label for="imap-local" class="cursor-pointer text-xs text-muted-foreground">
-                This server is on my own network
+              <Label for="imap-username" class="text-xs text-muted-foreground">
+                Username (leave empty to use the email address)
               </Label>
+              <Input
+                id="imap-username"
+                type="text"
+                placeholder={email || 'you@example.com'}
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck={false}
+                bind:value={imapUsername}
+              />
+              <div class="flex items-center gap-2">
+                <Checkbox id="imap-local" bind:checked={imapAllowLocal} />
+                <Label for="imap-local" class="cursor-pointer text-xs text-muted-foreground">
+                  This server is on my own network
+                </Label>
+              </div>
             </div>
-          </div>
+          {/if}
           <p class="text-center text-xs text-muted-foreground">
-            Your calendar and contacts servers can be added in Settings after you sign in. Filters
-            need a Forward Email account.
+            Sending, calendar and contacts are set up after you sign in where your provider
+            publishes them, or in Settings. Filters need a Forward Email account.
           </p>
         {:else}
           <p class="text-center text-xs text-muted-foreground">
