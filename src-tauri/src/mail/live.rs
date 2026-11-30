@@ -1189,3 +1189,6 @@ fn a_sign_in_nobody_finishes_times_out_and_frees_the_port() {
 /// Calendars against a CalDAV server, run by the same script.
 #[path = "live_dav.rs"]
 mod dav;
+
+#[path = "live_carddav.rs"]
+mod carddav;

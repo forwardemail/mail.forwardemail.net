@@ -807,7 +807,8 @@ Calendar and Contacts as well as mail.
 - Not built: offering the servers during IMAP sign-in, the SRV TXT `path`
   record (discovery uses the host's well-known path instead), OAuth
   (Google) for CalDAV and CardDAV, choosing among several address books, and
-  a CardDAV live test (needs Radicale or Baïkal).
+  creating a default address book when the home has none (found by the
+  Radicale live tests).
 
 ### What the screens already expect
 
@@ -975,10 +976,22 @@ live tests rather than a special case in code where possible.
   returns only, with no fallback to the next. `localhost` resolving to `::1`
   first while a server listens on `127.0.0.1` fails; the tests use
   `127.0.0.1`. This applies to IMAP and SMTP too.
-- Still to do: CardDAV has no live test. caldav-adapter is CalDAV only and no
-  published CardDAV test server was found; Radicale or Baïkal (sabre/dav) is
-  the plan, which needs Docker or a local install. Unit tests for
-  `DavCalendar` and `DavContacts` come with the webview side.
+- CardDAV runs against Radicale 3.9.2 in Docker
+  (`scripts/radicale-test-server.mjs`, the `tomsquest/docker-radicale` image
+  pinned by digest): HTTPS with ImapKit's certificate, htpasswd users, storage
+  on a tmpfs, and a plain HTTP control port to reset and read the address
+  book. `src-tauri/src/mail/live_carddav.rs` covers discovery of a server with
+  both kinds in one home, opening for contacts only, a wrong password,
+  address books and calendars in the same home told apart, a full read then
+  only what changed, a stale etag refused for both PUT and DELETE (two
+  clients), create over an existing card refused, another user's address
+  book out of reach, and a new account with a home but no address book.
+  Without Docker, `pnpm test:mail-engine` skips these with a warning; on CI
+  (`CI` set) that is an error.
+- Found by the first Radicale run: a fresh account has an address book home
+  but no address book, so discovery says it has contacts and the Contacts
+  screen then fails with "no address book". The app should create a default
+  "Contacts" address book in that case, as other clients do. Not built yet.
 
 ## Nothing goes to Forward Email
 
