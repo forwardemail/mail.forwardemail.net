@@ -528,7 +528,8 @@
             </div>
           </div>
           <p class="text-center text-xs text-muted-foreground">
-            Mail only. Contacts, calendar and filters need a Forward Email account.
+            Your calendar and contacts servers can be added in Settings after you sign in. Filters
+            need a Forward Email account.
           </p>
         {:else}
           <p class="text-center text-xs text-muted-foreground">

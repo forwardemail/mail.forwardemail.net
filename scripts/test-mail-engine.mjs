@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 /**
  * Runs the Rust mail engine's tests against a real IMAP and SMTP server,
- * and its calendar tests against a CalDAV server (dav-test-server.mjs).
+ * its calendar tests against a CalDAV server (dav-test-server.mjs), and its
+ * contacts tests against Radicale in Docker (radicale-test-server.mjs).
+ * Without Docker the contacts tests are skipped with a warning, except on CI,
+ * where that is an error.
  *
  * The server is ImapKit: in memory, strict about the RFCs, and reset to the
  * mailboxes below before each test. This starts it on free local ports,
@@ -16,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import imapkit from 'imapkit';
 import { startDavServer } from './dav-test-server.mjs';
+import { dockerAvailable, startRadicale } from './radicale-test-server.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -147,6 +151,26 @@ const server = imapkit({
 await server.start(0, '127.0.0.1');
 const dav = await startDavServer();
 
+// Only when the contacts tests (mail::live::carddav::*) match the filter.
+const only = process.argv[2];
+const wantsCardDav = !only || 'carddav'.startsWith(only) || only.startsWith('carddav');
+let radicale = null;
+if (wantsCardDav) {
+  if (await dockerAvailable()) {
+    radicale = await startRadicale().catch(async (error) => {
+      await server.stop().catch(() => {});
+      await dav.stop().catch(() => {});
+      console.error(error);
+      process.exit(1);
+    });
+  } else if (process.env.CI) {
+    console.error('Docker is needed for the CardDAV tests (Radicale) and is not available.');
+    process.exit(1);
+  } else {
+    console.warn('\nDocker is not running: skipping the CardDAV tests (mail::live::carddav).\n');
+  }
+}
+
 const smtp = server.smtpServer?.server ?? server.smtpServer;
 const env = {
   ...process.env,
@@ -156,19 +180,35 @@ const env = {
   MAIL_TEST_OAUTH_PORT: String(server.oauthServer.address().port),
   MAIL_TEST_DAV_PORT: String(dav.port),
   MAIL_TEST_DAV_CONTROL_PORT: String(dav.controlPort),
+  ...(radicale
+    ? {
+        MAIL_TEST_CARDDAV_PORT: String(radicale.port),
+        MAIL_TEST_CARDDAV_CONTROL_PORT: String(radicale.controlPort),
+      }
+    : {}),
 };
 
-// mail::live covers mail and calendars (mail::live::dav).
+// mail::live covers mail, calendars (mail::live::dav) and contacts
+// (mail::live::carddav).
 const filter = process.argv[2] ? `mail::live::${process.argv[2]}` : 'mail::live';
 const cargo = spawn(
   'cargo',
-  // One at a time: the tests share the server and reset it as they start.
-  ['test', '--lib', filter, '--', '--ignored', '--test-threads=1'],
+  // One at a time: the tests share the servers and reset them as they start.
+  [
+    'test',
+    '--lib',
+    filter,
+    '--',
+    '--ignored',
+    '--test-threads=1',
+    ...(radicale ? [] : ['--skip', 'mail::live::carddav']),
+  ],
   { cwd: path.join(root, 'src-tauri'), env, stdio: 'inherit' },
 );
 
 cargo.on('exit', async (code, signal) => {
   await server.stop().catch(() => {});
   await dav.stop().catch(() => {});
+  await radicale?.stop().catch(() => {});
   process.exit(signal ? 1 : (code ?? 1));
 });
