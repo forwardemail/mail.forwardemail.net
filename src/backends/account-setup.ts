@@ -262,15 +262,20 @@ export async function finishAccountSetup(
   account: string,
   {
     suggestedSmtp,
+    showCard = true,
   }: {
     suggestedSmtp?: Pick<SmtpSettings, 'host' | 'port' | 'security'> & { username?: string };
+    /** False from Settings: a lookup there does not bring the closed card back. */
+    showCard?: boolean;
   } = {},
 ): Promise<void> {
   if (!imapSettingsFor(account)) return;
   // A new sign-in shows the card again, even if it was closed before.
   const key = keyOf(account);
   const list = dismissedList();
-  if (list.includes(key)) Local.set(DISMISSED, JSON.stringify(list.filter((a) => a !== key)));
+  if (showCard && list.includes(key)) {
+    Local.set(DISMISSED, JSON.stringify(list.filter((a) => a !== key)));
+  }
   await Promise.all([
     finishSending(account, suggestedSmtp).catch(() => {
       progressSet(account, 'smtp', { state: 'missing' });

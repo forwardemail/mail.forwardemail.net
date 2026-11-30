@@ -17,7 +17,7 @@ import { Local } from './storage';
 import { folders as foldersStore } from '../stores/folderStore';
 import { resolveSentFolder } from './sent-folder';
 import { getIdbKeyForComposeWindow } from './crypto-store.js';
-import { listOutboxSenders } from '../backends/smtp-account';
+import { listAccountsWithoutOutgoing, listOutboxSenders } from '../backends/smtp-account';
 import { listImapAccounts } from '../backends/imap-account';
 
 let composeCounter = 0;
@@ -33,6 +33,7 @@ const pendingInits = new Map<
     undoSendDelay: string;
     outboxSenders: string[];
     engineAccounts: string[];
+    withoutOutgoing: string[];
   }
 >();
 
@@ -184,6 +185,9 @@ export async function openComposeWindow(options?: ComposeWindowOptions): Promise
       outboxSenders: listOutboxSenders(),
       // Accounts on a custom IMAP server: this window saves their drafts.
       engineAccounts: listImapAccounts(),
+      // Accounts that cannot send until an outgoing server is saved: the
+      // compose window says so above the message.
+      withoutOutgoing: listAccountsWithoutOutgoing(),
     });
 
     // Defer WebviewWindow creation off the current AppKit event tick.

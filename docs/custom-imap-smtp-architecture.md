@@ -818,9 +818,10 @@ Calendar and Contacts as well as mail.
   and Contacts buttons, tabs and screens stay hidden, and an old link or
   shortcut gets a toast pointing to Settings. `capabilitiesVersion` is bumped
   on save so the tab appears without a restart.
-- Settings, Mail Server section: `DavServerCard.svelte` twice, "Calendar
-  server" and "Contacts server" (address, username, password defaulting to
-  the incoming one, checked before it is saved). "Look up" fills the address
+- Settings, Servers section: rows for the calendar and the contacts server
+  in `ServersCard.svelte`, each opening `DavServerCard.svelte` in place
+  (address, username, password defaulting to the incoming one, checked
+  before it is saved). "Look up" fills the address
   from `dav_autoconfig`. `dav_test` still looks for both homes, so when the
   server entered for one has the other too and none is set for it, the card
   offers to use it for both.
@@ -967,7 +968,7 @@ scheduling (RFC 6638) is not something every server does.
   password per service.
 - After sign-in, `finishAccountSetup` runs `dav_autoconfig` and turns on
   Forward Email's hosts or offers an address found in DNS (see "After
-  sign-in" above). Both can also be set up from the Mail Server section of
+  sign-in" above). Both can also be set up from the Servers section of
   Settings.
 - A home with no address book (a new Radicale account) gets one named
   "Contacts" the first time Contacts is opened (`dav_create_address_book`,
@@ -1048,8 +1049,22 @@ which only runs when the user runs diagnostics.
 
 ### Settings for a custom server
 
-Settings has a **Mail Server** section for these accounts, with the incoming
-server (read only), the outgoing server and spam reporting. The cards that
+Settings has a **Servers** section for these accounts (`ServersCard.svelte`):
+one list of incoming mail (read only, with its details), sending, calendar
+and contacts. Each row shows the host and where it stands, from the same
+state as the card above the message list (set up, being checked, found in
+DNS with "Turn on", what went wrong, or not set up), and opens its form in
+place: `OutgoingServerCard` and `DavServerCard` with `bare`, which drops the
+card around them. "Look up servers", shown while something is missing, runs
+the after-sign-in search again (`finishAccountSetup` with `showCard: false`,
+so a closed mailbox card stays closed). Spam reporting follows the list.
+
+Compose shows a line above the From field when the sending account has no
+outgoing server yet, with "Set up sending". In the main window that closes
+the composer (saving the draft) and opens Servers; a desktop compose window
+asks the main window to open it (`compose:open-server-settings`). That
+window gets the accounts without an outgoing server in `compose:init`
+(`withoutOutgoing`), since on Windows it cannot read the account list. The cards that
 only mean something for a Forward Email account are hidden: catch-all
 passwords, delete account, and the Filters and Calendar sections.
 

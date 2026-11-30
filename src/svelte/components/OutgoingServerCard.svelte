@@ -32,9 +32,16 @@
   interface Props {
     account: string;
     onToast?: (message: string, type?: string) => void;
+    /**
+     * Just the form, for a row of the Servers list in Settings: no card
+     * around it, and open for editing straight away.
+     */
+    bare?: boolean;
+    /** Bare only: called after saving, removing or cancelling. */
+    onDone?: () => void;
   }
 
-  const { account, onToast }: Props = $props();
+  const { account, onToast, bare = false, onDone }: Props = $props();
 
   let allowed = $state<boolean | null>(isTauriDesktop ? null : false);
   if (isTauriDesktop) {
@@ -88,7 +95,7 @@
     untrack(() => {
       saved = smtpSettingsFor(shown);
       incoming = imapSettingsFor(shown);
-      editing = false;
+      editing = bare;
       busy = '';
       fillForm();
     });
@@ -152,9 +159,10 @@
       // The engine still holds the old server under this account's handle.
       await closeSmtpAccount(account);
       saved = settings;
-      editing = false;
+      editing = bare;
       password = '';
       onToast?.(`${account} now sends through ${settings.host}`, 'success');
+      onDone?.();
     } finally {
       busy = '';
     }
@@ -171,13 +179,174 @@
     }
     await closeSmtpAccount(account);
     saved = null;
-    editing = false;
+    editing = bare;
     fillForm();
     onToast?.('Outgoing server removed', 'success');
+    onDone?.();
   };
 </script>
 
-{#if allowed}
+{#snippet form()}
+  {#if saved && !editing}
+    <div
+      class="flex items-center justify-between gap-2 border border-border px-3 py-2"
+      data-testid="outgoing-server-saved"
+    >
+      <div class="min-w-0">
+        <p class="truncate font-mono text-sm">{saved.host}:{saved.port}</p>
+        <p class="truncate text-sm text-muted-foreground">
+          {saved.security === 'tls' ? 'SSL/TLS' : 'STARTTLS'}, signed in as {saved.username}
+        </p>
+      </div>
+      <!-- Set by the provider's sign-in. There is no password to change. -->
+      <div class="flex shrink-0 gap-2" hidden={saved.auth === 'xoauth2'}>
+        <Button
+          variant="outline"
+          onclick={() => {
+            fillForm();
+            editing = true;
+          }}
+        >
+          Change
+        </Button>
+        <Button variant="ghost" onclick={remove}>Remove</Button>
+      </div>
+    </div>
+  {:else if editing || incoming}
+    <form
+      class="space-y-3"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <div class="space-y-1.5">
+        <Label for="smtp-host">SMTP server</Label>
+        <Input
+          id="smtp-host"
+          placeholder="smtp.example.com"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          bind:value={host}
+          oninput={() => (tested = false)}
+        />
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div class="space-y-1.5">
+          <Label for="smtp-security">Security</Label>
+          <select
+            id="smtp-security"
+            class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+            value={security}
+            onchange={(e) => setSecurity((e.currentTarget as HTMLSelectElement).value)}
+          >
+            <option value="tls">SSL/TLS</option>
+            <option value="starttls">STARTTLS</option>
+          </select>
+        </div>
+        <div class="space-y-1.5">
+          <Label for="smtp-port">Port</Label>
+          <Input
+            id="smtp-port"
+            inputmode="numeric"
+            autocomplete="off"
+            bind:value={port}
+            oninput={() => (tested = false)}
+          />
+        </div>
+      </div>
+      <div class="space-y-1.5">
+        <Label for="smtp-username">Username</Label>
+        <Input
+          id="smtp-username"
+          placeholder={account}
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          bind:value={username}
+          oninput={() => (tested = false)}
+        />
+      </div>
+      <div class="space-y-1.5">
+        <Label for="smtp-password">Password</Label>
+        <Input
+          id="smtp-password"
+          type="password"
+          autocomplete="off"
+          placeholder={saved
+            ? 'Leave empty to keep the saved password'
+            : incoming
+              ? 'Leave empty to use the incoming mail password'
+              : ''}
+          bind:value={password}
+          oninput={() => (tested = false)}
+        />
+      </div>
+      <div class="flex items-center gap-2">
+        <Checkbox id="smtp-local" bind:checked={allowLocal} />
+        <Label for="smtp-local" class="cursor-pointer text-sm text-muted-foreground">
+          This server is on my own network
+        </Label>
+      </div>
+      {#if error}
+        <p class="text-sm text-destructive" role="alert">{error}</p>
+      {:else if tested}
+        <p class="text-sm text-muted-foreground" role="status">The server accepted the sign-in.</p>
+      {/if}
+      <div class="flex flex-wrap gap-2">
+        {#if editing}
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy !== ''}
+            onclick={() => {
+              editing = bare;
+              fillForm();
+              onDone?.();
+            }}
+          >
+            Cancel
+          </Button>
+        {/if}
+        <Button type="button" variant="outline" disabled={busy !== ''} onclick={test}>
+          {busy === 'test' ? 'Testing…' : 'Test'}
+        </Button>
+        <Button type="submit" disabled={busy !== '' || !host.trim()}>
+          {busy === 'save' ? 'Checking…' : 'Save'}
+        </Button>
+        {#if bare && saved && saved.auth !== 'xoauth2'}
+          <Button type="button" variant="ghost" disabled={busy !== ''} onclick={remove}>
+            Remove
+          </Button>
+        {/if}
+      </div>
+    </form>
+  {:else}
+    <Button
+      variant="outline"
+      data-testid="outgoing-server-add"
+      onclick={() => {
+        fillForm();
+        editing = true;
+      }}
+    >
+      Add an SMTP server
+    </Button>
+  {/if}
+
+  <p class="text-sm text-muted-foreground">
+    The settings are checked when you save them and kept on this device only, protected by App Lock.
+    Mail sent through your own server is not scheduled on a server, so a scheduled message goes out
+    only while this app is open.
+  </p>
+{/snippet}
+
+{#if allowed && bare}
+  <div class="space-y-3" data-testid="outgoing-server-form">
+    {@render form()}
+  </div>
+{:else if allowed}
   <Card.Root data-testid="outgoing-server">
     <Card.Header>
       <Card.Title>Outgoing server</Card.Title>
@@ -190,155 +359,7 @@
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-3">
-      {#if saved && !editing}
-        <div
-          class="flex items-center justify-between gap-2 border border-border px-3 py-2"
-          data-testid="outgoing-server-saved"
-        >
-          <div class="min-w-0">
-            <p class="truncate font-mono text-sm">{saved.host}:{saved.port}</p>
-            <p class="truncate text-sm text-muted-foreground">
-              {saved.security === 'tls' ? 'SSL/TLS' : 'STARTTLS'}, signed in as {saved.username}
-            </p>
-          </div>
-          <!-- Set by the provider's sign-in. There is no password to change. -->
-          <div class="flex shrink-0 gap-2" hidden={saved.auth === 'xoauth2'}>
-            <Button
-              variant="outline"
-              onclick={() => {
-                fillForm();
-                editing = true;
-              }}
-            >
-              Change
-            </Button>
-            <Button variant="ghost" onclick={remove}>Remove</Button>
-          </div>
-        </div>
-      {:else if editing || incoming}
-        <form
-          class="space-y-3"
-          onsubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
-        >
-          <div class="space-y-1.5">
-            <Label for="smtp-host">SMTP server</Label>
-            <Input
-              id="smtp-host"
-              placeholder="smtp.example.com"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-              bind:value={host}
-              oninput={() => (tested = false)}
-            />
-          </div>
-          <div class="grid grid-cols-2 gap-3">
-            <div class="space-y-1.5">
-              <Label for="smtp-security">Security</Label>
-              <select
-                id="smtp-security"
-                class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-                value={security}
-                onchange={(e) => setSecurity((e.currentTarget as HTMLSelectElement).value)}
-              >
-                <option value="tls">SSL/TLS</option>
-                <option value="starttls">STARTTLS</option>
-              </select>
-            </div>
-            <div class="space-y-1.5">
-              <Label for="smtp-port">Port</Label>
-              <Input
-                id="smtp-port"
-                inputmode="numeric"
-                autocomplete="off"
-                bind:value={port}
-                oninput={() => (tested = false)}
-              />
-            </div>
-          </div>
-          <div class="space-y-1.5">
-            <Label for="smtp-username">Username</Label>
-            <Input
-              id="smtp-username"
-              placeholder={account}
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-              bind:value={username}
-              oninput={() => (tested = false)}
-            />
-          </div>
-          <div class="space-y-1.5">
-            <Label for="smtp-password">Password</Label>
-            <Input
-              id="smtp-password"
-              type="password"
-              autocomplete="off"
-              placeholder={saved
-                ? 'Leave empty to keep the saved password'
-                : incoming
-                  ? 'Leave empty to use the incoming mail password'
-                  : ''}
-              bind:value={password}
-              oninput={() => (tested = false)}
-            />
-          </div>
-          <div class="flex items-center gap-2">
-            <Checkbox id="smtp-local" bind:checked={allowLocal} />
-            <Label for="smtp-local" class="cursor-pointer text-sm text-muted-foreground">
-              This server is on my own network
-            </Label>
-          </div>
-          {#if error}
-            <p class="text-sm text-destructive" role="alert">{error}</p>
-          {:else if tested}
-            <p class="text-sm text-muted-foreground" role="status">
-              The server accepted the sign-in.
-            </p>
-          {/if}
-          <div class="flex flex-wrap gap-2">
-            {#if editing}
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={busy !== ''}
-                onclick={() => {
-                  editing = false;
-                  fillForm();
-                }}
-              >
-                Cancel
-              </Button>
-            {/if}
-            <Button type="button" variant="outline" disabled={busy !== ''} onclick={test}>
-              {busy === 'test' ? 'Testing…' : 'Test'}
-            </Button>
-            <Button type="submit" disabled={busy !== '' || !host.trim()}>
-              {busy === 'save' ? 'Checking…' : 'Save'}
-            </Button>
-          </div>
-        </form>
-      {:else}
-        <Button
-          variant="outline"
-          data-testid="outgoing-server-add"
-          onclick={() => {
-            fillForm();
-            editing = true;
-          }}
-        >
-          Add an SMTP server
-        </Button>
-      {/if}
-
-      <p class="text-sm text-muted-foreground">
-        The settings are checked when you save them and kept on this device only, protected by App
-        Lock. Mail sent through your own server is not scheduled on a server, so a scheduled message
-        goes out only while this app is open.
-      </p>
+      {@render form()}
     </Card.Content>
   </Card.Root>
 {/if}

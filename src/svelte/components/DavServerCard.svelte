@@ -46,9 +46,18 @@
     account: string;
     kind: DavKind;
     onToast?: (message: string, type?: string) => void;
+    /**
+     * Just the form, for a row of the Servers list in Settings: no card
+     * around it, and open for editing straight away.
+     */
+    bare?: boolean;
+    /** Bare only: called after saving, removing or cancelling. */
+    onDone?: () => void;
+    /** An address found after sign-in, to start from when none is saved. */
+    suggestedUrl?: string;
   }
 
-  const { account, kind, onToast }: Props = $props();
+  const { account, kind, onToast, bare = false, onDone, suggestedUrl }: Props = $props();
 
   const TEXT = {
     calendar: {
@@ -108,7 +117,7 @@
   );
 
   const fillForm = () => {
-    url = saved?.url ?? '';
+    url = saved?.url ?? suggestedUrl ?? '';
     username = saved?.username ?? incoming?.username ?? account;
     password = '';
     allowLocal = saved?.allowLocal ?? incoming?.allowLocal ?? false;
@@ -130,7 +139,7 @@
     const shown = account;
     untrack(() => {
       readSaved(shown);
-      editing = false;
+      editing = bare;
       busy = '';
       fillForm();
     });
@@ -246,13 +255,14 @@
         return;
       }
       readSaved(account);
-      editing = false;
+      editing = bare;
       password = '';
       found = null;
       const names = both
         ? 'Calendar and Contacts are'
         : `${t.feature} ${kind === 'calendar' ? 'is' : 'are'}`;
       onToast?.(`${names} now available for this account.`, 'success');
+      onDone?.();
     } finally {
       busy = '';
     }
@@ -272,9 +282,10 @@
       return;
     }
     readSaved(account);
-    editing = false;
+    editing = bare;
     fillForm();
     onToast?.(`${t.title} removed`, 'success');
+    onDone?.();
   };
 
   const host = (value: string) => {
@@ -286,7 +297,162 @@
   };
 </script>
 
-{#if allowed && incoming}
+{#snippet form()}
+  {#if saved && !editing}
+    <div
+      class="flex items-center justify-between gap-2 border border-border px-3 py-2"
+      data-testid={`dav-server-${kind}-saved`}
+    >
+      <div class="min-w-0">
+        <p class="truncate font-mono text-sm">{host(saved.url)}</p>
+        <p class="truncate text-sm text-muted-foreground">
+          Signed in as {saved.username}{saved.password ? '' : ', with the incoming mail password'}
+        </p>
+      </div>
+      <div class="flex shrink-0 gap-2">
+        <Button
+          variant="outline"
+          onclick={() => {
+            fillForm();
+            editing = true;
+          }}
+        >
+          Change
+        </Button>
+        <Button variant="ghost" onclick={remove}>Remove</Button>
+      </div>
+    </div>
+  {:else if editing}
+    <form
+      class="space-y-3"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <div class="space-y-1.5">
+        <Label for={`dav-${kind}-url`}>Server address</Label>
+        <div class="flex gap-2">
+          <Input
+            id={`dav-${kind}-url`}
+            placeholder={t.placeholder}
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            bind:value={url}
+            oninput={() => {
+              found = null;
+              lookupNote = '';
+            }}
+          />
+          <Button type="button" variant="outline" disabled={busy !== ''} onclick={lookUp}>
+            {busy === 'find' ? 'Looking up…' : 'Look up'}
+          </Button>
+        </div>
+        <p class="text-xs text-muted-foreground" role="status">
+          {lookupNote ||
+            `Your provider's ${t.protocol} address, or just its domain. Look up asks the DNS records of ${domain()}.`}
+        </p>
+      </div>
+      <div class="space-y-1.5">
+        <Label for={`dav-${kind}-username`}>Username</Label>
+        <Input
+          id={`dav-${kind}-username`}
+          placeholder={account}
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          bind:value={username}
+          oninput={() => (found = null)}
+        />
+      </div>
+      <div class="space-y-1.5">
+        <Label for={`dav-${kind}-password`}>Password</Label>
+        <Input
+          id={`dav-${kind}-password`}
+          type="password"
+          autocomplete="off"
+          placeholder={saved
+            ? 'Leave empty to keep the saved password'
+            : 'Leave empty to use the incoming mail password'}
+          bind:value={password}
+          oninput={() => (found = null)}
+        />
+      </div>
+      <div class="flex items-center gap-2">
+        <Checkbox id={`dav-${kind}-local`} bind:checked={allowLocal} />
+        <Label for={`dav-${kind}-local`} class="cursor-pointer text-sm text-muted-foreground">
+          This server is on my own network
+        </Label>
+      </div>
+      {#if error}
+        <p class="text-sm text-destructive" role="alert">{error}</p>
+      {:else if found}
+        <p class="text-sm text-muted-foreground" role="status">
+          The server accepted the sign-in and has {t.things} for this account.
+        </p>
+        {#if offerOther}
+          <div class="flex items-center gap-2">
+            <Checkbox id={`dav-${kind}-both`} bind:checked={alsoOther} />
+            <Label for={`dav-${kind}-both`} class="cursor-pointer text-sm">
+              It has {TEXT[other].things} too. Use it for {TEXT[other].feature} as well
+            </Label>
+          </div>
+        {/if}
+      {/if}
+      <div class="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={busy !== ''}
+          onclick={() => {
+            editing = bare;
+            fillForm();
+            onDone?.();
+          }}
+        >
+          Cancel
+        </Button>
+        <Button type="button" variant="outline" disabled={busy !== ''} onclick={test}>
+          {busy === 'test' ? 'Testing…' : 'Test'}
+        </Button>
+        <Button type="submit" disabled={busy !== '' || !url.trim()}>
+          {busy === 'save' ? 'Checking…' : 'Save'}
+        </Button>
+        {#if bare && saved}
+          <Button type="button" variant="ghost" disabled={busy !== ''} onclick={remove}>
+            Remove
+          </Button>
+        {/if}
+      </div>
+    </form>
+  {:else}
+    <Button
+      variant="outline"
+      data-testid={`dav-server-${kind}-add`}
+      onclick={() => {
+        fillForm();
+        editing = true;
+      }}
+    >
+      Add a {t.title.toLowerCase()}
+    </Button>
+  {/if}
+
+  <p class="text-sm text-muted-foreground">
+    The settings are checked when you save them and kept on this device only, protected by App Lock. {kind ===
+    'calendar'
+      ? 'Calendars are'
+      : 'Contacts are'} read from your server while this app is open; nothing about them goes to Forward
+    Email.
+  </p>
+{/snippet}
+
+{#if allowed && incoming && bare}
+  <div class="space-y-3" data-testid={`dav-server-${kind}-form`}>
+    {@render form()}
+  </div>
+{:else if allowed && incoming}
   <Card.Root data-testid={`dav-server-${kind}`}>
     <Card.Header>
       <Card.Title>{t.title}</Card.Title>
@@ -295,148 +461,7 @@
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-3">
-      {#if saved && !editing}
-        <div
-          class="flex items-center justify-between gap-2 border border-border px-3 py-2"
-          data-testid={`dav-server-${kind}-saved`}
-        >
-          <div class="min-w-0">
-            <p class="truncate font-mono text-sm">{host(saved.url)}</p>
-            <p class="truncate text-sm text-muted-foreground">
-              Signed in as {saved.username}{saved.password
-                ? ''
-                : ', with the incoming mail password'}
-            </p>
-          </div>
-          <div class="flex shrink-0 gap-2">
-            <Button
-              variant="outline"
-              onclick={() => {
-                fillForm();
-                editing = true;
-              }}
-            >
-              Change
-            </Button>
-            <Button variant="ghost" onclick={remove}>Remove</Button>
-          </div>
-        </div>
-      {:else if editing}
-        <form
-          class="space-y-3"
-          onsubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
-        >
-          <div class="space-y-1.5">
-            <Label for={`dav-${kind}-url`}>Server address</Label>
-            <div class="flex gap-2">
-              <Input
-                id={`dav-${kind}-url`}
-                placeholder={t.placeholder}
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-                bind:value={url}
-                oninput={() => {
-                  found = null;
-                  lookupNote = '';
-                }}
-              />
-              <Button type="button" variant="outline" disabled={busy !== ''} onclick={lookUp}>
-                {busy === 'find' ? 'Looking up…' : 'Look up'}
-              </Button>
-            </div>
-            <p class="text-xs text-muted-foreground" role="status">
-              {lookupNote ||
-                `Your provider's ${t.protocol} address, or just its domain. Look up asks the DNS records of ${domain()}.`}
-            </p>
-          </div>
-          <div class="space-y-1.5">
-            <Label for={`dav-${kind}-username`}>Username</Label>
-            <Input
-              id={`dav-${kind}-username`}
-              placeholder={account}
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-              bind:value={username}
-              oninput={() => (found = null)}
-            />
-          </div>
-          <div class="space-y-1.5">
-            <Label for={`dav-${kind}-password`}>Password</Label>
-            <Input
-              id={`dav-${kind}-password`}
-              type="password"
-              autocomplete="off"
-              placeholder={saved
-                ? 'Leave empty to keep the saved password'
-                : 'Leave empty to use the incoming mail password'}
-              bind:value={password}
-              oninput={() => (found = null)}
-            />
-          </div>
-          <div class="flex items-center gap-2">
-            <Checkbox id={`dav-${kind}-local`} bind:checked={allowLocal} />
-            <Label for={`dav-${kind}-local`} class="cursor-pointer text-sm text-muted-foreground">
-              This server is on my own network
-            </Label>
-          </div>
-          {#if error}
-            <p class="text-sm text-destructive" role="alert">{error}</p>
-          {:else if found}
-            <p class="text-sm text-muted-foreground" role="status">
-              The server accepted the sign-in and has {t.things} for this account.
-            </p>
-            {#if offerOther}
-              <div class="flex items-center gap-2">
-                <Checkbox id={`dav-${kind}-both`} bind:checked={alsoOther} />
-                <Label for={`dav-${kind}-both`} class="cursor-pointer text-sm">
-                  It has {TEXT[other].things} too. Use it for {TEXT[other].feature} as well
-                </Label>
-              </div>
-            {/if}
-          {/if}
-          <div class="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={busy !== ''}
-              onclick={() => {
-                editing = false;
-                fillForm();
-              }}
-            >
-              Cancel
-            </Button>
-            <Button type="button" variant="outline" disabled={busy !== ''} onclick={test}>
-              {busy === 'test' ? 'Testing…' : 'Test'}
-            </Button>
-            <Button type="submit" disabled={busy !== '' || !url.trim()}>
-              {busy === 'save' ? 'Checking…' : 'Save'}
-            </Button>
-          </div>
-        </form>
-      {:else}
-        <Button
-          variant="outline"
-          data-testid={`dav-server-${kind}-add`}
-          onclick={() => {
-            fillForm();
-            editing = true;
-          }}
-        >
-          Add a {t.title.toLowerCase()}
-        </Button>
-      {/if}
-
-      <p class="text-sm text-muted-foreground">
-        The settings are checked when you save them and kept on this device only, protected by App
-        Lock. {kind === 'calendar' ? 'Calendars are' : 'Contacts are'} read from your server while this
-        app is open; nothing about them goes to Forward Email.
-      </p>
+      {@render form()}
     </Card.Content>
   </Card.Root>
 {/if}
