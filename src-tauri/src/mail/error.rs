@@ -41,6 +41,15 @@ impl MailError {
         Self::new("timeout", format!("Timed out {what}"))
     }
 
+    /// The connection went away after a command that must not run twice was
+    /// sent, so it may or may not have been done.
+    pub fn unconfirmed(cause: &MailError) -> Self {
+        Self::new(
+            "unconfirmed",
+            format!("The server may have done this already: {}", cause.message),
+        )
+    }
+
     /// The connection is gone, so the next call should sign in again.
     pub fn is_connection(&self) -> bool {
         matches!(self.kind, "network" | "timeout" | "closed")

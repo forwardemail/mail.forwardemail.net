@@ -176,6 +176,9 @@ describe('the Servers list', () => {
       if (cmd === 'dav_test') throw { kind: 'auth', message: 'Unauthorized' };
       return null;
     };
+    // Forward Email's hosts are only signed in to by themselves when the
+    // account's mail is on Forward Email too.
+    h.accounts[0].imap = { ...IMAP, host: 'imap.forwardemail.net' };
     await finishAccountSetup(KIM);
     await show();
     expect(status('contacts')).toMatch(/did not accept that username and password/);

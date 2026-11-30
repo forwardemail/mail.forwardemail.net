@@ -229,6 +229,23 @@ export class ImapBackend implements MailBackend, MailReads {
     return trash ? trash.path : null;
   }
 
+  /**
+   * The UIDVALIDITY an id was made with, sent with every command that acts
+   * on one message so the engine refuses (kind "stale") when the folder has
+   * been reset since and the UID now names another message. 0 means the
+   * server never said, and nothing can be checked.
+   */
+  private static validityOf(ref: ImapMessageRef): number | null {
+    return ref.uidValidity > 0 ? ref.uidValidity : null;
+  }
+
+  /** The newest UIDVALIDITY each folder answered with, by the app's folder path. */
+  private readonly validity = new Map<string, number>();
+
+  private noteValidity(folder: string, uidValidity: number) {
+    if (uidValidity > 0) this.validity.set(folder, uidValidity);
+  }
+
   private ref(id: MessageId): ImapMessageRef {
     const ref = parseImapMessageId(id);
     if (!ref) throw new MailEngineError('missing', 'That message is not on this server');
@@ -277,6 +294,7 @@ export class ImapBackend implements MailBackend, MailReads {
       limit,
     });
     const uidValidity = Number(result.uidValidity) || 0;
+    this.noteValidity(folder, uidValidity);
     // Every row is as the folder was at this count. The sync pass keeps it
     // and next time asks only for what changed after it (changedPage).
     const token = changeToken(uidValidity, result.highestModseq);
@@ -316,6 +334,7 @@ export class ImapBackend implements MailBackend, MailReads {
         folder: serverFolder,
         since: asked.counter,
       });
+      if (read) this.noteValidity(folder, Number(read.uidValidity) || 0);
       if (!read || Number(read.uidValidity) !== asked.uidValidity) return null;
       changes = { ...read, uids: Array.isArray(read.uids) ? read.uids : [] };
       this.changesRead = { key, changes };
@@ -422,6 +441,7 @@ export class ImapBackend implements MailBackend, MailReads {
     const buffer = await this.run<ArrayBuffer | number[]>(whole ? 'imap_raw' : 'imap_message', {
       folder: await this.serverPath(ref.folder),
       uid: ref.uid,
+      uidValidity: ImapBackend.validityOf(ref),
     });
     // The engine answers with raw bytes; an older bridge gives a number list.
     return Array.isArray(buffer) ? Uint8Array.from(buffer) : new Uint8Array(buffer);
@@ -456,6 +476,7 @@ export class ImapBackend implements MailBackend, MailReads {
     const buffer = await this.run<ArrayBuffer | number[]>('imap_part', {
       folder: await this.serverPath(ref.folder),
       uid: ref.uid,
+      uidValidity: ImapBackend.validityOf(ref),
       section,
     });
     const bytes = Array.isArray(buffer) ? Uint8Array.from(buffer) : new Uint8Array(buffer);
@@ -482,6 +503,7 @@ export class ImapBackend implements MailBackend, MailReads {
       this.run<EngineRow | null>('imap_row', {
         folder: await this.serverPath(ref.folder),
         uid: ref.uid,
+        uidValidity: ImapBackend.validityOf(ref),
       }).catch(() => null),
     ]);
     const attachments = (email.attachments || []).map((att) => {
@@ -522,14 +544,20 @@ export class ImapBackend implements MailBackend, MailReads {
     const ref = parseImapMessageId(id);
     // An id from another kind of account says nothing about this server.
     if (!ref) return { state: 'unknown' };
+    // The folder was listed since with a different UIDVALIDITY: this UID no
+    // longer names this message, whatever the folder holds under it now.
+    const current = this.validity.get(ref.folder);
+    if (current && ref.uidValidity > 0 && current !== ref.uidValidity) return { state: 'gone' };
     try {
       const row = await this.run<EngineRow | null>('imap_row', {
         folder: await this.serverPath(ref.folder),
         uid: ref.uid,
+        uidValidity: ImapBackend.validityOf(ref),
       });
       if (!row) return { state: 'gone' };
       return { state: 'found', detail: await rowToRecord(row, ref.folder, ref.uidValidity) };
     } catch (err) {
+      if (err instanceof MailEngineError && err.kind === 'stale') return { state: 'gone' };
       if (err instanceof MailEngineError && err.kind === 'auth') return { state: 'rejected' };
       if (err instanceof MailEngineError && err.kind === 'server') return { state: 'unknown' };
       throw err;
@@ -585,13 +613,16 @@ export class ImapBackend implements MailBackend, MailReads {
   private async store(id: MessageId, add: string[], remove: string[]): Promise<void> {
     if (!add.length && !remove.length) return;
     const ref = this.ref(id);
+    // The UIDVALIDITY is part of the key: UIDs only go out together when
+    // they were all numbered by the same one.
     await this.together<void>(
-      `store\n${ref.folder}\n${JSON.stringify([add, remove])}`,
+      `store\n${ref.folder}\n${ref.uidValidity}\n${JSON.stringify([add, remove])}`,
       ref.uid,
       async (uids) => {
         await this.run('imap_store_many', {
           folder: await this.serverPath(ref.folder),
           uids,
+          uidValidity: ImapBackend.validityOf(ref),
           add,
           remove,
         });
@@ -616,10 +647,12 @@ export class ImapBackend implements MailBackend, MailReads {
     folder: string,
     uids: number[],
     destination: string,
+    uidValidity: number | null,
   ): Promise<Map<number, EngineLocated | null>> {
     const moved = await this.run<EngineMoved[] | null>('imap_move_many', {
       folder,
       uids,
+      uidValidity,
       destination,
     });
     return new Map((moved || []).map((one) => [one.uid, one.located ?? null]));
@@ -628,10 +661,15 @@ export class ImapBackend implements MailBackend, MailReads {
   async moveMessage(id: MessageId, destFolder: string): Promise<IdRemap> {
     const ref = this.ref(id);
     const located = await this.together<EngineLocated | null>(
-      `move\n${ref.folder}\n${destFolder}`,
+      `move\n${ref.folder}\n${ref.uidValidity}\n${destFolder}`,
       ref.uid,
       async (uids) =>
-        this.moveMany(await this.serverPath(ref.folder), uids, await this.serverPath(destFolder)),
+        this.moveMany(
+          await this.serverPath(ref.folder),
+          uids,
+          await this.serverPath(destFolder),
+          ImapBackend.validityOf(ref),
+        ),
     );
     return this.remapTo(id, destFolder, located ?? null);
   }
@@ -659,16 +697,20 @@ export class ImapBackend implements MailBackend, MailReads {
     const ref = this.ref(id);
     // Where the message went, when deleting it meant moving it to Trash.
     const binned = await this.together<{ folder: string; located: EngineLocated | null }>(
-      `delete\n${permanent ? 'for good' : 'to trash'}\n${ref.folder}`,
+      `delete\n${permanent ? 'for good' : 'to trash'}\n${ref.folder}\n${ref.uidValidity}`,
       ref.uid,
       async (uids) => {
         const folder = await this.serverPath(ref.folder);
         const trash = permanent ? null : await this.trashPath();
         if (!trash || trash === folder) {
-          await this.run('imap_delete_many', { folder, uids });
+          await this.run('imap_delete_many', {
+            folder,
+            uids,
+            uidValidity: ImapBackend.validityOf(ref),
+          });
           return undefined;
         }
-        const moved = await this.moveMany(folder, uids, trash);
+        const moved = await this.moveMany(folder, uids, trash, ImapBackend.validityOf(ref));
         const folders = await this.knownFolders();
         const delimiter = folders.find((f) => f.path === trash)?.delimiter || '/';
         const trashFolder = toClientPath(trash, delimiter);
@@ -734,6 +776,8 @@ export class ImapBackend implements MailBackend, MailReads {
       await this.run('imap_delete', {
         folder: await this.serverPath(previous.folder),
         uid: previous.uid,
+        // If Drafts was reset since, this UID is someone else's message now.
+        uidValidity: ImapBackend.validityOf(previous),
       });
     }
     return id;
@@ -760,7 +804,11 @@ export class ImapBackend implements MailBackend, MailReads {
     if (ref.folder !== (await this.draftsFolder('Drafts'))) {
       throw new MailEngineError('input', 'That message is not a draft');
     }
-    await this.run('imap_delete', { folder: await this.serverPath(ref.folder), uid: ref.uid });
+    await this.run('imap_delete', {
+      folder: await this.serverPath(ref.folder),
+      uid: ref.uid,
+      uidValidity: ImapBackend.validityOf(ref),
+    });
   }
 
   /**

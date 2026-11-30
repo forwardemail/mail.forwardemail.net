@@ -28,21 +28,48 @@ fn is_local_v4(ip: Ipv4Addr) -> bool {
         || ip.is_link_local()
         || ip.is_unspecified()
         || ip.is_broadcast()
+        || ip.is_multicast()
+        // "this network", 0.0.0.0/8: connecting to 0.x reaches this machine
+        || o[0] == 0
         // carrier-grade NAT, 100.64.0.0/10
         || (o[0] == 100 && (o[1] & 0xc0) == 64)
+        // reserved, 240.0.0.0/4
+        || o[0] >= 240
 }
 
 fn is_local_v6(ip: Ipv6Addr) -> bool {
     if let Some(v4) = ip.to_ipv4_mapped() {
         return is_local_v4(v4);
     }
-    let first = ip.segments()[0];
+    let s = ip.segments();
+    // Addresses that carry an IPv4 address inside them reach that address:
+    // NAT64 (64:ff9b::/96, RFC 6052) and 6to4 (2002::/16, RFC 3056).
+    if s[0] == 0x64 && s[1] == 0xff9b && s[2..6].iter().all(|x| *x == 0) {
+        return is_local_v4(Ipv4Addr::new(
+            (s[6] >> 8) as u8,
+            s[6] as u8,
+            (s[7] >> 8) as u8,
+            s[7] as u8,
+        ));
+    }
+    if s[0] == 0x2002 {
+        return is_local_v4(Ipv4Addr::new(
+            (s[1] >> 8) as u8,
+            s[1] as u8,
+            (s[2] >> 8) as u8,
+            s[2] as u8,
+        ));
+    }
+    let first = s[0];
     ip.is_loopback()
         || ip.is_unspecified()
+        || ip.is_multicast()
         // unique local, fc00::/7
         || (first & 0xfe00) == 0xfc00
         // link local, fe80::/10
         || (first & 0xffc0) == 0xfe80
+        // site local (deprecated, still routed on some networks), fec0::/10
+        || (first & 0xffc0) == 0xfec0
 }
 
 pub fn is_local_address(ip: IpAddr) -> bool {
@@ -218,6 +245,16 @@ mod tests {
             "fe80::1",
             "fd12:3456::1",
             "::ffff:192.168.1.20",
+            "0.1.2.3",
+            "224.0.0.251",
+            "255.255.255.255",
+            "240.0.0.1",
+            "64:ff9b::a00:1",
+            "64:ff9b::c0a8:114",
+            "2002:c0a8:0114::1",
+            "2002:7f00:1::",
+            "fec0::1",
+            "ff02::fb",
         ] {
             assert!(is_local_address(local.parse().unwrap()), "{local}");
         }
@@ -225,7 +262,15 @@ mod tests {
 
     #[test]
     fn allows_public_addresses() {
-        for public in ["8.8.8.8", "172.32.0.1", "100.128.0.1", "2606:4700::1111"] {
+        for public in [
+            "8.8.8.8",
+            "172.32.0.1",
+            "100.128.0.1",
+            "2606:4700::1111",
+            // NAT64 and 6to4 of a public address are public.
+            "64:ff9b::808:808",
+            "2002:808:808::1",
+        ] {
             assert!(!is_local_address(public.parse().unwrap()), "{public}");
         }
     }

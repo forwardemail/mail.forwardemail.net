@@ -7,12 +7,14 @@
  *
  * - Sending: the outgoing server that came with the looked-up settings is
  *   tried with the same password and saved if it accepts it.
- * - Calendar and Contacts: dav_autoconfig is asked (DNS only). For a domain
- *   whose mail is on Forward Email, its CalDAV and CardDAV hosts are tried
- *   with the same password and saved if they accept it: same provider, same
- *   password the user just gave. An address found in the domain's SRV records
- *   is only offered, never signed in to without the user's OK, because DNS
- *   answers are not signed.
+ * - Calendar and Contacts: dav_autoconfig is asked (DNS only). When the
+ *   incoming server the user signed in to is itself Forward Email's, its
+ *   CalDAV and CardDAV hosts are tried with the same password and saved if
+ *   they accept it: same provider, same password. A domain can receive
+ *   through Forward Email (MX) and still keep its mailbox elsewhere, so the
+ *   MX alone is not enough to send that password to Forward Email; such a
+ *   suggestion is only offered, like an address found in the domain's SRV
+ *   records, and nothing is signed in to without the user's OK.
  *
  * Nothing here is asked of Forward Email for an account that is not on it.
  */
@@ -55,6 +57,18 @@ export const setupProgress = writable<Record<string, Progress>>({});
 
 const SMTP_CHECK_MAX_MS = 10_000;
 const DISMISSED = 'server_setup_dismissed';
+
+/** Forward Email's own hosts end in this. */
+const FORWARD_EMAIL_HOST = /(^|\.)forwardemail\.net$/i;
+
+/**
+ * True when the account's incoming server is Forward Email's, so its calendar
+ * and contacts hosts belong to the provider that already has the password.
+ */
+function mailIsOnForwardEmail(account: string): boolean {
+  const host = imapSettingsFor(account)?.host?.trim().replace(/\.$/, '');
+  return Boolean(host && FORWARD_EMAIL_HOST.test(host));
+}
 
 const keyOf = (account: string) => normalizeAccount(account) || account.toLowerCase();
 
@@ -245,7 +259,7 @@ async function finishCalendarsAndContacts(account: string) {
       const url = suggestion?.[kind];
       if (!url) {
         progressSet(account, kind, { state: 'missing' });
-      } else if (suggestion.source === 'provider') {
+      } else if (suggestion.source === 'provider' && mailIsOnForwardEmail(account)) {
         await turnOnDavServer(account, kind, url);
       } else {
         progressSet(account, kind, { state: 'found', url });

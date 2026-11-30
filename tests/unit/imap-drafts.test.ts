@@ -144,7 +144,7 @@ describe('saving a draft for an account on a custom IMAP server', () => {
     expect(only('imap_append')).toHaveLength(2);
     // The first copy (uid 21) is removed once the second (uid 22) is saved.
     expect(only('imap_delete').map((c) => c.args)).toEqual([
-      { handle: 'imap-handle-1', folder: 'Drafts', uid: 21 },
+      { handle: 'imap-handle-1', folder: 'Drafts', uid: 21, uidValidity: 4 },
     ]);
     expect(again.serverId).toBe(draftId(22));
     // Each save is found again by its own Message-ID.
@@ -252,7 +252,7 @@ describe('saving a draft from a separate compose window', () => {
     const again = await saveDraft({ ...draft, subject: 'Lunch on Friday?' });
 
     expect(only('imap_delete').map((c) => c.args)).toEqual([
-      { handle: 'imap-handle-1', folder: 'Drafts', uid: 21 },
+      { handle: 'imap-handle-1', folder: 'Drafts', uid: 21, uidValidity: 4 },
     ]);
     expect(again.serverId).toBe(draftId(22));
   });
@@ -307,7 +307,7 @@ describe('what the main window will remove for a compose window', () => {
   it('removes a draft', async () => {
     await backend().removeDraft(draftId(21));
     expect(only('imap_delete').map((c) => c.args)).toEqual([
-      { handle: 'imap-handle-1', folder: 'Drafts', uid: 21 },
+      { handle: 'imap-handle-1', folder: 'Drafts', uid: 21, uidValidity: 4 },
     ]);
   });
 
