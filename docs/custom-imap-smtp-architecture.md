@@ -1109,12 +1109,31 @@ has not yet been run against a live server.
 an in-memory IMAP server that is strict about the RFCs, with an SMTP listener
 and a control port, and runs the engine's own functions against it
 (`src-tauri/src/mail/live.rs`). The mailboxes are in
-`scripts/test-mail-engine.mjs` and are restored before each test. A plain
+`scripts/mail-test-server.mjs` and are restored before each test. A plain
 `cargo test` skips these tests. The `mail engine` job in `.github/workflows/ci.yml` runs them.
 
 The test server's certificate is its own, so these tests connect with a
 verifier that exists only in test builds. The engine itself only ever trusts
 the operating system's certificate store.
+
+### In the desktop app
+
+`e2e-webview/specs/custom-server.spec.ts` drives the real app over
+WebDriver. It signs in with only the incoming server, entered by hand, reads
+the inbox, follows the set-up card to Settings → Servers, sets up sending
+and the calendar there, and opens Calendar. The e2e global setup starts
+ImapKit and the CalDAV test server in its own process, so no Docker is needed
+and it runs on every CI row.
+
+Those servers use a certificate in `e2e-webview/fixtures/tls`, issued for
+localhost and 127.0.0.1 by a CA made only for these tests; its key was
+deleted once the certificate was signed. A build with the `webdriver`
+feature trusts only that CA when `FE_E2E_TRUST_CA` names it
+(`src-tauri/src/mail/net.rs`). Release builds never have the feature, so
+they never contain the code.
+
+Compose's "no outgoing server" banner is not covered: compose is its own
+window on desktop, which the harness cannot drive reliably.
 
 ## Phasing
 
@@ -1142,9 +1161,9 @@ the operating system's certificate store.
 - **Store layer:** Vitest runs the same suites against a fake `MailBackend`
   configured with each capability set, so gating and mapping are tested
   without a server.
-- **End to end:** the webview harness (`e2e-webview/`) drives the sign-in
-  flow against the container. Happy path plus a bad password and a TLS
-  failure.
+- **End to end:** the webview harness (`e2e-webview/`) drives sign-in and
+  server setup against local servers (see "In the desktop app" above). A bad
+  password and a TLS failure are not covered there yet.
 - **Security:** a test that the mail commands are refused from a `compose-*`
   window, and that the sign-in link is absent when the frame probe reports
   no isolation.
