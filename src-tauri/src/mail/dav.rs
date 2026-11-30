@@ -72,7 +72,7 @@ pub enum DavAuth {
 }
 
 // No Debug: the password must never reach a log line.
-#[derive(Clone, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DavSettings {
     /// Where to start: `https://host[:port][/path]`. A bare host is fine;
