@@ -4,6 +4,7 @@ import {
   base64EncodeUtf8,
   buildSpamReportEmail,
   formatAddressForReport,
+  formatDateForReport,
   isValidReportAddress,
   resolveSpamReportAddress,
 } from '../../src/utils/spam-report.js';
@@ -47,6 +48,24 @@ describe('formatAddressForReport', () => {
       'a@b.co, c@d.co',
     );
     expect(formatAddressForReport(null)).toBe('Unknown sender');
+  });
+});
+
+describe('formatDateForReport', () => {
+  it('writes the date the API gives in milliseconds, seconds or ISO as a mail date', () => {
+    const expected = 'Mon, 31 Aug 2026 10:33:59 GMT';
+    expect(formatDateForReport(1788172439000)).toBe(expected);
+    expect(formatDateForReport('1788172439000')).toBe(expected);
+    expect(formatDateForReport(1788172439)).toBe(expected);
+    expect(formatDateForReport('2026-08-31T10:33:59Z')).toBe(expected);
+    expect(formatDateForReport(new Date('2026-08-31T10:33:59Z'))).toBe(expected);
+  });
+
+  it('keeps text that is no date, and gives nothing for none', () => {
+    expect(formatDateForReport('yesterday-ish')).toBe('yesterday-ish');
+    expect(formatDateForReport('')).toBe('');
+    expect(formatDateForReport(null)).toBe('');
+    expect(formatDateForReport(undefined)).toBe('');
   });
 });
 
@@ -94,6 +113,7 @@ describe('buildSpamReportEmail', () => {
     expect(att.encoding).toBe('base64');
     expect(atob(att.content)).toBe(eml);
     expect(payload.text).toContain('Spammer <spam@example.com>');
+    expect(payload.text).toContain('Original date: Fri, 31 Jul 2026 12:00:00 GMT');
     expect(payload.text).toContain('attached as original.eml');
   });
 
@@ -111,6 +131,18 @@ describe('buildSpamReportEmail', () => {
     expect(payload.has_attachment).toBeUndefined();
     expect(payload.text).toContain('Click here to claim');
     expect(payload.text).toContain('raw message was unavailable');
+  });
+
+  it('writes a date the API gives in milliseconds as a date', () => {
+    const payload = buildSpamReportEmail({
+      reportAddress: '',
+      fromAddress: 'me@example.com',
+      message: { ...message, date: 1788172439000 },
+      eml: 'raw',
+      fallbackText: '',
+    });
+    expect(payload.text).toContain('Original date: Mon, 31 Aug 2026 10:33:59 GMT');
+    expect(payload.text).not.toContain('1788172439000');
   });
 
   it('never saves a copy to the Sent folder', () => {

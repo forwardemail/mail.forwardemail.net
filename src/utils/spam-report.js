@@ -39,6 +39,24 @@ export const formatAddressForReport = (from) => {
 };
 
 /**
+ * Formats the date the API gives a message (milliseconds or seconds since
+ * 1970, an ISO string or a Date) as a mail date, e.g.
+ * "Mon, 31 Aug 2026 10:33:59 GMT"; text that is no date is kept as it is.
+ */
+export const formatDateForReport = (value) => {
+  if (value === null || value === undefined || value === '') return '';
+  const text = String(value).trim();
+  let date;
+  if (value instanceof Date) date = value;
+  else if (typeof value === 'number' || /^\d{9,13}$/.test(text)) {
+    const number = Number(text);
+    // (seconds, not milliseconds, below the year 2001 in milliseconds)
+    date = new Date(number < 1e12 ? number * 1000 : number);
+  } else date = new Date(text);
+  return Number.isNaN(date.getTime()) ? text : date.toUTCString();
+};
+
+/**
  * Base64-encodes arbitrary text (UTF-8 safe, chunked to avoid call-stack
  * limits on large messages).
  */
@@ -69,7 +87,9 @@ export const buildSpamReportEmail = ({
   const address = resolveSpamReportAddress(reportAddress);
   const subject = message?.subject || '(No subject)';
   const sender = formatAddressForReport(message?.from);
-  const date = message?.date || message?.received_at || message?.receivedAt || '';
+  const date = formatDateForReport(
+    message?.date || message?.received_at || message?.receivedAt || '',
+  );
 
   const lines = [
     'This message was reported as spam from Forward Email webmail.',
