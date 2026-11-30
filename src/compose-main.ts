@@ -30,7 +30,7 @@ import { installNativeFeel } from './utils/native-feel';
 import { installRuntimeErrorNotifier } from './utils/runtime-error-notifier';
 import { initDbCryptoBridge, setExternalIdbKey } from './utils/db-crypto-bridge.js';
 import { listenForComposeLockState } from './utils/compose-crypto-sync';
-import { setOutboxSenders } from './backends/smtp-account';
+import { setAccountsWithoutOutgoing, setOutboxSenders } from './backends/smtp-account';
 import { setDraftRelay } from './utils/draft-service';
 import {
   isLockEnabled,
@@ -133,6 +133,16 @@ if (composeRoot) {
           await emit('compose:add-account', {});
         } catch {
           // Not in Tauri context — ignore
+        }
+      },
+      // "Set up sending" opens Settings in the main window, which owns the
+      // account settings and the mail engine.
+      onSetUpSending: async () => {
+        try {
+          const { emit } = await import('@tauri-apps/api/event');
+          await emit('compose:open-server-settings', {});
+        } catch {
+          // Not in Tauri context: ignore
         }
       },
       registerApi: (api: Record<string, unknown>) => {
@@ -275,6 +285,7 @@ async function initFromTauriEvent() {
         idbKey,
         outboxSenders,
         engineAccounts,
+        withoutOutgoing,
       } = event.payload as {
         action?: string;
         prefill?: Record<string, unknown>;
@@ -284,9 +295,11 @@ async function initFromTauriEvent() {
         idbKey?: string;
         outboxSenders?: string[];
         engineAccounts?: string[];
+        withoutOutgoing?: string[];
       };
 
       setOutboxSenders(outboxSenders);
+      setAccountsWithoutOutgoing(withoutOutgoing);
       setDraftRelay(
         Array.isArray(engineAccounts) && engineAccounts.length
           ? {

@@ -1145,6 +1145,10 @@ if (composeRoot) {
         toasts,
         mailboxView: composeMailboxView,
         onAddAccount: () => mailboxActions.addAccount(),
+        onSetUpSending: () =>
+          (viewModel as unknown as { navigate: (path: string) => void }).navigate(
+            '/mailbox/settings#server',
+          ),
         onSent(rawResult?: unknown) {
           const result = (rawResult || {}) as {
             archive?: boolean;
@@ -1379,7 +1383,7 @@ viewModel.navigate = (path, options) => {
       toasts?.show?.(
         `To use ${what} with this account, add your provider's ${
           targetRoute === 'calendar' ? 'calendar' : 'contacts'
-        } server in Settings under Mail Server.`,
+        } server in Settings under Servers.`,
         'info',
       );
       return;
@@ -1600,6 +1604,19 @@ if (isTauriDesktop) {
         // Focus is a nicety; the sign-in page still opens.
       }
       mailboxActions.addAccount();
+    });
+
+    // "Set up sending" in a compose window: open the server settings here.
+    listen('compose:open-server-settings', async () => {
+      try {
+        const { getCurrentWindow } = await import('@tauri-apps/api/window');
+        await getCurrentWindow().setFocus();
+      } catch {
+        // Focus is a nicety; Settings still opens.
+      }
+      (viewModel as unknown as { navigate: (path: string) => void }).navigate(
+        '/mailbox/settings#server',
+      );
     });
 
     listen('compose:sent', async (event) => {

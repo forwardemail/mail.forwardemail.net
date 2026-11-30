@@ -114,7 +114,8 @@
   } from '../utils/catchall-credentials';
   import { getAuthHeaderForAccount } from '../utils/auth';
   import { MAX_SCHEDULE_LEAD_MS, queueEmail, scheduleEmail } from '../utils/outbox-service';
-  import { sendsThroughOutbox, transportFor } from '../backends/smtp-account';
+  import { needsOutgoingServer, sendsThroughOutbox, transportFor } from '../backends/smtp-account';
+  import { capabilitiesVersion } from '../backends/capabilities';
   import {
     forgetPendingSend,
     markPendingSendQueued,
@@ -220,6 +221,8 @@
     onSent?: (result?: unknown) => void;
     /** Starts signing in another account, so it can be picked as From. */
     onAddAccount?: () => void;
+    /** Open the server settings, for an account that cannot send yet. */
+    onSetUpSending?: () => void;
     nativeWindow?: boolean;
   }
 
@@ -228,6 +231,7 @@
     registerApi = () => {},
     onSent = () => {},
     onAddAccount,
+    onSetUpSending,
     nativeWindow = false,
   }: Props = $props();
 
@@ -315,6 +319,20 @@
   const sendAsAccount = $derived(
     sendingAddress && !sameEmail(sendingAddress, activeAccount()) ? sendingAddress : null,
   );
+  // An account on a custom server with no outgoing server yet. The message
+  // can still be written and saved as a draft; Send would only fail.
+  const cannotSendYet = $derived.by(() => {
+    void $capabilitiesVersion;
+    return needsOutgoingServer(sendAsAccount || activeAccount());
+  });
+
+  // Leaves for Settings: the main window closes this composer first, saving
+  // the draft, as for adding an account.
+  const setUpSending = async () => {
+    if (!nativeWindow) await closeComposer();
+    onSetUpSending?.();
+  };
+
   const fromDisplayName = $derived(
     sendAsAccount ? getProfileNameFor(sendAsAccount) : $profileName || '',
   );
@@ -4082,6 +4100,27 @@
         bind:this={composeScrollEl}
       >
         <div class="space-y-2 shrink-0">
+          {#if cannotSendYet}
+            <div
+              class="flex flex-wrap items-center gap-x-3 gap-y-1 border border-state-caution/30 bg-state-caution/10 px-3 py-2 text-sm"
+              role="status"
+              data-testid="compose-no-outgoing"
+            >
+              <span>
+                {sendAsAccount || activeAccount()} has no outgoing server yet, so mail from it cannot
+                be sent.
+              </span>
+              {#if onSetUpSending}
+                <button
+                  type="button"
+                  class="font-medium underline underline-offset-2 hover:no-underline"
+                  onclick={setUpSending}
+                >
+                  Set up sending
+                </button>
+              {/if}
+            </div>
+          {/if}
           <div
             class="flex items-center gap-2 min-h-[44px] md:min-h-[38px] px-3 py-1 border border-input bg-background shadow-xs text-base md:text-sm"
             data-testid="compose-from"

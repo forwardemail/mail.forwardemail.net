@@ -91,5 +91,44 @@ export function sendsThroughOutbox(account?: string | null): boolean {
   return transportFor(account) !== 'forwardemail' || handedOver.has(normalizeAccount(account));
 }
 
+// Accounts the main window said have no outgoing server yet, for the same
+// reason as `handedOver`.
+const handedWithoutOutgoing = new Set<string>();
+
+/** Compose window: remember which accounts the main window said cannot send yet. */
+export function setAccountsWithoutOutgoing(accounts: unknown): void {
+  handedWithoutOutgoing.clear();
+  if (!Array.isArray(accounts)) return;
+  for (const account of accounts) {
+    const key = normalizeAccount(typeof account === 'string' ? account : '');
+    if (key) handedWithoutOutgoing.add(key);
+  }
+}
+
+/** Every signed-in account on a custom server with no outgoing server yet. */
+export function listAccountsWithoutOutgoing(): string[] {
+  let accounts: Array<{ email?: string }> = [];
+  try {
+    accounts = Accounts.getAll() || [];
+  } catch {
+    return [];
+  }
+  return accounts
+    .map((a) => String(a?.email || ''))
+    .filter((email) => email && transportFor(email) === 'none');
+}
+
+/**
+ * True when mail from this account cannot go out until an outgoing server is
+ * saved. What this window can read wins; the main window's list covers a
+ * compose window that cannot read the accounts.
+ */
+export function needsOutgoingServer(account?: string | null): boolean {
+  const transport = transportFor(account);
+  if (transport === 'none') return true;
+  if (transport === 'smtp') return false;
+  return handedWithoutOutgoing.has(normalizeAccount(account));
+}
+
 export const MISSING_OUTGOING_SERVER = (account: string): string =>
   `${account} has no outgoing server. Add one in Settings, then send again.`;

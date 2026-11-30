@@ -162,7 +162,7 @@
   import GetStartedCard from './components/GetStartedCard.svelte';
   import CatchallPasswordsCard from './components/CatchallPasswordsCard.svelte';
   import OutgoingServerCard from './components/OutgoingServerCard.svelte';
-  import DavServerCard from './components/DavServerCard.svelte';
+  import ServersCard from './components/ServersCard.svelte';
   import { capabilitiesFor, capabilitiesVersion } from '../backends/capabilities';
   import { imapSettingsFor } from '../backends/imap-account';
   import PushNotificationSettings from './components/PushNotificationSettings.svelte';
@@ -2391,7 +2391,7 @@
 
   const allSections = [
     { id: 'general', label: 'General' },
-    { id: 'server', label: 'Mail Server' },
+    { id: 'server', label: 'Servers' },
     { id: 'appearance', label: 'Appearance' },
     { id: 'privacy', label: 'Privacy & Security' },
     { id: 'folders', label: 'Folders & Labels' },
@@ -3519,51 +3519,10 @@
       {/if}
 
       {#if section === 'server' && customServer}
-        <Card.Root>
-          <Card.Header>
-            <Card.Title>Incoming mail (IMAP)</Card.Title>
-            <Card.Description>
-              This account's mail is read from its own server. Nothing from it is stored on or sent
-              to Forward Email.
-            </Card.Description>
-          </Card.Header>
-          <Card.Content>
-            <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
-              <dt class="text-muted-foreground">Server</dt>
-              <dd class="break-all">{customServer.host}</dd>
-              <dt class="text-muted-foreground">Port</dt>
-              <dd>{customServer.port}</dd>
-              <dt class="text-muted-foreground">Security</dt>
-              <dd>{customServer.security === 'starttls' ? 'STARTTLS' : 'TLS'}</dd>
-              <dt class="text-muted-foreground">Username</dt>
-              <dd class="break-all">{customServer.username}</dd>
-              <dt class="text-muted-foreground">Sign-in</dt>
-              <dd>
-                {customServer.auth === 'xoauth2' ? "The provider's sign-in page" : 'Password'}
-              </dd>
-            </dl>
-            <p class="mt-4 text-sm text-muted-foreground">
-              To change these, sign out of this account under General and sign in again. Settings
-              and labels for this account are kept on this device. Calendar is available once a
-              calendar server is added below, and Contacts once a contacts server is. Filters are
-              not available for it yet.
-            </p>
-          </Card.Content>
-        </Card.Root>
-
         {#if $currentAccount}
-          <OutgoingServerCard
+          <ServersCard
             account={$currentAccount}
-            onToast={(message, type) => toasts?.show?.(message, type)}
-          />
-          <DavServerCard
-            account={$currentAccount}
-            kind="calendar"
-            onToast={(message, type) => toasts?.show?.(message, type)}
-          />
-          <DavServerCard
-            account={$currentAccount}
-            kind="contacts"
+            incoming={customServer}
             onToast={(message, type) => toasts?.show?.(message, type)}
           />
         {/if}
