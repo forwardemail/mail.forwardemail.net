@@ -194,6 +194,9 @@ export const davCreateCalendar = (
   color: string | null,
 ) => call<void>(account, 'calendar', 'dav_create_calendar', { href, name, color });
 
+export const davCreateAddressBook = (account: string, href: string, name: string) =>
+  call<void>(account, 'contacts', 'dav_create_address_book', { href, name });
+
 export const davSetProperty = (
   account: string,
   kind: DavKind,

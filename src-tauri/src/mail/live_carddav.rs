@@ -9,7 +9,7 @@
 //!                         renee.vcf "Renée Dürr"
 //!   /testuser/calendar/   calendar "Personal", empty
 //!
-//! newuser has no collections at all, as on a fresh install.
+//! newuser has no collections at all after a reset, as on a fresh install.
 
 use std::sync::Arc;
 
@@ -283,7 +283,7 @@ fn another_users_address_book_cannot_be_reached() {
 
 #[test]
 #[ignore = "needs Radicale: pnpm test:mail-engine with Docker running"]
-fn a_new_account_has_a_home_but_no_address_book_yet() {
+fn a_new_account_has_no_address_book_until_one_is_created() {
     run(async {
         control("POST", "/__test/reset").await;
         let account = dav::discover(
@@ -299,5 +299,38 @@ fn a_new_account_has_a_home_but_no_address_book_yet() {
             .await
             .unwrap()
             .is_empty());
+
+        // What the app does then: create one, and use it.
+        account
+            .create_address_book("/newuser/contacts/", "Contacts")
+            .await
+            .unwrap();
+        let books = account.collections(Kind::Contacts).await.unwrap();
+        let summary: Vec<_> = books
+            .iter()
+            .map(|c| (c.href.as_str(), c.name.as_deref()))
+            .collect();
+        assert_eq!(summary, [("/newuser/contacts/", Some("Contacts"))]);
+        account
+            .put(
+                Kind::Contacts,
+                "/newuser/contacts/first.vcf",
+                card("first", "First Contact", "first@example.org"),
+                None,
+            )
+            .await
+            .unwrap();
+        let listed = account
+            .changes(Kind::Contacts, "/newuser/contacts/", None)
+            .await
+            .unwrap();
+        assert_eq!(listed.changed.len(), 1);
+
+        // Outside the home is refused, as for everything else.
+        let err = account
+            .create_address_book("/testuser/stolen/", "x")
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, "input");
     });
 }

@@ -12,6 +12,7 @@
 import { Accounts } from '../utils/storage';
 import { normalizeAccount } from '../utils/account-scope';
 import { cleanImapSettings, imapSettingsFor, type ImapSettings } from './imap-account';
+import { notifyCapabilitiesChanged } from './capabilities';
 
 /** An outgoing server is described by the same fields as an incoming one. */
 export type SmtpSettings = ImapSettings;
@@ -34,7 +35,10 @@ export function smtpSettingsFor(account?: string | null): SmtpSettings | null {
 
 /** Save an account's outgoing server, or clear it with null. */
 export function saveSmtpSettings(account: string, settings: SmtpSettings | null): boolean {
-  return Accounts.setSmtp(account, settings);
+  const ok = Accounts.setSmtp(account, settings);
+  // The set-up card in the mailbox shows whether sending is set up.
+  if (ok) notifyCapabilitiesChanged();
+  return ok;
 }
 
 /**

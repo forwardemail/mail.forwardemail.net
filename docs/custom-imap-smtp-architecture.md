@@ -644,9 +644,18 @@ sequenceDiagram
 
 ### Autoconfig order
 
-The form has a **Find settings for this address** button. Nothing is looked
-up until the user presses it. The engine (`src-tauri/src/mail/autoconfig.rs`)
-asks these in order and stops at the first that answers:
+The form asks for the address and password only. Pressing **Sign In** runs
+the lookup when the server fields have not been filled in by hand; the form
+says beforehand what is asked and that Thunderbird's directory is sent the
+domain only. When a suggestion is found, sign-in goes ahead with it and the
+form shows it on one line with a **Change** link. The server fields appear
+when nothing is published, when the server cannot be reached (any error but a
+wrong password), or when the user asks for them ("Enter server settings
+yourself"); filled in by hand, they are used as typed with no lookup. A
+provider that signs in through its own page stops at the hint pointing to its
+button instead of trying the password. The engine
+(`src-tauri/src/mail/autoconfig.rs`) asks these in order and stops at the
+first that answers:
 
 1. The domain's own file, `https://autoconfig.<domain>/mail/config-v1.1.xml`
 2. Thunderbird's directory, `https://autoconfig.thunderbird.net/v1.1/<domain>`
@@ -663,9 +672,28 @@ from, and for one from DNS asks the user to check the server names.
 Steps 2 and 3 tell Mozilla the mail domain, never the address. The form says
 so, and the lookup can be skipped by typing the settings.
 
-A suggested server without TLS or STARTTLS is dropped. When the lookup also
-finds an outgoing server, sign-in tries it with the same password and saves it
-only if that works, so most accounts can send without a visit to Settings.
+A suggested server without TLS or STARTTLS is dropped.
+
+### After sign-in
+
+Sign-in waits for the incoming server only: once it accepts the password the
+account is saved and the inbox opens. `finishAccountSetup`
+(`src/backends/account-setup.ts`) then runs without being waited for:
+
+- Sending: an outgoing server that came with the looked-up settings is tried
+  with the same password (ten seconds at most) and saved if it works.
+- Calendar and Contacts: `dav_autoconfig`. For a domain on Forward Email, its
+  CalDAV and CardDAV hosts are tried with the incoming username and password
+  and saved without a second copy of the password. An address from SRV
+  records is only offered: DNS is unsigned, so no password goes to it until
+  the user presses "Turn on".
+
+`AccountSetupCard.svelte`, above the message list, shows each part as set up,
+being checked, found ("Turn on"), not working or not set up ("Set up" opens
+Settings at the server section). It shows while something is missing, or
+after the run in this session, until closed; closing is remembered for the
+account until it signs in again. An account that signs in through its
+provider's page has no password, so nothing is tried for it.
 When the incoming server is Gmail's or Microsoft's, the form points to the
 provider's sign-in button, or to an app password when this build has none.
 
@@ -806,9 +834,7 @@ Calendar and Contacts as well as mail.
   `emails`, `phone_numbers` and the vCard in `content`, read with ical.js.
 - Not built: offering the servers during IMAP sign-in, the SRV TXT `path`
   record (discovery uses the host's well-known path instead), OAuth
-  (Google) for CalDAV and CardDAV, choosing among several address books, and
-  creating a default address book when the home has none (found by the
-  Radicale live tests).
+  (Google) for CalDAV and CardDAV, and choosing among several address books.
 
 ### What the screens already expect
 
@@ -939,10 +965,13 @@ scheduling (RFC 6638) is not something every server does.
   the others (App Lock vault or device seal). By default it is the IMAP
   password; a separate one can be entered for providers that want an app
   password per service.
-- Planned: at IMAP sign-in, `dav_autoconfig` runs on the address only after the user
-  presses "Find settings for this address", the same rule as autoconfig. If it
-  finds a server, the form offers to add Calendar and Contacts. It can also be
-  added later from the Mail Server section of Settings.
+- After sign-in, `finishAccountSetup` runs `dav_autoconfig` and turns on
+  Forward Email's hosts or offers an address found in DNS (see "After
+  sign-in" above). Both can also be set up from the Mail Server section of
+  Settings.
+- A home with no address book (a new Radicale account) gets one named
+  "Contacts" the first time Contacts is opened (`dav_create_address_book`,
+  Extended MKCOL), as other clients do.
 - OAuth: Google has CalDAV and CardDAV behind separate scopes
   (`https://www.googleapis.com/auth/calendar`, `.../carddav`), which would be
   added to the Google sign-in. Microsoft 365 and Outlook.com have no CalDAV
@@ -990,8 +1019,9 @@ live tests rather than a special case in code where possible.
   (`CI` set) that is an error.
 - Found by the first Radicale run: a fresh account has an address book home
   but no address book, so discovery says it has contacts and the Contacts
-  screen then fails with "no address book". The app should create a default
-  "Contacts" address book in that case, as other clients do. Not built yet.
+  screen then failed with "no address book". The app now creates a default
+  "Contacts" address book in that case; the live test creates one and writes
+  to it.
 
 ## Nothing goes to Forward Email
 

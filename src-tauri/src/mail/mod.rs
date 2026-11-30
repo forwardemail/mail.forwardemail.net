@@ -913,6 +913,23 @@ pub async fn dav_create_calendar(
         .await
 }
 
+/// Create an address book inside the account's address book home.
+#[tauri::command]
+pub async fn dav_create_address_book(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    href: String,
+    name: String,
+) -> Result<(), MailError> {
+    main_only(&window)?;
+    state
+        .dav(&handle)
+        .await?
+        .create_address_book(&href, &name)
+        .await
+}
+
 /// Delete a whole calendar or address book, with everything in it.
 #[tauri::command]
 pub async fn dav_delete_collection(

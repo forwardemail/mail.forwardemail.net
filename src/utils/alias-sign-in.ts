@@ -4,8 +4,7 @@ import { Local, Session, Accounts } from './storage';
 import { isDemoMode, cleanupDemoAccount } from './demo-mode';
 import { cleanImapSettings, type ImapSettings } from '../backends/imap-account';
 import { closeMailAccount, testImapSettings } from '../backends/imap-engine';
-import { closeSmtpAccount, testSmtpSettings } from '../backends/smtp-engine';
-import { cleanSmtpSettings, type SmtpSettings } from '../backends/smtp-account';
+import { closeSmtpAccount } from '../backends/smtp-engine';
 import {
   OAUTH_SERVERS,
   rememberAccessToken,
@@ -87,60 +86,24 @@ export async function signInWithAliasPassword(
   Local.remove('locale');
 }
 
-const SMTP_CHECK_MAX_MS = 10_000;
-
-/**
- * Whether a suggested outgoing server takes the same sign-in. It was found by
- * a lookup, not typed by the user, so a failure only means it is not saved:
- * the user sets one in Settings instead.
- */
-async function outgoingServerWorks(smtp: SmtpSettings): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const tooSlow = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), SMTP_CHECK_MAX_MS);
-  });
-  try {
-    return await Promise.race([testSmtpSettings(smtp).then(() => true), tooSlow]);
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * Sign in to an account on a custom IMAP server. The settings are checked by
  * signing in to the server, then stored on the account record. Throws the
  * engine's error (a MailEngineError with a `kind`) when the check fails.
  *
- * `suggestedSmtp` is an outgoing server a lookup found for the address. It is
- * tried with the same password and saved only when that works.
+ * Only the incoming server is waited for, so the inbox opens as soon as it
+ * accepts the password. The outgoing, calendar and contacts servers are
+ * found afterwards by finishAccountSetup (src/backends/account-setup.ts).
  */
 export async function signInWithImap(
   email: string,
   settings: ImapSettings,
-  {
-    staySignedIn,
-    suggestedSmtp,
-  }: {
-    staySignedIn: boolean;
-    suggestedSmtp?: Pick<SmtpSettings, 'host' | 'port' | 'security'> & { username?: string };
-  },
+  { staySignedIn }: { staySignedIn: boolean },
 ): Promise<void> {
   const imap = cleanImapSettings(settings);
   if (!email || !imap) throw new Error('Fill in the server, port, username and password.');
 
   await testImapSettings(imap);
-
-  const smtpCandidate = suggestedSmtp
-    ? cleanSmtpSettings({
-        ...suggestedSmtp,
-        username: suggestedSmtp.username || imap.username,
-        password: imap.password,
-        allowLocal: imap.allowLocal,
-      })
-    : null;
-  const smtp = smtpCandidate && (await outgoingServerWorks(smtpCandidate)) ? smtpCandidate : null;
 
   if (isDemoMode()) {
     await cleanupDemoAccount();
@@ -152,7 +115,7 @@ export async function signInWithImap(
   resetMailBackend(email);
 
   Accounts.init();
-  if (!Accounts.add(email, { kind: 'imap', imap, ...(smtp ? { smtp } : {}) }, staySignedIn)) {
+  if (!Accounts.add(email, { kind: 'imap', imap }, staySignedIn)) {
     throw new Error('The account could not be saved. Unlock the app and try again.');
   }
   Accounts.setActive(email);
