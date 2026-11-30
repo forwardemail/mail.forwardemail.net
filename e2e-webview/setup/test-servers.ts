@@ -12,6 +12,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import tls from 'node:tls';
+import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 // The scripts are plain ES modules in the repository root.
 // @ts-expect-error no type declarations
@@ -29,6 +31,8 @@ export interface TestServers {
   mailControlPort: number;
   davPort: number;
   davControlPort: number;
+  /** IMAP over TLS with a certificate the app does not trust. */
+  untrustedPort: number;
 }
 
 declare module 'vitest' {
@@ -47,6 +51,16 @@ export async function startTestServers(): Promise<{
   };
   const mail = await startMailServer({ credentials });
   const dav = await startDavServer({ credentials });
+  const untrusted = tls.createServer(
+    {
+      key: fs.readFileSync(path.join(tlsDir, 'untrusted.key')),
+      cert: fs.readFileSync(path.join(tlsDir, 'untrusted.crt')),
+    },
+    (socket) => socket.end(),
+  );
+  // A refused handshake is the expected outcome, not a problem with the server.
+  untrusted.on('tlsClientError', () => {});
+  await new Promise<void>((resolve) => untrusted.listen(0, '127.0.0.1', resolve));
   process.env.FE_E2E_TRUST_CA = path.join(tlsDir, 'ca.crt');
   return {
     servers: {
@@ -57,10 +71,12 @@ export async function startTestServers(): Promise<{
       mailControlPort: mail.controlPort,
       davPort: dav.port,
       davControlPort: dav.controlPort,
+      untrustedPort: (untrusted.address() as AddressInfo).port,
     },
     stop: async () => {
       await mail.stop().catch(() => {});
       await dav.stop().catch(() => {});
+      await new Promise((resolve) => untrusted.close(resolve));
     },
   };
 }

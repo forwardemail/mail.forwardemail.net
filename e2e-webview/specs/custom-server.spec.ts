@@ -11,7 +11,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, inject } from 'vitest';
 import { newBrowser, closeBrowser } from '../support/browser.js';
 import { resolveAppBinary } from '../support/platform.js';
-import { openApp } from '../support/app.js';
+import { openApp, relaunchApp } from '../support/app.js';
 import { clearStorage, currentPath } from '../support/state.js';
 import { nativeClick } from '../support/interact.js';
 
@@ -115,18 +115,43 @@ async function waitForServers(browser: WebdriverIO.Browser) {
   }
 }
 
-/** Sign in with the incoming server only, entered by hand. */
-async function signIn(browser: WebdriverIO.Browser) {
+/** Fill in the sign-in form with the incoming server only, entered by hand. */
+async function enterServer(
+  browser: WebdriverIO.Browser,
+  { password = servers.password, port = servers.imapPort } = {},
+) {
   await click(browser, '[data-testid="custom-imap-toggle"]');
   await fill(browser, 'input[autocomplete="username"]', ADDRESS);
-  await fill(browser, 'input[autocomplete="current-password"]', servers.password);
+  await fill(browser, 'input[autocomplete="current-password"]', password);
   await click(browser, '[data-testid="imap-enter-settings"]');
   await fill(browser, '#imap-host', HOST);
-  await fill(browser, '#imap-port', String(servers.imapPort));
+  await fill(browser, '#imap-port', String(port));
   await fill(browser, '#imap-username', servers.user);
   // The test servers are on this machine, which the app refuses unless told.
   await click(browser, '#imap-local');
+}
+
+async function submit(browser: WebdriverIO.Browser) {
   await browser.execute(() => document.querySelector('form')?.requestSubmit());
+}
+
+/** The error the sign-in form shows, once it shows one. */
+async function signInError(browser: WebdriverIO.Browser): Promise<string> {
+  const selector = 'form [role="alert"]';
+  await browser.waitUntil(async () => (await textOf(browser, selector)) !== '', {
+    timeout: 30_000,
+    timeoutMsg: `no sign-in error was shown; the form read "${await textOf(browser, 'form')}"`,
+  });
+  return textOf(browser, selector);
+}
+
+async function signIn(browser: WebdriverIO.Browser) {
+  await enterServer(browser);
+  await waitForMailbox(browser);
+}
+
+async function waitForMailbox(browser: WebdriverIO.Browser) {
+  await submit(browser);
   const opened = await browser
     .waitUntil(async () => (await currentPath(browser)).startsWith('/mailbox'), {
       timeout: 30_000,
@@ -166,10 +191,14 @@ describe('an account on a custom IMAP server', () => {
 
   afterAll(closeBrowser);
 
+  // Each test signs in afresh in a new app instance. Reloading the page
+  // instead left the last test's engine handles behind and, now and then, an
+  // IndexedDB the new page could not open, so the inbox never loaded.
   beforeEach(async () => {
     await resetServers();
     await openApp(browser);
     await clearStorage(browser);
+    await relaunchApp(browser);
     await openApp(browser);
   });
 
@@ -192,6 +221,29 @@ describe('an account on a custom IMAP server', () => {
     expect(await textOf(browser, '[data-testid="servers-incoming"]')).toContain(
       `${HOST}:${servers.imapPort}`,
     );
+  });
+
+  it('says a wrong password was refused, and signs in once it is corrected', async () => {
+    await enterServer(browser, { password: 'not-the-password' });
+    await submit(browser);
+    expect(await signInError(browser)).toMatch(/did not accept that username and password/);
+    expect(await currentPath(browser)).not.toMatch(/^\/mailbox/);
+
+    // The server settings stay as entered, so only the password needs fixing.
+    expect(await browser.$('#imap-host').getValue()).toBe(HOST);
+    await fill(browser, 'input[autocomplete="current-password"]', servers.password);
+    await waitForMailbox(browser);
+    await waitForText(browser, 'body', /Lunch on Thursday\?/, 30_000);
+  });
+
+  it('refuses a server whose certificate is not trusted', async () => {
+    await enterServer(browser, { port: servers.untrustedPort });
+    await submit(browser);
+    const error = await signInError(browser);
+    expect(error).toMatch(/secure connection to the server could not be made/);
+    // The certificate is the reason, not the protocol or the port.
+    expect(error).toMatch(/certificate/i);
+    expect(await currentPath(browser)).not.toMatch(/^\/mailbox/);
   });
 
   it('sets up sending and the calendar from Servers', async () => {
