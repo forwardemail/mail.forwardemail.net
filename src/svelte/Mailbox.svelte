@@ -39,6 +39,7 @@
   import PgpBadges from './components/PgpBadges.svelte';
   import SenderWarningBanner from './components/SenderWarningBanner.svelte';
   import AccountSetupCard from './components/AccountSetupCard.svelte';
+  import PasswordRefusedCard from './components/PasswordRefusedCard.svelte';
   import UnsubscribeButton from './components/UnsubscribeButton.svelte';
   import { blockSender } from '../stores/filtersStore';
   import { isPgpSignedNodemailer } from '../utils/pgp-signed-parts';
@@ -7139,6 +7140,16 @@
         </div>
       {/if}
       {#if $currentAccount}
+        <PasswordRefusedCard
+          account={$currentAccount}
+          onSignedIn={() => {
+            // Folders first: loading them starts the inbox watcher again on
+            // the new connection.
+            void Promise.resolve(mailboxStore?.actions?.loadFolders?.())
+              .catch(() => {})
+              .then(() => reloadMessages());
+          }}
+        />
         <AccountSetupCard
           account={$currentAccount}
           onOpenSettings={() => navigate('/mailbox/settings#server')}

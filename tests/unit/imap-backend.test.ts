@@ -208,8 +208,66 @@ describe('ImapBackend', () => {
       handle: 'mail-0-abc',
       folder: 'INBOX.Clients.Acme',
       uids: [12],
+      uidValidity: 7,
       add: ['\\Seen'],
       remove: [],
+    });
+  });
+
+  describe('a folder whose UIDVALIDITY was reset on the server', () => {
+    // After a reset the server hands old UIDs to other messages, so every
+    // command that acts on one message carries the UIDVALIDITY its id was
+    // made with, and the engine refuses it when the folder's is different.
+    it("sends the id's UIDVALIDITY with flag changes, moves, deletes and reads", async () => {
+      const backend = new ImapBackend(ALICE);
+      await backend.changeFlags(id, { add: ['\\Seen'] });
+      await backend.moveMessage(id, 'Archive').catch(() => {});
+      await backend.deleteMessage(id, { permanent: true }).catch(() => {});
+      await backend.getMessage(id).catch(() => {});
+      for (const cmd of ['imap_store_many', 'imap_move_many', 'imap_delete_many', 'imap_message']) {
+        expect(callsTo(cmd)[0]?.[1], cmd).toMatchObject({ uidValidity: 7 });
+      }
+    });
+
+    it('does not put UIDs from two UIDVALIDITYs in one command', async () => {
+      const backend = new ImapBackend(ALICE);
+      const older = imapMessageId({ uidValidity: 6, uid: 13, folder: 'INBOX/Clients/Acme' });
+      await Promise.all([
+        backend.changeFlags(id, { add: ['\\Seen'] }),
+        backend.changeFlags(older, { add: ['\\Seen'] }),
+      ]);
+      const sent = callsTo('imap_store_many').map(([, args]) => [args.uidValidity, args.uids]);
+      expect(sent).toEqual(
+        expect.arrayContaining([
+          [7, [12]],
+          [6, [13]],
+        ]),
+      );
+    });
+
+    const base = (cmd: string) =>
+      cmd === 'mail_open' ? 'mail-0-abc' : cmd === 'imap_folders' ? FOLDERS : undefined;
+
+    it('counts a message the engine calls stale as gone, so the old row is pruned', async () => {
+      engine.mockImplementation(async (cmd: string) => {
+        if (cmd === 'imap_row') throw new MailEngineError('stale', 'The folder was reset');
+        return base(cmd);
+      });
+      await expect(new ImapBackend(ALICE).checkMessage(id)).resolves.toEqual({ state: 'gone' });
+    });
+
+    it('knows without asking once the folder was listed with a new UIDVALIDITY', async () => {
+      engine.mockImplementation(async (cmd: string) =>
+        cmd === 'imap_rows'
+          ? { total: 0, uidValidity: 8, uidNext: 1, highestModseq: null, rows: [] }
+          : base(cmd),
+      );
+      const backend = new ImapBackend(ALICE);
+      const inInbox = imapMessageId({ uidValidity: 7, uid: 12, folder: 'INBOX' });
+      await backend.listMessages({ folder: 'INBOX', page: 1, limit: 50 });
+      const before = callsTo('imap_row').length;
+      await expect(backend.checkMessage(inInbox)).resolves.toEqual({ state: 'gone' });
+      expect(callsTo('imap_row')).toHaveLength(before);
     });
   });
 

@@ -177,8 +177,10 @@
             <dd>{incoming.auth === 'xoauth2' ? "The provider's sign-in page" : 'Password'}</dd>
           </dl>
           <p class="text-sm text-muted-foreground">
-            To change these, sign out of this account under General and sign in again. Settings and
-            labels for this account are kept on this device. Filters are not available for it yet.
+            When the password changes, the mailbox asks for the new one; you do not need to sign
+            out. To use another server or username, sign out of this account under General and sign
+            in again. Settings and labels for this account are kept on this device. Filters are not
+            available for it yet.
           </p>
         </div>
       {/if}

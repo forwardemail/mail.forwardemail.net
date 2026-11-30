@@ -6,6 +6,7 @@
  * opened again after a restart, and after Rust forgets it.
  */
 
+import { writable } from 'svelte/store';
 import { invokeEngine, MailEngineError, onMailEngineReset } from './engine-bridge';
 import { imapSettingsFor, type ImapSettings } from './imap-account';
 import { forgetAccessToken, withCredentials } from './oauth';
@@ -24,7 +25,50 @@ export function testImapSettings(imap: ImapSettings): Promise<void> {
 }
 
 const handles = new Map<string, Promise<string>>();
-onMailEngineReset(() => handles.clear());
+onMailEngineReset(() => {
+  handles.clear();
+  refusals.clear();
+  passwordRefused.set({});
+});
+
+/**
+ * Accounts whose server refused the saved password, by lower-cased address.
+ *
+ * Every failed sign-in counts against the account on the server, and many
+ * parts of the app ask the engine on their own (the inbox watcher, the timer
+ * that checks for mail, prefetching bodies, notifications). Without this,
+ * each of them signed in again after a password change, every few seconds,
+ * until the provider locked the account or a fail2ban rule blocked the
+ * address. Once refused, nothing signs in again with that same password: the
+ * account waits until the user gives a new one, or asks to try again.
+ */
+const refusals = new Map<string, { settings: string; message: string }>();
+
+export interface PasswordRefusal {
+  host: string;
+  message: string;
+}
+
+/** What the mailbox shows: accounts waiting for a new password. */
+export const passwordRefused = writable<Record<string, PasswordRefusal>>({});
+
+const settingsKey = (imap: ImapSettings) =>
+  JSON.stringify([imap.host, imap.port, imap.security, imap.username, imap.password]);
+
+function noteRefusal(key: string, imap: ImapSettings, message: string) {
+  refusals.set(key, { settings: settingsKey(imap), message });
+  passwordRefused.update((all) => ({ ...all, [key]: { host: imap.host, message } }));
+}
+
+/** Let the account sign in again: after a new password, or when asked to try again. */
+export function clearPasswordRefusal(account: string): void {
+  const key = account.toLowerCase();
+  if (!refusals.delete(key)) return;
+  passwordRefused.update((all) => {
+    const { [key]: _gone, ...rest } = all;
+    return rest;
+  });
+}
 
 function handleFor(account: string): Promise<string> {
   const key = account.toLowerCase();
@@ -36,15 +80,29 @@ function handleFor(account: string): Promise<string> {
         new MailEngineError('auth', 'This account has no saved server settings'),
       );
     }
+    const refused = refusals.get(key);
+    if (refused) {
+      // Settings saved since (a new password, another server) get one try.
+      if (refused.settings === settingsKey(imap)) {
+        return Promise.reject(new MailEngineError('auth', refused.message));
+      }
+      clearPasswordRefusal(account);
+    }
     // An account signed in through its provider's page has no password: a
     // current access token goes in its place.
     pending = withCredentials(account, imap).then((settings) =>
       invokeEngine<string>('mail_open', { imap: settings }),
     );
     handles.set(key, pending);
-    // A failed sign-in is not remembered, so the next call tries again.
-    pending.catch(() => {
+    // A failed sign-in is not kept as the handle, so the next call tries
+    // again; a refused password is remembered so that nothing does.
+    pending.catch((err) => {
       if (handles.get(key) === pending) handles.delete(key);
+      // A token sign-in gets a new token and one more try in mailCommand;
+      // only a refused password is held back here.
+      if (err instanceof MailEngineError && err.kind === 'auth' && imap.auth !== 'xoauth2') {
+        noteRefusal(key, imap, err.message);
+      }
     });
   }
   return pending;

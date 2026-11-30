@@ -83,15 +83,21 @@ async fn watch(
     }
 }
 
-/// Runs until the task is aborted (the account signed out), the server turns
-/// out not to support IDLE, or it refuses the password.
+/// Runs until the task is aborted (the account signed out) or the server
+/// refuses the password. A server without IDLE parks the task instead of
+/// ending it: mail_watch starts a new watcher when the old one has finished,
+/// and the answer would not change. A refusal that the server says is only
+/// for now (kind "busy": maintenance, too many connections) is retried like a
+/// dropped connection.
 pub async fn run(app: AppHandle, handle: String, settings: ImapSettings) {
     let mut was_connected = false;
     let mut retry = FIRST_RETRY;
     loop {
         match watch(&app, &handle, &settings, &mut was_connected, &mut retry).await {
-            Ok(End::Unsupported) => return,
+            Ok(End::Unsupported) => return std::future::pending().await,
             // Trying a refused password again and again gets accounts locked.
+            // The task ends, so the app can start watching again once the
+            // user has given the password again.
             Err(err) if err.kind == "auth" => return,
             Err(_) => {}
         }

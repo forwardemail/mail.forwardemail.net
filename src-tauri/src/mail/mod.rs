@@ -250,20 +250,39 @@ pub fn mail_enabled(window: WebviewWindow) -> bool {
 }
 
 /// Run one operation on the account's connection. A connection that has gone
-/// away is replaced and the operation tried once more; every operation here
-/// is safe to repeat.
+/// away is replaced and the operation tried once more; that is only right for
+/// operations that are safe to repeat (reads, flag changes, deletes by UID).
+///
+/// `once` is for operations that must not run twice: saving a message
+/// (APPEND) and moving messages. If the reply to one of those is lost, the
+/// server may well have done it, and running it again saves a second copy or
+/// finds nothing left to move. So a connection that sat unused is checked
+/// with NOOP first (a socket that died while the computer slept is replaced
+/// before anything is sent), and a failure after the command went out is
+/// reported as "unconfirmed" instead of being tried again. The app then reads
+/// the folder to see what happened.
 macro_rules! with_session {
     ($account:expr, |$session:ident| $body:expr) => {
-        with_session!(@on $account.session, $account, |$session| $body)
+        with_session!(@on $account.session, $account, false, |$session| $body)
     };
     // The same, on the connection kept for downloads.
     (downloads $account:expr, |$session:ident| $body:expr) => {
-        with_session!(@on $account.downloads, $account, |$session| $body)
+        with_session!(@on $account.downloads, $account, false, |$session| $body)
     };
-    (@on $connection:expr, $account:expr, |$session:ident| $body:expr) => {{
+    (once $account:expr, |$session:ident| $body:expr) => {
+        with_session!(@on $account.session, $account, true, |$session| $body)
+    };
+    (@on $connection:expr, $account:expr, $once:expr, |$session:ident| $body:expr) => {{
         let mut guard = $connection.lock().await;
         let mut retried = false;
         loop {
+            if $once {
+                if let Some(session) = guard.as_mut() {
+                    if !imap::still_there(session).await {
+                        *guard = None;
+                    }
+                }
+            }
             if guard.is_none() {
                 *guard = Some(imap::login(&$account.settings).await?);
             }
@@ -274,6 +293,9 @@ macro_rules! with_session {
                     let err: MailError = err;
                     if err.is_connection() {
                         *guard = None;
+                        if $once {
+                            break Err(MailError::unconfirmed(&err));
+                        }
                         if !retried {
                             retried = true;
                             continue;
@@ -437,7 +459,13 @@ pub async fn mail_watch(
     main_only(&window)?;
     let account = state.account(&handle).await?;
     let mut watcher = account.watcher.lock().unwrap_or_else(|e| e.into_inner());
-    if watcher.is_none() {
+    // A watcher that stopped (the server refused the password, or has no
+    // IDLE) leaves its finished task here. Asking again starts a new one, so
+    // the app can turn watching back on without a restart.
+    if watcher
+        .as_ref()
+        .is_none_or(|task| task.inner().is_finished())
+    {
         *watcher = Some(tauri::async_runtime::spawn(watch::run(
             app,
             handle,
@@ -545,10 +573,14 @@ pub async fn imap_row(
     handle: String,
     folder: String,
     uid: u32,
+    uid_validity: Option<u32>,
 ) -> Result<Option<imap::Row>, MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::row(s, &folder, uid))
+    with_session!(account, |s| async {
+        imap::check_validity(s, &folder, uid_validity).await?;
+        imap::row(s, &folder, uid).await
+    })
 }
 
 /// The whole message, as bytes. Rejects with kind "missing" when the folder
@@ -560,10 +592,14 @@ pub async fn imap_raw(
     handle: String,
     folder: String,
     uid: u32,
+    uid_validity: Option<u32>,
 ) -> Result<tauri::ipc::Response, MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
-    let bytes: Option<Vec<u8>> = with_session!(downloads account, |s| imap::raw(s, &folder, uid))?;
+    let bytes: Option<Vec<u8>> = with_session!(downloads account, |s| async {
+        imap::check_validity(s, &folder, uid_validity).await?;
+        imap::raw(s, &folder, uid).await
+    })?;
     bytes
         .map(tauri::ipc::Response::new)
         .ok_or_else(|| MailError::new("missing", "The message is no longer on the server"))
@@ -579,10 +615,14 @@ pub async fn imap_message(
     handle: String,
     folder: String,
     uid: u32,
+    uid_validity: Option<u32>,
 ) -> Result<tauri::ipc::Response, MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
-    let bytes: Option<Vec<u8>> = with_session!(account, |s| lean::message(s, &folder, uid))?;
+    let bytes: Option<Vec<u8>> = with_session!(account, |s| async {
+        imap::check_validity(s, &folder, uid_validity).await?;
+        lean::message(s, &folder, uid).await
+    })?;
     bytes
         .map(tauri::ipc::Response::new)
         .ok_or_else(|| MailError::new("missing", "The message is no longer on the server"))
@@ -597,11 +637,14 @@ pub async fn imap_part(
     folder: String,
     uid: u32,
     section: String,
+    uid_validity: Option<u32>,
 ) -> Result<tauri::ipc::Response, MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
-    let bytes: Option<Vec<u8>> =
-        with_session!(downloads account, |s| lean::part(s, &folder, uid, &section))?;
+    let bytes: Option<Vec<u8>> = with_session!(downloads account, |s| async {
+        imap::check_validity(s, &folder, uid_validity).await?;
+        lean::part(s, &folder, uid, &section).await
+    })?;
     bytes
         .map(tauri::ipc::Response::new)
         .ok_or_else(|| MailError::new("missing", "The attachment is no longer on the server"))
@@ -614,10 +657,14 @@ pub async fn imap_delete(
     handle: String,
     folder: String,
     uid: u32,
+    uid_validity: Option<u32>,
 ) -> Result<(), MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::delete_message(s, &folder, uid))
+    with_session!(account, |s| async {
+        imap::check_validity(s, &folder, uid_validity).await?;
+        imap::delete_message(s, &folder, uid).await
+    })
 }
 
 /// The same change to the flags of several messages in one folder.
@@ -630,12 +677,14 @@ pub async fn imap_store_many(
     uids: Vec<u32>,
     add: Vec<String>,
     remove: Vec<String>,
+    uid_validity: Option<u32>,
 ) -> Result<(), MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::store_many(
-        s, &folder, &uids, &add, &remove
-    ))
+    with_session!(account, |s| async {
+        imap::check_validity(s, &folder, uid_validity).await?;
+        imap::store_many(s, &folder, &uids, &add, &remove).await
+    })
 }
 
 /// Move several messages out of one folder. Answers with one entry per
@@ -648,15 +697,14 @@ pub async fn imap_move_many(
     folder: String,
     uids: Vec<u32>,
     destination: String,
+    uid_validity: Option<u32>,
 ) -> Result<Vec<imap::Moved>, MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::move_many(
-        s,
-        &folder,
-        &uids,
-        &destination
-    ))
+    with_session!(once account, |s| async {
+        imap::check_validity(s, &folder, uid_validity).await?;
+        imap::move_many(s, &folder, &uids, &destination).await
+    })
 }
 
 #[tauri::command]
@@ -666,10 +714,14 @@ pub async fn imap_delete_many(
     handle: String,
     folder: String,
     uids: Vec<u32>,
+    uid_validity: Option<u32>,
 ) -> Result<(), MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::delete_many(s, &folder, &uids))
+    with_session!(account, |s| async {
+        imap::check_validity(s, &folder, uid_validity).await?;
+        imap::delete_many(s, &folder, &uids).await
+    })
 }
 
 /// Save a message into a folder. `message` is the whole message, base64.
@@ -691,7 +743,7 @@ pub async fn imap_append(
         return Err(MailError::input("The message is empty or too large"));
     }
     let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::append(s, &folder, &flags, &bytes))
+    with_session!(once account, |s| imap::append(s, &folder, &flags, &bytes))
 }
 
 #[tauri::command]

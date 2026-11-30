@@ -24,6 +24,7 @@ pub type Session = async_imap::Session<TlsStream<TcpStream>>;
 /// slow link needs most of this.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(90);
 pub(super) const LOGIN_TIMEOUT: Duration = Duration::from_secs(30);
+const STILL_THERE_TIMEOUT: Duration = Duration::from_secs(10);
 /// The server may answer with more than this; a page never asks for more.
 pub const MAX_PAGE: u32 = 250;
 
@@ -95,6 +96,24 @@ where
         Ok(result) => result.map_err(MailError::from),
         Err(_) => Err(MailError::timeout(what)),
     }
+}
+
+/// Whether a connection that is already open still answers. Used before an
+/// operation that must not be repeated, so a socket that died unseen (sleep,
+/// a network change) is replaced before the command is sent rather than
+/// after.
+pub(super) async fn still_there(session: &mut Session) -> bool {
+    matches!(
+        tokio::time::timeout(STILL_THERE_TIMEOUT, session.noop()).await,
+        Ok(Ok(_))
+    )
+}
+
+/// How long an upload may take: the usual limit plus time for the bytes at
+/// 64 KB/s (about 0.5 Mbit/s), so a large Sent copy on a slow uplink is not
+/// cut off half way.
+fn upload_timeout(bytes: usize) -> Duration {
+    COMMAND_TIMEOUT + Duration::from_secs((bytes / (64 * 1024)) as u64)
 }
 
 pub(super) async fn read_greeting<T>(client: &mut async_imap::Client<T>) -> Result<(), MailError>
@@ -194,10 +213,37 @@ pub(super) async fn sign_in(
         Ok(Ok(session)) => Ok(session),
         Ok(Err((err, _client))) => Err(match err {
             async_imap::error::Error::No(text) | async_imap::error::Error::Bad(text) => {
-                MailError::new("auth", text)
+                MailError::new(login_refusal_kind(&text), text)
             }
             other => other.into(),
         }),
+    }
+}
+
+/// A refused sign-in is a wrong password unless the server says it is only
+/// for now: down for maintenance (UNAVAILABLE, RFC 5530), too many
+/// connections (Gmail's "Too many simultaneous connections", LIMIT, INUSE),
+/// or throttled. Those are "busy", so the watcher and the app try again later
+/// instead of treating the password as wrong. imap-proto does not parse these
+/// response codes, so they arrive in the text.
+fn login_refusal_kind(text: &str) -> &'static str {
+    let text = text.to_ascii_uppercase();
+    if text.contains("AUTHENTICATIONFAILED") || text.contains("AUTHORIZATIONFAILED") {
+        return "auth";
+    }
+    const FOR_NOW: [&str; 7] = [
+        "UNAVAILABLE",
+        "[LIMIT]",
+        "[INUSE]",
+        "THROTTLED",
+        "TOO MANY",
+        "TRY AGAIN LATER",
+        "TEMPORAR",
+    ];
+    if FOR_NOW.iter().any(|needle| text.contains(needle)) {
+        "busy"
+    } else {
+        "auth"
     }
 }
 
@@ -553,6 +599,39 @@ pub(super) async fn examine(session: &mut Session, folder: &str) -> Result<(), M
     )
     .await
     .map(|_| ())
+}
+
+/// Make sure a folder still numbers its messages the way the caller thinks.
+///
+/// A UID only names a message together with the folder's UIDVALIDITY. When a
+/// server resets it (the folder was recreated, or the server rebuilt its
+/// index), old UIDs are handed out again to other messages, and a flag
+/// change, move or delete sent with an old one would hit whichever message
+/// has that number now. The app sends the UIDVALIDITY its id was made with;
+/// this refuses with kind "stale" when the folder's is different. `None`
+/// skips the check, for callers that only just read the folder.
+pub async fn check_validity(
+    session: &mut Session,
+    folder: &str,
+    expected: Option<u32>,
+) -> Result<(), MailError> {
+    let Some(expected) = expected else {
+        return Ok(());
+    };
+    let mailbox = select_mailbox(session, folder).await?;
+    if validity_matches(mailbox.uid_validity, expected) {
+        Ok(())
+    } else {
+        Err(MailError::new(
+            "stale",
+            "The folder was reset on the server, so this message has to be found again",
+        ))
+    }
+}
+
+/// A server that sends no UIDVALIDITY at all cannot be checked, so it passes.
+fn validity_matches(current: Option<u32>, expected: u32) -> bool {
+    current.is_none_or(|current| current == expected)
 }
 
 pub(super) async fn select(session: &mut Session, folder: &str) -> Result<(), MailError> {
@@ -1296,7 +1375,7 @@ pub async fn append(
 ) -> Result<Option<Located>, MailError> {
     let flags = flag_list(flags)?;
     timed(
-        COMMAND_TIMEOUT,
+        upload_timeout(message.len()),
         "saving the message",
         session.append(encode_name(folder), flags.as_deref(), None, message),
     )
@@ -1345,6 +1424,53 @@ pub async fn delete_folder(session: &mut Session, path: &str) -> Result<(), Mail
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_uid_validity_does_not_pass() {
+        assert!(validity_matches(Some(7), 7));
+        assert!(!validity_matches(Some(8), 7));
+        // Nothing to compare with: the server never said.
+        assert!(validity_matches(None, 7));
+    }
+
+    #[test]
+    fn a_large_upload_gets_time_for_its_bytes() {
+        assert_eq!(upload_timeout(0), COMMAND_TIMEOUT);
+        assert_eq!(
+            upload_timeout(20 * 1024 * 1024),
+            COMMAND_TIMEOUT + Duration::from_secs(320)
+        );
+    }
+
+    #[test]
+    fn a_refused_sign_in_is_a_wrong_password_unless_the_server_says_for_now() {
+        let info = |text: &str| format!("code: None, info: Some({text:?})");
+        for wrong in [
+            info("[AUTHENTICATIONFAILED] Invalid credentials (Failure)"),
+            info("LOGIN failed."),
+            info("Authentication failed"),
+            "code: None, info: None".to_string(),
+        ] {
+            assert_eq!(login_refusal_kind(&wrong), "auth", "{wrong}");
+        }
+        for for_now in [
+            info("[UNAVAILABLE] Server is down for maintenance"),
+            info("[ALERT] Too many simultaneous connections. (Failure)"),
+            info("[LIMIT] Maximum number of connections reached"),
+            info("[INUSE] Mailbox in use"),
+            info("[THROTTLED] Request rate exceeded"),
+            info("Temporary authentication failure"),
+        ] {
+            assert_eq!(login_refusal_kind(&for_now), "busy", "{for_now}");
+        }
+        // A server that says both means the password.
+        assert_eq!(
+            login_refusal_kind(&info(
+                "[AUTHENTICATIONFAILED] Temporary lockout lifted, try again"
+            )),
+            "auth"
+        );
+    }
 
     fn quota(root: &str, resources: &[(&str, u64, u64)]) -> async_imap::types::Quota {
         use async_imap::types::{QuotaResource, QuotaResourceName};

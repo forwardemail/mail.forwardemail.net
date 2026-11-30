@@ -88,7 +88,7 @@ pub struct DavSettings {
 }
 
 /// Where a server answers: scheme is always https.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 struct Origin {
     host: String,
     port: u16,
@@ -205,6 +205,8 @@ struct Home {
 #[derive(Clone)]
 pub struct DavAccount {
     authorization: String,
+    /// Hosts that asked for a password (answered 401 without one).
+    challenged: Challenged,
     allow_local: bool,
     connect: Connect,
     calendars: Option<Home>,
@@ -270,9 +272,10 @@ impl DavAccount {
         let prepared = request
             .prepare_request(origin.base())
             .map_err(|e| MailError::new("input", e.to_string()))?;
-        let (parts, body) = send(
+        let (parts, body) = send_signed_in(
             &self.connect,
             &self.authorization,
+            &self.challenged,
             self.allow_local,
             origin,
             prepared,
@@ -367,9 +370,10 @@ impl DavAccount {
         let prepared = request
             .prepare_request(home.origin.base())
             .map_err(|e| MailError::new("input", e.to_string()))?;
-        let (parts, body) = send(
+        let (parts, body) = send_signed_in(
             &self.connect,
             &self.authorization,
+            &self.challenged,
             self.allow_local,
             &home.origin,
             prepared,
@@ -630,7 +634,7 @@ impl DavRequest for MkCalendar<'_> {
                 r#"<?xml version="1.0" encoding="utf-8"?>"#,
                 r#"<C:mkcalendar xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:A="http://apple.com/ns/ical/">"#,
                 "<D:set><D:prop><D:displayname>{}</D:displayname>{}",
-                r#"<C:supported-calendar-component-set><C:comp name="VEVENT"/></C:supported-calendar-component-set>"#,
+                r#"<C:supported-calendar-component-set><C:comp name="VEVENT"/><C:comp name="VTODO"/></C:supported-calendar-component-set>"#,
                 "</D:prop></D:set></C:mkcalendar>"
             ),
             xml_text(self.name),
@@ -721,10 +725,72 @@ fn status_error(status: StatusCode) -> Result<(), MailError> {
     }
 }
 
+/// The hosts of one account that have asked for its password.
+#[derive(Clone, Default)]
+struct Challenged(Arc<std::sync::Mutex<std::collections::HashSet<Origin>>>);
+
+impl Challenged {
+    fn has(&self, origin: &Origin) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(origin)
+    }
+
+    fn add(&self, origin: &Origin) {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(origin.clone());
+    }
+}
+
+/// A copy of a request, to send it a second time with the password.
+fn copy_request(request: &Request<String>) -> Result<Request<String>, MailError> {
+    let mut copy = Request::builder()
+        .method(request.method().clone())
+        .uri(request.uri().clone())
+        .version(request.version());
+    for (name, value) in request.headers() {
+        copy = copy.header(name, value);
+    }
+    copy.body(request.body().clone())
+        .map_err(|_| MailError::input("That request could not be repeated"))
+}
+
+/// Send a request, giving the password only to a host that asks for it.
+///
+/// The first request to a host goes without credentials; a 401 means the
+/// host wants them, and the request is sent again with them. Discovery tries
+/// addresses the user may not control: a bare domain's web host (often a site
+/// builder or a parking page), its well-known paths, and wherever those
+/// redirect. Sending the mail password to each of them up front would hand it
+/// to whoever runs that web server. A host that answered 401 once is
+/// remembered for the account, so later requests to it cost one round trip.
+async fn send_signed_in(
+    connect: &Connect,
+    authorization: &str,
+    challenged: &Challenged,
+    allow_local: bool,
+    origin: &Origin,
+    request: Request<String>,
+) -> Result<(http::response::Parts, Bytes), MailError> {
+    if challenged.has(origin) {
+        return send(connect, Some(authorization), allow_local, origin, request).await;
+    }
+    let again = copy_request(&request)?;
+    let (parts, body) = send(connect, None, allow_local, origin, request).await?;
+    if parts.status != StatusCode::UNAUTHORIZED {
+        return Ok((parts, body));
+    }
+    challenged.add(origin);
+    send(connect, Some(authorization), allow_local, origin, again).await
+}
+
 /// Send one request to `origin` and read the whole reply.
 async fn send(
     connect: &Connect,
-    authorization: &str,
+    authorization: Option<&str>,
     allow_local: bool,
     origin: &Origin,
     request: Request<String>,
@@ -757,12 +823,14 @@ async fn send(
             .parse()
             .map_err(|_| MailError::input("That is not a valid server name"))?,
     );
-    parts.headers.insert(
-        header::AUTHORIZATION,
-        authorization
-            .parse()
-            .map_err(|_| MailError::input("The username or password is not valid"))?,
-    );
+    if let Some(authorization) = authorization {
+        parts.headers.insert(
+            header::AUTHORIZATION,
+            authorization
+                .parse()
+                .map_err(|_| MailError::input("The username or password is not valid"))?,
+        );
+    }
     parts.headers.insert(
         header::USER_AGENT,
         http::HeaderValue::from_static("ForwardEmail"),
@@ -800,6 +868,7 @@ async fn send(
 async fn find_hrefs(
     connect: &Connect,
     authorization: &str,
+    challenged: &Challenged,
     allow_local: bool,
     uri: &Uri,
     property: &libdav::PropertyName<'_, '_>,
@@ -812,7 +881,15 @@ async fn find_hrefs(
         let prepared = request
             .prepare_request(origin.base())
             .map_err(|e| MailError::new("input", e.to_string()))?;
-        let (parts, body) = send(connect, authorization, allow_local, &origin, prepared).await?;
+        let (parts, body) = send_signed_in(
+            connect,
+            authorization,
+            challenged,
+            allow_local,
+            &origin,
+            prepared,
+        )
+        .await?;
         if parts.status.is_redirection() {
             let location = parts
                 .headers
@@ -882,6 +959,7 @@ pub async fn discover(
 ) -> Result<DavAccount, MailError> {
     settings.validate()?;
     let authorization = settings.authorization();
+    let challenged = Challenged::default();
     let allow_local = settings.allow_local;
     let start = settings.start()?;
 
@@ -904,6 +982,7 @@ pub async fn discover(
         match find_hrefs(
             &connect,
             &authorization,
+            &challenged,
             allow_local,
             candidate,
             &names::CURRENT_USER_PRINCIPAL,
@@ -952,6 +1031,7 @@ pub async fn discover(
 
     let mut account = DavAccount {
         authorization,
+        challenged,
         allow_local,
         connect,
         calendars: None,
@@ -961,6 +1041,7 @@ pub async fn discover(
         if let Ok((hrefs, origin)) = find_hrefs(
             &account.connect,
             &account.authorization,
+            &account.challenged,
             allow_local,
             &principal_uri,
             &names::CALENDAR_HOME_SET,
@@ -976,6 +1057,7 @@ pub async fn discover(
         if let Ok((hrefs, origin)) = find_hrefs(
             &account.connect,
             &account.authorization,
+            &account.challenged,
             allow_local,
             &principal_uri,
             &names::ADDRESSBOOK_HOME_SET,
@@ -1044,6 +1126,43 @@ mod tests {
     }
 
     #[test]
+    fn a_request_sent_again_with_the_password_is_the_same_request() {
+        let first = Request::builder()
+            .method(http::Method::from_bytes(b"PROPFIND").unwrap())
+            .uri("https://dav.example.com/.well-known/caldav")
+            .header("Depth", "0")
+            .header(header::CONTENT_TYPE, "application/xml")
+            .body("<propfind/>".to_string())
+            .unwrap();
+        let again = copy_request(&first).unwrap();
+        assert_eq!(again.method(), first.method());
+        assert_eq!(again.uri(), first.uri());
+        assert_eq!(again.headers(), first.headers());
+        assert_eq!(again.body(), first.body());
+        // Neither carries a password; send() adds it only after a 401.
+        assert!(again.headers().get(header::AUTHORIZATION).is_none());
+    }
+
+    #[test]
+    fn a_host_is_remembered_once_it_asked_for_the_password() {
+        let challenged = Challenged::default();
+        let here = Origin {
+            host: "dav.example.com".into(),
+            port: 443,
+        };
+        let elsewhere = Origin {
+            host: "www.example.com".into(),
+            port: 443,
+        };
+        assert!(!challenged.has(&here));
+        challenged.add(&here);
+        assert!(challenged.has(&here));
+        assert!(!challenged.has(&elsewhere));
+        // Clones of an account share what was learned.
+        assert!(challenged.clone().has(&here));
+    }
+
+    #[test]
     fn a_line_break_in_the_password_is_refused() {
         let mut s = settings("https://dav.example.com/");
         s.password = "a\r\nb".into();
@@ -1053,6 +1172,7 @@ mod tests {
     fn account() -> DavAccount {
         DavAccount {
             authorization: String::new(),
+            challenged: Challenged::default(),
             allow_local: false,
             connect: system_connect(),
             calendars: Some(Home {

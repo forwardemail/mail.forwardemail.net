@@ -218,6 +218,40 @@ describe('calendar and contacts on Forward Email hosts', () => {
   });
 });
 
+describe('a domain that receives through Forward Email but keeps its mailbox elsewhere', () => {
+  // MX points at Forward Email (forwarding), IMAP is a different provider.
+  // The IMAP password belongs to that provider and must not go to Forward
+  // Email's calendar and contacts hosts without the user's OK.
+  beforeEach(() => {
+    h.accounts[0].imap = { ...imap, host: 'imap.fastmail.com', password: 'fastmail app pw' };
+  });
+
+  it('offers the Forward Email hosts and sends them no password', async () => {
+    await finishAccountSetup(KIM);
+    expect(only('dav_test')).toEqual([]);
+    expect(h.accounts[0].caldav).toBeUndefined();
+    expect(h.accounts[0].carddav).toBeUndefined();
+    expect(setup()).toMatchObject({
+      calendar: { state: 'found', url: 'https://caldav.forwardemail.net' },
+      contacts: { state: 'found', url: 'https://carddav.forwardemail.net' },
+    });
+  });
+
+  it('does not mistake a host that merely contains the name for Forward Email', async () => {
+    h.accounts[0].imap = { ...imap, host: 'imap.forwardemail.net.attacker.example' };
+    await finishAccountSetup(KIM);
+    expect(only('dav_test')).toEqual([]);
+  });
+
+  it('signs in once the user turns it on', async () => {
+    await finishAccountSetup(KIM);
+    await expect(turnOnDavServer(KIM, 'calendar', 'https://caldav.forwardemail.net')).resolves.toBe(
+      true,
+    );
+    expect(only('dav_test')).toHaveLength(1);
+  });
+});
+
 describe('calendar and contacts found in DNS', () => {
   beforeEach(() => {
     engine = (cmd, args) =>
