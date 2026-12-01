@@ -441,15 +441,19 @@ src/
 
 ### Prerequisites
 
-- Node.js 22+
-- pnpm 9.0.0+
+- Node.js 22+ (CI builds with the version in `.node-version`, which `fnm`, `nvm` and `n` can read)
+- pnpm 9.0.0+ (`corepack enable` installs the version in `package.json`)
 - [Rust](https://rustup.rs/) and [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/) (for desktop/mobile development)
 
 ### Installation
 
 ```bash
+git clone https://github.com/forwardemail/mail.forwardemail.net.git
+cd mail.forwardemail.net
 pnpm install
 ```
+
+The web app talks to the production API by default and needs no `.env`. To point it elsewhere, copy `.env.example` to `.env` (see [Configuration](#configuration)).
 
 ### Development
 
