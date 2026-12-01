@@ -7,8 +7,9 @@
 import { isTauriDesktop } from '../utils/platform.js';
 
 /**
- * kind: auth, tls, timeout, network, closed, local, rate, server, input,
- * missing, stale, handle, forbidden, disabled, and from a send: rejected, recipient, busy,
+ * kind: auth, tls, timeout, network, dns, refused, closed, local, rate, server,
+ * input, missing, nofolder, exists, quota, stale, handle, forbidden, disabled,
+ * and from a send: rejected, recipient, busy,
  * unsupported, unconfirmed
  */
 export class MailEngineError extends Error {

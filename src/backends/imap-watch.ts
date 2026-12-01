@@ -11,6 +11,7 @@
 
 import { isActiveAccount } from '../utils/account-scope';
 import { accountForMailHandle } from './imap-engine';
+import { startEngineWakeWatch } from './engine-wake';
 import { ImapBackend } from './imap';
 import { getMailBackend } from './index';
 import type { ServerRecord } from './types';
@@ -124,6 +125,9 @@ export async function ensureInboxWatch(account: string): Promise<void> {
   const backend = getMailBackend(account);
   if (!(backend instanceof ImapBackend) || !backend.isReady()) return;
   await listen();
+  // Connections die unseen during sleep or a network change; the engine
+  // starts afresh when either happens.
+  startEngineWakeWatch();
   await backend.watchInbox();
   if (!seen.has(key(account))) await queueCheck(account);
 }

@@ -111,14 +111,14 @@ async fn resolve(host: &str, port: u16, allow_local: bool) -> Result<Vec<SocketA
     for addr in tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::lookup_host((host, port)))
         .await
         .map_err(|_| MailError::timeout("looking up the server"))?
-        .map_err(|e| MailError::new("network", format!("Could not find the server: {e}")))?
+        .map_err(|e| MailError::new("dns", format!("Could not find the server: {e}")))?
     {
         if !addrs.contains(&addr) {
             addrs.push(addr);
         }
     }
     if addrs.is_empty() {
-        return Err(MailError::new("network", "Could not find the server"));
+        return Err(MailError::new("dns", "Could not find the server"));
     }
     if !allow_local && addrs.iter().any(|a| is_local_address(a.ip())) {
         return Err(MailError::new(
@@ -127,6 +127,22 @@ async fn resolve(host: &str, port: u16, allow_local: bool) -> Result<Vec<SocketA
         ));
     }
     Ok(addrs)
+}
+
+/// How long a connection may be quiet before the system checks that the
+/// other end is still there, and how often it checks after that. A mail
+/// connection is quiet most of the time (IDLE waits for minutes), and one
+/// that died while the computer slept or changed networks is otherwise only
+/// noticed when a command times out.
+const KEEPALIVE_AFTER: Duration = Duration::from_secs(60);
+const KEEPALIVE_EVERY: Duration = Duration::from_secs(15);
+
+fn keep_alive(stream: &TcpStream) {
+    let settings = socket2::TcpKeepalive::new()
+        .with_time(KEEPALIVE_AFTER)
+        .with_interval(KEEPALIVE_EVERY);
+    // Best effort: a connection without keepalive still works.
+    let _ = socket2::SockRef::from(stream).set_tcp_keepalive(&settings);
 }
 
 /// Try each address in the order DNS gave them until one answers. A host
@@ -145,7 +161,15 @@ async fn connect_any(addrs: &[SocketAddr], within: Duration) -> Result<TcpStream
         }
         let share = left / (addrs.len() - i) as u32;
         last = match tokio::time::timeout(share, TcpStream::connect(addr)).await {
-            Ok(Ok(stream)) => return Ok(stream),
+            Ok(Ok(stream)) => {
+                keep_alive(&stream);
+                return Ok(stream);
+            }
+            // Nothing listens on that port: a wrong port, or the server is
+            // down. Told apart from other failures so the app can say so.
+            Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+                MailError::new("refused", format!("Could not connect: {e}"))
+            }
             Ok(Err(e)) => MailError::new("network", format!("Could not connect: {e}")),
             Err(_) => MailError::timeout("connecting to the server"),
         };
@@ -321,7 +345,7 @@ mod tests {
             let error = connect_any(&[first, second], Duration::from_secs(5))
                 .await
                 .expect_err("nothing listens on either port");
-            assert_eq!(error.kind, "network");
+            assert_eq!(error.kind, "refused");
             assert!(
                 error.message.starts_with("Could not connect"),
                 "{}",
