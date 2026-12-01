@@ -126,6 +126,12 @@ pub struct ImapSettings {
     /// The user said this server is on their own network.
     #[serde(default)]
     pub allow_local: bool,
+    /// The SHA-256 fingerprint of a certificate the user chose to trust for
+    /// this server (and only this host and port), when the system does not
+    /// trust it: a self-signed certificate on a home server, or Proton
+    /// Bridge. See net::upgrade.
+    #[serde(default)]
+    pub trusted_cert: Option<String>,
 }
 
 impl ImapSettings {
@@ -204,7 +210,13 @@ pub async fn login(settings: &ImapSettings) -> Result<Session, MailError> {
     let host = settings.host.trim();
     let client = match settings.security {
         Security::Tls => {
-            let tls = net::connect_tls(host, settings.port, settings.allow_local).await?;
+            let tls = net::connect_tls(
+                host,
+                settings.port,
+                settings.allow_local,
+                settings.trusted_cert.as_deref(),
+            )
+            .await?;
             let mut client = async_imap::Client::new(tls);
             read_greeting(&mut client).await?;
             client
@@ -225,7 +237,8 @@ pub async fn login(settings: &ImapSettings) -> Result<Session, MailError> {
                     format!("The server did not accept STARTTLS: {}", e.message),
                 )
             })?;
-            let tls = net::upgrade(host, plain.into_inner()).await?;
+            let tls =
+                net::upgrade(host, plain.into_inner(), settings.trusted_cert.as_deref()).await?;
             async_imap::Client::new(tls)
         }
     };
@@ -1922,6 +1935,7 @@ mod tests {
             password: "correct horse".into(),
             auth: Auth::Password,
             allow_local: false,
+            trusted_cert: None,
         };
         assert!(settings.validate().is_err());
     }

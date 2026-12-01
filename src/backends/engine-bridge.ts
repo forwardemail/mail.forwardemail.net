@@ -20,6 +20,8 @@ export class MailEngineError extends Error {
   readonly recipient?: number;
   /** The message was handed over and the answer never came. Not safe to resend. */
   readonly isClientTimeout?: boolean;
+  /** For kind "cert": the SHA-256 fingerprint of the certificate that was not trusted. */
+  fingerprint?: string;
   constructor(kind: string, message: string, recipient?: number) {
     super(message || 'The mail server request failed');
     this.name = 'MailEngineError';
@@ -81,14 +83,24 @@ export async function invokeEngine<T>(cmd: string, args: Record<string, unknown>
     return await invoke<T>(cmd, args);
   } catch (err) {
     if (err instanceof MailEngineError) throw err;
-    const e = err as { kind?: unknown; message?: unknown; recipient?: unknown } | string | null;
+    const e = err as {
+      kind?: unknown;
+      message?: unknown;
+      recipient?: unknown;
+      fingerprint?: unknown;
+    } | null;
     if (e && typeof e === 'object' && typeof e.kind === 'string') {
-      throw new MailEngineError(
+      const out = new MailEngineError(
         e.kind,
         String(e.message ?? ''),
         typeof e.recipient === 'number' ? e.recipient : undefined,
       );
+      if (typeof e.fingerprint === 'string') out.fingerprint = e.fingerprint;
+      throw out;
     }
-    throw new MailEngineError('engine', typeof e === 'string' ? e : String(e?.message ?? e));
+    throw new MailEngineError(
+      'engine',
+      typeof err === 'string' ? err : String((err as { message?: unknown })?.message ?? err),
+    );
   }
 }

@@ -108,10 +108,29 @@ describe('the set-up card', () => {
     expect(opened).toBe(1);
   });
 
+  it('says why a server did not work in the bar itself, and reads out one line', async () => {
+    setupProgress.set({
+      [KIM]: {
+        smtp: { state: 'failed', host: 'smtp.smallshop.example', message: 'Wrong password.' },
+        calendar: { state: 'checking', host: 'cal.smallshop.example' },
+        contacts: { state: 'missing' },
+      },
+    } as never);
+    await show();
+    expect(item('smtp')?.textContent).toMatch(
+      /smtp\.smallshop\.example did not work: Wrong password\./,
+    );
+    const live = document.querySelectorAll('[data-testid="account-setup"] [role="status"]');
+    expect(live).toHaveLength(1);
+    expect(live[0].textContent).toBe('Finishing setting up.');
+  });
+
   it('closes, and stays closed when shown again', async () => {
     await finishAccountSetup(KIM);
     await show();
-    (document.querySelector('button[aria-label="Close"]') as HTMLButtonElement).click();
+    (
+      document.querySelector('button[aria-label="Close the setup bar"]') as HTMLButtonElement
+    ).click();
     await settle();
     expect(document.querySelector('[data-testid="account-setup"]')).toBeNull();
     unmount(card!);

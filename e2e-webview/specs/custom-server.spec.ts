@@ -239,10 +239,15 @@ describe('an account on a custom IMAP server', () => {
   it('refuses a server whose certificate is not trusted', async () => {
     await enterServer(browser, { port: servers.untrustedPort });
     await submit(browser);
-    const error = await signInError(browser);
-    expect(error).toMatch(/secure connection to the server could not be made/);
-    // The certificate is the reason, not the protocol or the port.
-    expect(error).toMatch(/certificate/i);
+    // The certificate is the reason, not the protocol or the port, and it is
+    // shown with its fingerprint so the user can compare it before trusting it.
+    await browser.$('[data-testid="cert-problem"]').waitForExist({ timeout: 30_000 });
+    expect(await textOf(browser, '[data-testid="cert-problem"]')).toMatch(
+      /certificate is not from an authority this computer trusts/,
+    );
+    expect(await textOf(browser, '[data-testid="cert-fingerprint"]')).toMatch(
+      /SHA-256 ([0-9A-F]{2}:){31}[0-9A-F]{2}/,
+    );
     expect(await currentPath(browser)).not.toMatch(/^\/mailbox/);
   });
 

@@ -101,7 +101,7 @@ const openCustomServerForm = async () => {
     props: { onSuccess: (p: string) => landed.push(p) },
   });
   await settle();
-  button('Use a custom IMAP server').click();
+  button('Other email provider').click();
   await settle();
   type(document.querySelector('input[autocomplete="username"]') as HTMLInputElement, KIM);
   type(
@@ -212,5 +212,129 @@ describe('signing in to a custom server', () => {
     expect((document.getElementById('imap-host') as HTMLInputElement).value).toBe(
       'imap.forwardemail.net',
     );
+  });
+});
+
+describe('the two kinds of account', () => {
+  const mountForm = async () => {
+    form = mount(Login, {
+      target: document.body,
+      props: { onSuccess: (p: string) => landed.push(p) },
+    });
+    await settle();
+  };
+
+  beforeEach(() => {
+    setMailEngineForTests(async (cmd, args = {}) => {
+      if (cmd === 'mail_enabled') return true;
+      if (cmd === 'oauth_providers') return ['google'];
+      calls.push({ cmd, args });
+      return engine(cmd, args);
+    });
+  });
+
+  it('keeps Google sign-in out of the Forward Email form', async () => {
+    await mountForm();
+    expect(document.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toMatch(
+      /Forward Email/,
+    );
+    expect(byTestId('oauth-sign-in')).toBeNull();
+    expect(document.body.textContent).toMatch(/Sign up/);
+
+    button('Other email provider').click();
+    await settle();
+    expect(byTestId('oauth-sign-in')?.textContent).toMatch(/Sign in with Google/);
+    expect(document.querySelector('h3, [data-slot="card-title"]')?.textContent).toMatch(
+      /Sign in to your email/,
+    );
+    // Forward Email's sign-up link is not for other providers.
+    expect(document.body.textContent).not.toMatch(/Sign up/);
+  });
+
+  it('labels the address and password fields', async () => {
+    await mountForm();
+    for (const [id, name] of [
+      ['login-email', 'Email address'],
+      ['login-password', 'Password'],
+    ]) {
+      expect(document.querySelector(`label[for="${id}"]`)?.textContent?.trim()).toBe(name);
+      expect(document.getElementById(id)).not.toBeNull();
+    }
+  });
+});
+
+describe('a provider the app knows', () => {
+  const ADA = 'ada@icloud.com';
+  const openFor = async (address: string) => {
+    form = mount(Login, {
+      target: document.body,
+      props: { onSuccess: (p: string) => landed.push(p) },
+    });
+    await settle();
+    button('Other email provider').click();
+    await settle();
+    type(document.getElementById('login-email') as HTMLInputElement, address);
+    type(document.getElementById('login-password') as HTMLInputElement, 'abcd-efgh-ijkl-mnop');
+    await settle();
+  };
+
+  it('says it needs an app password before the first try, and uses its servers without a lookup', async () => {
+    await openFor(ADA);
+    expect(byTestId('provider-help')?.textContent).toMatch(/app-specific password/);
+    expect(byTestId('provider-help')?.querySelector('a')?.getAttribute('href')).toMatch(
+      /^https:\/\//,
+    );
+
+    await signIn();
+    expect(calls[0].cmd).toBe('mail_test');
+    expect(calls[0].args.imap).toMatchObject({ host: 'imap.mail.me.com', port: 993 });
+    expect(calls.some((c) => c.cmd === 'mail_autoconfig')).toBe(false);
+    expect(landed).toEqual(['/mailbox']);
+  });
+
+  it('says why a password was refused', async () => {
+    engine = (cmd) => {
+      if (cmd === 'mail_test') throw new MailEngineError('auth', 'AUTHENTICATIONFAILED');
+      return null;
+    };
+    await openFor(ADA);
+    await signIn();
+    expect(document.getElementById('login-error')?.textContent).toMatch(
+      /iCloud Mail needs an app password here/,
+    );
+    expect(document.getElementById('login-password')?.getAttribute('aria-invalid')).toBe('true');
+  });
+});
+
+describe('a certificate this computer does not trust', () => {
+  const PRINT = Array.from({ length: 32 }, (_, i) => (i + 16).toString(16).toUpperCase()).join(':');
+
+  it('shows its fingerprint and signs in trusting that one certificate when asked', async () => {
+    engine = (cmd, args) => {
+      if (cmd === 'mail_test') {
+        const imap = args.imap as { trustedCert?: string };
+        if (imap.trustedCert !== PRINT) {
+          const err = new MailEngineError(
+            'cert',
+            "The server's certificate is not from an authority this computer trusts. Self-signed certificates look like this.",
+          );
+          err.fingerprint = PRINT;
+          throw err;
+        }
+        return null;
+      }
+      return lookupFinds(cmd);
+    };
+    await openCustomServerForm();
+    await signIn();
+
+    expect(landed).toEqual([]);
+    expect(byTestId('cert-problem')?.textContent).toMatch(/Self-signed/);
+    expect(byTestId('cert-fingerprint')?.textContent).toContain(PRINT);
+
+    (byTestId('cert-trust') as HTMLButtonElement).click();
+    await settle();
+    expect(landed).toEqual(['/mailbox']);
+    expect((h.accounts[0].imap as { trustedCert?: string }).trustedCert).toBe(PRINT);
   });
 });

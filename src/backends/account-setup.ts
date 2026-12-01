@@ -154,6 +154,8 @@ async function outgoingServerWorks(smtp: SmtpSettings): Promise<string | null> {
   }
 }
 
+const sameHost = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
 async function finishSending(
   account: string,
   suggested: (Pick<SmtpSettings, 'host' | 'port' | 'security'> & { username?: string }) | undefined,
@@ -167,6 +169,13 @@ async function finishSending(
           username: suggested.username || imap.username,
           password: imap.password,
           allowLocal: imap.allowLocal,
+          // One certificate usually serves every port of a host (Proton
+          // Bridge does this), so a certificate trusted for incoming mail is
+          // trusted for sending on the same host. The engine still accepts
+          // only that exact certificate.
+          ...(imap.trustedCert && sameHost(suggested.host, imap.host)
+            ? { trustedCert: imap.trustedCert }
+            : {}),
         })
       : null;
   if (!candidate) {

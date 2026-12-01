@@ -20,6 +20,7 @@
   import { Label } from '$lib/components/ui/label';
   import { Checkbox } from '$lib/components/ui/checkbox';
   import * as Card from '$lib/components/ui/card';
+  import ConfirmRemoveDialog from './ConfirmRemoveDialog.svelte';
   import { isTauriDesktop } from '../../utils/platform.js';
   import { probeOpaqueFrameSupport } from '../../utils/frame-isolation-probe';
   import { imapSettingsFor, type ImapSettings } from '../../backends/imap-account';
@@ -268,14 +269,13 @@
     }
   };
 
-  const remove = async () => {
-    if (
-      !confirm(
-        `Remove the ${t.title.toLowerCase()}? ${t.feature} will no longer show for this account.`,
-      )
-    ) {
-      return;
-    }
+  let confirmingRemove = $state(false);
+
+  const remove = () => {
+    confirmingRemove = true;
+  };
+
+  const removeConfirmed = async () => {
     await forget(kind);
     if (!saveDavServer(account, kind, null)) {
       onToast?.('The settings could not be changed. Unlock the app and try again.', 'error');
@@ -465,3 +465,10 @@
     </Card.Content>
   </Card.Root>
 {/if}
+
+<ConfirmRemoveDialog
+  bind:open={confirmingRemove}
+  title={`Remove the ${t.title.toLowerCase()}?`}
+  consequence={`${t.feature} will no longer show for this account.`}
+  onConfirm={() => void removeConfirmed()}
+/>

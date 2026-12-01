@@ -7100,42 +7100,36 @@
             {/if}
             {#if showHeaderShortcuts}
               <div class="inline-flex items-center gap-1.5">
-                {#if accountCapabilities.contacts}
-                  <button
-                    class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
-                    type="button"
-                    data-tooltip="Contacts"
-                    data-tooltip-position="bottom"
-                    aria-label="Contacts"
-                    onclick={() => navigate('/contacts')}
-                  >
-                    <BookUser class="h-4.5 w-4.5" />
-                  </button>
-                {/if}
-                {#if accountCapabilities.calendar}
-                  <button
-                    class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
-                    type="button"
-                    data-tooltip="Calendar"
-                    data-tooltip-position="bottom"
-                    aria-label="Calendar"
-                    onclick={() => navigate('/calendar')}
-                  >
-                    <CalendarIcon class="h-4.5 w-4.5" />
-                  </button>
-                {/if}
-                {#if accountCapabilities.calendar}
-                  <button
-                    class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
-                    type="button"
-                    data-tooltip="Tasks"
-                    data-tooltip-position="bottom"
-                    aria-label="Tasks"
-                    onclick={() => navigate('/calendar#tasks')}
-                  >
-                    <ListTodo class="h-4.5 w-4.5" />
-                  </button>
-                {/if}
+                <button
+                  class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                  type="button"
+                  data-tooltip={accountCapabilities.contacts ? 'Contacts' : 'Contacts (not set up)'}
+                  data-tooltip-position="bottom"
+                  aria-label={accountCapabilities.contacts ? 'Contacts' : 'Contacts, not set up'}
+                  onclick={() => navigate('/contacts')}
+                >
+                  <BookUser class="h-4.5 w-4.5" />
+                </button>
+                <button
+                  class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                  type="button"
+                  data-tooltip={accountCapabilities.calendar ? 'Calendar' : 'Calendar (not set up)'}
+                  data-tooltip-position="bottom"
+                  aria-label={accountCapabilities.calendar ? 'Calendar' : 'Calendar, not set up'}
+                  onclick={() => navigate('/calendar')}
+                >
+                  <CalendarIcon class="h-4.5 w-4.5" />
+                </button>
+                <button
+                  class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                  type="button"
+                  data-tooltip={accountCapabilities.calendar ? 'Tasks' : 'Tasks (not set up)'}
+                  data-tooltip-position="bottom"
+                  aria-label={accountCapabilities.calendar ? 'Tasks' : 'Tasks, not set up'}
+                  onclick={() => navigate('/calendar#tasks')}
+                >
+                  <ListTodo class="h-4.5 w-4.5" />
+                </button>
                 <button
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
@@ -7565,6 +7559,14 @@
               {/if}
             </div>
 
+            {#if $syncProgress.active && $syncProgress.stage === 'backfill' && $syncProgress.total > 0}
+              <!-- A large folder's first sync takes a while; until it is done,
+                   older mail is not in the list or in search. -->
+              <div class="mt-auto px-6 pt-3 text-xs text-muted-foreground" data-testid="first-sync">
+                <p class="tabular-nums">{$syncProgress.message}</p>
+                <p>Search covers the mail synced so far.</p>
+              </div>
+            {/if}
             <!-- Collapsible sidebar bottom -->
             <div class="mt-auto p-3 border-t border-border" data-fe-sidebar-more>
               <button
@@ -7593,46 +7595,42 @@
                     <FolderPlus class="h-4 w-4" />
                     <span>New Folder</span>
                   </button>
-                  {#if accountCapabilities.contacts}
-                    <button
-                      type="button"
-                      data-fe-nav-dup
-                      class="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-                      onclick={() => {
-                        closeDrawer();
-                        navigate('/contacts');
-                      }}
-                    >
-                      <BookUser class="h-4 w-4" />
-                      <span>Contacts</span>
-                    </button>
-                  {/if}
-                  {#if accountCapabilities.calendar}
-                    <button
-                      type="button"
-                      data-fe-nav-dup
-                      class="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-                      onclick={() => {
-                        closeDrawer();
-                        navigate('/calendar');
-                      }}
-                    >
-                      <CalendarIcon class="h-4 w-4" />
-                      <span>Calendar</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-fe-nav-dup
-                      class="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-                      onclick={() => {
-                        closeDrawer();
-                        navigate('/calendar#tasks');
-                      }}
-                    >
-                      <ListTodo class="h-4 w-4" />
-                      <span>Tasks</span>
-                    </button>
-                  {/if}
+                  <button
+                    type="button"
+                    data-fe-nav-dup
+                    class="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                    onclick={() => {
+                      closeDrawer();
+                      navigate('/contacts');
+                    }}
+                  >
+                    <BookUser class="h-4 w-4" />
+                    <span>Contacts</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-fe-nav-dup
+                    class="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                    onclick={() => {
+                      closeDrawer();
+                      navigate('/calendar');
+                    }}
+                  >
+                    <CalendarIcon class="h-4 w-4" />
+                    <span>Calendar</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-fe-nav-dup
+                    class="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                    onclick={() => {
+                      closeDrawer();
+                      navigate('/calendar#tasks');
+                    }}
+                  >
+                    <ListTodo class="h-4 w-4" />
+                    <span>Tasks</span>
+                  </button>
                   <button
                     type="button"
                     data-fe-nav-dup

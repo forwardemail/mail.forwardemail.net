@@ -158,12 +158,19 @@
           <p class="truncate font-mono text-sm">{incoming.host}:{incoming.port}</p>
           <p class="truncate text-xs text-muted-foreground">Signed in as {incoming.username}</p>
         </div>
-        <Button variant="outline" size="sm" onclick={() => toggle('incoming')}>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={`${open === 'incoming' ? 'Close' : 'Details for'} incoming mail server`}
+          aria-expanded={open === 'incoming'}
+          aria-controls="servers-incoming-details"
+          onclick={() => toggle('incoming')}
+        >
           {open === 'incoming' ? 'Close' : 'Details'}
         </Button>
       </div>
       {#if open === 'incoming'}
-        <div class="space-y-3 px-6 pb-4">
+        <div class="space-y-3 px-6 pb-4" id="servers-incoming-details">
           <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
             <dt class="text-muted-foreground">Server</dt>
             <dd class="break-all">{incoming.host}</dd>
@@ -175,6 +182,12 @@
             <dd class="break-all">{incoming.username}</dd>
             <dt class="text-muted-foreground">Sign-in</dt>
             <dd>{incoming.auth === 'xoauth2' ? "The provider's sign-in page" : 'Password'}</dd>
+            {#if incoming.trustedCert}
+              <dt class="text-muted-foreground">Certificate</dt>
+              <dd class="break-all font-mono text-xs" data-testid="servers-incoming-cert">
+                Trusted by you: SHA-256 {incoming.trustedCert}
+              </dd>
+            {/if}
           </dl>
           <p class="text-sm text-muted-foreground">
             When the password changes, the mailbox asks for the new one; you do not need to sign
@@ -206,7 +219,12 @@
             </p>
           </div>
           {#if item.state === 'found' && open !== kind}
-            <Button size="sm" disabled={busy !== ''} onclick={() => turnOn(kind)}>
+            <Button
+              size="sm"
+              aria-label={`Turn on ${ROWS[kind].label.toLowerCase()} at ${hostText(item)}`}
+              disabled={busy !== ''}
+              onclick={() => turnOn(kind)}
+            >
               {busy === kind ? 'Turning on…' : 'Turn on'}
             </Button>
           {/if}
@@ -214,6 +232,17 @@
             variant="outline"
             size="sm"
             disabled={item.state === 'checking' || busy === kind}
+            aria-label={`${
+              open === kind
+                ? 'Close'
+                : item.state === 'done'
+                  ? 'Change'
+                  : item.state === 'failed'
+                    ? 'Fix'
+                    : 'Set up'
+            } ${ROWS[kind].label.toLowerCase()} server`}
+            aria-expanded={open === kind}
+            aria-controls={`servers-${kind}-details`}
             onclick={() => toggle(kind)}
           >
             {open === kind
@@ -226,7 +255,7 @@
           </Button>
         </div>
         {#if open === kind}
-          <div class="px-6 pb-4">
+          <div class="px-6 pb-4" id={`servers-${kind}-details`}>
             {#if kind === 'smtp'}
               <OutgoingServerCard {account} {onToast} bare onDone={() => (open = null)} />
             {:else}

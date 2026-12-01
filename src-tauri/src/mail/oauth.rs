@@ -468,7 +468,7 @@ async fn request_tokens(provider: &Provider, body: &str) -> Result<Tokens, MailE
     let host = provider.token_host.as_str();
     let exchange = async {
         if provider.token_tls {
-            let stream = net::connect_tls(host, provider.token_port, false).await?;
+            let stream = net::connect_tls(host, provider.token_port, false, None).await?;
             post(stream, host, provider.token_path, body).await
         } else {
             let stream = TcpStream::connect((host, provider.token_port)).await?;

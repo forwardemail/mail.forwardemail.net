@@ -1373,18 +1373,22 @@ viewModel.navigate = (path, options) => {
   }
 
   // An account on a custom IMAP server has Calendar and Contacts only when a
-  // server for them is saved. Their links are hidden otherwise, but a
-  // shortcut, a notification or an old link can still ask for the page,
-  // which would only show a failed request.
+  // server for them is saved. Their links stay in place so the features can
+  // be found; opening one before then goes to the Servers part of Settings,
+  // where it is set up, and says why.
   if (targetRoute === 'calendar' || targetRoute === 'contacts') {
     const offered = capabilitiesFor(Local.get('email'));
     if (targetRoute === 'calendar' ? !offered.calendar : !offered.contacts) {
       const what = targetRoute === 'calendar' ? 'Calendar' : 'Contacts';
       toasts?.show?.(
-        `To use ${what} with this account, add your provider's ${
-          targetRoute === 'calendar' ? 'calendar' : 'contacts'
-        } server in Settings under Servers.`,
+        `${what} needs your provider's ${
+          targetRoute === 'calendar' ? 'calendar (CalDAV)' : 'contacts (CardDAV)'
+        } server. Set it up here, under Servers.`,
         'info',
+      );
+      (viewModel as unknown as { navigate: (path: string, opts?: unknown) => void }).navigate(
+        '/mailbox/settings#server',
+        options,
       );
       return;
     }

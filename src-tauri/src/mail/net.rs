@@ -1,8 +1,9 @@
 //! Connecting to a mail server.
 //!
 //! Every connection is TLS before a credential is sent. A certificate the
-//! operating system does not trust is an error and there is no way to accept
-//! it. Addresses on this machine or the local network are refused unless the
+//! operating system does not trust is an error, unless the user chose to
+//! trust that exact certificate (by its SHA-256 fingerprint) for that
+//! server. Addresses on this machine or the local network are refused unless the
 //! user said the server is on their network, so a hostile page that reached
 //! these commands could not use them to probe the local network.
 
@@ -10,11 +11,16 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use rustls_platform_verifier::BuilderVerifierExt;
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
-use tokio_rustls::rustls::pki_types::ServerName;
-use tokio_rustls::rustls::ClientConfig;
+use tokio_rustls::rustls::client::danger::{
+    HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier,
+};
+use tokio_rustls::rustls::crypto::CryptoProvider;
+use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use tokio_rustls::rustls::{
+    CertificateError, ClientConfig, DigitallySignedStruct, Error as TlsError, SignatureScheme,
+};
 use tokio_rustls::TlsConnector;
 
 use super::error::MailError;
@@ -208,52 +214,259 @@ fn e2e_roots() -> Option<Result<tokio_rustls::rustls::RootCertStore, String>> {
     })())
 }
 
-fn tls_config() -> Result<Arc<ClientConfig>, MailError> {
-    static CONFIG: OnceLock<Result<Arc<ClientConfig>, String>> = OnceLock::new();
-    CONFIG
+fn crypto_provider() -> Arc<CryptoProvider> {
+    static PROVIDER: OnceLock<Arc<CryptoProvider>> = OnceLock::new();
+    PROVIDER
+        .get_or_init(|| Arc::new(tokio_rustls::rustls::crypto::ring::default_provider()))
+        .clone()
+}
+
+/// The operating system's certificate check (or, in a WebDriver test build,
+/// the test authority's).
+fn system_verifier() -> Result<Arc<dyn ServerCertVerifier>, MailError> {
+    static VERIFIER: OnceLock<Result<Arc<dyn ServerCertVerifier>, String>> = OnceLock::new();
+    VERIFIER
         .get_or_init(|| {
-            let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
-            let builder = ClientConfig::builder_with_provider(provider)
-                .with_safe_default_protocol_versions()
-                .map_err(|e| e.to_string())?;
             #[cfg(feature = "webdriver")]
             if let Some(roots) = e2e_roots() {
-                return Ok(Arc::new(
-                    builder.with_root_certificates(roots?).with_no_client_auth(),
-                ));
+                return tokio_rustls::rustls::client::WebPkiServerVerifier::builder_with_provider(
+                    Arc::new(roots?),
+                    crypto_provider(),
+                )
+                .build()
+                .map(|v| v as Arc<dyn ServerCertVerifier>)
+                .map_err(|e| e.to_string());
             }
-            let config = builder
-                .with_platform_verifier()
-                .map_err(|e| e.to_string())?
-                .with_no_client_auth();
-            Ok(Arc::new(config))
+            rustls_platform_verifier::Verifier::new(crypto_provider())
+                .map(|v| Arc::new(v) as Arc<dyn ServerCertVerifier>)
+                .map_err(|e| e.to_string())
         })
         .clone()
         .map_err(|e| MailError::new("tls", e))
 }
 
-pub async fn upgrade(host: &str, stream: TcpStream) -> Result<TlsStream<TcpStream>, MailError> {
+/// A certificate's SHA-256, as colon-separated upper-case hex: the form
+/// browsers and `openssl x509 -fingerprint -sha256` show.
+pub fn fingerprint(cert: &[u8]) -> String {
+    ring::digest::digest(&ring::digest::SHA256, cert)
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+/// Compared without regard to case, colons or spaces, so a fingerprint
+/// pasted from elsewhere matches.
+fn same_fingerprint(a: &str, b: &str) -> bool {
+    let plain = |s: &str| -> String {
+        s.chars()
+            .filter(char::is_ascii_hexdigit)
+            .map(|c| c.to_ascii_uppercase())
+            .collect()
+    };
+    let a = plain(a);
+    a.len() == 64 && a == plain(b)
+}
+
+/// The system's check, and for a server the user trusted by fingerprint,
+/// that exact certificate as well. Either is enough. The certificate seen is
+/// noted, so a refusal can show its fingerprint.
+///
+/// The handshake's signatures are always checked: a server only gets past
+/// this with the private key of the certificate it shows.
+#[derive(Debug)]
+struct Checked {
+    system: Arc<dyn ServerCertVerifier>,
+    trusted: Option<String>,
+    seen: Arc<std::sync::Mutex<Option<String>>>,
+}
+
+impl ServerCertVerifier for Checked {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        server_name: &ServerName<'_>,
+        ocsp_response: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, TlsError> {
+        let print = fingerprint(end_entity.as_ref());
+        *self.seen.lock().unwrap_or_else(|e| e.into_inner()) = Some(print.clone());
+        match self.system.verify_server_cert(
+            end_entity,
+            intermediates,
+            server_name,
+            ocsp_response,
+            now,
+        ) {
+            Ok(verified) => Ok(verified),
+            Err(_)
+                if self
+                    .trusted
+                    .as_deref()
+                    .is_some_and(|t| same_fingerprint(t, &print)) =>
+            {
+                Ok(ServerCertVerified::assertion())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, TlsError> {
+        self.system.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, TlsError> {
+        self.system.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.system.supported_verify_schemes()
+    }
+}
+
+fn tls_config(
+    trusted: Option<&str>,
+    seen: Arc<std::sync::Mutex<Option<String>>>,
+) -> Result<Arc<ClientConfig>, MailError> {
+    let verifier = Checked {
+        system: system_verifier()?,
+        trusted: trusted.map(str::to_string),
+        seen,
+    };
+    let config = ClientConfig::builder_with_provider(crypto_provider())
+        .with_safe_default_protocol_versions()
+        .map_err(|e| MailError::new("tls", e.to_string()))?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_no_client_auth();
+    Ok(Arc::new(config))
+}
+
+/// What to say about a certificate the check refused.
+fn certificate_error(
+    error: &CertificateError,
+    seen: Option<String>,
+    trusted: Option<&str>,
+) -> MailError {
+    let changed = trusted.is_some();
+    let mut out = if changed {
+        MailError::new(
+            "cert_changed",
+            "The server's certificate is not the one you trusted. If its owner did not change it, someone may be intercepting the connection.",
+        )
+    } else {
+        let why = match error {
+            CertificateError::UnknownIssuer | CertificateError::BadSignature => {
+                "is not from an authority this computer trusts. Self-signed certificates look like this"
+            }
+            CertificateError::Expired | CertificateError::ExpiredContext { .. } => "has expired",
+            CertificateError::NotValidYet | CertificateError::NotValidYetContext { .. } => {
+                "is not valid yet. Check the date on this computer"
+            }
+            CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. } => {
+                "was made for a different server name"
+            }
+            CertificateError::Revoked => "has been revoked",
+            _ => "was not accepted",
+        };
+        MailError::new("cert", format!("The server's certificate {why}."))
+    };
+    out.fingerprint = seen;
+    out
+}
+
+/// Secure a connection. `trusted` is the fingerprint of a certificate the
+/// user chose to trust for this host; it is passed only for the host and
+/// port it was trusted for.
+pub async fn upgrade(
+    host: &str,
+    stream: TcpStream,
+    trusted: Option<&str>,
+) -> Result<TlsStream<TcpStream>, MailError> {
     let name = ServerName::try_from(host.to_string())
         .map_err(|_| MailError::input("That is not a valid server name"))?;
-    let connector = TlsConnector::from(tls_config()?);
-    tokio::time::timeout(CONNECT_TIMEOUT, connector.connect(name, stream))
+    let seen = Arc::new(std::sync::Mutex::new(None));
+    let connector = TlsConnector::from(tls_config(trusted, seen.clone())?);
+    let result = tokio::time::timeout(CONNECT_TIMEOUT, connector.connect(name, stream))
         .await
-        .map_err(|_| MailError::timeout("securing the connection"))?
-        .map_err(|e| MailError::new("tls", format!("The connection could not be secured: {e}")))
+        .map_err(|_| MailError::timeout("securing the connection"))?;
+    result.map_err(|e| {
+        let refused = e
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<TlsError>())
+            .and_then(|tls| match tls {
+                TlsError::InvalidCertificate(reason) => Some(reason.clone()),
+                _ => None,
+            });
+        match refused {
+            Some(reason) => certificate_error(
+                &reason,
+                seen.lock().unwrap_or_else(|e| e.into_inner()).take(),
+                trusted,
+            ),
+            None => MailError::new("tls", format!("The connection could not be secured: {e}")),
+        }
+    })
 }
 
 pub async fn connect_tls(
     host: &str,
     port: u16,
     allow_local: bool,
+    trusted: Option<&str>,
 ) -> Result<TlsStream<TcpStream>, MailError> {
     let stream = connect_plain(host, port, allow_local).await?;
-    upgrade(host, stream).await
+    upgrade(host, stream, trusted).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fingerprint_matches_however_it_was_written() {
+        let print = fingerprint(b"a certificate");
+        assert_eq!(print.len(), 32 * 3 - 1);
+        assert!(print
+            .chars()
+            .all(|c| c == ':' || c.is_ascii_hexdigit() && !c.is_ascii_lowercase()));
+        assert!(same_fingerprint(&print, &print));
+        assert!(same_fingerprint(
+            &print.to_lowercase().replace(':', " "),
+            &print
+        ));
+        assert!(!same_fingerprint(&fingerprint(b"another"), &print));
+        // Something too short to be a SHA-256 never matches, not even itself.
+        assert!(!same_fingerprint("AB:CD", "AB:CD"));
+        assert!(!same_fingerprint("", ""));
+    }
+
+    #[test]
+    fn says_what_is_wrong_with_a_certificate_and_names_it() {
+        let print = Some("AB".to_string());
+        let unknown = certificate_error(&CertificateError::UnknownIssuer, print.clone(), None);
+        assert_eq!(unknown.kind, "cert");
+        assert!(unknown.message.contains("Self-signed"));
+        assert_eq!(unknown.fingerprint, print);
+        let expired = certificate_error(&CertificateError::Expired, None, None);
+        assert!(expired.message.contains("expired"));
+        // A certificate other than the one trusted is a warning, whatever
+        // the system says about it.
+        let changed = certificate_error(&CertificateError::UnknownIssuer, None, Some("CD"));
+        assert_eq!(changed.kind, "cert_changed");
+    }
 
     #[test]
     fn refuses_addresses_on_this_machine_and_the_local_network() {

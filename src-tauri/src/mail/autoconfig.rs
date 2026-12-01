@@ -435,7 +435,7 @@ impl Live {
 impl Sources for Live {
     async fn fetch(&self, host: &str, path: &str) -> Option<String> {
         let exchange = async {
-            let stream = net::connect_tls(host, 443, false).await?;
+            let stream = net::connect_tls(host, 443, false, None).await?;
             get(stream, host, path).await
         };
         tokio::time::timeout(STEP_TIMEOUT, exchange)
