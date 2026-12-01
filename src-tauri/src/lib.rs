@@ -1453,6 +1453,8 @@ pub fn run() {
             mail::mail_close,
             #[cfg(desktop)]
             mail::imap_folders,
+            mail::imap_status,
+            mail::imap_all_uids,
             #[cfg(desktop)]
             mail::imap_rows,
             mail::imap_rows_for,

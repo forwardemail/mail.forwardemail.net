@@ -21,12 +21,14 @@ import {
   metaFromHeader,
   parseHeaderBlock,
   parseImapMessageId,
+  recordFromUnmapped,
   rowToRecord,
   toClientPath,
   toServerPath,
   type EngineFolder,
   type EngineRow,
   type ImapMessageRef,
+  type UnmappedRow,
 } from './imap-mapping';
 import {
   BackendNotReadyError,
@@ -191,8 +193,15 @@ export class ImapBackend implements MailBackend, MailReads {
     return mailCommand<T>(this.account, cmd, args);
   }
 
+  /**
+   * Server paths of folders whose counts changed since the list was read,
+   * when nothing else about the list did (see noteCountsChanged).
+   */
+  private changedCounts = new Set<string>();
+
   private async loadFolders(): Promise<EngineFolder[]> {
     if (!this.loadingFolders) {
+      this.changedCounts.clear();
       this.loadingFolders = this.run<EngineFolder[]>('imap_folders')
         .then((list) => {
           this.folders = Array.isArray(list) ? list : [];
@@ -254,8 +263,37 @@ export class ImapBackend implements MailBackend, MailReads {
 
   // ---- folders ----
 
+  /**
+   * Only these folders' counts changed (the inbox watcher heard new mail or
+   * a flag change). The next folder list asks the server for their counts
+   * alone: the full list sends a STATUS for every folder, more than a
+   * hundred on some accounts, while the account's other commands wait.
+   */
+  noteCountsChanged(serverPath: string): void {
+    if (this.folders) this.changedCounts.add(serverPath);
+  }
+
+  /** The known list with the changed folders' counts read again. */
+  private async refreshCounts(): Promise<EngineFolder[]> {
+    const paths = [...this.changedCounts];
+    this.changedCounts.clear();
+    let folders = this.folders || [];
+    for (const path of paths) {
+      const counts = await this.run<Partial<EngineFolder>>('imap_status', { folder: path });
+      folders = folders.map((f) => (f.path === path ? { ...f, ...counts } : f));
+    }
+    this.folders = folders;
+    return folders;
+  }
+
   async listFolders(): Promise<ServerRecord[]> {
-    const folders = await this.loadFolders();
+    let folders: EngineFolder[];
+    if (this.folders && this.changedCounts.size && !this.loadingFolders) {
+      // Anything going wrong here is answered by the full list.
+      folders = await this.refreshCounts().catch(() => this.loadFolders());
+    } else {
+      folders = await this.loadFolders();
+    }
     return folders.filter((f) => f.selectable).map(folderToRecord);
   }
 
@@ -287,7 +325,33 @@ export class ImapBackend implements MailBackend, MailReads {
   // ---- lists ----
 
   /** One page of a folder, newest first. */
-  private async folderPage(folder: string, page: number, limit: number): Promise<MessageListPage> {
+  /**
+   * A page's rows as records, or (`map` false) as the engine sent them, for
+   * the sync worker to turn into records itself (listMessagesUnmapped).
+   */
+  private async records(
+    rows: EngineRow[] | undefined,
+    folder: string,
+    uidValidity: number,
+    modseq: string | null,
+    map: boolean,
+  ): Promise<ServerRecord[]> {
+    const unmapped: UnmappedRow[] = (rows || []).map((row) => ({
+      row,
+      folder,
+      uidValidity,
+      ...(modseq ? { modseq } : {}),
+    }));
+    if (!map) return unmapped as unknown as ServerRecord[];
+    return Promise.all(unmapped.map(recordFromUnmapped));
+  }
+
+  private async folderPage(
+    folder: string,
+    page: number,
+    limit: number,
+    map = true,
+  ): Promise<MessageListPage> {
     const result = await this.run<EnginePage>('imap_rows', {
       folder: await this.serverPath(folder),
       page,
@@ -298,12 +362,7 @@ export class ImapBackend implements MailBackend, MailReads {
     // Every row is as the folder was at this count. The sync pass keeps it
     // and next time asks only for what changed after it (changedPage).
     const token = changeToken(uidValidity, result.highestModseq);
-    const rows = await Promise.all(
-      (result.rows || []).map(async (row) => ({
-        ...(await rowToRecord(row, folder, uidValidity)),
-        ...(token ? { modseq: token } : {}),
-      })),
-    );
+    const rows = await this.records(result.rows, folder, uidValidity, token, map);
     return { rows, total: Number.isFinite(result.total) ? result.total : null, notModified: false };
   }
 
@@ -321,6 +380,7 @@ export class ImapBackend implements MailBackend, MailReads {
     since: string,
     page: number,
     limit: number,
+    map = true,
   ): Promise<MessageListPage | null> {
     const asked = parseChangeToken(since);
     if (!asked) return null;
@@ -349,12 +409,7 @@ export class ImapBackend implements MailBackend, MailReads {
       uids: wanted,
     });
     const token = changeToken(asked.uidValidity, changes.highestModseq);
-    const rows = await Promise.all(
-      (result.rows || []).map(async (row) => ({
-        ...(await rowToRecord(row, folder, asked.uidValidity)),
-        ...(token ? { modseq: token } : {}),
-      })),
-    );
+    const rows = await this.records(result.rows, folder, asked.uidValidity, token, map);
     return { rows, total: changes.uids.length, notModified: false };
   }
 
@@ -368,6 +423,7 @@ export class ImapBackend implements MailBackend, MailReads {
     search: ImapSearch,
     page: number,
     limit: number,
+    map = true,
   ): Promise<MessageListPage> {
     const serverFolder = await this.serverPath(folder);
     const found = await this.run<EngineFound>('imap_search', {
@@ -382,9 +438,7 @@ export class ImapBackend implements MailBackend, MailReads {
       uids: wanted,
     });
     const uidValidity = Number(result.uidValidity ?? found.uidValidity) || 0;
-    const rows = await Promise.all(
-      (result.rows || []).map((row) => rowToRecord(row, folder, uidValidity)),
-    );
+    const rows = await this.records(result.rows, folder, uidValidity, null, map);
     return { rows, total: uids.length, notModified: false };
   }
 
@@ -399,6 +453,18 @@ export class ImapBackend implements MailBackend, MailReads {
   }
 
   async listMessages(query: Record<string, unknown>): Promise<MessageListPage> {
+    return this.list(query, true);
+  }
+
+  /**
+   * listMessages for the sync worker: rows as the engine sent them
+   * (UnmappedRow), which the worker turns into records off the main thread.
+   */
+  async listMessagesUnmapped(query: Record<string, unknown>): Promise<MessageListPage> {
+    return this.list(query, false);
+  }
+
+  private async list(query: Record<string, unknown>, map: boolean): Promise<MessageListPage> {
     const page = Math.max(1, Number(query.page) || 1);
     // The engine answers at most this many rows at once.
     const limit = Math.min(MAX_PAGE_ROWS, Math.max(1, Number(query.limit) || 50));
@@ -409,23 +475,36 @@ export class ImapBackend implements MailBackend, MailReads {
     // sorts the rows it has loaded, so a sort order is not refused.
     if (!search) {
       const changed = query.since_modseq
-        ? await this.changedPage(folder || 'INBOX', String(query.since_modseq), page, limit)
+        ? await this.changedPage(folder || 'INBOX', String(query.since_modseq), page, limit, map)
         : null;
-      return changed ?? this.folderPage(folder || 'INBOX', page, limit);
+      return changed ?? this.folderPage(folder || 'INBOX', page, limit, map);
     }
-    if (folder) return this.searchPage(folder, search, page, limit);
+    if (folder) return this.searchPage(folder, search, page, limit, map);
 
     // A search of the whole mailbox. IMAP searches one folder at a time, so
     // each is asked in turn until the page is full.
     const rows: ServerRecord[] = [];
     let total = 0;
     for (const path of await this.searchableFolders()) {
-      const found = await this.searchPage(path, search, 1, limit);
+      const found = await this.searchPage(path, search, 1, limit, map);
       total += found.total || 0;
       rows.push(...found.rows);
       if (rows.length >= limit) break;
     }
     return { rows: rows.slice(0, limit), total, notModified: false };
+  }
+
+  /** Every message id in a folder, with one UID SEARCH ALL (see MailReads.listIds). */
+  async listIds(folder: string): Promise<string[] | null> {
+    const found = await this.run<{ uidValidity?: number | null; uids?: number[] }>(
+      'imap_all_uids',
+      { folder: await this.serverPath(folder) },
+    );
+    const uidValidity = Number(found?.uidValidity) || 0;
+    if (!Array.isArray(found?.uids)) return null;
+    this.noteValidity(folder, uidValidity);
+    // Named exactly as a list of the folder names its rows (rowToRecord).
+    return found.uids.map((uid) => imapMessageId({ uidValidity, uid, folder }));
   }
 
   async requestMessageList(query: object): Promise<ServerRecord[]> {
@@ -739,6 +818,19 @@ export class ImapBackend implements MailBackend, MailReads {
       message: bytesToBase64(raw),
     });
     return this.locatedId(folder, saved);
+  }
+
+  /**
+   * Whether a folder already holds a message with this Message-ID. Used
+   * before saving a Sent copy, for servers that file what they send
+   * themselves.
+   */
+  async hasMessageId(folder: string, messageId: string): Promise<boolean> {
+    const found = await this.run<EngineFound>('imap_search', {
+      folder: await this.serverPath(folder),
+      query: { messageId },
+    });
+    return Array.isArray(found?.uids) && found.uids.length > 0;
   }
 
   /** The server's Drafts folder as the app names it, or the name given when it has none. */

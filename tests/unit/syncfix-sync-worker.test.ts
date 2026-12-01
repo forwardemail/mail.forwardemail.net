@@ -153,6 +153,8 @@ let listHook: ((url: URL) => Row[] | null | void) | null = null;
 let detailHook: ((id: string, url: URL) => Response | Promise<Response> | null | void) | null =
   null;
 const requests: URL[] = [];
+// Answers the worker's reads for an account on a custom server.
+let relayHook: ((method: string, args: unknown[]) => unknown) | null = null;
 
 function listResponse(url: URL) {
   const folder = url.searchParams.get('folder') || '';
@@ -234,6 +236,16 @@ beforeAll(async () => {
   }) as unknown as typeof fetch;
   (self as unknown as { postMessage: (msg: Row) => void }).postMessage = (msg) => {
     posted.push(msg);
+    if (msg.type === 'backendRequest') {
+      // The main window answering for an account on a custom server.
+      void Promise.resolve(relayHook?.(msg.method as string, msg.args as unknown[])).then(
+        (result) => onmessage()({ data: { type: 'backendResponse', id: msg.id, result } }),
+        (err) =>
+          onmessage()({
+            data: { type: 'backendResponse', id: msg.id, error: { message: String(err) } },
+          }),
+      );
+    }
   };
 
   await import('../../src/workers/sync.worker.ts');
@@ -747,6 +759,84 @@ describe('pruning messages the server no longer has', () => {
       vi.useRealTimers();
     }
   }, 30_000);
+});
+
+describe('sweeping a folder on a custom server', () => {
+  const IMAP = 'imap@x.test';
+  // The worker keeps each folder's manifest in memory, so each test has its own.
+  let folder = 'Sweep';
+  const relayed: string[] = [];
+  const row = (id: string, updatedAt: number) => ({ id, account: IMAP, folder, updatedAt });
+
+  beforeAll(() => {
+    // (the init message carries the API base for every account, so it stays)
+    onmessage()({
+      data: {
+        type: 'init',
+        config: { apiBase: 'https://api.example.com', account: IMAP, kind: 'imap' },
+      },
+    });
+  });
+
+  const seed = (ids: Array<[string, number]>) => {
+    for (const [id, updatedAt] of ids) {
+      table('messages').set(keyOf([IMAP, id]), row(id, updatedAt));
+    }
+    table('folders').set(keyOf([IMAP, folder]), { account: IMAP, path: folder, total: 2 });
+    table('syncManifests').set(keyOf([IMAP, folder]), {
+      account: IMAP,
+      folder,
+      backfillComplete: true,
+      backfillListTotal: 2,
+      lastSweepAt: 0,
+    });
+  };
+
+  it('removes what the server no longer lists with one request, without walking', async () => {
+    const old = Date.now() - 86_400_000;
+    // b was deleted by another client; d was saved here a moment ago.
+    seed([
+      ['imap-1-1-U3dlZXA', old],
+      ['imap-1-2-U3dlZXA', old],
+      ['imap-1-3-U3dlZXA', old],
+      ['imap-1-4-U3dlZXA', Date.now()],
+    ]);
+    relayed.length = 0;
+    relayHook = (method) => {
+      relayed.push(method);
+      if (method === 'listIds') return ['imap-1-1-U3dlZXA', 'imap-1-3-U3dlZXA'];
+      return { rows: [], total: 0 };
+    };
+
+    const result = await runTask({ type: 'backfill', folder, pageSize: 50, account: IMAP });
+
+    expect(result).toMatchObject({ done: true, reason: 'swept', prunedIds: ['imap-1-2-U3dlZXA'] });
+    expect(relayed).toEqual(['listIds']);
+    const left = [...table('messages').values()]
+      .filter((r) => r.account === IMAP && r.folder === folder)
+      .map((r) => r.id)
+      .sort();
+    expect(left).toEqual(['imap-1-1-U3dlZXA', 'imap-1-3-U3dlZXA', 'imap-1-4-U3dlZXA']);
+    relayHook = null;
+  });
+
+  it('walks the folder when the server has mail the cache never saw', async () => {
+    const old = Date.now() - 86_400_000;
+    folder = 'Sweep2';
+    seed([['imap-1-1-U3dlZXA', old]]);
+    relayed.length = 0;
+    relayHook = (method) => {
+      relayed.push(method);
+      if (method === 'listIds') return ['imap-1-1-U3dlZXA', 'imap-1-9-U3dlZXA'];
+      return { rows: [], total: 0 };
+    };
+
+    await runTask({ type: 'backfill', folder, pageSize: 50, account: IMAP });
+
+    expect(relayed[0]).toBe('listIds');
+    expect(relayed).toContain('listMessagesUnmapped');
+    relayHook = null;
+  });
 });
 
 describe('bodies pass', () => {

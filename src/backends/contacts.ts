@@ -14,7 +14,6 @@ import ICAL from 'ical.js';
 import { Remote } from '../utils/remote';
 import { storedDavServerFor } from './dav-account';
 import {
-  davChanges,
   davCollections,
   davCreateAddressBook,
   davDelete,
@@ -23,6 +22,7 @@ import {
   davPut,
 } from './dav-engine';
 import { davId, hrefOfDavId } from './calendar';
+import { DavCollectionSync } from './dav-sync';
 import { MailEngineError } from './engine-bridge';
 import { imapSettingsFor } from './imap-account';
 
@@ -152,21 +152,16 @@ export function withVCardUid(content: string, uid: string): string {
 
 const uidOf = (content: string) => /^UID[^:\r\n]*:(.+)$/im.exec(content)?.[1]?.trim() || '';
 
-interface HeldContact {
-  etag: string | null;
-  record: ContactRecord;
-}
-
 /**
  * The CardDAV address book of one account: the first one in its home, which
- * is the default on every server seen so far. What was read is kept for the
- * life of the page, so opening Contacts again only fetches what changed.
+ * is the default on every server seen so far. What was read is kept on this
+ * device (dav-sync.ts), so opening Contacts, now or after a restart, only
+ * fetches what changed.
  */
 export class DavContacts implements ContactsBackend {
   private readonly account: string;
   private book: string | null = null;
-  private token: string | null = null;
-  private held = new Map<string, HeldContact>();
+  private synced: DavCollectionSync<ContactRecord> | null = null;
 
   constructor(account: string) {
     this.account = account;
@@ -191,40 +186,22 @@ export class DavContacts implements ContactsBackend {
       await davCreateAddressBook(this.account, first, 'Contacts');
     }
     this.book = first;
+    this.synced = new DavCollectionSync(this.account, 'contacts', first, contactRecordFromVCard);
     return first;
   }
 
+  private async collection(): Promise<DavCollectionSync<ContactRecord>> {
+    await this.addressBook();
+    return this.synced!;
+  }
+
   async listContacts({ isCurrent = () => true }: ContactListOptions = {}) {
-    const book = await this.addressBook();
-    const changes = await davChanges(this.account, 'contacts', book, this.token);
-    if (!isCurrent()) return null;
-    const next = changes.full ? new Map<string, HeldContact>() : new Map(this.held);
-    for (const href of changes.deleted) next.delete(href);
-    const toFetch: string[] = [];
-    for (const { href, etag } of changes.changed) {
-      const known = this.held.get(href);
-      if (known && etag && known.etag === etag) next.set(href, known);
-      else toFetch.push(href);
-    }
-    if (toFetch.length) {
-      const fetched = await davGet(this.account, 'contacts', book, toFetch);
-      if (!isCurrent()) return null;
-      for (const item of fetched) {
-        if (!item.data) {
-          next.delete(item.href);
-          continue;
-        }
-        const record = contactRecordFromVCard(item.data, item.href, item.etag);
-        if (record) next.set(item.href, { etag: item.etag, record });
-      }
-    }
-    this.held = next;
-    this.token = changes.token;
-    return [...next.values()].map((c) => c.record);
+    const synced = await this.collection();
+    return synced.sync({ isCurrent });
   }
 
   private async etagOf(href: string): Promise<string | null> {
-    const known = this.held.get(href);
+    const known = (await this.collection()).get(href);
     if (known?.etag) return known.etag;
     const [fetched] = await davGet(this.account, 'contacts', await this.addressBook(), [href]);
     return fetched?.etag || null;
@@ -244,7 +221,7 @@ export class DavContacts implements ContactsBackend {
       href,
       content: latest,
     };
-    this.held.set(href, { etag: latestEtag, record });
+    await (await this.collection()).set(href, { etag: latestEtag, record });
     return record;
   }
 
@@ -260,7 +237,7 @@ export class DavContacts implements ContactsBackend {
 
   async updateContact(id: string, payload: ContactPayload) {
     const href = hrefOfDavId(id);
-    const known = this.held.get(href);
+    const known = (await this.collection()).get(href);
     // Keep the UID the card already has; the server matches on it.
     const uid = uidOf(known?.record.content || '') || payload.uid || crypto.randomUUID();
     const content = withVCardUid(payload.content, uid);
@@ -273,7 +250,7 @@ export class DavContacts implements ContactsBackend {
     const href = hrefOfDavId(id);
     const etag = await this.etagOf(href);
     if (etag) await davDelete(this.account, 'contacts', href, etag);
-    this.held.delete(href);
+    await (await this.collection()).delete(href);
   }
 }
 

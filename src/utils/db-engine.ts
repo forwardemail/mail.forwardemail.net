@@ -1419,6 +1419,7 @@ const SERVER_COPY_META_PREFIXES = [
   'att_cache_manifest',
   'calendars_',
   'calendar_events_',
+  'dav_sync_',
 ];
 
 async function clearServerCopies(): Promise<string[]> {

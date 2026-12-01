@@ -904,6 +904,23 @@ async function runBackfillTask(task, postProgress) {
       ((await countCachedInFolder(account, folder)) ?? 0) < listTotal;
     const sweepDue = Date.now() - (manifest.lastSweepAt || 0) >= BACKFILL_SWEEP_INTERVAL_MS;
     if (!grown && !sweepDue) return { done: true, reason: 'already_complete' };
+    if (!grown) {
+      // A server that lists every id at once is swept with that alone. Only
+      // when it holds messages the cache never saw is the folder walked.
+      const swept = await sweepByIds(account, folder, task.pendingDeleteIds || []);
+      if (swept && swept.missing === 0) {
+        await updateManifest(account, folder, { lastSweepAt: Date.now() });
+        return {
+          done: true,
+          reason: 'swept',
+          inserted: 0,
+          pagesProcessed: 0,
+          ...(swept.prunedIds.length
+            ? { pruned: swept.prunedIds.length, prunedIds: swept.prunedIds }
+            : {}),
+        };
+      }
+    }
     manifest = await updateManifest(account, folder, {
       backfillComplete: false,
       backfillPage: 1,
@@ -1091,6 +1108,7 @@ async function runBackfillTask(task, postProgress) {
 
   let complete = false;
   let restarted = false;
+  let sweptIds: string[] = [];
   if (reachedEnd) {
     // A walk stopped by the safety cap is not a full listing either way.
     const verdict = capped ? 'done' : await judgeFinishedWalk(account, folder, walk, total);
@@ -1111,15 +1129,19 @@ async function runBackfillTask(task, postProgress) {
         lastSweepAt: Date.now(),
       });
       if (verdict === 'prune' && walk) {
-        await queueUnlisted(account, folder, walk);
+        // One listing of every id, where the server has it, instead of a
+        // check of each unlisted row.
+        const swept = await sweepByIds(account, folder, task.pendingDeleteIds || []);
+        if (swept) sweptIds = swept.prunedIds;
+        else await queueUnlisted(account, folder, walk);
       }
       backfillWalks.delete(key);
     }
   }
   await updateManifest(account, folder, nextManifest);
 
-  let pruned = 0;
-  let prunedIds: string[] = [];
+  let pruned = sweptIds.length;
+  let prunedIds: string[] = sweptIds;
   if (complete && pruneQueues.get(key)?.ids.length) {
     const result = await pruneUnlisted(account, folder, task.pendingDeleteIds || []);
     pruned = result.pruned;
@@ -1141,6 +1163,66 @@ async function runBackfillTask(task, postProgress) {
     pagesProcessed: pagesThisRun,
     ...(pruned ? { pruned, prunedIds } : {}),
   };
+}
+
+// Rows changed this recently may be a local change the server has not seen
+// yet (a move into the folder, a draft just saved), so a sweep leaves them.
+const SWEEP_RECENT_MS = 2 * 60_000;
+
+/**
+ * Remove cached rows of a folder that the server no longer has, when the
+ * server can list every id at once (MailReads.listIds, one UID SEARCH ALL on
+ * IMAP). That one request replaces walking the folder's headers page by page
+ * and checking each unlisted row on its own. Null when the reads cannot list
+ * ids, and the caller walks as before. `missing` counts ids the server has
+ * that the cache does not.
+ */
+async function sweepByIds(
+  account: string,
+  folder: string,
+  pendingDeleteIds: string[],
+): Promise<{ prunedIds: string[]; missing: number } | null> {
+  const reads = readsFor(account);
+  if (typeof reads.listIds !== 'function') return null;
+  const askedAt = Date.now();
+  let listed: string[] | null;
+  try {
+    listed = await reads.listIds(folder);
+  } catch (err) {
+    console.warn('[sync.worker] listing ids failed; walking the folder instead', err);
+    return null;
+  }
+  if (!Array.isArray(listed)) return null;
+  let rows: Array<{ id?: string; updatedAt?: number }>;
+  try {
+    rows = ((await dbSend('query', 'messages', {
+      index: '[account+folder]',
+      where: { op: 'equals', value: [account, folder] },
+      queryMode: 'fields',
+      fields: ['id', 'updatedAt'],
+    })) || []) as Array<{ id?: string; updatedAt?: number }>;
+  } catch {
+    return null;
+  }
+  const onServer = new Set(listed);
+  const skip = new Set(pendingDeleteIds);
+  const cached = new Set(rows.map((row) => String(row?.id || '')));
+  const gone = rows
+    .filter((row) => row?.id && !onServer.has(String(row.id)) && !skip.has(String(row.id)))
+    .filter((row) => Number(row.updatedAt || 0) < askedAt - SWEEP_RECENT_MS)
+    .map((row) => String(row.id));
+  if (gone.length) {
+    const keys = gone.map((id) => [account, id]);
+    await db.messages.bulkDelete(keys);
+    try {
+      await db.messageBodies.bulkDelete(keys);
+    } catch {
+      // A body left behind is harmless; it is never shown without its row.
+    }
+    postToSearch('remove', { account, ids: gone });
+  }
+  const missing = listed.filter((id) => !cached.has(id)).length;
+  return { prunedIds: gone, missing };
 }
 
 /**

@@ -54,6 +54,7 @@ let inbox: Record<string, { uidValidity: number; rows: ReturnType<typeof row>[] 
 let announced: Array<{ data: Record<string, unknown>; otherAccount: boolean }>;
 let heard: string[];
 let watched: string[];
+let commands: string[];
 // This file runs without a window, so stand in for the one the app listens on.
 const target = globalThis as { dispatchEvent?: (event: Event) => boolean };
 
@@ -66,13 +67,21 @@ beforeEach(() => {
   announced = [];
   heard = [];
   watched = [];
+  commands = [];
   resetMailBackendsForTests();
   let opened = 0;
   setMailEngineForTests(async (cmd, args = {}) => {
+    commands.push(cmd);
     // Accounts sign in in the order they are first used: Alice, then work.
     if (cmd === 'mail_open') return (opened += 1) === 1 ? 'handle-alice' : 'handle-work';
     if (cmd === 'mail_watch') watched.push(String(args.handle));
-    if (cmd === 'imap_folders') return [{ path: 'INBOX', delimiter: '/', selectable: true }];
+    if (cmd === 'imap_folders') {
+      return [
+        { path: 'INBOX', delimiter: '/', selectable: true, total: 2, unseen: 0 },
+        { path: 'Archive', delimiter: '/', selectable: true, total: 40, unseen: 0 },
+      ];
+    }
+    if (cmd === 'imap_status') return { total: 3, unseen: 1, uidValidity: 7, uidNext: 14 };
     if (cmd === 'imap_rows') {
       const box = inbox[String(args.handle)];
       return { total: box.rows.length, uidValidity: box.uidValidity, rows: box.rows };
@@ -169,5 +178,84 @@ describe('watching an IMAP inbox', () => {
     expect(getMailBackend('nobody@example.com')?.kind).not.toBe('imap');
     await ensureInboxWatch('nobody@example.com');
     expect(watched).toEqual([]);
+  });
+});
+
+describe('a burst of changes', () => {
+  const newMail = () => {
+    inbox['handle-alice'].rows = [row(12, 'Lunch?'), ...inbox['handle-alice'].rows];
+  };
+
+  it('is looked at once', async () => {
+    resetInboxWatchForTests((data, opts) => {
+      announced.push({ data, otherAccount: opts.otherAccount });
+    }, 20);
+    await ensureInboxWatch(ALICE);
+    newMail();
+    commands = [];
+
+    await Promise.all([
+      handleMailChanged({ handle: 'handle-alice', flagsOnly: true }),
+      handleMailChanged({ handle: 'handle-alice' }),
+      handleMailChanged({ handle: 'handle-alice', flagsOnly: true }),
+    ]);
+
+    expect(heard).toEqual([ALICE]);
+    expect(commands.filter((c) => c === 'imap_rows')).toHaveLength(1);
+    // New mail among flag changes is still new mail.
+    expect(announced.map((a) => (a.data.message as { subject: string }).subject)).toEqual([
+      'Lunch?',
+    ]);
+  });
+
+  it('of flag changes alone tells the app but does not look for new mail', async () => {
+    await ensureInboxWatch(ALICE);
+    commands = [];
+
+    await handleMailChanged({ handle: 'handle-alice', flagsOnly: true });
+
+    expect(heard).toEqual([ALICE]);
+    expect(commands).not.toContain('imap_rows');
+  });
+});
+
+describe('the folder list after the inbox changed', () => {
+  const counts = async () =>
+    Object.fromEntries(
+      (await getMailBackend(ALICE).listFolders()).map((f) => [f.path, f.unseen_count]),
+    );
+
+  it('reads only the inbox counts again', async () => {
+    await ensureInboxWatch(ALICE);
+    await getMailBackend(ALICE).listFolders();
+    commands = [];
+
+    await handleMailChanged({ handle: 'handle-alice', flagsOnly: true });
+
+    expect(await counts()).toEqual({ INBOX: 1, Archive: 0 });
+    expect(commands).toEqual(['imap_status']);
+    // The next list, with nothing heard in between, is a full one again.
+    commands = [];
+    await getMailBackend(ALICE).listFolders();
+    expect(commands).toEqual(['imap_folders']);
+  });
+
+  it('is read in full when the counts cannot be read', async () => {
+    await ensureInboxWatch(ALICE);
+    await getMailBackend(ALICE).listFolders();
+    setMailEngineForTests(async (cmd) => {
+      commands.push(cmd);
+      if (cmd === 'mail_open') return 'handle-alice';
+      if (cmd === 'imap_status') throw new Error('NO [NONEXISTENT]');
+      if (cmd === 'imap_folders') return [{ path: 'INBOX', delimiter: '/', selectable: true }];
+      return null;
+    });
+    commands = [];
+    (getMailBackend(ALICE) as unknown as { noteCountsChanged(p: string): void }).noteCountsChanged(
+      'INBOX',
+    );
+
+    await getMailBackend(ALICE).listFolders();
+    expect(commands.filter((c) => c.startsWith('imap_'))).toEqual(['imap_status', 'imap_folders']);
   });
 });

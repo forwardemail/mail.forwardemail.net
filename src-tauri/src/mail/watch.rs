@@ -9,6 +9,8 @@
 use std::time::Duration;
 
 use async_imap::extensions::idle::IdleResponse;
+use async_imap::imap_proto::Response;
+use async_imap::types::UnsolicitedResponse;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
@@ -25,12 +27,64 @@ const LAST_RETRY: Duration = Duration::from_secs(5 * 60);
 pub const CHANGED_EVENT: &str = "mail:changed";
 
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Changed<'a> {
     handle: &'a str,
     folder: &'a str,
+    /// Only flags changed: nothing arrived and nothing left. Often the
+    /// app's own change to a message coming back over the second
+    /// connection, so the app need not look for new mail.
+    flags_only: bool,
 }
 
-fn tell(app: &AppHandle, handle: &str) {
+/// What one thing the server said means for the app.
+#[derive(Clone, Copy, PartialEq)]
+enum Said {
+    /// "Still here" and the like.
+    Nothing,
+    Flags,
+    /// New mail, removed mail, or something this module does not know.
+    Change,
+}
+
+fn said(response: &Response<'_>) -> Said {
+    match response {
+        Response::Fetch(..) => Said::Flags,
+        Response::Data {
+            status: async_imap::imap_proto::Status::Ok,
+            ..
+        } => Said::Nothing,
+        _ => Said::Change,
+    }
+}
+
+/// What the server said during one wait: None for nothing, otherwise
+/// whether it was only about flags. The wait ends on the first thing said;
+/// the rest of a burst, and anything said while the wait was being ended,
+/// is queued on the session and read here, so a new message right after a
+/// flag change is not taken for another flag change, nor missed.
+fn what_was_said(first: Option<&Response<'_>>, session: &imap::Session) -> Option<bool> {
+    let mut all: Vec<Said> = first.map(said).into_iter().collect();
+    while let Ok(next) = session.unsolicited_responses.try_recv() {
+        all.push(match next {
+            UnsolicitedResponse::Other(data) => said(data.parsed()),
+            _ => Said::Change,
+        });
+    }
+    flags_only(&all)
+}
+
+/// None when nothing was said, otherwise whether it was all about flags.
+fn flags_only(all: &[Said]) -> Option<bool> {
+    let heard: Vec<Said> = all
+        .iter()
+        .copied()
+        .filter(|s| *s != Said::Nothing)
+        .collect();
+    (!heard.is_empty()).then(|| heard.iter().all(|s| *s == Said::Flags))
+}
+
+fn tell(app: &AppHandle, handle: &str, flags_only: bool) {
     // Only the main window: it is the one allowed to use the mail commands.
     let _ = app.emit_to(
         "main",
@@ -38,6 +92,7 @@ fn tell(app: &AppHandle, handle: &str) {
         Changed {
             handle,
             folder: "INBOX",
+            flags_only,
         },
     );
 }
@@ -60,25 +115,34 @@ async fn watch(
         return Ok(End::Unsupported);
     }
     imap::examine(&mut session, "INBOX").await?;
+    // Whatever the server said before the watch began is not a change.
+    while session.unsolicited_responses.try_recv().is_ok() {}
     // Back after a dropped connection: whatever arrived meanwhile was missed.
     if *was_connected {
-        tell(app, handle);
+        tell(app, handle, false);
     }
     *was_connected = true;
 
     loop {
-        let mut idle = session.idle();
+        let mut idle = session.into_inner().idle();
         imap::timed(imap::LOGIN_TIMEOUT, "watching the inbox", idle.init()).await?;
         let response = {
             // Dropping the second value would end the wait at once.
             let (wait, _keep_waiting) = idle.wait_with_timeout(IDLE_FOR);
             wait.await
         };
-        session = imap::timed(imap::LOGIN_TIMEOUT, "watching the inbox", idle.done()).await?;
+        session = imap::timed(imap::LOGIN_TIMEOUT, "watching the inbox", idle.done())
+            .await?
+            .into();
         // A full round trip worked, so the next failure starts from a short wait.
         *retry = FIRST_RETRY;
-        if let IdleResponse::NewData(_) = response? {
-            tell(app, handle);
+        let response = response?;
+        let first = match &response {
+            IdleResponse::NewData(data) => Some(data.parsed()),
+            _ => None,
+        };
+        if let Some(flags_only) = what_was_said(first, &session) {
+            tell(app, handle, flags_only);
         }
     }
 }
@@ -107,5 +171,38 @@ pub async fn run(app: AppHandle, handle: String, settings: ImapSettings, catch_u
         }
         tokio::time::sleep(retry).await;
         retry = (retry * 2).min(LAST_RETRY);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(line: &[u8]) -> Said {
+        said(&Response::parse(line).unwrap().1)
+    }
+
+    #[test]
+    fn a_flag_change_alone_is_only_flags() {
+        let flags = parse(b"* 3 FETCH (UID 9 FLAGS (\\Seen))\r\n");
+        assert!(flags == Said::Flags);
+        assert_eq!(flags_only(&[flags]), Some(true));
+    }
+
+    #[test]
+    fn new_mail_in_a_burst_of_flag_changes_is_a_change() {
+        let flags = parse(b"* 3 FETCH (UID 9 FLAGS (\\Seen))\r\n");
+        let exists = parse(b"* 4 EXISTS\r\n");
+        let expunge = parse(b"* 2 EXPUNGE\r\n");
+        assert_eq!(flags_only(&[flags, exists]), Some(false));
+        assert_eq!(flags_only(&[expunge]), Some(false));
+    }
+
+    #[test]
+    fn still_here_is_nothing() {
+        let still_here = parse(b"* OK Still here\r\n");
+        assert!(still_here == Said::Nothing);
+        assert_eq!(flags_only(&[still_here]), None);
+        assert_eq!(flags_only(&[]), None);
     }
 }

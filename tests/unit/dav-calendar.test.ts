@@ -21,6 +21,7 @@ vi.mock('../../src/utils/remote', () => ({
 }));
 
 import { setMailEngineForTests } from '../../src/backends/engine-bridge';
+import { setDavSyncStoreForTests } from '../../src/backends/dav-sync';
 import {
   calendarBackendFor,
   davId,
@@ -158,7 +159,17 @@ const signInAda = (caldav: Record<string, unknown> | null) => {
   ];
 };
 
+/** Sync state kept in memory, standing in for IndexedDB. */
+const saved = new Map<string, unknown>();
+const memoryStore = {
+  get: async (key: string) => structuredClone(saved.get(key)),
+  put: async (key: string, value: unknown) => void saved.set(key, structuredClone(value)),
+  delete: async (key: string) => void saved.delete(key),
+};
+setDavSyncStoreForTests(memoryStore);
+
 beforeEach(() => {
+  saved.clear();
   server = fakeServer();
   setMailEngineForTests(server.invoke);
   h.remoteRequest.mockReset();
@@ -236,6 +247,89 @@ describe('reading', () => {
     const standup = events.find((e) => hrefOfDavId(e.id).endsWith('standup.ics'))!;
     await server.invoke('dav_delete', { href: hrefOfDavId(standup.id), etag: standup.etag });
     expect(titles(await backend.listEvents(davId(WORK)))).toEqual(['Review']);
+  });
+});
+
+describe('after the app restarts', () => {
+  const fetchedHrefs = () =>
+    server.calls.filter((c) => c.cmd === 'dav_get').flatMap((c) => c.args.hrefs as string[]);
+
+  it('asks only for what changed since the last time', async () => {
+    await calendarBackendFor(ADA)!.listEvents(null);
+    server.write(`${WORK}retro.ics`, ics('retro', 'Retro'));
+    // A new page: nothing in memory, only what was kept on the device.
+    resetCalendarBackend(ADA);
+    server.calls.length = 0;
+
+    const events = await calendarBackendFor(ADA)!.listEvents(null);
+
+    expect(titles(events)).toEqual(['Dentist', 'Retro', 'Review', 'Stand-up']);
+    expect(fetchedHrefs()).toEqual([`${WORK}retro.ics`]);
+    expect(server.calls.filter((c) => c.cmd === 'dav_changes').every((c) => c.args.token)).toBe(
+      true,
+    );
+  });
+
+  it('does not ask a calendar whose sync token has not moved', async () => {
+    const first = calendarBackendFor(ADA)!;
+    await first.listCalendars();
+    await first.listEvents(null);
+    resetCalendarBackend(ADA);
+    server.calls.length = 0;
+
+    const backend = calendarBackendFor(ADA)!;
+    await backend.listCalendars();
+    const events = await backend.listEvents(null);
+
+    expect(titles(events)).toEqual(['Dentist', 'Review', 'Stand-up']);
+    expect(server.calls.map((c) => c.cmd)).toEqual(['dav_collections']);
+  });
+
+  it('asks again on the next look, even without a new listing', async () => {
+    const backend = calendarBackendFor(ADA)!;
+    await backend.listCalendars();
+    await backend.listEvents(null);
+    server.write(`${WORK}retro.ics`, ics('retro', 'Retro'));
+
+    expect(titles(await backend.listEvents(null))).toContain('Retro');
+  });
+
+  it('reads everything again when the account now uses another server', async () => {
+    await calendarBackendFor(ADA)!.listEvents(null);
+    signInAda({ url: 'https://other.example.org', username: ADA });
+    resetCalendarBackend(ADA);
+    server.calls.length = 0;
+
+    await calendarBackendFor(ADA)!.listEvents(null);
+
+    expect(server.calls.filter((c) => c.cmd === 'dav_changes').map((c) => c.args.token)).toEqual([
+      null,
+      null,
+    ]);
+    expect(fetchedHrefs()).toHaveLength(3);
+  });
+
+  it('still works when nothing can be kept on the device', async () => {
+    setDavSyncStoreForTests({
+      get: async () => {
+        throw new Error('no database');
+      },
+      put: async () => {
+        throw new Error('no database');
+      },
+      delete: async () => {},
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(titles(await calendarBackendFor(ADA)!.listEvents(null))).toEqual([
+        'Dentist',
+        'Review',
+        'Stand-up',
+      ]);
+    } finally {
+      warn.mockRestore();
+      setDavSyncStoreForTests(memoryStore);
+    }
   });
 });
 

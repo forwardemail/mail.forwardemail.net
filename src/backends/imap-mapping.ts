@@ -184,6 +184,23 @@ export async function rowToRecord(
   };
 }
 
+/**
+ * A list row as the engine sent it, with what turning it into a record
+ * needs. The sync worker gets these and does the parsing itself, so a page
+ * of headers is not parsed on the main thread while the app is in use.
+ */
+export interface UnmappedRow {
+  row: EngineRow;
+  folder: string;
+  uidValidity: number;
+  modseq?: string;
+}
+
+export async function recordFromUnmapped(unmapped: UnmappedRow): Promise<ServerRecord> {
+  const record = await rowToRecord(unmapped.row, unmapped.folder, unmapped.uidValidity);
+  return unmapped.modseq ? { ...record, modseq: unmapped.modseq } : record;
+}
+
 /** The metadata block the reader expects next to a message's source. */
 export function metaFromHeader(parsed: ParsedHeader): ServerRecord {
   return {

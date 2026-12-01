@@ -27,7 +27,7 @@ import {
   parseImapMessageId,
   rowToRecord,
 } from '../../src/backends/imap-mapping';
-import { fromRelayedError, toRelayedError } from '../../src/backends/relay-reads';
+import { createRelayReads, fromRelayedError, toRelayedError } from '../../src/backends/relay-reads';
 import { imapSignInErrorText } from '../../src/backends/imap-errors';
 import { normalizeMessageForCache } from '../../src/utils/sync-helpers';
 
@@ -100,6 +100,41 @@ describe('message ids', () => {
     ]) {
       expect(parseImapMessageId(id)).toBeNull();
     }
+  });
+});
+
+describe('a page read for the sync worker', () => {
+  it('comes as the engine sent it and becomes the same records in the worker', async () => {
+    engine.mockImplementation(async (cmd: string) => {
+      if (cmd === 'mail_open') return 'mail-0-abc';
+      if (cmd === 'imap_folders') return FOLDERS;
+      if (cmd === 'imap_rows') {
+        return {
+          total: 1,
+          uidValidity: 7,
+          highestModseq: '901',
+          rows: [{ uid: 12, flags: ['\\Seen'], size: 100, header: encode(HEADER) }],
+        };
+      }
+      return undefined;
+    });
+    const backend = new ImapBackend(ALICE);
+    const query = { folder: 'INBOX', page: 1, limit: 10 };
+
+    const raw = await backend.listMessagesUnmapped(query);
+    // Nothing parsed: the header is still the engine's base64.
+    expect(raw.rows[0]).toMatchObject({ folder: 'INBOX', uidValidity: 7, modseq: '7:901' });
+    expect((raw.rows[0] as { row: { header: string } }).row.header).toBe(encode(HEADER));
+
+    // The worker's reads ask for that and parse it themselves.
+    const asked: string[] = [];
+    const relayed = createRelayReads(async (method, args) => {
+      asked.push(method);
+      return (backend as unknown as Record<string, (...a: unknown[]) => unknown>)[method](...args);
+    });
+    const inWorker = await relayed.listMessages(query);
+    expect(asked).toEqual(['listMessagesUnmapped']);
+    expect(inWorker).toEqual(await backend.listMessages(query));
   });
 });
 

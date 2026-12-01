@@ -411,6 +411,54 @@ fn fetches_the_rows_of_chosen_messages() {
 
 #[test]
 #[ignore = "needs the test mail server: pnpm test:mail-engine"]
+fn lists_every_uid_so_deletions_elsewhere_can_be_found() {
+    run(async {
+        let mut s = fresh().await;
+        let before = imap::all_uids(&mut s, "INBOX").await.unwrap();
+        assert_eq!(before.uids, vec![1, 2, 3]);
+
+        // Deleted by another client.
+        let mut other = connect(PASSWORD).await.unwrap();
+        imap::delete_message(&mut other, "INBOX", 2).await.unwrap();
+
+        let after = imap::all_uids(&mut s, "INBOX").await.unwrap();
+        assert_eq!(after.uids, vec![1, 3]);
+        assert_eq!(after.uid_validity, before.uid_validity);
+        assert!(imap::all_uids(&mut s, "Archive")
+            .await
+            .unwrap()
+            .uids
+            .is_empty());
+    });
+}
+
+#[test]
+#[ignore = "needs the test mail server: pnpm test:mail-engine"]
+fn a_folder_kept_open_is_still_checked_for_its_uid_validity() {
+    run(async {
+        let mut s = fresh().await;
+        let page = imap::rows(&mut s, "INBOX", 1, 1, &counter()).await.unwrap();
+        let validity = page.uid_validity.unwrap();
+        // INBOX is open now; neither check opens it again, and the wrong
+        // number is still refused.
+        imap::check_validity(&mut s, "INBOX", Some(validity))
+            .await
+            .unwrap();
+        let err = imap::check_validity(&mut s, "INBOX", Some(validity + 1))
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, "stale");
+        // And a command after the check still works on the open folder.
+        imap::store(&mut s, "INBOX", 1, &strings(&["\\Flagged"]), &[])
+            .await
+            .unwrap();
+        let row = imap::row(&mut s, "INBOX", 1).await.unwrap().unwrap();
+        assert!(row.flags.iter().any(|f| f == "\\Flagged"));
+    });
+}
+
+#[test]
+#[ignore = "needs the test mail server: pnpm test:mail-engine"]
 fn changes_flags_and_labels() {
     run(async {
         let mut s = fresh().await;
@@ -920,7 +968,7 @@ fn hears_about_new_mail_while_parked_on_the_inbox() {
         imap::examine(&mut session, "INBOX").await.unwrap();
 
         // As watch.rs does it.
-        let mut idle = session.idle();
+        let mut idle = session.into_inner().idle();
         idle.init().await.expect("the server accepted IDLE");
         let arrives = tokio::spawn(async {
             tokio::time::sleep(Duration::from_millis(300)).await;
@@ -939,7 +987,8 @@ fn hears_about_new_mail_while_parked_on_the_inbox() {
         assert!(matches!(response, IdleResponse::NewData(_)), "{response:?}");
 
         // The same connection is usable again once the wait is over.
-        let mut session = idle.done().await.expect("the server accepted DONE");
+        let mut session: imap::Session =
+            idle.done().await.expect("the server accepted DONE").into();
         let page = imap::rows(&mut session, "INBOX", 1, 1, &counter())
             .await
             .unwrap();

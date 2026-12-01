@@ -16,11 +16,17 @@ import { ImapBackend } from './imap';
 import { getMailBackend } from './index';
 import type { ServerRecord } from './types';
 
-/** Fired on the window when a watched inbox changed. detail: { account } */
+/** Fired on the window when a watched inbox changed. detail: { account, flagsOnly } */
 export const INBOX_CHANGED_EVENT = 'mail:inbox-changed';
 
 /** How far down the inbox to look for mail that arrived since the last look. */
 const NEWEST = 15;
+/**
+ * Events closer together than this are looked at once. A delivery often
+ * comes as several (EXISTS, RECENT, a flag change), and a move or a bulk
+ * flag change made in the app comes back as one event per message.
+ */
+const QUIET_MS = 750;
 
 type Announce = (data: Record<string, unknown>, opts: { otherAccount: boolean }) => unknown;
 
@@ -32,6 +38,12 @@ interface Seen {
 
 const seen = new Map<string, Seen>();
 const chains = new Map<string, Promise<void>>();
+/** Events waiting for the quiet window to end, by account. */
+const pending = new Map<
+  string,
+  { flagsOnly: boolean; timer: ReturnType<typeof setTimeout>; done: Promise<void> }
+>();
+let quietMs = QUIET_MS;
 let listening: Promise<void> | null = null;
 let announce: Announce | null = null;
 
@@ -87,18 +99,56 @@ function queueCheck(account: string): Promise<void> {
   return run;
 }
 
-/** The engine said an account's inbox changed. Exported for tests. */
-export async function handleMailChanged(payload: unknown): Promise<void> {
-  const handle = (payload as { handle?: unknown } | null)?.handle;
-  if (typeof handle !== 'string') return;
-  const account = await accountForMailHandle(handle);
-  if (!account) return;
+/**
+ * Tell the app the inbox changed and, unless only flags changed, look for
+ * new mail. A change of flags alone (often the app's own change coming back)
+ * still updates the list and the unread count, but cannot bring new mail.
+ */
+async function inboxChanged(account: string, flagsOnly: boolean): Promise<void> {
+  const backend = getMailBackend(account);
+  // Only the inbox changed, so the folder list reads only its counts.
+  if (backend instanceof ImapBackend) backend.noteCountsChanged('INBOX');
   try {
-    globalThis.dispatchEvent?.(new CustomEvent(INBOX_CHANGED_EVENT, { detail: { account } }));
+    globalThis.dispatchEvent?.(
+      new CustomEvent(INBOX_CHANGED_EVENT, { detail: { account, flagsOnly } }),
+    );
   } catch {
     // No window to tell.
   }
-  await queueCheck(account);
+  if (!flagsOnly) await queueCheck(account);
+}
+
+/**
+ * The engine said an account's inbox changed. Events within the quiet
+ * window are taken together; the promise settles once they have been
+ * handled. Exported for tests.
+ */
+export async function handleMailChanged(payload: unknown): Promise<void> {
+  const event = payload as { handle?: unknown; flagsOnly?: unknown } | null;
+  const handle = event?.handle;
+  if (typeof handle !== 'string') return;
+  const account = await accountForMailHandle(handle);
+  if (!account) return;
+  const flagsOnly = event?.flagsOnly === true;
+  const waiting = pending.get(key(account));
+  if (waiting) {
+    waiting.flagsOnly &&= flagsOnly;
+    return waiting.done;
+  }
+  let release: () => void = () => {};
+  const done = new Promise<void>((resolve) => (release = resolve));
+  const entry = {
+    flagsOnly,
+    done,
+    timer: setTimeout(() => {
+      pending.delete(key(account));
+      inboxChanged(account, entry.flagsOnly)
+        .catch((err) => console.warn('[imap-watch] could not handle a change', err))
+        .finally(release);
+    }, quietMs),
+  };
+  pending.set(key(account), entry);
+  return done;
 }
 
 function listen(): Promise<void> {
@@ -132,8 +182,11 @@ export async function ensureInboxWatch(account: string): Promise<void> {
   if (!seen.has(key(account))) await queueCheck(account);
 }
 
-/** Test seam. */
-export function resetInboxWatchForTests(announcer: Announce | null = null): void {
+/** Test seam. Events are taken one by one unless a quiet window is given. */
+export function resetInboxWatchForTests(announcer: Announce | null = null, quiet = 0): void {
+  for (const entry of pending.values()) clearTimeout(entry.timer);
+  pending.clear();
+  quietMs = quiet;
   seen.clear();
   chains.clear();
   listening = null;
