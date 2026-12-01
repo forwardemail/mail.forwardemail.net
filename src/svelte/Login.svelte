@@ -15,6 +15,14 @@
   import { listOAuthProviders, OAUTH_SERVERS, type OAuthProvider } from '../backends/oauth';
   import { probeOpaqueFrameSupport } from '../utils/frame-isolation-probe';
   import { imapSignInErrorText } from '../backends/imap-errors';
+  import {
+    authFailureHint,
+    passwordHint,
+    providerForAddress,
+    providerForHost,
+    suggestionFromPreset,
+  } from '../backends/providers';
+  import { tick } from 'svelte';
   import { mailEngineEnabled } from '../backends/engine-bridge';
   import { finishAccountSetup } from '../backends/account-setup';
   import {
@@ -72,6 +80,20 @@
   let imapSecurity = $state<'tls' | 'starttls'>('tls');
   let imapUsername = $state('');
   let imapAllowLocal = $state(false);
+  // A certificate the user chose to trust after the engine refused it.
+  let imapTrustedCert = $state('');
+  // The refused certificate, shown with its fingerprint so the user can
+  // compare it before trusting it.
+  let certProblem = $state<{ fingerprint: string; message: string; host: string } | null>(null);
+  let hostInput = $state<HTMLInputElement | null>(null);
+  let passwordInput = $state<HTMLInputElement | null>(null);
+
+  // What is known about the provider from the address alone (no lookup, so
+  // nothing leaves the device): whether it needs an app password and where
+  // one is made.
+  const provider = $derived(
+    customServer ? providerForAddress((email || '').trim()) || providerForHost(imapHost) : null,
+  );
 
   // Sign-in through a provider's own page (Gmail, Microsoft 365). Offered
   // under the same rule as a custom server, and only for the providers this
@@ -178,16 +200,38 @@
     }
   };
 
+  /** Fill the form from the built-in settings of a known provider. */
+  const usePreset = (address: string): boolean => {
+    const found = suggestionFromPreset(providerForAddress(address));
+    if (!found?.imap) return false;
+    imapHost = found.imap.host;
+    imapPort = String(found.imap.port);
+    imapSecurity = found.imap.security;
+    imapUsername = '';
+    if (providerForAddress(address)?.local) imapAllowLocal = true;
+    suggestion = { email: address, found };
+    lookupNote = `Settings for ${providerForAddress(address)?.label}.`;
+    return true;
+  };
+
   const signInToCustomServer = async (address: string) => {
-    if (!serverFields && !lookedUpFor(address)) {
+    // A known provider's settings are built in, so nothing is looked up.
+    if (!serverFields && !lookedUpFor(address) && usePreset(address)) {
+      // continue with the preset below
+    } else if (!serverFields && !lookedUpFor(address)) {
       if (!(await lookUp(address))) {
         serverFields = true;
         return false;
       }
       // A password is refused by a provider that signs in through its own
-      // page; the hint says which button to use instead.
-      const provider = suggestion?.found.signInWith;
-      if (provider && oauthProviders.includes(provider)) return false;
+      // page; the hint says which button to use instead, and it gets focus.
+      const signInWith = suggestion?.found.signInWith;
+      if (signInWith && oauthProviders.includes(signInWith)) {
+        submitError = lookupHint;
+        await tick();
+        document.querySelector<HTMLButtonElement>(`[data-oauth="${signInWith}"]`)?.focus();
+        return false;
+      }
     }
     if (!imapHost.trim()) {
       serverFields = true;
@@ -203,6 +247,7 @@
         username: imapUsername.trim() || address,
         password,
         allowLocal: imapAllowLocal,
+        ...(imapTrustedCert ? { trustedCert: imapTrustedCert } : {}),
       },
       { staySignedIn: signMe },
     );
@@ -220,6 +265,22 @@
     if (suggestion.found.imap.host !== imapHost.trim().toLowerCase()) return undefined;
     return suggestion.found.smtp;
   };
+
+  /**
+   * The user compared the fingerprint and trusts it: sign in again, with the
+   * engine accepting that certificate (and only it) for this server.
+   */
+  const trustCertificate = async () => {
+    if (!certProblem) return;
+    imapTrustedCert = certProblem.fingerprint;
+    await handleSubmit();
+  };
+
+  // A different server is a different certificate.
+  $effect(() => {
+    if (certProblem && imapHost.trim() !== certProblem.host) certProblem = null;
+    if (imapTrustedCert && certProblem === null && !imapHost.trim()) imapTrustedCert = '';
+  });
 
   const setImapSecurity = (value: string) => {
     const next = value === 'starttls' ? 'starttls' : 'tls';
@@ -409,6 +470,7 @@
     submitRequest = true;
     submitError = '';
     submitErrorAdditional = '';
+    certProblem = null;
 
     try {
       if (customServer) {
@@ -430,10 +492,23 @@
         submitError = `Too many failed attempts. Please try again in ${LOGIN_LOCKOUT_MS / 1000} seconds.`;
       } else {
         if (customServer) {
+          const kind = (error as { kind?: string })?.kind;
           submitError = imapSignInErrorText(error);
+          if (kind === 'auth' && provider) submitError += ` ${authFailureHint(provider)}`;
+          const fingerprint = (error as { fingerprint?: string })?.fingerprint;
+          certProblem =
+            kind === 'cert' && fingerprint
+              ? { fingerprint, message: submitError, host: imapHost.trim() }
+              : null;
+          if (certProblem) submitError = '';
           // A wrong password is fixed in the password field. Anything else
-          // (no answer, a certificate, the wrong port) may be the settings.
-          if ((error as { kind?: string })?.kind !== 'auth') serverFields = true;
+          // (no answer, the wrong port) may be the settings, which open and
+          // take focus. A certificate is answered in its own box.
+          if (kind !== 'auth' && !certProblem) {
+            serverFields = true;
+            await tick();
+            hostInput?.focus();
+          }
         } else if ((error as { status?: number })?.status === 408) {
           submitError =
             'Sign in timed out while loading folders for this mailbox. Please try again.';
@@ -469,10 +544,67 @@
       <div class="flex justify-center mb-4" aria-hidden="true">
         <img src="/icons/favicon.svg" alt="Forward Email logo" class="h-20 w-20" />
       </div>
-      <Card.Title class="text-3xl font-bold">Forward Email</Card.Title>
+      <Card.Title class="text-3xl font-bold">
+        {customServer ? 'Sign in to your email' : 'Forward Email'}
+      </Card.Title>
     </Card.Header>
 
     <Card.Content>
+      {#if customServerAllowed}
+        <div
+          role="radiogroup"
+          aria-label="Which account"
+          class="mb-4 grid grid-cols-2 gap-1 rounded-md bg-muted p-1 text-sm"
+          data-testid="account-kind"
+        >
+          {#each [{ custom: false, label: 'Forward Email' }, { custom: true, label: 'Other email provider' }] as choice (choice.label)}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={customServer === choice.custom}
+              data-testid={choice.custom ? 'custom-imap-toggle' : 'forward-email-toggle'}
+              class="rounded px-2 py-1.5 font-medium {customServer === choice.custom
+                ? 'bg-background shadow-sm'
+                : 'text-muted-foreground'}"
+              onclick={() => {
+                if (customServer === choice.custom) return;
+                customServer = choice.custom;
+                submitError = '';
+                submitErrorAdditional = '';
+                certProblem = null;
+              }}
+            >
+              {choice.label}
+            </button>
+          {/each}
+        </div>
+      {:else if isTauriDesktop && engineEnabled && customServerAllowed === false}
+        <p class="mb-4 text-center text-xs text-muted-foreground">
+          Other email providers need macOS 26 or later, Windows 10 or later, or Linux with WebKitGTK
+          from Ubuntu 24.04 or later.
+        </p>
+      {/if}
+
+      {#if customServer && oauthProviders.length}
+        <div class="mb-4 grid gap-2" data-testid="oauth-sign-in">
+          {#each oauthProviders as oauth (oauth)}
+            <Button
+              type="button"
+              variant="outline"
+              class="w-full"
+              data-oauth={oauth}
+              disabled={submitRequest || oauthWaiting !== null}
+              onclick={() => handleOAuth(oauth)}
+            >
+              {oauthWaiting === oauth
+                ? 'Finish signing in in your browser…'
+                : `Sign in with ${OAUTH_SERVERS[oauth].label}`}
+            </Button>
+          {/each}
+          <p class="text-center text-xs text-muted-foreground">Or sign in with a password:</p>
+        </div>
+      {/if}
+
       <form
         onsubmit={(e) => {
           e.preventDefault();
@@ -482,7 +614,9 @@
         class="grid gap-4"
       >
         <div class="grid gap-2">
+          <Label for="login-email" class="sr-only">Email address</Label>
           <Input
+            id="login-email"
             type="email"
             placeholder="you@example.com"
             autocomplete="username"
@@ -492,23 +626,66 @@
         </div>
 
         <div class="grid gap-2">
+          <Label for="login-password" class="sr-only">Password</Label>
           <Input
+            id="login-password"
             type="password"
-            placeholder="Password"
+            placeholder={provider?.password.kind === 'app'
+              ? 'App password'
+              : provider?.password.kind === 'bridge'
+                ? 'Bridge password'
+                : 'Password'}
             autocomplete="current-password"
             bind:value={password}
+            bind:ref={passwordInput}
+            aria-invalid={submitError ? 'true' : undefined}
+            aria-describedby={[
+              provider ? 'login-provider-help' : '',
+              submitError ? 'login-error' : '',
+            ]
+              .filter(Boolean)
+              .join(' ') || undefined}
             required
           />
         </div>
 
         {#if customServer}
-          <p class="text-xs text-muted-foreground" data-testid="imap-lookup-note">
-            {lookupNote ||
-              "Your server settings are looked up when you sign in: your domain's own settings, then Thunderbird's public directory, which is sent your domain only, never your address."}
-          </p>
-          {#if lookupHint}
-            <p class="text-xs text-foreground" data-testid="imap-lookup-hint">{lookupHint}</p>
-          {/if}
+          <div aria-live="polite" class="grid gap-2">
+            {#if provider}
+              <p
+                class="text-xs text-foreground"
+                id="login-provider-help"
+                data-testid="provider-help"
+              >
+                {passwordHint(provider)}
+                {#if provider.password.url}
+                  <a
+                    class="text-fg-link underline-offset-4 hover:underline"
+                    href={provider.password.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {provider.password.linkText}
+                  </a>
+                {/if}
+              </p>
+            {/if}
+            <p class="text-xs text-muted-foreground" data-testid="imap-lookup-note">
+              {#if lookupNote}
+                {lookupNote}
+              {:else}
+                Your server settings are looked up when you sign in.
+                <details class="inline">
+                  <summary class="inline cursor-pointer text-fg-link">What is sent?</summary>
+                  Your domain's own settings file is asked first, then Thunderbird's public directory,
+                  which is sent your domain only, never your address.
+                </details>
+              {/if}
+            </p>
+            {#if lookupHint}
+              <p class="text-xs text-foreground" data-testid="imap-lookup-hint">{lookupHint}</p>
+            {/if}
+          </div>
           {#if serverSummary}
             <div
               class="flex items-center justify-between gap-2 text-xs"
@@ -518,9 +695,15 @@
               <button
                 type="button"
                 class="text-fg-link underline-offset-4 hover:underline"
-                onclick={() => (serverFields = true)}
+                aria-controls="imap-settings"
+                aria-expanded="false"
+                onclick={async () => {
+                  serverFields = true;
+                  await tick();
+                  hostInput?.focus();
+                }}
               >
-                Change
+                Change server settings
               </button>
             </div>
           {:else if !serverFields}
@@ -529,14 +712,20 @@
                 type="button"
                 class="text-fg-link underline-offset-4 hover:underline"
                 data-testid="imap-enter-settings"
-                onclick={() => (serverFields = true)}
+                aria-controls="imap-settings"
+                aria-expanded="false"
+                onclick={async () => {
+                  serverFields = true;
+                  await tick();
+                  hostInput?.focus();
+                }}
               >
                 Enter server settings yourself
               </button>
             </p>
           {/if}
           {#if serverFields}
-            <div class="grid gap-2" data-testid="imap-settings">
+            <div class="grid gap-2" id="imap-settings" data-testid="imap-settings">
               <Label for="imap-host" class="text-xs text-muted-foreground">IMAP server</Label>
               <Input
                 id="imap-host"
@@ -546,6 +735,7 @@
                 autocapitalize="off"
                 spellcheck={false}
                 bind:value={imapHost}
+                bind:ref={hostInput}
                 required
               />
               <div class="grid grid-cols-2 gap-2">
@@ -593,6 +783,36 @@
               </div>
             </div>
           {/if}
+          {#if certProblem}
+            <div
+              role="alert"
+              class="grid gap-2 rounded-md border border-state-caution/40 bg-state-caution/10 p-3 text-xs"
+              data-testid="cert-problem"
+            >
+              <p class="font-medium text-foreground">{certProblem.message}</p>
+              <p class="text-muted-foreground">
+                Only trust it if this fingerprint matches the one shown by {certProblem.host} (for Proton
+                Mail Bridge, the certificate it exports from its settings; for your own server, ask whoever
+                runs it). The app will then accept this certificate, and no other, for this server.
+              </p>
+              <code
+                class="break-all rounded bg-background p-2 font-mono"
+                data-testid="cert-fingerprint"
+              >
+                SHA-256 {certProblem.fingerprint}
+              </code>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={submitRequest}
+                onclick={trustCertificate}
+                data-testid="cert-trust"
+              >
+                Trust this certificate and sign in
+              </Button>
+            </div>
+          {/if}
           <p class="text-center text-xs text-muted-foreground">
             Sending, calendar and contacts are set up after you sign in where your provider
             publishes them, or in Settings. Filters need a Forward Email account.
@@ -601,45 +821,6 @@
           <p class="text-center text-xs text-muted-foreground">
             Use your alias email and generated password to sign in.
           </p>
-        {/if}
-
-        {#if customServerAllowed}
-          <p class="text-center text-xs">
-            <button
-              type="button"
-              class="text-fg-link underline-offset-4 hover:underline"
-              data-testid="custom-imap-toggle"
-              onclick={() => {
-                customServer = !customServer;
-                submitError = '';
-                submitErrorAdditional = '';
-              }}
-            >
-              {customServer ? 'Sign in with Forward Email instead' : 'Use a custom IMAP server'}
-            </button>
-          </p>
-        {:else if isTauriDesktop && engineEnabled && customServerAllowed === false}
-          <p class="text-center text-xs text-muted-foreground">
-            Custom IMAP servers need a newer version of this operating system.
-          </p>
-        {/if}
-
-        {#if oauthProviders.length}
-          <div class="grid gap-2" data-testid="oauth-sign-in">
-            {#each oauthProviders as provider (provider)}
-              <Button
-                type="button"
-                variant="outline"
-                class="w-full"
-                disabled={submitRequest || oauthWaiting !== null}
-                onclick={() => handleOAuth(provider)}
-              >
-                {oauthWaiting === provider
-                  ? 'Finish signing in in your browser…'
-                  : `Sign in with ${OAUTH_SERVERS[provider].label}`}
-              </Button>
-            {/each}
-          </div>
         {/if}
 
         <div class="flex items-center gap-2">
@@ -652,7 +833,7 @@
         </Button>
 
         {#if submitError}
-          <Alert.Root variant="destructive">
+          <Alert.Root variant="destructive" id="login-error">
             <Alert.Description>
               {submitError}
               {#if submitErrorAdditional}
@@ -705,7 +886,7 @@
     </Card.Content>
 
     <!-- App Store and Google Play builds may not link to sign-up outside the store. -->
-    {#if !hidePurchaseLinks}
+    {#if !hidePurchaseLinks && !customServer}
       <Card.Footer class="flex-col gap-1 text-center text-sm text-muted-foreground">
         <span>
           Don't have an account?

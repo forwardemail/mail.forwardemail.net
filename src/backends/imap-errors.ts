@@ -22,6 +22,9 @@ const TEXT: Record<string, string> = {
   nofolder: 'The folder it was going to is not on the server.',
   exists: 'A folder with that name is already on the server.',
   server: 'The server refused that.',
+  cert: "The server's certificate is not trusted by this computer.",
+  cert_changed:
+    "The server's certificate changed since you trusted it. If whoever runs the server did not change it, someone may be intercepting the connection. Do not sign in until you know why.",
 };
 
 export function imapSignInErrorText(error: unknown): string {
@@ -31,6 +34,8 @@ export function imapSignInErrorText(error: unknown): string {
   const lead = TEXT[kind];
   if (!lead) return detail || 'Sign in failed. Please try again.';
   // The server's own words help with a wrong password or an odd TLS setup.
+  // A certificate's own reason ("has expired", "self-signed") replaces the lead.
+  if (kind === 'cert' && detail) return detail;
   return detail && ['auth', 'tls', 'rejected', 'busy', 'server', 'quota'].includes(kind)
     ? `${lead} (${detail})`
     : lead;

@@ -112,7 +112,12 @@ onSyncProgress((data) => {
   });
   // Update the global sync progress store
   const stage = data.stage || data.type;
-  const current = stage === 'bodies' ? data.completed || 0 : data.fetched || 0;
+  const current =
+    stage === 'bodies'
+      ? data.completed || 0
+      : stage === 'backfill' && Number.isFinite(data.walked)
+        ? data.walked
+        : data.fetched || 0;
   const total = data.total || data.target || 0;
   syncProgress.update((p) => ({
     ...p,
@@ -123,7 +128,9 @@ onSyncProgress((data) => {
     message:
       stage === 'bodies'
         ? `Downloading ${data.folder} (${current}/${total})`
-        : `Syncing ${data.folder} (${current}${total ? '/' + total : ''})`,
+        : stage === 'backfill' && total
+          ? `Syncing ${data.folder}: ${current.toLocaleString()} of ${total.toLocaleString()}`
+          : `Syncing ${data.folder} (${current}${total ? '/' + total : ''})`,
   }));
 });
 

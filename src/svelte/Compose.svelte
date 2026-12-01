@@ -4184,7 +4184,7 @@
             >
               <span>
                 {sendAsAccount || activeAccount()} has no outgoing server yet, so mail from it cannot
-                be sent.
+                be sent. Your draft is kept.
               </span>
               {#if onSetUpSending}
                 <button
@@ -5260,6 +5260,13 @@
               {scheduleInfo?.date || ''} at {scheduleInfo?.time || ''}
             </span>
           </div>
+          {#if sendsThroughOutbox(sendAsAccount || activeAccount())}
+            <!-- Only Forward Email holds a message until its send time. -->
+            <p class="text-xs text-muted-foreground" data-testid="schedule-local-note">
+              This account sends through its own server, so the message waits on this device and
+              goes out at that time only if this app is open then.
+            </p>
+          {/if}
           {#if error}
             <Alert.Root variant="destructive">
               <AlertTriangle class="h-4 w-4" />

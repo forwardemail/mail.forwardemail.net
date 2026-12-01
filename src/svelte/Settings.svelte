@@ -2411,7 +2411,8 @@
     allSections.filter(
       (sec) =>
         (sec.id !== 'server' || onCustomServer) &&
-        (sec.id !== 'filters' || accountCapabilities.filters) &&
+        // Filters stays listed, with a line saying why it is empty.
+        (sec.id !== 'filters' || accountCapabilities.filters || onCustomServer) &&
         (sec.id !== 'calendar' || accountCapabilities.calendar),
     ),
   );
@@ -3515,6 +3516,12 @@
         {@render spamReportingCard()}
       {/if}
 
+      {#if section === 'filters' && !accountCapabilities.filters}
+        <p class="text-sm text-muted-foreground" data-testid="filters-unavailable">
+          Server-side filters need a Forward Email account. Filters for other mail servers (Sieve)
+          are not supported yet.
+        </p>
+      {/if}
       {#if section === 'filters' && accountCapabilities.filters}
         <FiltersSettings
           visible={$active}

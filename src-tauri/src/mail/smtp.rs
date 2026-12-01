@@ -409,7 +409,13 @@ async fn open(
     let host = settings.host.trim();
     let (mut conn, caps) = match settings.security {
         Security::Tls => {
-            let stream = net::connect_tls(host, settings.port, settings.allow_local).await?;
+            let stream = net::connect_tls(
+                host,
+                settings.port,
+                settings.allow_local,
+                settings.trusted_cert.as_deref(),
+            )
+            .await?;
             let mut conn = Conn::new(stream);
             greeting(&mut conn).await?;
             let caps = ehlo(&mut conn).await?;
@@ -434,7 +440,8 @@ async fn open(
                     ),
                 ));
             }
-            let stream = net::upgrade(host, plain.into_inner()?).await?;
+            let stream =
+                net::upgrade(host, plain.into_inner()?, settings.trusted_cert.as_deref()).await?;
             let mut conn = Conn::new(stream);
             // What the server offered before TLS could have been tampered
             // with, so ask again.

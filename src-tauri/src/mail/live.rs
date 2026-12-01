@@ -459,6 +459,40 @@ fn a_folder_kept_open_is_still_checked_for_its_uid_validity() {
 
 #[test]
 #[ignore = "needs the test mail server: pnpm test:mail-engine"]
+fn an_untrusted_certificate_can_be_trusted_by_its_fingerprint_and_no_other() {
+    run(async {
+        let port = port("MAIL_TEST_IMAP_TLS_PORT");
+        // The test server's certificate is not one this computer trusts.
+        let refused = super::net::connect_tls("127.0.0.1", port, true, None)
+            .await
+            .expect_err("an untrusted certificate is refused");
+        assert_eq!(refused.kind, "cert");
+        let print = refused
+            .fingerprint
+            .clone()
+            .expect("the refusal names the certificate");
+        assert_eq!(print.len(), 95, "{print}");
+
+        // Trusted by that fingerprint, written any way, it connects.
+        let lower = print.to_lowercase().replace(':', "");
+        assert!(
+            super::net::connect_tls("127.0.0.1", port, true, Some(&lower))
+                .await
+                .is_ok()
+        );
+
+        // Another fingerprint in its place is a changed certificate.
+        let other = print.replace(&print[..2], if &print[..2] == "00" { "11" } else { "00" });
+        let changed = super::net::connect_tls("127.0.0.1", port, true, Some(&other))
+            .await
+            .expect_err("a different certificate is refused");
+        assert_eq!(changed.kind, "cert_changed");
+        assert_eq!(changed.fingerprint.as_deref(), Some(print.as_str()));
+    });
+}
+
+#[test]
+#[ignore = "needs the test mail server: pnpm test:mail-engine"]
 fn changes_flags_and_labels() {
     run(async {
         let mut s = fresh().await;

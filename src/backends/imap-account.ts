@@ -23,6 +23,21 @@ export interface ImapSettings {
   auth?: MailAuth;
   /** The user said this server is on their own network. */
   allowLocal?: boolean;
+  /**
+   * The SHA-256 fingerprint of a certificate the user chose to trust for
+   * this server, when the system does not trust it (a self-signed home
+   * server, Proton Bridge). The engine accepts that certificate and no
+   * other in its place (net.rs).
+   */
+  trustedCert?: string;
+}
+
+/** A fingerprint as the engine reports it: 32 bytes of hex, colon separated. */
+export function cleanFingerprint(value: unknown): string | null {
+  const hex = String(value ?? '')
+    .replace(/[^0-9a-f]/gi, '')
+    .toUpperCase();
+  return hex.length === 64 ? hex.match(/../g)!.join(':') : null;
 }
 
 const isSecurity = (value: unknown): value is MailSecurity =>
@@ -48,6 +63,9 @@ export function cleanImapSettings(input: unknown): ImapSettings | null {
     password,
     ...(tokenSignIn ? { auth: 'xoauth2' as const } : {}),
     ...(raw.allowLocal === true ? { allowLocal: true } : {}),
+    ...(cleanFingerprint(raw.trustedCert)
+      ? { trustedCert: cleanFingerprint(raw.trustedCert)! }
+      : {}),
   };
 }
 

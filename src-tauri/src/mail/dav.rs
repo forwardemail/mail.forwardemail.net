@@ -58,7 +58,7 @@ pub type Connect = Arc<
 
 pub fn system_connect() -> Connect {
     Arc::new(|host, port, allow_local| {
-        Box::pin(async move { net::connect_tls(&host, port, allow_local).await })
+        Box::pin(async move { net::connect_tls(&host, port, allow_local, None).await })
     })
 }
 

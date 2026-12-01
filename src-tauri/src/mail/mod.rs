@@ -1272,6 +1272,7 @@ mod tests {
             password: password.into(),
             auth: imap::Auth::Password,
             allow_local: false,
+            trusted_cert: None,
         }
     }
 

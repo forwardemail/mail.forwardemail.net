@@ -1069,6 +1069,10 @@ async function runBackfillTask(task, postProgress) {
       page,
       fetched: totalInsertedThisRun,
       inserted: totalInsertedThisRun,
+      // How far down the folder the walk has read, out of how many, for
+      // "Syncing Inbox: 1,200 of 48,000" while a large folder first syncs.
+      walked: total !== null ? Math.min((page - 1) * limit, total) : (page - 1) * limit,
+      ...(total !== null ? { total } : {}),
     });
 
     // `limit` is within the server's clamp, so a short page is the last one.

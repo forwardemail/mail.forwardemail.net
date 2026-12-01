@@ -52,6 +52,17 @@
     return { setup, allDone };
   });
 
+  // The one line read aloud. The whole bar used to be a live region, so
+  // every "checking..." in it was read out as it changed.
+  const summary = $derived.by(() => {
+    if (!view) return '';
+    if (view.allDone) return 'All set up.';
+    const busy = KINDS.some((k) => view.setup[k].state === 'checking');
+    if (busy) return 'Finishing setting up.';
+    const open = KINDS.filter((k) => view.setup[k].state !== 'done').map((k) => LABELS[k]);
+    return `Not set up yet: ${open.join(', ')}.`;
+  });
+
   let turningOn = $state<SetupKind | null>(null);
 
   const turnOn = async (kind: SetupKind, item: SetupState) => {
@@ -76,12 +87,12 @@
 {#if view}
   <div
     class="flex flex-wrap items-center gap-x-5 gap-y-1.5 border-b border-border bg-muted/40 px-4 py-2 text-sm"
-    role="status"
     data-testid="account-setup"
   >
     <span class="font-medium">
       {view.allDone ? 'All set up' : 'Finish setting up'}
     </span>
+    <span class="sr-only" role="status">{summary}</span>
     {#each KINDS as kind (kind)}
       {@const item = view.setup[kind]}
       <span class="flex items-center gap-1.5" data-testid={`account-setup-${kind}`}>
@@ -98,23 +109,28 @@
         {:else if item.state === 'found'}
           <span>{LABELS[kind]}:</span>
           <span class="font-mono text-xs text-muted-foreground">{hostOf(item.url)}</span>
+          <span class="text-xs text-muted-foreground" id={`account-setup-${kind}-why`}>
+            (from your domain's DNS; signs in with your mail password)
+          </span>
           <button
             type="button"
             class="font-medium underline underline-offset-2 hover:no-underline"
             disabled={turningOn !== null}
-            title="Found in your domain's DNS records. Signs in with your mail password."
+            aria-label={`Turn on ${LABELS[kind].toLowerCase()} at ${hostOf(item.url)}`}
+            aria-describedby={`account-setup-${kind}-why`}
             onclick={() => turnOn(kind, item)}
           >
             {turningOn === kind ? 'Turning on…' : 'Turn on'}
           </button>
         {:else}
           <span>{LABELS[kind]}:</span>
-          <span class="text-muted-foreground" title={item.state === 'failed' ? item.message : ''}>
-            {item.state === 'failed' ? `${item.host} did not work` : 'not set up'}
+          <span class="text-muted-foreground">
+            {item.state === 'failed' ? `${item.host} did not work: ${item.message}` : 'not set up'}
           </span>
           <button
             type="button"
             class="font-medium underline underline-offset-2 hover:no-underline"
+            aria-label={`Set up ${LABELS[kind].toLowerCase()} in Settings`}
             onclick={onOpenSettings}
           >
             Set up
@@ -125,7 +141,7 @@
     <button
       type="button"
       class="ml-auto inline-flex h-7 w-7 items-center justify-center hover:bg-accent"
-      aria-label="Close"
+      aria-label="Close the setup bar"
       onclick={() => dismissSetup(account)}
     >
       <X class="h-4 w-4" />

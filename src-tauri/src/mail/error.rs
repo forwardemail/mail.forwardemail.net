@@ -15,6 +15,11 @@ pub struct MailError {
     /// caller gave. The address itself stays out of the message.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recipient: Option<usize>,
+    /// The SHA-256 fingerprint of a certificate that was not trusted, so the
+    /// user can compare it with the one the server's owner gave them and
+    /// choose to trust it (kind "cert").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
 }
 
 impl MailError {
@@ -23,6 +28,7 @@ impl MailError {
             kind,
             message: crate::redaction::redact(message.as_ref()),
             recipient: None,
+            fingerprint: None,
         }
     }
 

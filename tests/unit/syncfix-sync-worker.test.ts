@@ -365,6 +365,33 @@ describe('offline history on a phone', () => {
 });
 
 describe('backfill paging', () => {
+  it('says how far through the folder it has read, out of how many', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 50 });
+    try {
+      const folder = 'Progress';
+      serverFolders.set(
+        folder,
+        Array.from({ length: 250 }, (_, i) => serverMsg(5000 + 250 - i, folder)),
+      );
+      seedFolderTotal(folder, 250);
+      const before = posted.length;
+
+      await backfillUntilDone(folder);
+
+      const steps = posted
+        .slice(before)
+        .filter((m) => m.type === 'progress' && m.stage === 'backfill' && m.folder === folder)
+        .map((m) => [m.walked, m.total]);
+      expect(steps.slice(0, 3)).toEqual([
+        [100, 250],
+        [200, 250],
+        [250, 250],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 30_000);
+
   it('does not skip messages that shift onto pages already read', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 50 });
     try {

@@ -52,6 +52,7 @@ fn imap_settings() -> ImapSettings {
         password: password(),
         auth: Auth::Password,
         allow_local: false,
+        trusted_cert: None,
     }
 }
 

@@ -16,6 +16,7 @@
   import { Label } from '$lib/components/ui/label';
   import { Checkbox } from '$lib/components/ui/checkbox';
   import * as Card from '$lib/components/ui/card';
+  import ConfirmRemoveDialog from './ConfirmRemoveDialog.svelte';
   import { isTauriDesktop } from '../../utils/platform.js';
   import { probeOpaqueFrameSupport } from '../../utils/frame-isolation-probe';
   import { imapSettingsFor, type MailSecurity } from '../../backends/imap-account';
@@ -63,6 +64,11 @@
   let username = $state('');
   let password = $state('');
   let allowLocal = $state(false);
+  // A certificate the user chose to trust for this server (see net.rs).
+  let trustedCert = $state('');
+  // A certificate the engine refused, with its fingerprint to compare.
+  let refusedCert = $state('');
+  let confirmingRemove = $state(false);
   let busy = $state<'' | 'test' | 'save'>('');
   let error = $state('');
   let tested = $state(false);
@@ -83,9 +89,19 @@
     username = from?.username ?? incoming?.username ?? account;
     password = '';
     allowLocal = from?.allowLocal ?? incoming?.allowLocal ?? false;
+    trustedCert = from?.trustedCert ?? '';
+    refusedCert = '';
     error = '';
     tested = false;
   };
+
+  const sameHost = (a?: string, b?: string) =>
+    Boolean(a && b) && a!.trim().toLowerCase() === b!.trim().toLowerCase();
+
+  // A certificate trusted for incoming mail on the same host serves sending
+  // too (Proton Bridge uses one for both).
+  const certFor = (forHost: string) =>
+    trustedCert || (sameHost(forHost, incoming?.host) ? incoming?.trustedCert : '') || '';
 
   // Read again whenever the account on screen changes, and only then. The
   // body reads the state it has just written (fillForm reads `saved`), so it
@@ -117,6 +133,7 @@
       username: username.trim() || account,
       password: password || fallbackPassword,
       allowLocal,
+      ...(certFor(host) ? { trustedCert: certFor(host) } : {}),
     });
 
   const check = async (): Promise<SmtpSettings | null> => {
@@ -125,13 +142,22 @@
       error = 'Enter the server name, port, username and password.';
       return null;
     }
+    refusedCert = '';
     try {
       await testSmtpSettings(settings);
       return settings;
     } catch (err) {
       error = imapSignInErrorText(err);
+      const e = err as { kind?: string; fingerprint?: string };
+      if (e?.kind === 'cert' && e.fingerprint) refusedCert = e.fingerprint;
       return null;
     }
+  };
+
+  /** The user compared the fingerprint: test again trusting that certificate. */
+  const trustRefused = async () => {
+    trustedCert = refusedCert;
+    await test();
   };
 
   const test = async () => {
@@ -168,11 +194,17 @@
     }
   };
 
-  const remove = async () => {
-    const consequence = incoming
+  const removeConsequence = $derived(
+    incoming
       ? `${account} will not be able to send mail until another one is added.`
-      : `${account} will send through Forward Email again.`;
-    if (!confirm(`Remove the outgoing server? ${consequence}`)) return;
+      : `${account} will send through Forward Email again.`,
+  );
+
+  const remove = () => {
+    confirmingRemove = true;
+  };
+
+  const removeConfirmed = async () => {
     if (!saveSmtpSettings(account, null)) {
       onToast?.('The settings could not be changed. Unlock the app and try again.', 'error');
       return;
@@ -229,7 +261,10 @@
           autocapitalize="off"
           spellcheck="false"
           bind:value={host}
-          oninput={() => (tested = false)}
+          oninput={() => {
+            tested = false;
+            trustedCert = '';
+          }}
         />
       </div>
       <div class="grid grid-cols-2 gap-3">
@@ -291,6 +326,26 @@
       </div>
       {#if error}
         <p class="text-sm text-destructive" role="alert">{error}</p>
+        {#if refusedCert}
+          <div class="space-y-2 text-sm" data-testid="smtp-cert-problem">
+            <p class="text-muted-foreground">
+              Only trust it if this fingerprint matches the one the server shows. The app will then
+              accept this certificate, and no other, for this server.
+            </p>
+            <code class="block break-all rounded bg-muted p-2 font-mono text-xs">
+              SHA-256 {refusedCert}
+            </code>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy !== ''}
+              onclick={trustRefused}
+            >
+              Trust this certificate
+            </Button>
+          </div>
+        {/if}
       {:else if tested}
         <p class="text-sm text-muted-foreground" role="status">The server accepted the sign-in.</p>
       {/if}
@@ -363,3 +418,10 @@
     </Card.Content>
   </Card.Root>
 {/if}
+
+<ConfirmRemoveDialog
+  bind:open={confirmingRemove}
+  title="Remove the outgoing server?"
+  consequence={removeConsequence}
+  onConfirm={() => void removeConfirmed()}
+/>
