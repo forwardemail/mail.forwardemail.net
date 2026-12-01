@@ -89,8 +89,12 @@ async fn watch(
 /// and the answer would not change. A refusal that the server says is only
 /// for now (kind "busy": maintenance, too many connections) is retried like a
 /// dropped connection.
-pub async fn run(app: AppHandle, handle: String, settings: ImapSettings) {
-    let mut was_connected = false;
+///
+/// `catch_up` says the app may have missed changes (it is restarting the
+/// watcher after the computer woke or the network changed), so the first
+/// successful look at the inbox is announced as a change.
+pub async fn run(app: AppHandle, handle: String, settings: ImapSettings, catch_up: bool) {
+    let mut was_connected = catch_up;
     let mut retry = FIRST_RETRY;
     loop {
         match watch(&app, &handle, &settings, &mut was_connected, &mut retry).await {

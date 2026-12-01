@@ -57,6 +57,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Already in the tree via tauri; used directly for the renderer watchdog timer.
 tokio = { version = "1", features = ["time", "process", "net", "io-util", "sync"] }
+# TCP keepalive on mail connections, so a dead one is noticed (mail/net.rs).
+socket2 = "0.6"
 log = "0.4"
 regex = "1"
 time = { version = "0.3", features = ["macros", "formatting"] }

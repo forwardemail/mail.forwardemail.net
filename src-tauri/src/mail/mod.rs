@@ -48,15 +48,51 @@ const LOOKUPS_PER_MINUTE: usize = 10;
 /// A message larger than this is not appended from the webview in one call.
 const MAX_APPEND_BYTES: usize = 64 * 1024 * 1024;
 
+/// One IMAP connection of an account, and when it last answered.
+struct Connection {
+    /// None after a dropped connection; the next command signs in again.
+    slot: Mutex<Option<Session>>,
+    used: StdMutex<Instant>,
+}
+
+impl Connection {
+    fn new(session: Option<Session>) -> Self {
+        Self {
+            slot: Mutex::new(session),
+            used: StdMutex::new(Instant::now()),
+        }
+    }
+
+    fn idle_for(&self) -> Duration {
+        self.used
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .elapsed()
+    }
+
+    fn touch(&self) {
+        *self.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+    }
+}
+
+/// A connection quiet for longer than this is checked with NOOP before a
+/// command goes out on it. After sleep or a network change the socket can be
+/// dead without anything having said so, and a command written into it waits
+/// out its whole timeout (90 s) while holding the account's connection.
+const CHECK_AFTER_IDLE: Duration = Duration::from_secs(60);
+/// The same for commands that must not run twice: a shorter quiet spell is
+/// enough to check first, because a failure after sending one cannot be
+/// retried.
+const CHECK_AFTER_IDLE_ONCE: Duration = Duration::from_secs(10);
+
 struct Account {
     settings: ImapSettings,
-    /// One connection, used by one command at a time. None after a dropped
-    /// connection; the next command signs in again.
-    session: Mutex<Option<Session>>,
+    /// One connection, used by one command at a time.
+    session: Connection,
     /// A second connection for whole messages and attachments, opened the
     /// first time one is asked for. A download can run for minutes; on the
     /// one connection it held up every list, flag change and move behind it.
-    downloads: Mutex<Option<Session>>,
+    downloads: Connection,
     /// Whether the server counts changes to a folder, once that is known.
     counter: imap::ChangeCounter,
     /// The task parked on the inbox (watch.rs), once the app asks for one.
@@ -110,7 +146,7 @@ fn take_where<V>(map: &mut HashMap<String, V>, replaced: impl Fn(&V) -> bool) ->
 async fn close_account(account: Arc<Account>) {
     account.stop_watching();
     for connection in [&account.session, &account.downloads] {
-        if let Some(mut session) = connection.lock().await.take() {
+        if let Some(mut session) = connection.slot.lock().await.take() {
             let _ = tokio::time::timeout(Duration::from_secs(5), session.logout()).await;
         }
     }
@@ -132,11 +168,13 @@ pub struct MailState {
     davs: Mutex<HashMap<String, DavEntry>>,
 }
 
-/// Count one more event in the last minute, or refuse it.
-fn allow(
+/// Refuse when `per_minute` events happened in the last minute. With
+/// `count`, this one is counted too.
+fn limit(
     recent: &StdMutex<VecDeque<Instant>>,
     per_minute: usize,
     refusal: &str,
+    count: bool,
 ) -> Result<(), MailError> {
     let mut recent = recent.lock().unwrap_or_else(|e| e.into_inner());
     let now = Instant::now();
@@ -149,17 +187,51 @@ fn allow(
     if recent.len() >= per_minute {
         return Err(MailError::new("rate", refusal));
     }
-    recent.push_back(now);
+    if count {
+        recent.push_back(now);
+    }
     Ok(())
 }
 
+/// Count one more event in the last minute, or refuse it.
+fn allow(
+    recent: &StdMutex<VecDeque<Instant>>,
+    per_minute: usize,
+    refusal: &str,
+) -> Result<(), MailError> {
+    limit(recent, per_minute, refusal, true)
+}
+
+const TOO_MANY_SIGN_INS: &str = "Too many sign-in attempts. Wait a minute and try again.";
+
 impl MailState {
+    /// Count a sign-in page being opened. Every one counts: each opens the
+    /// user's browser.
     fn note_sign_in(&self) -> Result<(), MailError> {
-        allow(
+        allow(&self.sign_ins, SIGN_INS_PER_MINUTE, TOO_MANY_SIGN_INS)
+    }
+
+    /// Run a sign-in with a password or token, refused when too many failed
+    /// in the last minute. Only failures count: the limit is there so a page
+    /// cannot guess passwords or probe servers through the engine, and
+    /// counting every sign-in refused a cold start with several accounts,
+    /// each opening mail, calendar and contacts.
+    async fn sign_in<T>(
+        &self,
+        attempt: impl std::future::Future<Output = Result<T, MailError>>,
+    ) -> Result<T, MailError> {
+        limit(
             &self.sign_ins,
             SIGN_INS_PER_MINUTE,
-            "Too many sign-in attempts. Wait a minute and try again.",
-        )
+            TOO_MANY_SIGN_INS,
+            false,
+        )?;
+        let result = attempt.await;
+        if result.is_err() {
+            let mut recent = self.sign_ins.lock().unwrap_or_else(|e| e.into_inner());
+            recent.push_back(Instant::now());
+        }
+        result
     }
 
     fn note_send(&self) -> Result<(), MailError> {
@@ -273,14 +345,19 @@ macro_rules! with_session {
         with_session!(@on $account.session, $account, true, |$session| $body)
     };
     (@on $connection:expr, $account:expr, $once:expr, |$session:ident| $body:expr) => {{
-        let mut guard = $connection.lock().await;
+        let connection = &$connection;
+        let mut guard = connection.slot.lock().await;
         let mut retried = false;
         loop {
-            if $once {
-                if let Some(session) = guard.as_mut() {
-                    if !imap::still_there(session).await {
-                        *guard = None;
-                    }
+            let check_after = if $once {
+                CHECK_AFTER_IDLE_ONCE
+            } else {
+                CHECK_AFTER_IDLE
+            };
+            if guard.is_some() && connection.idle_for() > check_after {
+                let session = guard.as_mut().expect("checked just above");
+                if !imap::still_there(session).await {
+                    *guard = None;
                 }
             }
             if guard.is_none() {
@@ -288,7 +365,10 @@ macro_rules! with_session {
             }
             let $session = guard.as_mut().expect("session was just set");
             match $body.await {
-                Ok(value) => break Ok(value),
+                Ok(value) => {
+                    connection.touch();
+                    break Ok(value);
+                }
                 Err(err) => {
                     let err: MailError = err;
                     if err.is_connection() {
@@ -376,8 +456,9 @@ pub async fn oauth_refresh(
     if refresh_token.is_empty() || refresh_token.chars().any(|c| c.is_control()) {
         return Err(MailError::input("The saved sign-in is not valid"));
     }
-    state.note_sign_in()?;
-    oauth::refresh(&provider, &refresh_token).await
+    state
+        .sign_in(oauth::refresh(&provider, &refresh_token))
+        .await
 }
 
 /// Sign in and out again, to check settings before they are saved.
@@ -388,8 +469,7 @@ pub async fn mail_test(
     imap: ImapSettings,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    state.note_sign_in()?;
-    let mut session = imap::login(&imap).await?;
+    let mut session = state.sign_in(imap::login(&imap)).await?;
     let _ = tokio::time::timeout(Duration::from_secs(5), session.logout()).await;
     Ok(())
 }
@@ -405,8 +485,7 @@ pub async fn mail_open(
     if let Some(handle) = handle_with(&*state.accounts.lock().await, |open| open.settings == imap) {
         return Ok(handle);
     }
-    state.note_sign_in()?;
-    let session = imap::login(&imap).await?;
+    let session = state.sign_in(imap::login(&imap)).await?;
     let (handle, replaced) = {
         let mut accounts = state.accounts.lock().await;
         let replaced = take_where(&mut accounts, |open| open.settings.same_login(&imap));
@@ -418,8 +497,8 @@ pub async fn mail_open(
             handle.clone(),
             Arc::new(Account {
                 settings: imap,
-                session: Mutex::new(Some(session)),
-                downloads: Mutex::new(None),
+                session: Connection::new(Some(session)),
+                downloads: Connection::new(None),
                 counter: imap::ChangeCounter::default(),
                 watcher: StdMutex::new(None),
             }),
@@ -470,7 +549,55 @@ pub async fn mail_watch(
             app,
             handle,
             account.settings.clone(),
+            false,
         )));
+    }
+    Ok(())
+}
+
+/// Start every account's connections afresh, after the computer woke or the
+/// network changed. Connections that are not in use are dropped (the next
+/// command signs in again), and inbox watchers are restarted and told to
+/// report a change, since mail that arrived meanwhile may not have been
+/// announced. A connection busy with a command is left to finish or time out.
+#[tauri::command]
+pub async fn mail_reconnect(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+) -> Result<(), MailError> {
+    main_only(&window)?;
+    let accounts: Vec<(String, Arc<Account>)> = state
+        .accounts
+        .lock()
+        .await
+        .iter()
+        .map(|(handle, account)| (handle.clone(), account.clone()))
+        .collect();
+    for (handle, account) in accounts {
+        for connection in [&account.session, &account.downloads] {
+            if let Ok(mut slot) = connection.slot.try_lock() {
+                // Dropped, not logged out: the socket is probably dead.
+                slot.take();
+            }
+        }
+        let mut watcher = account.watcher.lock().unwrap_or_else(|e| e.into_inner());
+        // A watcher that ended (refused password) stays ended: restarting it
+        // would sign in again with the same password.
+        let running = watcher
+            .as_ref()
+            .is_some_and(|task| !task.inner().is_finished());
+        if running {
+            if let Some(task) = watcher.take() {
+                task.abort();
+            }
+            *watcher = Some(tauri::async_runtime::spawn(watch::run(
+                app.clone(),
+                handle,
+                account.settings.clone(),
+                true,
+            )));
+        }
     }
     Ok(())
 }
@@ -668,6 +795,8 @@ pub async fn imap_delete(
 }
 
 /// The same change to the flags of several messages in one folder.
+// A command's arguments are the fields the webview sends.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn imap_store_many(
     window: WebviewWindow,
@@ -791,8 +920,7 @@ pub async fn smtp_test(
     smtp: smtp::SmtpSettings,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    state.note_sign_in()?;
-    smtp::test(&smtp).await
+    state.sign_in(smtp::test(&smtp)).await
 }
 
 /// Remember an outgoing server and return the handle `smtp_send` takes. No
@@ -877,8 +1005,8 @@ pub async fn dav_test(
     dav: dav::DavSettings,
 ) -> Result<dav::Found, MailError> {
     main_only(&window)?;
-    state.note_sign_in()?;
-    Ok(dav::discover(&dav, dav::system_connect(), None)
+    Ok(state
+        .sign_in(dav::discover(&dav, dav::system_connect(), None))
         .await?
         .found())
 }
@@ -911,8 +1039,9 @@ pub async fn dav_open(
             return Ok(DavOpened { handle, found });
         }
     }
-    state.note_sign_in()?;
-    let account = dav::discover(&dav, dav::system_connect(), Some(kind)).await?;
+    let account = state
+        .sign_in(dav::discover(&dav, dav::system_connect(), Some(kind)))
+        .await?;
     let found = account.found();
     let mut davs = state.davs.lock().await;
     take_where(&mut davs, |open| {
@@ -1167,6 +1296,25 @@ mod tests {
             assert!(state.note_sign_in().is_ok());
         }
         assert_eq!(state.note_sign_in().unwrap_err().kind, "rate");
+    }
+
+    #[tokio::test]
+    async fn only_failed_sign_ins_count() {
+        let state = MailState::default();
+        for _ in 0..SIGN_INS_PER_MINUTE * 3 {
+            assert!(state
+                .sign_in(async { Ok::<_, MailError>(()) })
+                .await
+                .is_ok());
+        }
+        for _ in 0..SIGN_INS_PER_MINUTE {
+            let failed = state
+                .sign_in(async { Err::<(), _>(MailError::new("auth", "no")) })
+                .await;
+            assert_eq!(failed.unwrap_err().kind, "auth");
+        }
+        let refused = state.sign_in(async { Ok::<_, MailError>(()) }).await;
+        assert_eq!(refused.unwrap_err().kind, "rate");
     }
 
     #[test]

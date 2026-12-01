@@ -701,6 +701,24 @@ describe('errors', () => {
     expect(imapSignInErrorText({ kind: 'local', message: 'x' })).toMatch(/own network/);
     expect(imapSignInErrorText(new Error('boom'))).toBe('boom');
   });
+
+  it('tell a misspelled server from a wrong port', () => {
+    expect(imapSignInErrorText({ kind: 'dns', message: 'Could not find the server' })).toMatch(
+      /No server by that name/,
+    );
+    expect(imapSignInErrorText({ kind: 'refused', message: 'Connection refused' })).toMatch(
+      /not accepting connections on that port/,
+    );
+  });
+
+  it("put the server's own words after a plain lead when it refuses something", () => {
+    expect(imapSignInErrorText({ kind: 'server', message: 'Mailbox is read-only' })).toBe(
+      'The server refused that. (Mailbox is read-only)',
+    );
+    expect(imapSignInErrorText({ kind: 'quota', message: 'Quota exceeded' })).toMatch(
+      /mailbox on the server is full.*Quota exceeded/,
+    );
+  });
 });
 
 // A selection is changed one message at a time by the store, all asked for at

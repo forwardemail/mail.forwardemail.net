@@ -559,7 +559,11 @@ export class ImapBackend implements MailBackend, MailReads {
     } catch (err) {
       if (err instanceof MailEngineError && err.kind === 'stale') return { state: 'gone' };
       if (err instanceof MailEngineError && err.kind === 'auth') return { state: 'rejected' };
-      if (err instanceof MailEngineError && err.kind === 'server') return { state: 'unknown' };
+      // A folder that is not there now may be back after a rename settles;
+      // keep the row rather than prune it on one answer.
+      if (err instanceof MailEngineError && ['server', 'missing'].includes(err.kind)) {
+        return { state: 'unknown' };
+      }
       throw err;
     }
   }
@@ -762,7 +766,9 @@ export class ImapBackend implements MailBackend, MailReads {
       id = await this.appendMessage(target, raw, flags);
     } catch (err) {
       // A server with no Drafts folder yet refuses the save. Make one, once.
-      if (!(err instanceof MailEngineError) || err.kind !== 'server') throw err;
+      // TRYCREATE ("nofolder") says so outright; some servers only say NO.
+      if (!(err instanceof MailEngineError) || !['server', 'nofolder'].includes(err.kind))
+        throw err;
       const known = (await this.loadFolders()).some((f) => folderToRecord(f).path === target);
       if (known) throw err;
       await this.createFolder(target);

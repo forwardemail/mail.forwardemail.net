@@ -1458,6 +1458,7 @@ pub fn run() {
             mail::imap_rows_for,
             mail::imap_search,
             mail::mail_watch,
+            mail::mail_reconnect,
             mail::oauth_providers,
             mail::oauth_sign_in,
             mail::oauth_refresh,
