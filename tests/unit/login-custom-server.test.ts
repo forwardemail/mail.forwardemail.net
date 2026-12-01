@@ -338,3 +338,98 @@ describe('a certificate this computer does not trust', () => {
     expect((h.accounts[0].imap as { trustedCert?: string }).trustedCert).toBe(PRINT);
   });
 });
+
+describe('the provider row', () => {
+  it('sets up an address on your own domain hosted by a provider, without a lookup', async () => {
+    form = mount(Login, {
+      target: document.body,
+      props: { onSuccess: (p: string) => landed.push(p) },
+    });
+    await settle();
+    button('Other email provider').click();
+    await settle();
+    (document.querySelector('[data-preset="fastmail"]') as HTMLButtonElement).click();
+    await settle();
+    type(document.getElementById('login-email') as HTMLInputElement, KIM);
+    type(document.getElementById('login-password') as HTMLInputElement, 'app-password');
+    await settle();
+
+    expect(document.querySelector('[data-preset="fastmail"]')?.getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(byTestId('provider-help')?.textContent).toMatch(/Fastmail needs an app password/);
+
+    await signIn();
+    expect(calls.some((c) => c.cmd === 'mail_autoconfig')).toBe(false);
+    expect(calls[0].args.imap).toMatchObject({ host: 'imap.fastmail.com', username: KIM });
+    expect(landed).toEqual(['/mailbox']);
+  });
+
+  it('turns on "my own network" for Proton Mail Bridge', async () => {
+    form = mount(Login, {
+      target: document.body,
+      props: { onSuccess: (p: string) => landed.push(p) },
+    });
+    await settle();
+    button('Other email provider').click();
+    await settle();
+    (document.querySelector('[data-preset="proton"]') as HTMLButtonElement).click();
+    type(document.getElementById('login-email') as HTMLInputElement, 'ada@proton.me');
+    type(document.getElementById('login-password') as HTMLInputElement, 'bridge-password');
+    await settle();
+    await signIn();
+    expect(calls[0].args.imap).toMatchObject({
+      host: '127.0.0.1',
+      port: 1143,
+      security: 'starttls',
+      allowLocal: true,
+    });
+  });
+});
+
+describe('settings from Thunderbird', () => {
+  it('fill the form from a chosen account, and sign in without a lookup', async () => {
+    engine = (cmd) =>
+      cmd === 'mail_import_thunderbird'
+        ? [
+            {
+              email: KIM,
+              name: 'Kim',
+              imap: {
+                host: 'mail.smallshop.example',
+                port: 143,
+                security: 'starttls',
+                username: 'kim',
+              },
+              smtp: {
+                host: 'mail.smallshop.example',
+                port: 587,
+                security: 'starttls',
+                username: 'kim',
+              },
+            },
+          ]
+        : null;
+    form = mount(Login, {
+      target: document.body,
+      props: { onSuccess: (p: string) => landed.push(p) },
+    });
+    await settle();
+    button('Other email provider').click();
+    await settle();
+    (byTestId('import-thunderbird') as HTMLButtonElement).click();
+    await settle();
+    expect(byTestId('import')?.textContent).toMatch(/Its password is not imported/);
+    (byTestId('import-account') as HTMLButtonElement).click();
+    await settle();
+
+    expect((document.getElementById('login-email') as HTMLInputElement).value).toBe(KIM);
+    expect(document.activeElement?.id).toBe('login-password');
+    type(document.getElementById('login-password') as HTMLInputElement, 'secret');
+    await signIn();
+    const imap = calls.find((c) => c.cmd === 'mail_test')!.args.imap;
+    expect(imap).toMatchObject({ host: 'mail.smallshop.example', port: 143, username: 'kim' });
+    expect(calls.some((c) => c.cmd === 'mail_autoconfig')).toBe(false);
+    expect(landed).toEqual(['/mailbox']);
+  });
+});

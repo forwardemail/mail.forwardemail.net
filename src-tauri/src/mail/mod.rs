@@ -17,8 +17,10 @@
 
 mod autoconfig;
 mod dav;
+mod diagnose;
 mod error;
 mod imap;
+mod import;
 mod lean;
 #[cfg(test)]
 mod live;
@@ -406,6 +408,35 @@ pub async fn mail_autoconfig(
         "Too many lookups. Wait a minute and try again.",
     )?;
     Ok(autoconfig::find(&email, &autoconfig::Live::new()).await)
+}
+
+/// IMAP accounts set up in Thunderbird on this computer, settings only, to
+/// fill the sign-in form (import.rs). No password is read.
+#[tauri::command]
+pub async fn mail_import_thunderbird(
+    window: WebviewWindow,
+) -> Result<Vec<import::Imported>, MailError> {
+    main_only(&window)?;
+    tokio::task::spawn_blocking(import::thunderbird)
+        .await
+        .map_err(|e| MailError::new("engine", e.to_string()))
+}
+
+/// A connection check for one server, stopping before sign-in (diagnose.rs).
+/// Counted with the lookups: it reaches whatever host the page names.
+#[tauri::command]
+pub async fn mail_diagnose(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    target: diagnose::Target,
+) -> Result<diagnose::Report, MailError> {
+    main_only(&window)?;
+    allow(
+        &state.lookups,
+        LOOKUPS_PER_MINUTE,
+        "Too many checks. Wait a minute and try again.",
+    )?;
+    Ok(diagnose::check(&target).await)
 }
 
 /// The providers this build can sign in with through their own sign-in page.

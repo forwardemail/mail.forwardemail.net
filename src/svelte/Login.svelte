@@ -15,11 +15,15 @@
   import { listOAuthProviders, OAUTH_SERVERS, type OAuthProvider } from '../backends/oauth';
   import { probeOpaqueFrameSupport } from '../utils/frame-isolation-probe';
   import { imapSignInErrorText } from '../backends/imap-errors';
+  import { mailText } from '../backends/mail-text';
+  import { importFromThunderbird, type ImportedAccount } from '../backends/import';
   import {
     authFailureHint,
     passwordHint,
+    passwordLinkText,
     providerForAddress,
     providerForHost,
+    PROVIDERS,
     suggestionFromPreset,
   } from '../backends/providers';
   import { tick } from 'svelte';
@@ -91,9 +95,37 @@
   // What is known about the provider from the address alone (no lookup, so
   // nothing leaves the device): whether it needs an app password and where
   // one is made.
+  // A provider picked in the row above the form. It covers an address on
+  // the user's own domain hosted by that provider, which the domain alone
+  // does not show.
+  let chosenProvider = $state<string>('');
+  const PRESET_ROW = ['icloud', 'google', 'microsoft', 'yahoo', 'fastmail', 'proton'];
+  const presetRow = PRESET_ROW.map((id) => PROVIDERS.find((p) => p.id === id)!).filter(Boolean);
+  const chosen = $derived(PROVIDERS.find((p) => p.id === chosenProvider) ?? null);
+
   const provider = $derived(
-    customServer ? providerForAddress((email || '').trim()) || providerForHost(imapHost) : null,
+    customServer
+      ? chosen || providerForAddress((email || '').trim()) || providerForHost(imapHost)
+      : null,
   );
+
+  /** Pick a provider from the row: its servers fill the form, its hint shows. */
+  const choosePreset = async (id: string) => {
+    chosenProvider = chosenProvider === id ? '' : id;
+    certProblem = null;
+    submitError = '';
+    const picked = PROVIDERS.find((p) => p.id === chosenProvider);
+    if (picked?.oauth && oauthProviders.includes(picked.oauth)) {
+      // Signs in through its own page: that button is the way in.
+      await tick();
+      document.querySelector<HTMLButtonElement>(`[data-oauth="${picked.oauth}"]`)?.focus();
+      return;
+    }
+    if (picked?.imap) {
+      serverFields = false;
+      usePreset((email || '').trim() || `you@${picked.domains[0]}`, picked);
+    }
+  };
 
   // Sign-in through a provider's own page (Gmail, Microsoft 365). Offered
   // under the same rule as a custom server, and only for the providers this
@@ -200,17 +232,59 @@
     }
   };
 
+  // Accounts found in Thunderbird, offered to fill the form from.
+  let imported = $state<ImportedAccount[] | null>(null);
+  let importBusy = $state(false);
+  let importNote = $state('');
+
+  const findImports = async () => {
+    importBusy = true;
+    importNote = mailText('import.looking');
+    try {
+      imported = await importFromThunderbird();
+      importNote = imported.length ? mailText('import.pick') : mailText('import.none');
+    } catch (error) {
+      imported = [];
+      importNote = (error as Error)?.message || mailText('import.none');
+    } finally {
+      importBusy = false;
+    }
+  };
+
+  /** Fill the form from an account found in Thunderbird. */
+  const useImported = async (account: ImportedAccount) => {
+    email = account.email;
+    chosenProvider = '';
+    imapHost = account.imap.host;
+    imapPort = String(account.imap.port);
+    imapSecurity = account.imap.security;
+    imapUsername =
+      account.imap.username && account.imap.username.toLowerCase() !== account.email.toLowerCase()
+        ? account.imap.username
+        : '';
+    suggestion = {
+      email: account.email,
+      found: { source: 'import', imap: account.imap, smtp: account.smtp, signInWith: null },
+    };
+    lookupNote = mailText('import.source');
+    serverFields = false;
+    imported = null;
+    importNote = '';
+    await tick();
+    passwordInput?.focus();
+  };
+
   /** Fill the form from the built-in settings of a known provider. */
-  const usePreset = (address: string): boolean => {
-    const found = suggestionFromPreset(providerForAddress(address));
+  const usePreset = (address: string, picked = chosen || providerForAddress(address)): boolean => {
+    const found = suggestionFromPreset(picked);
     if (!found?.imap) return false;
     imapHost = found.imap.host;
     imapPort = String(found.imap.port);
     imapSecurity = found.imap.security;
     imapUsername = '';
-    if (providerForAddress(address)?.local) imapAllowLocal = true;
+    if (picked?.local) imapAllowLocal = true;
     suggestion = { email: address, found };
-    lookupNote = `Settings for ${providerForAddress(address)?.label}.`;
+    lookupNote = mailText('lookupSource.preset', { provider: picked?.label || '' });
     return true;
   };
 
@@ -585,6 +659,85 @@
         </p>
       {/if}
 
+      {#if customServer}
+        <div class="mb-4 grid gap-1.5">
+          <p class="text-xs text-muted-foreground" id="preset-row-label">Your email provider</p>
+          <div
+            class="flex flex-wrap gap-1.5"
+            role="group"
+            aria-labelledby="preset-row-label"
+            data-testid="preset-row"
+          >
+            {#each presetRow as preset (preset.id)}
+              <button
+                type="button"
+                class="rounded-full border px-2.5 py-1 text-xs {chosenProvider === preset.id
+                  ? 'border-primary bg-primary/10 font-medium'
+                  : 'border-border text-muted-foreground hover:text-foreground'}"
+                aria-pressed={chosenProvider === preset.id}
+                data-preset={preset.id}
+                onclick={() => choosePreset(preset.id)}
+              >
+                {preset.id === 'proton' ? 'Proton Bridge' : preset.label}
+              </button>
+            {/each}
+            <button
+              type="button"
+              class="rounded-full border px-2.5 py-1 text-xs {chosenProvider === ''
+                ? 'border-primary bg-primary/10 font-medium'
+                : 'border-border text-muted-foreground hover:text-foreground'}"
+              aria-pressed={chosenProvider === ''}
+              data-preset="other"
+              onclick={() => {
+                chosenProvider = '';
+                suggestion = null;
+                lookupNote = '';
+              }}
+            >
+              Other
+            </button>
+          </div>
+        </div>
+      {/if}
+
+      {#if customServer}
+        <div class="mb-4 grid gap-1.5 text-xs" data-testid="import">
+          {#if imported === null}
+            <button
+              type="button"
+              class="justify-self-start text-fg-link underline-offset-4 hover:underline"
+              disabled={importBusy}
+              data-testid="import-thunderbird"
+              onclick={findImports}
+            >
+              {mailText('import.link')}
+            </button>
+          {/if}
+          {#if importNote}
+            <p class="text-muted-foreground" aria-live="polite">{importNote}</p>
+          {/if}
+          {#if imported?.length}
+            <ul class="grid gap-1">
+              {#each imported as account (account.email)}
+                <li>
+                  <button
+                    type="button"
+                    class="w-full rounded border border-border px-2 py-1.5 text-left hover:bg-accent"
+                    data-testid="import-account"
+                    onclick={() => useImported(account)}
+                  >
+                    <span class="font-medium">{account.email}</span>
+                    <span class="block font-mono text-muted-foreground">
+                      {account.imap.host}:{account.imap.port}
+                    </span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      {/if}
+
       {#if customServer && oauthProviders.length}
         <div class="mb-4 grid gap-2" data-testid="oauth-sign-in">
           {#each oauthProviders as oauth (oauth)}
@@ -665,7 +818,7 @@
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    {provider.password.linkText}
+                    {passwordLinkText(provider)}
                   </a>
                 {/if}
               </p>

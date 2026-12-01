@@ -200,5 +200,134 @@
       "hintComplete": "Completar",
       "hintCancel": "Cancelar"
     }
+  },
+  "mail": {
+    "errors": {
+      "auth": "O servidor não aceitou esse nome de usuário e senha.",
+      "tls": "Não foi possível criar uma conexão segura com o servidor. Verifique a configuração de segurança e a porta.",
+      "timeout": "O servidor não respondeu a tempo. Verifique o nome do servidor e a porta.",
+      "network": "Não foi possível alcançar o servidor. Verifique o nome do servidor e a porta.",
+      "dns": "Nenhum servidor com esse nome foi encontrado. Verifique a grafia do nome do servidor.",
+      "refused": "O servidor não está aceitando conexões nessa porta. Verifique a porta: 993 para TLS ou 143 com STARTTLS (465 ou 587 para envio).",
+      "closed": "O servidor fechou a conexão. Verifique a configuração de segurança e a porta.",
+      "local": "Esse servidor está neste computador ou na sua rede local. Marque \"Este servidor está na minha própria rede\" para usá-lo.",
+      "rate": "Tentativas de login demais. Aguarde um minuto e tente novamente.",
+      "input": "Verifique o nome do servidor, a porta, o nome de usuário e a senha.",
+      "unsupported": "O servidor não oferece login com senha.",
+      "denied": "O login não foi concluído.",
+      "rejected": "O servidor recusou a conexão.",
+      "busy": "O servidor está ocupado. Tente novamente em instantes.",
+      "quota": "A caixa de correio no servidor está cheia.",
+      "missing": "Essa pasta não está no servidor.",
+      "nofolder": "A pasta de destino não está no servidor.",
+      "exists": "Já existe uma pasta com esse nome no servidor.",
+      "server": "O servidor recusou isso.",
+      "cert": "O certificado do servidor não é confiável para este computador.",
+      "cert_changed": "O certificado do servidor mudou desde que você confiou nele. Se quem administra o servidor não o trocou, alguém pode estar interceptando a conexão. Não faça login até saber o motivo.",
+      "fallback": "Falha no login. Tente novamente.",
+      "withDetail": "{lead} ({detail})"
+    },
+    "dav": {
+      "auth": "O {server} não aceitou esse nome de usuário e senha. Alguns provedores pedem uma senha de app para {things}.",
+      "tls": "Não foi possível criar uma conexão segura com o {server}. O endereço precisa começar com https://.",
+      "input": "Verifique o endereço do servidor, o nome de usuário e a senha. O endereço precisa começar com https://.",
+      "unsupported": "Nenhum {server} foi encontrado nesse endereço. Tente o endereço {protocol} exato que seu provedor informa.",
+      "forbidden": "O {server} recusou esta conta.",
+      "conflict": "Isso foi alterado em outro lugar antes. Sua alteração não foi salva.",
+      "quota": "O {server} não tem espaço para isso.",
+      "words": {
+        "calendar": {
+          "server": "servidor de calendário",
+          "things": "calendários"
+        },
+        "contacts": {
+          "server": "servidor de contatos",
+          "things": "contatos"
+        }
+      }
+    },
+    "lookupSource": {
+      "domain": "Configurações publicadas por {domain}.",
+      "directory": "Configurações do diretório público do Thunderbird.",
+      "provider": "Configurações do provedor que hospeda o e-mail de {domain}.",
+      "dns": "Nomes de servidor dos registros DNS de {domain}. Confira antes de fazer login.",
+      "preset": "Configurações para {provider}."
+    },
+    "providers": {
+      "icloud": "O iCloud precisa de uma senha específica de app, não da senha da sua Conta Apple. Crie uma em Início de Sessão e Segurança, Senhas Específicas de Apps (a autenticação de dois fatores precisa estar ativada).",
+      "yahoo": "O Yahoo precisa de uma senha de app, não da senha da sua conta. Crie uma em Segurança da conta, Conexões externas, Criar senha de app.",
+      "aol": "A AOL precisa de uma senha de app, não da senha da sua conta. Crie uma em Segurança da conta, Gerar senha de app.",
+      "fastmail": "O Fastmail precisa de uma senha de app, não da senha da sua conta. Crie uma em Configurações, Privacidade e segurança, Gerenciar senhas de app e acesso. Planos Basic não têm IMAP.",
+      "zoho": "Ative primeiro o acesso IMAP nas configurações do Zoho Mail (Contas de e-mail). Com a autenticação de dois fatores ativada, o Zoho precisa de uma senha de app, criada em Segurança, Senhas de app.",
+      "gmxCom": "Ative primeiro o acesso via POP3 e IMAP nas configurações de e-mail do GMX. Com a autenticação de dois fatores ativada, use uma senha específica de aplicativo, criada em Opções de segurança.",
+      "gmxNet": "Ative primeiro o acesso POP3 e IMAP nas configurações de e-mail do GMX e depois use uma senha de app, criada em Login & Sicherheit, App-Passwörter.",
+      "proton": "O Proton Mail funciona aqui pelo Proton Mail Bridge, que precisa estar em execução neste computador. Use a senha que o Bridge mostra em Detalhes da caixa de correio, não a sua senha do Proton.",
+      "google": "O Gmail recusa a sua senha do Google aqui. Use \"Fazer login com o Google\" acima ou uma senha de app se a sua conta tiver verificação em duas etapas.",
+      "microsoft": "O Outlook.com recusa a sua senha da Microsoft aqui. Use \"Fazer login com a Microsoft\" acima.",
+      "needsApp": "{provider} precisa de uma senha de app aqui, não da senha da sua conta.",
+      "needsBridge": "Use a senha que o Proton Mail Bridge mostra, não a sua senha do Proton."
+    },
+    "providerLinks": {
+      "apple": "Abrir Conta Apple",
+      "yahoo": "Abrir Segurança da conta Yahoo",
+      "aol": "Abrir Segurança da conta AOL",
+      "fastmail": "Abrir configurações de segurança do Fastmail",
+      "zoho": "Abrir senhas de app do Zoho",
+      "howTo": "Como criar uma",
+      "google": "Abrir Senhas de app"
+    },
+    "servers": {
+      "status": {
+        "done": "Configurado",
+        "checking": "Verificando {host}…",
+        "looking": "Procurando…",
+        "found": "Encontrado nos registros DNS do seu domínio",
+        "missing": "Não configurado"
+      },
+      "kinds": {
+        "smtp": "envio",
+        "calendar": "calendário",
+        "contacts": "contatos"
+      },
+      "nothingPublished": {
+        "one": "Nada foi publicado para {what}. Configure manualmente.",
+        "other": "Nada foi publicado para {what}. Configure-os manualmente."
+      }
+    },
+    "diagnose": {
+      "title": "Verificação de conexão",
+      "intro": "Verifica cada servidor até o login. Nenhuma senha é enviada.",
+      "run": "Verificar conexão",
+      "running": "Verificando…",
+      "copy": "Copiar relatório",
+      "copied": "Relatório copiado",
+      "incoming": "E-mail recebido",
+      "sending": "Envio",
+      "steps": {
+        "dns": "Nome do servidor consultado",
+        "connect": "Conectado",
+        "starttls": "STARTTLS aceito",
+        "tls": "Conexão segura",
+        "capabilities": "O servidor respondeu"
+      },
+      "ms": "{ms} ms",
+      "certificate": "Certificado",
+      "certFor": "Para {subject}",
+      "certIssuer": "Emitido por {issuer}",
+      "certExpires": "Válido até {date}",
+      "certSystem": "Confiável para este computador",
+      "certYou": "Confiável por você (impressão digital)",
+      "certNone": "Não confiável",
+      "signIn": "Métodos de login: {methods}",
+      "offers": "Oferece: {list}",
+      "allGood": "Tudo até o login funciona."
+    },
+    "import": {
+      "link": "Importar configurações do Thunderbird",
+      "looking": "Procurando contas do Thunderbird…",
+      "none": "Nenhuma conta IMAP foi encontrada no Thunderbird neste computador.",
+      "pick": "Escolha uma conta. A senha não é importada; digite-a abaixo.",
+      "source": "Configurações do Thunderbird."
+    }
   }
 }

@@ -208,3 +208,75 @@ describe('the Servers list', () => {
     expect(document.body.textContent).toMatch(/Nothing is published for calendar or contacts/);
   });
 });
+
+describe('the connection check', () => {
+  const report = (failAt?: string) => ({
+    steps: ['dns', 'connect', 'tls', 'capabilities'].map((name) => ({
+      name,
+      ok: name !== failAt,
+      ms: 12,
+      detail: name === failAt ? 'The server closed the connection' : '',
+      ...(name === failAt ? { kind: 'closed' } : {}),
+    })),
+    certificate: {
+      subject: 'mail.smallshop.example',
+      issuer: "Let's Encrypt",
+      notAfter: '2027-03-01 00:00:00 UTC',
+      fingerprint: 'AB:CD',
+      trustedBySystem: true,
+      trustedByYou: false,
+    },
+    tlsVersion: 'TLSv1_3',
+    cipher: null,
+    offers: ['IMAP4rev1', 'IDLE'],
+    signIn: ['PLAIN'],
+  });
+
+  it('checks incoming and sending without a password, and copies a report without one', async () => {
+    h.accounts[0].smtp = { ...IMAP, host: 'smtp.smallshop.example', port: 465 };
+    engine = (cmd, args) => {
+      if (cmd !== 'mail_diagnose') return null;
+      const target = args.target as { protocol: string };
+      return report(target.protocol === 'smtp' ? 'tls' : undefined);
+    };
+    let copied = '';
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => void (copied = text) },
+    });
+    await show();
+
+    (document.querySelector('[data-testid="connection-check-run"]') as HTMLButtonElement).click();
+    await settle();
+
+    const checks = calls.filter((c) => c.cmd === 'mail_diagnose').map((c) => c.args.target);
+    expect(checks).toEqual([
+      {
+        protocol: 'imap',
+        host: 'mail.smallshop.example',
+        port: 993,
+        security: 'tls',
+        allowLocal: false,
+      },
+      {
+        protocol: 'smtp',
+        host: 'smtp.smallshop.example',
+        port: 465,
+        security: 'tls',
+        allowLocal: false,
+      },
+    ]);
+    const imap = document.querySelector('[data-testid="connection-check-imap"]')!.textContent!;
+    expect(imap).toMatch(/Everything up to sign-in works/);
+    expect(imap).toMatch(/Issued by Let's Encrypt/);
+    const smtp = document.querySelector('[data-testid="connection-check-smtp"]')!.textContent!;
+    expect(smtp).toMatch(/The server closed the connection/);
+
+    (document.querySelector('[data-testid="connection-check-copy"]') as HTMLButtonElement).click();
+    await settle();
+    expect(copied).toMatch(/IMAP mail\.smallshop\.example:993/);
+    expect(copied).toMatch(/FAIL tls/);
+    expect(copied).not.toContain('pw');
+    expect(toasts).toContain('Report copied');
+  });
+});

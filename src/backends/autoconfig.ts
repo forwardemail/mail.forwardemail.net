@@ -11,6 +11,7 @@
  */
 
 import { invokeEngine } from './engine-bridge';
+import { mailText } from './mail-text';
 import { OAUTH_SERVERS, type OAuthProvider } from './oauth';
 import type { MailSecurity } from './imap-account';
 
@@ -21,7 +22,8 @@ export interface SuggestedServer {
   username: string;
 }
 
-export type SuggestionSource = 'domain' | 'directory' | 'provider' | 'dns';
+/** 'import': from another mail app on this computer (import.ts). */
+export type SuggestionSource = 'domain' | 'directory' | 'provider' | 'dns' | 'import';
 
 export interface MailSuggestion {
   source: SuggestionSource;
@@ -35,6 +37,7 @@ export interface MailSuggestion {
   signInWith: OAuthProvider | null;
 }
 
+// What the engine's lookup may answer with.
 const SOURCES: SuggestionSource[] = ['domain', 'directory', 'provider', 'dns'];
 
 function cleanServer(input: unknown): SuggestedServer | null {
@@ -82,14 +85,6 @@ export function suggestionSourceText(suggestion: MailSuggestion, email: string):
     .trim()
     .split('@')
     .pop();
-  switch (suggestion.source) {
-    case 'domain':
-      return `Settings published by ${domain}.`;
-    case 'directory':
-      return `Settings from Thunderbird's public directory.`;
-    case 'provider':
-      return `Settings for the provider that hosts mail for ${domain}.`;
-    default:
-      return `Server names from the DNS records of ${domain}. Check them before signing in.`;
-  }
+  const key = SOURCES.includes(suggestion.source) ? suggestion.source : 'dns';
+  return mailText(`lookupSource.${key}`, { domain: domain || '' });
 }

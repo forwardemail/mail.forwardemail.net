@@ -493,6 +493,46 @@ fn an_untrusted_certificate_can_be_trusted_by_its_fingerprint_and_no_other() {
 
 #[test]
 #[ignore = "needs the test mail server: pnpm test:mail-engine"]
+fn a_connection_check_goes_up_to_sign_in_and_says_what_it_found() {
+    use super::diagnose::{check, Protocol, Target};
+    run(async {
+        let target = |trusted_cert: Option<String>| Target {
+            protocol: Protocol::Imap,
+            host: "127.0.0.1".into(),
+            port: port("MAIL_TEST_IMAP_TLS_PORT"),
+            security: imap::Security::Tls,
+            allow_local: true,
+            trusted_cert,
+        };
+
+        // Untrusted: it stops at TLS, and still shows the certificate.
+        let first = check(&target(None)).await;
+        let names: Vec<_> = first.steps.iter().map(|s| (s.name, s.ok)).collect();
+        assert_eq!(
+            names,
+            vec![("dns", true), ("connect", true), ("tls", false)]
+        );
+        assert_eq!(first.steps[2].kind, Some("cert"));
+        let cert = first.certificate.expect("the certificate is shown");
+        assert!(!cert.trusted_by_system && !cert.trusted_by_you);
+        assert!(cert.not_after.is_some(), "{cert:?}");
+
+        // Trusted by fingerprint, it reads what the server offers.
+        let second = check(&target(Some(cert.fingerprint.clone()))).await;
+        assert!(second.steps.iter().all(|s| s.ok), "{:?}", second.steps);
+        assert!(second.certificate.unwrap().trusted_by_you);
+        assert!(second.tls_version.is_some());
+        assert!(
+            second.offers.iter().any(|o| o == "IMAP4rev1"),
+            "{:?}",
+            second.offers
+        );
+        assert!(!second.sign_in.is_empty(), "{:?}", second.offers);
+    });
+}
+
+#[test]
+#[ignore = "needs the test mail server: pnpm test:mail-engine"]
 fn changes_flags_and_labels() {
     run(async {
         let mut s = fresh().await;
