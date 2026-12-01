@@ -265,12 +265,38 @@ fn path_of(section: &str) -> Option<Vec<u32>> {
 }
 
 /// A message to read: whole when it is small, without its attachments when
-/// it is large. None when the folder no longer has it.
+/// it is large. None when the folder no longer has it. The app uses
+/// `lean_or_whole`, which leaves a whole download to the downloads
+/// connection; this is the same read on one connection, for the tests.
+#[cfg(test)]
 pub async fn message(
     session: &mut Session,
     folder: &str,
     uid: u32,
 ) -> Result<Option<Vec<u8>>, MailError> {
+    match lean_or_whole(session, folder, uid).await? {
+        Some(Read::Bytes(bytes)) => Ok(Some(bytes)),
+        Some(Read::Whole) => imap::raw(session, folder, uid).await,
+        None => Ok(None),
+    }
+}
+
+/// What `lean_or_whole` read.
+pub enum Read {
+    Bytes(Vec<u8>),
+    /// A large message that has to be downloaded whole after all. The caller
+    /// does that on the downloads connection, so a slow download does not
+    /// hold up the account's other commands.
+    Whole,
+}
+
+/// Like `message`, but a large message that cannot be read without its
+/// attachments is left for the caller to download whole.
+pub async fn lean_or_whole(
+    session: &mut Session,
+    folder: &str,
+    uid: u32,
+) -> Result<Option<Read>, MailError> {
     imap::select(session, folder).await?;
     let fetches: Vec<async_imap::types::Fetch> =
         imap::timed(FETCH_TIMEOUT, "reading the message", async {
@@ -289,8 +315,12 @@ pub async fn message(
         (Some(root), Some(size)) if size > WHOLE_UP_TO => plan(root),
         _ => None,
     };
+    let large = fetch.size.is_some_and(|size| size > WHOLE_UP_TO);
     let (Some(root), Some(wanted)) = (root, wanted) else {
-        return imap::raw(session, folder, uid).await;
+        if large {
+            return Ok(Some(Read::Whole));
+        }
+        return Ok(imap::raw(session, folder, uid).await?.map(Read::Bytes));
     };
     drop(fetches);
 
@@ -337,9 +367,9 @@ pub async fn message(
         .flatten();
     drop(fetches);
     match assembled {
-        Some(message) => Ok(Some(message)),
+        Some(message) => Ok(Some(Read::Bytes(message))),
         // The server left a piece out. Slower, but always right.
-        None => imap::raw(session, folder, uid).await,
+        None => Ok(Some(Read::Whole)),
     }
 }
 

@@ -599,6 +599,10 @@ pub async fn mail_reconnect(
             )));
         }
     }
+    // Calendar and contacts connections kept between requests.
+    for entry in state.davs.lock().await.values() {
+        entry.account.close_kept_connections();
+    }
     Ok(())
 }
 
@@ -611,6 +615,32 @@ pub async fn imap_folders(
     main_only(&window)?;
     let account = state.account(&handle).await?;
     with_session!(account, |s| imap::folders(s))
+}
+
+/// Every UID in a folder (see imap::all_uids).
+#[tauri::command]
+pub async fn imap_all_uids(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    folder: String,
+) -> Result<imap::AllUids, MailError> {
+    main_only(&window)?;
+    let account = state.account(&handle).await?;
+    with_session!(account, |s| imap::all_uids(s, &folder))
+}
+
+/// One folder's counts (see imap::status).
+#[tauri::command]
+pub async fn imap_status(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    folder: String,
+) -> Result<imap::Counts, MailError> {
+    main_only(&window)?;
+    let account = state.account(&handle).await?;
+    with_session!(account, |s| imap::status(s, &folder))
 }
 
 #[tauri::command]
@@ -746,10 +776,18 @@ pub async fn imap_message(
 ) -> Result<tauri::ipc::Response, MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
-    let bytes: Option<Vec<u8>> = with_session!(account, |s| async {
+    let read: Option<lean::Read> = with_session!(account, |s| async {
         imap::check_validity(s, &folder, uid_validity).await?;
-        lean::message(s, &folder, uid).await
+        lean::lean_or_whole(s, &folder, uid).await
     })?;
+    let bytes = match read {
+        Some(lean::Read::Bytes(bytes)) => Some(bytes),
+        Some(lean::Read::Whole) => with_session!(downloads account, |s| async {
+            imap::check_validity(s, &folder, uid_validity).await?;
+            imap::raw(s, &folder, uid).await
+        })?,
+        None => None,
+    };
     bytes
         .map(tauri::ipc::Response::new)
         .ok_or_else(|| MailError::new("missing", "The message is no longer on the server"))

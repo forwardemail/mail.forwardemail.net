@@ -14,7 +14,6 @@ import { Remote } from '../utils/remote';
 import { zonedWallClockToUTC } from '../utils/ical-datetime';
 import { storedDavServerFor } from './dav-account';
 import {
-  davChanges,
   davCollections,
   davCreateCalendar,
   davDelete,
@@ -23,6 +22,7 @@ import {
   davHome,
   davPut,
 } from './dav-engine';
+import { DavCollectionSync } from './dav-sync';
 import { MailEngineError } from './engine-bridge';
 import { imapSettingsFor } from './imap-account';
 import { base64ToBytes, bytesToBase64 } from './imap-mapping';
@@ -279,33 +279,43 @@ function hrefForNewEvent(calendarHref: string, ical: string): string {
   return `${base}${encodeURIComponent(safe).replace(/%40/g, '@')}.ics`;
 }
 
-interface HeldEvent {
-  etag: string | null;
-  record: CalendarEventRecord;
-}
-
-interface SyncState {
-  token: string | null;
-  events: Map<string, HeldEvent>;
-}
+/** How long a calendar listing's sync tokens are trusted to skip a sync. */
+const MARKERS_FRESH_MS = 10_000;
 
 /**
- * The CalDAV calendars of one account. What was read is kept for the life of
- * the page, so opening the calendar again only fetches what changed.
+ * The CalDAV calendars of one account. What was read is kept on this
+ * device (dav-sync.ts), so opening the calendar, now or after a restart,
+ * only fetches what changed.
  */
 export class DavCalendar implements CalendarBackend {
   private readonly account: string;
-  private readonly state = new Map<string, SyncState>();
+  private readonly synced = new Map<string, DavCollectionSync<CalendarEventRecord>>();
   private calendarHrefs: string[] = [];
+  /** Each calendar's own sync token, from the last listing, and when it was read. */
+  private markers = new Map<string, string | null>();
+  private markersAt = 0;
 
   constructor(account: string) {
     this.account = account;
+  }
+
+  private collection(calendarHref: string): DavCollectionSync<CalendarEventRecord> {
+    let sync = this.synced.get(calendarHref);
+    if (!sync) {
+      sync = new DavCollectionSync(this.account, 'calendar', calendarHref, (data, href, etag) =>
+        eventRecordFromIcal(data, href, calendarHref, etag),
+      );
+      this.synced.set(calendarHref, sync);
+    }
+    return sync;
   }
 
   async listCalendars({ isCurrent = () => true }: ListOptions = {}) {
     const collections = await davCollections(this.account, 'calendar');
     if (!isCurrent()) return null;
     this.calendarHrefs = collections.map((c) => c.href);
+    this.markers = new Map(collections.map((c) => [c.href, c.syncToken]));
+    this.markersAt = Date.now();
     return collections
       .sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9))
       .map((c) => ({
@@ -319,39 +329,27 @@ export class DavCalendar implements CalendarBackend {
       }));
   }
 
-  private async sync(calendarHref: string): Promise<CalendarEventRecord[]> {
-    const held = this.state.get(calendarHref) || { token: null, events: new Map() };
-    let changes;
+  private async sync(
+    calendarHref: string,
+    isCurrent: () => boolean,
+  ): Promise<CalendarEventRecord[] | null> {
+    // A listing read just now says which calendars changed. An older one
+    // may not know about changes since, so every calendar is asked. Each
+    // marker serves the one sync right after the listing: a second look
+    // without a new listing asks the server.
+    const fresh = Date.now() - this.markersAt < MARKERS_FRESH_MS;
+    const marker = fresh ? this.markers.get(calendarHref) : null;
+    this.markers.delete(calendarHref);
     try {
-      changes = await davChanges(this.account, 'calendar', calendarHref, held.token);
+      return await this.collection(calendarHref).sync({ marker, isCurrent });
     } catch (err) {
       if (err instanceof MailEngineError && err.kind === 'missing') {
-        this.state.delete(calendarHref);
+        await this.collection(calendarHref).forget();
+        this.synced.delete(calendarHref);
         return [];
       }
       throw err;
     }
-    const next = changes.full ? new Map<string, HeldEvent>() : new Map(held.events);
-    for (const href of changes.deleted) next.delete(href);
-    const toFetch: string[] = [];
-    for (const { href, etag } of changes.changed) {
-      const known = held.events.get(href);
-      if (known && etag && known.etag === etag) next.set(href, known);
-      else toFetch.push(href);
-    }
-    if (toFetch.length) {
-      const fetched = await davGet(this.account, 'calendar', calendarHref, toFetch);
-      for (const item of fetched) {
-        if (!item.data) {
-          next.delete(item.href);
-          continue;
-        }
-        const record = eventRecordFromIcal(item.data, item.href, calendarHref, item.etag);
-        if (record) next.set(item.href, { etag: item.etag, record });
-      }
-    }
-    this.state.set(calendarHref, { token: changes.token, events: next });
-    return [...next.values()].map((e) => e.record);
   }
 
   async listEvents(calendarId: string | null, { isCurrent = () => true }: ListOptions = {}) {
@@ -362,15 +360,16 @@ export class DavCalendar implements CalendarBackend {
     const hrefs = calendarId ? [hrefOfDavId(calendarId)] : this.calendarHrefs;
     const out: CalendarEventRecord[] = [];
     for (const href of hrefs.filter(Boolean)) {
-      out.push(...(await this.sync(href)));
-      if (!isCurrent()) return null;
+      const events = await this.sync(href, isCurrent);
+      if (events === null || !isCurrent()) return null;
+      out.push(...events);
     }
     return out;
   }
 
   /** The etag an event was read with, reading it first if this page never did. */
   private async etagOf(href: string, calendarHref: string): Promise<string | null> {
-    const known = this.state.get(calendarHref)?.events.get(href);
+    const known = this.synced.get(calendarHref)?.get(href);
     if (known?.etag) return known.etag;
     const [fetched] = await davGet(this.account, 'calendar', calendarHref, [href]);
     return fetched?.etag || null;
@@ -396,10 +395,9 @@ export class DavCalendar implements CalendarBackend {
       calendar_id: davId(calendarHref),
       ical: latest,
     };
-    const state = this.state.get(calendarHref);
     // Kept with the old sync token: the next sync reports this change too,
     // and the matching etag means it is not fetched again.
-    state?.events.set(href, { etag: latestEtag, record });
+    await this.synced.get(calendarHref)?.set(href, { etag: latestEtag, record });
     return record;
   }
 
@@ -431,7 +429,7 @@ export class DavCalendar implements CalendarBackend {
     const calendarHref = hrefOfDavId(calendarId) || href.slice(0, href.lastIndexOf('/') + 1);
     const etag = await this.etagOf(href, calendarHref);
     if (etag) await davDelete(this.account, 'calendar', href, etag);
-    this.state.get(calendarHref)?.events.delete(href);
+    await this.synced.get(calendarHref)?.delete(href);
   }
 
   async createCalendar({ name, color }: { name: string; color?: string }) {
@@ -468,7 +466,8 @@ export class DavCalendar implements CalendarBackend {
     const href = hrefOfDavId(id);
     await davDeleteCollection(this.account, 'calendar', href);
     this.calendarHrefs = this.calendarHrefs.filter((h) => h !== href);
-    this.state.delete(href);
+    await this.collection(href).forget();
+    this.synced.delete(href);
   }
 }
 

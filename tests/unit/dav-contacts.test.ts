@@ -21,6 +21,7 @@ vi.mock('../../src/utils/remote', () => ({
 }));
 
 import { setMailEngineForTests } from '../../src/backends/engine-bridge';
+import { setDavSyncStoreForTests } from '../../src/backends/dav-sync';
 import { hrefOfDavId } from '../../src/backends/calendar';
 import {
   contactRecordFromVCard,
@@ -138,7 +139,16 @@ const signInAda = (carddav: Record<string, unknown> | null) => {
   ];
 };
 
+/** Sync state kept in memory, standing in for IndexedDB. */
+const saved = new Map<string, unknown>();
+setDavSyncStoreForTests({
+  get: async (key: string) => structuredClone(saved.get(key)),
+  put: async (key: string, value: unknown) => void saved.set(key, structuredClone(value)),
+  delete: async (key: string) => void saved.delete(key),
+});
+
 beforeEach(() => {
+  saved.clear();
   server = fakeServer();
   setMailEngineForTests(server.invoke);
   h.remoteRequest.mockReset();
@@ -187,6 +197,23 @@ describe('reading', () => {
     server.write(`${BOOK}zoe.vcf`, vcard('zoe', 'Zoe Muller', 'zoe@example.net'));
     server.calls.length = 0;
     expect(names(await backend.listContacts())).toEqual(['Bob Stone', 'Renée Dürr', 'Zoe Muller']);
+    const fetched = server.calls
+      .filter((c) => c.cmd === 'dav_get')
+      .flatMap((c) => c.args.hrefs as string[]);
+    expect(fetched).toEqual([`${BOOK}zoe.vcf`]);
+  });
+
+  it('after the app restarts, asks only for what changed since the last time', async () => {
+    await contactsBackendFor(ADA)!.listContacts();
+    server.write(`${BOOK}zoe.vcf`, vcard('zoe', 'Zoe Muller', 'zoe@example.net'));
+    resetContactsBackend(ADA);
+    server.calls.length = 0;
+
+    expect(names(await contactsBackendFor(ADA)!.listContacts())).toEqual([
+      'Bob Stone',
+      'Renée Dürr',
+      'Zoe Muller',
+    ]);
     const fetched = server.calls
       .filter((c) => c.cmd === 'dav_get')
       .flatMap((c) => c.args.hrefs as string[]);

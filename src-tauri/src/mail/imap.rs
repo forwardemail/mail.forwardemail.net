@@ -18,7 +18,72 @@ use tokio_rustls::client::TlsStream;
 use super::error::MailError;
 use super::net;
 
-pub type Session = async_imap::Session<TlsStream<TcpStream>>;
+type Inner = async_imap::Session<TlsStream<TcpStream>>;
+
+/// A signed-in connection, and what it already knows about the server.
+///
+/// Every command used to ask the server for its capabilities again and open
+/// the folder again, so a delete was SELECT, SELECT, STORE, CAPABILITY,
+/// EXPUNGE. Capabilities do not change once signed in, and a UID and the
+/// folder's UIDVALIDITY cannot change while the folder stays selected (RFC
+/// 3501, 2.3.1.1), so both are kept for as long as the connection lives.
+///
+/// Opening a folder goes through `select_mailbox`, `select_counted` and
+/// `examine` in this module, never `select` on the inner session, so the
+/// folder kept here is the one the server has open.
+pub struct Session {
+    inner: Inner,
+    capabilities: Option<std::collections::HashSet<String>>,
+    selected: Option<Selected>,
+}
+
+/// The folder a connection has open for changes.
+struct Selected {
+    folder: String,
+    uid_validity: Option<u32>,
+}
+
+impl From<Inner> for Session {
+    fn from(inner: Inner) -> Self {
+        Session {
+            inner,
+            capabilities: None,
+            selected: None,
+        }
+    }
+}
+
+impl std::ops::Deref for Session {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.inner
+    }
+}
+
+impl std::ops::DerefMut for Session {
+    fn deref_mut(&mut self) -> &mut Inner {
+        &mut self.inner
+    }
+}
+
+impl Session {
+    /// For IDLE, which takes the connection over. What the session knew
+    /// about the open folder does not survive it.
+    pub(super) fn into_inner(self) -> Inner {
+        self.inner
+    }
+
+    fn remember(&mut self, folder: &str, mailbox: &async_imap::types::Mailbox) {
+        self.selected = Some(Selected {
+            folder: folder.to_string(),
+            uid_validity: mailbox.uid_validity,
+        });
+    }
+
+    fn selected(&self, folder: &str) -> Option<&Selected> {
+        self.selected.as_ref().filter(|s| s.folder == folder)
+    }
+}
 
 /// How long one command may take. A large folder list or a big message on a
 /// slow link needs most of this.
@@ -210,7 +275,7 @@ pub(super) async fn sign_in(
     };
     match tokio::time::timeout(LOGIN_TIMEOUT, attempt).await {
         Err(_) => Err(MailError::timeout("signing in")),
-        Ok(Ok(session)) => Ok(session),
+        Ok(Ok(session)) => Ok(Session::from(session)),
         Ok(Err((err, _client))) => Err(match err {
             async_imap::error::Error::No(text) | async_imap::error::Error::Bad(text) => {
                 MailError::new(login_refusal_kind(&text), text)
@@ -357,6 +422,34 @@ pub async fn folders(session: &mut Session) -> Result<Vec<Folder>, MailError> {
     Ok(out)
 }
 
+/// One folder's counts, as the folder list carries them.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Counts {
+    pub total: u32,
+    pub unseen: Option<u32>,
+    pub uid_validity: Option<u32>,
+    pub uid_next: Option<u32>,
+}
+
+/// One folder's counts, with one STATUS. After the inbox changed, this is
+/// all the folder list needs; reading the whole list sends a STATUS for
+/// every folder, which is more than a hundred on some accounts.
+pub async fn status(session: &mut Session, folder: &str) -> Result<Counts, MailError> {
+    let mailbox = timed(
+        COMMAND_TIMEOUT,
+        "reading a folder",
+        session.status(encode_name(folder), "(MESSAGES UNSEEN UIDVALIDITY UIDNEXT)"),
+    )
+    .await?;
+    Ok(Counts {
+        total: mailbox.exists,
+        unseen: mailbox.unseen,
+        uid_validity: mailbox.uid_validity,
+        uid_next: mailbox.uid_next,
+    })
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
@@ -383,7 +476,11 @@ pub struct Page {
     pub rows: Vec<Row>,
 }
 
-const ROW_QUERY: &str = "(UID FLAGS RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER])";
+/// Only the headers a list row is made from (rowToRecord in
+/// imap-mapping.ts). The whole header block carries DKIM, ARC and Received
+/// lines that can be several kilobytes a message, which made a 250-row page
+/// megabytes long. The reader fetches the full message, headers and all.
+const ROW_QUERY: &str = "(UID FLAGS RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER.FIELDS (DATE SUBJECT FROM TO CC BCC REPLY-TO MESSAGE-ID IN-REPLY-TO REFERENCES CONTENT-TYPE)])";
 
 fn row_from(fetch: &async_imap::types::Fetch) -> Option<Row> {
     let uid = fetch.uid?;
@@ -440,12 +537,16 @@ async fn select_mailbox(
     session: &mut Session,
     folder: &str,
 ) -> Result<async_imap::types::Mailbox, MailError> {
-    timed(
+    // A SELECT that fails leaves no folder open (RFC 3501, 6.3.1).
+    session.selected = None;
+    let mailbox = timed(
         COMMAND_TIMEOUT,
         "opening the folder",
-        session.select(encode_name(folder)),
+        session.inner.select(encode_name(folder)),
     )
-    .await
+    .await?;
+    session.remember(folder, &mailbox);
+    Ok(mailbox)
 }
 
 /// Whether the server counts changes to a folder (CONDSTORE, RFC 7162).
@@ -482,12 +583,15 @@ async fn select_counted(
     if !counter.kept(session).await? {
         return select_mailbox(session, folder).await;
     }
-    timed(
+    session.selected = None;
+    let mailbox = timed(
         COMMAND_TIMEOUT,
         "opening the folder",
-        session.select_condstore(encode_name(folder)),
+        session.inner.select_condstore(encode_name(folder)),
     )
-    .await
+    .await?;
+    session.remember(folder, &mailbox);
+    Ok(mailbox)
 }
 
 /// What changed in a folder since its change counter read `since`.
@@ -592,10 +696,12 @@ pub async fn storage(session: &mut Session) -> Result<Option<Storage>, MailError
 
 /// Open a folder without the right to change it, for watching.
 pub(super) async fn examine(session: &mut Session, folder: &str) -> Result<(), MailError> {
+    // Read-only, so it is not the folder changes can be sent to.
+    session.selected = None;
     timed(
         COMMAND_TIMEOUT,
         "opening the folder",
-        session.examine(encode_name(folder)),
+        session.inner.examine(encode_name(folder)),
     )
     .await
     .map(|_| ())
@@ -618,8 +724,11 @@ pub async fn check_validity(
     let Some(expected) = expected else {
         return Ok(());
     };
-    let mailbox = select_mailbox(session, folder).await?;
-    if validity_matches(mailbox.uid_validity, expected) {
+    let current = match session.selected(folder) {
+        Some(open) => open.uid_validity,
+        None => select_mailbox(session, folder).await?.uid_validity,
+    };
+    if validity_matches(current, expected) {
         Ok(())
     } else {
         Err(MailError::new(
@@ -634,7 +743,12 @@ fn validity_matches(current: Option<u32>, expected: u32) -> bool {
     current.is_none_or(|current| current == expected)
 }
 
+/// Open a folder for changes, unless it is open already. For commands that
+/// need the folder open but not its counts; a list reads the counts fresh.
 pub(super) async fn select(session: &mut Session, folder: &str) -> Result<(), MailError> {
+    if session.selected(folder).is_some() {
+        return Ok(());
+    }
     select_mailbox(session, folder).await.map(|_| ())
 }
 
@@ -677,6 +791,40 @@ pub async fn rows_for(
     out.rows = fetches.iter().filter_map(row_from).collect();
     out.rows.sort_by(|a, b| b.uid.cmp(&a.uid));
     Ok(out)
+}
+
+/// Every UID in a folder, and the UIDVALIDITY they go with.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AllUids {
+    pub uid_validity: Option<u32>,
+    pub uids: Vec<u32>,
+}
+
+/// Every message in a folder, by UID, with one UID SEARCH ALL. Comparing
+/// this with the cache finds what was deleted elsewhere; the server does not
+/// report removals any other way short of QRESYNC, and reading every header
+/// again to find them took minutes on a large folder.
+pub async fn all_uids(session: &mut Session, folder: &str) -> Result<AllUids, MailError> {
+    // Opened again for the folder's current state, not the one kept.
+    let mailbox = select_mailbox(session, folder).await?;
+    let mut uids: Vec<u32> = if mailbox.exists == 0 {
+        Vec::new()
+    } else {
+        timed(
+            COMMAND_TIMEOUT,
+            "listing messages",
+            session.uid_search("ALL"),
+        )
+        .await?
+        .into_iter()
+        .collect()
+    };
+    uids.sort_unstable();
+    Ok(AllUids {
+        uid_validity: mailbox.uid_validity,
+        uids,
+    })
 }
 
 /// What to look for in a folder. Every field given must match.
@@ -1138,9 +1286,29 @@ pub async fn store_many(
     store_set(session, &set, &add, &remove).await
 }
 
+/// Asked once per connection: capabilities do not change after sign-in.
 pub(super) async fn has_capability(session: &mut Session, name: &str) -> Result<bool, MailError> {
-    let capabilities = timed(COMMAND_TIMEOUT, "asking the server", session.capabilities()).await?;
-    Ok(capabilities.has_str(name))
+    if session.capabilities.is_none() {
+        let answer = timed(
+            COMMAND_TIMEOUT,
+            "asking the server",
+            session.inner.capabilities(),
+        )
+        .await?;
+        session.capabilities = Some(
+            answer
+                .iter()
+                .filter_map(|c| match c {
+                    async_imap::types::Capability::Atom(name) => Some(name.to_ascii_uppercase()),
+                    _ => None,
+                })
+                .collect(),
+        );
+    }
+    Ok(session
+        .capabilities
+        .as_ref()
+        .is_some_and(|known| known.contains(&name.to_ascii_uppercase())))
 }
 
 async fn expunge_uid(session: &mut Session, uid: u32) -> Result<(), MailError> {
@@ -1397,6 +1565,7 @@ pub async fn create_folder(session: &mut Session, path: &str) -> Result<(), Mail
 }
 
 pub async fn rename_folder(session: &mut Session, from: &str, to: &str) -> Result<(), MailError> {
+    session.selected = None;
     timed(
         COMMAND_TIMEOUT,
         "renaming the folder",
@@ -1407,12 +1576,7 @@ pub async fn rename_folder(session: &mut Session, from: &str, to: &str) -> Resul
 
 pub async fn delete_folder(session: &mut Session, path: &str) -> Result<(), MailError> {
     // A selected folder cannot be deleted on some servers.
-    let _ = timed(
-        COMMAND_TIMEOUT,
-        "closing the folder",
-        session.examine("INBOX"),
-    )
-    .await;
+    let _ = examine(session, "INBOX").await;
     timed(
         COMMAND_TIMEOUT,
         "deleting the folder",

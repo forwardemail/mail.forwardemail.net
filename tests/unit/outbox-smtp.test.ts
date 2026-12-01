@@ -302,6 +302,43 @@ describe('an account on a custom IMAP server', () => {
     expect(only('imap_append')).toEqual([]);
   });
 
+  it('leaves the Sent copy to Microsoft 365 too', async () => {
+    h.accounts = [
+      {
+        email: 'ada@example.com',
+        kind: 'imap',
+        imap: { ...IMAP, host: 'outlook.office365.com' },
+        smtp: { ...SMTP, host: 'smtp.office365.com' },
+      },
+    ];
+    await queueEmail(email, { skipProcess: true });
+    expect(await processOutbox()).toMatchObject({ sent: 1 });
+    expect(only('imap_append')).toEqual([]);
+  });
+
+  it('does not save a second copy when another server already filed one', async () => {
+    h.accounts = [{ email: 'ada@example.com', kind: 'imap', imap: IMAP, smtp: SMTP }];
+    h.folders = [{ path: 'Sent Items', specialUse: '\\Sent' }];
+    setMailEngineForTests(async (cmd, args = {}) => {
+      calls.push({ cmd, args });
+      if (cmd === 'smtp_open') return 'smtp-handle-1';
+      if (cmd === 'mail_open') return 'imap-handle-1';
+      if (cmd === 'imap_folders') {
+        return [{ path: 'Sent Items', delimiter: '/', specialUse: '\\Sent' }];
+      }
+      if (cmd === 'imap_search') return { uids: [41], uidValidity: 9 };
+      return null;
+    });
+    await queueEmail(email, { skipProcess: true });
+    expect(await processOutbox()).toMatchObject({ sent: 1 });
+
+    expect(only('imap_search')[0].args).toMatchObject({
+      folder: 'Sent Items',
+      query: { messageId: '<n1@example.com>' },
+    });
+    expect(only('imap_append')).toEqual([]);
+  });
+
   it('cannot send until it has an outgoing server, and says so', async () => {
     h.accounts = [{ email: 'ada@example.com', kind: 'imap', imap: IMAP }];
     await queueEmail(email, { skipProcess: true });

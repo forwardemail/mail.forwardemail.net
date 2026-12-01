@@ -209,6 +209,8 @@ pub struct DavAccount {
     challenged: Challenged,
     allow_local: bool,
     connect: Connect,
+    /// Connections kept open between requests.
+    pool: Pool,
     calendars: Option<Home>,
     contacts: Option<Home>,
 }
@@ -249,6 +251,12 @@ impl DavAccount {
         })
     }
 
+    /// Close the connections kept between requests. They are probably dead
+    /// after the computer slept or the network changed.
+    pub fn close_kept_connections(&self) {
+        self.pool.clear();
+    }
+
     /// An href from the webview, checked to be inside the home set.
     fn inside<'a>(&self, kind: Kind, href: &'a str) -> Result<(&Home, &'a str), MailError> {
         let home = self.home(kind)?;
@@ -274,6 +282,7 @@ impl DavAccount {
             .map_err(|e| MailError::new("input", e.to_string()))?;
         let (parts, body) = send_signed_in(
             &self.connect,
+            &self.pool,
             &self.authorization,
             &self.challenged,
             self.allow_local,
@@ -372,6 +381,7 @@ impl DavAccount {
             .map_err(|e| MailError::new("input", e.to_string()))?;
         let (parts, body) = send_signed_in(
             &self.connect,
+            &self.pool,
             &self.authorization,
             &self.challenged,
             self.allow_local,
@@ -769,29 +779,127 @@ fn copy_request(request: &Request<String>) -> Result<Request<String>, MailError>
 /// remembered for the account, so later requests to it cost one round trip.
 async fn send_signed_in(
     connect: &Connect,
+    pool: &Pool,
     authorization: &str,
     challenged: &Challenged,
     allow_local: bool,
     origin: &Origin,
     request: Request<String>,
 ) -> Result<(http::response::Parts, Bytes), MailError> {
+    let link = Link {
+        connect,
+        pool,
+        allow_local,
+    };
     if challenged.has(origin) {
-        return send(connect, Some(authorization), allow_local, origin, request).await;
+        return send(&link, Some(authorization), origin, request).await;
     }
     let again = copy_request(&request)?;
-    let (parts, body) = send(connect, None, allow_local, origin, request).await?;
+    let (parts, body) = send(&link, None, origin, request).await?;
     if parts.status != StatusCode::UNAUTHORIZED {
         return Ok((parts, body));
     }
     challenged.add(origin);
-    send(connect, Some(authorization), allow_local, origin, again).await
+    send(&link, Some(authorization), origin, again).await
+}
+
+/// How `send` reaches a host.
+struct Link<'a> {
+    connect: &'a Connect,
+    pool: &'a Pool,
+    allow_local: bool,
+}
+
+type Sender = hyper::client::conn::http1::SendRequest<Full<Bytes>>;
+
+/// An open connection to a host, with the task that drives it.
+struct Open {
+    sender: Sender,
+    driver: tokio::task::JoinHandle<()>,
+    since: std::time::Instant,
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        // Ending the driver closes the connection.
+        self.driver.abort();
+    }
+}
+
+/// How long an unused connection is kept. Servers commonly close theirs
+/// after 5 to 60 seconds; a sync is many requests in a row, then nothing
+/// for minutes.
+const KEEP_OPEN: Duration = Duration::from_secs(30);
+/// Connections kept per host. A sync sends one request at a time.
+const KEEP_PER_HOST: usize = 2;
+
+/// Connections an account keeps open between requests, by host. Each
+/// request used to open its own, which is a TCP and TLS handshake every
+/// time: a sync of ten calendars was more than twenty of them.
+#[derive(Clone, Default)]
+struct Pool(Arc<std::sync::Mutex<std::collections::HashMap<Origin, Vec<Open>>>>);
+
+impl Pool {
+    fn take(&self, origin: &Origin) -> Option<Open> {
+        let mut kept = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let list = kept.get_mut(origin)?;
+        while let Some(open) = list.pop() {
+            if open.since.elapsed() < KEEP_OPEN && !open.sender.is_closed() {
+                return Some(open);
+            }
+        }
+        None
+    }
+
+    fn put(&self, origin: &Origin, mut open: Open) {
+        if open.sender.is_closed() {
+            return;
+        }
+        open.since = std::time::Instant::now();
+        let mut kept = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let list = kept.entry(origin.clone()).or_default();
+        if list.len() < KEEP_PER_HOST {
+            list.push(open);
+        }
+    }
+
+    /// Close every kept connection (they may be dead after sleep).
+    fn clear(&self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
+
+async fn open_connection(link: &Link<'_>, origin: &Origin) -> Result<Open, MailError> {
+    let stream = (link.connect)(origin.host.clone(), origin.port, link.allow_local).await?;
+    let (sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+        .await
+        .map_err(|e| MailError::new("network", e.to_string()))?;
+    let driver = tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    Ok(Open {
+        sender,
+        driver,
+        since: std::time::Instant::now(),
+    })
+}
+
+/// A kept connection that is still usable, or a new one.
+async fn ready_connection(link: &Link<'_>, origin: &Origin) -> Result<(Open, bool), MailError> {
+    while let Some(mut open) = link.pool.take(origin) {
+        // A connection the server closed while it was kept fails here,
+        // before anything is sent on it.
+        if open.sender.ready().await.is_ok() {
+            return Ok((open, true));
+        }
+    }
+    Ok((open_connection(link, origin).await?, false))
 }
 
 /// Send one request to `origin` and read the whole reply.
 async fn send(
-    connect: &Connect,
+    link: &Link<'_>,
     authorization: Option<&str>,
-    allow_local: bool,
     origin: &Origin,
     request: Request<String>,
 ) -> Result<(http::response::Parts, Bytes), MailError> {
@@ -835,27 +943,39 @@ async fn send(
         header::USER_AGENT,
         http::HeaderValue::from_static("ForwardEmail"),
     );
-    let request = Request::from_parts(parts, Full::new(Bytes::from(body)));
+    let request = Request::from_parts(parts, body);
+    let full = |request: Request<String>| request.map(|body| Full::new(Bytes::from(body)));
 
     let exchange = async {
-        let stream = connect(origin.host.clone(), origin.port, allow_local).await?;
-        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
-            .await
-            .map_err(|e| MailError::new("network", e.to_string()))?;
-        let driver = tokio::spawn(async move {
-            let _ = connection.await;
-        });
-        let response: Response<hyper::body::Incoming> = sender
-            .send_request(request)
-            .await
-            .map_err(|e| MailError::new("network", e.to_string()))?;
+        let (mut open, kept) = ready_connection(link, origin).await?;
+        // A kept connection can still be closed by the server just as the
+        // request goes out. Every request here is safe to send again (a
+        // create carries If-None-Match, a change carries the etag it was
+        // based on), so it is, once, on a new connection.
+        let again = if kept {
+            Some(copy_request(&request)?)
+        } else {
+            None
+        };
+        let response: Response<hyper::body::Incoming> =
+            match open.sender.send_request(full(request)).await {
+                Ok(response) => response,
+                Err(_) if again.is_some() => {
+                    open = open_connection(link, origin).await?;
+                    open.sender
+                        .send_request(full(again.expect("checked above")))
+                        .await
+                        .map_err(|e| MailError::new("network", e.to_string()))?
+                }
+                Err(e) => return Err(MailError::new("network", e.to_string())),
+            };
         let (parts, body) = response.into_parts();
         let body = Limited::new(body, MAX_REPLY_BYTES)
             .collect()
             .await
             .map_err(|_| MailError::new("server", "The server's reply was too large or cut off"))?
             .to_bytes();
-        driver.abort();
+        link.pool.put(origin, open);
         Ok::<_, MailError>((parts, body))
     };
     tokio::time::timeout(REQUEST_TIMEOUT, exchange)
@@ -867,6 +987,7 @@ async fn send(
 /// other https hosts. Returns the hrefs and every host the request reached.
 async fn find_hrefs(
     connect: &Connect,
+    pool: &Pool,
     authorization: &str,
     challenged: &Challenged,
     allow_local: bool,
@@ -883,6 +1004,7 @@ async fn find_hrefs(
             .map_err(|e| MailError::new("input", e.to_string()))?;
         let (parts, body) = send_signed_in(
             connect,
+            pool,
             authorization,
             challenged,
             allow_local,
@@ -960,6 +1082,7 @@ pub async fn discover(
     settings.validate()?;
     let authorization = settings.authorization();
     let challenged = Challenged::default();
+    let pool = Pool::default();
     let allow_local = settings.allow_local;
     let start = settings.start()?;
 
@@ -981,6 +1104,7 @@ pub async fn discover(
     for candidate in &candidates {
         match find_hrefs(
             &connect,
+            &pool,
             &authorization,
             &challenged,
             allow_local,
@@ -1034,12 +1158,14 @@ pub async fn discover(
         challenged,
         allow_local,
         connect,
+        pool,
         calendars: None,
         contacts: None,
     };
     if only != Some(Kind::Contacts) {
         if let Ok((hrefs, origin)) = find_hrefs(
             &account.connect,
+            &account.pool,
             &account.authorization,
             &account.challenged,
             allow_local,
@@ -1056,6 +1182,7 @@ pub async fn discover(
     if only != Some(Kind::Calendar) {
         if let Ok((hrefs, origin)) = find_hrefs(
             &account.connect,
+            &account.pool,
             &account.authorization,
             &account.challenged,
             allow_local,
@@ -1175,6 +1302,7 @@ mod tests {
             challenged: Challenged::default(),
             allow_local: false,
             connect: system_connect(),
+            pool: Pool::default(),
             calendars: Some(Home {
                 origin: Origin {
                     host: "dav.example.com".into(),

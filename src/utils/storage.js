@@ -90,7 +90,8 @@ const META_EXACT_KEY_PREFIXES = [
   'calendars_',
   'calendar_prefs_',
 ];
-const META_KEY_PREFIXES = ['saved_search_', 'att_blob_', 'calendar_events_'];
+// dav_sync_: calendar and contacts sync state (src/backends/dav-sync.ts).
+const META_KEY_PREFIXES = ['saved_search_', 'att_blob_', 'calendar_events_', 'dav_sync_'];
 const ATTACHMENT_MANIFEST_KEY = 'att_cache_manifest';
 
 const accountKeyVariants = (email) =>

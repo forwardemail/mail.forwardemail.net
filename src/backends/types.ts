@@ -136,6 +136,13 @@ export interface MailReads {
    */
   getMessage(id: MessageId, opts?: { folder?: string; raw?: boolean }): Promise<ServerRecord>;
   checkMessage(id: MessageId): Promise<MessageCheck>;
+  /**
+   * The id of every message in a folder, in one request, where the server
+   * can say that cheaply (IMAP: UID SEARCH ALL). Cached rows not among them
+   * were removed on the server. Null when it cannot be answered; then the
+   * sync falls back to walking the folder and checking ids one by one.
+   */
+  listIds?(folder: string): Promise<string[] | null>;
 }
 
 /**
