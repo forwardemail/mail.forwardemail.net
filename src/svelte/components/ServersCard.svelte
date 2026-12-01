@@ -13,10 +13,12 @@
   import * as Card from '$lib/components/ui/card';
   import OutgoingServerCard from './OutgoingServerCard.svelte';
   import DavServerCard from './DavServerCard.svelte';
+  import ConnectionCheck from './ConnectionCheck.svelte';
   import type { ImapSettings } from '../../backends/imap-account';
   import { smtpSettingsFor } from '../../backends/smtp-account';
   import { capabilitiesVersion } from '../../backends/capabilities';
   import { findMailSettings, type SuggestedServer } from '../../backends/autoconfig';
+  import { mailText, orList } from '../../backends/mail-text';
   import {
     finishAccountSetup,
     setupFor,
@@ -61,18 +63,34 @@
 
   const missing = $derived(KINDS.filter((k) => setup[k].state !== 'done'));
 
+  // The servers the connection check looks at: incoming, and sending once
+  // it is set up. Calendar and contacts are web servers, checked when saved.
+  const checkTargets = $derived.by(() => {
+    void $capabilitiesVersion;
+    void setup;
+    const outgoing = smtpSettingsFor(account);
+    return [
+      { label: mailText('diagnose.incoming'), protocol: 'imap' as const, settings: incoming },
+      ...(outgoing
+        ? [{ label: mailText('diagnose.sending'), protocol: 'smtp' as const, settings: outgoing }]
+        : []),
+    ];
+  });
+
   const statusText = (item: SetupState): string => {
     switch (item.state) {
       case 'done':
-        return 'Set up';
+        return mailText('servers.status.done');
       case 'checking':
-        return item.host ? `Checking ${item.host}…` : 'Looking…';
+        return item.host
+          ? mailText('servers.status.checking', { host: item.host })
+          : mailText('servers.status.looking');
       case 'found':
-        return "Found in your domain's DNS records";
+        return mailText('servers.status.found');
       case 'failed':
         return item.message;
       default:
-        return 'Not set up';
+        return mailText('servers.status.missing');
     }
   };
 
@@ -131,7 +149,10 @@
       const after = setupFor(account, get(setupProgress));
       const left = KINDS.filter((k) => after[k].state === 'missing');
       lookupNote = left.length
-        ? `Nothing is published for ${left.map((k) => ROWS[k].label.toLowerCase()).join(' or ')}. Set ${left.length > 1 ? 'them' : 'it'} up by hand.`
+        ? mailText('servers.nothingPublished', {
+            count: left.length,
+            what: orList(left.map((k) => mailText(`servers.kinds.${k}`))),
+          })
         : '';
     } finally {
       busy = '';
@@ -272,6 +293,11 @@
         {/if}
       </section>
     {/each}
+
+    <section class="space-y-2 px-6 py-3" data-testid="servers-check">
+      <p class="text-sm font-medium">{mailText('diagnose.title')}</p>
+      <ConnectionCheck targets={checkTargets} {onToast} />
+    </section>
 
     {#if missing.length}
       <div class="flex flex-wrap items-center gap-3 px-6 py-3">

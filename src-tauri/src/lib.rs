@@ -1461,6 +1461,8 @@ pub fn run() {
             mail::imap_search,
             mail::mail_watch,
             mail::mail_reconnect,
+            mail::mail_diagnose,
+            mail::mail_import_thunderbird,
             mail::oauth_providers,
             mail::oauth_sign_in,
             mail::oauth_refresh,

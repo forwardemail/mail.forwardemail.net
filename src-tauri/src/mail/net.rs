@@ -106,7 +106,11 @@ pub fn valid_host(host: &str) -> bool {
 /// Resolve the host to the addresses to connect to. Connections are made to
 /// these exact addresses, so a second DNS answer cannot swap in a local one
 /// after the check. Every address is checked, not just the first.
-async fn resolve(host: &str, port: u16, allow_local: bool) -> Result<Vec<SocketAddr>, MailError> {
+pub(super) async fn resolve(
+    host: &str,
+    port: u16,
+    allow_local: bool,
+) -> Result<Vec<SocketAddr>, MailError> {
     if !valid_host(host) {
         return Err(MailError::input("That is not a valid server name"));
     }
@@ -157,7 +161,10 @@ fn keep_alive(stream: &TcpStream) {
 /// attempts share one deadline: each gets an equal share of the time that is
 /// left, so an address that never answers cannot use up the time for the
 /// ones after it, and the last one gets whatever remains.
-async fn connect_any(addrs: &[SocketAddr], within: Duration) -> Result<TcpStream, MailError> {
+pub(super) async fn connect_any(
+    addrs: &[SocketAddr],
+    within: Duration,
+) -> Result<TcpStream, MailError> {
     let deadline = tokio::time::Instant::now() + within;
     let mut last = MailError::new("network", "Could not find the server");
     for (i, addr) in addrs.iter().enumerate() {
@@ -279,7 +286,15 @@ fn same_fingerprint(a: &str, b: &str) -> bool {
 struct Checked {
     system: Arc<dyn ServerCertVerifier>,
     trusted: Option<String>,
-    seen: Arc<std::sync::Mutex<Option<String>>>,
+    seen: Arc<std::sync::Mutex<Seen>>,
+}
+
+/// The certificate a server showed, and what the system made of it.
+#[derive(Debug, Default, Clone)]
+pub struct Seen {
+    /// The server's own certificate, DER.
+    pub der: Option<Vec<u8>>,
+    pub system_trusted: Option<bool>,
 }
 
 impl ServerCertVerifier for Checked {
@@ -292,14 +307,18 @@ impl ServerCertVerifier for Checked {
         now: UnixTime,
     ) -> Result<ServerCertVerified, TlsError> {
         let print = fingerprint(end_entity.as_ref());
-        *self.seen.lock().unwrap_or_else(|e| e.into_inner()) = Some(print.clone());
-        match self.system.verify_server_cert(
+        let verdict = self.system.verify_server_cert(
             end_entity,
             intermediates,
             server_name,
             ocsp_response,
             now,
-        ) {
+        );
+        *self.seen.lock().unwrap_or_else(|e| e.into_inner()) = Seen {
+            der: Some(end_entity.as_ref().to_vec()),
+            system_trusted: Some(verdict.is_ok()),
+        };
+        match verdict {
             Ok(verified) => Ok(verified),
             Err(_)
                 if self
@@ -338,7 +357,7 @@ impl ServerCertVerifier for Checked {
 
 fn tls_config(
     trusted: Option<&str>,
-    seen: Arc<std::sync::Mutex<Option<String>>>,
+    seen: Arc<std::sync::Mutex<Seen>>,
 ) -> Result<Arc<ClientConfig>, MailError> {
     let verifier = Checked {
         system: system_verifier()?,
@@ -395,9 +414,30 @@ pub async fn upgrade(
     stream: TcpStream,
     trusted: Option<&str>,
 ) -> Result<TlsStream<TcpStream>, MailError> {
+    upgrade_seen(host, stream, trusted).await.0
+}
+
+/// `upgrade`, and the certificate the server showed whether or not it was
+/// accepted (for the connection check in diagnose.rs).
+pub async fn upgrade_seen(
+    host: &str,
+    stream: TcpStream,
+    trusted: Option<&str>,
+) -> (Result<TlsStream<TcpStream>, MailError>, Seen) {
+    let seen = Arc::new(std::sync::Mutex::new(Seen::default()));
+    let result = secure(host, stream, trusted, seen.clone()).await;
+    let seen = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    (result, seen)
+}
+
+async fn secure(
+    host: &str,
+    stream: TcpStream,
+    trusted: Option<&str>,
+    seen: Arc<std::sync::Mutex<Seen>>,
+) -> Result<TlsStream<TcpStream>, MailError> {
     let name = ServerName::try_from(host.to_string())
         .map_err(|_| MailError::input("That is not a valid server name"))?;
-    let seen = Arc::new(std::sync::Mutex::new(None));
     let connector = TlsConnector::from(tls_config(trusted, seen.clone())?);
     let result = tokio::time::timeout(CONNECT_TIMEOUT, connector.connect(name, stream))
         .await
@@ -413,7 +453,11 @@ pub async fn upgrade(
         match refused {
             Some(reason) => certificate_error(
                 &reason,
-                seen.lock().unwrap_or_else(|e| e.into_inner()).take(),
+                seen.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .der
+                    .as_deref()
+                    .map(fingerprint),
                 trusted,
             ),
             None => MailError::new("tls", format!("The connection could not be secured: {e}")),

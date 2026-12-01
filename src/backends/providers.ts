@@ -16,6 +16,7 @@
  */
 
 import type { MailSuggestion, SuggestedServer } from './autoconfig';
+import { mailText } from './mail-text';
 import type { OAuthProvider } from './oauth';
 
 export interface MailProvider {
@@ -32,10 +33,11 @@ export interface MailProvider {
      * normal: the account password, once IMAP is switched on.
      */
     kind: 'app' | 'bridge' | 'normal';
-    /** What to do, in one sentence. */
-    steps: string;
+    /** What to do: the key of its message under mail.providers in the locales. */
+    text: string;
     url?: string;
-    linkText?: string;
+    /** The link's words: the key under mail.providerLinks. */
+    link?: string;
   };
   imap?: SuggestedServer;
   smtp?: SuggestedServer;
@@ -60,10 +62,9 @@ export const PROVIDERS: MailProvider[] = [
     imapHost: 'imap.mail.me.com',
     password: {
       kind: 'app',
-      steps:
-        'iCloud needs an app-specific password, not your Apple Account password. Make one under Sign-In and Security, App-Specific Passwords (two-factor sign-in must be on).',
+      text: 'icloud',
       url: 'https://account.apple.com',
-      linkText: 'Open Apple Account',
+      link: 'apple',
     },
     imap: server('imap.mail.me.com', 993, 'tls'),
     smtp: server('smtp.mail.me.com', 587, 'starttls'),
@@ -75,10 +76,9 @@ export const PROVIDERS: MailProvider[] = [
     imapHost: 'imap.mail.yahoo.com',
     password: {
       kind: 'app',
-      steps:
-        'Yahoo needs an app password, not your account password. Make one under Account Security, External connections, Create app password.',
+      text: 'yahoo',
       url: 'https://login.yahoo.com/account/security',
-      linkText: 'Open Yahoo Account Security',
+      link: 'yahoo',
     },
     imap: server('imap.mail.yahoo.com', 993, 'tls'),
     smtp: server('smtp.mail.yahoo.com', 465, 'tls'),
@@ -90,10 +90,9 @@ export const PROVIDERS: MailProvider[] = [
     imapHost: 'imap.aol.com',
     password: {
       kind: 'app',
-      steps:
-        'AOL needs an app password, not your account password. Make one under Account Security, Generate app password.',
+      text: 'aol',
       url: 'https://login.aol.com/myaccount/security',
-      linkText: 'Open AOL Account Security',
+      link: 'aol',
     },
     imap: server('imap.aol.com', 993, 'tls'),
     smtp: server('smtp.aol.com', 465, 'tls'),
@@ -105,10 +104,9 @@ export const PROVIDERS: MailProvider[] = [
     imapHost: 'imap.fastmail.com',
     password: {
       kind: 'app',
-      steps:
-        'Fastmail needs an app password, not your account password. Make one under Settings, Privacy & Security, Manage app passwords and access. Basic plans have no IMAP.',
+      text: 'fastmail',
       url: 'https://app.fastmail.com/settings/security',
-      linkText: 'Open Fastmail security settings',
+      link: 'fastmail',
     },
     imap: server('imap.fastmail.com', 993, 'tls'),
     smtp: server('smtp.fastmail.com', 465, 'tls'),
@@ -120,10 +118,9 @@ export const PROVIDERS: MailProvider[] = [
     imapHost: 'imap.zoho.com',
     password: {
       kind: 'normal',
-      steps:
-        'Turn on IMAP Access in Zoho Mail settings (Mail Accounts) first. With two-factor sign-in on, Zoho needs an app password, made under Security, App Passwords.',
+      text: 'zoho',
       url: 'https://accounts.zoho.com/home#security/app_password',
-      linkText: 'Open Zoho app passwords',
+      link: 'zoho',
     },
     imap: server('imap.zoho.com', 993, 'tls'),
     smtp: server('smtp.zoho.com', 465, 'tls'),
@@ -135,10 +132,9 @@ export const PROVIDERS: MailProvider[] = [
     imapHost: 'imap.gmx.com',
     password: {
       kind: 'normal',
-      steps:
-        'Turn on access via POP3 and IMAP in GMX email settings first. With two-factor sign-in on, use an application-specific password, made under Security Options.',
+      text: 'gmxCom',
       url: 'https://support.gmx.com/security/2fa/application-specific-passwords.html',
-      linkText: 'How to make one',
+      link: 'howTo',
     },
     imap: server('imap.gmx.com', 993, 'tls'),
     smtp: server('mail.gmx.com', 587, 'starttls'),
@@ -150,10 +146,9 @@ export const PROVIDERS: MailProvider[] = [
     imapHost: 'imap.gmx.net',
     password: {
       kind: 'app',
-      steps:
-        'Turn on POP3 and IMAP access in GMX email settings first, then use an app password, made under Login & Sicherheit, App-Passwörter.',
+      text: 'gmxNet',
       url: 'https://hilfe.gmx.net/account/logindaten/app-passwort.html',
-      linkText: 'How to make one',
+      link: 'howTo',
     },
     imap: server('imap.gmx.net', 993, 'tls'),
     smtp: server('mail.gmx.net', 587, 'starttls'),
@@ -165,8 +160,7 @@ export const PROVIDERS: MailProvider[] = [
     imapHost: '127.0.0.1',
     password: {
       kind: 'bridge',
-      steps:
-        'Proton Mail works here through Proton Mail Bridge, which must be running on this computer. Use the password Bridge shows under Mailbox details, not your Proton password.',
+      text: 'proton',
     },
     imap: server('127.0.0.1', 1143, 'starttls'),
     smtp: server('127.0.0.1', 1025, 'starttls'),
@@ -179,10 +173,9 @@ export const PROVIDERS: MailProvider[] = [
     imapHost: 'imap.gmail.com',
     password: {
       kind: 'app',
-      steps:
-        'Gmail refuses your Google password here. Use "Sign in with Google" above, or an app password if your account has two-step verification.',
+      text: 'google',
       url: 'https://myaccount.google.com/apppasswords',
-      linkText: 'Open App passwords',
+      link: 'google',
     },
     oauth: 'google',
   },
@@ -193,8 +186,7 @@ export const PROVIDERS: MailProvider[] = [
     imapHost: 'outlook.office365.com',
     password: {
       kind: 'app',
-      steps:
-        'Outlook.com refuses your Microsoft password here. Use "Sign in with Microsoft" above.',
+      text: 'microsoft',
     },
     oauth: 'microsoft',
   },
@@ -228,18 +220,23 @@ export function providerForHost(host: string): MailProvider | null {
 
 /** What the form says about passwords for a provider, before signing in. */
 export function passwordHint(provider: MailProvider): string {
-  return provider.password.steps;
+  return mailText(`providers.${provider.password.text}`);
+}
+
+/** The words of the link to where the password is made. */
+export function passwordLinkText(provider: MailProvider): string {
+  return provider.password.link ? mailText(`providerLinks.${provider.password.link}`) : '';
 }
 
 /** Added to "the server did not accept that username and password". */
 export function authFailureHint(provider: MailProvider): string {
   switch (provider.password.kind) {
     case 'app':
-      return `${provider.label} needs an app password here, not your account password.`;
+      return mailText('providers.needsApp', { provider: provider.label });
     case 'bridge':
-      return 'Use the password Proton Mail Bridge shows, not your Proton password.';
+      return mailText('providers.needsBridge');
     default:
-      return provider.password.steps;
+      return passwordHint(provider);
   }
 }
 

@@ -200,5 +200,134 @@
       "hintComplete": "Complete",
       "hintCancel": "Cancel"
     }
+  },
+  "mail": {
+    "errors": {
+      "auth": "The server did not accept that username and password.",
+      "tls": "A secure connection to the server could not be made. Check the security setting and the port.",
+      "timeout": "The server did not answer in time. Check the server name and the port.",
+      "network": "The server could not be reached. Check the server name and the port.",
+      "dns": "No server by that name was found. Check the spelling of the server name.",
+      "refused": "The server is not accepting connections on that port. Check the port: 993 for TLS, or 143 with STARTTLS (465 or 587 for sending).",
+      "closed": "The server closed the connection. Check the security setting and the port.",
+      "local": "That server is on this computer or your local network. Tick \"This server is on my own network\" to use it.",
+      "rate": "Too many sign-in attempts. Wait a minute and try again.",
+      "input": "Check the server name, port, username and password.",
+      "unsupported": "The server does not offer sign-in with a password.",
+      "denied": "The sign-in was not completed.",
+      "rejected": "The server refused the connection.",
+      "busy": "The server is busy. Try again in a moment.",
+      "quota": "The mailbox on the server is full.",
+      "missing": "That folder is not on the server.",
+      "nofolder": "The folder it was going to is not on the server.",
+      "exists": "A folder with that name is already on the server.",
+      "server": "The server refused that.",
+      "cert": "The server's certificate is not trusted by this computer.",
+      "cert_changed": "The server's certificate changed since you trusted it. If whoever runs the server did not change it, someone may be intercepting the connection. Do not sign in until you know why.",
+      "fallback": "Sign in failed. Please try again.",
+      "withDetail": "{lead} ({detail})"
+    },
+    "dav": {
+      "auth": "The {server} did not accept that username and password. Some providers want an app password for {things}.",
+      "tls": "A secure connection to the {server} could not be made. The address has to start with https://.",
+      "input": "Check the server address, username and password. The address has to start with https://.",
+      "unsupported": "No {server} was found at that address. Try the exact {protocol} address your provider gives.",
+      "forbidden": "The {server} refused this account.",
+      "conflict": "It was changed somewhere else first. Your change was not saved.",
+      "quota": "The {server} has no room for this.",
+      "words": {
+        "calendar": {
+          "server": "calendar server",
+          "things": "calendars"
+        },
+        "contacts": {
+          "server": "contacts server",
+          "things": "contacts"
+        }
+      }
+    },
+    "lookupSource": {
+      "domain": "Settings published by {domain}.",
+      "directory": "Settings from Thunderbird's public directory.",
+      "provider": "Settings for the provider that hosts mail for {domain}.",
+      "dns": "Server names from the DNS records of {domain}. Check them before signing in.",
+      "preset": "Settings for {provider}."
+    },
+    "providers": {
+      "icloud": "iCloud needs an app-specific password, not your Apple Account password. Make one under Sign-In and Security, App-Specific Passwords (two-factor sign-in must be on).",
+      "yahoo": "Yahoo needs an app password, not your account password. Make one under Account Security, External connections, Create app password.",
+      "aol": "AOL needs an app password, not your account password. Make one under Account Security, Generate app password.",
+      "fastmail": "Fastmail needs an app password, not your account password. Make one under Settings, Privacy & Security, Manage app passwords and access. Basic plans have no IMAP.",
+      "zoho": "Turn on IMAP Access in Zoho Mail settings (Mail Accounts) first. With two-factor sign-in on, Zoho needs an app password, made under Security, App Passwords.",
+      "gmxCom": "Turn on access via POP3 and IMAP in GMX email settings first. With two-factor sign-in on, use an application-specific password, made under Security Options.",
+      "gmxNet": "Turn on POP3 and IMAP access in GMX email settings first, then use an app password, made under Login & Sicherheit, App-Passwörter.",
+      "proton": "Proton Mail works here through Proton Mail Bridge, which must be running on this computer. Use the password Bridge shows under Mailbox details, not your Proton password.",
+      "google": "Gmail refuses your Google password here. Use \"Sign in with Google\" above, or an app password if your account has two-step verification.",
+      "microsoft": "Outlook.com refuses your Microsoft password here. Use \"Sign in with Microsoft\" above.",
+      "needsApp": "{provider} needs an app password here, not your account password.",
+      "needsBridge": "Use the password Proton Mail Bridge shows, not your Proton password."
+    },
+    "providerLinks": {
+      "apple": "Open Apple Account",
+      "yahoo": "Open Yahoo Account Security",
+      "aol": "Open AOL Account Security",
+      "fastmail": "Open Fastmail security settings",
+      "zoho": "Open Zoho app passwords",
+      "howTo": "How to make one",
+      "google": "Open App passwords"
+    },
+    "servers": {
+      "status": {
+        "done": "Set up",
+        "checking": "Checking {host}…",
+        "looking": "Looking…",
+        "found": "Found in your domain's DNS records",
+        "missing": "Not set up"
+      },
+      "kinds": {
+        "smtp": "sending",
+        "calendar": "calendar",
+        "contacts": "contacts"
+      },
+      "nothingPublished": {
+        "one": "Nothing is published for {what}. Set it up by hand.",
+        "other": "Nothing is published for {what}. Set them up by hand."
+      }
+    },
+    "diagnose": {
+      "title": "Connection check",
+      "intro": "Checks each server up to sign-in. No password is sent.",
+      "run": "Check connection",
+      "running": "Checking…",
+      "copy": "Copy report",
+      "copied": "Report copied",
+      "incoming": "Incoming mail",
+      "sending": "Sending",
+      "steps": {
+        "dns": "Server name looked up",
+        "connect": "Connected",
+        "starttls": "STARTTLS accepted",
+        "tls": "Secure connection",
+        "capabilities": "Server answered"
+      },
+      "ms": "{ms} ms",
+      "certificate": "Certificate",
+      "certFor": "For {subject}",
+      "certIssuer": "Issued by {issuer}",
+      "certExpires": "Valid until {date}",
+      "certSystem": "Trusted by this computer",
+      "certYou": "Trusted by you (fingerprint)",
+      "certNone": "Not trusted",
+      "signIn": "Sign-in methods: {methods}",
+      "offers": "Offers: {list}",
+      "allGood": "Everything up to sign-in works."
+    },
+    "import": {
+      "link": "Import settings from Thunderbird",
+      "looking": "Looking for Thunderbird accounts…",
+      "none": "No IMAP accounts were found in Thunderbird on this computer.",
+      "pick": "Choose an account. Its password is not imported; type it below.",
+      "source": "Settings from Thunderbird."
+    }
   }
 }
