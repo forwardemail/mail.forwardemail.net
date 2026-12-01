@@ -19,6 +19,7 @@
   import { importFromThunderbird, type ImportedAccount } from '../backends/import';
   import {
     authFailureHint,
+    offersText,
     passwordHint,
     passwordLinkText,
     providerForAddress,
@@ -822,6 +823,9 @@
                   </a>
                 {/if}
               </p>
+              {#each offersText(provider) as line (line)}
+                <p class="text-xs text-muted-foreground" data-testid="provider-offers">{line}</p>
+              {/each}
             {/if}
             <p class="text-xs text-muted-foreground" data-testid="imap-lookup-note">
               {#if lookupNote}

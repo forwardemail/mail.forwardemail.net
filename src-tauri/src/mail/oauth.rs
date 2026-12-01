@@ -228,8 +228,9 @@ pub async fn begin(provider: Provider) -> Result<Pending, MailError> {
 #[derive(Debug, PartialEq)]
 enum Callback {
     Code(String),
-    /// The provider's own word for why not, such as "access_denied".
-    Refused(String),
+    /// The provider's own word for why not, such as "access_denied", and
+    /// its description when it gave one.
+    Refused(String, Option<String>),
     /// A request that is not the answer: a favicon, a stale tab, a prober.
     Other,
 }
@@ -258,7 +259,7 @@ fn read_callback(request_line: &str, state: &str) -> Callback {
         return Callback::Other;
     }
     if let Some(error) = value("error") {
-        return Callback::Refused(error);
+        return Callback::Refused(error, value("error_description"));
     }
     match value("code") {
         Some(code) if !code.is_empty() => Callback::Code(code),
@@ -278,6 +279,22 @@ async fn answer(stream: &mut TcpStream, status: &str, page: &str) {
     let _ = stream.shutdown().await;
 }
 
+/// "admin" when the sign-in was stopped because the account's organisation
+/// has to approve this app first, which the user cannot fix by trying again.
+/// Microsoft says so with these AADSTS codes in the description (admin
+/// consent needed, or asked for and not yet given); Google with
+/// admin_policy_enforced. Anything else, including the user pressing Cancel,
+/// is "denied".
+fn refusal_kind(error: &str, description: Option<&str>) -> &'static str {
+    const ADMIN_CODES: [&str; 3] = ["AADSTS65001", "AADSTS90094", "AADSTS90095"];
+    let description = description.unwrap_or_default();
+    if error == "admin_policy_enforced" || ADMIN_CODES.iter().any(|c| description.contains(c)) {
+        "admin"
+    } else {
+        "denied"
+    }
+}
+
 async fn wait_for_code(pending: &Pending) -> Result<String, MailError> {
     loop {
         let (mut stream, _) = pending.listener.accept().await.map_err(MailError::from)?;
@@ -294,11 +311,13 @@ async fn wait_for_code(pending: &Pending) -> Result<String, MailError> {
                 answer(&mut stream, "200 OK", PAGE_DONE).await;
                 return Ok(code);
             }
-            Callback::Refused(reason) => {
+            Callback::Refused(reason, description) => {
                 answer(&mut stream, "200 OK", PAGE_REFUSED).await;
+                let kind = refusal_kind(&reason, description.as_deref());
+                let detail = description.unwrap_or(reason);
                 return Err(MailError::new(
-                    "denied",
-                    format!("The sign-in was not completed ({reason})"),
+                    kind,
+                    format!("The sign-in was not completed ({detail})"),
                 ));
             }
             Callback::Other => answer(&mut stream, "404 Not Found", "").await,
@@ -550,7 +569,17 @@ mod tests {
                 "GET /?error=access_denied&state=s3cr3t-state HTTP/1.1",
                 state
             ),
-            Callback::Refused("access_denied".into())
+            Callback::Refused("access_denied".into(), None)
+        );
+        assert_eq!(
+            read_callback(
+                "GET /?error=consent_required&error_description=AADSTS65001%3A+The+user+or+administrator+has+not+consented&state=s3cr3t-state HTTP/1.1",
+                state
+            ),
+            Callback::Refused(
+                "consent_required".into(),
+                Some("AADSTS65001: The user or administrator has not consented".into())
+            )
         );
         // Someone else's sign-in, or a made-up one.
         assert_eq!(
@@ -574,6 +603,30 @@ mod tests {
             Callback::Other
         );
         assert_eq!(read_callback("", state), Callback::Other);
+    }
+
+    #[test]
+    fn an_organisation_that_must_approve_the_app_is_told_apart_from_cancel() {
+        assert_eq!(refusal_kind("access_denied", None), "denied");
+        assert_eq!(
+            refusal_kind(
+                "access_denied",
+                Some("AADSTS65004: User declined to consent")
+            ),
+            "denied"
+        );
+        assert_eq!(
+            refusal_kind(
+                "access_denied",
+                Some("AADSTS90094: Admin consent is required")
+            ),
+            "admin"
+        );
+        assert_eq!(
+            refusal_kind("consent_required", Some("AADSTS65001: x")),
+            "admin"
+        );
+        assert_eq!(refusal_kind("admin_policy_enforced", None), "admin");
     }
 
     #[test]

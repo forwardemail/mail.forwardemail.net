@@ -706,6 +706,32 @@ provider's page has no password, so nothing is tried for it.
 When the incoming server is Gmail's or Microsoft's, the form points to the
 provider's sign-in button, or to an app password when this build has none.
 
+### What works with each provider
+
+The form says this before the first sign-in (`offers` in
+`src/backends/providers.ts`, shown under the password help). Rows are added
+only once checked against the provider.
+
+| Provider                   | Mail                               | Calendar and contacts                                 | Work accounts                                                                     |
+| -------------------------- | ---------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------- |
+| iCloud                     | App-specific password              | CalDAV and CardDAV, same password                     |                                                                                   |
+| Fastmail                   | App password                       | CalDAV and CardDAV, same password                     |                                                                                   |
+| Proton Mail                | Through Proton Mail Bridge         | None for other apps                                   |                                                                                   |
+| Gmail                      | Google sign-in, or an app password | Not yet (needs Google's calendar and contacts scopes) | Workspace admins can block mail apps                                              |
+| Outlook.com, Microsoft 365 | Microsoft sign-in                  | Not yet (Graph only)                                  | Admin may have to approve the app, and can turn off IMAP or SMTP AUTH per mailbox |
+
+Two refusals on work accounts get their own message instead of "wrong
+password", because trying again cannot fix them:
+
+- `admin`: the sign-in page said the organisation must approve the app
+  (Microsoft `AADSTS65001`, `AADSTS90094`, `AADSTS90095`; Google
+  `admin_policy_enforced`), in `oauth.rs`.
+- `smtp_off`: Microsoft 365 answered `535 5.7.139 ... SmtpClientAuthentication
+is disabled`, in `smtp.rs`. Reading mail still works.
+
+An admin who has turned IMAP off for a mailbox gets a plain authentication
+failure from Microsoft, which cannot be told apart from a wrong token.
+
 ### Code
 
 `signInWithImap` sits next to `signInWithAliasPassword` in
@@ -983,10 +1009,23 @@ scheduling (RFC 6638) is not something every server does.
   "Contacts" the first time Contacts is opened (`dav_create_address_book`,
   Extended MKCOL), as other clients do.
 - OAuth: Google has CalDAV and CardDAV behind separate scopes
-  (`https://www.googleapis.com/auth/calendar`, `.../carddav`), which would be
-  added to the Google sign-in. Microsoft 365 and Outlook.com have no CalDAV
-  or CardDAV at all (Graph only), so those accounts keep Calendar and Contacts
-  hidden.
+  (`https://www.googleapis.com/auth/calendar`, `.../carddav`). Plan, not
+  built: ask for them only when the user turns Calendar or Contacts on
+  (incremental consent, `include_granted_scopes=true`), never at mail
+  sign-in, so a mail-only user sees the smallest consent screen. Both are
+  sensitive scopes, not restricted ones: review with a justification and a
+  demo video, no security assessment. Declare them in the same Google
+  verification submission as `https://mail.google.com/`. Building it needs
+  bearer tokens on DAV requests in `dav.rs` (today it signs in with a
+  password only) and Google's fixed CalDAV and CardDAV addresses, since
+  Google has no `.well-known` discovery for them. Workspace admins can still
+  block these scopes.
+- Microsoft 365 and Outlook.com have no CalDAV or CardDAV at all (Graph
+  only), so those accounts keep Calendar and Contacts hidden. A Graph
+  calendar and contacts backend would be a third implementation of
+  `CalendarBackend` and `ContactsBackend` next to the Forward Email and DAV
+  ones, with no change to the screens. Graph sending could also cover
+  tenants that have SMTP AUTH turned off.
 
 ### What is known to vary between servers
 

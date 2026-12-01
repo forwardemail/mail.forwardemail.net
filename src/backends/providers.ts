@@ -45,6 +45,21 @@ export interface MailProvider {
   oauth?: OAuthProvider;
   /** The servers are on this computer (a bridge app). */
   local?: boolean;
+  /**
+   * What works here besides mail, said before signing in so nobody finds a
+   * gap only after connecting. Left out where it has not been checked.
+   */
+  offers?: {
+    /**
+     * dav: calendar and contacts through the provider's CalDAV and CardDAV
+     * servers, with the same password. later: the provider has them, but
+     * not in a way this app can use yet. none: the provider has none for
+     * other apps.
+     */
+    extras: 'dav' | 'later' | 'none';
+    /** Key under mail.offers.business: limits on work and school accounts. */
+    business?: string;
+  };
 }
 
 const server = (host: string, port: number, security: 'tls' | 'starttls'): SuggestedServer => ({
@@ -68,6 +83,7 @@ export const PROVIDERS: MailProvider[] = [
     },
     imap: server('imap.mail.me.com', 993, 'tls'),
     smtp: server('smtp.mail.me.com', 587, 'starttls'),
+    offers: { extras: 'dav' },
   },
   {
     id: 'yahoo',
@@ -110,6 +126,7 @@ export const PROVIDERS: MailProvider[] = [
     },
     imap: server('imap.fastmail.com', 993, 'tls'),
     smtp: server('smtp.fastmail.com', 465, 'tls'),
+    offers: { extras: 'dav' },
   },
   {
     id: 'zoho',
@@ -165,6 +182,8 @@ export const PROVIDERS: MailProvider[] = [
     imap: server('127.0.0.1', 1143, 'starttls'),
     smtp: server('127.0.0.1', 1025, 'starttls'),
     local: true,
+    // Bridge carries mail only.
+    offers: { extras: 'none' },
   },
   {
     id: 'google',
@@ -178,6 +197,9 @@ export const PROVIDERS: MailProvider[] = [
       link: 'google',
     },
     oauth: 'google',
+    // Google's CalDAV and CardDAV take only its own sign-in, with calendar
+    // and contacts permissions this app does not ask for yet.
+    offers: { extras: 'later', business: 'google' },
   },
   {
     id: 'microsoft',
@@ -189,6 +211,9 @@ export const PROVIDERS: MailProvider[] = [
       text: 'microsoft',
     },
     oauth: 'microsoft',
+    // Microsoft has no CalDAV or CardDAV; its calendars and contacts are
+    // only in Microsoft Graph.
+    offers: { extras: 'later', business: 'microsoft' },
   },
 ];
 
@@ -238,6 +263,17 @@ export function authFailureHint(provider: MailProvider): string {
     default:
       return passwordHint(provider);
   }
+}
+
+/**
+ * What works with this provider besides mail, and any limits on work
+ * accounts, as lines for the form. Empty when that has not been checked.
+ */
+export function offersText(provider: MailProvider): string[] {
+  if (!provider.offers) return [];
+  const lines = [mailText(`offers.${provider.offers.extras}`, { provider: provider.label })];
+  if (provider.offers.business) lines.push(mailText(`offers.business.${provider.offers.business}`));
+  return lines;
 }
 
 /** A provider's built-in settings in the shape a lookup answers with. */
