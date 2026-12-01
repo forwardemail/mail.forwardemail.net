@@ -224,6 +224,8 @@
       "server": "O servidor recusou isso.",
       "cert": "O certificado do servidor não é confiável para este computador.",
       "cert_changed": "O certificado do servidor mudou desde que você confiou nele. Se quem administra o servidor não o trocou, alguém pode estar interceptando a conexão. Não faça login até saber o motivo.",
+      "admin": "Sua organização precisa aprovar este app antes que esta conta possa entrar com ele. Peça ao administrador de TI para liberá-lo e tente de novo.",
+      "smtp_off": "A entrada funcionou, mas sua organização desativou o envio por apps de e-mail para esta conta (SMTP AUTH). Peça ao administrador de TI para ativá-lo na sua caixa de correio. A leitura de e-mails não é afetada.",
       "fallback": "Falha no login. Tente novamente.",
       "withDetail": "{lead} ({detail})"
     },
@@ -328,6 +330,15 @@
       "none": "Nenhuma conta IMAP foi encontrada no Thunderbird neste computador.",
       "pick": "Escolha uma conta. A senha não é importada; digite-a abaixo.",
       "source": "Configurações do Thunderbird."
+    },
+    "offers": {
+      "dav": "Agenda e contatos também funcionam aqui, com a mesma senha. Adicione-os em Configurações, Servidores depois de entrar.",
+      "later": "O e-mail funciona aqui. Agendas e contatos do {provider} ainda não são compatíveis.",
+      "none": "Só o e-mail funciona aqui. O {provider} não oferece servidores de agenda ou contatos para outros apps.",
+      "business": {
+        "google": "Conta do Google Workspace? O administrador pode bloquear a entrada por apps de e-mail.",
+        "microsoft": "Conta corporativa ou de estudante? O administrador de TI pode precisar aprovar este app primeiro, e pode desativar o IMAP ou o envio por apps de e-mail na sua caixa de correio."
+      }
     }
   }
 }

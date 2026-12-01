@@ -3,8 +3,10 @@
  * say before the first try that an app password is needed, and where.
  */
 import { describe, expect, it } from 'vitest';
+import { imapSignInErrorText } from '../../src/backends/imap-errors';
 import {
   authFailureHint,
+  offersText,
   PROVIDERS,
   providerForAddress,
   providerForHost,
@@ -46,5 +48,31 @@ describe('what the form says', () => {
     });
     // Gmail has no preset here: its sign-in page sets it up.
     expect(suggestionFromPreset(providerForAddress('a@gmail.com'))).toBeNull();
+  });
+});
+
+describe('what works besides mail', () => {
+  it('is said before signing in, with the limits on work accounts', () => {
+    expect(offersText(providerForAddress('a@icloud.com')!)).toEqual([
+      expect.stringMatching(/Calendar and contacts work here too/),
+    ]);
+    const outlook = offersText(providerForAddress('a@outlook.com')!);
+    expect(outlook[0]).toMatch(/Outlook\.com calendars and contacts are not supported yet/);
+    expect(outlook[1]).toMatch(/IT admin may need to approve/);
+    expect(offersText(providerForAddress('a@proton.me')!)[0]).toMatch(/Only mail works here/);
+    // Not checked for this provider, so nothing is claimed.
+    expect(offersText(providerForAddress('a@yahoo.com')!)).toEqual([]);
+  });
+
+  it('tells a blocked work account apart from a wrong password', () => {
+    expect(imapSignInErrorText({ kind: 'admin', message: 'AADSTS90094' })).toMatch(
+      /organisation has to approve this app/,
+    );
+    expect(
+      imapSignInErrorText({
+        kind: 'smtp_off',
+        message: '535 5.7.139 SmtpClientAuthentication is disabled for the Tenant',
+      }),
+    ).toMatch(/turned off sending from mail apps/);
   });
 });

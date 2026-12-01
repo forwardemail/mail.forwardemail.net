@@ -224,6 +224,8 @@
       "server": "The server refused that.",
       "cert": "The server's certificate is not trusted by this computer.",
       "cert_changed": "The server's certificate changed since you trusted it. If whoever runs the server did not change it, someone may be intercepting the connection. Do not sign in until you know why.",
+      "admin": "Your organisation has to approve this app before this account can sign in with it. Ask your IT admin to allow it, then try again.",
+      "smtp_off": "Signing in worked, but your organisation has turned off sending from mail apps for this account (SMTP AUTH). Ask your IT admin to turn it on for your mailbox. Reading mail is not affected.",
       "fallback": "Sign in failed. Please try again.",
       "withDetail": "{lead} ({detail})"
     },
@@ -328,6 +330,15 @@
       "none": "No IMAP accounts were found in Thunderbird on this computer.",
       "pick": "Choose an account. Its password is not imported; type it below.",
       "source": "Settings from Thunderbird."
+    },
+    "offers": {
+      "dav": "Calendar and contacts work here too, with the same password. Add them under Settings, Servers once you are signed in.",
+      "later": "Mail works here. {provider} calendars and contacts are not supported yet.",
+      "none": "Only mail works here. {provider} has no calendar or contacts servers for other apps.",
+      "business": {
+        "google": "Google Workspace account? Your admin can block sign-in from mail apps.",
+        "microsoft": "Work or school account? Your IT admin may need to approve this app first, and can turn off IMAP or sending from mail apps for your mailbox."
+      }
     }
   }
 }

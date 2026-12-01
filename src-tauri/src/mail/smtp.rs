@@ -42,8 +42,19 @@ impl Reply {
         self.lines.join(" ")
     }
 
+    /// Microsoft 365 answers a sign-in with 535 5.7.139 "SmtpClientAuthentication
+    /// is disabled for the Tenant" (or "for the Mailbox") when its admin has
+    /// turned sending from mail apps off. The password or token was fine, so
+    /// it is not "auth": signing in again will not help, the admin has to.
+    fn sending_turned_off(&self) -> bool {
+        self.text().contains("SmtpClientAuthentication")
+    }
+
     /// The server said no. 5xx will not change on a retry, 4xx might.
     fn refusal(&self) -> MailError {
+        if self.sending_turned_off() {
+            return MailError::new("smtp_off", format!("{} {}", self.code, self.text()));
+        }
         let kind = match self.code {
             530 | 534 | 535 | 538 => "auth",
             500..=599 => "rejected",
@@ -214,7 +225,14 @@ pub(super) async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
     password: &str,
     auth: Auth,
 ) -> Result<(), MailError> {
-    let wrong = |reply: &Reply| MailError::new("auth", format!("{} {}", reply.code, reply.text()));
+    let wrong = |reply: &Reply| {
+        let kind = if reply.sending_turned_off() {
+            "smtp_off"
+        } else {
+            "auth"
+        };
+        MailError::new(kind, format!("{} {}", reply.code, reply.text()))
+    };
     if auth == Auth::Xoauth2 {
         if !caps.auth_xoauth2 {
             return Err(MailError::new(
@@ -622,6 +640,27 @@ mod tests {
                 .unwrap_err();
             assert_eq!(err.kind, "auth");
             assert!(!err.message.contains("nope"));
+        });
+    }
+
+    #[test]
+    fn sending_turned_off_by_a_microsoft_admin_is_not_a_wrong_password() {
+        run(async {
+            let (client, server) = tokio::io::duplex(4096);
+            tokio::spawn(serve(
+                server,
+                "",
+                vec!["535 5.7.139 Authentication unsuccessful, SmtpClientAuthentication is disabled for the Tenant. Visit https://aka.ms/smtp_auth_disabled for more information.\r\n"],
+            ));
+            let caps = Capabilities {
+                auth_xoauth2: true,
+                ..Capabilities::default()
+            };
+            let mut conn = Conn::new(client);
+            let err = authenticate(&mut conn, &caps, "ada@contoso.com", "token", Auth::Xoauth2)
+                .await
+                .unwrap_err();
+            assert_eq!(err.kind, "smtp_off");
         });
     }
 

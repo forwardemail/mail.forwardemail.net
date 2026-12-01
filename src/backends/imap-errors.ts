@@ -25,6 +25,10 @@ const KINDS = new Set([
   'server',
   'cert',
   'cert_changed',
+  // The account's organisation must approve the app (oauth.rs).
+  'admin',
+  // A Microsoft 365 admin turned off sending from mail apps (smtp.rs).
+  'smtp_off',
 ]);
 
 export function imapSignInErrorText(error: unknown): string {
