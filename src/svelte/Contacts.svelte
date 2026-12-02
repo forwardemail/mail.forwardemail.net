@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { titlebarOverlay } from '../utils/titlebar';
+  import SectionSwitcher from './components/SectionSwitcher.svelte';
   import { onMount, onDestroy } from 'svelte';
   import type { Unsubscriber } from 'svelte/store';
   import { downloadFile } from '../utils/download';
@@ -1202,6 +1204,8 @@
 <div class="flex flex-col h-full" style="min-height: 0; overflow: hidden;">
   <div
     class="flex h-14 items-center justify-between border-b border-border bg-background px-4 shrink-0"
+    data-fe-page-header
+    data-tauri-drag-region={$titlebarOverlay ? '' : undefined}
     style="padding-top: env(safe-area-inset-top, 0px); box-sizing: content-box;"
   >
     <div class="flex items-center gap-3">
@@ -1215,6 +1219,7 @@
           {totalContactsLabel}
         </span>
       </div>
+      <SectionSwitcher current="contacts" {navigate} inHeader />
     </div>
     <div class="flex items-center gap-2">
       <DropdownMenu.Root bind:open={importMenuOpen}>

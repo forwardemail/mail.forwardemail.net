@@ -18,12 +18,14 @@ import './styles/tokens.css';
 import './styles/components/index.css';
 import './styles/pages/index.css';
 import './styles/main.css';
+import './styles/native-feel.css';
 
 import { mount } from 'svelte';
 import Compose from './svelte/Compose.svelte';
 import { createToastHost } from './svelte/toastsHost';
 import { getEffectiveSettingValue } from './stores/settingsStore';
 import { installPasteNormalizer } from './utils/paste-normalizer';
+import { installNativeFeel } from './utils/native-feel';
 import { installRuntimeErrorNotifier } from './utils/runtime-error-notifier';
 import { initDbCryptoBridge, setExternalIdbKey } from './utils/db-crypto-bridge.js';
 import { listenForComposeLockState } from './utils/compose-crypto-sync';
@@ -72,6 +74,7 @@ async function applyHandedOverIdbKey(idbKey: unknown) {
 // Undo WebKit's percent-encoded uri-list paste for text copied out of the
 // editor. See paste-normalizer.ts for details.
 installPasteNormalizer();
+installNativeFeel();
 
 // Block <input type="file"> — WebKit's runOpenPanel crashes Tauri on macOS.
 // File picking uses Tauri's dialog plugin instead (see file-picker.ts).

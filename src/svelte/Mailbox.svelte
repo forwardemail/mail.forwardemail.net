@@ -181,11 +181,15 @@
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import { titlebarOverlay } from '../utils/titlebar';
+  import SectionSwitcher from './components/SectionSwitcher.svelte';
+  import PanelLeft from '@lucide/svelte/icons/panel-left';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Search from '@lucide/svelte/icons/search';
   import Inbox from '@lucide/svelte/icons/inbox';
   import Send from '@lucide/svelte/icons/send';
   import FileEdit from '@lucide/svelte/icons/file-edit';
+  import Clock from '@lucide/svelte/icons/clock';
   import File from '@lucide/svelte/icons/file';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Archive from '@lucide/svelte/icons/archive';
@@ -651,6 +655,14 @@
   const selectedIdSet = $derived(new Set(($selectedConversationIds || []) as string[]));
 
   let messageBody = chooseStore(source.state?.messageBody, mailboxView?.messageBody, '');
+  // Settings > Appearance > Layout preview. The new desktop look, off by
+  // default. Styles live in styles/layout-preview.css under the
+  // data-layout-preview attribute main.ts sets; this flag covers the markup
+  // that only exists in the preview.
+  const layoutPreview = $derived.by(() => {
+    void $localSettingsVersion;
+    return Boolean(getEffectiveSettingValue('layout_preview'));
+  });
   // Settings > Appearance > Message format, read reactively: re-evaluates when
   // localSettingsVersion bumps, so a change re-renders open messages.
   const messageFormat = $derived.by(() => {
@@ -1312,6 +1324,35 @@
   // phone with the sidebar shut (an iPad in portrait, where it is shut for
   // the list, or a desktop that hid it), there was none, so the header has it.
   const showHeaderCompose = $derived(!isMobile && !$sidebarOpen);
+  // The preview drops the top bar and moves its contents into the panes.
+  // Only above the drawer breakpoint: below it the sidebar is an overlay and
+  // the top bar is the only way to open it.
+  const nativeShell = $derived(layoutPreview && viewportWidth > DRAWER_MAX_WIDTH);
+  // True once macOS has given the window an overlay title bar. The pane
+  // headers are then what the window is dragged by.
+  const dragRegion = $derived(nativeShell && $titlebarOverlay ? '' : undefined);
+  // The list title in the preview reads as the sidebar does ("Inbox"), not as
+  // the IMAP path ("INBOX").
+  // The list toolbar goes away only once the list has settled as empty with
+  // no filter on. The preview needs the same answer in a second place, to
+  // decide which row carries the sidebar toggle.
+  const listToolbarVisible = $derived(
+    Boolean(
+      $filteredConversations.length ||
+      $filteredMessages.length ||
+      !showEmptyState ||
+      $unreadOnly ||
+      $hasAttachmentsOnly ||
+      $starredOnly ||
+      ($filterByLabel && $filterByLabel.length),
+    ),
+  );
+  const selectedFolderUnread = $derived(
+    Number((visibleFolders || []).find((f) => f.path === $selectedFolder)?.count) || 0,
+  );
+  const selectedFolderLabel = $derived(
+    (visibleFolders || []).find((f) => f.path === $selectedFolder)?.name || $selectedFolder,
+  );
   const closeDrawer = () => {
     if (isDrawerViewport() && get(sidebarOpen)) sidebarOpen.set(false);
   };
@@ -4284,7 +4325,8 @@
       sent: Send,
       'sent mail': Send,
       'sent items': Send,
-      drafts: FileEdit,
+      // The pen-on-page glyph turns to mush at 16px.
+      drafts: layoutPreview ? File : FileEdit,
       trash: Trash2,
       deleted: Trash2,
       archive: Archive,
@@ -5419,7 +5461,7 @@
   // Full Screen (and phones) draw a bar above the message; the quick actions
   // go there, and the header row keeps the folder badge and the ⋯ menu.
   const readerTopBar = $derived(Boolean(isProductivityLayout || $mobileReader));
-  const readerHeaderActions = $derived.by(() => {
+  const chosenReaderHeaderActions = $derived.by(() => {
     void $localSettingsVersion;
     return visibleReaderHeaderActions(
       getEffectiveSettingValue('reader_header_actions') as ReaderHeaderAction[],
@@ -5432,6 +5474,16 @@
       },
     );
   });
+  // Layout preview, three-pane: the reader's band sits level with the list's
+  // own row of actions, and two full rows of icons side by side read as
+  // clutter. The band keeps the first three chosen actions; the rest are in
+  // the "…" menu, which always lists every action.
+  const READER_BAND_LIMIT = 3;
+  const readerHeaderActions = $derived(
+    layoutPreview && !readerTopBar
+      ? chosenReaderHeaderActions.slice(0, READER_BAND_LIMIT)
+      : chosenReaderHeaderActions,
+  );
 
   // ── Bulk-action bar folder awareness ─────────────────────────────────────
   const listIsSpamOrJunk = $derived(matchesFolderKey($selectedFolder, ['SPAM', 'JUNK']));
@@ -6810,6 +6862,55 @@
   {/if}
 {/snippet}
 
+{#snippet searchField()}
+  <div class="relative flex-1 md:max-w-[420px]" class:hidden={isMobile}>
+    <Search class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+    <Input
+      type="search"
+      class="pl-9 pr-8 h-9 bg-background"
+      placeholder="Search mail"
+      title="Search mail (Ctrl+K)"
+      value={$query}
+      bind:ref={searchInputEl}
+      onfocus={showSuggestions}
+      onblur={hideSuggestions}
+      oninput={(e) => {
+        showSuggestions();
+        onSearch((e.target as HTMLInputElement).value);
+      }}
+    />
+    {#if $searchingStore}
+      <span
+        class="absolute right-2.5 top-1/2 -translate-y-1/2 h-3 w-3 animate-spin rounded-full border-2 border-border border-t-primary"
+      ></span>
+    {/if}
+    {#if searchSuggestionsVisible && filteredSuggestions.length}
+      <div
+        class="absolute top-full left-0 right-0 mt-1 z-50 bg-popover border border-border shadow-lg p-2 grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2 max-h-[300px] overflow-y-auto"
+      >
+        {#each filteredSuggestions as suggestion}
+          <button
+            type="button"
+            class="flex items-center justify-between gap-2 px-2.5 py-2 border border-border bg-background text-sm cursor-pointer transition-colors hover:border-primary hover:bg-primary/5"
+            data-type={suggestion.type || 'operator'}
+            onmousedown={(e) => {
+              e.preventDefault();
+              applySuggestion(suggestion.value);
+            }}
+            title={suggestion.type === 'label'
+              ? 'Label'
+              : suggestion.type === 'saved'
+                ? 'Saved search'
+                : 'Operator'}
+          >
+            <span class="truncate">{suggestion.label}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 <Tooltip.Provider>
   {#if isActive}
     <div
@@ -6847,6 +6948,9 @@
       {/if}
       <div
         class="flex items-center gap-3 px-4 py-2 bg-muted/50 dark:bg-background"
+        class:hidden={nativeShell}
+        data-fe-page-header
+        data-tauri-drag-region={$titlebarOverlay ? '' : undefined}
         style={isOffline
           ? 'padding-top: 0.5rem'
           : 'padding-top: max(0.5rem, env(safe-area-inset-top, 0px))'}
@@ -6872,54 +6976,9 @@
           <!-- On phones, search lives in the dedicated full-screen overlay (the
                Search tab), so hide this header input to keep the top bar minimal
                and avoid a duplicate search affordance. -->
-          <div class="relative flex-1 md:max-w-[420px]" class:hidden={isMobile}>
-            <Search
-              class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
-            />
-            <Input
-              type="search"
-              class="pl-9 pr-8 h-9 bg-background"
-              placeholder="Search mail"
-              title="Search mail (Ctrl+K)"
-              value={$query}
-              bind:ref={searchInputEl}
-              onfocus={showSuggestions}
-              onblur={hideSuggestions}
-              oninput={(e) => {
-                showSuggestions();
-                onSearch((e.target as HTMLInputElement).value);
-              }}
-            />
-            {#if $searchingStore}
-              <span
-                class="absolute right-2.5 top-1/2 -translate-y-1/2 h-3 w-3 animate-spin rounded-full border-2 border-border border-t-primary"
-              ></span>
-            {/if}
-            {#if searchSuggestionsVisible && filteredSuggestions.length}
-              <div
-                class="absolute top-full left-0 right-0 mt-1 z-50 bg-popover border border-border shadow-lg p-2 grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2 max-h-[300px] overflow-y-auto"
-              >
-                {#each filteredSuggestions as suggestion}
-                  <button
-                    type="button"
-                    class="flex items-center justify-between gap-2 px-2.5 py-2 border border-border bg-background text-sm cursor-pointer transition-colors hover:border-primary hover:bg-primary/5"
-                    data-type={suggestion.type || 'operator'}
-                    onmousedown={(e) => {
-                      e.preventDefault();
-                      applySuggestion(suggestion.value);
-                    }}
-                    title={suggestion.type === 'label'
-                      ? 'Label'
-                      : suggestion.type === 'saved'
-                        ? 'Saved search'
-                        : 'Operator'}
-                  >
-                    <span class="truncate">{suggestion.label}</span>
-                  </button>
-                {/each}
-              </div>
-            {/if}
-          </div>
+          {#if !nativeShell}
+            {@render searchField()}
+          {/if}
           <!-- A fixed slot, kept while idle: shown and hidden, and with its
                percentage changing width, the pill pushed the search box
                around. -->
@@ -7111,6 +7170,11 @@
             style={$sidebarOpen ? `width:${sidebarWidth}px;min-width:${sidebarWidth}px` : ''}
             data-testid="mailbox-sidebar"
           >
+            {#if dragRegion !== undefined}
+              <!-- Room for the traffic lights, and somewhere to drag the
+                   window by, where the title bar used to be. -->
+              <div class="fe-titlebar-strip" data-tauri-drag-region></div>
+            {/if}
             <div>
               <Button
                 class="w-full gap-2"
@@ -7122,7 +7186,7 @@
               </Button>
             </div>
 
-            <div class="relative mb-2 mt-2">
+            <div class="relative mb-2 mt-2" data-fe-account>
               <Button
                 variant="outline"
                 class="w-full justify-between px-3 py-2.5 font-medium h-11 bg-muted/50"
@@ -7177,6 +7241,46 @@
                     {/each}
                     <div class="my-1 h-px bg-border"></div>
                   {/if}
+                  {#if nativeShell}
+                    <!-- Layout preview: the top bar that held this is gone. -->
+                    <button
+                      type="button"
+                      class="flex items-center w-full px-3 py-2 text-sm transition-colors hover:bg-accent"
+                      data-testid="account-menu-theme"
+                      onclick={toggleTheme}
+                    >
+                      {#if isDarkMode}
+                        <Sun class="h-4.5 w-4.5 mr-2 shrink-0" />
+                        <span>Light mode</span>
+                      {:else}
+                        <Moon class="h-4.5 w-4.5 mr-2 shrink-0" />
+                        <span>Dark mode</span>
+                      {/if}
+                    </button>
+                    <button
+                      type="button"
+                      class="flex items-center w-full px-3 py-2 text-sm transition-colors hover:bg-accent"
+                      data-testid="account-menu-profile"
+                      onclick={() => {
+                        mailboxView?.toggleAccountMenu?.();
+                        navigate('/mailbox/profile');
+                      }}
+                    >
+                      <User class="h-4.5 w-4.5 mr-2 shrink-0" />
+                      <span>Profile</span>
+                    </button>
+                    {#if lockUiVisible}
+                      <button
+                        type="button"
+                        class="flex items-center w-full px-3 py-2 text-sm transition-colors hover:bg-accent"
+                        onclick={() => window.dispatchEvent(new CustomEvent('fe:lock-app'))}
+                      >
+                        <Lock class="h-4.5 w-4.5 mr-2 shrink-0" />
+                        <span>Lock app</span>
+                      </button>
+                    {/if}
+                    <div class="my-1 h-px bg-border"></div>
+                  {/if}
                   <button
                     type="button"
                     class="flex items-center w-full px-3 py-2 text-sm transition-colors hover:bg-accent"
@@ -7199,6 +7303,23 @@
             </div>
 
             <div class="flex-1 overflow-y-auto">
+              {#if nativeShell}
+                <!-- Layout preview: the folder list gets a heading, and New
+                     folder is the + on it, as in a desktop sidebar. -->
+                <div class="fe-sidebar-heading">
+                  <span>Folders</span>
+                  <button
+                    type="button"
+                    aria-label="New folder"
+                    data-tooltip="New folder"
+                    data-tooltip-position="left"
+                    data-testid="sidebar-new-folder"
+                    onclick={handleCreateRootFolder}
+                  >
+                    <Plus class="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              {/if}
               <ul
                 class="space-y-0.5 p-2"
                 data-testid="folder-list"
@@ -7284,7 +7405,13 @@
                     onkeydown={(e) => activateOnKeys(e, selectOutbox)}
                   >
                     <span class="flex items-center gap-2 min-w-0 flex-1">
-                      <Send class="h-5 w-5 text-fg-link shrink-0" />
+                      <!-- Sent already uses the paper plane. In the preview
+                           the outbox, mail waiting to go, gets a clock. -->
+                      {#if layoutPreview}
+                        <Clock class="h-5 w-5 text-fg-link shrink-0" />
+                      {:else}
+                        <Send class="h-5 w-5 text-fg-link shrink-0" />
+                      {/if}
                       <span class="truncate text-sm">Outbox</span>
                       {#if $outboxProcessing}
                         <span
@@ -7302,10 +7429,48 @@
                   </button>
                 </li>
               </ul>
+              {#if nativeShell}
+                <!-- Layout preview: labels are listed under the folders. A
+                     click filters the open folder to that label, the same
+                     filter the toolbar's label menu sets, so the two always
+                     agree. -->
+                <div class="fe-sidebar-heading fe-sidebar-heading-labels">
+                  <span>Labels</span>
+                  <button
+                    type="button"
+                    aria-label="New label"
+                    data-tooltip="New label"
+                    data-tooltip-position="left"
+                    data-testid="sidebar-new-label"
+                    onclick={openLabelModal}
+                  >
+                    <Plus class="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <ul class="fe-sidebar-labels" aria-label="Labels" data-testid="sidebar-labels">
+                  {#each availableLabelsFromStore as label (getLabelId(label))}
+                    {@const labelId = getLabelId(label)}
+                    {@const active = ($filterByLabel || []).includes(labelId)}
+                    <li>
+                      <button
+                        type="button"
+                        aria-pressed={active}
+                        onclick={() => toggleFilterByLabel(labelId)}
+                      >
+                        <span
+                          class="fe-label-dot"
+                          style={`background:${label.color || 'var(--fg-muted)'}`}
+                        ></span>
+                        <span class="truncate">{label.name || label.label || label.value}</span>
+                      </button>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
             </div>
 
             <!-- Collapsible sidebar bottom -->
-            <div class="mt-auto p-3 border-t border-border">
+            <div class="mt-auto p-3 border-t border-border" data-fe-sidebar-more>
               <button
                 type="button"
                 class="flex items-center justify-between gap-2 w-full px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
@@ -7334,6 +7499,7 @@
                   </button>
                   <button
                     type="button"
+                    data-fe-nav-dup
                     class="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
                     onclick={() => {
                       closeDrawer();
@@ -7345,6 +7511,7 @@
                   </button>
                   <button
                     type="button"
+                    data-fe-nav-dup
                     class="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
                     onclick={() => {
                       closeDrawer();
@@ -7356,6 +7523,7 @@
                   </button>
                   <button
                     type="button"
+                    data-fe-nav-dup
                     class="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
                     onclick={() => {
                       closeDrawer();
@@ -7367,6 +7535,7 @@
                   </button>
                   <button
                     type="button"
+                    data-fe-nav-dup
                     class="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
                     onclick={() => {
                       closeDrawer();
@@ -7390,6 +7559,12 @@
                 </div>
               {/if}
             </div>
+
+            {#if nativeShell}
+              <!-- Layout preview: one switcher for the app's sections, in
+                   place of the top bar icons and the links under More. -->
+              <SectionSwitcher current="mail" {navigate} />
+            {/if}
 
             {#if $storageTotal > 0}
               <!-- App Store and Google Play builds show the meter without the billing link. -->
@@ -7437,14 +7612,77 @@
             inert={$mobileReader && viewportWidth <= DRAWER_MAX_WIDTH}
             data-testid="message-list-pane"
           >
+            {#if nativeShell}
+              <!-- Layout preview: the list's own header band replaces the top
+                   bar. Sidebar toggle, search, and compose while the sidebar
+                   (and its Compose button) is closed. -->
+              <div class="fe-list-band" data-testid="list-band" data-tauri-drag-region={dragRegion}>
+                {#if !listToolbarVisible}
+                  <button
+                    class="fe-band-button"
+                    type="button"
+                    aria-label="Toggle sidebar"
+                    data-testid="list-sidebar-toggle"
+                    aria-pressed={$sidebarOpen}
+                    data-tooltip={$sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+                    data-tooltip-position="bottom"
+                    onclick={toggleSidebar}
+                  >
+                    <PanelLeft class="h-4 w-4" />
+                  </button>
+                {/if}
+                {@render searchField()}
+                {#if $syncProgress.active || $indexProgress.active}
+                  <span
+                    class="fe-band-status"
+                    role="status"
+                    aria-label={$syncProgress.active ? 'Syncing' : 'Indexing'}
+                    data-tooltip={$syncProgress.active ? 'Syncing' : 'Indexing'}
+                    data-tooltip-position="bottom"
+                  >
+                    <span
+                      class="h-3 w-3 animate-spin rounded-full border-2 border-border border-t-primary"
+                    ></span>
+                  </span>
+                {/if}
+                {#if !$sidebarOpen}
+                  <button
+                    class="fe-band-button"
+                    type="button"
+                    aria-label="Compose"
+                    data-tooltip="Compose"
+                    data-tooltip-position="bottom"
+                    onclick={handleMobileCompose}
+                  >
+                    <Pencil class="h-4 w-4" />
+                  </button>
+                {/if}
+              </div>
+            {/if}
             <!-- The toolbar goes away only once the list has settled as empty
                  (showEmptyState). Tied to the list's length, it vanished for
                  any moment the list was empty while loading, as on an account
                  switch, and left nothing on screen at all. -->
-            {#if $filteredConversations.length || $filteredMessages.length || !showEmptyState || $unreadOnly || $hasAttachmentsOnly || $starredOnly || ($filterByLabel && $filterByLabel.length)}
+            {#if listToolbarVisible}
               <div
                 class="flex items-center gap-3 px-4 py-2 border-b border-border bg-muted/30 relative z-40 overflow-visible"
+                data-tauri-drag-region={dragRegion}
               >
+                {#if nativeShell}
+                  <!-- Layout preview: the sidebar toggle leads the title row. -->
+                  <button
+                    class="fe-band-button fe-band-toggle"
+                    type="button"
+                    aria-label="Toggle sidebar"
+                    data-testid="list-sidebar-toggle"
+                    aria-pressed={$sidebarOpen}
+                    data-tooltip={$sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+                    data-tooltip-position="bottom"
+                    onclick={toggleSidebar}
+                  >
+                    <PanelLeft class="h-4 w-4" />
+                  </button>
+                {/if}
                 <div class="flex items-center gap-1 overflow-visible">
                   <!-- Rendered while the list is still empty, disabled, so
                        the buttons after it do not shift right when rows
@@ -7704,10 +7942,16 @@
                     {/if}
                   </div>
                 </div>
-                <span class="text-sm font-medium text-muted-foreground">
+                <span class="text-sm font-medium text-muted-foreground" data-testid="list-title">
                   {outboxSelected
                     ? 'Outbox'
-                    : $selectedFolder}{#if selectedFolderTotalCount != null}
+                    : layoutPreview
+                      ? selectedFolderLabel
+                      : $selectedFolder}{#if layoutPreview && !outboxSelected && selectedFolderUnread > 0}
+                    <span class="text-xs text-muted-foreground/60 ml-1">
+                      {selectedFolderUnread.toLocaleString()} unread
+                    </span>
+                  {:else if selectedFolderTotalCount != null}
                     <span class="text-xs text-muted-foreground/60 ml-1">
                       ({selectedFolderTotalCount.toLocaleString()})
                     </span>
@@ -8238,6 +8482,7 @@
                                     attachments={hasAttachments(conv)}
                                     starred={isMessageStarred(conv)}
                                     onToggleStar={() => toggleStarConversation(conv)}
+                                    plainOff={layoutPreview}
                                     iconClass="h-4 w-4"
                                   />
                                 </div>
@@ -8262,6 +8507,11 @@
                                 <CheckSquare class={isChecked ? 'h-5 w-5' : 'hidden h-5 w-5'} />
                                 <Square class={isChecked ? 'hidden h-5 w-5' : 'h-5 w-5'} />
                               </button>
+                              {#if layoutPreview && rowCardView && !selectionMode}
+                                <span class="fe-row-avatar" aria-hidden="true">
+                                  {getInitials(getConversationFromDisplay(conv))}
+                                </span>
+                              {/if}
                               {#if rowCardView}
                                 <div class="flex-1 min-w-0 flex flex-col gap-0.5">
                                   <!-- Line 1: Sender (bold, slightly bigger) + icons + Date (right, muted) -->
@@ -8303,6 +8553,7 @@
                                         attachments={hasAttachments(conv)}
                                         starred={isMessageStarred(conv)}
                                         onToggleStar={() => toggleStarConversation(conv)}
+                                        plainOff={layoutPreview}
                                       />
                                       <span class="text-[11px] whitespace-nowrap">
                                         {#if conv.latestDate}
@@ -8419,6 +8670,7 @@
                                         attachments={hasAttachments(conv)}
                                         starred={isMessageStarred(conv)}
                                         onToggleStar={() => toggleStarConversation(conv)}
+                                        plainOff={layoutPreview}
                                       />
                                       <span class="text-[11px] whitespace-nowrap">
                                         {#if conv.latestDate}
@@ -8523,6 +8775,11 @@
                               <CheckSquare class={isChecked ? 'h-5 w-5' : 'hidden h-5 w-5'} />
                               <Square class={isChecked ? 'hidden h-5 w-5' : 'h-5 w-5'} />
                             </button>
+                            {#if layoutPreview && rowCardView && !selectionMode}
+                              <span class="fe-row-avatar" aria-hidden="true">
+                                {getInitials(getMessageFromName(msg))}
+                              </span>
+                            {/if}
                             {#if rowCardView}
                               <div class="flex-1 min-w-0 flex flex-col gap-0.5">
                                 <!-- Line 1: Sender (bold, slightly bigger) + icons + Date (right, muted) -->
@@ -8553,6 +8810,7 @@
                                       attachments={hasAttachments(msg)}
                                       starred={isMessageStarred(msg)}
                                       onToggleStar={() => toggleStarMessage(msg)}
+                                      plainOff={layoutPreview}
                                     />
                                     <span class="text-[11px] whitespace-nowrap">
                                       {formatCompactDate(msg.date)}
@@ -8636,6 +8894,7 @@
                                       attachments={hasAttachments(msg)}
                                       starred={isMessageStarred(msg)}
                                       onToggleStar={() => toggleStarMessage(msg)}
+                                      plainOff={layoutPreview}
                                     />
                                     <span class="text-[11px] whitespace-nowrap">
                                       {formatCompactDate(msg.date)}
@@ -9215,6 +9474,11 @@
                         <!-- The icon component, as in the menu: the terminal client
                              draws those and leaves an inline SVG blank. -->
                         <Reply class={icon} />
+                        {#if layoutPreview && !big}
+                          <span class="fe-reader-reply-label">
+                            {isDefaultReplyAll() ? 'Reply All' : 'Reply'}
+                          </span>
+                        {/if}
                       </button>
                     {:else if action === 'replyAll'}
                       <button
@@ -9434,7 +9698,10 @@
                         </div>
                       {/if}
                     </div>
-                    <div class="flex items-center gap-2 shrink-0">
+                    <div
+                      class="flex items-center gap-2 shrink-0"
+                      data-tauri-drag-region={dragRegion}
+                    >
                       <div
                         class="inline-flex items-center px-2.5 py-1 text-xs font-medium bg-muted text-muted-foreground"
                       >
@@ -9770,7 +10037,12 @@
                       </div>
                     </div>
                   </div>
-                  <div class="space-y-1 text-sm">
+                  <div class="space-y-1 text-sm fe-reader-meta">
+                    {#if layoutPreview}
+                      <span class="fe-reader-avatar" aria-hidden="true">
+                        {getInitials(getMessageFromName($selectedMessage))}
+                      </span>
+                    {/if}
                     <div class="flex items-start gap-3">
                       <div
                         class="font-medium cursor-pointer hover:text-fg-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -10062,7 +10334,7 @@
                           </span>
                         </div>
                       {/if}
-                      <div class="flex items-center gap-2">
+                      <div class="flex items-center gap-2 fe-reader-date">
                         {formatReaderDate($selectedMessage.date)}
                       </div>
                     {/if}

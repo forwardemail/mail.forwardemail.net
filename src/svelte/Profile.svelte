@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { titlebarOverlay } from '../utils/titlebar';
+  import SectionSwitcher from './components/SectionSwitcher.svelte';
   import { onMount, onDestroy } from 'svelte';
   import type { Readable, Unsubscriber } from 'svelte/store';
   import { Button } from '$lib/components/ui/button';
@@ -194,6 +196,8 @@
   <!-- Header -->
   <div
     class="flex h-14 items-center gap-3 px-4"
+    data-fe-page-header
+    data-tauri-drag-region={$titlebarOverlay ? '' : undefined}
     style="padding-top: env(safe-area-inset-top, 0px); box-sizing: content-box;"
   >
     <Button
@@ -210,6 +214,7 @@
         <span class="text-xs text-muted-foreground">{$currentAccount}</span>
       {/if}
     </div>
+    <SectionSwitcher current="profile" {navigate} inHeader />
   </div>
 
   <!-- Content -->
