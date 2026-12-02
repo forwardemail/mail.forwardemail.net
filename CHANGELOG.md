@@ -6,6 +6,10 @@ release notes are taken from here. To change what a commit says, add a
 `Release-note: <text>` line to its message (or `Release-note: none` to leave
 it out).
 
+## 1.2.1 (2026-12-02)
+
+Bug fixes and performance improvements.
+
 ## 1.2.0 (2026-12-02)
 
 ### New

@@ -36,6 +36,11 @@
   </screenshots>
   <!-- scripts/sync-version.cjs prepends a release entry on every version bump. -->
   <releases>
+    <release version="1.2.1" date="2026-12-02">
+      <description>
+        <p>Bug fixes and performance improvements.</p>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-12-02">
       <description>
         <p>New</p>
