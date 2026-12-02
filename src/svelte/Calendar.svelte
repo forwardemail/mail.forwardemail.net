@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { titlebarOverlay } from '../utils/titlebar';
+  import SectionSwitcher from './components/SectionSwitcher.svelte';
   import { isEdgeSwipeStart } from '../utils/mobile-edge-swipe';
   import { onMount, onDestroy, tick } from 'svelte';
   import { get, type Readable, type Unsubscriber } from 'svelte/store';
@@ -4400,6 +4402,8 @@
   <div class="calendar-page flex flex-col h-full">
     <div
       class="flex h-14 items-center justify-between gap-3 px-4 shrink-0"
+      data-fe-page-header
+      data-tauri-drag-region={$titlebarOverlay ? '' : undefined}
       style="padding-top: env(safe-area-inset-top, 0px); box-sizing: content-box;"
     >
       <div class="flex items-center gap-3 min-w-0">
@@ -4408,6 +4412,7 @@
           size="icon"
           onclick={() => navigate?.('/mailbox')}
           aria-label="Back"
+          data-fe-back
         >
           <ChevronLeft class="h-5 w-5" />
         </Button>
@@ -4420,6 +4425,7 @@
             {activeEmail || getCalendarLabel(activeCalendar())}
           </span>
         </div>
+        <SectionSwitcher current="calendar" {navigate} inHeader />
       </div>
       <div class="flex items-center gap-2">
         {#if !isMobile && calendars.length > 0}

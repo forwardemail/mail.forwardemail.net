@@ -17,6 +17,7 @@ import Compose from './svelte/Compose.svelte';
 import { mailService } from './stores/mailService';
 import { mailboxStore } from './stores/mailboxStore';
 import { effectiveTheme, getEffectiveSettingValue } from './stores/settingsStore';
+import { layoutPreviewEnabled } from './stores/layoutPreview';
 import {
   closeTab,
   activateTab,
@@ -44,6 +45,8 @@ import './styles/tokens.css';
 import './styles/components/index.css';
 import './styles/pages/index.css';
 import './styles/main.css';
+import './styles/native-feel.css';
+import './styles/layout-preview.css';
 
 // Initialize error logger for feedback system
 import './utils/error-logger';
@@ -104,6 +107,8 @@ import { bindEdgeSwipeBack } from './utils/mobile-edge-swipe';
 import { onBackButton } from './utils/tauri-bridge.js';
 import { syncShellBackground } from './utils/shell-background.js';
 import { installPasteNormalizer } from './utils/paste-normalizer';
+import { installNativeFeel } from './utils/native-feel';
+import { setOverlayTitleBar } from './utils/titlebar';
 // Database initialization with recovery support
 import {
   initializeDatabase,
@@ -377,6 +382,8 @@ const viewModel = {
     contextLabel: async (message, label, options) =>
       mailboxActions.contextLabel(message, label, options),
     createLabel: async (name, color) => mailboxActions.createLabel(name, color),
+    updateLabel: async (keyword, updates) => mailboxActions.updateLabel(keyword, updates),
+    deleteLabel: async (keyword) => mailboxActions.deleteLabel(keyword),
     loadLabels: async () => mailboxActions.loadLabels(),
     rebuildFullSearchIndex: async () => mailboxActions.rebuildFullSearchIndex(),
     rebuildSearchFromCache: async () => mailboxActions.rebuildSearchFromCache(),
@@ -1408,6 +1415,7 @@ viewModel.pgpPassphraseModal = passphraseApi;
 // "foo: bar" from the compose body and pasting into the subject inserts
 // "foo:%20bar". See paste-normalizer.ts for details.
 installPasteNormalizer();
+installNativeFeel();
 
 // Let CSS scope OS-specific workarounds, e.g. disabling content-visibility on
 // message rows where WebView2 breaks subject truncation (see Mailbox.svelte).
@@ -2162,6 +2170,17 @@ function applyDensity(pref) {
 }
 
 /**
+ * Layout preview. Sets data-layout-preview on <html>; every rule of the new
+ * desktop look in styles/layout-preview.css is scoped under it, so with the
+ * setting off the classic layout is untouched. Subscribed to the setting's
+ * store, which covers the toggle in Settings without a callback.
+ */
+function applyLayoutPreview(on) {
+  document.documentElement.toggleAttribute('data-layout-preview', on);
+  void setOverlayTitleBar(on);
+}
+
+/**
  * Apply font to document
  * Updates CSS variables to change font throughout app
  * @param {string} fontFamily - CSS font-family value (e.g., '"Inter Variable", system-ui, sans-serif')
@@ -2415,6 +2434,7 @@ async function bootstrap() {
   try {
     applyTheme(getEffectiveSettingValue('theme'));
     applyDensity(getEffectiveSettingValue('list_density'));
+    layoutPreviewEnabled.subscribe(applyLayoutPreview);
   } catch (error) {
     console.warn('[bootstrap] Early theme/density apply failed:', error);
   }

@@ -4701,7 +4701,7 @@
 
         <div class="hidden md:flex items-center justify-between gap-2">
           <div class="flex items-center gap-1">
-            <div class="flex shrink-0">
+            <div class="fe-send-split flex shrink-0">
               <Button onclick={send} disabled={sending} class="rounded-none min-w-[100px]">
                 {sending ? 'Sending...' : archiveAfterSend && inReplyTo ? 'Send & Archive' : 'Send'}
               </Button>
@@ -4709,7 +4709,7 @@
                 <button
                   type="button"
                   disabled={sending}
-                  class="inline-flex items-center justify-center h-9 px-2 rounded-none border-l border-primary-foreground/20 bg-primary text-primary-foreground hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
+                  class="fe-send-options inline-flex items-center justify-center h-9 px-2 rounded-none border-l border-primary-foreground/20 bg-primary text-primary-foreground hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
                   onclick={() => (showSendDropdown = !showSendDropdown)}
                   aria-label="Send options"
                 >
@@ -4717,7 +4717,7 @@
                 </button>
                 {#if showSendDropdown}
                   <div
-                    class="absolute bottom-full left-0 mb-1 min-w-[160px] border border-border bg-popover p-1 shadow-lg z-[100]"
+                    class="fe-send-menu absolute bottom-full left-0 mb-1 min-w-[160px] border border-border bg-popover p-1 shadow-lg z-[100]"
                   >
                     {#if inReplyTo && !archiveAfterSend}
                       <button

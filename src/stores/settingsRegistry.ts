@@ -244,6 +244,20 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
     localParse: (raw) => parseBoolean(raw, false),
     localSerialize: (value) => serializeBoolean(Boolean(value)),
   },
+  // The desktop look under review: flush panes, rounded controls, sender
+  // avatars, a unified toolbar. Off by default and never synced to another
+  // device, so the classic layout stays exactly as it was until someone opts
+  // in on this machine.
+  layout_preview: {
+    id: 'layout_preview',
+    label: 'Layout Preview',
+    scope: SETTING_SCOPES.DEVICE,
+    localKey: 'layout_preview',
+    valueType: 'boolean',
+    defaultValue: false,
+    localParse: (raw) => parseBoolean(raw, false),
+    localSerialize: (value) => serializeBoolean(Boolean(value)),
+  },
   default_reply_all: {
     id: 'default_reply_all',
     portable: true,

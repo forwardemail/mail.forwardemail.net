@@ -15,6 +15,14 @@
 
   let contextMenu: { x: number; y: number; tabId: string } | null = $state(null);
 
+  // The bar runs across the very top of the window when it shows. The layout
+  // preview keys on this to make room for the macOS traffic lights there
+  // instead of in the sidebar.
+  $effect(() => {
+    document.documentElement.toggleAttribute('data-fe-tabs', $tabs.length > 1);
+    return () => document.documentElement.removeAttribute('data-fe-tabs');
+  });
+
   function handleTabClick(tabId: string) {
     activateTab(tabId);
   }

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { titlebarOverlay } from '../utils/titlebar';
+  import SectionSwitcher from './components/SectionSwitcher.svelte';
   import { onMount, onDestroy, tick } from 'svelte';
   import { readable, type Readable, type Unsubscriber } from 'svelte/store';
   import { Local, clearAccountPgpData } from '../utils/storage';
@@ -232,6 +234,7 @@
   let section = $state('general');
   let composePlainDefault = $state(false);
   let attachmentReminderEnabled = $state(false);
+  let layoutPreviewEnabled = $state(false);
   let defaultReplyAll = $state(false);
   let sendAndArchiveDefault = $state(false);
   let signatureEnabled = $state(false);
@@ -907,6 +910,9 @@
     theme = getEffectiveSettingValue('theme', { account: currentAcct }) || 'system';
     layoutModeChoice = getEffectiveSettingValue('layout_mode', { account: currentAcct }) || 'full';
     listDensity = getEffectiveSettingValue('list_density', { account: currentAcct }) || 'compact';
+    layoutPreviewEnabled = Boolean(
+      getEffectiveSettingValue('layout_preview', { account: currentAcct }),
+    );
     composePlainDefault = Boolean(
       getEffectiveSettingValue('compose_plain_default', { account: currentAcct }),
     );
@@ -1380,6 +1386,18 @@
       toasts?.show?.('Theme updated', 'success');
     } catch (err) {
       showMutationError(err, 'Failed to save theme');
+    }
+  };
+
+  const saveLayoutPreview = async () => {
+    try {
+      await setSettingValue('layout_preview', layoutPreviewEnabled, { account: getAccountId() });
+      toasts?.show?.(
+        layoutPreviewEnabled ? 'Layout preview enabled' : 'Layout preview disabled',
+        'success',
+      );
+    } catch (err) {
+      showMutationError(err, 'Failed to save layout preview');
     }
   };
 
@@ -2368,16 +2386,25 @@
 
 <div
   class="flex h-14 items-center gap-3 px-4"
+  data-fe-page-header
+  data-tauri-drag-region={$titlebarOverlay ? '' : undefined}
   style="padding-top: env(safe-area-inset-top, 0px); box-sizing: content-box;"
   data-testid="settings-header"
 >
-  <Button variant="ghost" size="icon" onclick={() => navigate('/mailbox')} aria-label="Back">
+  <Button
+    variant="ghost"
+    size="icon"
+    onclick={() => navigate('/mailbox')}
+    aria-label="Back"
+    data-fe-back
+  >
     <ChevronLeft class="h-5 w-5" />
   </Button>
   <div class="flex flex-col">
     <h1 class="text-lg font-semibold">Settings</h1>
     <span class="text-xs text-muted-foreground">{aliasEmail}</span>
   </div>
+  <SectionSwitcher current="settings" {navigate} inHeader />
 </div>
 
 {#if error}
@@ -2693,6 +2720,10 @@
                   <span class="block font-medium">Customize message view</span>
                   <span class="block text-sm text-muted-foreground">
                     Customize the quick action buttons that appear when viewing a message.
+                    {#if layoutPreviewEnabled}
+                      With the layout preview on, the three-pane view shows the first three and
+                      keeps the rest in the message's "…" menu.
+                    {/if}
                   </span>
                 </span>
                 <ChevronDown
@@ -2774,6 +2805,30 @@
             </p>
           </Card.Content>
         </Card.Root>
+
+        <!-- A desktop look: the phone apps have their own layout. -->
+        {#if !isTauriMobile}
+          <Card.Root>
+            <Card.Header>
+              <Card.Title>Layout preview</Card.Title>
+            </Card.Header>
+            <Card.Content class="space-y-3">
+              <label class="flex items-center gap-3">
+                <Checkbox
+                  bind:checked={layoutPreviewEnabled}
+                  onCheckedChange={saveLayoutPreview}
+                  data-testid="layout-preview-toggle"
+                />
+                <span>Try the new desktop look</span>
+              </label>
+              <p class="text-sm text-muted-foreground">
+                Rounded controls, sender avatars and a single toolbar in place of the top bar. Still
+                being worked on. Applies to this device only, and turning it off restores the
+                current layout exactly.
+              </p>
+            </Card.Content>
+          </Card.Root>
+        {/if}
 
         <Card.Root>
           <Card.Header>

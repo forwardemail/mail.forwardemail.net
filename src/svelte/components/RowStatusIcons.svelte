@@ -17,6 +17,8 @@
     starred?: boolean;
     onToggleStar: () => void;
     iconClass?: string;
+    /** Show an unstarred message as an empty star, not a struck-through one. */
+    plainOff?: boolean;
   }
 
   let {
@@ -25,6 +27,7 @@
     starred = false,
     onToggleStar,
     iconClass = 'h-3 w-3',
+    plainOff = false,
   }: Props = $props();
 
   const TAP_TOOLTIP_MS = 1500;
@@ -111,6 +114,7 @@
   type="button"
   class="shrink-0 inline-flex rounded-sm text-muted-foreground transition hover:text-foreground active:scale-90 active:opacity-70"
   aria-label={starLabel}
+  data-starred={starred ? 'true' : 'false'}
   data-tooltip={starTip}
   data-tooltip-position="left"
   onclick={(e) => {
@@ -120,6 +124,8 @@
 >
   {#if starred}
     <Star class="{iconClass} fill-state-starred text-state-starred" />
+  {:else if plainOff}
+    <Star class={iconClass} />
   {:else}
     <StarOff class={iconClass} />
   {/if}
