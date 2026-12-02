@@ -69,6 +69,8 @@ export function installNativeFeel({ force = false }: { force?: boolean } = {}) {
   installed = true;
 
   document.documentElement.setAttribute(SHELL_ATTR, 'desktop');
-  document.addEventListener('contextmenu', handleContextMenu);
+  // A development build keeps the browser menu everywhere: it is the way to
+  // Inspect Element.
+  if (!import.meta.env.DEV) document.addEventListener('contextmenu', handleContextMenu);
   if (isTauriDesktop) void trackWindowFocus();
 }

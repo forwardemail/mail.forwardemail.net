@@ -19,6 +19,8 @@
     onClose?: () => void;
     onSave?: () => void;
     onClearError?: () => void;
+    /** Edit mode only: shows Delete when given. */
+    onDelete?: () => void;
   }
 
   let {
@@ -34,6 +36,7 @@
     onClose = () => {},
     onSave = () => {},
     onClearError = () => {},
+    onDelete,
   }: Props = $props();
 
   const title = $derived(
@@ -131,6 +134,17 @@
     </div>
 
     <Dialog.Footer>
+      {#if mode === 'edit' && onDelete}
+        <Button
+          variant="ghost"
+          class="text-destructive sm:mr-auto"
+          onclick={onDelete}
+          disabled={saving}
+          data-testid="label-modal-delete"
+        >
+          Delete
+        </Button>
+      {/if}
       <Button variant="ghost" onclick={onClose}>Cancel</Button>
       <Button onclick={onSave} disabled={saving}>
         {saving ? 'Saving...' : 'Save'}

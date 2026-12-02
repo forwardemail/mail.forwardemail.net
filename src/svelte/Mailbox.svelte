@@ -182,6 +182,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import { titlebarOverlay } from '../utils/titlebar';
+  import { layoutPreviewEnabled } from '../stores/layoutPreview';
   import SectionSwitcher from './components/SectionSwitcher.svelte';
   import PanelLeft from '@lucide/svelte/icons/panel-left';
   import Pencil from '@lucide/svelte/icons/pencil';
@@ -659,10 +660,7 @@
   // default. Styles live in styles/layout-preview.css under the
   // data-layout-preview attribute main.ts sets; this flag covers the markup
   // that only exists in the preview.
-  const layoutPreview = $derived.by(() => {
-    void $localSettingsVersion;
-    return Boolean(getEffectiveSettingValue('layout_preview'));
-  });
+  const layoutPreview = $derived($layoutPreviewEnabled);
   // Settings > Appearance > Message format, read reactively: re-evaluates when
   // localSettingsVersion bumps, so a change re-renders open messages.
   const messageFormat = $derived.by(() => {
@@ -1331,8 +1329,6 @@
   // True once macOS has given the window an overlay title bar. The pane
   // headers are then what the window is dragged by.
   const dragRegion = $derived(nativeShell && $titlebarOverlay ? '' : undefined);
-  // The list title in the preview reads as the sidebar does ("Inbox"), not as
-  // the IMAP path ("INBOX").
   // The list toolbar goes away only once the list has settled as empty with
   // no filter on. The preview needs the same answer in a second place, to
   // decide which row carries the sidebar toggle.
@@ -1350,6 +1346,8 @@
   const selectedFolderUnread = $derived(
     Number((visibleFolders || []).find((f) => f.path === $selectedFolder)?.count) || 0,
   );
+  // The list title in the preview reads as the sidebar does ("Inbox"), not as
+  // the IMAP path ("INBOX").
   const selectedFolderLabel = $derived(
     (visibleFolders || []).find((f) => f.path === $selectedFolder)?.name || $selectedFolder,
   );
@@ -5532,7 +5530,41 @@
     await openDraftFromMessage(contextMenuMessage);
     closeContextMenu();
   };
+  // The sidebar's label rows open the same modal to rename, recolour or
+  // delete. Empty means the modal is creating a label.
+  let labelEditKeyword = $state('');
+  let labelEditFilterId = '';
+  const openEditLabelModal = (label) => {
+    const keyword = label?.keyword || getLabelId(label);
+    if (!keyword) return;
+    labelEditKeyword = keyword;
+    labelEditFilterId = getLabelId(label);
+    labelFormName = label?.name || keyword;
+    labelFormColor = label?.color || '';
+    labelModalError = '';
+    labelModalVisible = true;
+  };
+  const deleteEditedLabel = () => {
+    const keyword = labelEditKeyword;
+    const filterId = labelEditFilterId;
+    const name = labelFormName || keyword;
+    closeLabelModal();
+    showConfirmDialog(
+      'Delete label',
+      `Delete the label "${name}"? Messages keep their other labels.`,
+      async () => {
+        const result = await mailboxView?.deleteLabel?.(keyword);
+        // A filter on a label that no longer exists would leave an empty list
+        // with nothing in the sidebar to switch it off.
+        if (result?.success && ($filterByLabel || []).includes(filterId)) {
+          toggleFilterByLabel(filterId);
+        }
+      },
+      true,
+    );
+  };
   const openLabelModal = () => {
+    labelEditKeyword = '';
     labelFormName = '';
     labelFormColor = pickLabelColor();
     labelModalError = '';
@@ -5557,9 +5589,14 @@
     labelModalSaving = true;
     labelModalError = '';
     try {
-      const result = await mailboxView?.createLabel?.(name, (labelFormColor || '').trim());
+      const color = (labelFormColor || '').trim();
+      const result = labelEditKeyword
+        ? await mailboxView?.updateLabel?.(labelEditKeyword, { name, color })
+        : await mailboxView?.createLabel?.(name, color);
       if (!result?.success) {
-        labelModalError = result?.error || 'Unable to create label.';
+        // A blocked save in demo mode has already explained itself.
+        if (result?.blocked) closeLabelModal();
+        else labelModalError = result?.error || 'Unable to save label.';
         return;
       }
       closeLabelModal();
@@ -6862,8 +6899,25 @@
   {/if}
 {/snippet}
 
+<!-- Layout preview: the sidebar toggle. It leads the list's title row, or the
+     search band when the list is empty and has no title row. -->
+{#snippet sidebarToggle()}
+  <button
+    class="fe-band-button"
+    type="button"
+    aria-label="Toggle sidebar"
+    data-testid="list-sidebar-toggle"
+    aria-pressed={$sidebarOpen}
+    data-tooltip={$sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+    data-tooltip-position="bottom"
+    onclick={toggleSidebar}
+  >
+    <PanelLeft class="h-4 w-4" />
+  </button>
+{/snippet}
+
 {#snippet searchField()}
-  <div class="relative flex-1 md:max-w-[420px]" class:hidden={isMobile}>
+  <div class="fe-search-field relative flex-1 md:max-w-[420px]" class:hidden={isMobile}>
     <Search class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
     <Input
       type="search"
@@ -6886,7 +6940,7 @@
     {/if}
     {#if searchSuggestionsVisible && filteredSuggestions.length}
       <div
-        class="absolute top-full left-0 right-0 mt-1 z-50 bg-popover border border-border shadow-lg p-2 grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2 max-h-[300px] overflow-y-auto"
+        class="fe-search-suggestions absolute top-full left-0 right-0 mt-1 z-50 bg-popover border border-border shadow-lg p-2 grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2 max-h-[300px] overflow-y-auto"
       >
         {#each filteredSuggestions as suggestion}
           <button
@@ -7210,7 +7264,7 @@
                   tabindex="-1"
                 ></div>
                 <div
-                  class="absolute z-50 mt-1 min-w-[160px] border border-border bg-popover p-1 shadow-md"
+                  class="fe-account-menu absolute z-50 mt-1 min-w-[160px] border border-border bg-popover p-1 shadow-md"
                   style="min-width: 100%; width: 100%; left: 0; right: auto"
                 >
                   {#if $accounts.length > 1}
@@ -7381,7 +7435,7 @@
 
                       {#if folder.count}
                         <span
-                          class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-primary/10 text-fg-link"
+                          class="fe-folder-count inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-primary/10 text-fg-link"
                           data-tooltip={`${folder.count} unread`}
                           data-tooltip-position="left"
                         >
@@ -7421,7 +7475,7 @@
                     </span>
                     {#if $outboxCount > 0}
                       <span
-                        class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-state-caution/10 text-state-caution"
+                        class="fe-folder-count inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-state-caution/10 text-state-caution"
                       >
                         {$outboxCount}
                       </span>
@@ -7454,6 +7508,7 @@
                     <li>
                       <button
                         type="button"
+                        class="fe-sidebar-label"
                         aria-pressed={active}
                         onclick={() => toggleFilterByLabel(labelId)}
                       >
@@ -7462,6 +7517,16 @@
                           style={`background:${label.color || 'var(--fg-muted)'}`}
                         ></span>
                         <span class="truncate">{label.name || label.label || label.value}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="fe-sidebar-label-edit"
+                        aria-label={`Edit label ${label.name || labelId}`}
+                        data-tooltip="Edit label"
+                        data-tooltip-position="left"
+                        onclick={() => openEditLabelModal(label)}
+                      >
+                        <Pencil class="h-3.5 w-3.5" />
                       </button>
                     </li>
                   {/each}
@@ -7618,18 +7683,7 @@
                    (and its Compose button) is closed. -->
               <div class="fe-list-band" data-testid="list-band" data-tauri-drag-region={dragRegion}>
                 {#if !listToolbarVisible}
-                  <button
-                    class="fe-band-button"
-                    type="button"
-                    aria-label="Toggle sidebar"
-                    data-testid="list-sidebar-toggle"
-                    aria-pressed={$sidebarOpen}
-                    data-tooltip={$sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-                    data-tooltip-position="bottom"
-                    onclick={toggleSidebar}
-                  >
-                    <PanelLeft class="h-4 w-4" />
-                  </button>
+                  {@render sidebarToggle()}
                 {/if}
                 {@render searchField()}
                 {#if $syncProgress.active || $indexProgress.active}
@@ -7665,25 +7719,14 @@
                  switch, and left nothing on screen at all. -->
             {#if listToolbarVisible}
               <div
-                class="flex items-center gap-3 px-4 py-2 border-b border-border bg-muted/30 relative z-40 overflow-visible"
+                class="fe-list-toolbar flex items-center gap-3 px-4 py-2 border-b border-border bg-muted/30 relative z-40 overflow-visible"
                 data-tauri-drag-region={dragRegion}
               >
                 {#if nativeShell}
                   <!-- Layout preview: the sidebar toggle leads the title row. -->
-                  <button
-                    class="fe-band-button fe-band-toggle"
-                    type="button"
-                    aria-label="Toggle sidebar"
-                    data-testid="list-sidebar-toggle"
-                    aria-pressed={$sidebarOpen}
-                    data-tooltip={$sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-                    data-tooltip-position="bottom"
-                    onclick={toggleSidebar}
-                  >
-                    <PanelLeft class="h-4 w-4" />
-                  </button>
+                  {@render sidebarToggle()}
                 {/if}
-                <div class="flex items-center gap-1 overflow-visible">
+                <div class="fe-list-actions flex items-center gap-1 overflow-visible">
                   <!-- Rendered while the list is still empty, disabled, so
                        the buttons after it do not shift right when rows
                        arrive. -->
@@ -7698,7 +7741,7 @@
                         (item) => selectedIdSet.has(item.id),
                       )}
                     <button
-                      class={`inline-flex items-center justify-center h-11 w-11 transition-colors disabled:opacity-40 disabled:pointer-events-none ${allSelected ? 'bg-accent text-fg-link' : selectionMode ? 'bg-accent/50 text-accent-foreground' : 'hover:bg-accent hover:text-accent-foreground'}`}
+                      class={`fe-list-action inline-flex items-center justify-center h-11 w-11 transition-colors disabled:opacity-40 disabled:pointer-events-none ${allSelected ? 'bg-accent text-fg-link' : selectionMode ? 'bg-accent/50 text-accent-foreground' : 'hover:bg-accent hover:text-accent-foreground'}`}
                       type="button"
                       disabled={!listHasRows}
                       data-tooltip={selectionMode
@@ -7719,7 +7762,7 @@
                     </button>
                   {/if}
                   <button
-                    class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                    class="fe-list-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                     type="button"
                     data-tooltip="Refresh (F5)"
                     data-tooltip-position="bottom"
@@ -7730,7 +7773,7 @@
                   </button>
                   {#if !isMobile && !powerDensity}
                     <button
-                      class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent hidden sm:inline-flex"
+                      class="fe-list-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent hidden sm:inline-flex"
                       type="button"
                       data-tooltip={cardView ? 'Switch to classic view' : 'Switch to card view'}
                       data-tooltip-position="bottom"
@@ -7746,7 +7789,7 @@
                   {/if}
                   <div class="relative" data-sort-toggle>
                     <button
-                      class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                      class="fe-list-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                       type="button"
                       aria-label="Sort"
                       aria-expanded={sortMenuOpen}
@@ -7798,7 +7841,7 @@
                   </div>
                   <div class="relative" data-labels-toggle>
                     <button
-                      class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                      class="fe-list-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                       type="button"
                       aria-label="Labels"
                       aria-expanded={labelMenuOpen}
@@ -7862,7 +7905,7 @@
                   </div>
                   <div class="relative" data-filters-toggle>
                     <button
-                      class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                      class="fe-list-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                       type="button"
                       aria-label="Filters"
                       aria-expanded={$showFiltersStore}
@@ -7942,7 +7985,11 @@
                     {/if}
                   </div>
                 </div>
-                <span class="text-sm font-medium text-muted-foreground" data-testid="list-title">
+                <span
+                  class="fe-list-title text-sm font-medium text-muted-foreground"
+                  data-testid="list-title"
+                  data-tauri-drag-region={dragRegion}
+                >
                   {outboxSelected
                     ? 'Outbox'
                     : layoutPreview
@@ -8101,7 +8148,7 @@
                       <small>Messages queued for sending will appear here</small>
                     </div>
                   {:else}
-                    <ul class="divide-y divide-border">
+                    <ul class="fe-row-list divide-y divide-border">
                       {#each outboxItems as item (item.id)}
                         <li
                           class={`relative ${item.status === 'failed' ? 'bg-destructive/10' : ''} ${item.status === 'sending' ? 'opacity-70' : ''}`}
@@ -8199,7 +8246,7 @@
                 </div>
               {:else}
                 <div
-                  class="divide-y divide-border"
+                  class="fe-row-list divide-y divide-border"
                   aria-busy={$loading}
                   ontouchstart={handlePullStart}
                   ontouchmove={handlePullMove}
@@ -8258,7 +8305,7 @@
                          the option role sits on the element that actually holds
                          focus and the click handler. -->
                     <div
-                      class="divide-y divide-border"
+                      class="fe-row-list divide-y divide-border"
                       role="listbox"
                       aria-label="Conversations"
                       aria-multiselectable="true"
@@ -8527,7 +8574,7 @@
                                         ></span>
                                       {/if}
                                       <span
-                                        class={`truncate text-[14px] ${conv.hasUnread || conv.is_unread ? 'font-bold' : 'font-semibold'}`}
+                                        class={`fe-row-sender truncate text-[14px] ${conv.hasUnread || conv.is_unread ? 'font-bold' : 'font-semibold'}`}
                                       >
                                         {listIsSentFolder
                                           ? `To: ${getConversationToName(conv) || getConversationFromName(conv)}`
@@ -8795,7 +8842,7 @@
                                       ></span>
                                     {/if}
                                     <span
-                                      class={`truncate text-[14px] ${msg.is_unread ? 'font-bold' : 'font-semibold'}`}
+                                      class={`fe-row-sender truncate text-[14px] ${msg.is_unread ? 'font-bold' : 'font-semibold'}`}
                                     >
                                       {listIsSentFolder
                                         ? `To: ${getMessageToName(msg) || getMessageFromName(msg)}`
@@ -9320,7 +9367,7 @@
                     style="padding-top: max(0.5rem, env(safe-area-inset-top, 0px))"
                   >
                     <button
-                      class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                      class="fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                       type="button"
                       aria-label="Back"
                       onclick={() => {
@@ -9334,7 +9381,7 @@
                 {/if}
                 <div class="p-4 border-b border-border">
                   <div class="mb-2">
-                    <strong class="text-lg font-semibold">
+                    <strong class="fe-reader-subject text-lg font-semibold">
                       {selectedOutboxItem.emailData?.subject || '(No subject)'}
                     </strong>
                   </div>
@@ -9400,7 +9447,7 @@
                     <Tooltip.Root>
                       <Tooltip.Trigger>
                         <button
-                          class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                          class="fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                           type="button"
                           aria-label="Delete"
                           onclick={() => {
@@ -9454,8 +9501,8 @@
                      the top bar in Full Screen, the header row in Classic. -->
                 {#snippet quickActions(big: boolean)}
                   {@const btn = big
-                    ? 'inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent'
-                    : 'inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground'}
+                    ? 'fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent'
+                    : 'fe-reader-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground'}
                   {@const icon = big ? 'h-5 w-5' : 'h-4 w-4'}
                   {#each readerHeaderActions as action (action)}
                     {#if action === 'reply'}
@@ -9633,7 +9680,7 @@
                     style="padding-top: max(0.5rem, env(safe-area-inset-top, 0px))"
                   >
                     <button
-                      class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                      class="fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                       type="button"
                       aria-label="Back to list"
                       data-tooltip="Back"
@@ -9646,7 +9693,7 @@
                       {@render quickActions(true)}
                       {#if canNotSpam}
                         <button
-                          class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                          class="fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                           type="button"
                           aria-label="Not spam"
                           data-tooltip="Not spam"
@@ -9660,9 +9707,12 @@
                   </div>
                 {/if}
                 <div class="sticky top-0 z-20 bg-[var(--color-panel)] p-4 border-b border-border">
-                  <div class="flex items-start justify-between gap-4 mb-2">
+                  <div
+                    class="fe-reader-head flex items-start justify-between gap-4 mb-2"
+                    data-fe-reader-band={layoutPreview && !readerTopBar ? '' : undefined}
+                  >
                     <div class="flex-1 min-w-0">
-                      <strong class="text-lg font-semibold">
+                      <strong class="fe-reader-subject text-lg font-semibold">
                         {threadSubject || $selectedMessage.subject}
                       </strong>
                       {#if ($selectedMessage.pgpEncrypted && !$pgpLocked) || $selectedMessage.pgpSignature}
@@ -9699,11 +9749,11 @@
                       {/if}
                     </div>
                     <div
-                      class="flex items-center gap-2 shrink-0"
+                      class="fe-reader-actions flex items-center gap-2 shrink-0"
                       data-tauri-drag-region={dragRegion}
                     >
                       <div
-                        class="inline-flex items-center px-2.5 py-1 text-xs font-medium bg-muted text-muted-foreground"
+                        class="fe-reader-folder inline-flex items-center px-2.5 py-1 text-xs font-medium bg-muted text-muted-foreground"
                       >
                         {$threadingEnabled && $selectedConversation
                           ? $selectedFolder || $selectedMessage.folder
@@ -9714,7 +9764,7 @@
                       {/if}
                       <div class="relative" data-action-menu>
                         <button
-                          class="inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground"
+                          class="fe-reader-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground"
                           type="button"
                           aria-label="Message actions"
                           data-tooltip="Message actions"
@@ -10955,7 +11005,9 @@
         </div>
         <LabelModal
           visible={labelModalVisible}
-          mode="create"
+          mode={labelEditKeyword ? 'edit' : 'create'}
+          keyword={labelEditKeyword}
+          onDelete={deleteEditedLabel}
           bind:name={labelFormName}
           bind:color={labelFormColor}
           palette={labelPalette}

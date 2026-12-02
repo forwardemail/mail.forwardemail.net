@@ -187,6 +187,70 @@ test.describe('Layout preview — on', () => {
     await expect(reader.locator('[data-action-menu]').getByText(/Move to/)).toBeVisible();
   });
 
+  test('a label made in the sidebar can be filtered by, renamed and offered for deletion there', async ({
+    page,
+  }) => {
+    const sidebar = page.getByTestId('mailbox-sidebar');
+    const labels = sidebar.getByTestId('sidebar-labels');
+
+    await sidebar.getByTestId('sidebar-new-label').click();
+    await page.getByRole('dialog').getByRole('textbox').first().fill('Receipts');
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    const row = labels.locator('li').filter({ hasText: 'Receipts' });
+    await expect(row).toHaveCount(1);
+
+    // A click filters the open folder, a second click clears it.
+    const filter = row.locator('.fe-sidebar-label');
+    await filter.click();
+    await expect(filter).toHaveAttribute('aria-pressed', 'true');
+    await filter.click();
+    await expect(filter).toHaveAttribute('aria-pressed', 'false');
+
+    // Rename from the row's own edit button, without a trip to Settings.
+    await row.hover();
+    await row.getByLabel('Edit label Receipts').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('Edit label')).toBeVisible();
+    await dialog.getByRole('textbox').first().fill('Invoices');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(labels.locator('li').filter({ hasText: 'Invoices' })).toHaveCount(1);
+    await expect(labels.locator('li').filter({ hasText: 'Receipts' })).toHaveCount(0);
+
+    // Delete is offered from the same dialog and asks before it acts. The
+    // mock account has no server-side label registry, so the mailbox keeps
+    // its cached list and the row would stay: the removal itself is not
+    // something this mock can show.
+    const renamed = labels.locator('li').filter({ hasText: 'Invoices' });
+    await renamed.hover();
+    await renamed.getByLabel('Edit label Invoices').click();
+    await page.getByTestId('label-modal-delete').click();
+    await expect(page.getByText('Delete the label "Invoices"?')).toBeVisible();
+    await expect(page.getByTestId('confirm-dialog-confirm')).toBeVisible();
+  });
+
+  test('send and its options button read as one rounded control', async ({ page }) => {
+    await page.getByTestId('compose-button').first().click();
+    const options = page.getByLabel('Send options');
+    await expect(options).toBeVisible();
+    const corners = (locator) =>
+      locator.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return {
+          left: parseFloat(s.borderTopLeftRadius),
+          right: parseFloat(s.borderTopRightRadius),
+        };
+      });
+
+    // Rounded at the two outer ends, square where the buttons meet. The
+    // options button used to be square all round beside a rounded Send.
+    const send = await corners(page.locator('.fe-send-split > button').first());
+    const opts = await corners(options);
+    expect(send.left).toBeGreaterThan(0);
+    expect(send.right).toBe(0);
+    expect(opts.left).toBe(0);
+    expect(opts.right).toBe(send.left);
+  });
+
   test('message rows carry the sender initials', async ({ page }) => {
     const row = page.locator('[data-testid="message-row"]:visible').first();
     await expect(row).toBeVisible();

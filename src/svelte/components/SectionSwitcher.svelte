@@ -14,7 +14,7 @@
   import ListTodo from '@lucide/svelte/icons/list-todo';
   import MailIcon from '@lucide/svelte/icons/mail';
   import SettingsIcon from '@lucide/svelte/icons/settings';
-  import { getEffectiveSettingValue, localSettingsVersion } from '../../stores/settingsStore';
+  import { layoutPreviewEnabled } from '../../stores/layoutPreview';
 
   type Section = 'mail' | 'calendar' | 'tasks' | 'contacts' | 'settings' | 'profile';
 
@@ -27,11 +27,6 @@
 
   let { current, navigate = () => {}, inHeader = false }: Props = $props();
 
-  const enabled = $derived.by(() => {
-    void $localSettingsVersion;
-    return Boolean(getEffectiveSettingValue('layout_preview'));
-  });
-
   const sections: { id: Section; label: string; path: string; icon: typeof MailIcon }[] = [
     { id: 'mail', label: 'Mail', path: '/mailbox', icon: MailIcon },
     { id: 'calendar', label: 'Calendar', path: '/calendar', icon: CalendarIcon },
@@ -41,7 +36,7 @@
   ];
 </script>
 
-{#if enabled}
+{#if $layoutPreviewEnabled}
   <nav class="fe-app-switcher" class:fe-app-switcher-header={inHeader} aria-label="Sections">
     {#each sections as section (section.id)}
       {@const Icon = section.icon}

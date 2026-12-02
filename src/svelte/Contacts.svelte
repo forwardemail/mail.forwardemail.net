@@ -1209,7 +1209,13 @@
     style="padding-top: env(safe-area-inset-top, 0px); box-sizing: content-box;"
   >
     <div class="flex items-center gap-3">
-      <Button variant="ghost" size="icon" onclick={() => navigate?.('/mailbox')} aria-label="Back">
+      <Button
+        variant="ghost"
+        size="icon"
+        onclick={() => navigate?.('/mailbox')}
+        aria-label="Back"
+        data-fe-back
+      >
         <ChevronLeft class="h-5 w-5" />
       </Button>
       <div class="flex flex-col">

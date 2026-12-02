@@ -16,11 +16,8 @@ import Contacts from './svelte/Contacts.svelte';
 import Compose from './svelte/Compose.svelte';
 import { mailService } from './stores/mailService';
 import { mailboxStore } from './stores/mailboxStore';
-import {
-  effectiveTheme,
-  getEffectiveSettingValue,
-  localSettingsVersion,
-} from './stores/settingsStore';
+import { effectiveTheme, getEffectiveSettingValue } from './stores/settingsStore';
+import { layoutPreviewEnabled } from './stores/layoutPreview';
 import {
   closeTab,
   activateTab,
@@ -385,6 +382,8 @@ const viewModel = {
     contextLabel: async (message, label, options) =>
       mailboxActions.contextLabel(message, label, options),
     createLabel: async (name, color) => mailboxActions.createLabel(name, color),
+    updateLabel: async (keyword, updates) => mailboxActions.updateLabel(keyword, updates),
+    deleteLabel: async (keyword) => mailboxActions.deleteLabel(keyword),
     loadLabels: async () => mailboxActions.loadLabels(),
     rebuildFullSearchIndex: async () => mailboxActions.rebuildFullSearchIndex(),
     rebuildSearchFromCache: async () => mailboxActions.rebuildSearchFromCache(),
@@ -2173,11 +2172,10 @@ function applyDensity(pref) {
 /**
  * Layout preview. Sets data-layout-preview on <html>; every rule of the new
  * desktop look in styles/layout-preview.css is scoped under it, so with the
- * setting off the classic layout is untouched. Re-applied whenever a local
- * setting changes, which covers the toggle in Settings without a callback.
+ * setting off the classic layout is untouched. Subscribed to the setting's
+ * store, which covers the toggle in Settings without a callback.
  */
-function applyLayoutPreview() {
-  const on = Boolean(getEffectiveSettingValue('layout_preview'));
+function applyLayoutPreview(on) {
   document.documentElement.toggleAttribute('data-layout-preview', on);
   void setOverlayTitleBar(on);
 }
@@ -2436,8 +2434,7 @@ async function bootstrap() {
   try {
     applyTheme(getEffectiveSettingValue('theme'));
     applyDensity(getEffectiveSettingValue('list_density'));
-    applyLayoutPreview();
-    localSettingsVersion.subscribe(applyLayoutPreview);
+    layoutPreviewEnabled.subscribe(applyLayoutPreview);
   } catch (error) {
     console.warn('[bootstrap] Early theme/density apply failed:', error);
   }

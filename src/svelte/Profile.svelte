@@ -205,6 +205,7 @@
       size="icon"
       onclick={() => navigate('/mailbox')}
       aria-label="Back to mailbox"
+      data-fe-back
     >
       <ChevronLeft class="h-5 w-5" />
     </Button>

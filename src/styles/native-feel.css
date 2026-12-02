@@ -44,6 +44,13 @@ html[data-fe-shell='desktop'] [contenteditable]:not([contenteditable='false']) *
   user-select: text;
 }
 
+/* Addresses in the reader head are buttons (a click copies them) but they are
+ * also the text someone wants part of, so they stay selectable. */
+html[data-fe-shell='desktop'] .fe-reader-meta [role='button'] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 /* Desktop applications keep the arrow over buttons, rows and menu items. The
  * hand is for links. Resize handles and text fields keep their own cursors
  * because they are not in this list. */

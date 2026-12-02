@@ -19,6 +19,7 @@ import './styles/components/index.css';
 import './styles/pages/index.css';
 import './styles/main.css';
 import './styles/native-feel.css';
+import './styles/layout-preview.css';
 
 import { mount } from 'svelte';
 import Compose from './svelte/Compose.svelte';
@@ -100,6 +101,14 @@ function applyTheme() {
 }
 
 applyTheme();
+
+// The compose window follows the main window's layout preview so the two do
+// not sit side by side with different corners. Read once: the window is
+// short-lived and the setting is changed from the main window.
+document.documentElement.toggleAttribute(
+  'data-layout-preview',
+  Boolean(getEffectiveSettingValue('layout_preview')),
+);
 
 // Toast host
 const toastsRoot = document.getElementById('toasts-root');

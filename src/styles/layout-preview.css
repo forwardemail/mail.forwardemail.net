@@ -8,12 +8,19 @@
  *
  * What it changes: panes sit flush with one hairline between them, the
  * sidebar is a recessed surface with neutral icons, controls and rows are
- * rounded, rows carry sender initials, and the list's own header band
- * replaces the top bar (markup for that is in Mailbox.svelte under
- * nativeShell).
+ * rounded, rows carry sender initials, and the list's own header replaces
+ * the top bar (markup for that is in Mailbox.svelte under nativeShell).
+ *
+ * Elements are found by fe-* classes and data-fe-* attributes put in the
+ * markup for this file, not by the utility classes that happen to style
+ * them, so tidying a component's classes cannot quietly drop a rule here.
  *
  * Colours come from the existing semantic tokens. The --lp-* names below are
  * the only new values and are derived from them.
+ *
+ * Above 820px the sidebar is a pane and the preview owns the whole frame.
+ * At 820px and below it is a drawer, the classic top bar stays, and only
+ * the shape and row rules apply.
  */
 
 html[data-layout-preview] {
@@ -25,6 +32,9 @@ html[data-layout-preview] {
   --lp-selected-sidebar: color-mix(in srgb, var(--action-primary-bg) 14%, var(--lp-sidebar));
   --lp-radius-control: 7px;
   --lp-radius-row: 9px;
+  /* Room for the macOS traffic lights under an overlay title bar. */
+  --lp-lights-inset: 84px;
+  --lp-titlebar-strip: 28px;
 }
 
 /* Dark reads on the canvas step, not the raised one: --fg-muted misses AA on
@@ -75,6 +85,15 @@ html[data-layout-preview]
   border-radius: 6px;
 }
 
+/* Label chips on rows and in the reader: one text size up and a little more
+ * air, so a label reads as a tag and not as fine print. */
+html[data-layout-preview] .fe-label-chip {
+  padding: 1px 8px;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  font-weight: 500;
+}
+
 /* ============================================
    PANES
    ============================================ */
@@ -97,18 +116,37 @@ html[data-layout-preview] :is(.fe-folders, .fe-messages, .fe-reader) {
   gap: 0;
 }
 
+/* Panes are flush surfaces, so none of them floats. */
+html[data-layout-preview] :is(.fe-messages, .fe-reader) {
+  box-shadow: none;
+}
+
 html[data-layout-preview] .fe-messages {
   padding: 0;
+}
+
+/* Dark: the message body paints its own surface (utils/dark-surface.ts
+ * mirrors --surface-raised for the email frame), so the reader pane stays on
+ * that step. On the canvas step the body showed as a lighter box. */
+html[data-layout-preview].dark .fe-reader {
+  --color-panel: var(--surface-raised);
+  background: var(--surface-raised);
 }
 
 html[data-layout-preview] .fe-vertical-resizer {
   background: var(--border-default);
 }
 
+html[data-layout-preview]
+  .fe-vertical-resizer:is(:hover, :focus-visible, .fe-vertical-resizer-active) {
+  background: var(--action-primary-bg);
+}
+
 html[data-layout-preview] .fe-vertical-resizer::before {
   display: none;
 }
 
+/* The handle's wide pointer target. Invisible: no grip, no outline. */
 html[data-layout-preview] .fe-vertical-resizer::after {
   content: '';
   position: absolute;
@@ -118,13 +156,10 @@ html[data-layout-preview] .fe-vertical-resizer::after {
   background: transparent;
   border: 0;
   border-radius: 0;
+  box-shadow: none;
   opacity: 1;
   transform: none;
-}
-
-html[data-layout-preview]
-  .fe-vertical-resizer:is(:hover, :focus-visible, .fe-vertical-resizer-active) {
-  background: var(--action-primary-bg);
+  pointer-events: auto;
 }
 
 html[data-layout-preview]
@@ -145,6 +180,18 @@ html[data-layout-preview] .fe-folders {
   padding: 12px 8px 8px;
 }
 
+/* The classic sidebar is 60px short of the window to leave room for the top
+ * bar, and carries a drawer shadow. The preview has no top bar and the
+ * sidebar is a pane, not a floating sheet. The doubled class outranks the
+ * rule in mailbox.css that sets the height. */
+@media (min-width: 821px) {
+  html[data-layout-preview] aside.fe-folders.fe-folders {
+    height: 100%;
+    max-height: 100%;
+    box-shadow: none;
+  }
+}
+
 html[data-layout-preview] .fe-folders [data-testid='compose-button'] {
   height: 34px;
   border-radius: 8px;
@@ -153,6 +200,39 @@ html[data-layout-preview] .fe-folders [data-testid='compose-button'] {
   box-shadow: 0 1px 1px rgb(7 11 22 / 0.18);
 }
 
+/* Section headings ("Folders", "Labels") with the + that adds to them. */
+html[data-layout-preview] .fe-sidebar-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 26px;
+  padding: 0 4px 0 10px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--fg-secondary);
+}
+
+html[data-layout-preview] .fe-sidebar-heading-labels {
+  margin-top: 14px;
+}
+
+html[data-layout-preview] .fe-sidebar-heading button {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  color: var(--fg-secondary);
+}
+
+html[data-layout-preview] .fe-sidebar-heading button:hover {
+  background: var(--lp-hover);
+  color: var(--fg-primary);
+}
+
+/* Folder rows. Rules sit on the tree's li because the Outbox row is a plain
+ * li with no folder-item wrapper. */
 html[data-layout-preview] .fe-folders [role='tree'] {
   padding: 0;
 }
@@ -170,6 +250,18 @@ html[data-layout-preview] .fe-folders [role='tree'] > li > button {
 
 html[data-layout-preview] .fe-folders [role='tree'] > li > button:hover {
   background: var(--lp-hover);
+}
+
+html[data-layout-preview] .fe-folders [role='tree'] > li > button > span:first-child {
+  gap: 9px;
+}
+
+/* One optical size for every folder glyph: 16px on a 1.75 stroke. The
+ * classic 20px icons were larger than the text beside them. */
+html[data-layout-preview] .fe-folders [role='tree'] > li > button > span:first-child > svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.75;
 }
 
 /* The accent marks the selection and nothing else. Every folder icon being
@@ -207,7 +299,7 @@ html[data-layout-preview]
 }
 
 /* Unread counts are numbers, not pills. */
-html[data-layout-preview] .fe-folders [role='tree'] > li > button > .rounded-full {
+html[data-layout-preview] .fe-folders .fe-folder-count {
   background: transparent;
   padding: 0;
   font-weight: 600;
@@ -215,14 +307,132 @@ html[data-layout-preview] .fe-folders [role='tree'] > li > button > .rounded-ful
   color: inherit;
 }
 
-html[data-layout-preview] .fe-folders > .mt-auto {
+/* Labels, under the folders. */
+html[data-layout-preview] .fe-sidebar-labels {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+html[data-layout-preview] .fe-sidebar-labels li {
+  position: relative;
+  border-radius: var(--lp-radius-control);
+}
+
+html[data-layout-preview] .fe-sidebar-labels li:hover {
+  background: var(--lp-hover);
+}
+
+html[data-layout-preview] .fe-sidebar-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 34px 5px 10px;
+  border-radius: var(--lp-radius-control);
+  font-size: var(--text-base);
+  text-align: left;
+}
+
+html[data-layout-preview] .fe-sidebar-label[aria-pressed='true'] {
+  background: var(--lp-selected-sidebar);
+  color: var(--fg-link);
+  font-weight: 600;
+}
+
+/* The dot sits in the same 16px slot as a folder icon, so label names line
+ * up with folder names. */
+html[data-layout-preview] .fe-label-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin: 0 3px;
+  border-radius: 50%;
+}
+
+/* Edit, at the end of the row being pointed at or tabbed to. */
+html[data-layout-preview] .fe-sidebar-label-edit {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  color: var(--fg-secondary);
+  opacity: 0;
+}
+
+html[data-layout-preview] .fe-sidebar-labels li:hover .fe-sidebar-label-edit,
+html[data-layout-preview] .fe-sidebar-label-edit:focus-visible {
+  opacity: 1;
+}
+
+html[data-layout-preview] .fe-sidebar-label-edit:hover {
+  background: var(--lp-hover);
+  color: var(--fg-primary);
+}
+
+/* The tools block under the folders. Above the drawer breakpoint it is
+ * hidden further down; in the drawer it stays and only loses its rule. */
+html[data-layout-preview] .fe-folders > [data-fe-sidebar-more] {
   border-top: 0;
   padding: 4px 0;
 }
 
-html[data-layout-preview] .fe-folders > .mt-auto button {
+html[data-layout-preview] .fe-folders > [data-fe-sidebar-more] button {
   border-radius: var(--lp-radius-control);
 }
+
+html[data-layout-preview] .fe-folders [data-fe-account] > [data-slot='button'] {
+  height: 36px;
+  padding: 0 9px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--text-sm);
+}
+
+html[data-layout-preview] .fe-folders [data-fe-account] > [data-slot='button']:hover {
+  background: var(--lp-hover);
+}
+
+/* The foot of the sidebar holds the section switcher and the account, and
+ * nothing else: New folder is the + on the Folders heading, Lock, Profile
+ * and the theme are in the account menu, and the links under More are the
+ * switcher. Only above the drawer breakpoint, where the switcher exists. */
+@media (min-width: 821px) {
+  html[data-layout-preview] .fe-folders [data-fe-sidebar-more],
+  html[data-layout-preview] .fe-folders [data-fe-nav-dup],
+  html[data-layout-preview] .fe-folders [data-testid='sidebar-storage'] {
+    display: none;
+  }
+
+  /* The account sits under the switcher and its menu opens upward. */
+  html[data-layout-preview] .fe-folders [data-fe-account] {
+    order: 90;
+    margin: 0;
+  }
+
+  html[data-layout-preview] .fe-folders .fe-account-menu {
+    top: auto;
+    bottom: calc(100% + 4px);
+    margin: 0;
+    border-radius: var(--lp-radius-row);
+  }
+}
+
+/* ============================================
+   SECTION SWITCHER
+   Mail, Calendar, Tasks, Contacts, Settings. At the foot of the mailbox
+   sidebar, and centred in the header of every other page.
+   ============================================ */
 
 html[data-layout-preview] .fe-app-switcher {
   display: flex;
@@ -254,51 +464,73 @@ html[data-layout-preview] .fe-app-switcher button[aria-current='page'] {
   box-shadow: 0 1px 2px rgb(7 11 22 / 0.16);
 }
 
-/* Only above the drawer breakpoint, where the switcher exists: below it the
- * links under More are still the way to the other sections. */
+html[data-layout-preview].dark .fe-app-switcher button[aria-current='page'] {
+  background: var(--surface-overlay);
+}
+
+/* In a page header. Not shown at phone and drawer widths, where pages use
+ * their mobile layout and the bottom tab bar or back button does this job. */
+html[data-layout-preview] .fe-app-switcher-header {
+  display: none;
+}
+
 @media (min-width: 821px) {
-  html[data-layout-preview] .fe-folders [data-fe-nav-dup] {
+  html[data-layout-preview] [data-fe-page-header]:has(.fe-app-switcher-header) {
+    position: relative;
+  }
+
+  /* Centred, clear of the title on the left and the page's own actions on
+   * the right. */
+  html[data-layout-preview] .fe-app-switcher-header {
+    display: flex;
+    flex: none;
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    margin: 0;
+    transform: translateX(-50%);
+  }
+
+  html[data-layout-preview] .fe-app-switcher-header button {
+    flex: none;
+    width: 36px;
+    height: 28px;
+  }
+
+  /* With the switcher in the header, the back arrow says nothing new. */
+  html[data-layout-preview] [data-fe-page-header]:has(.fe-app-switcher-header) [data-fe-back] {
     display: none;
   }
-
-  /* The account moves to the foot of the sidebar, under the switcher, and its
-   * menu opens upward from there. */
-  html[data-layout-preview] .fe-folders [data-fe-account] {
-    order: 90;
-    margin: 0;
-  }
-
-  html[data-layout-preview] .fe-folders [data-fe-account] > .absolute {
-    top: auto;
-    bottom: calc(100% + 4px);
-    margin: 0;
-    border-radius: var(--lp-radius-row);
-  }
-
-  html[data-layout-preview] .fe-folders [data-testid='sidebar-storage'] {
-    order: 100;
-    margin: 4px 0 0;
-    padding: 6px 9px;
-    border-radius: var(--lp-radius-control);
-  }
-}
-
-html[data-layout-preview] .fe-folders [data-fe-account] > [data-slot='button'] {
-  height: 36px;
-  padding: 0 9px;
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-  font-size: var(--text-sm);
-}
-
-html[data-layout-preview] .fe-folders [data-fe-account] > [data-slot='button']:hover {
-  background: var(--lp-hover);
 }
 
 /* ============================================
-   LIST
+   LIST HEADER
+   Title row first (sidebar toggle, folder name, unread count, list actions),
+   search beneath it. The search band comes first in the markup because it
+   is always rendered and the title row is not, so the order is set here.
    ============================================ */
+
+/* The title row is the classic list toolbar: same controls, without its own
+ * tinted box. */
+html[data-layout-preview] .fe-list-toolbar {
+  background: transparent;
+  border-bottom-color: var(--border-subtle);
+  padding: 4px 10px;
+}
+
+/* List actions read as a quiet group beside the title, not as six headline
+ * icons. */
+html[data-layout-preview] .fe-list-action {
+  width: 32px;
+  height: 30px;
+  border-radius: 6px;
+  color: var(--fg-secondary);
+}
+
+html[data-layout-preview] .fe-list-action svg {
+  width: 16px;
+  height: 16px;
+}
 
 html[data-layout-preview] .fe-list-band {
   flex: none;
@@ -332,7 +564,7 @@ html[data-layout-preview] .fe-band-status {
   justify-content: center;
 }
 
-html[data-layout-preview] .fe-list-band > .relative {
+html[data-layout-preview] .fe-list-band > .fe-search-field {
   max-width: none;
 }
 
@@ -344,25 +576,72 @@ html[data-layout-preview] .fe-list-band [data-slot='input'] {
   font-size: var(--text-base);
 }
 
-html[data-layout-preview] .fe-list-band .absolute.top-full {
+html[data-layout-preview] .fe-list-band .fe-search-suggestions {
   border-radius: var(--lp-radius-row);
 }
 
-/* The list toolbar: same controls, without its own tinted box. */
-html[data-layout-preview] .fe-messages > .bg-muted\/30 {
-  background: transparent;
-  border-bottom-color: var(--border-subtle);
-  padding: 4px 10px;
+@media (min-width: 821px) {
+  html[data-layout-preview] .fe-messages > * {
+    order: 3;
+  }
+
+  html[data-layout-preview] .fe-messages > .fe-list-toolbar {
+    order: 1;
+    flex: none;
+    height: 52px;
+    padding: 0 10px;
+    gap: 6px;
+    border-bottom: 0;
+  }
+
+  html[data-layout-preview] .fe-messages > .fe-list-band {
+    order: 2;
+    height: auto;
+    padding: 0 12px 10px;
+  }
+
+  /* With no title row above it the band is the only header row, and it
+   * carries the sidebar toggle. */
+  html[data-layout-preview]
+    .fe-messages
+    > .fe-list-band:has(> [data-testid='list-sidebar-toggle']) {
+    padding-top: 10px;
+  }
+
+  html[data-layout-preview] .fe-list-toolbar > .fe-list-title {
+    order: 1;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--text-lg);
+    font-weight: 700;
+    color: var(--fg-primary);
+  }
+
+  html[data-layout-preview] .fe-list-toolbar > .fe-list-title > span {
+    margin-left: 6px;
+    font-size: var(--text-sm);
+    font-weight: 400;
+    color: var(--fg-muted);
+    /* The title is what the window is dragged by under an overlay title
+     * bar, and a press on the count should count as a press on the title. */
+    pointer-events: none;
+  }
+
+  html[data-layout-preview] .fe-list-toolbar > .fe-list-actions {
+    order: 2;
+    gap: 0;
+  }
 }
 
-html[data-layout-preview] .fe-messages > .bg-muted\/30 button:is(.h-11, .h-9) {
-  width: 32px;
-  height: 30px;
-  border-radius: 6px;
-}
+/* ============================================
+   ROWS
+   ============================================ */
 
 @media (hover: hover) {
-  html[data-layout-preview] .fe-messages .divide-y > * {
+  html[data-layout-preview] .fe-messages .fe-row-list > * {
     border-top-width: 0;
     border-bottom-width: 0;
   }
@@ -395,7 +674,7 @@ html[data-layout-preview] .fe-messages > .bg-muted\/30 button:is(.h-11, .h-9) {
     padding: 11px 10px;
   }
 
-  html[data-layout-preview] .fe-msg-row .text-\[14px\] {
+  html[data-layout-preview] .fe-msg-row .fe-row-sender {
     font-size: var(--text-base);
   }
 
@@ -411,8 +690,12 @@ html[data-layout-preview] .fe-messages > .bg-muted\/30 button:is(.h-11, .h-9) {
   }
 }
 
-html[data-layout-preview] .fe-row-avatar,
-html[data-layout-preview] .fe-reader-avatar {
+html[data-layout-preview] .fe-msg-row .fe-row-labels {
+  margin-top: 3px;
+}
+
+/* Sender initials, in a row and beside the sender in the reader. */
+html[data-layout-preview] :is(.fe-row-avatar, .fe-reader-avatar) {
   flex: none;
   display: flex;
   align-items: center;
@@ -439,26 +722,94 @@ html[data-layout-preview] .fe-msg-row.msg-active .fe-row-avatar {
    READER
    ============================================ */
 
-html[data-layout-preview] .fe-reader strong.text-lg {
+html[data-layout-preview] .fe-reader .fe-reader-subject {
   font-size: var(--text-3xl);
   line-height: 1.25;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
-html[data-layout-preview] .fe-reader button:is(.h-9, .h-11) {
+html[data-layout-preview] .fe-reader .fe-reader-action {
   border-radius: 6px;
 }
 
-html[data-layout-preview] .fe-reader .bg-muted.text-xs {
+html[data-layout-preview] .fe-reader .fe-reader-folder {
   border-radius: 5px;
 }
 
+/* Three-pane: the quick actions sit in their own row above the subject
+ * (data-fe-reader-band, set by Mailbox.svelte), so a long subject gets the
+ * full width instead of wrapping beside the buttons. */
+html[data-layout-preview] .fe-reader-head[data-fe-reader-band] {
+  flex-direction: column-reverse;
+  align-items: stretch;
+  gap: 14px;
+}
+
+html[data-layout-preview] .fe-reader-head[data-fe-reader-band] > .fe-reader-actions {
+  justify-content: flex-start;
+  gap: 2px;
+  margin-left: -8px;
+}
+
+/* The folder badge goes to the far end of the row. */
+html[data-layout-preview]
+  .fe-reader-head[data-fe-reader-band]
+  > .fe-reader-actions
+  > .fe-reader-folder {
+  order: 99;
+  margin-left: auto;
+}
+
+/* The primary action is labelled. */
+html[data-layout-preview]
+  .fe-reader-head[data-fe-reader-band]
+  [data-testid='reader-header-reply'].fe-reader-action {
+  width: auto;
+  height: 30px;
+  gap: 6px;
+  margin-right: 6px;
+  padding: 0 11px 0 9px;
+  background: var(--lp-field);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+html[data-layout-preview].dark
+  .fe-reader-head[data-fe-reader-band]
+  [data-testid='reader-header-reply'].fe-reader-action {
+  background: var(--surface-overlay);
+}
+
+/* The row becomes a band across the top of the pane, level with the list's
+ * title row. The negative margins cancel the header's own padding. */
+@media (min-width: 821px) {
+  html[data-layout-preview] .fe-mailbox-shell.fe-vertical-resizable > .fe-reader {
+    padding-top: 0;
+  }
+
+  html[data-layout-preview]
+    .fe-vertical-resizable
+    .fe-reader-head[data-fe-reader-band]
+    > .fe-reader-actions {
+    height: 52px;
+    margin: -16px -36px 6px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--border-default);
+  }
+}
+
+/* Sender block: initials, then name and address with the recipients under
+ * them, and the date to the right. */
 html[data-layout-preview] .fe-reader-meta:has(> .fe-reader-avatar) {
   display: grid;
-  grid-template-columns: 38px minmax(0, 1fr);
+  grid-template-columns: 38px minmax(0, 1fr) auto;
   column-gap: 12px;
   align-items: start;
+}
+
+html[data-layout-preview] .fe-reader-meta:has(> .fe-reader-avatar) > :not(.fe-reader-avatar) {
+  grid-column: 2;
 }
 
 html[data-layout-preview] .fe-reader-avatar {
@@ -468,180 +819,8 @@ html[data-layout-preview] .fe-reader-avatar {
   font-size: var(--text-md);
 }
 
-html[data-layout-preview] .fe-reader-meta:has(> .fe-reader-avatar) > :not(.fe-reader-avatar) {
-  grid-column: 2;
-}
-
-/* ============================================
-   FOLLOW-UPS FROM THE FIRST RENDER
-   ============================================ */
-
-/* The classic sidebar is 60px short of the window to leave room for the top
- * bar, and carries a drawer shadow. The preview has no top bar and the
- * sidebar is a pane, not a floating sheet. */
-@media (min-width: 821px) {
-  html[data-layout-preview] aside.fe-folders.fe-folders {
-    height: 100%;
-    max-height: 100%;
-    box-shadow: none;
-  }
-}
-
-/* Reader head: the actions sit in their own row above the subject, so a long
- * subject gets the full width instead of wrapping beside the buttons. */
-html[data-layout-preview]
-  .fe-reader
-  .sticky
-  > .flex.items-start.justify-between:has([data-testid='reader-header-reply']) {
-  flex-direction: column-reverse;
-  align-items: stretch;
-  gap: 14px;
-}
-
-html[data-layout-preview]
-  .fe-reader
-  .sticky
-  > .flex.items-start.justify-between:has([data-testid='reader-header-reply'])
-  > .shrink-0 {
-  justify-content: flex-start;
-  gap: 2px;
-  margin-left: -8px;
-}
-
-html[data-layout-preview]
-  .fe-reader
-  .sticky
-  > .flex.items-start.justify-between:has([data-testid='reader-header-reply'])
-  > .shrink-0
-  > .bg-muted {
-  order: 99;
-  margin-left: auto;
-}
-
-/* Panes are flush surfaces, so none of them floats. */
-html[data-layout-preview] :is(.fe-messages, .fe-reader) {
-  box-shadow: none;
-}
-
-/* The split handle's wide pointer target is invisible: no grip outline. */
-html[data-layout-preview] .fe-vertical-resizer::after {
-  box-shadow: none;
-  pointer-events: auto;
-}
-
-/* Dark: the message body paints its own surface (utils/dark-surface.ts
- * mirrors --surface-raised for the email frame), so the reader pane stays on
- * that step. On the canvas step the body showed as a lighter box. */
-html[data-layout-preview].dark .fe-reader {
-  --color-panel: var(--surface-raised);
-  background: var(--surface-raised);
-}
-
-html[data-layout-preview].dark .fe-app-switcher button[aria-current='page'] {
-  background: var(--surface-overlay);
-}
-
 html[data-layout-preview].dark .fe-reader-avatar {
   background: var(--surface-overlay);
-}
-
-/* ============================================
-   LIST HEADER
-   Title row first (sidebar toggle, folder name, unread count, list actions),
-   search beneath it. The search band comes first in the markup because it
-   is always rendered and the toolbar is not, so the order is set here.
-   ============================================ */
-
-@media (min-width: 821px) {
-  html[data-layout-preview] .fe-messages > * {
-    order: 3;
-  }
-
-  html[data-layout-preview] .fe-messages > .bg-muted\/30 {
-    order: 1;
-    flex: none;
-    height: 52px;
-    padding: 0 10px;
-    gap: 6px;
-    border-bottom: 0;
-  }
-
-  html[data-layout-preview] .fe-messages > .fe-list-band {
-    order: 2;
-    height: auto;
-    padding: 0 12px 10px;
-  }
-
-  /* With no toolbar above it the band is the only header row. */
-  html[data-layout-preview]
-    .fe-messages
-    > .fe-list-band:has(> [data-testid='list-sidebar-toggle']) {
-    padding-top: 10px;
-  }
-
-  html[data-layout-preview] .fe-messages > .bg-muted\/30 > span.text-sm {
-    order: 1;
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--text-lg);
-    font-weight: 700;
-    color: var(--fg-primary);
-  }
-
-  html[data-layout-preview] .fe-messages > .bg-muted\/30 > span.text-sm > span {
-    margin-left: 6px;
-    font-size: var(--text-sm);
-    font-weight: 400;
-    color: var(--fg-muted);
-  }
-
-  html[data-layout-preview] .fe-messages > .bg-muted\/30 > .flex {
-    order: 2;
-    gap: 0;
-  }
-}
-
-/* ============================================
-   READER TOOLBAR
-   The header's action row becomes a band across the top of the pane, with
-   the primary action labelled.
-   ============================================ */
-
-@media (min-width: 821px) {
-  html[data-layout-preview] .fe-mailbox-shell.fe-vertical-resizable > .fe-reader {
-    padding-top: 0;
-  }
-
-  html[data-layout-preview]
-    .fe-vertical-resizable
-    .fe-reader
-    .sticky
-    > .flex.items-start.justify-between:has([data-testid='reader-header-reply'])
-    > .shrink-0 {
-    height: 52px;
-    margin: -16px -36px 6px;
-    padding: 0 16px;
-    border-bottom: 1px solid var(--border-default);
-  }
-
-  html[data-layout-preview] .fe-reader .sticky [data-testid='reader-header-reply'].h-9 {
-    width: auto;
-    height: 30px;
-    gap: 6px;
-    margin-right: 6px;
-    padding: 0 11px 0 9px;
-    background: var(--lp-field);
-    font-size: var(--text-base);
-    font-weight: 600;
-  }
-}
-
-/* Sender block: name and address, recipients under it, date to the right. */
-html[data-layout-preview] .fe-reader-meta:has(> .fe-reader-avatar) {
-  grid-template-columns: 38px minmax(0, 1fr) auto;
 }
 
 html[data-layout-preview] .fe-reader-meta:has(> .fe-reader-avatar) > .fe-reader-date {
@@ -653,229 +832,69 @@ html[data-layout-preview] .fe-reader-meta:has(> .fe-reader-avatar) > .fe-reader-
   font-variant-numeric: tabular-nums;
 }
 
-/* List actions read as a quiet group beside the title, not as six headline
- * icons. */
-html[data-layout-preview] .fe-messages > .bg-muted\/30 button:is(.h-11, .h-9) svg {
-  width: 16px;
-  height: 16px;
+/* ============================================
+   COMPOSE
+   ============================================ */
+
+/* Send and its options are one control: rounded at the two outer ends and
+ * square where they meet. */
+html[data-layout-preview] .fe-send-split > [data-slot='button'] {
+  border-radius: var(--lp-radius-control) 0 0 var(--lp-radius-control);
 }
 
-html[data-layout-preview] .fe-messages > .bg-muted\/30 button:is(.h-11, .h-9) {
-  color: var(--fg-secondary);
+html[data-layout-preview] .fe-send-split .fe-send-options {
+  border-radius: 0 var(--lp-radius-control) var(--lp-radius-control) 0;
 }
 
-html[data-layout-preview].dark .fe-reader .sticky [data-testid='reader-header-reply'].h-9 {
-  background: var(--surface-overlay);
+html[data-layout-preview] .fe-send-menu {
+  border-radius: var(--lp-radius-row);
 }
 
 /* ============================================
    macOS OVERLAY TITLE BAR
-   Set by utils/titlebar.ts once the window has dropped its title bar strip.
-   The traffic lights then sit over the top-left of the content, so whatever
-   is leftmost has to leave room for them.
+   data-titlebar-overlay is set by utils/titlebar.ts once the window has
+   dropped its title bar strip, and cleared again in fullscreen. The traffic
+   lights then sit over the top-left of the content, so whatever is leftmost
+   has to leave room for them.
    ============================================ */
 
+/* Sidebar open: an empty strip above Compose. The negative margins cancel
+ * the sidebar's padding so the strip reaches the window's top-left corner. */
 html[data-layout-preview][data-titlebar-overlay] .fe-titlebar-strip {
   flex: none;
-  height: 28px;
+  height: var(--lp-titlebar-strip);
   margin: -12px -8px 8px;
 }
 
 /* Sidebar closed: the list header is leftmost. */
-html[data-layout-preview][data-titlebar-overlay] .fe-shell-collapsed .fe-messages > .bg-muted\/30,
+html[data-layout-preview][data-titlebar-overlay] .fe-shell-collapsed .fe-list-toolbar,
 html[data-layout-preview][data-titlebar-overlay]
   .fe-shell-collapsed
   .fe-messages
   > .fe-list-band:has(> [data-testid='list-sidebar-toggle']) {
-  padding-left: 84px;
+  padding-left: var(--lp-lights-inset);
 }
 
-/* Message tabs, when more than one is open, run across the very top. */
+/* Message tabs, when more than one is open, run across the very top. They
+ * make the room, and the sidebar no longer needs its strip. data-fe-tabs is
+ * set by TabBar.svelte while the bar shows. */
 html[data-layout-preview][data-titlebar-overlay] [data-testid='tab-bar'] {
-  padding-left: 84px;
+  padding-left: var(--lp-lights-inset);
 }
 
-html[data-layout-preview][data-titlebar-overlay]
-  .fe-mailbox-wrapper:has([data-testid='tab-bar'])
-  .fe-titlebar-strip {
+html[data-layout-preview][data-titlebar-overlay][data-fe-tabs] .fe-titlebar-strip {
   display: none;
 }
 
-/* Every other page starts with a header whose back button sits exactly where
+/* Every other page starts with a header whose first item sits exactly where
  * the traffic lights now are. The header keeps its height and steps its
  * content to the right of them. Covers Calendar, Contacts, Settings, Profile
  * and the mailbox's own top bar, which is still shown in a narrow window. */
 html[data-layout-preview][data-titlebar-overlay] [data-fe-page-header] {
-  padding-left: 84px;
+  padding-left: var(--lp-lights-inset);
 }
 
 /* Diagnostics has no header bar: its content starts at the top-left corner. */
 html[data-layout-preview][data-titlebar-overlay] #diagnostics-root {
-  padding-top: 28px;
-}
-
-/* The switcher in a page header: fixed-width buttons beside the title. Not
- * shown at phone and drawer widths, where pages use their mobile layout and
- * the bottom tab bar or back button does this job. */
-html[data-layout-preview] .fe-app-switcher-header {
-  display: none;
-}
-
-@media (min-width: 821px) {
-  html[data-layout-preview] .fe-app-switcher-header {
-    display: flex;
-    flex: none;
-    margin: 0 0 0 16px;
-  }
-
-  html[data-layout-preview] .fe-app-switcher-header button {
-    flex: none;
-    width: 36px;
-    height: 28px;
-  }
-}
-
-/* With the switcher in the header, the back arrow says nothing new. */
-@media (min-width: 821px) {
-  html[data-layout-preview]
-    [data-fe-page-header]:has(.fe-app-switcher-header)
-    [aria-label^='Back'] {
-    display: none;
-  }
-}
-
-/* ============================================
-   SIDEBAR FOOT
-   Only the switcher and the account live at the bottom. New folder sits
-   under the folder list (markup in Mailbox.svelte), Lock and Profile are in
-   the account menu, and storage is on the Settings page.
-   ============================================ */
-
-@media (min-width: 821px) {
-  html[data-layout-preview] .fe-folders [data-fe-sidebar-more],
-  html[data-layout-preview] .fe-folders [data-testid='sidebar-storage'] {
-    display: none;
-  }
-}
-
-/* ============================================
-   SIDEBAR ICONS AND HEADING
-   One optical size for every folder glyph: 16px on a 1.75 stroke, in a
-   fixed slot so the labels share a left edge whether or not a folder has a
-   disclosure chevron. The classic 20px icons were larger than the text
-   beside them.
-   ============================================ */
-
-html[data-layout-preview] .fe-folders [role='tree'] > li > button > span:first-child {
-  gap: 9px;
-}
-
-html[data-layout-preview] .fe-folders [role='tree'] > li > button > span:first-child > svg {
-  width: 16px;
-  height: 16px;
-  stroke-width: 1.75;
-}
-
-html[data-layout-preview] .fe-sidebar-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 26px;
-  padding: 0 4px 0 10px;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--fg-secondary);
-}
-
-html[data-layout-preview] .fe-sidebar-heading button {
-  width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 5px;
-  color: var(--fg-secondary);
-}
-
-html[data-layout-preview] .fe-sidebar-heading button:hover {
-  background: var(--lp-hover);
-  color: var(--fg-primary);
-}
-
-/* The header switcher sits in the middle of the page header, clear of the
- * title on the left and the page's own actions on the right. */
-@media (min-width: 821px) {
-  html[data-layout-preview] [data-fe-page-header]:has(.fe-app-switcher-header) {
-    position: relative;
-  }
-
-  html[data-layout-preview] .fe-app-switcher-header {
-    position: absolute;
-    left: 50%;
-    bottom: 12px;
-    margin: 0;
-    transform: translateX(-50%);
-  }
-}
-
-/* ============================================
-   LABELS
-   ============================================ */
-
-html[data-layout-preview] .fe-sidebar-heading-labels {
-  margin-top: 14px;
-}
-
-html[data-layout-preview] .fe-sidebar-labels {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-html[data-layout-preview] .fe-sidebar-labels button {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  min-height: 32px;
-  padding: 5px 10px;
-  border-radius: var(--lp-radius-control);
-  font-size: var(--text-base);
-  text-align: left;
-}
-
-html[data-layout-preview] .fe-sidebar-labels button:hover {
-  background: var(--lp-hover);
-}
-
-html[data-layout-preview] .fe-sidebar-labels button[aria-pressed='true'] {
-  background: var(--lp-selected-sidebar);
-  color: var(--fg-link);
-  font-weight: 600;
-}
-
-/* The dot sits in the same 16px slot as a folder icon, so label names line
- * up with folder names. */
-html[data-layout-preview] .fe-label-dot {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  margin: 0 3px;
-  border-radius: 50%;
-}
-
-/* Chips on rows and in the reader: one text size up and a little more air,
- * so a label reads as a tag and not as fine print. */
-html[data-layout-preview] .fe-label-chip {
-  padding: 1px 8px;
-  font-size: var(--text-xs);
-  line-height: 16px;
-  font-weight: 500;
-}
-
-html[data-layout-preview] .fe-msg-row .fe-row-labels {
-  margin-top: 3px;
+  padding-top: var(--lp-titlebar-strip);
 }
