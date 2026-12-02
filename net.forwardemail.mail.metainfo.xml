@@ -36,6 +36,20 @@
   </screenshots>
   <!-- scripts/sync-version.cjs prepends a release entry on every version bump. -->
   <releases>
+    <release version="1.2.0" date="2026-12-02">
+      <description>
+        <p>New</p>
+        <ul>
+          <li>New optional &quot;Layout preview&quot; in Settings &gt; Appearance gives the desktop</li>
+          <li>Layout preview: the window can be dragged from the top edge on every screen, Send and its options are one button, and labels can be edited from the sidebar</li>
+        </ul>
+        <p>Fixes</p>
+        <ul>
+          <li>Write the reported message's date as a date</li>
+          <li>Swipe across days changes the month on phones</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-11-29">
       <description>
         <p>New</p>

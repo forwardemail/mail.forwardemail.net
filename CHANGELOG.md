@@ -6,6 +6,18 @@ release notes are taken from here. To change what a commit says, add a
 `Release-note: <text>` line to its message (or `Release-note: none` to leave
 it out).
 
+## 1.2.0 (2026-12-02)
+
+### New
+
+- New optional "Layout preview" in Settings > Appearance gives the desktop
+- Layout preview: the window can be dragged from the top edge on every screen, Send and its options are one button, and labels can be edited from the sidebar
+
+### Fixes
+
+- Write the reported message's date as a date
+- Swipe across days changes the month on phones
+
 ## 1.1.0 (2026-11-29)
 
 ### New
