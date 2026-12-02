@@ -252,31 +252,13 @@
       "domain": "Configurações publicadas por {domain}.",
       "directory": "Configurações do diretório público do Thunderbird.",
       "provider": "Configurações do provedor que hospeda o e-mail de {domain}.",
-      "dns": "Nomes de servidor dos registros DNS de {domain}. Confira antes de fazer login.",
-      "preset": "Configurações para {provider}."
+      "dns": "Nomes de servidor dos registros DNS de {domain}. Confira antes de fazer login."
     },
     "providers": {
-      "icloud": "O iCloud precisa de uma senha específica de app, não da senha da sua Conta Apple. Crie uma em Início de Sessão e Segurança, Senhas Específicas de Apps (a autenticação de dois fatores precisa estar ativada).",
-      "yahoo": "O Yahoo precisa de uma senha de app, não da senha da sua conta. Crie uma em Segurança da conta, Conexões externas, Criar senha de app.",
-      "aol": "A AOL precisa de uma senha de app, não da senha da sua conta. Crie uma em Segurança da conta, Gerar senha de app.",
-      "fastmail": "O Fastmail precisa de uma senha de app, não da senha da sua conta. Crie uma em Configurações, Privacidade e segurança, Gerenciar senhas de app e acesso. Planos Basic não têm IMAP.",
-      "zoho": "Ative primeiro o acesso IMAP nas configurações do Zoho Mail (Contas de e-mail). Com a autenticação de dois fatores ativada, o Zoho precisa de uma senha de app, criada em Segurança, Senhas de app.",
-      "gmxCom": "Ative primeiro o acesso via POP3 e IMAP nas configurações de e-mail do GMX. Com a autenticação de dois fatores ativada, use uma senha específica de aplicativo, criada em Opções de segurança.",
-      "gmxNet": "Ative primeiro o acesso POP3 e IMAP nas configurações de e-mail do GMX e depois use uma senha de app, criada em Login & Sicherheit, App-Passwörter.",
-      "proton": "O Proton Mail funciona aqui pelo Proton Mail Bridge, que precisa estar em execução neste computador. Use a senha que o Bridge mostra em Detalhes da caixa de correio, não a sua senha do Proton.",
-      "google": "O Gmail recusa a sua senha do Google aqui. Use \"Fazer login com o Google\" acima ou uma senha de app se a sua conta tiver verificação em duas etapas.",
-      "microsoft": "O Outlook.com recusa a sua senha da Microsoft aqui. Use \"Fazer login com a Microsoft\" acima.",
       "needsApp": "{provider} precisa de uma senha de app aqui, não da senha da sua conta.",
-      "needsBridge": "Use a senha que o Proton Mail Bridge mostra, não a sua senha do Proton."
-    },
-    "providerLinks": {
-      "apple": "Abrir Conta Apple",
-      "yahoo": "Abrir Segurança da conta Yahoo",
-      "aol": "Abrir Segurança da conta AOL",
-      "fastmail": "Abrir configurações de segurança do Fastmail",
-      "zoho": "Abrir senhas de app do Zoho",
-      "howTo": "Como criar uma",
-      "google": "Abrir Senhas de app"
+      "needsImap": "Verifique se o IMAP está ativado nas configurações do {provider}. Com a verificação em duas etapas ativada, o {provider} precisa de uma senha de app aqui.",
+      "needsBridge": "Use a senha que o Proton Mail Bridge mostra, não a sua senha do Proton.",
+      "needsOAuth": "O {provider} não aceita senhas de apps de e-mail. A entrada é feita pela página dele."
     },
     "servers": {
       "status": {
@@ -330,15 +312,6 @@
       "none": "Nenhuma conta IMAP foi encontrada no Thunderbird neste computador.",
       "pick": "Escolha uma conta. A senha não é importada; digite-a abaixo.",
       "source": "Configurações do Thunderbird."
-    },
-    "offers": {
-      "dav": "Agenda e contatos também funcionam aqui, com a mesma senha. Adicione-os em Configurações, Servidores depois de entrar.",
-      "later": "O e-mail funciona aqui. Agendas e contatos do {provider} ainda não são compatíveis.",
-      "none": "Só o e-mail funciona aqui. O {provider} não oferece servidores de agenda ou contatos para outros apps.",
-      "business": {
-        "google": "Conta do Google Workspace? O administrador pode bloquear a entrada por apps de e-mail.",
-        "microsoft": "Conta corporativa ou de estudante? O administrador de TI pode precisar aprovar este app primeiro, e pode desativar o IMAP ou o envio por apps de e-mail na sua caixa de correio."
-      }
     }
   }
 }

@@ -706,19 +706,14 @@ provider's page has no password, so nothing is tried for it.
 When the incoming server is Gmail's or Microsoft's, the form points to the
 provider's sign-in button, or to an app password when this build has none.
 
-### What works with each provider
+### Provider help
 
-The form says this before the first sign-in (`offers` in
-`src/backends/providers.ts`, shown under the password help). Rows are added
-only once checked against the provider.
-
-| Provider                   | Mail                               | Calendar and contacts                                 | Work accounts                                                                     |
-| -------------------------- | ---------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------- |
-| iCloud                     | App-specific password              | CalDAV and CardDAV, same password                     |                                                                                   |
-| Fastmail                   | App password                       | CalDAV and CardDAV, same password                     |                                                                                   |
-| Proton Mail                | Through Proton Mail Bridge         | None for other apps                                   |                                                                                   |
-| Gmail                      | Google sign-in, or an app password | Not yet (needs Google's calendar and contacts scopes) | Workspace admins can block mail apps                                              |
-| Outlook.com, Microsoft 365 | Microsoft sign-in                  | Not yet (Graph only)                                  | Admin may have to approve the app, and can turn off IMAP or SMTP AUTH per mailbox |
+The form has no provider presets: servers come from the lookup or from the
+user, so the app makes no claims about other companies' servers that would
+need keeping current. The one exception is a sentence added after a refused
+password for addresses known to need an app password, a bridge, IMAP
+switched on, or the provider's own sign-in page (`src/backends/providers.ts`,
+by address domain only, filling nothing in).
 
 Two refusals on work accounts get their own message instead of "wrong
 password", because trying again cannot fix them:
@@ -726,8 +721,9 @@ password", because trying again cannot fix them:
 - `admin`: the sign-in page said the organisation must approve the app
   (Microsoft `AADSTS65001`, `AADSTS90094`, `AADSTS90095`; Google
   `admin_policy_enforced`), in `oauth.rs`.
-- `smtp_off`: Microsoft 365 answered `535 5.7.139 ... SmtpClientAuthentication
-is disabled`, in `smtp.rs`. Reading mail still works.
+- `smtp_off`: Microsoft 365 answered 535 5.7.139 with
+  `SmtpClientAuthentication is disabled`, in `smtp.rs`. Reading mail still
+  works.
 
 An admin who has turned IMAP off for a mailbox gets a plain authentication
 failure from Microsoft, which cannot be told apart from a wrong token.
