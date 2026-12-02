@@ -10,10 +10,11 @@ import { setupAuthenticatedSession } from '../fixtures/calendar-helpers.js';
 
 test.use({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true });
 
-// A real touch, through Chromium's input pipeline, ended by `end`.
-async function swipeLeft(page, end) {
+// A real touch, through Chromium's input pipeline, ended by `end`, at `y`
+// (by default below the days, where a month of five weeks leaves space).
+async function swipeLeft(page, end, y) {
   const area = await page.getByTestId('calendar-ready').boundingBox();
-  const y = area.y + area.height * 0.55;
+  y ??= area.y + area.height * 0.55;
   const cdp = await page.context().newCDPSession(page);
   const send = (type, points) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
@@ -52,6 +53,18 @@ test('each swipe to the left shows the next month', async ({ page }) => {
   // was the same month)
   await swipeLeft(page, 'touchEnd');
   await expect(heading).toHaveText(monthsAfter(month, 2));
+});
+
+// The days are buttons, and they are most of a phone's month: a swipe that
+// started on one was taken for a tap and moved nothing.
+test('a swipe across the days shows the next month', async ({ page }) => {
+  const heading = page.locator('.sx__range-heading');
+  await expect(heading).toHaveText(/\S/);
+  const month = await heading.textContent();
+  const day = await page.locator('.sx__month-agenda-day').nth(10).boundingBox();
+
+  await swipeLeft(page, 'touchEnd', day.y + day.height / 2);
+  await expect(heading).toHaveText(monthsAfter(month, 1));
 });
 
 test('a swipe the system takes over moves nothing', async ({ page }) => {

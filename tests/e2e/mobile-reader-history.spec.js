@@ -51,6 +51,14 @@ test.describe('Phone reader history', () => {
     });
     const reader = page.locator('.fe-reader');
     await expect(reader.getByText('Message 0001').first()).toBeVisible();
+    // (the reader slides in, and the email's frame runs its script after it
+    // shows: a swipe before both starts outside the reader or in a frame not
+    // listening yet)
+    await reader.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await expect(reader.locator('iframe.fe-email-iframe')).toHaveAttribute(
+      'data-frame-ready',
+      'true',
+    );
 
     await swipeLeft(page);
     await expect(page).toHaveURL(/#INBOX\/msg-2/);

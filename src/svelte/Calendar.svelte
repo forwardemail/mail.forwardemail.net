@@ -4250,7 +4250,10 @@
     if (isCalendarModalOpen()) return;
     if (!e.touches || e.touches.length !== 1) return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest?.(SWIPE_HORIZONTAL_DEADZONE)) return;
+    // (a day in the phone's month view is a button, and the days fill most
+    // of the screen: a swipe across them moves the month, a tap picks a day)
+    const own = target?.closest?.(SWIPE_HORIZONTAL_DEADZONE);
+    if (own && !own.matches('.sx__month-agenda-day')) return;
     // A swipe from the left edge is the app's back gesture, not a move to the
     // previous period.
     if (isEdgeSwipeStart(e.touches[0].clientX)) return;
