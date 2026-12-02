@@ -278,24 +278,21 @@ describe('a provider the app knows', () => {
     await settle();
   };
 
-  it('says it needs an app password before the first try, and uses its servers without a lookup', async () => {
+  it('offers no presets and says nothing before the first try; the lookup finds the servers', async () => {
     await openFor(ADA);
-    expect(byTestId('provider-help')?.textContent).toMatch(/app-specific password/);
-    expect(byTestId('provider-help')?.querySelector('a')?.getAttribute('href')).toMatch(
-      /^https:\/\//,
-    );
+    expect(document.querySelector('[data-preset]')).toBeNull();
+    expect(byTestId('provider-help')).toBeNull();
+    expect(document.getElementById('login-password')?.getAttribute('placeholder')).toBe('Password');
 
     await signIn();
-    expect(calls[0].cmd).toBe('mail_test');
-    expect(calls[0].args.imap).toMatchObject({ host: 'imap.mail.me.com', port: 993 });
-    expect(calls.some((c) => c.cmd === 'mail_autoconfig')).toBe(false);
+    expect(calls.some((c) => c.cmd === 'mail_autoconfig')).toBe(true);
     expect(landed).toEqual(['/mailbox']);
   });
 
   it('says why a password was refused', async () => {
     engine = (cmd) => {
       if (cmd === 'mail_test') throw new MailEngineError('auth', 'AUTHENTICATIONFAILED');
-      return null;
+      return lookupFinds(cmd);
     };
     await openFor(ADA);
     await signIn();
@@ -336,54 +333,6 @@ describe('a certificate this computer does not trust', () => {
     await settle();
     expect(landed).toEqual(['/mailbox']);
     expect((h.accounts[0].imap as { trustedCert?: string }).trustedCert).toBe(PRINT);
-  });
-});
-
-describe('the provider row', () => {
-  it('sets up an address on your own domain hosted by a provider, without a lookup', async () => {
-    form = mount(Login, {
-      target: document.body,
-      props: { onSuccess: (p: string) => landed.push(p) },
-    });
-    await settle();
-    button('Other email provider').click();
-    await settle();
-    (document.querySelector('[data-preset="fastmail"]') as HTMLButtonElement).click();
-    await settle();
-    type(document.getElementById('login-email') as HTMLInputElement, KIM);
-    type(document.getElementById('login-password') as HTMLInputElement, 'app-password');
-    await settle();
-
-    expect(document.querySelector('[data-preset="fastmail"]')?.getAttribute('aria-pressed')).toBe(
-      'true',
-    );
-    expect(byTestId('provider-help')?.textContent).toMatch(/Fastmail needs an app password/);
-
-    await signIn();
-    expect(calls.some((c) => c.cmd === 'mail_autoconfig')).toBe(false);
-    expect(calls[0].args.imap).toMatchObject({ host: 'imap.fastmail.com', username: KIM });
-    expect(landed).toEqual(['/mailbox']);
-  });
-
-  it('turns on "my own network" for Proton Mail Bridge', async () => {
-    form = mount(Login, {
-      target: document.body,
-      props: { onSuccess: (p: string) => landed.push(p) },
-    });
-    await settle();
-    button('Other email provider').click();
-    await settle();
-    (document.querySelector('[data-preset="proton"]') as HTMLButtonElement).click();
-    type(document.getElementById('login-email') as HTMLInputElement, 'ada@proton.me');
-    type(document.getElementById('login-password') as HTMLInputElement, 'bridge-password');
-    await settle();
-    await signIn();
-    expect(calls[0].args.imap).toMatchObject({
-      host: '127.0.0.1',
-      port: 1143,
-      security: 'starttls',
-      allowLocal: true,
-    });
   });
 });
 
