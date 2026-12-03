@@ -4365,10 +4365,28 @@
     }
   };
 
-  const handleFolderContextMenu = (event, folder) => {
+  const handleFolderContextMenu = async (event, folder) => {
     event.preventDefault();
     event.stopPropagation();
-    folderContextMenu.set({ x: event.clientX, y: event.clientY, folder });
+    const x = event.clientX;
+    const y = event.clientY;
+    if (isTauriDesktop) {
+      folderContextMenu.set(null);
+      const { showNativeFolderMenu } = await import('../utils/native-context-menu');
+      const shown = await showNativeFolderMenu({
+        isSystemFolder: isSystemFolder(folder.path),
+        isPurgeable: isPurgeableFolder(folder),
+        actions: {
+          onCreateSubfolder: () => handleCreateSubfolder(folder),
+          onRename: () => handleRenameFolder(folder),
+          onMarkAsRead: () => handleMarkFolderAsRead(folder),
+          onEmpty: () => promptEmptyFolder(folder),
+          onDelete: () => handleDeleteFolder(folder),
+        },
+      });
+      if (shown) return;
+    }
+    folderContextMenu.set({ x, y, folder });
   };
 
   const closeFolderContextMenu = () => {
@@ -7402,7 +7420,13 @@
                     <button
                       type="button"
                       class={`flex items-center justify-between w-full px-3 py-2 text-sm transition-colors ${!outboxSelected && $selectedFolder === folder.path ? 'text-fg-link font-medium' : 'hover:bg-accent'}`}
-                      onclick={() => handleSelectFolder(folder.path)}
+                      onclick={(e) => {
+                        // macOS sends Control-click as contextmenu and then a
+                        // click. The menu is already open; don't also switch
+                        // folders underneath it.
+                        if (e.ctrlKey) return;
+                        handleSelectFolder(folder.path);
+                      }}
                       onkeydown={(e) => activateOnKeys(e, () => handleSelectFolder(folder.path))}
                     >
                       <span

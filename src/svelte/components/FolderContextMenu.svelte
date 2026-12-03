@@ -42,14 +42,15 @@
   let adjustedX = $state(0);
   let adjustedY = $state(0);
 
-  // Guard to prevent loop from setting adjustedX/Y
-  let positionAdjusted = false;
+  // Position once per opening. Right-clicking another folder while the menu
+  // is open hands in a new menu object, which must move the menu there.
+  let positionedFor: MenuState | null = null;
   $effect(() => {
-    if (menu && menuEl && !positionAdjusted) {
-      positionAdjusted = true;
+    if (menu && menuEl && positionedFor !== menu) {
+      positionedFor = menu;
       adjustPosition();
     } else if (!menu) {
-      positionAdjusted = false;
+      positionedFor = null;
     }
   });
 
@@ -82,6 +83,9 @@
   };
 
   const handleOutsideClick = (event: MouseEvent) => {
+    // macOS follows the contextmenu event of a Control-click with a click.
+    // That click is what opened the menu, not a click away from it.
+    if (event.type === 'click' && event.ctrlKey) return;
     if (menuEl && !menuEl.contains(event.target as Node)) {
       onClose();
     }

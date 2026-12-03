@@ -219,3 +219,56 @@ export async function showNativeContactMenu(actions: ContactMenuActions): Promis
     return false;
   }
 }
+
+interface FolderMenuOptions {
+  // System folders (Inbox, Sent, Trash...) cannot be renamed or deleted; those
+  // items show disabled.
+  isSystemFolder: boolean;
+  // Only Trash and Junk offer Empty.
+  isPurgeable: boolean;
+  actions: {
+    onCreateSubfolder: () => void;
+    onRename: () => void;
+    onMarkAsRead: () => void;
+    onEmpty: () => void;
+    onDelete: () => void;
+  };
+}
+
+/**
+ * Native menu for a folder in the sidebar, with the same actions as the HTML
+ * folder menu. Returns false when it could not be shown, so the caller can
+ * show the HTML menu instead.
+ */
+export async function showNativeFolderMenu(options: FolderMenuOptions): Promise<boolean> {
+  try {
+    const { Menu, MenuItem, PredefinedMenuItem } = await import('@tauri-apps/api/menu');
+    const { actions, isSystemFolder, isPurgeable } = options;
+    const items = [
+      await MenuItem.new({ text: 'Create Subfolder…', action: actions.onCreateSubfolder }),
+      await MenuItem.new({
+        text: 'Rename…',
+        enabled: !isSystemFolder,
+        action: actions.onRename,
+      }),
+      await MenuItem.new({ text: 'Mark All as Read', action: actions.onMarkAsRead }),
+      await PredefinedMenuItem.new({ item: 'Separator' }),
+    ];
+    if (isPurgeable) {
+      items.push(await MenuItem.new({ text: 'Empty Folder…', action: actions.onEmpty }));
+    }
+    items.push(
+      await MenuItem.new({
+        text: 'Delete Folder…',
+        enabled: !isSystemFolder,
+        action: actions.onDelete,
+      }),
+    );
+    const menu = await Menu.new({ items });
+    await menu.popup();
+    return true;
+  } catch (err) {
+    console.warn('[native-context-menu] Folder menu failed, falling back to HTML menu:', err);
+    return false;
+  }
+}
