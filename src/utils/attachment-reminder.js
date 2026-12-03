@@ -86,6 +86,7 @@ const ATTACHMENT_KEYWORDS = {
  * - Quoted reply content (<blockquote class="fe-reply-quote">)
  * - Reply attribution lines (<p class="fe-reply-attribution">)
  * - Forwarded message content (after <hr> separator)
+ * - Plain text quoted lines (lines starting with ">")
  *
  * @param {string} html - The full HTML content from the editor
  * @returns {string} Plain text of only user-composed content
@@ -134,8 +135,13 @@ export function extractUserContent(html) {
     }
   });
 
-  // Get plain text content
-  return doc.body?.textContent || '';
+  // Plain text mode has no HTML quote elements. Quoted lines there start with ">"
+  // (optionally nested, e.g. "> > text"), so drop them before keyword detection.
+  const text = doc.body?.textContent || '';
+  return text
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*>/.test(line))
+    .join('\n');
 }
 
 /**
