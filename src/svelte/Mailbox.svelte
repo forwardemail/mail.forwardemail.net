@@ -1340,6 +1340,15 @@
   // Only above the drawer breakpoint: below it the sidebar is an overlay and
   // the top bar is the only way to open it.
   const nativeShell = $derived(layoutPreview && viewportWidth > DRAWER_MAX_WIDTH);
+  // A large folder's first sync, shown at the foot of the sidebar until done.
+  const firstSyncShown = $derived(
+    $syncProgress.active && $syncProgress.stage === 'backfill' && $syncProgress.total > 0,
+  );
+  const firstSyncPercent = $derived(
+    firstSyncShown
+      ? Math.min(100, Math.floor(($syncProgress.current / $syncProgress.total) * 100))
+      : 0,
+  );
   // True once macOS has given the window an overlay title bar. The pane
   // headers are then what the window is dragged by.
   const dragRegion = $derived(nativeShell && $titlebarOverlay ? '' : undefined);
@@ -6910,6 +6919,30 @@
 
 <!-- Layout preview: the sidebar toggle. It leads the list's title row, or the
      search band when the list is empty and has no title row. -->
+<!-- An account's own notices: a refused password, and the setup checklist
+     for a custom server. Above the whole window in the classic layout. In the
+     layout preview the top strip belongs to the window's own buttons (the
+     macOS traffic lights sit over it), so they go at the top of the message
+     list instead. -->
+{#snippet accountCards()}
+  {#if $currentAccount}
+    <PasswordRefusedCard
+      account={$currentAccount}
+      onSignedIn={() => {
+        // Folders first: loading them starts the inbox watcher again on
+        // the new connection.
+        void Promise.resolve(mailboxStore?.actions?.loadFolders?.())
+          .catch(() => {})
+          .then(() => reloadMessages());
+      }}
+    />
+    <AccountSetupCard
+      account={$currentAccount}
+      onOpenSettings={() => navigate('/mailbox/settings#server')}
+    />
+  {/if}
+{/snippet}
+
 {#snippet sidebarToggle()}
   <button
     class="fe-band-button"
@@ -7009,21 +7042,8 @@
           </button>
         </div>
       {/if}
-      {#if $currentAccount}
-        <PasswordRefusedCard
-          account={$currentAccount}
-          onSignedIn={() => {
-            // Folders first: loading them starts the inbox watcher again on
-            // the new connection.
-            void Promise.resolve(mailboxStore?.actions?.loadFolders?.())
-              .catch(() => {})
-              .then(() => reloadMessages());
-          }}
-        />
-        <AccountSetupCard
-          account={$currentAccount}
-          onOpenSettings={() => navigate('/mailbox/settings#server')}
-        />
+      {#if $currentAccount && !nativeShell}
+        {@render accountCards()}
       {/if}
       <div
         class="flex items-center gap-3 px-4 py-2 bg-muted/50 dark:bg-background"
@@ -7559,16 +7579,44 @@
               {/if}
             </div>
 
-            {#if $syncProgress.active && $syncProgress.stage === 'backfill' && $syncProgress.total > 0}
+            {#if firstSyncShown}
               <!-- A large folder's first sync takes a while; until it is done,
                    older mail is not in the list or in search. -->
-              <div class="mt-auto px-6 pt-3 text-xs text-muted-foreground" data-testid="first-sync">
-                <p class="tabular-nums">{$syncProgress.message}</p>
-                <p>Search covers the mail synced so far.</p>
+              <div
+                class="mx-3 mb-2 mt-auto rounded-md border border-border bg-muted/40 px-3 py-2 text-xs"
+                role="status"
+                aria-live="polite"
+                data-testid="first-sync"
+              >
+                <div class="flex items-center gap-2 font-medium text-foreground">
+                  <span
+                    class="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-border border-t-primary"
+                    aria-hidden="true"
+                  ></span>
+                  <span class="truncate">Syncing {$syncProgress.folder}</span>
+                  <span class="ml-auto tabular-nums text-muted-foreground">
+                    {firstSyncPercent}%
+                  </span>
+                </div>
+                <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-border" aria-hidden="true">
+                  <div
+                    class="h-full rounded-full bg-primary transition-[width] duration-500"
+                    style={`width: ${firstSyncPercent}%`}
+                  ></div>
+                </div>
+                <p class="mt-1.5 tabular-nums text-muted-foreground">
+                  {$syncProgress.current.toLocaleString()} of {$syncProgress.total.toLocaleString()}
+                  messages
+                </p>
+                <p class="text-muted-foreground">Search covers the mail synced so far.</p>
               </div>
             {/if}
             <!-- Collapsible sidebar bottom -->
-            <div class="mt-auto p-3 border-t border-border" data-fe-sidebar-more>
+            <div
+              class="p-3 border-t border-border"
+              class:mt-auto={!firstSyncShown}
+              data-fe-sidebar-more
+            >
               <button
                 type="button"
                 class="flex items-center justify-between gap-2 w-full px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
@@ -7745,6 +7793,7 @@
                   </button>
                 {/if}
               </div>
+              {@render accountCards()}
             {/if}
             <!-- The toolbar goes away only once the list has settled as empty
                  (showEmptyState). Tied to the list's length, it vanished for

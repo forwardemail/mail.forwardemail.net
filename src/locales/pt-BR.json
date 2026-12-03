@@ -305,13 +305,6 @@
       "signIn": "Métodos de login: {methods}",
       "offers": "Oferece: {list}",
       "allGood": "Tudo até o login funciona."
-    },
-    "import": {
-      "link": "Importar configurações do Thunderbird",
-      "looking": "Procurando contas do Thunderbird…",
-      "none": "Nenhuma conta IMAP foi encontrada no Thunderbird neste computador.",
-      "pick": "Escolha uma conta. A senha não é importada; digite-a abaixo.",
-      "source": "Configurações do Thunderbird."
     }
   }
 }

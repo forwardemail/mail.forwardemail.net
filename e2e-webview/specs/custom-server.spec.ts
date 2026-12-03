@@ -120,10 +120,15 @@ async function enterServer(
   browser: WebdriverIO.Browser,
   { password = servers.password, port = servers.imapPort } = {},
 ) {
-  await click(browser, '[data-testid="custom-imap-toggle"]');
+  // Step one: the address. Its .test domain has no mail exchanger, so the
+  // app cannot tell where it is handled and offers both kinds of account.
   await fill(browser, 'input[autocomplete="username"]', ADDRESS);
+  await submit(browser);
+  await click(browser, '[data-testid="custom-imap-toggle"]');
+  // The settings lookup finds nothing for it; wait for it to finish so it
+  // cannot land on top of what is typed below.
+  await waitForText(browser, '[data-testid="imap-lookup-note"]', /No settings were found/, 60_000);
   await fill(browser, 'input[autocomplete="current-password"]', password);
-  await click(browser, '[data-testid="imap-enter-settings"]');
   await fill(browser, '#imap-host', HOST);
   await fill(browser, '#imap-port', String(port));
   await fill(browser, '#imap-username', servers.user);

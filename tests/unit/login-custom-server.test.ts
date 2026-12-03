@@ -1,9 +1,9 @@
 /**
- * Signing in to a custom server, with the sign-in form mounted for real.
- * Most people type an address and a password and press Sign In: the lookup
- * runs then, the server fields stay out of the way, and only the incoming
- * server is waited for before the inbox opens. The fields appear when the
- * lookup finds nothing or the server cannot be reached.
+ * Signing in on the desktop, with the sign-in form mounted for real. The
+ * address comes first: its domain's mail exchanger says whether it is on
+ * Forward Email, and only then is the password asked for, so it goes only to
+ * where it belongs. For an address elsewhere the server fields open, filled
+ * with what the lookup found and empty where it found nothing.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
@@ -61,13 +61,17 @@ vi.mock('../../src/utils/demo-mode', () => ({
 import Login from '../../src/svelte/Login.svelte';
 import { MailEngineError, setMailEngineForTests } from '../../src/backends/engine-bridge';
 import { resetMailBackendsForTests } from '../../src/backends';
+import { Remote } from '../../src/utils/remote';
 
 const KIM = 'kim@smallshop.example';
+const ADA = 'ada@forwardemail.example';
 
 type Call = { cmd: string; args: Record<string, unknown> };
 let calls: Call[];
 let engine: (cmd: string, args: Record<string, unknown>) => unknown;
 let landed: string[];
+let api: Array<{ authHeader?: string }>;
+let oauthAvailable: string[];
 let form: ReturnType<typeof mount> | null = null;
 
 const settle = async () => {
@@ -83,37 +87,43 @@ const type = (input: HTMLInputElement, value: string) => {
   input.value = value;
   input.dispatchEvent(new Event('input', { bubbles: true }));
 };
+const emailField = () => document.getElementById('login-email') as HTMLInputElement;
+const passwordField = () => document.getElementById('login-password') as HTMLInputElement | null;
+const submit = async () => {
+  (document.querySelector('form') as HTMLFormElement).requestSubmit();
+  await settle();
+};
+const commands = () => calls.map((c) => c.cmd);
 
-const lookupFinds = (cmd: string) => {
+// Kim's domain is elsewhere, with its settings published; Ada's is on
+// Forward Email.
+const world = (cmd: string, args: Record<string, unknown>) => {
+  if (cmd === 'mail_route') {
+    return String(args.email).endsWith('@forwardemail.example') ? 'forwardemail' : 'other';
+  }
   if (cmd === 'mail_autoconfig') {
     return {
-      source: 'provider',
-      imap: { host: 'imap.forwardemail.net', port: 993, security: 'tls', username: KIM },
-      smtp: { host: 'smtp.forwardemail.net', port: 465, security: 'tls', username: KIM },
+      source: 'domain',
+      imap: { host: 'mail.smallshop.example', port: 993, security: 'tls', username: KIM },
+      smtp: { host: 'mail.smallshop.example', port: 465, security: 'tls', username: KIM },
     };
   }
   return null;
 };
 
-const openCustomServerForm = async () => {
+const mountForm = async () => {
   form = mount(Login, {
     target: document.body,
     props: { onSuccess: (p: string) => landed.push(p) },
   });
   await settle();
-  button('Other email provider').click();
-  await settle();
-  type(document.querySelector('input[autocomplete="username"]') as HTMLInputElement, KIM);
-  type(
-    document.querySelector('input[autocomplete="current-password"]') as HTMLInputElement,
-    'correct horse',
-  );
-  flushSync();
 };
 
-const signIn = async () => {
-  (document.querySelector('form') as HTMLFormElement).requestSubmit();
-  await settle();
+/** Step one: the address, then Continue. */
+const continueAs = async (address: string) => {
+  await mountForm();
+  type(emailField(), address);
+  await submit();
 };
 
 beforeEach(() => {
@@ -121,13 +131,19 @@ beforeEach(() => {
   h.local.clear();
   calls = [];
   landed = [];
-  engine = lookupFinds;
+  api = [];
+  oauthAvailable = [];
+  engine = world;
   resetMailBackendsForTests();
   setMailEngineForTests(async (cmd, args = {}) => {
     if (cmd === 'mail_enabled') return true;
-    if (cmd === 'oauth_providers') return [];
+    if (cmd === 'oauth_providers') return oauthAvailable;
     calls.push({ cmd, args });
     return engine(cmd, args);
+  });
+  vi.spyOn(Remote, 'request').mockImplementation(async (_action, _params, options) => {
+    api.push(options as { authHeader?: string });
+    return [] as never;
   });
 });
 afterEach(() => {
@@ -135,20 +151,79 @@ afterEach(() => {
   form = null;
   document.body.innerHTML = '';
   setMailEngineForTests(null);
+  vi.restoreAllMocks();
 });
 
-describe('signing in to a custom server', () => {
-  it('needs only an address and a password when the settings are published', async () => {
-    await openCustomServerForm();
-    // The server fields are out of the way, and the form says what signing
-    // in will look up.
-    expect(byTestId('imap-settings')).toBeNull();
-    expect(byTestId('imap-lookup-note')?.textContent).toMatch(/your domain only/);
+describe('step one: the address', () => {
+  it('asks for the address alone, and says what checking it sends', async () => {
+    await mountForm();
+    expect(passwordField()).toBeNull();
+    expect(button('Continue')).toBeTruthy();
+    expect(byTestId('route-note')?.textContent?.replace(/\s+/g, ' ')).toMatch(
+      /your domain only, never your address/,
+    );
+    expect(byTestId('account-kind')).toBeNull();
+  });
 
-    await signIn();
-    expect(calls.slice(0, 2).map((c) => c.cmd)).toEqual(['mail_autoconfig', 'mail_test']);
-    expect(calls[1].args.imap).toMatchObject({
-      host: 'imap.forwardemail.net',
+  it('wants a full address before checking anything', async () => {
+    await continueAs('kim');
+    expect(calls).toEqual([]);
+    expect(document.getElementById('login-error')?.textContent).toMatch(/full email address/);
+    expect(passwordField()).toBeNull();
+  });
+
+  it('checks the route with the address alone', async () => {
+    await continueAs(KIM);
+    expect(calls[0]).toEqual({ cmd: 'mail_route', args: { email: KIM } });
+  });
+});
+
+describe('an address on Forward Email', () => {
+  it('signs in through the API, and nothing is looked up or sent to a server', async () => {
+    await continueAs(ADA);
+    expect(commands()).toEqual(['mail_route']);
+    expect(emailField().readOnly).toBe(true);
+    expect(document.activeElement?.id).toBe('login-password');
+    expect(byTestId('imap-settings')).toBeNull();
+    expect(document.body.textContent).toMatch(/alias email and generated password/);
+
+    type(passwordField()!, 'generated-password');
+    await submit();
+    expect(api).toHaveLength(1);
+    expect(api[0].authHeader).toBeTruthy();
+    expect(commands()).toEqual(['mail_route']);
+    expect(landed).toEqual(['/mailbox']);
+  });
+
+  it('can still be set up as a custom server', async () => {
+    await continueAs(ADA);
+    (byTestId('use-other-server') as HTMLButtonElement).click();
+    await settle();
+    expect(commands()).toEqual(['mail_route', 'mail_autoconfig']);
+    expect(byTestId('imap-settings')).not.toBeNull();
+  });
+});
+
+describe('an address elsewhere', () => {
+  it('opens the server fields filled from the lookup, and the password goes only to that server', async () => {
+    await continueAs(KIM);
+    expect(commands()).toEqual(['mail_route', 'mail_autoconfig']);
+    expect(byTestId('imap-settings')).not.toBeNull();
+    expect((document.getElementById('imap-host') as HTMLInputElement).value).toBe(
+      'mail.smallshop.example',
+    );
+    // The same as the address, so the field is left for it to be used.
+    expect((document.getElementById('imap-username') as HTMLInputElement).value).toBe('');
+    expect(byTestId('imap-lookup-note')?.textContent).toMatch(/smallshop\.example/);
+    expect(document.activeElement?.id).toBe('login-password');
+    expect(document.body.textContent).not.toMatch(/Sign up/);
+
+    type(passwordField()!, 'correct horse');
+    await submit();
+    expect(api).toEqual([]);
+    expect(commands().slice(0, 3)).toEqual(['mail_route', 'mail_autoconfig', 'mail_test']);
+    expect(calls[2].args.imap).toMatchObject({
+      host: 'mail.smallshop.example',
       port: 993,
       username: KIM,
       password: 'correct horse',
@@ -159,147 +234,132 @@ describe('signing in to a custom server', () => {
 
   it('opens the inbox before the outgoing server has answered', async () => {
     let answerSmtp: () => void = () => {};
-    engine = (cmd) =>
-      cmd === 'smtp_test' ? new Promise<void>((r) => (answerSmtp = r)) : lookupFinds(cmd);
-    await openCustomServerForm();
-    await signIn();
+    engine = (cmd, args) =>
+      cmd === 'smtp_test' ? new Promise<void>((r) => (answerSmtp = r)) : world(cmd, args);
+    await continueAs(KIM);
+    type(passwordField()!, 'correct horse');
+    await submit();
     expect(landed).toEqual(['/mailbox']);
     expect(h.accounts[0].smtp).toBeUndefined();
 
     answerSmtp();
     await settle();
-    expect(h.accounts[0].smtp).toMatchObject({ host: 'smtp.forwardemail.net' });
+    expect(h.accounts[0].smtp).toMatchObject({ host: 'mail.smallshop.example' });
   });
 
-  it('shows the server fields, and does not sign in, when nothing is published', async () => {
-    engine = () => null;
-    await openCustomServerForm();
-    await signIn();
-    expect(byTestId('imap-settings')).not.toBeNull();
-    expect(byTestId('imap-lookup-note')?.textContent).toMatch(/No settings are published/);
-    expect(calls.map((c) => c.cmd)).toEqual(['mail_autoconfig']);
-    expect(landed).toEqual([]);
+  it('leaves the fields empty for the user when nothing is published', async () => {
+    engine = (cmd, args) => (cmd === 'mail_autoconfig' ? null : world(cmd, args));
+    await continueAs(KIM);
+    expect((document.getElementById('imap-host') as HTMLInputElement).value).toBe('');
+    expect(byTestId('imap-lookup-note')?.textContent).toMatch(/No settings were found/);
+    expect(document.activeElement?.id).toBe('imap-host');
 
-    // Typed in by hand, the next press signs in with them, without looking up again.
+    type(passwordField()!, 'correct horse');
+    await submit();
+    expect(commands()).not.toContain('mail_test');
+    expect(document.getElementById('login-error')?.textContent).toMatch(/incoming mail server/);
+
     type(document.getElementById('imap-host') as HTMLInputElement, 'mail.smallshop.example');
-    await signIn();
-    // Then, with the inbox open, the calendar and contacts lookup. No outgoing
-    // server was suggested, so none is tried.
-    expect(calls.map((c) => c.cmd)).toEqual(['mail_autoconfig', 'mail_test', 'dav_autoconfig']);
-    expect(calls[1].args.imap).toMatchObject({ host: 'mail.smallshop.example' });
+    await submit();
+    // With the inbox open, the calendar and contacts lookup. No outgoing
+    // server was found, so none is tried.
+    expect(commands()).toEqual(['mail_route', 'mail_autoconfig', 'mail_test', 'dav_autoconfig']);
+    expect(api).toEqual([]);
     expect(landed).toEqual(['/mailbox']);
   });
 
-  it('keeps the fields hidden after a wrong password, and shows them when the server cannot be reached', async () => {
-    engine = (cmd) => {
+  it('keeps focus on the password after a wrong one, and on the server when it cannot be reached', async () => {
+    engine = (cmd, args) => {
       if (cmd === 'mail_test') throw new MailEngineError('auth', 'Invalid credentials');
-      return lookupFinds(cmd);
+      return world(cmd, args);
     };
-    await openCustomServerForm();
-    await signIn();
+    await continueAs(KIM);
+    type(passwordField()!, 'wrong');
+    await submit();
     expect(landed).toEqual([]);
-    expect(byTestId('imap-settings')).toBeNull();
-    expect(byTestId('imap-server-summary')?.textContent).toMatch(/imap\.forwardemail\.net:993/);
+    expect(passwordField()!.getAttribute('aria-invalid')).toBe('true');
 
-    engine = (cmd) => {
+    engine = (cmd, args) => {
       if (cmd === 'mail_test') throw new MailEngineError('network', 'Connection refused');
-      return lookupFinds(cmd);
+      return world(cmd, args);
     };
-    await signIn();
-    // Looked up once only: the address did not change.
-    expect(calls.filter((c) => c.cmd === 'mail_autoconfig')).toHaveLength(1);
-    expect(byTestId('imap-settings')).not.toBeNull();
-    expect((document.getElementById('imap-host') as HTMLInputElement).value).toBe(
-      'imap.forwardemail.net',
-    );
-  });
-});
-
-describe('the two kinds of account', () => {
-  const mountForm = async () => {
-    form = mount(Login, {
-      target: document.body,
-      props: { onSuccess: (p: string) => landed.push(p) },
-    });
-    await settle();
-  };
-
-  beforeEach(() => {
-    setMailEngineForTests(async (cmd, args = {}) => {
-      if (cmd === 'mail_enabled') return true;
-      if (cmd === 'oauth_providers') return ['google'];
-      calls.push({ cmd, args });
-      return engine(cmd, args);
-    });
+    await submit();
+    expect(commands().filter((c) => c === 'mail_autoconfig')).toHaveLength(1);
+    expect(document.activeElement?.id).toBe('imap-host');
   });
 
-  it('keeps Google sign-in out of the Forward Email form', async () => {
-    await mountForm();
-    expect(document.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toMatch(
-      /Forward Email/,
-    );
-    expect(byTestId('oauth-sign-in')).toBeNull();
-    expect(document.body.textContent).toMatch(/Sign up/);
-
-    button('Other email provider').click();
-    await settle();
+  it('points to the provider sign-in button where there is one', async () => {
+    oauthAvailable = ['google'];
+    engine = (cmd, args) =>
+      cmd === 'mail_autoconfig'
+        ? {
+            source: 'provider',
+            imap: { host: 'imap.gmail.com', port: 993, security: 'tls', username: '' },
+            smtp: null,
+          }
+        : world(cmd, args);
+    await continueAs('kim@gmail.com');
     expect(byTestId('oauth-sign-in')?.textContent).toMatch(/Sign in with Google/);
-    expect(document.querySelector('h3, [data-slot="card-title"]')?.textContent).toMatch(
-      /Sign in to your email/,
-    );
-    // Forward Email's sign-up link is not for other providers.
-    expect(document.body.textContent).not.toMatch(/Sign up/);
+    expect(byTestId('imap-lookup-hint')?.textContent).toMatch(/Sign in with Google/);
+    expect(document.activeElement?.getAttribute('data-oauth')).toBe('google');
   });
 
-  it('labels the address and password fields', async () => {
-    await mountForm();
-    for (const [id, name] of [
-      ['login-email', 'Email address'],
-      ['login-password', 'Password'],
-    ]) {
-      expect(document.querySelector(`label[for="${id}"]`)?.textContent?.trim()).toBe(name);
-      expect(document.getElementById(id)).not.toBeNull();
-    }
-  });
-});
-
-describe('a provider the app knows', () => {
-  const ADA = 'ada@icloud.com';
-  const openFor = async (address: string) => {
-    form = mount(Login, {
-      target: document.body,
-      props: { onSuccess: (p: string) => landed.push(p) },
-    });
-    await settle();
-    button('Other email provider').click();
-    await settle();
-    type(document.getElementById('login-email') as HTMLInputElement, address);
-    type(document.getElementById('login-password') as HTMLInputElement, 'abcd-efgh-ijkl-mnop');
-    await settle();
-  };
-
-  it('offers no presets and says nothing before the first try; the lookup finds the servers', async () => {
-    await openFor(ADA);
-    expect(document.querySelector('[data-preset]')).toBeNull();
-    expect(byTestId('provider-help')).toBeNull();
-    expect(document.getElementById('login-password')?.getAttribute('placeholder')).toBe('Password');
-
-    await signIn();
-    expect(calls.some((c) => c.cmd === 'mail_autoconfig')).toBe(true);
-    expect(landed).toEqual(['/mailbox']);
-  });
-
-  it('says why a password was refused', async () => {
-    engine = (cmd) => {
+  it('says why a password was refused for a provider known to want an app password', async () => {
+    engine = (cmd, args) => {
       if (cmd === 'mail_test') throw new MailEngineError('auth', 'AUTHENTICATIONFAILED');
-      return lookupFinds(cmd);
+      return world(cmd, args);
     };
-    await openFor(ADA);
-    await signIn();
+    await continueAs('ada@icloud.com');
+    type(passwordField()!, 'apple-account-password');
+    await submit();
     expect(document.getElementById('login-error')?.textContent).toMatch(
       /iCloud Mail needs an app password here/,
     );
-    expect(document.getElementById('login-password')?.getAttribute('aria-invalid')).toBe('true');
+  });
+});
+
+describe('an address that could not be checked', () => {
+  beforeEach(() => {
+    engine = (cmd, args) => (cmd === 'mail_route' ? 'unknown' : world(cmd, args));
+  });
+
+  it('lets the user choose, and a Forward Email choice signs in through the API', async () => {
+    await continueAs(KIM);
+    expect(byTestId('route-unknown')).not.toBeNull();
+    expect(document.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toMatch(
+      /Forward Email/,
+    );
+    type(passwordField()!, 'generated-password');
+    await submit();
+    expect(api).toHaveLength(1);
+    expect(commands()).toEqual(['mail_route']);
+  });
+
+  it('opens the server fields when the user chooses another provider', async () => {
+    await continueAs(KIM);
+    button('Other email provider').click();
+    await settle();
+    expect(commands()).toEqual(['mail_route', 'mail_autoconfig']);
+    expect((document.getElementById('imap-host') as HTMLInputElement).value).toBe(
+      'mail.smallshop.example',
+    );
+  });
+});
+
+describe('changing the address', () => {
+  it('goes back to step one and forgets the password and servers', async () => {
+    await continueAs(KIM);
+    type(passwordField()!, 'correct horse');
+    (byTestId('login-change-address') as HTMLButtonElement).click();
+    await settle();
+    expect(passwordField()).toBeNull();
+    expect(emailField().readOnly).toBe(false);
+    expect(document.activeElement?.id).toBe('login-email');
+
+    type(emailField(), ADA);
+    await submit();
+    expect(byTestId('imap-settings')).toBeNull();
+    expect(passwordField()!.value).toBe('');
   });
 });
 
@@ -320,10 +380,11 @@ describe('a certificate this computer does not trust', () => {
         }
         return null;
       }
-      return lookupFinds(cmd);
+      return world(cmd, args);
     };
-    await openCustomServerForm();
-    await signIn();
+    await continueAs(KIM);
+    type(passwordField()!, 'correct horse');
+    await submit();
 
     expect(landed).toEqual([]);
     expect(byTestId('cert-problem')?.textContent).toMatch(/Self-signed/);
@@ -336,49 +397,27 @@ describe('a certificate this computer does not trust', () => {
   });
 });
 
-describe('settings from Thunderbird', () => {
-  it('fill the form from a chosen account, and sign in without a lookup', async () => {
-    engine = (cmd) =>
-      cmd === 'mail_import_thunderbird'
-        ? [
-            {
-              email: KIM,
-              name: 'Kim',
-              imap: {
-                host: 'mail.smallshop.example',
-                port: 143,
-                security: 'starttls',
-                username: 'kim',
-              },
-              smtp: {
-                host: 'mail.smallshop.example',
-                port: 587,
-                security: 'starttls',
-                username: 'kim',
-              },
-            },
-          ]
-        : null;
-    form = mount(Login, {
-      target: document.body,
-      props: { onSuccess: (p: string) => landed.push(p) },
-    });
-    await settle();
-    button('Other email provider').click();
-    await settle();
-    (byTestId('import-thunderbird') as HTMLButtonElement).click();
-    await settle();
-    expect(byTestId('import')?.textContent).toMatch(/Its password is not imported/);
-    (byTestId('import-account') as HTMLButtonElement).click();
-    await settle();
+describe('the fields', () => {
+  it('are labelled', async () => {
+    await continueAs(ADA);
+    for (const [id, name] of [
+      ['login-email', 'Email address'],
+      ['login-password', 'Password'],
+    ]) {
+      expect(document.querySelector(`label[for="${id}"]`)?.textContent?.trim()).toBe(name);
+      expect(document.getElementById(id)).not.toBeNull();
+    }
+  });
+});
 
-    expect((document.getElementById('login-email') as HTMLInputElement).value).toBe(KIM);
-    expect(document.activeElement?.id).toBe('login-password');
-    type(document.getElementById('login-password') as HTMLInputElement, 'secret');
-    await signIn();
-    const imap = calls.find((c) => c.cmd === 'mail_test')!.args.imap;
-    expect(imap).toMatchObject({ host: 'mail.smallshop.example', port: 143, username: 'kim' });
-    expect(calls.some((c) => c.cmd === 'mail_autoconfig')).toBe(false);
-    expect(landed).toEqual(['/mailbox']);
+describe('adding another account', () => {
+  it('always offers the way back to the mailbox', async () => {
+    window.history.replaceState({}, '', '/?add_account=true');
+    try {
+      await mountForm();
+      expect(document.querySelector('[aria-label="Back to Mailbox"]')).not.toBeNull();
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
   });
 });

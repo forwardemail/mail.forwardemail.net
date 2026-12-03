@@ -1443,6 +1443,7 @@ pub fn run() {
             mail::mail_enabled,
             #[cfg(desktop)]
             mail::mail_autoconfig,
+            mail::mail_route,
             #[cfg(desktop)]
             mail::dav_autoconfig,
             #[cfg(desktop)]
@@ -1462,7 +1463,6 @@ pub fn run() {
             mail::mail_watch,
             mail::mail_reconnect,
             mail::mail_diagnose,
-            mail::mail_import_thunderbird,
             mail::oauth_providers,
             mail::oauth_sign_in,
             mail::oauth_refresh,
