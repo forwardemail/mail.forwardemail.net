@@ -305,13 +305,6 @@
       "signIn": "Sign-in methods: {methods}",
       "offers": "Offers: {list}",
       "allGood": "Everything up to sign-in works."
-    },
-    "import": {
-      "link": "Import settings from Thunderbird",
-      "looking": "Looking for Thunderbird accounts…",
-      "none": "No IMAP accounts were found in Thunderbird on this computer.",
-      "pick": "Choose an account. Its password is not imported; type it below.",
-      "source": "Settings from Thunderbird."
     }
   }
 }

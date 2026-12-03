@@ -20,7 +20,6 @@ mod dav;
 mod diagnose;
 mod error;
 mod imap;
-mod import;
 mod lean;
 #[cfg(test)]
 mod live;
@@ -410,16 +409,25 @@ pub async fn mail_autoconfig(
     Ok(autoconfig::find(&email, &autoconfig::Live::new()).await)
 }
 
-/// IMAP accounts set up in Thunderbird on this computer, settings only, to
-/// fill the sign-in form (import.rs). No password is read.
+/// Whether an address's mail is handled by Forward Email, going by its
+/// domain's mail exchanger. Asked before the password field is shown, so a
+/// password is only ever sent to where it belongs.
 #[tauri::command]
-pub async fn mail_import_thunderbird(
+pub async fn mail_route(
     window: WebviewWindow,
-) -> Result<Vec<import::Imported>, MailError> {
+    state: State<'_, MailState>,
+    email: String,
+) -> Result<autoconfig::Route, MailError> {
     main_only(&window)?;
-    tokio::task::spawn_blocking(import::thunderbird)
-        .await
-        .map_err(|e| MailError::new("engine", e.to_string()))
+    if autoconfig::split_address(&email).is_none() {
+        return Err(MailError::input("Enter your full email address first"));
+    }
+    allow(
+        &state.lookups,
+        LOOKUPS_PER_MINUTE,
+        "Too many lookups. Wait a minute and try again.",
+    )?;
+    Ok(autoconfig::route(&email, &autoconfig::Live::new()).await)
 }
 
 /// A connection check for one server, stopping before sign-in (diagnose.rs).

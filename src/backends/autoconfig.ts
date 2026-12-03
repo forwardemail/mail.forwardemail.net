@@ -22,8 +22,7 @@ export interface SuggestedServer {
   username: string;
 }
 
-/** 'import': from another mail app on this computer (import.ts). */
-export type SuggestionSource = 'domain' | 'directory' | 'provider' | 'dns' | 'import';
+export type SuggestionSource = 'domain' | 'directory' | 'provider' | 'dns';
 
 export interface MailSuggestion {
   source: SuggestionSource;
@@ -77,6 +76,19 @@ export async function findMailSettings(email: string): Promise<MailSuggestion | 
     ? (answer.source as SuggestionSource)
     : 'dns';
   return { source, imap, smtp, signInWith: providerFor(imap?.host) };
+}
+
+/**
+ * Where an address's mail is handled, from its domain's mail exchanger
+ * alone (mail_route): Forward Email, somewhere else, or not known (offline,
+ * or the domain has no mail exchanger). Only the computer's own name
+ * resolver is asked. Rejects like findMailSettings.
+ */
+export type MailRoute = 'forwardemail' | 'other' | 'unknown';
+
+export async function findMailRoute(email: string): Promise<MailRoute> {
+  const answer = await invokeEngine<unknown>('mail_route', { email: String(email || '').trim() });
+  return answer === 'forwardemail' || answer === 'other' ? answer : 'unknown';
 }
 
 /** One line for the form saying where a suggestion came from. */

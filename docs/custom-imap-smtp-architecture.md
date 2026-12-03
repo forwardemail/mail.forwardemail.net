@@ -623,46 +623,72 @@ Not decided. To look at again before OAuth ships.
 
 ## 4. Sign-in flow
 
-Under the existing form in `src/svelte/Login.svelte`, a small link: **Use a
-different mail server (IMAP)**. It renders only where the Security rule
-allows.
+Where the Security rule allows a custom server, sign-in in
+`src/svelte/Login.svelte` has two steps: the address, then the password.
+Elsewhere (web, mobile, an older desktop) it stays the one-step Forward Email
+form.
 
 ```mermaid
 sequenceDiagram
     participant U as User
     participant L as Login.svelte
     participant R as Rust engine
-    U->>L: email + password, Continue
-    L->>R: mail_autoconfig(email)
-    R-->>L: suggested IMAP + SMTP settings
-    L->>U: editable fields, prefilled
-    U->>L: Test connection
-    L->>R: mail_test(imap, smtp)
-    R-->>L: capabilities, or typed error
-    L->>L: signInWithImap() saves account { kind: 'imap' }
-    L->>R: mail_open(...)
+    participant A as Forward Email API
+    U->>L: email, Continue
+    L->>R: mail_route(email)
+    R-->>L: forwardemail, other or unknown
+    alt forwardemail
+        U->>L: password
+        L->>A: sign in (alias password)
+    else other
+        L->>R: mail_autoconfig(email)
+        R-->>L: suggested IMAP + SMTP settings
+        L->>U: server fields, filled where found
+        U->>L: password, Sign In
+        L->>R: mail_test(imap)
+        L->>L: signInWithImap() saves account { kind: 'imap' }
+    else unknown
+        L->>U: choose Forward Email or another provider
+    end
 ```
+
+### Choosing the route before the password
+
+The route is decided from the domain alone, before the password field shows,
+so a password only ever goes to where it belongs. Trying the Forward Email
+API first and falling back would send a Gmail or iCloud password to Forward
+Email.
+
+`mail_route` (`autoconfig::route`) asks only the computer's own name resolver
+for the domain's MX record. A `forwardemail.net` exchanger is Forward Email;
+any other is "other"; no answer (offline, no MX) is "unknown", and the form
+then shows both kinds of account to choose from. No settings file or
+directory is asked, so a Forward Email user's domain goes nowhere else. It is
+counted with the lookups (ten a minute).
+
+- **forwardemail:** the alias password sign-in through the API, as before. A
+  **Use other server settings** link switches to a custom server for someone
+  who wants IMAP to Forward Email anyway.
+- **other:** the server fields open at once, filled with what the lookup
+  found and empty where it found nothing; the user fills in the rest. Focus
+  goes to the provider's own sign-in button where the lookup names one
+  (Gmail, Microsoft), else to the first empty field.
+- **Change** beside the address goes back to step one and clears the password
+  and the server fields.
 
 ### Fields
 
 - Email and password
 - IMAP host, port, security (SSL/TLS or STARTTLS; plaintext is not offered)
-- SMTP host, port, security
-- Username, defaulting to the email address, with an option to use a
-  different SMTP username and password
+- Username, defaulting to the email address
+- "This server is on my own network"
+- The outgoing server is set up after sign-in (see "After sign-in")
 
 ### Autoconfig order
 
-The form asks for the address and password only. Pressing **Sign In** runs
-the lookup when the server fields have not been filled in by hand; the form
-says beforehand what is asked and that Thunderbird's directory is sent the
-domain only. When a suggestion is found, sign-in goes ahead with it and the
-form shows it on one line with a **Change** link. The server fields appear
-when nothing is published, when the server cannot be reached (any error but a
-wrong password), or when the user asks for them ("Enter server settings
-yourself"); filled in by hand, they are used as typed with no lookup. A
-provider that signs in through its own page stops at the hint pointing to its
-button instead of trying the password. The engine
+The lookup runs once the route is "other" (or the user picks another
+provider). Step one says beforehand what is asked and that Thunderbird's
+directory is sent the domain only. The engine
 (`src-tauri/src/mail/autoconfig.rs`) asks these in order and stops at the
 first that answers:
 
@@ -678,8 +704,8 @@ SRV is last, not second as first planned, because DNS answers are not signed
 and a forged one could name any server. The form says where a suggestion came
 from, and for one from DNS asks the user to check the server names.
 
-Steps 2 and 3 tell Mozilla the mail domain, never the address. The form says
-so, and the lookup can be skipped by typing the settings.
+Steps 2 and 3 tell Mozilla the mail domain, never the address. Step one of
+the form says so before Continue is pressed.
 
 A suggested server without TLS or STARTTLS is dropped.
 

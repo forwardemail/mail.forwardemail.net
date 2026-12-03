@@ -216,6 +216,33 @@ fn is_forward_email(exchanger: &str) -> bool {
     exchanger == "forwardemail.net" || exchanger.ends_with(".forwardemail.net")
 }
 
+/// Where an address's mail is handled, for the sign-in form to choose between
+/// Forward Email's own sign-in and a custom server before any password is
+/// typed.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Route {
+    ForwardEmail,
+    Other,
+    /// No answer: offline, the name lookup failed, or the domain has no mail
+    /// exchanger. The form lets the user choose.
+    Unknown,
+}
+
+/// Decide the route from the domain's mail exchanger alone. Only the
+/// computer's own name resolver is asked: no settings file, no directory, so
+/// a Forward Email user's domain goes nowhere else.
+pub async fn route(email: &str, sources: &impl Sources) -> Route {
+    let Some((_, domain)) = split_address(email.trim()) else {
+        return Route::Unknown;
+    };
+    match sources.exchanger(&domain).await {
+        Some(exchanger) if is_forward_email(&exchanger) => Route::ForwardEmail,
+        Some(_) => Route::Other,
+        None => Route::Unknown,
+    }
+}
+
 /// Providers recognised from the mail exchanger alone, with no request made.
 fn known_provider(exchanger: &str, email: &str) -> Option<(Option<Server>, Option<Server>)> {
     if is_forward_email(exchanger) {
@@ -748,6 +775,29 @@ mod tests {
         assert_eq!(imap.host, "imap.bigmail.example");
         // The username is the user's own address, not one at the provider.
         assert_eq!(imap.username, "kim@smallshop.example");
+    }
+
+    #[tokio::test]
+    async fn the_route_comes_from_the_mail_exchanger_alone() {
+        let script = Script::default()
+            .exchanger("smallshop.example", "MX2.ForwardEmail.net.")
+            .exchanger("example.org", "mx.example.org.");
+        assert_eq!(
+            route("kim@smallshop.example", &script).await,
+            Route::ForwardEmail
+        );
+        assert_eq!(route(" ada@example.org ", &script).await, Route::Other);
+        assert_eq!(route("bo@nowhere.example", &script).await, Route::Unknown);
+        assert_eq!(route("not an address", &script).await, Route::Unknown);
+        // Nothing but the name lookups: no settings file, no directory.
+        assert!(script.asked().iter().all(|a| a.starts_with("MX ")));
+        // A look-alike is not Forward Email.
+        let fake = Script::default().exchanger("x.example", "mx.notforwardemail.net.");
+        assert_eq!(route("a@x.example", &fake).await, Route::Other);
+        assert_eq!(
+            serde_json::to_string(&Route::ForwardEmail).unwrap(),
+            "\"forwardemail\""
+        );
     }
 
     #[tokio::test]
