@@ -6,6 +6,13 @@ release notes are taken from here. To change what a commit says, add a
 `Release-note: <text>` line to its message (or `Release-note: none` to leave
 it out).
 
+## 1.2.2 (2026-12-03)
+
+### Fixes
+
+- Ignore plain text quoted lines in attachment reminder (#175)
+- Right-clicking or Control-clicking a folder on desktop now opens a native menu that stays open
+
 ## 1.2.1 (2026-12-02)
 
 Bug fixes and performance improvements.
