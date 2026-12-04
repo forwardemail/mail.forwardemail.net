@@ -8095,7 +8095,7 @@
                 >
                   <X class="h-5 w-5" />
                 </button>
-                {#if !matchesFolderKey( $selectedFolder, ['ARCHIVE'] ) && !listIsSpamOrJunk && !listIsDraftFolder && !listIsTrashFolder}
+                {#if !matchesFolderKey( $selectedFolder, ['ARCHIVE'], ) && !listIsSpamOrJunk && !listIsDraftFolder && !listIsTrashFolder}
                   <button
                     class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                     type="button"
