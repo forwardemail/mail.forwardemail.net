@@ -6,6 +6,16 @@
  * caller can show the HTML context menu instead.
  */
 
+/**
+ * Whether only the HTML menus are shown: in an E2E build (`pnpm build:e2e`,
+ * as the WebView E2E suite builds the app), since WebDriver cannot see or
+ * click a native menu, and on Linux its popup holds the WebView until it
+ * closes. Gated on the build flag, so a shipped build always uses native menus.
+ */
+function htmlMenusOnly(): boolean {
+  return Boolean(import.meta.env?.VITE_E2E);
+}
+
 interface ContextMenuActions {
   onToggleRead: () => void;
   onReply: () => void;
@@ -46,6 +56,7 @@ interface ContextMenuOptions {
 }
 
 export async function showNativeContextMenu(options: ContextMenuOptions): Promise<boolean> {
+  if (htmlMenusOnly()) return false;
   try {
     const { Menu, MenuItem, CheckMenuItem, Submenu, PredefinedMenuItem } =
       await import('@tauri-apps/api/menu');
@@ -193,6 +204,7 @@ interface ContactMenuActions {
  * caller can show the HTML menu instead.
  */
 export async function showNativeContactMenu(actions: ContactMenuActions): Promise<boolean> {
+  if (htmlMenusOnly()) return false;
   try {
     const { Menu, MenuItem, PredefinedMenuItem } = await import('@tauri-apps/api/menu');
     const items = [
@@ -241,6 +253,7 @@ interface FolderMenuOptions {
  * show the HTML menu instead.
  */
 export async function showNativeFolderMenu(options: FolderMenuOptions): Promise<boolean> {
+  if (htmlMenusOnly()) return false;
   try {
     const { Menu, MenuItem, PredefinedMenuItem } = await import('@tauri-apps/api/menu');
     const { actions, isSystemFolder, isPurgeable } = options;

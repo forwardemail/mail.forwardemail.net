@@ -213,6 +213,12 @@ jobs:
         # frontendDist is embedded — otherwise the WebView fails with
         # AssetNotFound("index.html") at runtime. --no-bundle skips the
         # DMG/MSI step we don't need for tests.
+        env:
+          # The frontend is built as `pnpm build:e2e` builds it (tauri runs
+          # `pnpm build`, which reads this): right-clicking a message, folder
+          # or contact opens the HTML menu, which WebDriver can reach, instead
+          # of a native one (see src/utils/native-context-menu.ts).
+          VITE_E2E: '1'
         run: pnpm exec tauri build --debug --no-bundle --features webdriver --target ${{ matrix.target }}
 
       - name: Run E2E tests (Linux + Xvfb)

@@ -1,0 +1,146 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const STORAGE_KEY = 'keyboard_shortcuts';
+
+// A fresh manager, as a page load makes one, with what localStorage holds.
+async function loadManager() {
+  vi.resetModules();
+  const mod = await import('../../src/utils/keyboard-shortcuts.js');
+  return mod.keyboardShortcuts;
+}
+
+const press = (key, init = {}) =>
+  new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+
+describe('keyboard shortcuts', () => {
+  let manager;
+
+  beforeEach(async () => {
+    localStorage.clear();
+    manager = await loadManager();
+  });
+
+  afterEach(() => {
+    manager.destroy();
+  });
+
+  it('knows the key press that sends a message, with Ctrl or Command', () => {
+    expect(manager.matches(press('Enter', { ctrlKey: true }), 'send-message')).toBe(true);
+    expect(manager.matches(press('Enter', { metaKey: true }), 'send-message')).toBe(true);
+    // (Enter alone, with Shift or Alt too, or another action's key)
+    expect(manager.matches(press('Enter'), 'send-message')).toBe(false);
+    expect(manager.matches(press('Enter', { ctrlKey: true, shiftKey: true }), 'send-message')).toBe(
+      false,
+    );
+    expect(manager.matches(press('Enter', { ctrlKey: true, altKey: true }), 'send-message')).toBe(
+      false,
+    );
+    expect(manager.matches(press('s', { ctrlKey: true }), 'send-message')).toBe(false);
+    // (a modifier on its own, and text an input method is still composing)
+    expect(manager.matches(press('Control', { ctrlKey: true }), 'send-message')).toBe(false);
+    expect(
+      manager.matches(press('Enter', { ctrlKey: true, isComposing: true }), 'send-message'),
+    ).toBe(false);
+  });
+
+  it('follows the send key when it is rebound in Settings', () => {
+    manager.updateShortcut('ctrl+enter', 'ctrl+shift+enter');
+    expect(manager.matches(press('Enter', { ctrlKey: true }), 'send-message')).toBe(false);
+    expect(manager.matches(press('Enter', { ctrlKey: true, shiftKey: true }), 'send-message')).toBe(
+      true,
+    );
+  });
+
+  it('lists the send key with the message shortcuts in the help', async () => {
+    const { showKeyboardShortcutsHelp } = await import('../../src/utils/keyboard-shortcuts.js');
+    const group = showKeyboardShortcutsHelp()['Common & Message'];
+    expect(group.map((shortcut) => shortcut.action)).toContain('send-message');
+  });
+
+  it('lists the key presses it handles as a document without it spells them', () => {
+    // (none while nothing listens: a press then prevents nothing here either)
+    expect(manager.getEventCombos()).toEqual([]);
+    for (const action of ['help', 'print', 'delete', 'reply-list', 'refresh', 'next-message']) {
+      manager.on(action, () => {});
+    }
+
+    const combos = manager.getEventCombos();
+    expect(combos).toEqual(
+      expect.arrayContaining([
+        'shift+?',
+        'ctrl+p',
+        'delete',
+        'backspace',
+        'shift+r',
+        'f5',
+        'ctrl+shift+u',
+        'arrowdown',
+      ]),
+    );
+    expect(combos).not.toContain('r');
+    expect(combos).not.toContain('ctrl+enter');
+  });
+
+  it('runs a shortcut for a key press dispatched from an element, as the email frame relays one', () => {
+    const help = vi.fn();
+    manager.on('help', help);
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    frame.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: '?',
+        code: 'Slash',
+        keyCode: 191,
+        which: 191,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(help).toHaveBeenCalledTimes(1);
+    frame.remove();
+  });
+
+  // A press of Delete moved two messages to the Trash: hotkeys-js calls the key
+  // both "delete" and "del", and each binding ran the action.
+  it('deletes once for a press of Delete, and once for a held one, where a held arrow repeats', () => {
+    const remove = vi.fn();
+    const expand = vi.fn();
+    manager.on('delete', remove);
+    manager.on('expand-thread', expand);
+    const send = (type, key, keyCode, repeat = false) =>
+      document.body.dispatchEvent(
+        new KeyboardEvent(type, { key, keyCode, which: keyCode, repeat, bubbles: true }),
+      );
+    // (held: the key repeats until it is let go)
+    const hold = (key, keyCode) => {
+      for (const repeat of [false, true, true]) send('keydown', key, keyCode, repeat);
+      send('keyup', key, keyCode);
+    };
+    send('keydown', 'Delete', 46);
+    send('keyup', 'Delete', 46);
+    expect(remove).toHaveBeenCalledTimes(1);
+    hold('Delete', 46);
+    hold('ArrowRight', 39);
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(expand).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps a rebound shortcut rebound after a reload, without its old key', async () => {
+    manager.updateShortcut('r', 'q');
+    manager.destroy();
+    manager = await loadManager();
+    const replyKeys = manager
+      .getShortcutsList()
+      .filter((shortcut) => shortcut.action === 'reply')
+      .map((shortcut) => shortcut.originalKey);
+    expect(replyKeys).toEqual(['q']);
+    // (and a shortcut added since the keys were saved is still there)
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    delete saved['ctrl+enter'];
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+    manager.destroy();
+    manager = await loadManager();
+    expect(manager.matches(press('Enter', { ctrlKey: true }), 'send-message')).toBe(true);
+  });
+});

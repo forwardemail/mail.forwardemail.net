@@ -19,6 +19,10 @@
  * Platform scope:
  *   Runs on every OS in the matrix. The db-worker callback rejection is
  *   platform-independent.
+ *
+ * The desktop app opens a native folder menu, which WebDriver cannot see or
+ * click. The app under test is built with VITE_E2E=1 (see the workflow and
+ * README), which shows the HTML menu this spec drives instead.
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';

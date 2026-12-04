@@ -117,6 +117,11 @@ async function render(att: Record<string, unknown>): Promise<string> {
  */
 export function attachmentThumbnail(att: unknown): Promise<string> {
   if (!att || typeof att !== 'object') return Promise.resolve('');
+  // The terminal reads no blob: URL and draws the picture in a few cells
+  // whatever its size: it is shown from the attachment itself.
+  if ((globalThis as { __FORWARDEMAIL_TERMINAL__?: boolean }).__FORWARDEMAIL_TERMINAL__ === true) {
+    return Promise.resolve('');
+  }
   const existing = entries.get(att);
   if (existing) return existing.promise;
   const entry: Entry = { promise: Promise.resolve(''), url: '', revoked: false };

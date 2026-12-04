@@ -97,10 +97,23 @@ export function applyInlineAttachments(html, attachments) {
     if (href && att.filename) byName.set(att.filename, href);
   });
 
+  // (a Content-ID differs in case from its reference now and then, which
+  // mail clients forgive; a cid: URL may percent-encode it, RFC 2392)
+  const byLowerCid = new Map();
+  for (const [cid, href] of byCid) {
+    if (!byLowerCid.has(cid.toLowerCase())) byLowerCid.set(cid.toLowerCase(), href);
+  }
+  const lookup = (cid) => byCid.get(cid) || byLowerCid.get(cid.toLowerCase()) || '';
   const resolveCid = (cid) => {
     if (!cid) return '';
     const normalized = normalizeCid(cid);
-    return byCid.get(normalized) || byCid.get(cid) || '';
+    let decoded = normalized;
+    try {
+      decoded = decodeURIComponent(normalized);
+    } catch {
+      // not percent-encoded
+    }
+    return lookup(normalized) || lookup(decoded) || lookup(cid);
   };
 
   updated = updated.replace(

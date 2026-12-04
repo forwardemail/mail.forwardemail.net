@@ -7,7 +7,7 @@
 // Security-relevant bits pinned by tests/unit/mailbox-actions-helpers.test.ts:
 // the `</`-sequence escape that stops embedded message data from breaking out of
 // the <script> tag, and the subject `<`/`>` escaping in the page <h1>.
-import { DARK_SURFACE } from '../utils/dark-surface';
+import { DARK_SURFACE, LIGHT_SURFACE } from '../utils/dark-surface';
 import { displayAddresses, extractAddressList } from '../utils/address';
 
 /**
@@ -37,6 +37,43 @@ export const extractHeaders = (raw = ''): string => {
 export const looksLikeHtml = (raw = ''): boolean =>
   /<html[\s>]/i.test(raw) || /<body[\s>]/i.test(raw);
 
+// The text of one header value in the shapes the API and the cache give
+// them: a string, a list, a date, an address list ({ text } or { value: [...] }
+// from the parser) or a structured value ({ value, params }), never
+// "[object Object]".
+const headerValueText = (value: unknown, depth = 0): string => {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? '' : value.toUTCString();
+  if (depth > 4) return '';
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => headerValueText(item, depth + 1))
+      .filter(Boolean)
+      .join(', ');
+  }
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    if (typeof record.text === 'string') return record.text;
+    if (typeof record.address === 'string') {
+      const name = typeof record.name === 'string' ? record.name : '';
+      return name ? `${name} <${record.address}>` : record.address;
+    }
+    if ('value' in record) {
+      const main = headerValueText(record.value, depth + 1);
+      const params =
+        record.params && typeof record.params === 'object'
+          ? Object.entries(record.params as Record<string, unknown>)
+              .map(([key, param]) => `${key}=${JSON.stringify(headerValueText(param, depth + 1))}`)
+              .join('; ')
+          : '';
+      return params ? `${main}; ${params}` : main;
+    }
+  }
+  return '';
+};
+
 /**
  * Coerce the various header shapes the API/cache return (string, string[],
  * header object) into a single header text block, falling back to parsing the
@@ -45,11 +82,10 @@ export const looksLikeHtml = (raw = ''): boolean =>
 export const normalizeHeaders = (rawHeaders: unknown, fallbackRaw = ''): string => {
   if (typeof rawHeaders === 'string') return rawHeaders.trim();
   if (Array.isArray(rawHeaders)) return rawHeaders.join('\n').trim();
+  if (rawHeaders instanceof Map) rawHeaders = Object.fromEntries(rawHeaders);
   if (rawHeaders && typeof rawHeaders === 'object') {
     return Object.entries(rawHeaders as Record<string, unknown>)
-      .map(([key, value]) =>
-        Array.isArray(value) ? `${key}: ${value.join(', ')}` : `${key}: ${String(value)}`,
-      )
+      .map(([key, value]) => `${key}: ${headerValueText(value)}`)
       .join('\n')
       .trim();
   }
@@ -58,45 +94,136 @@ export const normalizeHeaders = (rawHeaders: unknown, fallbackRaw = ''): string 
   return '';
 };
 
+/** Whether text is an RFC 822 message: it starts with a header field. */
+export const looksLikeRawMessage = (text: unknown): text is string =>
+  typeof text === 'string' && /^[!-9;-~]+[ \t]*:/.test(text) && !/^\s*</.test(text);
+
+// The header fields of a header block, each with its folded lines.
+const headerFieldsOf = (block: string, newline: string): string[] => {
+  const fields: string[] = [];
+  for (const line of block.split(newline)) {
+    if (/^[ \t]/.test(line) && fields.length) fields[fields.length - 1] += newline + line;
+    else if (line) fields.push(line);
+  }
+  return fields;
+};
+
+/**
+ * The message as it reads decrypted: `raw` with its encrypted content
+ * replaced by `plaintext`, what decrypting it gave.
+ *
+ * PGP/MIME (RFC 3156, as Forward Email encrypts a mailbox's mail and as
+ * other clients send): the decrypted part is a MIME entity with its own
+ * Content-Type, which takes the place of the outer fields that describe the
+ * encryption. Its body, from the blank line on, is the body as it was before
+ * it was encrypted. Inline PGP: a text body that is one armored block is
+ * replaced. '' when `raw` is neither.
+ */
+export const decryptedSource = (raw: string, plaintext: string): string => {
+  if (!raw || !plaintext || typeof raw !== 'string' || typeof plaintext !== 'string') return '';
+  const newline = raw.includes('\r\n') ? '\r\n' : '\n';
+  const divider = raw.indexOf(newline + newline);
+  if (divider === -1) return '';
+  const fields = headerFieldsOf(raw.slice(0, divider), newline);
+  const body = raw.slice(divider + newline.length * 2);
+  const contentType = fields.find((field) => /^content-type[ \t]*:/i.test(field)) || '';
+  if (/^content-type[ \t]*:[ \t]*multipart\/encrypted/i.test(contentType)) {
+    const kept = fields.filter(
+      (field) =>
+        !/^content-(?:type|transfer-encoding)[ \t]*:/i.test(field) &&
+        !/^content-description[ \t]*:[ \t]*openpgp encrypted message[ \t]*$/i.test(field),
+    );
+    const head = kept.join(newline);
+    // (no header fields of its own: the blank line ends the outer ones, as
+    //  a mailbox writes it, or the entity starts with its own, RFC 3156)
+    if (/^\r?\n\r?\n/.test(plaintext)) return head + plaintext;
+    if (/^\r?\n/.test(plaintext)) return head + newline + plaintext;
+    if (looksLikeRawMessage(plaintext)) return head + newline + plaintext;
+    // (text, not MIME, as some clients encrypt)
+    return `${head}${newline}Content-Type: text/plain; charset=utf-8${newline}${newline}${plaintext}`;
+  }
+  // (inline PGP: a text body that is the armored block, not a message that
+  //  quotes or forwards one)
+  const armor = /^\s*-----BEGIN PGP MESSAGE-----[\s\S]*?-----END PGP MESSAGE-----\s*$/;
+  if (
+    (!contentType || /^content-type[ \t]*:[ \t]*text\/plain/i.test(contentType)) &&
+    armor.test(body)
+  ) {
+    return raw.slice(0, divider + newline.length * 2) + body.replace(armor, () => plaintext);
+  }
+  return '';
+};
+
+/**
+ * Whether a mailbox encrypted `raw` as it stored it (Forward Email's
+ * encrypt-message.js marks it so), rather than its sender: what a spam
+ * report attaches is checked against the message as it was delivered.
+ */
+export const isEncryptedByMailbox = (raw: string): boolean => {
+  const divider = raw.search(/\r?\n\r?\n/);
+  const head = (divider === -1 ? raw : raw.slice(0, divider)).replace(/\r?\n[ \t]+/g, ' ');
+  return (
+    /^content-type[ \t]*:[ \t]*multipart\/encrypted/im.test(head) &&
+    /^content-description[ \t]*:[ \t]*openpgp encrypted message[ \t]*$/im.test(head)
+  );
+};
+
 export interface OriginalViewerOptions {
   raw?: string;
   headers?: string;
   subject?: string;
+  /** The message decrypted whole (decryptedSource), when it is encrypted. */
+  decryptedRaw?: string;
+  /** Its decrypted text, shown when it could not be decrypted whole. */
   decrypted?: string;
   isLightMode?: boolean;
 }
 
+const escapeHtml = (text: string): string =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 /**
- * Build the standalone "Original message" viewer HTML page (headers + raw
- * source + optional decrypted body, with copy/download buttons). Returned as a
- * self-contained document loaded into a blob/iframe.
+ * Build the standalone "Original message" viewer page: the headers as a
+ * table, the source, and for an encrypted message the decrypted source, one
+ * tab at a time, each with its own copy and download buttons. Returned as a
+ * self-contained document opened in a new tab.
  */
 export const buildOriginalViewerPage = ({
   raw = '',
   headers = '',
   subject = '',
+  decryptedRaw = '',
   decrypted = '',
   isLightMode = true,
 }: OriginalViewerOptions = {}): string => {
   const filename = getSafeFilename(subject, 'eml');
-  // Neutral dark surfaces mirroring tokens.css (.dark) — see dark-surface.ts.
-  // Elevation preserved: page (surface) < header (panel) < buttons (overlay),
-  // with the raw <pre> inset to the deepest base.
-  const darkModeStyles = !isLightMode
-    ? `
-    body { background: ${DARK_SURFACE.surface}; color: ${DARK_SURFACE.text}; }
-    header { background: ${DARK_SURFACE.panel}; border-bottom: 1px solid rgba(255,255,255,0.05); }
-    button { background: ${DARK_SURFACE.overlay}; color: ${DARK_SURFACE.text}; border: 1px solid rgba(255,255,255,0.08); }
-    button:hover { background: ${DARK_SURFACE.borderStrong}; }
-    .label { color: ${DARK_SURFACE.textMuted}; }
-    pre { background: ${DARK_SURFACE.base}; border: 1px solid rgba(255,255,255,0.05); }
-    .toast { background: ${DARK_SURFACE.overlay}; border: 1px solid rgba(255,255,255,0.1); color: ${DARK_SURFACE.text}; }
-  `
-    : '';
+  const decryptedFilename = getSafeFilename(`${subject?.trim() || 'message'}-decrypted`, 'eml');
+  const surface = isLightMode ? LIGHT_SURFACE : DARK_SURFACE;
+  const palette = `
+    :root {
+      --page: ${surface.surface};
+      --panel: ${surface.panel};
+      --well: ${surface.base};
+      --button: ${surface.overlay};
+      --border: ${surface.border};
+      --border-strong: ${surface.borderStrong};
+      --text: ${surface.text};
+      --muted: ${surface.textMuted};
+      --link: ${surface.link};
+      color-scheme: ${isLightMode ? 'light' : 'dark'};
+    }
+    body { background: ${surface.surface}; color: ${surface.text}; }
+  `;
 
-  // Create script content as a separate blob to avoid CSP inline script issues
   const scriptContent = `
-    const DATA = ${JSON.stringify({ raw, headers, decrypted, filename })
+    const DATA = ${JSON.stringify({
+      raw,
+      headers,
+      decryptedRaw,
+      decrypted,
+      filename,
+      decryptedFilename,
+    })
       // Every "<" as a JS escape: message source containing "<!--<script>"
       // would otherwise switch the HTML parser into script-data escape states
       // and leave this <script> unterminated.
@@ -104,82 +231,136 @@ export const buildOriginalViewerPage = ({
       .replace(/\u2028/g, '\\u2028')
       .replace(/\u2029/g, '\\u2029')};
 
-    const headersEl = document.getElementById('headers');
-    const rawEl = document.getElementById('raw');
-    const decBlock = document.getElementById('decryptedBlock');
-    const decFrame = document.getElementById('decryptedFrame');
-    const decPre = document.getElementById('decryptedPre');
-    // Extract headers from raw source if not provided separately
+    const $ = (id) => document.getElementById(id);
     const rawText = DATA.raw || '';
-    let displayHeaders = DATA.headers || '';
-    if (!displayHeaders && rawText) {
-      const divider = rawText.indexOf('\\n\\n');
-      if (divider > 0) displayHeaders = rawText.slice(0, divider).trim();
-    }
-    headersEl.textContent = displayHeaders || 'No headers available';
-    rawEl.textContent = rawText || 'No original content available';
+    const divider = rawText.search(/\\r?\\n\\r?\\n/);
+    const headerText = DATA.headers || (divider > 0 ? rawText.slice(0, divider) : '');
 
-    // Show decrypted body if available (rendered HTML in sandboxed iframe, or plain text in pre)
-    if (DATA.decrypted) {
-      decBlock.style.display = 'block';
-      const isHtml = /<[a-z][\\s\\S]*>/i.test(DATA.decrypted);
-      if (isHtml) {
-        decFrame.style.display = 'block';
-        decFrame.srcdoc = DATA.decrypted;
-        decFrame.onload = () => {
-          try {
-            const h = decFrame.contentDocument.documentElement.scrollHeight;
-            decFrame.style.height = Math.min(h + 20, 600) + 'px';
-          } catch(e) {}
-        };
-      } else {
-        decPre.style.display = 'block';
-        decPre.textContent = DATA.decrypted;
+    // One row per header field, its folded lines joined.
+    const fields = [];
+    for (const line of headerText.split(/\\r?\\n/)) {
+      if (/^[ \\t]/.test(line) && fields.length) fields[fields.length - 1].value += ' ' + line.trim();
+      else {
+        const colon = line.indexOf(':');
+        if (colon > 0) fields.push({ name: line.slice(0, colon), value: line.slice(colon + 1).trim() });
       }
     }
+    const table = $('headerRows');
+    for (const field of fields) {
+      const row = document.createElement('tr');
+      const name = document.createElement('th');
+      name.scope = 'row';
+      name.textContent = field.name;
+      const value = document.createElement('td');
+      value.textContent = field.value;
+      row.append(name, value);
+      table.append(row);
+    }
+    if (!fields.length) $('noHeaders').hidden = false;
+    $('headerCount').textContent = fields.length ? '(' + fields.length + ')' : '';
+    $('filter').addEventListener('input', (event) => {
+      const query = event.target.value.trim().toLowerCase();
+      for (const row of table.rows) {
+        row.hidden = Boolean(query) && !row.textContent.toLowerCase().includes(query);
+      }
+    });
 
-    const showToast = (message) => {
-      const toast = document.createElement('div');
-      toast.className = 'toast';
-      toast.textContent = message;
-      document.body.appendChild(toast);
-      setTimeout(() => {
-        toast.remove();
-      }, 2000);
+    $('sourceText').textContent = rawText || 'The source of this message is not available.';
+    $('sourceSize').textContent = rawText ? formatSize(new Blob([rawText]).size) : '';
+
+    if (DATA.decryptedRaw) {
+      $('tab-decrypted').hidden = false;
+      $('encryptedNote').hidden = false;
+      $('decryptedText').textContent = DATA.decryptedRaw;
+      $('decryptedSize').textContent = formatSize(new Blob([DATA.decryptedRaw]).size);
+    } else if (DATA.decrypted) {
+      // Decrypted on this device but not whole, or the source out of reach:
+      // the text kept here only.
+      $('tab-decrypted').hidden = false;
+      $('encryptedNote').hidden = false;
+      $('tab-decrypted').textContent = rawText ? 'Decrypted text' : 'Text';
+      $('encryptedNote').textContent = rawText
+        ? 'This message is stored encrypted. Source is the copy on the server; Decrypted text is what it says, decrypted on this device.'
+        : 'The source of this message could not be loaded from the server. Text is what this device keeps of it.';
+      $('decryptedSize').textContent = 'The text only.';
+      $('downloadDecrypted').hidden = true;
+      const text = /<[a-z][\\s\\S]*>/i.test(DATA.decrypted)
+        ? new DOMParser().parseFromString(DATA.decrypted, 'text/html').body.textContent
+        : DATA.decrypted;
+      $('decryptedText').textContent = (text || '').trim();
+    }
+
+    function formatSize(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+    }
+
+    // Tabs: one panel at a time; arrow keys move between them.
+    const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+    const select = (tab, focus) => {
+      for (const other of tabs) {
+        const selected = other === tab;
+        other.setAttribute('aria-selected', String(selected));
+        other.tabIndex = selected ? 0 : -1;
+        $(other.getAttribute('aria-controls')).hidden = !selected;
+      }
+      if (focus) tab.focus();
     };
+    for (const tab of tabs) {
+      tab.addEventListener('click', () => select(tab, false));
+      tab.addEventListener('keydown', (event) => {
+        const shown = tabs.filter((item) => !item.hidden);
+        const at = shown.indexOf(tab);
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        select(shown[(at + step + shown.length) % shown.length], true);
+      });
+    }
+    select(tabs[0], false);
 
-    const copyText = async (text) => {
+    let toastTimer;
+    const showToast = (message) => {
+      const toast = $('toast');
+      toast.textContent = message;
+      toast.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => (toast.hidden = true), 2000);
+    };
+    const copyText = async (text, what) => {
+      let ok = false;
       try {
         await navigator.clipboard.writeText(text);
-        return true;
-      } catch (err) {
-        const textarea = document.createElement('textarea');
-        textarea.value = text;
-        document.body.appendChild(textarea);
-        textarea.select();
-        const ok = document.execCommand('copy');
-        document.body.removeChild(textarea);
-        return ok;
+        ok = true;
+      } catch {
+        const area = document.createElement('textarea');
+        area.value = text;
+        document.body.append(area);
+        area.select();
+        ok = document.execCommand('copy');
+        area.remove();
       }
+      showToast(ok ? what + ' copied' : 'Could not copy ' + what.toLowerCase());
     };
-
-    document.getElementById('copyHeaders').onclick = async () => {
-      const success = await copyText(displayHeaders || '');
-      showToast(success ? 'Headers copied to clipboard' : 'Failed to copy headers');
-    };
-    document.getElementById('copyRaw').onclick = async () => {
-      const success = await copyText(DATA.raw || '');
-      showToast(success ? 'Raw message copied to clipboard' : 'Failed to copy message');
-    };
-    document.getElementById('download').onclick = () => {
-      const blob = new Blob([DATA.raw], { type: 'message/rfc822' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = DATA.filename;
-      a.click();
+    const download = (text, name) => {
+      const url = URL.createObjectURL(new Blob([text], { type: 'message/rfc822' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      link.click();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
+      showToast('Downloading ' + name);
     };
+    $('copyHeaders').onclick = () => copyText(headerText, 'Headers');
+    $('copySource').onclick = () => copyText(rawText, 'Source');
+    $('downloadSource').onclick = () => download(rawText, DATA.filename);
+    $('copyDecrypted').onclick = () => copyText($('decryptedText').textContent, 'Decrypted source');
+    $('downloadDecrypted').onclick = () => download(DATA.decryptedRaw, DATA.decryptedFilename);
+    if (!rawText) {
+      $('copySource').disabled = true;
+      $('downloadSource').disabled = true;
+    }
   `;
 
   // Escape </ sequences so embedded data can't break out of the script tag
@@ -189,67 +370,81 @@ export const buildOriginalViewerPage = ({
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <!-- The page's only script is the viewer below; the decrypted body renders
-       in a script-less sandboxed frame that inherits this policy, so it cannot
-       fetch remote images (tracking pixels) or submit forms either. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-src 'self' about: data: blob:; form-action 'none'; base-uri 'none'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- The page's only script is the viewer below. Nothing it shows is
+       rendered as HTML: no image, frame or form in a message can load. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; form-action 'none'; base-uri 'none'" />
   <title>Original message</title>
   <style>
-    /* Base styles (light mode) */
-    body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; margin: 0; background: #ffffff; color: #1f2937; }
-    header { padding: 14px 16px; background: #f9fafb; border-bottom: 1px solid #e5e7eb; display:flex; gap:10px; flex-wrap: wrap; align-items: center; }
-    h1 { font-size: 16px; margin: 0; font-weight: 600; flex: 1; }
-    button { background: #ffffff; color: #1f2937; border: 1px solid #d1d5db; border-radius: 6px; padding: 8px 10px; cursor: pointer; }
-    button:hover { background: #f3f4f6; }
-    .section { padding: 14px 16px; }
-    .label { font-size: 12px; color: #6b7280; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em; }
-    pre { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; overflow: auto; max-height: 45vh; white-space: pre-wrap; word-break: break-word; }
-    .grid { display: grid; gap: 12px; }
-    .toast { background: #ffffff; border: 1px solid #e5e7eb; color: #1f2937; }
-
-
-    /* Dark mode override */
-    ${darkModeStyles}
-
-    .toast {
-      position: fixed;
-      bottom: 20px;
-      right: 20px;
-      border-radius: 8px;
-      padding: 12px 16px;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-      z-index: 1000;
-      animation: slideIn 0.2s ease-out;
-      font-size: 14px;
-    }
-    @keyframes slideIn {
-      from { transform: translateY(100%); opacity: 0; }
-      to { transform: translateY(0); opacity: 1; }
+    ${palette}
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    header { position: sticky; top: 0; z-index: 1; background: var(--panel); border-bottom: 1px solid var(--border); padding: 12px 16px 0; }
+    h1 { font-size: 16px; font-weight: 600; margin: 0 0 4px; overflow-wrap: anywhere; }
+    .note { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+    [role="tablist"] { display: flex; gap: 4px; overflow-x: auto; margin: 8px -4px 0; padding: 0 4px; }
+    [role="tab"] { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); padding: 8px 10px; font: inherit; cursor: pointer; white-space: nowrap; }
+    [role="tab"][aria-selected="true"] { color: var(--text); border-bottom-color: var(--link); font-weight: 600; }
+    [role="tab"]:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+    main { padding: 12px 16px 24px; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .toolbar .size { color: var(--muted); font-size: 12px; margin-right: auto; }
+    button.action { background: var(--button); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 12px; min-height: 36px; font: inherit; cursor: pointer; }
+    button.action:hover { border-color: var(--border-strong); }
+    button.action:disabled { opacity: 0.5; cursor: default; }
+    input[type="search"] { flex: 1 1 180px; min-width: 0; min-height: 36px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--well); color: var(--text); font: inherit; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    th, td { text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+    th { width: 28%; max-width: 220px; color: var(--muted); font-weight: 500; }
+    pre { margin: 0; background: var(--well); border: 1px solid var(--border); border-radius: 8px; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    #toast { position: fixed; right: 16px; bottom: 16px; background: var(--button); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
+    @media (max-width: 600px) {
+      header { padding: 10px 12px 0; }
+      main { padding: 10px 12px 20px; }
+      table, tbody, tr, th, td { display: block; width: auto; max-width: none; }
+      th { border-bottom: 0; padding: 6px 0 0; }
+      td { padding: 0 0 6px; }
+      .toolbar .size { width: 100%; }
     }
   </style>
 </head>
 <body>
   <header>
-    <h1>${subject ? subject.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : 'Original message'}</h1>
-    <button id="download">Download .eml</button>
-    <button id="copyRaw">Copy raw message</button>
+    <h1>${subject ? escapeHtml(subject) : 'Original message'}</h1>
+    <p class="note" id="encryptedNote" hidden>This message is stored encrypted. <strong>Source</strong> is the copy on the server; <strong>Decrypted source</strong> is decrypted on this device, and a download of it is not encrypted.</p>
+    <div role="tablist" aria-label="Original message">
+      <button type="button" role="tab" id="tab-headers" aria-controls="panel-headers">Headers <span id="headerCount"></span></button>
+      <button type="button" role="tab" id="tab-source" aria-controls="panel-source">Source</button>
+      <button type="button" role="tab" id="tab-decrypted" aria-controls="panel-decrypted" hidden>Decrypted source</button>
+    </div>
   </header>
-  <div class="section grid">
-    <div>
-      <div class="label">Headers</div>
-      <button id="copyHeaders" style="margin-bottom:8px;">Copy headers</button>
-      <pre id="headers"></pre>
-    </div>
-    <div>
-      <div class="label">Raw source</div>
-      <pre id="raw"></pre>
-    </div>
-    <div id="decryptedBlock" style="display:none;">
-      <div class="label">Decrypted body</div>
-      <iframe id="decryptedFrame" sandbox="allow-same-origin" style="display:none; width:100%; border:1px solid #e5e7eb; border-radius:8px; min-height:100px;"></iframe>
-      <pre id="decryptedPre" style="display:none;"></pre>
-    </div>
-  </div>
+  <main>
+    <section id="panel-headers" role="tabpanel" aria-labelledby="tab-headers">
+      <div class="toolbar">
+        <input type="search" id="filter" placeholder="Find a header" aria-label="Find a header" />
+        <button type="button" class="action" id="copyHeaders">Copy headers</button>
+      </div>
+      <table><tbody id="headerRows"></tbody></table>
+      <p class="note" id="noHeaders" hidden>No headers available.</p>
+    </section>
+    <section id="panel-source" role="tabpanel" aria-labelledby="tab-source" hidden>
+      <div class="toolbar">
+        <span class="size" id="sourceSize"></span>
+        <button type="button" class="action" id="copySource">Copy source</button>
+        <button type="button" class="action" id="downloadSource">Download .eml</button>
+      </div>
+      <pre id="sourceText"></pre>
+    </section>
+    <section id="panel-decrypted" role="tabpanel" aria-labelledby="tab-decrypted" hidden>
+      <div class="toolbar">
+        <span class="size" id="decryptedSize"></span>
+        <button type="button" class="action" id="copyDecrypted">Copy</button>
+        <button type="button" class="action" id="downloadDecrypted">Download decrypted .eml</button>
+      </div>
+      <pre id="decryptedText"></pre>
+    </section>
+  </main>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
   <script>${safeScriptContent}</script>
 </body>
 </html>`;

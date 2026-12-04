@@ -51,6 +51,14 @@ describe('applyInlineAttachments', () => {
     expect(img.getAttribute('src')).toBe(`data:image/png;base64,${png}`);
   });
 
+  it('resolves a reference that percent-encodes the Content-ID or differs in case', () => {
+    const atts = [{ contentId: '<Logo.Image@Example.test>', href: `data:image/png;base64,${png}` }];
+    for (const ref of ['cid:Logo.Image%40Example.test', 'cid:logo.image@example.test']) {
+      const img = parse(applyInlineAttachments(`<img src="${ref}">`, atts)).querySelector('img');
+      expect(img.getAttribute('src')).toBe(`data:image/png;base64,${png}`);
+    }
+  });
+
   it('keeps the attribute after an unquoted cid: value', () => {
     const out = applyInlineAttachments('<p><img src=cid:logo@x alt=hi width=10></p>', [
       { contentId: '<logo@x>', href: `data:image/png;base64,${png}` },

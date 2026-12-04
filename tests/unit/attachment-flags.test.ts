@@ -38,6 +38,16 @@ describe('hasAttachments', () => {
       { filename: 'a.pdf' },
     ]);
   });
+
+  it('lists an inline image under a message shown as plain text, which shows no image', () => {
+    const logo = {
+      contentId: 'logo@example.test',
+      contentType: 'image/png',
+      disposition: 'inline',
+    };
+    expect(filterDownloadableAttachments([logo], { plainText: true })).toEqual([logo]);
+    expect(filterDownloadableAttachments([logo], { plainText: false })).toEqual([]);
+  });
 });
 
 describe('PGP/MIME envelope parts', () => {

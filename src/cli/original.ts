@@ -24,6 +24,9 @@ import type { AnyRecord } from './types';
 export interface OriginalMessage {
   raw: string;
   headers: string;
+  /** The message decrypted whole, when it is encrypted. */
+  decryptedRaw?: string;
+  /** Its decrypted text, when it could not be decrypted whole. */
   decrypted: string;
   subject: string;
 }
@@ -90,10 +93,13 @@ export function installOriginalViewer(win: AnyRecord) {
       return el;
     };
     const raw = original.raw || '';
-    button('Save .eml', () => {
-      const name = `${(original.subject || 'message').slice(0, 100)}.eml`;
-      void saveToDownloads(win, async () => new TextEncoder().encode(raw), name);
-    });
+    const decryptedRaw = original.decryptedRaw || '';
+    const save = (text: string, suffix: string) => {
+      const name = `${(original.subject || 'message').slice(0, 100)}${suffix}.eml`;
+      void saveToDownloads(win, async () => new TextEncoder().encode(text), name);
+    };
+    button('Save .eml', () => save(raw, ''));
+    if (decryptedRaw) button('Save decrypted .eml', () => save(decryptedRaw, '-decrypted'));
     button('Copy raw', () => {
       Promise.resolve(win.navigator.clipboard.writeText(raw)).then(
         () => win.dispatchEvent(new win.CustomEvent('fe-terminal-notice', { detail: 'Copied' })),
@@ -120,13 +126,14 @@ export function installOriginalViewer(win: AnyRecord) {
     section('Headers', headersOf(original) || 'No headers available');
     // A message with large attachments is megabytes of base64, which takes
     // seconds to lay out; the start is shown and Save .eml has the rest.
-    section(
-      'Raw source',
-      raw.length > MAX_SHOWN
-        ? `${raw.slice(0, MAX_SHOWN)}\n\n… ${Math.round(raw.length / 1024)} KB in all. Save .eml for the full message.`
-        : raw || 'No original content available',
-    );
-    if (original.decrypted) section('Decrypted body', asText(original.decrypted));
+    const shown = (text: string, button: string) =>
+      text.length > MAX_SHOWN
+        ? `${text.slice(0, MAX_SHOWN)}\n\n… ${Math.round(text.length / 1024)} KB in all. ${button} for the full message.`
+        : text;
+    section('Raw source', shown(raw, 'Save .eml') || 'No original content available');
+    if (decryptedRaw) section('Decrypted source', shown(decryptedRaw, 'Save decrypted .eml'));
+    else if (original.decrypted)
+      section(raw ? 'Decrypted body' : 'Text', asText(original.decrypted));
 
     overlay.append(bar, body);
     open = { overlay, body, returnFocus: document.activeElement };
@@ -139,6 +146,7 @@ export function installOriginalViewer(win: AnyRecord) {
     show({
       raw: String(detail.raw ?? ''),
       headers: String(detail.headers ?? ''),
+      decryptedRaw: String(detail.decryptedRaw ?? ''),
       decrypted: String(detail.decrypted ?? ''),
       subject: String(detail.subject ?? ''),
     });

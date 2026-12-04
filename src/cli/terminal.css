@@ -35,6 +35,12 @@ iframe {
   border-style: none !important;
 }
 
+/* A message's image attachments, in the list under it and the preview. The
+   app's own pictures (avatars, logos) stay hidden. */
+.fe-attachment-image {
+  display: block !important;
+}
+
 /* A control is one row tall. Heights set for touch targets become auto. */
 button,
 a,

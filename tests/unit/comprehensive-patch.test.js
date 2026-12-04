@@ -1122,10 +1122,6 @@ describe('PGP desktop and settings regressions', () => {
     path.resolve(__dirname, '../../src/compose-main.ts'),
     'utf8',
   );
-  const mailboxActionsSrc = fs.readFileSync(
-    path.resolve(__dirname, '../../src/stores/mailboxActions.ts'),
-    'utf8',
-  );
   const settingsSrc = fs.readFileSync(
     path.resolve(__dirname, '../../src/svelte/Settings.svelte'),
     'utf8',
@@ -1254,37 +1250,6 @@ describe('PGP desktop and settings regressions', () => {
     // background, focus ring) lives. Without it, the desktop compose editor
     // rendered as bare unstyled text with no padding around the caret.
     expect(composeMainSrc).toContain("import './styles/pages/index.css';");
-  });
-
-  it('View Original / Download .eml fall back to meta.nodemailer.headers and warn when the live raw fetch comes up short', () => {
-    // A normally-loaded message's parsed headers live at meta.nodemailer.headers
-    // (same shape Mailbox.svelte's own from/to/cc fill-in, threading.ts, and
-    // address.ts already read) — viewOriginal/downloadOriginal only checked
-    // meta.headers/Headers/rawHeaders/RawHeaders, so the cached step was
-    // effectively always empty and "View Original" depended entirely on the
-    // live raw=true network call succeeding, silently showing "No headers
-    // available" whenever that call failed (offline, timeout, purged raw copy).
-    const viewOriginalBody = mailboxActionsSrc.slice(
-      mailboxActionsSrc.indexOf('export const viewOriginal'),
-      mailboxActionsSrc.indexOf('// Export everything as a single object'),
-    );
-    expect(viewOriginalBody).toContain(
-      'meta.headers || meta.Headers || meta.rawHeaders || meta.RawHeaders || meta.nodemailer?.headers',
-    );
-    expect(viewOriginalBody).toContain('let attemptedRawFetch = false;');
-    expect(viewOriginalBody).toContain('attemptedRawFetch = true;');
-    expect(viewOriginalBody).toMatch(
-      /if \(attemptedRawFetch && \(!headersText \|\| !payload \|\| looksLikeHtml\(payload\)\)\)/,
-    );
-    expect(viewOriginalBody).toContain(
-      "Couldn't load the full original message from the server. Showing what's cached",
-    );
-
-    const downloadOriginalBody = mailboxActionsSrc.slice(
-      mailboxActionsSrc.indexOf('export const downloadOriginal'),
-      mailboxActionsSrc.indexOf('export const getSpamReportAddress'),
-    );
-    expect(downloadOriginalBody).toContain('meta.nodemailer?.headers');
   });
 
   it('threaded attachment strip is height-capped, collapsible, and de-duplicates attachments repeated across messages', () => {

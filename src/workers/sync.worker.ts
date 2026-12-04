@@ -5,7 +5,7 @@
  * Database operations are routed through db.worker.js via MessageChannel.
  */
 
-import PostalMime from 'postal-mime';
+import PostalMime, { decodeWords } from 'postal-mime';
 import * as openpgp from 'openpgp';
 import {
   normalizeMessageForCache,
@@ -1558,6 +1558,30 @@ function hasPlainTextPart(parser: {
   }
 }
 
+// The messages postal-mime showed in the body: a message/rfc822 part marked
+// inline (as Nodemailer marks one by default) or with no disposition. Mail
+// clients list those as attachments too, so they can be saved and opened.
+interface InlineMessageNode {
+  subMessage?: unknown;
+  content?: Uint8Array | null;
+  contentType?: { parsed?: { value?: string; params?: Record<string, string> } };
+  contentDisposition?: { parsed?: { params?: Record<string, string> } };
+  childNodes?: InlineMessageNode[];
+}
+
+function inlineMessages(root: InlineMessageNode | undefined): InlineMessageNode[] {
+  const found: InlineMessageNode[] = [];
+  const walk = (node: InlineMessageNode | undefined, depth = 0) => {
+    if (!node || depth > 50) return;
+    if (node.subMessage && node.content && node.contentType?.parsed?.value === 'message/rfc822') {
+      found.push(node);
+    }
+    for (const child of node.childNodes || []) walk(child, depth + 1);
+  };
+  walk(root);
+  return found;
+}
+
 async function parseRawMessage(raw, existingAttachments = []) {
   if (!raw) return null;
   try {
@@ -1599,6 +1623,22 @@ async function parseRawMessage(raw, existingAttachments = []) {
           contentType: att.mimeType || att.contentType || 'application/octet-stream',
         });
       }
+    }
+
+    // (their own attachments are among email.attachments already)
+    for (const node of inlineMessages((parser as { root?: InlineMessageNode }).root)) {
+      const named =
+        node.contentDisposition?.parsed?.params?.filename || node.contentType?.parsed?.params?.name;
+      const emlName = named ? decodeWords(String(named)) : 'attached-email.eml';
+      parentAttachments.push({
+        name: emlName,
+        filename: emlName,
+        size: node.content.length,
+        contentId: undefined,
+        disposition: 'attachment',
+        href: bufferToDataUrl({ content: node.content, contentType: 'message/rfc822' }),
+        contentType: 'message/rfc822',
+      });
     }
 
     // Second pass: extract nested attachments from rfc822 parts.
@@ -2185,14 +2225,19 @@ async function decryptPgp(armored) {
     const message = await openpgp.readMessage({ armoredMessage: pgpBlock });
 
     const keys = signatureVerificationKeys();
+    // As bytes: read as text, openpgp turns each CRLF into LF, and the
+    // decrypted source (View original, a spam report) would no longer be
+    // the message that was encrypted.
     const { data, signatures } = await openpgp.decrypt({
       message,
       decryptionKeys: unlockedPgpKeys,
       verificationKeys: keys,
+      format: 'binary',
     });
     lastDecryptSigned = Array.isArray(signatures) && signatures.length > 0;
     lastDecryptSignature = await checkSignatures(signatures, keys);
-    return data || '';
+    if (!data) return '';
+    return typeof data === 'string' ? data : new TextDecoder().decode(data);
   } catch (err) {
     lastDecryptError = err?.message || String(err);
     console.warn('[sync.worker] PGP decryption failed:', lastDecryptError);
@@ -2272,6 +2317,7 @@ async function buildDecryptedResult(decrypted: string, signed: boolean, signatur
       body: decrypted,
       textContent: extractTextContent(decrypted),
       attachments: [],
+      plaintext: decrypted,
       rawDecrypted: true,
       signed,
       signature,
@@ -2285,6 +2331,9 @@ async function buildDecryptedResult(decrypted: string, signed: boolean, signatur
     textContent: parsed.textContent,
     textPart: parsed.textPart,
     attachments: parsed.attachments,
+    // What decrypting gave, for the decrypted source (View original, a
+    // spam report).
+    plaintext: decrypted,
     // Protected-headers subject from the decrypted inner MIME (undefined
     // when the sender didn't encrypt the subject).
     subject: parsed.subject,

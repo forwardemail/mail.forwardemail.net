@@ -32,6 +32,8 @@ export interface SystemGpgResult {
   textContent?: string;
   textPart?: string;
   attachments?: Attachment[];
+  /** What gpg decrypted: the inner MIME entity, or the text. */
+  plaintext?: string;
   subject?: string;
   signed?: boolean;
   signature?: PgpSignatureCheck | null;
@@ -310,6 +312,7 @@ export async function decryptWithSystemGpg(
     textContent: parsed.textContent,
     textPart: typeof parsed.textPart === 'string' ? parsed.textPart : '',
     attachments: parsed.attachments,
+    plaintext: typeof res.plaintext === 'string' ? res.plaintext : '',
     subject: typeof parsed.subject === 'string' ? parsed.subject : undefined,
     signed,
     signature,

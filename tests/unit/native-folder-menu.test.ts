@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Item = { text?: string; enabled?: boolean; action?: () => void; separator?: boolean };
 
@@ -21,7 +21,8 @@ vi.mock('@tauri-apps/api/menu', () => ({
   },
 }));
 
-const { showNativeFolderMenu } = await import('../../src/utils/native-context-menu');
+const { showNativeContactMenu, showNativeContextMenu, showNativeFolderMenu } =
+  await import('../../src/utils/native-context-menu');
 
 const makeActions = () => ({
   onCreateSubfolder: vi.fn(),
@@ -78,5 +79,48 @@ describe('showNativeFolderMenu', () => {
     });
     expect(shown).toBe(false);
     warn.mockRestore();
+  });
+});
+
+describe('native menus in an E2E build', () => {
+  beforeEach(() => {
+    built.popups = 0;
+    failMenu = false;
+    vi.stubEnv('VITE_E2E', '1');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  // (WebDriver cannot see or click a native menu, so the WebView E2E suite,
+  //  which builds the app as `pnpm build:e2e` does, gets the HTML menus)
+  it('shows no native menu, so the caller shows the HTML one', async () => {
+    const noop = () => {};
+    expect(
+      await showNativeFolderMenu({
+        isSystemFolder: false,
+        isPurgeable: true,
+        actions: makeActions(),
+      }),
+    ).toBe(false);
+    expect(
+      await showNativeContextMenu({
+        message: { is_unread: true },
+        actions: {
+          onToggleRead: noop,
+          onReply: noop,
+          onForward: noop,
+          onArchive: noop,
+          onDelete: noop,
+          onMoveTo: noop,
+        },
+        folders: [],
+      }),
+    ).toBe(false);
+    expect(await showNativeContactMenu({ onAddEvent: noop, onExport: noop, onDelete: noop })).toBe(
+      false,
+    );
+    expect(built.popups).toBe(0);
   });
 });

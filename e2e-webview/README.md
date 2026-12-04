@@ -24,8 +24,10 @@ From the repo root:
 
 ```sh
 pnpm install
-pnpm tauri build --debug --no-bundle --features webdriver
+VITE_E2E=1 pnpm tauri build --debug --no-bundle --features webdriver
 ```
+
+`VITE_E2E=1` builds the frontend as `pnpm build:e2e` does: right-clicking a message, folder or contact opens the HTML menu instead of a native one, which WebDriver cannot see or click (and whose popup holds the WebView on Linux until it closes).
 
 **Why `tauri build`, not plain `cargo build`?** Tauri 2 embeds `frontendDist` (the assets the WebView loads) only when the `tauri` CLI drives the build. `cargo build` alone produces a binary with an empty asset registry, and the WebView fails with `AssetNotFound("index.html")` at runtime. `--no-bundle` skips the DMG/MSI/etc. bundling step, which tests don't need.
 
@@ -60,5 +62,5 @@ Two overrides:
 
 ## Two non-obvious gotchas (also encoded in the code)
 
-1. **`cargo build` produces an empty asset registry.** Use `pnpm tauri build --debug --no-bundle --features webdriver` (see above).
+1. **`cargo build` produces an empty asset registry.** Use `VITE_E2E=1 pnpm tauri build --debug --no-bundle --features webdriver` (see above).
 2. **The plugin's WebDriver session attaches to a blank context, not the existing main window.** Every spec must call `openApp(browser)` (or `browser.url('tauri://localhost')` directly) before assertions. Encoded in `support/app.ts:appUrl()`/`openApp()`.

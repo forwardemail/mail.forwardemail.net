@@ -17,6 +17,7 @@ forwardemail
   - [Commands and options](#commands-and-options)
   - [Keys and mouse](#keys-and-mouse)
   - [Plain text](#plain-text)
+  - [Pictures](#pictures)
   - [Attachments](#attachments)
   - [Notifications](#notifications)
   - [Environment variables](#environment-variables)
@@ -116,16 +117,17 @@ forwardemail --demo    # look around with sample data, no account needed
 | `forwardemail notifications` | Shows whether desktop notifications work here and what shows them. `--test` sends one. |
 | `forwardemail help`          | Prints help.                                                                           |
 
-| Option               | What it does                                                         |
-| :------------------- | :------------------------------------------------------------------- |
-| `--demo`             | Opens the demo account with sample mail, contacts and events.        |
-| `--api <url>`        | Uses another API server, such as a self-hosted Forward Email.        |
-| `--data-dir <path>`  | Keeps settings and the session in this directory (see below).        |
-| `--no-update-check`  | Skips the daily update check.                                        |
-| `--no-hints`         | Hides the key hints on the bottom row.                               |
-| `--no-notifications` | Shows no desktop notifications. New mail still shows inside the app. |
-| `-v`, `--version`    | Prints the version.                                                  |
-| `-h`, `--help`       | Prints help, including where this machine keeps its data.            |
+| Option               | What it does                                                                                      |
+| :------------------- | :------------------------------------------------------------------------------------------------ |
+| `--demo`             | Opens the demo account with sample mail, contacts and events.                                     |
+| `--api <url>`        | Uses another API server, such as a self-hosted Forward Email.                                     |
+| `--data-dir <path>`  | Keeps settings and the session in this directory (see below).                                     |
+| `--no-update-check`  | Skips the daily update check.                                                                     |
+| `--no-hints`         | Hides the key hints on the bottom row.                                                            |
+| `--images <mode>`    | How pictures in messages are drawn: `auto`, `cells`, `kitty`, `none` (see [Pictures](#pictures)). |
+| `--no-notifications` | Shows no desktop notifications. New mail still shows inside the app.                              |
+| `-v`, `--version`    | Prints the version.                                                                               |
+| `-h`, `--help`       | Prints help, including where this machine keeps its data.                                         |
 
 `forwardemail` needs an interactive terminal. Running it with input or output redirected exits with an error.
 
@@ -174,7 +176,22 @@ Links in messages, and links to other sites, open in your default browser. Files
 
 ### Plain text
 
-Messages are shown, and new messages written, as plain text by default in the terminal. A reply quotes the original with `>` in front of each line. The **T** button next to **Save draft** in the compose window switches that message to rich text, with the formatting toolbar, and back. To change the default, use **Settings › Appearance › Use plain text by default** and **Settings › Privacy & Security › View emails as plain text**. The browser, desktop and mobile apps keep rich text as their default.
+Messages are shown, and new messages written, as plain text by default in the terminal. A reply quotes the original with `>` in front of each line. The **T** button next to **Save draft** in the compose window switches that message to rich text, with the formatting toolbar, and back. To read one message with its formatting, choose **Show formatting** in the bar above it. To change the defaults, use **Settings › Appearance › Use plain text by default** and **Settings › Appearance › Message format**. The browser, desktop and mobile apps keep rich text as their default.
+
+### Pictures
+
+The terminal draws the pictures a message carries: its image attachments, and the images inside it (including `cid:` images). A terminal with the kitty graphics protocol, such as kitty or Ghostty, shows them in full detail. Others get them in colored half-block characters. A message shown as plain text lists its inline images with the attachments, and **Show formatting** draws them where the message puts them.
+
+The terminal never loads a picture from another server, even with remote images turned on: it draws only what the message itself contains. It draws PNG, JPEG, GIF and BMP, and skips a picture that says it is larger than about 33 million pixels or does not say its size, so a small file cannot fill memory. Choose how pictures are drawn with `--images` or `FORWARDEMAIL_IMAGES`:
+
+| Mode    | Draws pictures                                                                      |
+| :------ | :---------------------------------------------------------------------------------- |
+| `auto`  | With the kitty graphics protocol where available, in cells elsewhere (the default). |
+| `cells` | In half-block cells, in any terminal.                                               |
+| `kitty` | With the kitty graphics protocol.                                                   |
+| `none`  | Not at all. Their names show instead.                                               |
+
+To save an attachment, choose **⤓** beside its name under the message, or open a picture and choose **Download**. It goes to your Downloads folder, or to `FORWARDEMAIL_DOWNLOADS` when set.
 
 ### Attachments
 
@@ -224,6 +241,7 @@ Notifications are off over SSH, since they would appear on the remote computer, 
 | `FORWARDEMAIL_API_URL`         | Same as `--api`.                                                                      |
 | `FORWARDEMAIL_NO_UPDATE_CHECK` | Same as `--no-update-check`.                                                          |
 | `FORWARDEMAIL_NO_HINTS`        | Same as `--no-hints`.                                                                 |
+| `FORWARDEMAIL_IMAGES`          | Same as `--images`.                                                                   |
 | `FORWARDEMAIL_NOTIFICATIONS`   | `0` is the same as `--no-notifications`. `1` shows them over SSH too.                 |
 | `FORWARDEMAIL_POINTER`         | `1` asks any terminal to change the pointer shape, `0` none (see above).              |
 | `FORWARDEMAIL_DOWNLOADS`       | Where saved files go, instead of `~/Downloads` (or your home directory without one).  |
@@ -320,7 +338,7 @@ On Windows, delete `%LOCALAPPDATA%\Programs\forwardemail` and remove it from you
 
 The terminal client runs the webmail's own code, so features behave the same way they do on the web. These are the exceptions, all due to what a terminal can draw:
 
-- **Images, video and canvas** are not drawn. Icons appear as text glyphs, and messages are shown as formatted text with their links.
+- **Pictures** are drawn only from a message's own images and attachments (see [Pictures](#pictures)). Video and canvas are not drawn, and icons appear as text glyphs.
 - **Plain text** is the default for reading and writing (see [Plain text](#plain-text)).
 - **Fonts and font sizes** are the terminal's. Headings stand out by weight and color, not size.
 - **Passkeys** (WebAuthn) need a browser or the desktop app. To use App Lock in the terminal, unlock it with its PIN.

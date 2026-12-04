@@ -12,7 +12,12 @@ import createDOMPurify from 'dompurify';
 import { describe, expect, it, vi } from 'vitest';
 import { installDomFixes } from '../../src/cli/dom-fixes';
 import { DOCUMENT_POLICY, installFrames } from '../../src/cli/frames';
-import { createImageConstructor } from '../../src/cli/images';
+import {
+  MAX_PICTURE_PIXELS,
+  createImageConstructor,
+  isPictureTooLarge,
+  pictureSize,
+} from '../../src/cli/images';
 import { bytesFor, displayCombo, installHints } from '../../src/cli/hints';
 import { installClipboard } from '../../src/cli/clipboard';
 import { installNativeDialogs } from '../../src/cli/dialogs';
@@ -34,6 +39,7 @@ import { createStorage } from '../../src/cli/storage';
 import { buildIframeSrcdoc } from '../../src/utils/iframe-srcdoc';
 import { createPgpModal } from '../../src/utils/pgp-key-prompt';
 import { wrappedRows } from '../../src/cli/textareas';
+import { png } from './terminal.js';
 import { createAppWindow, installGeometry } from '../../src/cli/viewport';
 
 const quietTransport = (cols = 80, rows = 24) => ({
@@ -372,6 +378,95 @@ describe('what a message may load', () => {
     const { requests } = await requestsFor({ csp: DOCUMENT_POLICY });
     expect(requests).toEqual([]);
   });
+
+  it('draws a picture the message holds (a data: URL, as cid: becomes), and only that', async () => {
+    const term = new TermDOM({
+      transport: quietTransport(),
+      images: 'cells',
+      csp: DOCUMENT_POLICY,
+    });
+    const win = term.window;
+    installFrames(win);
+    const requests = [];
+    term.addEventListener('fetch', (event) => requests.push(event.request.url));
+    const messages = [];
+    win.addEventListener('message', (event) => messages.push(event.data));
+    const data = `data:image/png;base64,${png(16, 16, () => [0, 128, 0]).toString('base64')}`;
+    const frame = term.document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-popups');
+    term.document.body.append(frame);
+    frame.srcdoc = buildIframeSrcdoc(
+      `<img id="held" src="${data}" alt="held">` +
+        '<img id="remote" src="https://tracker.example/a.png" alt="remote">' +
+        '<img id="blob" src="blob:https://mail.forwardemail.net/0" alt="blob">',
+      false,
+      false,
+      'token',
+    );
+    await vi.waitFor(() => expect(messages.map((item) => item.type)).toContain('height'));
+    const doc = frame.contentDocument;
+    await vi.waitFor(() => expect(doc.getElementById('held').naturalWidth).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(doc.getElementById('remote').naturalWidth).toBe(0);
+    expect(doc.getElementById('blob').naturalWidth).toBe(0);
+    expect(requests).toEqual([data]);
+    await term.dispose();
+  });
+});
+
+describe('the size of a picture, before it is decoded', () => {
+  const jpeg = (width, height) =>
+    Buffer.from([
+      0xff,
+      0xd8,
+      // (an APP0 segment first, as a camera writes one)
+      0xff,
+      0xe0,
+      0x00,
+      0x04,
+      0x00,
+      0x00,
+      0xff,
+      0xc0,
+      0x00,
+      0x0b,
+      0x08,
+      height >> 8,
+      height & 255,
+      width >> 8,
+      width & 255,
+      0x01,
+    ]);
+  const gif = Buffer.from('GIF89a\x10\x00\x08\x00', 'latin1');
+  const bmp = Buffer.alloc(26);
+  bmp.write('BM', 0, 'latin1');
+  bmp.writeInt32LE(300, 18);
+  bmp.writeInt32LE(-200, 22);
+
+  it('reads the size a PNG, JPEG, GIF or BMP says it has', () => {
+    expect(pictureSize(png(3, 2, () => [0, 0, 0]))).toEqual({ width: 3, height: 2 });
+    expect(pictureSize(jpeg(640, 480))).toEqual({ width: 640, height: 480 });
+    expect(pictureSize(gif)).toEqual({ width: 16, height: 8 });
+    expect(pictureSize(bmp)).toEqual({ width: 300, height: 200 });
+    expect(pictureSize(Buffer.from('not a picture'))).toBeNull();
+  });
+
+  it('leaves out a picture that says it is too large to decode, however few its bytes', () => {
+    const url = (bytes) => `data:image/png;base64,${bytes.toString('base64')}`;
+    const side = Math.ceil(Math.sqrt(MAX_PICTURE_PIXELS)) + 1;
+    const bomb = png(1, 1, () => [0, 0, 0], { width: side, height: side });
+    expect(isPictureTooLarge(url(bomb))).toBe(true);
+    expect(isPictureTooLarge(url(png(64, 64, () => [0, 0, 0])))).toBe(false);
+    expect(
+      isPictureTooLarge(`data:image/jpeg;base64,${jpeg(65535, 65535).toString('base64')}`),
+    ).toBe(true);
+    // (and one whose size its first bytes do not say, which is not decoded)
+    expect(isPictureTooLarge('data:image/webp;base64,UklGRg==')).toBe(true);
+    // (and one written without base64)
+    expect(isPictureTooLarge(`data:image/gif,${encodeURIComponent(gif.toString('latin1'))}`)).toBe(
+      false,
+    );
+  });
 });
 
 describe('DOM fixes', () => {
@@ -452,6 +547,9 @@ describe('downloads', () => {
     expect(safeFileName('a/b\\c.txt')).toBe('c.txt');
     expect(safeFileName('re: "plan"?.pdf')).toBe('re_ _plan__.pdf');
     expect(safeFileName('..')).toBe('download');
+    // (a name a message chose cannot show another extension than it has)
+    expect(safeFileName('invoice\u202Efdp.exe')).toBe('invoicefdp.exe');
+    expect(safeFileName('\u2066report\u2069.eml')).toBe('report.eml');
     expect(safeFileName('')).toBe('download');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forwardemail-unique-'));
     expect(path.basename(writeUnique(dir, 'x', new Uint8Array([1])))).toBe('x');

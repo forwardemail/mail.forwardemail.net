@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { CLI, KEYS, canRunInteractive, runCli, startTerminal, tempHome } from './terminal.js';
+import { CLI, KEYS, canRunInteractive, png, runCli, startTerminal, tempHome } from './terminal.js';
 
 const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
 
@@ -101,6 +101,18 @@ describe('command line', () => {
     const option = runCli(['--frobnicate'], { home: tempHome() });
     expect(option.status).toBe(2);
     expect(option.stderr).toContain('--frobnicate');
+  });
+
+  it('rejects an --images mode it does not know, from the option or the environment', () => {
+    const option = runCli(['--images', 'sixel'], { home: tempHome() });
+    expect(option.status).toBe(2);
+    expect(option.stderr).toContain(
+      '--images must be one of auto, cells, kitty, none, not "sixel"',
+    );
+
+    const env = runCli([], { home: tempHome(), env: { FORWARDEMAIL_IMAGES: 'all' } });
+    expect(env.status).toBe(2);
+    expect(env.stderr).toContain('not "all"');
   });
 
   it('refuses to start without an interactive terminal', () => {
@@ -1180,6 +1192,169 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
           },
         ],
       });
+    } finally {
+      server.close();
+    }
+  });
+
+  // A stand-in for the API with one message: an inline picture (cid:), one
+  // that claims a size too large to decode, and a picture attached to it.
+  async function pictureServer() {
+    const RED = [220, 30, 30];
+    const BLUE = [30, 30, 220];
+    const GREEN = [20, 200, 40];
+    const logo = png(32, 16, (x) => (x < 16 ? RED : BLUE)).toString('base64');
+    const huge = png(2, 2, () => RED, { width: 30000, height: 30000 }).toString('base64');
+    const photo = png(24, 24, () => GREEN).toString('base64');
+    const raw = [
+      'From: Sender <sender@example.com>',
+      'To: me@example.com',
+      'Subject: Pictures inside',
+      'Message-ID: <pictures@example.com>',
+      'Date: Fri, 04 Dec 2026 09:00:00 +0000',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/mixed; boundary="mixed"',
+      '',
+      '--mixed',
+      'Content-Type: multipart/related; boundary="related"',
+      '',
+      '--related',
+      'Content-Type: text/html; charset=utf-8',
+      '',
+      '<p>Before the logo</p><img src="cid:logo@example.com" alt="Inline logo">' +
+        '<p>After the logo</p><img src="cid:huge@example.com" alt="Huge picture">',
+      '--related',
+      'Content-Type: image/png',
+      'Content-Transfer-Encoding: base64',
+      'Content-ID: <logo@example.com>',
+      'Content-Disposition: inline; filename=logo.png',
+      '',
+      logo,
+      '--related',
+      'Content-Type: image/png',
+      'Content-Transfer-Encoding: base64',
+      'Content-ID: <huge@example.com>',
+      'Content-Disposition: inline; filename=huge.png',
+      '',
+      huge,
+      '--related--',
+      '',
+      '--mixed',
+      'Content-Type: image/png; name=photo.png',
+      'Content-Transfer-Encoding: base64',
+      'Content-Disposition: attachment; filename=photo.png',
+      '',
+      photo,
+      '--mixed--',
+      '',
+    ].join('\r\n');
+    const folders = ['INBOX', 'Drafts', 'Sent', 'Trash'].map((name) => ({
+      id: `folder-${name}`,
+      path: name,
+      name,
+      delimiter: '/',
+      specialUse: `\\${name === 'INBOX' ? 'Inbox' : name}`,
+      messages: name === 'INBOX' ? 1 : 0,
+      unseen: 0,
+    }));
+    const item = {
+      id: 'message-1',
+      uid: 1,
+      folder_path: 'INBOX',
+      subject: 'Pictures inside',
+      from: { value: [{ address: 'sender@example.com', name: 'Sender' }] },
+      to: [{ address: 'me@example.com' }],
+      date: '2026-12-04T09:00:00.000Z',
+      flags: ['\\Seen'],
+      has_attachment: true,
+      size: raw.length,
+    };
+    // (any other address a picture named would be asked for here)
+    const asked = [];
+    const server = http.createServer((req, res) => {
+      const { pathname } = new URL(req.url, 'http://localhost');
+      asked.push(pathname);
+      res.setHeader('Content-Type', 'application/json');
+      if (pathname === '/v1/folders') return res.end(JSON.stringify(folders));
+      if (pathname === '/v1/account') return res.end(JSON.stringify({ email: 'me@example.com' }));
+      if (pathname === '/v1/messages') return res.end(JSON.stringify([item]));
+      if (pathname === '/v1/messages/message-1') return res.end(JSON.stringify({ ...item, raw }));
+      res.end(req.method === 'GET' ? '[]' : '{}');
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    return { server, asked, url: `http://127.0.0.1:${server.address().port}` };
+  }
+
+  async function openPictures(args) {
+    session = startTerminal({ home: tempHome(), args, rows: 40 });
+    await session.waitFor('Sign In');
+    session.click('you@example.com');
+    session.type('me@example.com');
+    session.click('Password');
+    session.type('secret');
+    session.type(KEYS.enter);
+    await session.waitFor('Pictures inside', { label: 'the message in the list' });
+    session.click('Pictures inside');
+    await session.waitFor('After the logo', { label: 'the open message' });
+  }
+
+  it("draws a message's pictures: attached, inline and from cid:, in cells", async () => {
+    const { server, asked, url } = await pictureServer();
+    try {
+      await openPictures(['--api', url, '--images', 'cells']);
+      // Shown as plain text (the terminal's default), the message draws no
+      // picture, so its inline ones are listed with what is attached.
+      await session.waitFor(
+        (text) => ['logo.png', 'huge.png', 'photo.png'].every((name) => text.includes(name)),
+        { label: 'the pictures listed' },
+      );
+      await session.waitFor(() => session.cellsColored(0x14c828).length > 0, {
+        label: 'the attached picture drawn',
+      });
+      await session.waitFor(() => session.cellsColored(0xdc1e1e).length > 0, {
+        label: 'the inline picture drawn in the list',
+      });
+
+      // With formatting, the inline picture is drawn where the message has
+      // it, between the lines around it, and is no longer listed.
+      session.click('Show formatting');
+      await session.waitFor('Shown with formatting');
+      await session.waitFor(
+        () => {
+          const lines = session.screen().split('\n');
+          const before = lines.findIndex((line) => line.includes('Before the logo'));
+          const after = lines.findIndex((line) => line.includes('After the logo'));
+          const red = session.cellsColored(0xdc1e1e).map(({ row }) => row - 1);
+          const blue = session.cellsColored(0x1e1edc).map(({ row }) => row - 1);
+          return [red, blue].every(
+            (rows) => rows.length > 0 && rows.every((row) => row > before && row < after),
+          );
+        },
+        { label: 'the inline picture between its lines' },
+      );
+      const screen = session.screen();
+      expect(screen).not.toContain('logo.png');
+      // The one too large to decode is named, not drawn.
+      expect(screen).toContain('Huge picture');
+      expect(session.cellsColored(0x14c828).length).toBeGreaterThan(0);
+      // Nothing was asked of a server but the API's own calls.
+      expect(asked.every((pathname) => pathname.startsWith('/v1/'))).toBe(true);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('names the pictures and draws none with --images none', async () => {
+    const { server, url } = await pictureServer();
+    try {
+      await openPictures(['--api', url, '--images', 'none']);
+      await session.waitFor('photo.png', { label: 'the attachment' });
+      session.click('Show formatting');
+      await session.waitFor('Inline logo', { label: 'the inline picture by name' });
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      for (const color of [0xdc1e1e, 0x1e1edc, 0x14c828]) {
+        expect(session.cellsColored(color)).toEqual([]);
+      }
     } finally {
       server.close();
     }

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { installEnvironment } from './environment';
+import { installEnvironment, type ImageMode } from './environment';
 import { installDevHooks } from './dev';
 import { redirectConsole } from './logging';
 import { installFocus } from './focus';
@@ -18,6 +18,8 @@ export interface StartOptions {
   hints?: boolean;
   /** Desktop notifications (notifications.ts), where the system has them. */
   notifications?: boolean;
+  /** How a message's pictures are drawn (environment.ts). */
+  images?: ImageMode;
 }
 
 // Leaving the alternate screen this way also puts back the cursor that
@@ -139,6 +141,7 @@ export async function startApp({
   demo = false,
   hints = true,
   notifications = true,
+  images = 'auto',
 }: StartOptions) {
   const logFile = redirectConsole(dataDir, Boolean(process.env.FORWARDEMAIL_DEBUG));
   // Node's own fetch, before the page's replaces it: the page's also tells
@@ -185,6 +188,7 @@ export async function startApp({
     version,
     reload: (url) => void restart(url),
     notifier: notifications ? createSystemNotifier({ dataDir, version }) : null,
+    images,
   });
   injectStyles(env.document, dataDir);
   // A closed terminal window: the next screen write fails with EIO (or

@@ -30,19 +30,20 @@ import { resolveSpamReportAddress, buildSpamReportEmail } from '../utils/spam-re
 import { normalizeLayoutMode } from './settingsRegistry';
 import { getMessageApiId } from '../utils/sync-helpers';
 import { attachmentToBase64 } from '../utils/mime-utils.js';
-import { generateAttachmentName } from './mail-service-helpers';
+import { generateAttachmentName, isPgpEncrypted } from './mail-service-helpers';
 import {
   getSafeFilename,
   looksLikeHtml,
+  looksLikeRawMessage,
+  isEncryptedByMailbox,
   normalizeHeaders,
   buildOriginalViewerPage,
-  pickOriginalContent,
   buildServerDraftPrefill,
 } from './mailbox-actions-helpers';
 import { startInitialSync, queueBodiesForFolder } from '../utils/sync-controller';
 import { resetSyncWorkerReady, revokeSyncWorkerAuth } from '../utils/sync-worker-client.js';
 import { isDemoBlockedError, isDemoMode } from '../utils/demo-mode';
-import { clearMailServiceState } from './mailService';
+import { clearMailServiceState, decryptRawMessage } from './mailService';
 import { setAppNavigate } from '../utils/app-navigate';
 import { resetFilters } from './filtersStore';
 import {
@@ -2959,26 +2960,72 @@ export const verifySignedMessage = async (
   return signature;
 };
 
-const fetchEmlOriginal = async (msg) => {
-  const apiId = getMessageApiId(msg);
-  if (!apiId) return null;
-  const folder = msg?.folder_path || msg?.folder || msg?.path || '';
-  try {
-    const res = await Remote.request(
-      'Message',
-      {},
-      {
-        method: 'GET',
-        pathOverride: `/v1/messages/${encodeURIComponent(apiId)}?folder=${encodeURIComponent(folder || '')}&eml=true`,
-        // Server returns raw RFC822 text (message/rfc822), not JSON
-        responseAs: 'text',
-      },
-    );
-    return res?.Result || res || null;
-  } catch (err) {
-    warn('[downloadOriginal] eml fetch failed', err);
-    return null;
+/**
+ * A message's source (RFC 822) as the server stores it, and for one
+ * encrypted with PGP its source decrypted on this device (decryptedSource):
+ * the cached copy when it has one, else the server's. `fetched` says the
+ * server was asked; `content` is the cached body.
+ */
+const loadOriginal = async (target, { decrypt = true } = {}) => {
+  const content = await getMessageContent(target);
+  const meta = content?.meta || {};
+  // (a phone's cache keeps no raw message, see slimBodyMeta; a locked PGP
+  //  body keeps its ciphertext beside meta)
+  let raw =
+    [
+      meta.raw,
+      meta.Raw,
+      meta.eml,
+      meta.rawEml,
+      meta.original,
+      meta.originalMessage,
+      meta.rawMessage,
+      content?.raw,
+    ].find(looksLikeRawMessage) || '';
+  let serverHeaders = null;
+  let fetched = false;
+  if (!raw) {
+    fetched = true;
+    const res = await fetchRawOriginal(target);
+    const text = typeof res === 'string' ? res : res?.raw || res?.eml;
+    if (looksLikeRawMessage(text)) {
+      raw = text;
+      serverHeaders = typeof res === 'object' ? res.headers || null : null;
+      // Kept for next time (not on a phone, whose cache keeps no raw messages)
+      if (!isMemoryConstrained)
+        try {
+          const account = Local.get('email') || 'default';
+          const cached = await db.messageBodies
+            .where('[account+id]')
+            .equals([account, target.id])
+            .first();
+          if (cached && !cached.raw) {
+            await db.messageBodies.put({
+              ...cached,
+              meta: { ...(cached.meta || {}), raw, headers: serverHeaders },
+            });
+          }
+        } catch (err) {
+          warn('[original] failed to persist raw to cache', err);
+        }
+    }
   }
+  // The header lines as written; the parsed ones when there is no source
+  const headers =
+    normalizeHeaders(null, raw) ||
+    normalizeHeaders(
+      meta.headers ||
+        meta.Headers ||
+        meta.rawHeaders ||
+        meta.RawHeaders ||
+        meta.nodemailer?.headers ||
+        serverHeaders,
+    );
+  const decryptedRaw =
+    decrypt && raw && isPgpEncrypted(raw)
+      ? await decryptRawMessage(raw, { account: Local.get('email') || 'default' }).catch(() => '')
+      : '';
+  return { raw, headers, decryptedRaw, content, fetched };
 };
 
 export const downloadOriginal = async (msg) => {
@@ -2988,78 +3035,21 @@ export const downloadOriginal = async (msg) => {
     return;
   }
   // A body that was never cached (one still encrypted, or not opened on
-  // this device) is no reason to give up: the server has the original.
-  const content = await getMessageContent(target);
-  const meta = content?.meta || {};
-  let emlPayload =
-    meta.eml ||
-    meta.rawEml ||
-    meta.raw ||
-    meta.Raw ||
-    meta.rawBody ||
-    meta.original ||
-    meta.originalMessage ||
-    meta.rawMessage ||
-    // A phone's cache leaves the raw message out (rawOmitted): the rendered
-    // body is not the original, so download it instead
-    (meta.rawOmitted ? '' : pickOriginalContent(content));
-
-  // Prefer server-provided RFC822 if not present or looks rendered HTML.
-  if (!emlPayload || looksLikeHtml(emlPayload)) {
-    const emlRes = await fetchEmlOriginal(target);
-    if (typeof emlRes === 'string') {
-      emlPayload = emlRes;
-    } else if (emlRes?.eml || emlRes?.raw) {
-      emlPayload = emlRes.eml || emlRes.raw;
-      // Cache for reuse (not on a phone, whose cache keeps no raw messages)
-      if (!isMemoryConstrained)
-        try {
-          const account = Local.get('email') || 'default';
-          const cached = await db.messageBodies
-            .where('[account+id]')
-            .equals([account, target.id])
-            .first();
-          if (cached) {
-            await db.messageBodies.put({
-              ...cached,
-              meta: { ...(cached.meta || {}), eml: emlPayload },
-            });
-          }
-        } catch (err) {
-          warn('[downloadOriginal] failed to persist eml to cache', err);
-        }
-    }
-  }
-
-  // If the eml is still PGP-armored, fall back to a decrypted-text EML shell.
-  if (typeof emlPayload === 'string' && /-----BEGIN PGP MESSAGE-----/.test(emlPayload)) {
-    const decryptedText =
-      content?.textContent ||
-      (typeof content?.body === 'string' && !looksLikeHtml(content.body) ? content.body : '');
-    if (decryptedText) {
-      const headersText = normalizeHeaders(
-        meta.headers ||
-          meta.Headers ||
-          meta.rawHeaders ||
-          meta.RawHeaders ||
-          meta.nodemailer?.headers,
-        emlPayload,
-      );
-      const headerBlock = headersText
-        ? headersText.replace(/\r\n/g, '\n').split('\n').join('\r\n')
-        : `Subject: ${target?.subject || ''}\r\n`;
-      emlPayload = `${headerBlock}\r\n\r\n${decryptedText}`;
-    }
-  }
-
-  if (!emlPayload) {
+  // this device) is no reason to give up: the server has the original. An
+  // encrypted one is downloaded as it reads, decrypted here, when it can be;
+  // View original offers both.
+  const { raw, decryptedRaw } = await loadOriginal(target);
+  const eml = decryptedRaw || raw;
+  if (!eml) {
     toastsRef?.show?.('Original message not available to download', 'error');
     return;
   }
-
   const success = downloadFile(
-    emlPayload,
-    getSafeFilename(target?.subject, 'eml'),
+    eml,
+    getSafeFilename(
+      decryptedRaw ? `${target?.subject || 'message'}-decrypted` : target?.subject,
+      'eml',
+    ),
     'message/rfc822',
   );
   if (!success) {
@@ -3088,33 +3078,24 @@ export const reportSpamMessage = async (msg) => {
 
   const address = getSpamReportAddress();
 
-  // Prefer the raw RFC822 source so the report keeps full headers.
-  const content = await getMessageContent(target).catch(() => null);
-  const meta = content?.meta || {};
-  let emlPayload =
-    meta.eml ||
-    meta.rawEml ||
-    meta.raw ||
-    meta.Raw ||
-    meta.rawBody ||
-    meta.original ||
-    meta.originalMessage ||
-    meta.rawMessage ||
-    null;
-  if (!emlPayload || looksLikeHtml(emlPayload)) {
-    const emlRes = await fetchEmlOriginal(target);
-    if (typeof emlRes === 'string' && emlRes) emlPayload = emlRes;
-    else if (emlRes?.eml || emlRes?.raw) emlPayload = emlRes.eml || emlRes.raw;
-  }
+  // The source keeps the full headers. One a mailbox encrypted as it stored
+  // it is attached decrypted, as it was delivered: the abuse team, and our
+  // servers that read a report of mail they delivered, can read nothing else
+  // of it. One its sender encrypted was delivered that way, and goes as is.
+  const { raw, decryptedRaw, content } = await loadOriginal(target).catch(() => ({
+    raw: '',
+    decryptedRaw: '',
+    content: null,
+  }));
+  const eml = decryptedRaw && isEncryptedByMailbox(raw) ? decryptedRaw : raw;
 
   const fallbackText =
     content?.textContent ||
     (typeof content?.body === 'string' && !looksLikeHtml(content.body) ? content.body : '') ||
-    pickOriginalContent(content) ||
     target?.preview ||
     '';
 
-  if (!emlPayload && !fallbackText) {
+  if (!eml && !fallbackText) {
     throw new Error('Original message is not available to report');
   }
 
@@ -3122,7 +3103,7 @@ export const reportSpamMessage = async (msg) => {
     reportAddress: address,
     fromAddress: Local.get('email') || '',
     message: target,
-    eml: typeof emlPayload === 'string' ? emlPayload : null,
+    eml: eml || null,
     fallbackText,
   });
 
@@ -3138,85 +3119,22 @@ export const viewOriginal = async (msg) => {
     return;
   }
   // As for downloadOriginal: without a cached body, the server's copy.
-  const content = await getMessageContent(target);
-  const meta = content?.meta || {};
-  let payload =
-    meta.raw ||
-    meta.Raw ||
-    meta.rawBody ||
-    meta.original ||
-    meta.originalMessage ||
-    meta.rawMessage ||
-    // A phone's cache leaves the raw message out (see downloadOriginal)
-    (meta.rawOmitted ? '' : pickOriginalContent(content));
-  let headersText = normalizeHeaders(
-    meta.headers || meta.Headers || meta.rawHeaders || meta.RawHeaders || meta.nodemailer?.headers,
-    payload,
-  );
+  const { raw, headers, decryptedRaw, content, fetched } = await loadOriginal(target);
+  // What the cache holds, for a message whose source could not be had (the
+  // server out of reach) or an encrypted one that could not be decrypted
+  // whole here (opened with a key this session no longer has)
+  const decrypted =
+    !decryptedRaw && (!raw || isPgpEncrypted(raw))
+      ? content?.textContent || (typeof content?.body === 'string' ? content.body : '')
+      : '';
 
-  // If the cached meta/body doesn't have raw RFC822 (or looks like rendered HTML), fetch it explicitly.
-  let attemptedRawFetch = false;
-  if ((!payload || looksLikeHtml(payload) || !headersText) && target) {
-    attemptedRawFetch = true;
-    const rawRes = await fetchRawOriginal(target);
-    if (rawRes) {
-      // Handle both string responses and object responses
-      const rawContent = typeof rawRes === 'string' ? rawRes : rawRes.raw;
-      const rawHeaders =
-        typeof rawRes === 'object'
-          ? rawRes.headers || rawRes.Headers || rawRes.rawHeaders || rawRes.RawHeaders
-          : null;
-
-      if (rawContent) {
-        payload = rawContent;
-        headersText = normalizeHeaders(rawHeaders, payload);
-
-        // Persist raw + headers for next time (not on a phone, whose cache
-        // keeps no raw messages).
-        if (!isMemoryConstrained)
-          try {
-            const account = Local.get('email') || 'default';
-            const cached = await db.messageBodies
-              .where('[account+id]')
-              .equals([account, target.id])
-              .first();
-            if (cached) {
-              await db.messageBodies.put({
-                ...cached,
-                meta: {
-                  ...(cached.meta || {}),
-                  raw: rawContent,
-                  headers: rawHeaders,
-                },
-              });
-            }
-          } catch (err) {
-            warn('[viewOriginal] failed to persist raw to cache', err);
-          }
-      }
-    }
-  }
-
-  // Get decrypted text/html body for encrypted messages
-  const decryptedText =
-    content?.textContent || (typeof content?.body === 'string' ? content.body : '');
-
-  // Detect current theme from parent window
-  const isLightMode =
-    typeof document !== 'undefined' && document.body.classList.contains('light-mode');
-
-  // The live raw=true fetch above was our last chance at real headers/source.
-  // If we needed it (attemptedRawFetch) and still came up short — offline,
-  // timeout, 404 because the server no longer holds a raw copy, etc. — the
-  // viewer would otherwise silently open showing "No headers available"
-  // with no indication why. Warn instead of failing silently.
-  // Nothing at all to show: one error, not the warning as well.
-  if (!payload && !decryptedText) {
+  // The server copy was the last chance at the source. Nothing at all to
+  // show is one error; a cached part alone says the rest is missing.
+  if (!raw && !decrypted) {
     toastsRef?.show?.('Original message not available', 'error');
     return;
   }
-
-  if (attemptedRawFetch && (!headersText || !payload || looksLikeHtml(payload))) {
+  if (fetched && !raw) {
     toastsRef?.show?.(
       "Couldn't load the full original message from the server. Showing what's cached",
       'warning',
@@ -3229,9 +3147,10 @@ export const viewOriginal = async (msg) => {
     window.dispatchEvent(
       new CustomEvent('fe:view-original', {
         detail: {
-          raw: payload || '',
-          headers: headersText || '',
-          decrypted: decryptedText || '',
+          raw,
+          headers,
+          decryptedRaw,
+          decrypted,
           subject: target?.subject || '',
         },
       }),
@@ -3239,10 +3158,13 @@ export const viewOriginal = async (msg) => {
     return;
   }
 
+  const isLightMode =
+    typeof document !== 'undefined' && document.body.classList.contains('light-mode');
   const viewerPage = buildOriginalViewerPage({
-    raw: payload,
-    headers: headersText,
-    decrypted: decryptedText,
+    raw,
+    headers,
+    decryptedRaw,
+    decrypted,
     subject: target?.subject || '',
     isLightMode,
   });

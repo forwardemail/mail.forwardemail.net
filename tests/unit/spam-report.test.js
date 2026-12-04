@@ -110,6 +110,9 @@ describe('buildSpamReportEmail', () => {
     const att = payload.attachments[0];
     expect(att.filename).toBe('original.eml');
     expect(att.contentType).toBe('message/rfc822');
+    // An attachment, so mail clients list it rather than show it in the body
+    // (which Nodemailer, sending for the API, does by default).
+    expect(att.contentDisposition).toBe('attachment');
     expect(att.encoding).toBe('base64');
     expect(atob(att.content)).toBe(eml);
     expect(payload.text).toContain('Spammer <spam@example.com>');

@@ -29,6 +29,8 @@ const hoisted = vi.hoisted(() => {
     messagesModify: vi.fn().mockResolvedValue(undefined),
     resetSyncWorkerReady: vi.fn(),
     clearMailServiceState: vi.fn(),
+    decryptRawMessage: vi.fn(async () => ''),
+    queueEmail: vi.fn(async () => ({})),
     resetForAccount: vi.fn(),
     clearFolderMessageCache: vi.fn(),
     applySettings: vi.fn(),
@@ -246,6 +248,11 @@ vi.mock('../../src/stores/searchStore', () => ({
 
 vi.mock('../../src/stores/mailService', () => ({
   clearMailServiceState: (...a: unknown[]) => hoisted.clearMailServiceState(...a),
+  decryptRawMessage: (...a: unknown[]) => hoisted.decryptRawMessage(...a),
+}));
+
+vi.mock('../../src/utils/outbox-service.js', () => ({
+  queueEmail: (...a: unknown[]) => hoisted.queueEmail(...a),
 }));
 
 vi.mock('../../src/stores/tabStore', () => ({
@@ -281,6 +288,8 @@ vi.mock('../../src/stores/settingsStore', () => {
     fetchAccountData: vi.fn().mockResolvedValue({}),
     effectiveLayoutMode: stubReadable,
     setSettingValue: vi.fn().mockResolvedValue(undefined),
+    // (the spam report address: unset, so the default)
+    getEffectiveSettingValue: vi.fn(() => undefined),
   };
 });
 
@@ -390,6 +399,7 @@ import {
   accountMenuOpen,
   downloadOriginal,
   viewOriginal,
+  reportSpamMessage,
   verifySignedMessage,
 } from '../../src/stores/mailboxActions.ts';
 import { downloadFile } from '../../src/utils/download';
@@ -1742,6 +1752,23 @@ describe('the original message when its body was never cached', () => {
     expect(shown[0].detail.headers).toContain('Subject: Hi');
   });
 
+  it('shows the headers as written, never a parsed value as [object Object]', async () => {
+    (globalThis as { __FORWARDEMAIL_TERMINAL__?: boolean }).__FORWARDEMAIL_TERMINAL__ = true;
+    hoisted.remoteRequest.mockResolvedValue({
+      raw: RAW,
+      headers: { from: { value: [{ address: 'a@example.com' }] }, subject: 'Hi' },
+    });
+    const shown: CustomEvent[] = [];
+    const listener = (event: Event) => shown.push(event as CustomEvent);
+    window.addEventListener('fe:view-original', listener);
+    try {
+      await viewOriginal(message);
+    } finally {
+      window.removeEventListener('fe:view-original', listener);
+    }
+    expect(shown[0].detail.headers).toBe('From: a@example.com\nSubject: Hi');
+  });
+
   it("says so in the viewer's place when nothing can be shown", async () => {
     hoisted.remoteRequest.mockRejectedValue(new Error('offline'));
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
@@ -1751,6 +1778,102 @@ describe('the original message when its body was never cached', () => {
     // One message, not a warning about the cache as well.
     expect(toasts.show).toHaveBeenCalledTimes(1);
     open.mockRestore();
+  });
+});
+
+// A mailbox with encryption on stores its mail encrypted, so the server's
+// copy of a message is ciphertext. View original offers both copies, and
+// Download original and Report spam use the decrypted one: the abuse team,
+// and our servers reading a report of mail they delivered, read nothing else.
+describe('the original of an encrypted message', () => {
+  // (as a mailbox with encryption on stores it, helpers/encrypt-message.js
+  //  in forwardemail.net)
+  const STORED =
+    'From: promo@example.com\r\nSubject: Prize\r\nContent-Type: multipart/encrypted; protocol="application/pgp-encrypted";\r\n boundary="b"\r\nContent-Description: OpenPGP encrypted message\r\n\r\n--b\r\n-----BEGIN PGP MESSAGE-----\r\nxx\r\n-----END PGP MESSAGE-----\r\n--b--\r\n';
+  const DECRYPTED =
+    'From: promo@example.com\r\nSubject: Prize\r\nContent-Type: text/plain\r\n\r\nClaim it.\r\n';
+  const message = { id: 'm2', folder: 'INBOX', subject: 'Prize', from: 'promo@example.com' };
+
+  beforeEach(() => {
+    setToasts({ show: vi.fn() });
+    hoisted.remoteRequest.mockResolvedValue({ raw: STORED });
+    hoisted.decryptRawMessage.mockImplementation(async (raw: string) =>
+      raw === STORED ? DECRYPTED : '',
+    );
+  });
+  afterEach(() => {
+    hoisted.decryptRawMessage.mockReset().mockResolvedValue('');
+    delete (globalThis as { __FORWARDEMAIL_TERMINAL__?: boolean }).__FORWARDEMAIL_TERMINAL__;
+  });
+
+  it('reports spam with the decrypted message attached, as an attachment', async () => {
+    await reportSpamMessage(message);
+    expect(hoisted.queueEmail).toHaveBeenCalledTimes(1);
+    const [payload] = hoisted.queueEmail.mock.calls[0] as [Record<string, unknown>][];
+    const [attachment] = payload.attachments as Record<string, string>[];
+    expect(attachment).toMatchObject({
+      filename: 'original.eml',
+      contentType: 'message/rfc822',
+      contentDisposition: 'attachment',
+    });
+    expect(atob(attachment.content)).toBe(DECRYPTED);
+  });
+
+  it('reports spam with the copy as delivered when its sender encrypted it', async () => {
+    // (our servers check a report against the message they delivered, which
+    //  was this ciphertext)
+    const SENT = STORED.replace('Content-Description: OpenPGP encrypted message\r\n', '');
+    hoisted.remoteRequest.mockResolvedValue({ raw: SENT });
+    hoisted.decryptRawMessage.mockResolvedValue(DECRYPTED);
+    await reportSpamMessage(message);
+    const [payload] = hoisted.queueEmail.mock.calls[0] as [Record<string, unknown>][];
+    const [attachment] = payload.attachments as Record<string, string>[];
+    expect(atob(attachment.content)).toBe(SENT);
+  });
+
+  it('reports spam with the stored copy when no key here opens it', async () => {
+    hoisted.decryptRawMessage.mockResolvedValue('');
+    await reportSpamMessage(message);
+    const [payload] = hoisted.queueEmail.mock.calls[0] as [Record<string, unknown>][];
+    const [attachment] = payload.attachments as Record<string, string>[];
+    expect(atob(attachment.content)).toBe(STORED);
+  });
+
+  it('downloads the decrypted message, named as such', async () => {
+    await downloadOriginal(message);
+    expect(downloadFile).toHaveBeenCalledWith(DECRYPTED, 'Prize-decrypted.eml', 'message/rfc822');
+  });
+
+  it('shows the text kept on this device when the server copy is out of reach', async () => {
+    (globalThis as { __FORWARDEMAIL_TERMINAL__?: boolean }).__FORWARDEMAIL_TERMINAL__ = true;
+    hoisted.remoteRequest.mockRejectedValue(new Error('offline'));
+    vi.mocked(db.messageBodies.get).mockResolvedValueOnce({
+      body: '<p>Kept</p>',
+      textContent: 'Kept',
+    });
+    const shown: CustomEvent[] = [];
+    const listener = (event: Event) => shown.push(event as CustomEvent);
+    window.addEventListener('fe:view-original', listener);
+    try {
+      await viewOriginal(message);
+    } finally {
+      window.removeEventListener('fe:view-original', listener);
+    }
+    expect(shown[0].detail).toMatchObject({ raw: '', decrypted: 'Kept' });
+  });
+
+  it('shows both the stored and the decrypted source', async () => {
+    (globalThis as { __FORWARDEMAIL_TERMINAL__?: boolean }).__FORWARDEMAIL_TERMINAL__ = true;
+    const shown: CustomEvent[] = [];
+    const listener = (event: Event) => shown.push(event as CustomEvent);
+    window.addEventListener('fe:view-original', listener);
+    try {
+      await viewOriginal(message);
+    } finally {
+      window.removeEventListener('fe:view-original', listener);
+    }
+    expect(shown[0].detail).toMatchObject({ raw: STORED, decryptedRaw: DECRYPTED });
+    expect(shown[0].detail.headers).toContain('Content-Type: multipart/encrypted');
   });
 });
 

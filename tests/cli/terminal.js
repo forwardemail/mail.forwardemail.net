@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import xterm from '@xterm/headless';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -250,6 +251,30 @@ export function startTerminal({
     };
   };
 
+  // The 1-based column and row of every cell drawn in a color near `rgb`
+  // (0xRRGGBB), in front or behind: where a picture was drawn in cells.
+  const cellsColored = (rgb, tolerance = 24) => {
+    const near = (color) =>
+      [16, 8, 0].every(
+        (shift) => Math.abs(((color >> shift) & 255) - ((rgb >> shift) & 255)) <= tolerance,
+      );
+    const buffer = term.buffer.active;
+    const found = [];
+    for (let row = 0; row < term.rows; row++) {
+      const line = buffer.getLine(buffer.viewportY + row);
+      for (let col = 0; col < term.cols; col++) {
+        const cell = line?.getCell(col);
+        if (!cell) continue;
+        if (
+          (cell.isFgRGB() && near(cell.getFgColor())) ||
+          (cell.isBgRGB() && near(cell.getBgColor()))
+        )
+          found.push({ col: col + 1, row: row + 1 });
+      }
+    }
+    return found;
+  };
+
   return {
     screen,
     waitFor,
@@ -257,6 +282,7 @@ export function startTerminal({
     click,
     clickAt,
     colorsAt,
+    cellsColored,
     locate,
     hover,
     drag,
@@ -302,4 +328,44 @@ export function runCli(args, { home, env = {}, input } = {}) {
     input,
     env: { ...process.env, FORWARDEMAIL_HOME: home, FORWARDEMAIL_NO_UPDATE_CHECK: '1', ...env },
   });
+}
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+
+function pngChunk(type, data) {
+  const typed = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+  let crc = 0xffffffff;
+  for (const byte of typed) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  const out = Buffer.alloc(typed.length + 8);
+  out.writeUInt32BE(data.length, 0);
+  typed.copy(out, 4);
+  out.writeUInt32BE((crc ^ 0xffffffff) >>> 0, typed.length + 4);
+  return out;
+}
+
+/**
+ * A PNG of `width` by `height` pixels, each colored by `color(x, y)` as
+ * [r, g, b]. `claim` writes another size in its header than it holds.
+ */
+export function png(width, height, color, claim = { width, height }) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(claim.width, 0);
+  header.writeUInt32BE(claim.height, 4);
+  header[8] = 8; // bits per channel
+  header[9] = 2; // RGB
+  const rows = [];
+  for (let y = 0; y < height; y++) {
+    rows.push(0);
+    for (let x = 0; x < width; x++) rows.push(...color(x, y));
+  }
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', zlib.deflateSync(Buffer.from(rows))),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
 }

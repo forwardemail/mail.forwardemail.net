@@ -122,6 +122,10 @@ export const buildSpamReportEmail = ({
       {
         filename: 'original.eml',
         contentType: 'message/rfc822',
+        // (Nodemailer, which the API sends with, marks an attached message
+        // inline by default, and mail clients then show it in the body and
+        // list no attachment)
+        contentDisposition: 'attachment',
         content: base64EncodeUtf8(eml),
         encoding: 'base64',
       },

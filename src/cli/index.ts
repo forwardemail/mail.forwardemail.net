@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import type { ImageMode } from './environment';
 import { getDataDir, resolveUserPath } from './paths';
 import {
   backgroundUpdate,
@@ -13,6 +14,8 @@ import {
 } from './update';
 
 const VERSION = import.meta.env.VITE_PKG_VERSION as string;
+
+const IMAGE_MODES: readonly ImageMode[] = ['auto', 'cells', 'kitty', 'none'];
 
 const help = () => `Forward Email in your terminal: the webmail, calendar and contacts.
 
@@ -29,6 +32,10 @@ Options
   --no-update-check            Skip the daily update check
   --data-dir <path>            Keep settings and the session in this directory
   --no-hints                   Hide the key hints on the bottom row
+  --images <mode>              How a message's pictures are drawn: auto (the
+                               default: the kitty graphics protocol where the
+                               terminal has it, cells elsewhere), cells, kitty,
+                               or none (their names only)
   --no-notifications           No desktop notifications for new mail
   -v, --version                Print the version
   -h, --help                   Print this help
@@ -38,6 +45,7 @@ Environment
   FORWARDEMAIL_API_URL         Same as --api
   FORWARDEMAIL_NO_UPDATE_CHECK Same as --no-update-check
   FORWARDEMAIL_NO_HINTS        Same as --no-hints
+  FORWARDEMAIL_IMAGES          Same as --images
   FORWARDEMAIL_NOTIFICATIONS   0 is the same as --no-notifications; 1 shows them
                                over SSH too (off there by default)
   FORWARDEMAIL_DOWNLOADS       Where saved files go (default: ~/Downloads)
@@ -151,6 +159,7 @@ async function main(argv: string[]): Promise<number> {
         'data-dir': { type: 'string' },
         test: { type: 'boolean' },
         'no-hints': { type: 'boolean' },
+        images: { type: 'string' },
         'no-notifications': { type: 'boolean' },
         version: { type: 'boolean', short: 'v' },
         help: { type: 'boolean', short: 'h' },
@@ -194,6 +203,15 @@ async function main(argv: string[]): Promise<number> {
   }
   if (command || rest.length > 0) {
     print(`forwardemail: unknown command "${command}"\n\n${help()}`, process.stderr);
+    return 2;
+  }
+
+  const images = (values.images || process.env.FORWARDEMAIL_IMAGES || 'auto') as ImageMode;
+  if (!IMAGE_MODES.includes(images)) {
+    print(
+      `forwardemail: --images must be one of ${IMAGE_MODES.join(', ')}, not ${JSON.stringify(images)}`,
+      process.stderr,
+    );
     return 2;
   }
 
@@ -246,6 +264,7 @@ async function main(argv: string[]): Promise<number> {
     dataDir,
     demo: Boolean(values.demo),
     hints: !values['no-hints'] && !process.env.FORWARDEMAIL_NO_HINTS,
+    images,
     notifications: !values['no-notifications'],
   });
   return -1;

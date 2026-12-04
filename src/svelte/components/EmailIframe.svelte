@@ -28,6 +28,7 @@
     probeOpaqueFrameSupport,
   } from '../../utils/frame-isolation-probe';
   import { describeLinkTarget, type LinkPreview } from '../../utils/link-preview';
+  import { keyboardShortcuts } from '../../utils/keyboard-shortcuts';
   import { portal } from '../../utils/portal';
 
   interface Props {
@@ -299,7 +300,16 @@
     }
 
     // Only accept messages with our known types
-    const validTypes = ['height', 'link', 'link-hover', 'link-hover-end', 'form', 'ready', 'swipe'];
+    const validTypes = [
+      'height',
+      'link',
+      'link-hover',
+      'link-hover-end',
+      'form',
+      'ready',
+      'swipe',
+      'key',
+    ];
     if (!validTypes.includes(data.type)) {
       return;
     }
@@ -310,10 +320,18 @@
     // Runtimes that predate tokens send none; those are taken as current.
     const token = typeof data.payload?.token === 'string' ? data.payload.token : null;
     if (token !== null && token !== '' && token !== frameDoc.token) return;
+    // A key press can delete or archive: only this email's runtime, which
+    // sends the token, relays one.
+    if (data.type === 'key' && (!token || token !== frameDoc.token)) return;
 
     switch (data.type) {
       case 'ready':
         readyToken = frameDoc.token;
+        // The key presses the app handles, for the runtime's keyboard relay.
+        iframeRef?.contentWindow?.postMessage(
+          { type: 'shortcuts', keys: keyboardShortcuts.getEventCombos() },
+          '*',
+        );
         // Iframe has initialized - cancel recovery since it's working
         if (recoveryTimeoutId) {
           clearTimeout(recoveryTimeoutId);
@@ -376,7 +394,40 @@
           onSwipe?.(data.payload.phase, data.payload);
         }
         break;
+
+      case 'key':
+        relayKey(data.payload);
+        break;
     }
+  }
+
+  // A key pressed while the email has the focus (after a click in it),
+  // relayed by the runtime. The app's shortcuts listen on this document,
+  // which never sees such a press, so they went dead until something in the
+  // app was focused again. It is dispatched from the frame element, the
+  // focused element as this document knows it, and only while it is: a late
+  // message cannot press a key in a dialog or a field focused since.
+  function relayKey(payload: Record<string, unknown> | undefined) {
+    if (!payload || !iframeRef || document.activeElement !== iframeRef) return;
+    const type = payload.type === 'keyup' ? 'keyup' : 'keydown';
+    const key = typeof payload.key === 'string' ? payload.key.slice(0, 32) : '';
+    if (!key) return;
+    const keyCode = Number.isInteger(payload.keyCode) ? (payload.keyCode as number) : 0;
+    iframeRef.dispatchEvent(
+      new KeyboardEvent(type, {
+        key,
+        code: typeof payload.code === 'string' ? payload.code.slice(0, 32) : '',
+        keyCode,
+        which: keyCode,
+        ctrlKey: payload.ctrlKey === true,
+        metaKey: payload.metaKey === true,
+        altKey: payload.altKey === true,
+        shiftKey: payload.shiftKey === true,
+        repeat: payload.repeat === true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
   }
 
   let themeObserver: MutationObserver | null = null;

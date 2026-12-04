@@ -14,16 +14,19 @@ import { convertStylesheet } from './px-to-cells.js';
 import type { AnyRecord } from './types';
 
 /**
- * What a document here may load or run, as TermDOM's csp option: nothing.
- * The terminal draws no picture, sound or font, so a request for one would
- * only tell its server that the message was opened, and where from. TermDOM
- * checks every load against this before it is made, the message frames'
- * included, whatever the frame's own policy allows (remote images turned on).
- * It runs no program for an <embed> and no handler attribute either way;
- * the last two directives say so for good.
+ * What a document here may load or run, as TermDOM's csp option: pictures
+ * whose bytes it already holds (a data: URL, as the app keeps a message's
+ * image attachments and inline images), and nothing else. Nothing is ever
+ * requested: a request for a picture, sound or font would tell its server
+ * that the message was opened, and where from, and could name any address
+ * the message liked (this computer's included). TermDOM checks every load
+ * against this before it is made, the message frames' included, whatever the
+ * frame's own policy allows (remote images turned on). It runs no program
+ * for an <embed> and no handler attribute either way; the last two
+ * directives say so for good.
  */
 export const DOCUMENT_POLICY =
-  "img-src 'none'; media-src 'none'; font-src 'none'; object-src 'none'; script-src-attr 'none'";
+  "img-src data:; media-src 'none'; font-src 'none'; object-src 'none'; script-src-attr 'none'";
 
 const wiredDocuments = new WeakSet<object>();
 

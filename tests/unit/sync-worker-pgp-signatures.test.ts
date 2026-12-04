@@ -9,6 +9,7 @@
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as openpgp from 'openpgp';
+import { decryptedSource } from '../../src/stores/mailbox-actions-helpers';
 
 type Row = Record<string, unknown>;
 
@@ -265,5 +266,105 @@ describe('sync worker: plain text bodies', () => {
     expect(result.body).toContain('&lt;a href="https://example.test"&gt;bank.example&lt;/a&gt;');
     expect(result.body).toContain('&amp; 1 &lt; 2');
     expect(result.body).not.toContain('<a ');
+  });
+});
+
+// A mailbox with encryption on stores each message as Forward Email's
+// servers encrypt it (helpers/encrypt-message.js in forwardemail.net): the
+// header fields stay outside, the Content-Type and Content-Transfer-Encoding
+// fields go inside with the body. The decrypted source is the message as it
+// was delivered, so its body is what a spam report of it must carry.
+describe('the decrypted source of a message (decryptedSource)', () => {
+  const ORIGINAL = [
+    'From: Promo <promo@example.com>',
+    'To: user@example.net',
+    'Subject: Prize',
+    'Message-ID: <prize@example.com>',
+    'X-Forward-Email-Report: v=1; h=abc',
+    'Content-Type: text/plain; charset=utf-8',
+    'Content-Transfer-Encoding: quoted-printable',
+    '',
+    'Claim your prize =E2=9C=93 now.',
+    '',
+  ].join('\r\n');
+
+  // (stored as the mailbox stores it, and decrypted by the sync worker with
+  //  the user's key, as View original and Report spam have it decrypted)
+  async function encryptAsMailbox(raw: string) {
+    const divider = raw.indexOf('\r\n\r\n');
+    const fields = raw.slice(0, divider).split('\r\n');
+    const inner = fields.filter((field) => /^content-(type|transfer-encoding):/i.test(field));
+    const outer = fields.filter((field) => !inner.includes(field));
+    const body = raw.slice(divider + 4);
+    const ciphertext = await openpgp.encrypt({
+      message: await openpgp.createMessage({
+        binary: new TextEncoder().encode(`${inner.join('\r\n')}\r\n\r\n${body}`),
+      }),
+      encryptionKeys: await openpgp.readKey({ armoredKey: me.publicKey }),
+    });
+    const stored = [
+      ...outer,
+      'Content-Type: multipart/encrypted; protocol="application/pgp-encrypted";',
+      ' boundary="nm_1"',
+      'Content-Description: OpenPGP encrypted message',
+      'Content-Transfer-Encoding: 7bit',
+      '',
+      'This is an OpenPGP/MIME encrypted message',
+      '',
+      '--nm_1',
+      'Content-Type: application/pgp-encrypted',
+      '',
+      'Version: 1',
+      '',
+      '--nm_1',
+      'Content-Type: application/octet-stream; name=encrypted.asc',
+      '',
+      String(ciphertext),
+      '--nm_1--',
+      '',
+    ].join('\r\n');
+    const result = await runTask({ type: 'decryptMessage', raw: stored });
+    expect(result.success).toBe(true);
+    return { stored, plaintext: String(result.plaintext) };
+  }
+
+  it('is the message as it was before a mailbox encrypted it, body for body', async () => {
+    const { stored, plaintext } = await encryptAsMailbox(ORIGINAL);
+    const source = decryptedSource(stored, plaintext);
+    const bodyOf = (raw: string) => raw.slice(raw.indexOf('\r\n\r\n'));
+    expect(bodyOf(source)).toBe(bodyOf(ORIGINAL));
+    const headers = source.slice(0, source.indexOf('\r\n\r\n')).split('\r\n');
+    expect(headers).toEqual(expect.arrayContaining(ORIGINAL.split('\r\n\r\n')[0].split('\r\n')));
+    expect(source).not.toMatch(/multipart\/encrypted|OpenPGP encrypted message|BEGIN PGP/);
+  });
+
+  it('keeps the blank line before a body that had no content fields of its own', async () => {
+    const plain = 'From: a@example.com\r\nSubject: Hi\r\n\r\nJust text.\r\n';
+    const { stored, plaintext } = await encryptAsMailbox(plain);
+    expect(decryptedSource(stored, plaintext)).toBe(plain);
+  });
+
+  it('reads an entity with no header fields of its own, as RFC 3156 writes one', () => {
+    const raw =
+      'From: a@example.com\r\nContent-Type: multipart/encrypted; protocol="application/pgp-encrypted"\r\n\r\nciphertext';
+    expect(decryptedSource(raw, '\r\nJust text.\r\n')).toBe(
+      'From: a@example.com\r\n\r\nJust text.\r\n',
+    );
+  });
+
+  it('replaces the body of an inline PGP message that is the armored block', () => {
+    const armored = '-----BEGIN PGP MESSAGE-----\r\nxx\r\n-----END PGP MESSAGE-----\r\n';
+    expect(decryptedSource(`From: a@example.com\r\n\r\n${armored}`, 'secret')).toBe(
+      'From: a@example.com\r\n\r\nsecret',
+    );
+    // (a message that quotes or forwards one is not that message)
+    expect(decryptedSource(`From: a@example.com\r\n\r\nSee below.\r\n${armored}`, 'secret')).toBe(
+      '',
+    );
+  });
+
+  it('is empty for a message that is not encrypted', () => {
+    expect(decryptedSource('From: a@example.com\r\n\r\nHello', 'x')).toBe('');
+    expect(decryptedSource('', 'x')).toBe('');
   });
 });

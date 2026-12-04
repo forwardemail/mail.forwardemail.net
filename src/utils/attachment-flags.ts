@@ -37,11 +37,19 @@ export function isPgpEnvelopePart(att: Attachment): boolean {
   return name === 'encrypted.asc' && (type === 'application/octet-stream' || type === '');
 }
 
-export function filterDownloadableAttachments(atts: unknown): Attachment[] {
+/**
+ * The attachments to list under a message: all but the PGP envelope and the
+ * inline images its HTML shows (a signature logo). Shown as plain text
+ * (`plainText`), the message shows no image, so those are listed too.
+ */
+export function filterDownloadableAttachments(
+  atts: unknown,
+  { plainText = false }: { plainText?: boolean } = {},
+): Attachment[] {
   if (!Array.isArray(atts)) return [];
   return atts.filter((att: Attachment) => {
     if (isPgpEnvelopePart(att)) return false;
-    if (!att.contentId) return true;
+    if (!att.contentId || plainText) return true;
     const type = (att.contentType || att.mimeType || att.type || '').toLowerCase();
     if (!type.startsWith('image/')) return true;
     return (att.disposition || '').toLowerCase() !== 'inline';

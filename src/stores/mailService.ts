@@ -59,6 +59,7 @@ import {
   cachedBodyForDisplay,
   cachedBodyNeedsResanitize,
 } from './mail-service-helpers';
+import { decryptedSource } from './mailbox-actions-helpers';
 
 /** Delivered with a body: the sender's own plain-text part, when it has one. */
 export interface BodyExtras {
@@ -131,6 +132,8 @@ interface DecryptResult {
   keyCount?: number;
   /** Protected-headers subject parsed from the decrypted inner MIME. */
   subject?: string;
+  /** What decrypting gave: the inner MIME entity, or the text. */
+  plaintext?: string;
   /** Signature packets present in the decrypted message. */
   signed?: boolean;
   /** What checking them against the keys the user holds found. */
@@ -2264,6 +2267,23 @@ async function tryDecrypt(
   return result;
 }
 
+/**
+ * `raw`, a whole message, as it reads decrypted on this device
+ * (decryptedSource), or '' when it is not encrypted or no key here opens it.
+ * For View original and a spam report, which carry the message itself.
+ */
+export async function decryptRawMessage(
+  raw: string,
+  options: { allowPrompt?: boolean; account?: string } = {},
+): Promise<string> {
+  if (!raw || typeof raw !== 'string' || !isPgpEncrypted(raw)) return '';
+  const armored = extractPgpArmor(raw);
+  let result = await tryDecrypt(armored, options);
+  // (decrypted earlier this session by a path that kept no plaintext)
+  if (result.success && !result.plaintext) result = await decryptUncached(armored, options);
+  return result.success && result.plaintext ? decryptedSource(raw, result.plaintext) : '';
+}
+
 async function decryptUncached(
   armored: string,
   options: { allowPrompt?: boolean; messageId?: string; account?: string } = {},
@@ -2492,6 +2512,7 @@ async function decryptInWorker(
         textContent: result.textContent,
         textPart: typeof result.textPart === 'string' ? result.textPart : '',
         attachments: result.attachments,
+        plaintext: typeof result.plaintext === 'string' ? result.plaintext : '',
         subject: typeof result.subject === 'string' ? result.subject : undefined,
         signed: Boolean(result.signed),
       };

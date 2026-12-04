@@ -179,9 +179,10 @@ describe('Mailbox reader header buttons', () => {
 
   it('reuses the reader handlers that the "…" menu calls', () => {
     for (const handler of [
-      'onclick={archiveSelected}',
-      'onclick={reportSpamSelected}',
-      'onclick={deleteSelected}',
+      // (through readerAction, which lets the second click of a double go)
+      'onclick={archiveFromReader}',
+      'onclick={reportSpamFromReader}',
+      'onclick={deleteFromReader}',
       'toggleReadMessage($selectedMessage)',
       'moveReaderTo(folder.path)',
       'toggleStarMessage($selectedMessage)',

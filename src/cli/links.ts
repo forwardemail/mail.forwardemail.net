@@ -29,6 +29,9 @@ export function safeFileName(name: unknown): string {
     .pop()!
     // eslint-disable-next-line no-control-regex
     .replace(/[<>:"|?*\u0000-\u001f\u007f]/g, '_')
+    // (bidi controls and other invisible marks reorder or hide what a file
+    //  manager shows: "invoice\u202Efdp.exe" shows as "invoiceexe.pdf")
+    .replace(/[\u061C\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, '')
     .replace(/^[.\s]+|[.\s]+$/g, '')
     .slice(0, 200);
   return base || 'download';

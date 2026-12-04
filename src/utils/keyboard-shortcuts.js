@@ -19,6 +19,9 @@ const DEFAULT_SHORTCUTS = {
   'shift+r': { action: 'reply-list', label: 'Reply to list' },
   f: { action: 'forward', label: 'Forward message' },
   'ctrl+s': { action: 'save-draft', label: 'Save draft' },
+  // Handled by the composer itself (Compose.svelte), which asks matches():
+  // the other shortcuts are off while a message is being written.
+  'ctrl+enter': { action: 'send-message', label: 'Send message', context: 'compose' },
   'ctrl+p': { action: 'print', label: 'Print message or draft' },
 
   // Receiving / Reading / Navigation
@@ -68,6 +71,20 @@ const DEFAULT_SHORTCUTS = {
   // formatKey() below displays this back as "?".
   'shift+/': { action: 'help', label: 'Show keyboard shortcuts' },
 };
+
+// Key presses a shortcut has run for (see bindShortcuts).
+const handledPresses = new WeakSet();
+
+// Actions that take the message away (and the reader on to the next one),
+// run once per key press however long the key is held.
+const ONE_PRESS_ACTIONS = new Set([
+  'archive',
+  'delete',
+  'delete-permanent',
+  'mark-junk',
+  'mark-not-junk',
+  'send-message',
+]);
 
 // US-layout shifted symbol -> the physical/base key that produces it.
 // hotkeys-js resolves bindings by physical key + modifier flags, not by the
@@ -126,11 +143,24 @@ class KeyboardShortcutManager {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (stored) {
         const custom = JSON.parse(stored);
-        const normalizedCustom = {};
-        Object.entries(custom).forEach(([combo, definition]) => {
-          normalizedCustom[this.normalizeShortcut(combo)] = definition;
+        const shortcuts = {};
+        Object.entries(custom || {}).forEach(([combo, definition]) => {
+          if (typeof definition?.action !== 'string') return;
+          shortcuts[this.normalizeShortcut(combo)] = definition;
         });
-        this.shortcuts = { ...DEFAULT_SHORTCUTS, ...normalizedCustom };
+        // What is stored is every shortcut as it was when one was last
+        // changed, so a default missing from it was either rebound or added
+        // to the app since. It is added only while its action has fewer keys
+        // than the defaults give it: merging every default back in gave each
+        // rebound shortcut its old key again on the next load.
+        const keysFor = (map, action) =>
+          Object.values(map).filter((definition) => definition.action === action).length;
+        Object.entries(DEFAULT_SHORTCUTS).forEach(([combo, definition]) => {
+          if (shortcuts[combo]) return;
+          if (keysFor(shortcuts, definition.action) < keysFor(DEFAULT_SHORTCUTS, definition.action))
+            shortcuts[combo] = definition;
+        });
+        this.shortcuts = shortcuts;
       }
     } catch (error) {
       console.error('Failed to load custom shortcuts:', error);
@@ -249,11 +279,19 @@ class KeyboardShortcutManager {
         if (!this.enabled || this.captureInProgress) return;
         if (this.shouldIgnoreEvent(event)) return;
         if (shortcut.context && shortcut.context !== this.context) return;
+        // One key press, one action: two names hotkeys-js gives the same key
+        // (Delete is "delete" and "del") each ran it, so a press of Delete
+        // moved two messages to the Trash.
+        if (handledPresses.has(event)) return;
+        handledPresses.add(event);
 
         const actionHandler = this.handlers.get(shortcut.action);
         if (actionHandler) {
           event.preventDefault();
           event.stopPropagation();
+          // A key held down repeats: moving through messages that way is
+          // meant, removing one message after another is not.
+          if (event.repeat && ONE_PRESS_ACTIONS.has(shortcut.action)) return;
           try {
             actionHandler(event);
           } catch (error) {
@@ -267,11 +305,12 @@ class KeyboardShortcutManager {
         combosToBind.add(normalizedCombo.replace(/ctrl/g, 'command'));
       }
 
-      // Add delete/backspace/del aliases so delete keys work across keyboards/browsers
+      // Delete and Backspace both delete, whichever key the keyboard has
+      // ("del" is the same key as "delete" to hotkeys-js)
       const parts = normalizedCombo.split('+');
       const last = parts[parts.length - 1];
       if (['delete', 'del', 'backspace'].includes(last)) {
-        ['delete', 'del', 'backspace'].forEach((alias) => {
+        ['delete', 'backspace'].forEach((alias) => {
           const nextParts = [...parts];
           nextParts[nextParts.length - 1] = alias;
           combosToBind.add(nextParts.join('+'));
@@ -491,6 +530,68 @@ class KeyboardShortcutManager {
   }
 
   /**
+   * A key press as a shortcut is stored: "ctrl+enter", "shift+/". Command
+   * counts as Ctrl, as in normalizeShortcut. Empty for a bare modifier.
+   */
+  comboFromEvent(event) {
+    const rawKey = event?.key || '';
+    if (['control', 'shift', 'alt', 'meta', 'os'].includes(rawKey.toLowerCase())) return '';
+    const mainKey = this.eventKeyToComboToken(rawKey);
+    if (!mainKey) return '';
+
+    const modifiers = [];
+    if (event.ctrlKey || event.metaKey) modifiers.push('ctrl');
+    if (event.altKey) modifiers.push('alt');
+    if (event.shiftKey) modifiers.push('shift');
+    return this.normalizeShortcut([...modifiers, mainKey].join('+'));
+  }
+
+  /**
+   * The key presses bound now, as a document without this module spells one:
+   * the modifiers, then KeyboardEvent.key in lower case ("ctrl+p", "shift+?",
+   * "f5", "escape"). The email frame's runtime (public/email-iframe.js)
+   * prevents the browser's own action for these while it relays them here, as
+   * the handlers do for a press in this document.
+   */
+  getEventCombos() {
+    const eventKeys = { esc: 'escape', space: ' ', del: 'delete', return: 'enter' };
+    const combos = new Set();
+    for (const [combo, shortcut] of Object.entries(this.shortcuts)) {
+      // (a shortcut nothing listens for prevents nothing here either)
+      if (shortcut.sequence || !this.handlers.has(shortcut.action)) continue;
+      const parts = this.normalizeShortcut(combo).split('+');
+      const key = parts.pop();
+      const shift = parts.includes('shift');
+      const shifted = shift
+        ? Object.keys(SHIFTED_SYMBOL_TO_BASE).find(
+            (symbol) => SHIFTED_SYMBOL_TO_BASE[symbol] === key,
+          )
+        : undefined;
+      const mods = `${parts.includes('ctrl') ? 'ctrl+' : ''}${parts.includes('alt') ? 'alt+' : ''}${
+        shift ? 'shift+' : ''
+      }`;
+      // (Delete and Backspace are bound together, see bindShortcuts)
+      const keys = ['delete', 'del', 'backspace'].includes(key)
+        ? ['delete', 'backspace']
+        : [shifted ?? eventKeys[key] ?? key];
+      for (const name of keys) combos.add(mods + name);
+    }
+
+    return [...combos];
+  }
+
+  /**
+   * Whether a key press is the shortcut for an action, as the user has it
+   * bound now. For a view that handles its own key (the composer's send).
+   */
+  matches(event, action) {
+    // (text still being composed by an input method is not a key press)
+    if (!event || event.isComposing || this.captureInProgress) return false;
+    const combo = this.comboFromEvent(event);
+    return Boolean(combo) && this.shortcuts[combo]?.action === action;
+  }
+
+  /**
    * Capture the next shortcut entered by the user via hotkeys-js.
    * Waits for a non-modifier key so a bare Ctrl/Shift/Alt/Meta press
    * (held before the real key lands) doesn't get captured on its own.
@@ -510,21 +611,8 @@ class KeyboardShortcutManager {
       event.preventDefault();
       event.stopPropagation();
 
-      const rawKey = event.key || '';
-      const lowerKey = rawKey.toLowerCase();
-      if (['control', 'shift', 'alt', 'meta', 'os'].includes(lowerKey)) {
-        return; // wait for the real key while a bare modifier is held
-      }
-
-      const mainKey = this.eventKeyToComboToken(rawKey);
-      if (!mainKey) return;
-
-      const modifiers = [];
-      if (event.ctrlKey || event.metaKey) modifiers.push('ctrl');
-      if (event.altKey) modifiers.push('alt');
-      if (event.shiftKey) modifiers.push('shift');
-
-      const captured = this.normalizeShortcut([...modifiers, mainKey].join('+'));
+      // (empty while only a modifier is held: wait for the real key)
+      const captured = this.comboFromEvent(event);
       if (!captured) return;
 
       onCapture(captured);
@@ -599,6 +687,7 @@ export function showKeyboardShortcutsHelp() {
         'reply-list',
         'forward',
         'save-draft',
+        'send-message',
         'print',
       ].includes(shortcut.action)
     ) {

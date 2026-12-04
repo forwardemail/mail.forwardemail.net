@@ -211,6 +211,28 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* Tailwind 4 leaves the arrow over a button, so only the controls that
+   * carry cursor-pointer themselves showed the hand (Unsubscribe and most
+   * other <Button>s did not). Everything pressed gets it here, in the base
+   * layer, where a cursor utility on the element still wins. The desktop app
+   * keeps the arrow over the same list (native-feel.css). */
+  :is(
+    button,
+    summary,
+    select,
+    [role='button'],
+    [role='tab'],
+    [role='option'],
+    [role='treeitem'],
+    [role='menuitem'],
+    [role='menuitemcheckbox'],
+    [role='menuitemradio'],
+    [role='switch'],
+    [role='checkbox'],
+    [role='radio']
+  ):not(:disabled, [aria-disabled='true'], [data-disabled]) {
+    cursor: pointer;
+  }
 }
 
 /* Camera previews (QR device pairing).

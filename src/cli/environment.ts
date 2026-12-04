@@ -3,7 +3,7 @@ import { TermDOM, type TerminalTransport } from '@b9g/termdom';
 import * as fakeIndexedDB from 'fake-indexeddb';
 import { installAttachments } from './attachments';
 import { FileReader } from './file-reader';
-import { createImageConstructor } from './images';
+import { createImageConstructor, isPictureTooLarge } from './images';
 import { createStorage } from './storage';
 import { installCentering } from './center';
 import { installDomFixes, installEditingFixes } from './dom-fixes';
@@ -37,7 +37,16 @@ export interface EnvironmentOptions {
   reload: (url: string) => void;
   /** Backs window.Notification (notifications.ts); none leaves it out. */
   notifier?: Notifier | null;
+  /** How pictures are drawn (TermDOM's images option); "auto" when left out. */
+  images?: ImageMode;
 }
+
+/**
+ * How a message's pictures are drawn: in the kitty graphics protocol where
+ * the terminal has it and in half-block cells elsewhere ("auto"), always one
+ * or the other, or not at all ("none": their names only).
+ */
+export type ImageMode = 'auto' | 'cells' | 'kitty' | 'none';
 
 // Node globals that stay Node's own. fetch, streams, MessagePort, crypto and
 // timers are what the rest of Node produces and consumes, so swapping them
@@ -156,12 +165,24 @@ export function installEnvironment(options: EnvironmentOptions) {
     html: options.html,
     url: options.url ?? 'https://mail.forwardemail.net/',
     transport: options.transport,
-    images: 'none',
+    // Only the pictures terminal.css shows are drawn: a message's image
+    // attachments and inline images. What may load is DOCUMENT_POLICY's.
+    images: options.images ?? 'auto',
     csp: DOCUMENT_POLICY,
     // TermDOM asks the terminal whether it shows 24-bit color, and terminals
     // built on xterm.js (VS Code's, among others) give no answer it reads,
     // so they would be drawn in 256 colors. COLORTERM is how they say so.
     colorDepth: /^(truecolor|24bit)$/i.test(process.env.COLORTERM ?? '') ? 'rgb' : 'auto',
+  });
+  // A second check beside the policy: TermDOM offers every load a document
+  // makes here before making it (a picture, a stylesheet, a font), and
+  // anything but a data: URL is refused (the app loads nothing this way), as
+  // is a picture too large to decode (images.ts).
+  term.addEventListener('fetch', (event) => {
+    const { destination, url } = event.request;
+    if (!/^data:/i.test(url) || (destination === 'image' && isPictureTooLarge(url))) {
+      event.respondWith(Response.error());
+    }
   });
   const win = term.window as unknown as Record<string, unknown>;
   const g = globalThis as unknown as Record<string, unknown>;
@@ -210,7 +231,7 @@ export function installEnvironment(options: EnvironmentOptions) {
     crypto: globalThis.crypto,
     performance: globalThis.performance,
     Worker: ThreadWorker,
-    // Pictures cannot be drawn, so preloads report a failed load (images.ts).
+    // Preloads report a failed load (images.ts): avatars keep their initials.
     Image: createImageConstructor(win),
     // Reads picked files: attachments, imports (file-reader.ts).
     FileReader,

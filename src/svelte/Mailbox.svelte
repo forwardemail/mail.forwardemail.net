@@ -115,7 +115,6 @@
     effectiveTheme,
     getEffectiveSettingValue,
     getMessageFormat,
-    isTerminalClient,
     messageViewFor,
     setSettingValue,
     localSettingsVersion,
@@ -675,7 +674,7 @@
   let formatOverride = $state<{ id: string; format: 'html' | 'text' } | null>(null);
   const readerFormat = $derived.by(() => {
     const id = String($selectedMessage?.id ?? '');
-    if (!isTerminalClient() && formatOverride && formatOverride.id === id) {
+    if (formatOverride && formatOverride.id === id) {
       return formatOverride.format;
     }
     return messageFormat;
@@ -692,6 +691,10 @@
     formatOverride = { id: String($selectedMessage?.id ?? ''), format: 'text' };
   };
   let attachments = chooseStore(source.state?.attachments, mailboxView?.attachments, []);
+  // Listed under the open message (inline images too when it shows as text).
+  const readerAttachments = $derived(
+    filterDownloadableAttachments($attachments, { plainText: readerView.plainText }),
+  );
   let parsedInvite = $state<ParsedInvite | null>(null);
   let inviteToken = 0;
   // Parsed invites by message and attachment, so returning to a message
@@ -2563,6 +2566,26 @@
     await deleteSelected();
     showToast(`Reported to ${address} and deleted`, 'success');
   };
+
+  // Archive, Report spam and Delete in the reader's toolbar move it on to the
+  // next message, so the second click of a double click went to that one and
+  // two messages went. That second click is let go, as is a press while an
+  // earlier one is still at work (a report is sent before the message moves).
+  let readerActionRunning = false;
+  const readerAction =
+    (action: () => unknown) =>
+    async (event?: MouseEvent): Promise<void> => {
+      if ((event?.detail ?? 0) > 1 || readerActionRunning) return;
+      readerActionRunning = true;
+      try {
+        await action();
+      } finally {
+        readerActionRunning = false;
+      }
+    };
+  const archiveFromReader = readerAction(() => archiveSelected());
+  const reportSpamFromReader = readerAction(() => reportSpamSelected());
+  const deleteFromReader = readerAction(() => deleteSelected());
 
   // The parsed message the API returned for the open message, once loaded
   const readerNodemailer = $derived(
@@ -6883,8 +6906,8 @@
 {#snippet messageFormatBar()}
   <!-- How the open message is shown, and a switch for this message only.
        Plain text never loads images, so the blocked-images bar is not shown
-       with it. The terminal always shows plain text. -->
-  {#if readerView.plainText && !isTerminalClient()}
+       with it. -->
+  {#if readerView.plainText}
     <div
       class="mb-4 flex flex-wrap items-center gap-3 border border-border bg-muted/40 p-3 text-sm"
       class:invisible={!$messageBody}
@@ -9583,7 +9606,7 @@
                         data-tooltip="Archive"
                         data-tooltip-position="bottom"
                         data-testid="reader-header-archive"
-                        onclick={archiveSelected}
+                        onclick={archiveFromReader}
                       >
                         <Archive class={icon} />
                       </button>
@@ -9595,7 +9618,7 @@
                         data-tooltip="Report spam"
                         data-tooltip-position="bottom"
                         data-testid="reader-header-reportSpam"
-                        onclick={reportSpamSelected}
+                        onclick={reportSpamFromReader}
                       >
                         <ShieldAlert class={icon} />
                       </button>
@@ -9607,7 +9630,7 @@
                         data-tooltip={readerIsTrashFolder ? 'Delete permanently' : 'Delete'}
                         data-tooltip-position="bottom"
                         data-testid="reader-header-delete"
-                        onclick={deleteSelected}
+                        onclick={deleteFromReader}
                       >
                         <Trash2 class={icon} />
                       </button>
@@ -9730,13 +9753,25 @@
                     </div>
                   </div>
                 {/if}
-                <div class="sticky top-0 z-20 bg-[var(--color-panel)] p-4 border-b border-border">
+                <!-- With the quick actions beside it, a subject in a narrow
+                     pane (the classic split) wrapped a word to a line: there
+                     the buttons take a row of their own above it, still at
+                     the right, where their menus open. -->
+                <div
+                  class="@container sticky top-0 z-20 bg-[var(--color-panel)] p-4 border-b border-border"
+                >
                   <div
-                    class="fe-reader-head flex items-start justify-between gap-4 mb-2"
+                    class={[
+                      'fe-reader-head flex items-start justify-between gap-4 mb-2',
+                      !readerTopBar &&
+                        '@max-3xl:flex-col-reverse @max-3xl:items-stretch @max-3xl:gap-2',
+                    ]}
                     data-fe-reader-band={layoutPreview && !readerTopBar ? '' : undefined}
                   >
                     <div class="flex-1 min-w-0">
-                      <strong class="fe-reader-subject text-lg font-semibold">
+                      <strong
+                        class="fe-reader-subject text-lg font-semibold [overflow-wrap:anywhere]"
+                      >
                         {threadSubject || $selectedMessage.subject}
                       </strong>
                       {#if ($selectedMessage.pgpEncrypted && !$pgpLocked) || $selectedMessage.pgpSignature}
@@ -9773,11 +9808,14 @@
                       {/if}
                     </div>
                     <div
-                      class="fe-reader-actions flex items-center gap-2 shrink-0"
+                      class="fe-reader-actions flex items-center gap-2 shrink-0 @max-3xl:flex-wrap @max-3xl:justify-end @max-3xl:gap-1"
                       data-tauri-drag-region={dragRegion}
                     >
                       <div
-                        class="fe-reader-folder inline-flex items-center px-2.5 py-1 text-xs font-medium bg-muted text-muted-foreground"
+                        class={[
+                          'fe-reader-folder inline-flex items-center px-2.5 py-1 text-xs font-medium bg-muted text-muted-foreground',
+                          !readerTopBar && '@max-3xl:mr-auto',
+                        ]}
                       >
                         {$threadingEnabled && $selectedConversation
                           ? $selectedFolder || $selectedMessage.folder
@@ -9918,9 +9956,9 @@
                               <button
                                 type="button"
                                 class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={() => {
+                                onclick={(event) => {
                                   actionMenuOpen = false;
-                                  reportSpamSelected();
+                                  reportSpamFromReader(event);
                                 }}
                                 data-testid="action-menu-report-spam"
                               >
@@ -9946,9 +9984,9 @@
                               <button
                                 type="button"
                                 class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={() => {
+                                onclick={(event) => {
                                   actionMenuOpen = false;
-                                  archiveSelected();
+                                  archiveFromReader(event);
                                 }}
                               >
                                 <Archive class="h-4 w-4" />
@@ -9958,9 +9996,9 @@
                             <button
                               type="button"
                               class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                              onclick={() => {
+                              onclick={(event) => {
                                 actionMenuOpen = false;
-                                deleteSelected();
+                                deleteFromReader(event);
                               }}
                             >
                               <Trash2 class="h-4 w-4" />
@@ -10690,9 +10728,15 @@
                   {@const allThreadAttachments = threadMessages.reduce((acc, msg) => {
                     const atts = (
                       msg.id === $selectedMessage?.id
-                        ? filterDownloadableAttachments($attachments)
+                        ? readerAttachments
                         : filterDownloadableAttachments(
                             $threadMessageBodies.get(msg.id)?.attachments || [],
+                            {
+                              plainText: messageViewFor(
+                                messageFormat,
+                                $threadMessageBodies.get(msg.id)?.textPart,
+                              ).plainText,
+                            },
                           )
                     ).filter((att) => {
                       // Forwarded/quoted messages within a thread often carry the same
@@ -10754,7 +10798,7 @@
                                       <img
                                         use:thumbnailSrc={att}
                                         alt={att.name || att.filename}
-                                        class="max-h-full max-w-full object-contain"
+                                        class="fe-attachment-image max-h-full max-w-full object-contain"
                                       />
                                     </button>
                                   {:else}
@@ -10939,28 +10983,24 @@
                         onFormSubmit={handleIframeFormSubmit}
                         onSwipe={handleIframeSwipe}
                       />
-                      {#if filterDownloadableAttachments($attachments).length}
+                      {#if readerAttachments.length}
                         <div
                           class="sticky bottom-0 z-10 mt-4 flex shrink-0 flex-nowrap items-start gap-2 overflow-x-auto overflow-y-hidden border-t border-border bg-[var(--color-panel)]/95 px-4 pt-4 pb-3 backdrop-blur supports-[backdrop-filter]:bg-[var(--color-panel)]/85"
                         >
-                          {#each filterDownloadableAttachments($attachments) as att}
+                          {#each readerAttachments as att}
                             <div class="flex h-24 w-[104px] shrink-0 flex-col gap-1">
                               {#if isPreviewableImage(att) && att.href}
                                 <button
                                   type="button"
                                   class="min-h-0 flex-1 cursor-pointer rounded border border-border bg-muted/30 overflow-hidden hover:opacity-90 transition-opacity flex items-center justify-center"
                                   onclick={() =>
-                                    openImagePreview(
-                                      filterDownloadableAttachments($attachments),
-                                      att,
-                                      $selectedMessage,
-                                    )}
+                                    openImagePreview(readerAttachments, att, $selectedMessage)}
                                   title="Preview {att.name || att.filename}"
                                 >
                                   <img
                                     use:thumbnailSrc={att}
                                     alt={att.name || att.filename}
-                                    class="max-h-full max-w-full object-contain"
+                                    class="fe-attachment-image max-h-full max-w-full object-contain"
                                   />
                                 </button>
                               {:else}
@@ -11127,7 +11167,7 @@
                   <img
                     src={previewCurrent.href}
                     alt={previewCurrent.name || previewCurrent.filename}
-                    class="max-h-[70vh] max-w-full object-contain"
+                    class="fe-attachment-image max-h-[70vh] max-w-full object-contain"
                   />
                 </div>
                 {#if previewImages.length > 1}

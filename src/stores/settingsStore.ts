@@ -320,20 +320,21 @@ export const getEffectiveSettingValue = (
   return def.defaultValue;
 };
 
-/** The terminal draws text only, so it always shows messages as plain text. */
+/** The terminal client (src/cli), which shows messages as plain text by default. */
 export const isTerminalClient = (): boolean =>
   (globalThis as { __FORWARDEMAIL_TERMINAL__?: boolean }).__FORWARDEMAIL_TERMINAL__ === true;
 
 /**
  * How messages are shown (Settings > Appearance > Message format). A choice
- * saved with the earlier "View emails as plain text" switch carries over.
+ * saved with the earlier "View emails as plain text" switch carries over. The
+ * terminal shows plain text until another format is chosen there.
  */
 export const getMessageFormat = (context: SettingsContext = {}): MessageFormat => {
-  if (isTerminalClient()) return 'text';
   const def = getSettingDefinition('message_format');
   const key = def ? resolveLocalKey(def, getAccountKey(context.account)) : null;
   const saved = key ? Local.get(key) : null;
   if (saved === null || saved === undefined) {
+    if (isTerminalClient()) return 'text';
     return getEffectiveSettingValue('view_plain_text', context) === true ? 'text' : 'html';
   }
   return getEffectiveSettingValue('message_format', context) as MessageFormat;

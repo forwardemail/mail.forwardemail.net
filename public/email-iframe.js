@@ -16,6 +16,8 @@
  *   - Block form submissions.
  *   - Forward horizontal swipe gestures so mobile users can swipe across the
  *     email body.
+ *   - Relay key presses to the parent, so the app's keyboard shortcuts work
+ *     while the email has the focus.
  *
  * Origin policy: parent always treats the sender as `*` for postMessage and
  * validates `event.source === iframeRef.contentWindow` on receive.
@@ -364,6 +366,93 @@
     window.addEventListener('blur', function () {
       end(null);
     });
+  })();
+
+  // Keyboard relay. A click in the email gives this document the focus, and
+  // key presses then never reach the app's document, where its shortcuts
+  // listen: r, a, f, ? and the rest did nothing until something in the app
+  // was focused again. Each press and release is posted to the parent, which
+  // dispatches it as its own.
+  //
+  // Not relayed: plain typing in a field of the email, text an input method
+  // is still composing, and the keys that read the email itself (Tab, Enter,
+  // Space, the arrows and the paging keys), which scroll, move between its
+  // links and follow them.
+  //
+  // The parent says which key presses it handles; for those the browser's own
+  // action is prevented here (Ctrl+P, Ctrl+F, F5), as it is when the press
+  // lands in the app's document.
+  (function () {
+    var handled = [];
+    var READING_KEYS = [
+      'Tab',
+      'Enter',
+      ' ',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
+      'PageUp',
+      'PageDown',
+      'Home',
+      'End',
+    ];
+
+    window.addEventListener('message', function (e) {
+      if (e.source !== parent) return;
+      var data = e.data;
+      if (!data || data.type !== 'shortcuts' || !Array.isArray(data.keys)) return;
+      handled = data.keys
+        .filter(function (key) {
+          return typeof key === 'string';
+        })
+        .slice(0, 500);
+    });
+
+    function isField(target) {
+      if (!target || !target.tagName) return false;
+      var tag = target.tagName.toLowerCase();
+      return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
+    }
+
+    // A key press as the parent lists the ones it handles: "ctrl+p",
+    // "shift+?", "f5" (Command counts as Ctrl).
+    function comboOf(e) {
+      return (
+        (e.ctrlKey || e.metaKey ? 'ctrl+' : '') +
+        (e.altKey ? 'alt+' : '') +
+        (e.shiftKey ? 'shift+' : '') +
+        String(e.key || '').toLowerCase()
+      );
+    }
+
+    function relay(e) {
+      if (e.isComposing || e.keyCode === 229) return;
+      var modified = e.ctrlKey || e.metaKey || e.altKey;
+      if (!modified && (isField(e.target) || READING_KEYS.indexOf(e.key) !== -1)) return;
+      if (e.type === 'keydown' && handled.indexOf(comboOf(e)) !== -1) e.preventDefault();
+      parent.postMessage(
+        {
+          type: 'key',
+          payload: {
+            token: TOKEN,
+            type: e.type,
+            key: e.key,
+            code: e.code,
+            keyCode: e.keyCode,
+            ctrlKey: e.ctrlKey,
+            metaKey: e.metaKey,
+            altKey: e.altKey,
+            shiftKey: e.shiftKey,
+            repeat: e.repeat,
+          },
+        },
+        TARGET_ORIGIN,
+      );
+    }
+
+    document.addEventListener('keydown', relay);
+    document.addEventListener('keyup', relay);
   })();
 
   // Block form submissions — forward to parent for logging.

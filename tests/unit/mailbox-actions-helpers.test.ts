@@ -80,6 +80,27 @@ describe('normalizeHeaders', () => {
     );
   });
 
+  it('writes parsed address, date and structured values as text, not [object Object]', () => {
+    const text = normalizeHeaders({
+      from: { value: [{ address: 'a@example.com', name: 'A' }], text: 'A <a@example.com>' },
+      to: { value: [{ address: 'b@example.com', name: '' }] },
+      date: new Date('2026-12-04T09:39:13Z'),
+      'content-type': {
+        value: 'multipart/encrypted',
+        params: { protocol: 'application/pgp-encrypted' },
+      },
+    });
+    expect(text).not.toContain('[object Object]');
+    expect(text).toBe(
+      [
+        'from: A <a@example.com>',
+        'to: b@example.com',
+        'date: Fri, 04 Dec 2026 09:39:13 GMT',
+        'content-type: multipart/encrypted; protocol="application/pgp-encrypted"',
+      ].join('\n'),
+    );
+  });
+
   it('falls back to parsing the raw header block when given a header-like string', () => {
     expect(normalizeHeaders(null, 'From: a@b.com\nSubject: Hi\n\nbody')).toBe(
       'From: a@b.com\nSubject: Hi',
@@ -148,18 +169,77 @@ describe('buildOriginalViewerPage', () => {
     expect(page).toContain('Subject: test');
   });
 
-  it('includes decrypted body block when decrypted text is provided', () => {
-    const page = buildOriginalViewerPage({ raw: 'headers', decrypted: 'Hello decrypted' });
-    expect(page).toContain('"decrypted":"Hello decrypted"');
-    expect(page).toContain('decryptedBlock');
-    expect(page).toContain('decryptedFrame');
-    expect(page).toContain('decryptedPre');
+  // The page itself, run: what a reader sees and what each button gives.
+  const openPage = (options) => {
+    const page = buildOriginalViewerPage(options);
+    const doc = new DOMParser().parseFromString(page, 'text/html');
+    const downloads = [];
+    const script = doc.querySelector('script').textContent;
+    const fakeUrl = {
+      createObjectURL: (blob) => (downloads.push(blob), 'blob:x'),
+      revokeObjectURL() {},
+    };
+    // (the page's own script, run against its document)
+    new Function('document', 'URL', 'navigator', script)(doc, fakeUrl, {
+      clipboard: { writeText: async () => {} },
+    });
+    return { doc, downloads };
+  };
+
+  it('lists the headers as rows, folded lines joined, and finds one', () => {
+    const { doc } = openPage({
+      raw: 'From: a@example.com\r\nSubject: Hi\r\nX-Long: one\r\n two\r\n\r\nbody',
+    });
+    const rows = [...doc.querySelectorAll('#headerRows tr')].map((row) =>
+      [...row.children].map((cell) => cell.textContent),
+    );
+    expect(rows).toEqual([
+      ['From', 'a@example.com'],
+      ['Subject', 'Hi'],
+      ['X-Long', 'one two'],
+    ]);
+    const filter = doc.getElementById('filter');
+    filter.value = 'subj';
+    filter.dispatchEvent(new Event('input'));
+    expect([...doc.querySelectorAll('#headerRows tr')].map((row) => row.hidden)).toEqual([
+      true,
+      false,
+      true,
+    ]);
   });
 
-  it('hides decrypted block when no decrypted content is provided', () => {
-    const page = buildOriginalViewerPage({ raw: 'headers' });
-    expect(page).toContain('"decrypted":""');
-    expect(page).toContain('style="display:none;"');
+  it('offers the source and the decrypted source of an encrypted message, each to download', () => {
+    const { doc, downloads } = openPage({
+      raw: 'Subject: Hi\r\nContent-Type: multipart/encrypted\r\n\r\nciphertext',
+      decryptedRaw: 'Subject: Hi\r\nContent-Type: text/plain\r\n\r\nHello',
+      subject: 'Hi',
+    });
+    expect(doc.getElementById('tab-decrypted').hidden).toBe(false);
+    expect(doc.getElementById('encryptedNote').hidden).toBe(false);
+    expect(doc.getElementById('decryptedText').textContent).toContain('Hello');
+    doc.getElementById('downloadSource').click();
+    doc.getElementById('downloadDecrypted').click();
+    expect(downloads).toHaveLength(2);
+    expect(downloads.map((blob) => blob.type)).toEqual(['message/rfc822', 'message/rfc822']);
+    const names = [...doc.querySelectorAll('#toast')].map((toast) => toast.textContent);
+    expect(names.at(-1)).toBe('Downloading Hi-decrypted.eml');
+  });
+
+  it('shows no decrypted tab for a message that is not encrypted', () => {
+    const { doc } = openPage({ raw: 'Subject: Hi\r\n\r\nHello' });
+    expect(doc.getElementById('tab-decrypted').hidden).toBe(true);
+    expect(doc.getElementById('encryptedNote').hidden).toBe(true);
+  });
+
+  it('shows decrypted text as text, never as markup', () => {
+    const { doc } = openPage({
+      raw: 'Subject: Hi\r\nContent-Type: multipart/encrypted\r\n\r\nciphertext',
+      decrypted: '<p>Hello <img src="https://t.example/p"></p>',
+    });
+    expect(doc.getElementById('tab-decrypted').textContent).toBe('Decrypted text');
+    expect(doc.getElementById('decryptedText').textContent).toBe('Hello');
+    expect(doc.querySelector('main img')).toBeNull();
+    expect(doc.getElementById('downloadDecrypted').hidden).toBe(true);
   });
 });
 
@@ -288,7 +368,7 @@ describe('buildOriginalViewerPage hardening', () => {
     expect(page.match(/<script>/g)).toHaveLength(1);
     expect(page).not.toContain('</script><script>window.pwned');
     // Remote fetches (tracking pixels in a decrypted HTML body) are refused.
-    expect(page).toMatch(/Content-Security-Policy" content="[^"]*img-src data:;/);
+    expect(page).toMatch(/Content-Security-Policy" content="[^"]*img-src 'none';/);
     expect(page).toContain('<h1>&lt;b&gt;&amp;&lt;/b&gt;</h1>');
   });
 });

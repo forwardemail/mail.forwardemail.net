@@ -30,7 +30,7 @@ export function resolveAppBinary(): string {
       `Tauri debug binary not found. Searched:`,
       ...candidates.map((c) => `  - ${c}`),
       `Build it first from the repo root:`,
-      `  pnpm tauri build --debug --no-bundle --features webdriver${target ? ` --target ${target}` : ''}`,
+      `  VITE_E2E=1 pnpm tauri build --debug --no-bundle --features webdriver${target ? ` --target ${target}` : ''}`,
       `(plain "cargo build" produces a binary with no embedded frontendDist —`,
       ` use the tauri CLI so index.html is registered.)`,
       `Or set TAURI_E2E_BINARY to an explicit path.`,

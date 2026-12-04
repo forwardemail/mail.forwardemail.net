@@ -12,8 +12,8 @@ export const SETTING_SCOPES = {
 
 /**
  * The terminal client (src/cli) sets this before the app loads. A terminal
- * draws text, so messages are composed as plain text there by default (still
- * switchable in Settings) and always shown as plain text (getMessageFormat).
+ * draws text, so messages are composed and shown as plain text there by
+ * default (both switchable in Settings, see getMessageFormat).
  * Other platforms keep their defaults.
  */
 const isTerminalClient =
@@ -492,7 +492,7 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
    * How a message is shown: as the sender formatted it (html), the sender's
    * own plain-text version when there is one (text-first), or always as
    * plain text (text). Read through getMessageFormat, which falls back to the
-   * older view_plain_text switch and keeps the terminal on plain text.
+   * older view_plain_text switch (on by default in the terminal).
    */
   message_format: {
     id: 'message_format',

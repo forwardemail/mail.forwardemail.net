@@ -103,3 +103,42 @@ describe('sync worker: the text part of a message', () => {
     expect(result.textPart).toBe('');
   });
 });
+
+describe('sync worker: a message attached to another', () => {
+  // As a spam report from the webmail arrived: Nodemailer marks an attached
+  // message inline unless told otherwise, and postal-mime then shows it in
+  // the body and listed no attachment.
+  const report = (disposition: string) =>
+    [
+      'Subject: Fwd: Prize',
+      'Content-Type: multipart/mixed; boundary="m"',
+      '',
+      '--m',
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      'The original message is attached as original.eml.',
+      '--m',
+      'Content-Type: message/rfc822; name=original.eml',
+      `Content-Disposition: ${disposition}; filename=original.eml`,
+      '',
+      'From: prize@example.com',
+      'Subject: You won',
+      '',
+      'Claim it now.',
+      '--m--',
+      '',
+    ].join('\r\n');
+
+  it('is listed as its .eml, whether it is marked inline or as an attachment', async () => {
+    for (const disposition of ['inline', 'attachment']) {
+      const result = await parse(report(disposition));
+      expect(result.success).toBe(true);
+      const attachments = result.attachments as Row[];
+      const eml = attachments.filter((att) => att.contentType === 'message/rfc822');
+      expect(eml.map((att) => att.filename)).toEqual(['original.eml']);
+      const href = String(eml[0].href);
+      expect(href.startsWith('data:message/rfc822;base64,')).toBe(true);
+      expect(Buffer.from(href.split(',')[1], 'base64').toString()).toContain('Claim it now.');
+    }
+  });
+});

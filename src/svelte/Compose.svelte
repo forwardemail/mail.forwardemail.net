@@ -75,6 +75,7 @@
     stripUntrustedRawQuotes,
   } from '../utils/sanitize.js';
   import { editorHtmlForSending, hasRichFormatting, TextDirection } from '../utils/compose-format';
+  import { keyboardShortcuts } from '../utils/keyboard-shortcuts';
   import { buildEncryptedPayload, buildSignedPayload } from '../utils/pgp-send';
   import { readPgpKeys } from '../utils/pgp-local';
   import { pinRetriesText, systemGpgEnabled, type AskPin } from '../utils/pgp-system-gpg';
@@ -2168,11 +2169,22 @@
     return parts.join('');
   };
 
+  // A textarea keeps its caret at the end of a value set from code, so a
+  // reply, a forward or a reopened draft opened with the caret under the
+  // quote. The rich editor starts at the top, and so does this one, also when
+  // the To field takes the focus first (a forward).
+  const moveCaretToTop = () => {
+    if (!plainTextInputEl) return;
+    plainTextInputEl.setSelectionRange?.(0, 0);
+    plainTextInputEl.scrollTop = 0;
+  };
+
   const initEditor = (focusToField = false) => {
     if (editorReady) return;
     if (isPlainText) {
       editorReady = true;
       tick().then(() => {
+        moveCaretToTop();
         if (focusToField) {
           toInputEl?.focus();
         } else {
@@ -3363,6 +3375,20 @@
     }
   };
 
+  // Ctrl+Enter (Command+Enter on a Mac, or the key it was rebound to in
+  // Settings) sends from any field of the composer. Caught on the way down,
+  // so the rich editor does not break the line for it first. The composer's
+  // own dialogs (schedule, link, attachment reminder) are drawn outside this
+  // element and keep their keys.
+  const onComposeKeydown = (event: KeyboardEvent) => {
+    if (!keyboardShortcuts.matches(event, 'send-message')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // (a held key, or one pressed again while the message is going out)
+    if (event.repeat || sending) return;
+    send();
+  };
+
   const finishOpen = (shouldFocusToField = false) => {
     composeOpenedAt = Date.now();
     // open() can run while compose is already open (a reply from the list);
@@ -3629,7 +3655,7 @@
       if (options?.focusTop) {
         tick().then(() => {
           plainTextInputEl?.focus();
-          plainTextInputEl?.setSelectionRange?.(0, 0);
+          moveCaretToTop();
         });
       }
       return;
@@ -3784,6 +3810,7 @@
       aria-modal={!compact && !nativeWindow}
       bind:this={composeRoot}
       data-testid="compose-modal"
+      onkeydowncapture={onComposeKeydown}
       data-attachment-bytes={attachmentBytes}
       ondragenter={onComposeDragEnter}
       ondragover={onComposeDragOver}

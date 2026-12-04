@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Settings > Appearance > Message format: formatted, plain text when the
-// sender included it, or plain text only. The terminal always shows text.
+// sender included it, or plain text only. The terminal shows text by default.
 
 vi.mock('../../src/utils/remote', () => ({ Remote: { request: vi.fn(async () => ({})) } }));
 vi.mock('../../src/utils/db', () => ({
@@ -46,10 +46,12 @@ describe('getMessageFormat', () => {
     expect(getMessageFormat()).toBe('html');
   });
 
-  it('is always plain text in the terminal, whatever was saved', async () => {
-    await setSettingValue('message_format', 'html');
+  it('is plain text in the terminal until another format is chosen', async () => {
     terminal(true);
     expect(getMessageFormat()).toBe('text');
+    // (so a message's pictures can be shown there, with its formatting)
+    await setSettingValue('message_format', 'html');
+    expect(getMessageFormat()).toBe('html');
   });
 });
 

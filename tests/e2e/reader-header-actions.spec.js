@@ -224,4 +224,55 @@ test.describe('Message view quick actions', () => {
     await expect(page.getByTestId('action-menu-reply')).toBeVisible();
     await expect(page.getByTestId('action-menu-report-spam')).toBeVisible();
   });
+
+  // With every button chosen, a narrow Classic reader left the subject a
+  // column one word wide beside them, the folder badge over its first word.
+  test('in a narrow Classic reader the buttons take a row above the subject', async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await useHeaderActions(page, [
+      'reply',
+      'replyAll',
+      'forward',
+      'archive',
+      'reportSpam',
+      'delete',
+      'toggleRead',
+      'move',
+      'star',
+    ]);
+    await openMailbox(page, 'Message 0001');
+    await openRow(page, 'Quarterly report');
+    const subject = await reader(page).locator('.fe-reader-subject').boundingBox();
+    const head = await reader(page).locator('.fe-reader-head').boundingBox();
+    const folder = await reader(page).locator('.fe-reader-folder').boundingBox();
+    for (const id of ['reply', 'star']) {
+      const button = await headerButton(page, id).boundingBox();
+      expect(button.y + button.height).toBeLessThanOrEqual(subject.y);
+    }
+    expect(folder.y + folder.height).toBeLessThanOrEqual(subject.y);
+    // (the subject has the header's width, on one line)
+    expect(subject.width).toBeGreaterThan(head.width / 3);
+    expect(subject.height).toBeLessThan(40);
+  });
+
+  // Tailwind's base styles leave buttons with the arrow; a button reads as
+  // one by the hand over it, a disabled one keeps the arrow.
+  test('buttons show the pointing hand, a disabled one the arrow', async ({ page }) => {
+    await openMailbox(page, 'Message 0001');
+    await openRow(page, 'Quarterly report');
+    const cursor = (locator) => locator.evaluate((el) => getComputedStyle(el).cursor);
+    expect(await cursor(headerButton(page, 'delete'))).toBe('pointer');
+    expect(await cursor(reader(page).getByRole('button', { name: 'Message actions' }))).toBe(
+      'pointer',
+    );
+    const disabled = await page.evaluate(() => {
+      const button = document.createElement('button');
+      button.disabled = true;
+      document.body.append(button);
+      const value = getComputedStyle(button).cursor;
+      button.remove();
+      return value;
+    });
+    expect(disabled).toBe('default');
+  });
 });

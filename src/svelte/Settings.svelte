@@ -131,7 +131,6 @@
     effectiveTheme,
     getEffectiveSettingValue,
     getMessageFormat,
-    isTerminalClient,
     setSettingValue,
     LocalSettings,
     isSettingOverrideEnabled,
@@ -2882,34 +2881,27 @@
             <Card.Description>How emails are shown when you open them.</Card.Description>
           </Card.Header>
           <Card.Content class="space-y-3">
-            {#if isTerminalClient()}
-              <p class="text-sm text-muted-foreground" data-testid="message-format-terminal">
-                The terminal always shows emails as plain text.
-              </p>
-            {:else}
-              <div class="flex flex-col gap-3" role="radiogroup" aria-label="Message format">
-                {#each messageFormatOptions as option (option.value)}
-                  <label class="flex items-start gap-2">
-                    <input
-                      type="radio"
-                      name="message-format"
-                      value={option.value}
-                      bind:group={messageFormat}
-                      onchange={saveMessageFormat}
-                      class="mt-1 accent-primary"
-                    />
-                    <span>
-                      <span class="block">{option.label}</span>
-                      <span class="block text-sm text-muted-foreground">{option.description}</span>
-                    </span>
-                  </label>
-                {/each}
-              </div>
-              <p class="text-sm text-muted-foreground">
-                A message shown as plain text has a bar above it to show that message with
-                formatting.
-              </p>
-            {/if}
+            <div class="flex flex-col gap-3" role="radiogroup" aria-label="Message format">
+              {#each messageFormatOptions as option (option.value)}
+                <label class="flex items-start gap-2">
+                  <input
+                    type="radio"
+                    name="message-format"
+                    value={option.value}
+                    bind:group={messageFormat}
+                    onchange={saveMessageFormat}
+                    class="mt-1 accent-primary"
+                  />
+                  <span>
+                    <span class="block">{option.label}</span>
+                    <span class="block text-sm text-muted-foreground">{option.description}</span>
+                  </span>
+                </label>
+              {/each}
+            </div>
+            <p class="text-sm text-muted-foreground">
+              A message shown as plain text has a bar above it to show that message with formatting.
+            </p>
           </Card.Content>
         </Card.Root>
 
