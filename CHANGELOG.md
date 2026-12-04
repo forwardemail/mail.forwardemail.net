@@ -6,6 +6,14 @@ release notes are taken from here. To change what a commit says, add a
 `Release-note: <text>` line to its message (or `Release-note: none` to leave
 it out).
 
+## 1.2.3 (2026-12-04)
+
+### Fixes
+
+- Shortcuts after a click in an email, Ctrl+Enter sends, reply caret at top, one message per Delete, pictures in the terminal, spam reports with their original
+- Draw a message's pictures at their size, and grow the message to hold them _(Terminal)_
+- Fixed linting
+
 ## 1.2.2 (2026-12-03)
 
 ### Fixes

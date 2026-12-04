@@ -36,6 +36,15 @@
   </screenshots>
   <!-- scripts/sync-version.cjs prepends a release entry on every version bump. -->
   <releases>
+    <release version="1.2.3" date="2026-12-04">
+      <description>
+        <p>Fixes</p>
+        <ul>
+          <li>Shortcuts after a click in an email, Ctrl+Enter sends, reply caret at top, one message per Delete, pictures in the terminal, spam reports with their original</li>
+          <li>Fixed linting</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.2.2" date="2026-12-03">
       <description>
         <p>Fixes</p>
