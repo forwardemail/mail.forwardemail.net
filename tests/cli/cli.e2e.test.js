@@ -1221,8 +1221,12 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
       '--related',
       'Content-Type: text/html; charset=utf-8',
       '',
-      '<p>Before the logo</p><img src="cid:logo@example.com" alt="Inline logo">' +
-        '<p>After the logo</p><img src="cid:huge@example.com" alt="Huge picture">',
+      // (the logo with its size in pixels, twice what it holds, as mail
+      //  gives one; the picture too large to decode above it, so its name
+      //  stays on screen however tall the message is)
+      '<p><img src="cid:huge@example.com" alt="Huge picture"></p>' +
+        '<p>Before the logo</p><img src="cid:logo@example.com" alt="Inline logo" width="64" height="32">' +
+        '<p>After the logo</p>',
       '--related',
       'Content-Type: image/png',
       'Content-Transfer-Encoding: base64',
@@ -1331,6 +1335,14 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
           );
         },
         { label: 'the inline picture between its lines' },
+      );
+      // (64 by 32 pixels: 8 columns of 8 pixels by 2 rows of 16, half red,
+      //  half blue, all of it drawn once the picture is decoded)
+      await session.waitFor(
+        () =>
+          session.cellsColored(0xdc1e1e).length === 8 &&
+          session.cellsColored(0x1e1edc).length === 8,
+        { label: 'the inline picture at its size' },
       );
       const screen = session.screen();
       expect(screen).not.toContain('logo.png');

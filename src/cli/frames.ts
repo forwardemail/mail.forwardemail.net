@@ -10,7 +10,7 @@
  * runs, so the messages it would post back (ready, content height, link
  * clicks) are posted from here instead.
  */
-import { convertStylesheet } from './px-to-cells.js';
+import { PX_PER_COLUMN, PX_PER_ROW, convertStylesheet } from './px-to-cells.js';
 import type { AnyRecord } from './types';
 
 /**
@@ -65,6 +65,20 @@ function render(iframe: AnyRecord) {
     for (const el of doc.querySelectorAll('[style]')) {
       el.setAttribute('style', el.getAttribute('style') ?? '');
     }
+    // A picture's width and height attributes are pixels, as a stylesheet's
+    // are: in cells, so it keeps its shape (300 pixels high was 300 rows,
+    // squeezed to a few by the frame's max-width and height: auto).
+    for (const img of doc.querySelectorAll('img[width], img[height]')) {
+      for (const [name, px] of [
+        ['width', PX_PER_COLUMN],
+        ['height', PX_PER_ROW],
+      ] as const) {
+        const value = img.getAttribute(name);
+        if (value !== null && /^\s*\d+(\.\d+)?\s*(px)?\s*$/i.test(value)) {
+          img.setAttribute(name, String(Math.max(1, Math.round(parseFloat(value) / px))));
+        }
+      }
+    }
     doc.addEventListener('click', (event: AnyRecord) => {
       const link = event.target?.closest?.('a[href]');
       if (!link) return;
@@ -75,15 +89,24 @@ function render(iframe: AnyRecord) {
         payload: { url, isMailto: url.toLowerCase().startsWith('mailto:') },
       });
     });
+    // A picture is decoded after the frame first reports its height, and
+    // makes it taller: the frame says so again, as its runtime would.
+    for (const img of doc.querySelectorAll('img')) {
+      img.addEventListener('load', () => setTimeout(() => reportHeight(win, iframe, doc), 0));
+    }
     win.dispatchEvent(new win.CustomEvent('fe-frame-document', { detail: { document: doc } }));
   }
 
   // The app treats a frame that never reports as broken.
   setTimeout(() => {
-    const height = doc.documentElement?.getBoundingClientRect().height ?? 0;
     postToApp(win, iframe, { type: 'ready' });
-    postToApp(win, iframe, { type: 'height', payload: { height } });
+    reportHeight(win, iframe, doc);
   }, 0);
+}
+
+function reportHeight(win: AnyRecord, iframe: AnyRecord, doc: AnyRecord) {
+  const height = doc.documentElement?.getBoundingClientRect().height ?? 0;
+  postToApp(win, iframe, { type: 'height', payload: { height } });
 }
 
 const patched = new WeakSet<object>();
