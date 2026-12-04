@@ -6,6 +6,12 @@ release notes are taken from here. To change what a commit says, add a
 `Release-note: <text>` line to its message (or `Release-note: none` to leave
 it out).
 
+## 1.2.4 (2026-12-04)
+
+### Fixes
+
+- Restore locked Prettier formatting, guard checks, fit pictures
+
 ## 1.2.3 (2026-12-04)
 
 ### Fixes

@@ -1374,7 +1374,7 @@ dependencies = [
 
 [[package]]
 name = "forwardemail-desktop"
-version = "1.2.3"
+version = "1.2.4"
 dependencies = [
  "core-foundation 0.10.1",
  "keyring",
