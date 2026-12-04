@@ -2,4 +2,8 @@
 
 command -v pnpm >/dev/null 2>&1 || { echo "pnpm is required for git hooks"; exit 1; }
 
+# The locked Prettier and ESLint, not whatever an older install left behind:
+# those format staged files the way CI rejects.
+pnpm install --frozen-lockfile --prefer-offline --reporter=silent
+
 pnpm lint-staged

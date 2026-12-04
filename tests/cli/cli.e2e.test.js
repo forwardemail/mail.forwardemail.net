@@ -1205,7 +1205,8 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
     const GREEN = [20, 200, 40];
     const logo = png(32, 16, (x) => (x < 16 ? RED : BLUE)).toString('base64');
     const huge = png(2, 2, () => RED, { width: 30000, height: 30000 }).toString('base64');
-    const photo = png(24, 24, () => GREEN).toString('base64');
+    // (a tall photo: 10 columns by 100 rows, taller than any preview)
+    const photo = png(80, 1600, () => GREEN).toString('base64');
     const raw = [
       'From: Sender <sender@example.com>',
       'To: me@example.com',
@@ -1351,6 +1352,22 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
       expect(session.cellsColored(0x14c828).length).toBeGreaterThan(0);
       // Nothing was asked of a server but the API's own calls.
       expect(asked.every((pathname) => pathname.startsWith('/v1/'))).toBe(true);
+
+      // Opened, the tall photo keeps its shape: TermDOM applied the preview's
+      // max-width and max-height each on its own, and squeezed it.
+      const thumb = session.cellsColored(0x14c828)[0];
+      session.clickAt(thumb.col, thumb.row);
+      await session.waitFor((text) => text.includes('Download'), { label: 'the preview' });
+      await session.waitFor(
+        () => {
+          const cells = session.cellsColored(0x14c828);
+          const rows = new Set(cells.map(({ row }) => row)).size;
+          const cols = new Set(cells.map(({ col }) => col)).size;
+          // (1 by 10 as drawn: a column is half as tall as a row)
+          return rows >= 10 && cols <= Math.ceil(rows / 10) + 1;
+        },
+        { label: 'the tall photo in its shape' },
+      );
     } finally {
       server.close();
     }

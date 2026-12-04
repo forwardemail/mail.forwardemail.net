@@ -3,7 +3,7 @@ import { TermDOM, type TerminalTransport } from '@b9g/termdom';
 import * as fakeIndexedDB from 'fake-indexeddb';
 import { installAttachments } from './attachments';
 import { FileReader } from './file-reader';
-import { createImageConstructor, isPictureTooLarge } from './images';
+import { createImageConstructor, installPictureFit, isPictureTooLarge } from './images';
 import { createStorage } from './storage';
 import { installCentering } from './center';
 import { installDomFixes, installEditingFixes } from './dom-fixes';
@@ -276,6 +276,7 @@ export function installEnvironment(options: EnvironmentOptions) {
   installEditingFixes(win);
   installGeometry(win);
   installFrames(win);
+  installPictureFit(win);
   installTextareaSizing(win);
   installScrollbars(win);
   installNotifications(win, { dataDir: options.dataDir, notifier: options.notifier ?? null });

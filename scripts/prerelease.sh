@@ -48,8 +48,18 @@ fi
 
 echo "✅ Pre-release: local checkout is synced (version: $CURRENT_VERSION, latest tag: $LATEST_TAG)"
 
-# 6. Run lint and format checks before np starts
-echo "🔍 Pre-release: running lint and format checks..."
+# 6. Install exactly what the lockfile pins. Lint, format and the tests run
+#    the tools in node_modules: an install older than the lockfile (a
+#    pull without `pnpm install`) has another Prettier, which formats files
+#    the way CI's rejects, and the release goes out with CI failing.
+echo "📦 Pre-release: installing the locked dependencies..."
+pnpm install --frozen-lockfile
+
+# 7. Run the checks CI runs before np starts
+echo "🔍 Pre-release: running lint, format and the tests..."
 pnpm lint
+git diff --exit-code -- README.md
 pnpm format
-echo "✅ Pre-release: lint and format checks passed"
+pnpm test:unit
+pnpm test:cli
+echo "✅ Pre-release: lint, format and tests passed"

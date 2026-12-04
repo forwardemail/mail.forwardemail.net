@@ -4187,8 +4187,7 @@
   const getCurrentScheduleXRangeStart = (): Date | null => {
     const app = (calendarInstance as unknown as { $app?: Record<string, unknown> })?.$app;
     const calendarState = app?.calendarState as
-      | { range?: { value?: { start?: string } } }
-      | undefined;
+      { range?: { value?: { start?: string } } } | undefined;
     const start = calendarState?.range?.value?.start;
     if (!start) return null;
     const datePart = String(start).split(' ')[0];
@@ -4201,8 +4200,7 @@
     const app = (calendarInstance as unknown as { $app?: Record<string, unknown> })?.$app;
     const calendarState = app?.calendarState as { setRange?: (date: string) => void } | undefined;
     const datePickerState = app?.datePickerState as
-      | { selectedDate?: { value: string } }
-      | undefined;
+      { selectedDate?: { value: string } } | undefined;
     if (!calendarState?.setRange) return;
     const view = getCurrentScheduleXView();
     const anchor = getCurrentScheduleXRangeStart();

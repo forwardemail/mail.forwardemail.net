@@ -15,6 +15,8 @@
  * never given to the element, which would load and decode a picture nothing
  * shows.
  */
+import { PX_PER_COLUMN, PX_PER_ROW } from './px-to-cells.js';
+
 type ImageElement = HTMLElement & {
   src: string;
   width: number;
@@ -54,6 +56,34 @@ export function createImageConstructor(win: Record<string, unknown>) {
   }
   if (ImageElementCtor) Image.prototype = ImageElementCtor.prototype;
   return Image as unknown as typeof globalThis.Image;
+}
+
+/**
+ * Fits an attachment's picture (the list under a message, the preview) in
+ * the box its max-width and max-height give it, keeping its shape. TermDOM
+ * applies each limit on its own, so a tall photo in the preview was
+ * stretched to the box's shape. Lengths here are the app's pixels, which
+ * viewport.ts turns into cells.
+ */
+export function installPictureFit(win: Record<string, unknown>) {
+  const doc = win.document as Document;
+  doc.addEventListener(
+    'load',
+    (event) => {
+      const img = event.target as HTMLImageElement | null;
+      if (img?.localName !== 'img' || !img.classList.contains('fe-attachment-image')) return;
+      img.style.removeProperty('width');
+      img.style.removeProperty('height');
+      const width = img.naturalWidth * PX_PER_COLUMN;
+      const height = img.naturalHeight * PX_PER_ROW;
+      const box = img.getBoundingClientRect();
+      if (!width || !height || !box.width || !box.height) return;
+      const scale = Math.min(1, box.width / width, box.height / height);
+      img.style.width = `${Math.round(width * scale)}px`;
+      img.style.height = `${Math.round(height * scale)}px`;
+    },
+    true,
+  );
 }
 
 /** Pictures with more pixels than this are not drawn (see pictureSize). */

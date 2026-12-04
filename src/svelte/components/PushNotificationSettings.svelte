@@ -45,8 +45,7 @@
   }
 
   type Confirmation =
-    | { action: 'deregister' }
-    | { action: 'remove'; registration: PushRegistrationStatus };
+    { action: 'deregister' } | { action: 'remove'; registration: PushRegistrationStatus };
 
   let { toasts = null, openExternal }: Props = $props();
   let status = $state<PushNotificationStatus | null>(null);

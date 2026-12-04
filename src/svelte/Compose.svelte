@@ -4153,7 +4153,7 @@
                 {#if catchallDomains.length}
                   <DropdownMenu.Separator />
                   {#each catchallDomains as domain (domain)}
-                    {#each catchallAddresses.filter( (address) => address.endsWith(`@${domain}`), ) as address (address)}
+                    {#each catchallAddresses.filter( (address) => address.endsWith(`@${domain}`) ) as address (address)}
                       <DropdownMenu.Item onclick={() => selectFrom(address)}>
                         <div class="min-w-0">
                           <div class="truncate">{address}</div>
