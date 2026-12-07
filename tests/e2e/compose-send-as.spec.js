@@ -85,3 +85,22 @@ test('sending from another account uses its credentials', async ({ page }) => {
     basic('alias@example.com:alias-password'),
   );
 });
+
+test('From follows an account switch made after the page loaded', async ({ page }) => {
+  // Compose stays mounted across account switches, which do not reload the
+  // page. The From line used to keep showing the account that was active when
+  // it first rendered, and picking the new account in the menu changed nothing.
+  await openComposeFromSidebar(page);
+  const fromRow = page.getByTestId('compose-from');
+  await expect(fromRow).toContainText('test@example.com');
+
+  await page.locator('[data-fe-account] > button').first().click();
+  await page.locator('.fe-account-menu').getByRole('button', { name: 'alias@example.com' }).click();
+  await expect(page.locator('[data-fe-account] > button').first()).toContainText(
+    'alias@example.com',
+  );
+
+  await openComposeFromSidebar(page);
+  await expect(fromRow).toContainText('alias@example.com');
+  await expect(fromRow).not.toContainText('test@example.com');
+});

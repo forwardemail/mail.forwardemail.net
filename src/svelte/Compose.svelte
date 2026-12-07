@@ -280,9 +280,19 @@
   let attachments = $state<unknown[]>([]);
   let attachmentError = $state('');
   const activeAccount = () => Local.get('email') || '';
+  // Reactive copy of the active account for the From line. Local storage is
+  // not reactive and switching accounts does not reload the page, so deriving
+  // from activeAccount() alone kept showing whichever account was active when
+  // the From line first rendered, and picking the now-active account in the
+  // menu changed nothing (fromAddress was already '').
+  let activeEmail = $state(activeAccount());
+  const syncActiveEmail = () => {
+    activeEmail = activeAccount();
+  };
   const sameEmail = (a: string, b: string) => normalizeEmail(a) === normalizeEmail(b);
 
   const refreshSendableAccounts = () => {
+    syncActiveEmail();
     let accounts: Array<{ email?: string }> = [];
     try {
       accounts = Accounts.getAll() || [];
@@ -291,7 +301,7 @@
     }
     sendableAccounts = listSendableAccounts(
       accounts.map((acct) => ({ email: acct?.email, name: getProfileNameFor(acct?.email || '') })),
-      activeAccount(),
+      activeEmail,
       (email) => Boolean(getAuthHeaderForAccount(email)),
     );
     catchallDomains = listCatchallDomains();
@@ -304,11 +314,11 @@
       : '',
   );
   const sendingAddress = $derived(
-    customFromDomain ? customFromAddress : fromAddress || activeAccount(),
+    customFromDomain ? customFromAddress : fromAddress || activeEmail,
   );
   // The address to send as when it isn't the active account; null means active.
   const sendAsAccount = $derived(
-    sendingAddress && !sameEmail(sendingAddress, activeAccount()) ? sendingAddress : null,
+    sendingAddress && !sameEmail(sendingAddress, activeEmail) ? sendingAddress : null,
   );
   const fromDisplayName = $derived(
     sendAsAccount ? getProfileNameFor(sendAsAccount) : $profileName || '',
@@ -322,7 +332,7 @@
     customFromLocal = '';
     const match = sendableAccounts.find((acct) => sameEmail(acct.email, address || ''));
     if (match) {
-      fromAddress = sameEmail(match.email, activeAccount()) ? '' : match.email;
+      fromAddress = sameEmail(match.email, activeEmail) ? '' : match.email;
       return;
     }
     fromAddress = '';
@@ -1711,6 +1721,7 @@
   };
 
   const reset = () => {
+    syncActiveEmail();
     fromAddress = '';
     customFromDomain = '';
     customFromLocal = '';
@@ -3716,8 +3727,22 @@
       }
     };
     document.addEventListener('click', handleClickOutside);
+    // Native compose windows get their account injected after mount
+    // (compose:init); in the main window the account can change while
+    // Compose stays mounted.
+    const handleAccountSwitched = () => {
+      // A message being written keeps the sender it was showing: the From
+      // line must not silently move to the account just switched to.
+      const previous = activeEmail;
+      syncActiveEmail();
+      if (visible && !fromAddress && !customFromDomain && !sameEmail(previous, activeEmail)) {
+        fromAddress = previous;
+      }
+    };
+    window.addEventListener('fe:account-switched', handleAccountSwitched);
     return () => {
       document.removeEventListener('click', handleClickOutside);
+      window.removeEventListener('fe:account-switched', handleAccountSwitched);
       editorView?.destroy();
       autosaveTimer?.stop?.();
     };
