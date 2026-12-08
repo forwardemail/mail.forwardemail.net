@@ -36,6 +36,14 @@
   </screenshots>
   <!-- scripts/sync-version.cjs prepends a release entry on every version bump. -->
   <releases>
+    <release version="1.2.5" date="2026-12-08">
+      <description>
+        <p>Fixes</p>
+        <ul>
+          <li>Compose keeps its sender and draft account across account switches, close classic divider gap</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.2.4" date="2026-12-04">
       <description>
         <p>Fixes</p>

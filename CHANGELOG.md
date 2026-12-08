@@ -6,6 +6,12 @@ release notes are taken from here. To change what a commit says, add a
 `Release-note: <text>` line to its message (or `Release-note: none` to leave
 it out).
 
+## 1.2.5 (2026-12-08)
+
+### Fixes
+
+- Compose keeps its sender and draft account across account switches, close classic divider gap
+
 ## 1.2.4 (2026-12-04)
 
 ### Fixes
