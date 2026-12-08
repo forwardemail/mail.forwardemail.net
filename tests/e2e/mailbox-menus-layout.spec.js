@@ -128,6 +128,32 @@ test.describe('Mailbox menus and layout', () => {
     expect(await inner.evaluate((el) => getComputedStyle(el).cursor)).toBe('pointer');
   });
 
+  test('the line under the top bar runs unbroken across the list and reader divider', async ({
+    page,
+  }) => {
+    await useLayout(page, 'classic');
+    await openMailbox(page, 'Message 0001');
+    const list = await page.locator('.fe-messages').boundingBox();
+    const reader = await page.locator('.fe-reader').boundingBox();
+    // The pane tops' row of pixels, from the list across the divider into
+    // the reader. The divider left a gap in it, the page showing through.
+    const left = Math.round(list.x + list.width - 12);
+    const width = Math.round(reader.x + 12) - left;
+    const shot = await page.screenshot({ clip: { x: left, y: list.y, width, height: 1 } });
+    const colors = await page.evaluate(async (base64) => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext('2d');
+      context.drawImage(bitmap, 0, 0);
+      const { data } = context.getImageData(0, 0, bitmap.width, 1);
+      const seen = new Set();
+      for (let i = 0; i < data.length; i += 4) seen.add(`${data[i]},${data[i + 1]},${data[i + 2]}`);
+      return [...seen];
+    }, shot.toString('base64'));
+    expect(colors).toHaveLength(1);
+  });
+
   test('the list and reader divider keeps its place across a reload', async ({ page }) => {
     await useLayout(page, 'classic');
     await openMailbox(page, 'Message 0001');

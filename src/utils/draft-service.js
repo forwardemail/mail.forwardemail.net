@@ -1,5 +1,6 @@
 import { db } from './db';
 import { Local } from './storage';
+import { getAuthHeaderForAccount } from './auth';
 import { Remote } from './remote';
 import { sendSyncTask } from './sync-worker-client';
 import { getEffectiveSettingValue } from '../stores/settingsStore';
@@ -86,10 +87,9 @@ function withDraftLock(account, id, fn) {
 /**
  * Get the drafts folder path from user settings or auto-detect
  */
-function getDraftsFolder() {
+function getDraftsFolder(account = getAccount()) {
   // Check for account-specific setting
-  const currentAcct = Local.get('email') || 'default';
-  const customFolder = getEffectiveSettingValue('drafts_folder', { account: currentAcct });
+  const customFolder = getEffectiveSettingValue('drafts_folder', { account });
 
   if (customFolder) {
     return customFolder;
@@ -105,7 +105,9 @@ function getDraftsFolder() {
  * @returns {Promise<Object>} The saved draft record
  */
 export async function saveDraft(draftData, options = {}) {
-  const account = getAccount();
+  // The account the message was started in (draftData.account), which an
+  // account switch since then does not change; else the active one.
+  const account = draftData.account || getAccount();
   const id = draftData.id || `${DRAFT_PREFIX}${Date.now()}`;
   return withDraftLock(account, id, () => saveDraftNow(account, id, draftData, options));
 }
@@ -128,7 +130,7 @@ async function saveDraftNow(account, id, draftData, options) {
   const draft = {
     id,
     account,
-    folder: getDraftsFolder(),
+    folder: getDraftsFolder(account),
     from: draftData.from || '',
     to: draftData.to || [],
     cc: draftData.cc || [],
@@ -160,9 +162,16 @@ async function saveDraftNow(account, id, draftData, options) {
     return { ...draft, syncStatus: 'local' };
   }
 
+  // Filed with the draft's own account's credentials, read now: an account
+  // switch while the save waits must not file it as the new account. Kept on
+  // this device only while that account has none here.
+  const authHeader = getAuthHeaderForAccount(account);
+  if (!authHeader) return { ...draft, syncStatus: 'local' };
+  const requestOptions = { authHeader };
+
   if (sync && typeof navigator !== 'undefined' && isOnline()) {
     try {
-      const synced = await syncDraftToServer(draft);
+      const synced = await syncDraftToServer(draft, requestOptions);
       return synced;
     } catch (err) {
       const failed = {
@@ -322,11 +331,12 @@ function buildDraftPayload(draft) {
   return payload;
 }
 
-async function syncDraftToServer(draft) {
+async function syncDraftToServer(draft, requestOptions = {}) {
   const payload = buildDraftPayload(draft);
   let response;
   if (draft.serverId) {
     response = await Remote.request('MessageUpdate', payload, {
+      ...requestOptions,
       method: 'PUT',
       pathOverride: `/v1/messages/${encodeURIComponent(draft.serverId)}`,
     });
@@ -337,7 +347,7 @@ async function syncDraftToServer(draft) {
     response = await Remote.request(
       'MessageCreate',
       { ...payload, flags: DRAFT_FLAGS },
-      { method: 'POST', pathOverride: '/v1/messages' },
+      { ...requestOptions, method: 'POST', pathOverride: '/v1/messages' },
     );
   }
   const serverId =

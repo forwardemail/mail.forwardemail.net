@@ -17,10 +17,15 @@ const h = vi.hoisted(() => ({
   sendSyncTask: vi.fn().mockResolvedValue(undefined),
   draftsListResult: null as Record<string, unknown>[] | null,
   listThrows: false,
+  // other accounts signed in on this device, by address
+  accountAuth: new Map<string, string>(),
 }));
 
 vi.mock('../../src/utils/storage', () => ({
   Local: { get: vi.fn(() => 'me@test.com') },
+}));
+vi.mock('../../src/utils/auth', () => ({
+  getAuthHeaderForAccount: (email: string) => h.accountAuth.get(email) || '',
 }));
 vi.mock('../../src/utils/remote', () => ({
   Remote: { request: (...a: unknown[]) => h.remoteRequest(...a) },
@@ -73,6 +78,8 @@ beforeEach(() => {
   h.listThrows = false;
   h.remoteRequest.mockReset();
   h.sendSyncTask.mockClear();
+  h.accountAuth.clear();
+  h.accountAuth.set('me@test.com', 'Basic me');
 });
 
 const content = { to: ['a@b.com'], subject: 'Hi', body: 'Hello there' };
@@ -141,6 +148,32 @@ describe('saveDraft', () => {
     const saved = await saveDraft(content, { sync: false });
     expect(saved.syncStatus).toBe('local');
     expect(h.remoteRequest).not.toHaveBeenCalled();
+  });
+});
+
+// A message started in one account and still open after a switch to another:
+// its autosaves went to the active account's Drafts, with its credentials.
+describe('saveDraft for the account a message was started in', () => {
+  it("files it under that account, with that account's credentials", async () => {
+    h.accountAuth.set('other@test.com', 'Basic other');
+    h.remoteRequest.mockResolvedValue({ id: 'srv-9' });
+    const saved = await saveDraft({ ...content, account: 'other@test.com' });
+    expect(saved).toMatchObject({ account: 'other@test.com', serverId: 'srv-9' });
+    const [, , options] = h.remoteRequest.mock.calls[0];
+    expect(options).toMatchObject({ authHeader: 'Basic other', method: 'POST' });
+  });
+
+  it('keeps it on this device while that account has no credentials here', async () => {
+    const saved = await saveDraft({ ...content, account: 'gone@test.com' });
+    expect(saved).toMatchObject({ account: 'gone@test.com', syncStatus: 'local' });
+    expect(h.remoteRequest).not.toHaveBeenCalled();
+  });
+
+  it("files the active account's draft with its credentials, read when it saves", async () => {
+    h.remoteRequest.mockResolvedValue({ id: 'srv-1' });
+    await saveDraft({ ...content, account: 'me@test.com' });
+    const [, , options] = h.remoteRequest.mock.calls[0];
+    expect(options.authHeader).toBe('Basic me');
   });
 });
 

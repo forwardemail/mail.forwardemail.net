@@ -11590,6 +11590,9 @@
     align-self: stretch;
     justify-self: stretch;
     z-index: 6;
+    /* The panes either side have a top border (mailbox.css). Without one
+       here, the line under the top bar broke where the resizer sits. */
+    border-top: 1px solid var(--color-border);
   }
 
   .fe-sidebar-resizer {

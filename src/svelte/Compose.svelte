@@ -280,9 +280,41 @@
   let attachments = $state<unknown[]>([]);
   let attachmentError = $state('');
   const activeAccount = () => Local.get('email') || '';
+  // Reactive copy of the active account for the From line. Local storage is
+  // not reactive and switching accounts does not reload the page, so deriving
+  // from activeAccount() alone kept showing whichever account was active when
+  // the From line first rendered, and picking the now-active account in the
+  // menu changed nothing (fromAddress was already '').
+  //
+  // A message being written keeps the sender it was showing: its From must
+  // not silently move to the account switched to. The copy is refreshed
+  // before a send too, since some switches send no event (adding an account,
+  // a device sync): a stale copy named the old account as the active one,
+  // and the message went out with the new account's credentials.
+  let activeEmail = $state(activeAccount());
+  // The account the message was started in. Its draft is saved to that
+  // account, not to whichever is active when an autosave runs: after a
+  // switch it went to the new account's Drafts, with its credentials.
+  let draftAccount = $state('');
+  // The account the message being sent belongs to, read when its payload is
+  // built: the send resets the form (and draftAccount) before the main window
+  // cleans up its draft and flags the message it answered.
+  let sendOwnerAccount = '';
+  const syncActiveEmail = () => {
+    const previous = activeEmail;
+    activeEmail = activeAccount();
+    if (!visible || !previous || sameEmail(previous, activeEmail)) return;
+    if (!draftHasContent(getDraftData())) {
+      // Nothing written yet: the composer follows the switch.
+      draftAccount = activeEmail;
+    } else if (!fromAddress && !customFromDomain) {
+      fromAddress = previous;
+    }
+  };
   const sameEmail = (a: string, b: string) => normalizeEmail(a) === normalizeEmail(b);
 
   const refreshSendableAccounts = () => {
+    syncActiveEmail();
     let accounts: Array<{ email?: string }> = [];
     try {
       accounts = Accounts.getAll() || [];
@@ -291,7 +323,7 @@
     }
     sendableAccounts = listSendableAccounts(
       accounts.map((acct) => ({ email: acct?.email, name: getProfileNameFor(acct?.email || '') })),
-      activeAccount(),
+      activeEmail,
       (email) => Boolean(getAuthHeaderForAccount(email)),
     );
     catchallDomains = listCatchallDomains();
@@ -304,11 +336,11 @@
       : '',
   );
   const sendingAddress = $derived(
-    customFromDomain ? customFromAddress : fromAddress || activeAccount(),
+    customFromDomain ? customFromAddress : fromAddress || activeEmail,
   );
   // The address to send as when it isn't the active account; null means active.
   const sendAsAccount = $derived(
-    sendingAddress && !sameEmail(sendingAddress, activeAccount()) ? sendingAddress : null,
+    sendingAddress && !sameEmail(sendingAddress, activeEmail) ? sendingAddress : null,
   );
   const fromDisplayName = $derived(
     sendAsAccount ? getProfileNameFor(sendAsAccount) : $profileName || '',
@@ -322,7 +354,7 @@
     customFromLocal = '';
     const match = sendableAccounts.find((acct) => sameEmail(acct.email, address || ''));
     if (match) {
-      fromAddress = sameEmail(match.email, activeAccount()) ? '' : match.email;
+      fromAddress = sameEmail(match.email, activeEmail) ? '' : match.email;
       return;
     }
     fromAddress = '';
@@ -345,6 +377,8 @@
 
   /** Request options that authenticate as the From address. Null when its credentials are gone. */
   const sendAsRequestOptions = (): { authHeader?: string } | null => {
+    // (the active account can change while a send waits, on the PIN prompt)
+    syncActiveEmail();
     const sender = resolveSenderAuth(sendAsAccount, activeAccount());
     return sender ? senderRequestOptions(sender) : null;
   };
@@ -1452,6 +1486,7 @@
   };
 
   const getDraftData = () => ({
+    account: draftAccount || undefined,
     id: currentDraftId || undefined,
     serverId: currentDraftServerId || undefined,
     createdAt: currentDraftSyncedAt || undefined,
@@ -1493,7 +1528,7 @@
     const serverIdToDelete = currentDraftServerId;
     if (currentDraftId) {
       try {
-        await deleteDraft(currentDraftId);
+        await deleteDraft(currentDraftId, { account: draftAccount || undefined });
       } catch {
         // Ignore deletion errors
       }
@@ -1711,6 +1746,8 @@
   };
 
   const reset = () => {
+    syncActiveEmail();
+    draftAccount = activeEmail;
     fromAddress = '';
     customFromDomain = '';
     customFromLocal = '';
@@ -1841,6 +1878,7 @@
     }
     minimizedDrafts = minimizedDrafts.filter((md) => (md as { key: string }).key !== d.key);
     reset();
+    draftAccount = (d.data.account as string) || draftAccount;
     activeDraftKey = d.key;
     selectFrom((d.data.from as string) || '');
     toList = (d.data.to as string[]) || [];
@@ -1871,21 +1909,22 @@
   const discardMinimizedDraft = async (draft: unknown) => {
     const d = draft as {
       key: string;
+      data?: { account?: string };
       meta?: { currentDraftId?: string; sourceMessageId?: string; currentDraftServerId?: string };
     };
     // Delete draft from database if it exists
     if (d.meta?.currentDraftId) {
       try {
-        await deleteDraft(d.meta.currentDraftId);
+        await deleteDraft(d.meta.currentDraftId, { account: d.data?.account });
       } catch {
         // Ignore deletion errors
       }
     }
     // Delete source message from server if this draft was opened from the Drafts folder
-    await deleteSourceMessage(d.meta?.sourceMessageId || null);
+    await deleteSourceMessage(d.meta?.sourceMessageId || null, d.data?.account);
     // Also delete the autosaved server draft if it exists and is different from source
     if (d.meta?.currentDraftServerId && d.meta.currentDraftServerId !== d.meta.sourceMessageId) {
-      await deleteSourceMessage(d.meta.currentDraftServerId);
+      await deleteSourceMessage(d.meta.currentDraftServerId, d.data?.account);
     }
     minimizedDrafts = minimizedDrafts.filter((md) => (md as { key: string }).key !== d.key);
   };
@@ -2003,7 +2042,7 @@
     // Delete draft from database if it exists
     if (currentDraftId) {
       try {
-        await deleteDraft(currentDraftId);
+        await deleteDraft(currentDraftId, { account: draftAccount || undefined });
       } catch {
         // Ignore deletion errors
       }
@@ -2020,9 +2059,12 @@
   };
 
   // Helper to delete source message from server and local cache
-  const deleteSourceMessage = async (msgId: string | null) => {
+  // The draft's own account: it may not be the active one after a switch.
+  const deleteSourceMessage = async (
+    msgId: string | null,
+    account = draftAccount || activeAccount() || 'default',
+  ) => {
     if (!msgId) return;
-    const account = Local.get('email') || 'default';
 
     // Look up the message from cache to get the proper API ID and folder
     let apiId: string | number | null = msgId;
@@ -2044,6 +2086,7 @@
         {
           method: 'DELETE',
           pathOverride: `/v1/messages/${encodeURIComponent(String(apiId))}?permanent=1`,
+          authHeader: getAuthHeaderForAccount(account) || undefined,
         },
       );
     } catch (err) {
@@ -2745,6 +2788,8 @@
   };
 
   const buildPayload = () => {
+    syncActiveEmail();
+    sendOwnerAccount = draftAccount || activeEmail;
     // Convert $state proxy arrays to plain arrays for worker serialization
     const toRecipients = [...withPendingRecipients(toList, toInput)];
     const ccRecipients = [...withPendingRecipients(ccList, ccInput)];
@@ -2833,7 +2878,7 @@
   // the main window shows then archived the wrong message after a switch, or
   // whatever happened to be selected.
   const replyContextFor = (payload: Record<string, unknown>) => ({
-    ownerAccount: activeAccount() || null,
+    ownerAccount: sendOwnerAccount || activeAccount() || null,
     replyToMessageId: (payload._replyToMessageId as string) || null,
     replyToMessageFolder: (payload._replyToMessageFolder as string) || null,
   });
@@ -2892,7 +2937,7 @@
       const serverDraftIdToDelete = currentDraftServerId;
       if (currentDraftId) {
         try {
-          await deleteDraft(currentDraftId);
+          await deleteDraft(currentDraftId, { account: draftAccount || undefined });
         } catch (err) {
           console.error('[Compose] Failed to delete draft after scheduling:', err);
         }
@@ -3073,7 +3118,7 @@
       let queued = false;
       try {
         pending = persistPendingSend({
-          account: activeAccount() || 'default',
+          account: sendOwnerAccount || activeAccount() || 'default',
           dueAt: sendAt,
           subject: String(payload.subject || '(No subject)'),
           emailData: payload as Record<string, unknown>,
@@ -3141,7 +3186,7 @@
         const serverDraftIdToDelete = currentDraftServerId;
         if (currentDraftId) {
           try {
-            await deleteDraft(currentDraftId);
+            await deleteDraft(currentDraftId, { account: draftAccount || undefined });
           } catch (err) {
             console.error('[Compose] Failed to delete draft after queueing:', err);
             toasts?.show?.('Warning: Failed to delete draft', 'warning');
@@ -3243,7 +3288,7 @@
       if (!nativeWindow) {
         if (draftIdToDelete) {
           try {
-            await deleteDraft(draftIdToDelete);
+            await deleteDraft(draftIdToDelete, { account: draftAccount || undefined });
           } catch (err) {
             console.error('[Compose] Failed to delete draft after send:', err);
             toasts?.show?.('Warning: Failed to delete draft', 'warning');
@@ -3306,7 +3351,7 @@
           const serverDraftIdToDelete = currentDraftServerId;
           if (currentDraftId) {
             try {
-              await deleteDraft(currentDraftId);
+              await deleteDraft(currentDraftId, { account: draftAccount || undefined });
             } catch (delErr) {
               console.error('[Compose] Failed to delete draft after network error queue:', delErr);
               toasts?.show?.('Warning: Failed to delete draft', 'warning');
@@ -3716,8 +3761,13 @@
       }
     };
     document.addEventListener('click', handleClickOutside);
+    // Native compose windows get their account injected after mount
+    // (compose:init); in the main window the account can change while
+    // Compose stays mounted.
+    window.addEventListener('fe:account-switched', syncActiveEmail);
     return () => {
       document.removeEventListener('click', handleClickOutside);
+      window.removeEventListener('fe:account-switched', syncActiveEmail);
       editorView?.destroy();
       autosaveTimer?.stop?.();
     };
