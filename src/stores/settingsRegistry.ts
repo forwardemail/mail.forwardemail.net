@@ -380,7 +380,7 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
   },
   junk_folder: {
     id: 'junk_folder',
-    label: 'Junk Folder',
+    label: 'Spam Folder',
     scope: SETTING_SCOPES.ACCOUNT,
     remotePath: ['mail', 'junk_folder'],
     localKey: (account) => `junk_folder_${account}`,

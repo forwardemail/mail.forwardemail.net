@@ -11301,7 +11301,7 @@
     </Dialog.Header>
     <div class="py-2 text-sm text-muted-foreground space-y-2">
       <p>
-        New mail from this address will go straight to {spamFolderName || 'Junk'}. This message
+        New mail from this address will go straight to {spamFolderName || 'Spam'}. This message
         moves there too.
       </p>
       <p>The block is a filter: remove it in Settings, Filters to undo it.</p>

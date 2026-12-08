@@ -252,7 +252,7 @@
   let junkFolder = $state('');
   // The folder Auto-detect resolves to, so the picker and copy can name it.
   let detectedJunkFolder = $state<string | null>(null);
-  const junkFolderLabel = $derived(junkFolder || detectedJunkFolder || 'Junk');
+  const junkFolderLabel = $derived(junkFolder || detectedJunkFolder || 'Spam');
   let availableFolders = $state<string[]>([]);
   let deletableFolders = $state<Array<{ path: string; label: string; count: number | null }>>([]);
   let folderDeleting = $state('');
@@ -1792,9 +1792,9 @@
   const saveJunkFolder = async () => {
     try {
       await setSettingValue('junk_folder', junkFolder || null, { account: getAccountId() });
-      toasts?.show?.('Junk folder updated', 'success');
+      toasts?.show?.('Spam folder updated', 'success');
     } catch (err) {
-      showMutationError(err, 'Failed to save junk folder');
+      showMutationError(err, 'Failed to save spam folder');
     }
   };
 
@@ -3434,7 +3434,7 @@
           <Card.Header>
             <Card.Title>Special Folders</Card.Title>
             <Card.Description>
-              Configure which folders to use for archiving, sending, drafting, trashing, and junk
+              Configure which folders to use for archiving, sending, drafting, trashing, and spam
               messages.
             </Card.Description>
           </Card.Header>
@@ -3512,17 +3512,17 @@
               </Select.Root>
             </div>
             <div class="space-y-2">
-              <Label for="junk-folder">Junk folder</Label>
+              <Label for="junk-folder">Spam folder</Label>
               <Select.Root
                 type="single"
                 bind:value={junkFolder}
                 onValueChange={() => saveJunkFolder()}
               >
                 <Select.Trigger class="w-full">
-                  {junkFolder || `Auto-detect (${detectedJunkFolder || 'Junk'})`}
+                  {junkFolder || `Auto-detect (${detectedJunkFolder || 'Spam'})`}
                 </Select.Trigger>
                 <Select.Content>
-                  <Select.Item value="">Auto-detect ({detectedJunkFolder || 'Junk'})</Select.Item>
+                  <Select.Item value="">Auto-detect ({detectedJunkFolder || 'Spam'})</Select.Item>
                   {#each availableFolders as folder}
                     <Select.Item value={folder}>{folder}</Select.Item>
                   {/each}

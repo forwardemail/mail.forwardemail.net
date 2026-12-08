@@ -109,7 +109,7 @@ const ACTION_LABELS: Record<string, string> = {
   star: 'Star',
   'toggle-read': 'Read/unread',
   delete: 'Delete',
-  'mark-junk': 'Junk',
+  'mark-junk': 'Spam',
   'quick-filter': 'Search',
   refresh: 'Refresh',
   'save-draft': 'Save draft',

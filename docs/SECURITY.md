@@ -93,7 +93,7 @@ There is no analytics, telemetry or crash reporting SDK. The app contacts:
     - These checks are on the URL in the header. A redirect by the list's server is followed, to any address: a `no-cors` request cannot refuse redirects (the Fetch standard fails it before it is sent), and without `no-cors` the app could not tell a request that was sent from one that failed. The request stays blind, with the fixed body above and no credentials, which any web page can also send.
   - Otherwise, or when that request could not be sent, an email target is preferred. The request goes from the user's account and is not saved to Sent.
   - An https target opens in the system browser. The desktop and mobile apps have no service worker, so they use the email or the page.
-- **Block sender.** This adds a rule to the app's managed Sieve script that files the sender's mail into Junk (`blockSender` in `filtersStore.ts`).
+- **Block sender.** This adds a rule to the app's managed Sieve script that files the sender's mail into the spam folder (`blockSender` in `filtersStore.ts`).
   - It refuses rather than switch off a script the user wrote elsewhere, because only one Sieve script is active and saving activates the managed one.
   - It also refuses to write over a hand-edited managed script.
   - The rule uses only existing condition types, so an older app version that re-saves the filters keeps it.

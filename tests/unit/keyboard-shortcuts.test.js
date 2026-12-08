@@ -143,4 +143,13 @@ describe('keyboard shortcuts', () => {
     manager = await loadManager();
     expect(manager.matches(press('Enter', { ctrlKey: true }), 'send-message')).toBe(true);
   });
+
+  it('names the spam shortcuts as the menus do, "spam" and not "junk"', () => {
+    const labels = Object.fromEntries(
+      manager.getShortcutsList().map((shortcut) => [shortcut.action, shortcut.label]),
+    );
+    expect(labels['mark-junk']).toBe('Move to Spam');
+    expect(labels['mark-not-junk']).toBe('Not spam');
+    expect(Object.values(labels).filter((label) => /junk/i.test(label))).toEqual([]);
+  });
 });

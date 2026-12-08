@@ -252,8 +252,8 @@ the "keep the layout intact" scope this work was given, so the setting currently
 controls padding rather than height.
 
 **`j`/`k` are not bound to list navigation.** Specification §6 asks for j/k, a
-Gmail convention. This app follows Thunderbird: `j` is mark-junk and `shift+j`
-is mark-not-junk. Arrow up and down already navigate the list, so the
+Gmail convention. This app follows Thunderbird: `j` moves a message to Spam and `shift+j`
+moves it back (Not spam). Arrow up and down already navigate the list, so the
 accessibility requirement is met; rebinding `j` would break an established
 shortcut to satisfy a stylistic preference.
 
