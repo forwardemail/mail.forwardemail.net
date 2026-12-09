@@ -543,7 +543,10 @@ jobs:
         run: rm -f /tmp/keystore.jks
 
   ios:
-    runs-on: macos-26
+    # GitHub's image with Xcode 27; macos-26 stops at Xcode 26. App Store
+    # Connect warns about a build made with an older SDK (ITMS-90725) and
+    # refuses it from April 2027.
+    runs-on: xcode-27
     name: Release iOS (signed IPA)
     # Use the 'release' environment for scoped secrets
     environment: release
@@ -597,17 +600,25 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Select Xcode 26+ toolchain
+      - name: Select Xcode 27+ toolchain
         if: steps.check.outputs.enabled == 'true'
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
 
-      - name: Show Apple toolchain versions
+      # Stop here, before the build and the upload, when the image or the
+      # Xcode selection no longer gives the SDK App Store Connect asks for.
+      - name: Check Apple toolchain versions
         if: steps.check.outputs.enabled == 'true'
         run: |
+          set -euo pipefail
           xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
+          SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iPhoneOS SDK $SDK_VERSION"
+          if ! [ "${SDK_VERSION%%.*}" -ge 27 ]; then
+            echo "::error::iPhoneOS SDK $SDK_VERSION is older than 27, the oldest App Store Connect accepts from April 2027"
+            exit 1
+          fi
 
       - name: Install Rust stable
         if: steps.check.outputs.enabled == 'true'

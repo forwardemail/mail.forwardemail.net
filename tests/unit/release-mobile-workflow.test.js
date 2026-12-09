@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const workflowPath = path.join(process.cwd(), '.github/workflows/release-mobile.yml');
@@ -76,5 +78,58 @@ describe('mobile release workflow contract', () => {
     expect(step).toContain('xcrun otool -v -s __TEXT __objc_classname');
     expect(step).toContain('for CLASS in TaoSceneDelegate TaoWindowCapture; do');
     expect(step).toContain('exit 1');
+  });
+
+  describe('iOS 27 SDK (ITMS-90725)', () => {
+    const start = iosJob.indexOf('- name: Check Apple toolchain versions');
+    const step = iosJob.slice(start, iosJob.indexOf('\n      - name:', start));
+    // The step's shell script, as the runner gets it.
+    const script = step
+      .slice(step.indexOf('run: |\n') + 'run: |\n'.length)
+      .split('\n')
+      .map((line) => line.slice(10))
+      .join('\n');
+
+    // Runs the step with stand-ins for xcodebuild and xcrun that report the
+    // given iPhoneOS SDK version.
+    const runCheck = (sdkVersion) => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'ios-sdk-check-'));
+      try {
+        writeFileSync(path.join(dir, 'xcodebuild'), '#!/bin/sh\necho "Xcode 27.2"\n');
+        writeFileSync(path.join(dir, 'xcrun'), `#!/bin/sh\nprintf '%s\\n' '${sdkVersion}'\n`);
+        chmodSync(path.join(dir, 'xcodebuild'), 0o755);
+        chmodSync(path.join(dir, 'xcrun'), 0o755);
+        return spawnSync('bash', ['-c', script], {
+          encoding: 'utf8',
+          env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+        });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    it('builds on the Xcode 27 image and checks the SDK before building', () => {
+      expect(iosJob).toContain('\n    runs-on: xcode-27\n');
+      expect(start).toBeGreaterThan(iosJob.indexOf('- name: Select Xcode 27+ toolchain'));
+      expect(start).toBeLessThan(iosJob.indexOf('- name: Install Rust stable'));
+      expect(start).toBeLessThan(iosJob.indexOf('pnpm tauri ios build'));
+      expect(script).toContain('xcrun --sdk iphoneos --show-sdk-version');
+    });
+
+    it('passes with the iOS 27 SDK or later', () => {
+      for (const version of ['27.0', '27.2', '28.0']) {
+        const result = runCheck(version);
+        expect(result.status, `${version}: ${result.stdout}${result.stderr}`).toBe(0);
+        expect(result.stdout).toContain(`iPhoneOS SDK ${version}`);
+      }
+    });
+
+    it('stops the release with an older, missing or unreadable SDK version', () => {
+      for (const version of ['26.5', '18.5', '', 'unknown']) {
+        const result = runCheck(version);
+        expect(result.status, `"${version}" was accepted`).not.toBe(0);
+      }
+      expect(runCheck('26.5').stdout).toContain('::error::iPhoneOS SDK 26.5 is older than 27');
+    });
   });
 });

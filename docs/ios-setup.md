@@ -68,7 +68,7 @@ The first run prompts for a **Development Team ID**. For simulator-only work any
 pnpm tauri:ios:dev
 ```
 
-The wrapper script (`scripts/ios-dev.sh`) verifies Xcode is selected, boots an iPhone simulator if none is running, then hands off to `tauri ios dev`. The Vite dev server on `localhost:5174` is reachable from the simulator without any tunnelling (unlike Android's `adb reverse`).
+The wrapper script (`scripts/ios-dev.sh`) verifies Xcode is selected, boots an iPhone simulator if none is running, then hands off to `tauri ios dev`. With Xcode 27 it runs `tauri ios dev --open` instead: Tauri CLI 2.10 takes the simulators that Xcode 27 lists next to connected iPhones for iPhones, so the project opens in Xcode, where you pick the simulator or iPhone and press Run. The Vite dev server on `localhost:5174` is reachable from the simulator without any tunnelling (unlike Android's `adb reverse`).
 
 ### Build an unsigned simulator `.app`
 
@@ -76,7 +76,7 @@ The wrapper script (`scripts/ios-dev.sh`) verifies Xcode is selected, boots an i
 pnpm tauri:ios:build
 ```
 
-Defaults to your host arch's simulator target (`aarch64-sim` on Apple Silicon, `x86_64-sim` on Intel). The resulting `.app` bundle lives under `src-tauri/gen/apple/build/<target>/`. Drag it onto a running simulator window to install.
+Defaults to your host arch's simulator target (`aarch64-sim` on Apple Silicon, `x86_64-sim` on Intel). The resulting `.app` bundle lives under `src-tauri/gen/apple/build/<target>/`. Install it on the booted simulator with `xcrun simctl install booted <path to the .app>`.
 
 Pass through extra flags when you need a different target:
 
@@ -128,7 +128,7 @@ Requires a paid [Apple Developer Program](https://developer.apple.com/programs/)
 
 ### CI signed builds → TestFlight (GitHub Actions)
 
-The iOS job in [`release-mobile.yml`](../.github/workflows/release-mobile.yml) produces a signed IPA, uploads it to App Store Connect for TestFlight distribution, and also attaches the IPA to the GitHub Release for archival. It runs on every `v*` tag as part of the [unified release](./RELEASES.md#unified-release-v-tag). The workflow runs on `macos-26` and explicitly selects the latest stable Xcode toolchain before building so the active iPhoneOS SDK satisfies Apple’s current submission requirement. When required secrets are missing, the job logs a warning and exits 0, so it never blocks the desktop/Android release.
+The iOS job in [`release-mobile.yml`](../.github/workflows/release-mobile.yml) produces a signed IPA, uploads it to App Store Connect for TestFlight distribution, and also attaches the IPA to the GitHub Release for archival. It runs on every `v*` tag as part of the [unified release](./RELEASES.md#unified-release-v-tag). The workflow runs on GitHub’s `xcode-27` image, selects the latest stable Xcode there, and stops before the build when the active iPhoneOS SDK is older than 27. App Store Connect warns about builds made with an older SDK (ITMS-90725) and refuses them from April 2027. When required secrets are missing, the job logs a warning and exits 0, so it never blocks the desktop/Android release.
 
 #### One-time setup
 
@@ -232,7 +232,7 @@ For rare cases where you want to produce a signed IPA outside CI (e.g., debuggin
 | `developmentTeam is required` during `ios init`          | Set `app.iOS.developmentTeam` in `src-tauri/tauri.conf.json`, even a dummy value for simulator builds                                                  |
 | Build succeeds but app doesn't launch in simulator       | `xcrun simctl shutdown all && xcrun simctl erase all` then retry                                                                                       |
 | Rust link errors about `aarch64-apple-ios` missing       | `rustup target add aarch64-apple-ios-sim` (sim target for simulator builds)                                                                            |
-| `pnpm tauri ios dev` hangs on "Waiting for connection"   | Ensure simulator is booted first (`open -a Simulator`) before running the command                                                                      |
+| `pnpm tauri ios dev` hangs on "Waiting for connection"   | Boot the simulator first: `xcrun simctl boot "<device name>"`, or start it in Simulator (Device Hub in Xcode 27)                                       |
 | White-screen in simulator                                | `localhost:5174` not yet ready; wait for Vite to finish booting, then reload with ⌘R in Safari Web Inspector (Develop → Simulator → forwardemail_mail) |
 
 ## Related Docs

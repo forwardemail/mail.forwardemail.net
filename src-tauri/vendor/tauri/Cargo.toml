@@ -305,7 +305,7 @@ features = ["UIView"]
 default-features = false
 
 [target.'cfg(all(target_vendor = "apple", not(target_os = "macos")))'.dependencies.swift-rs]
-version = "1"
+version = "1.0.9"
 
 [target.'cfg(any(target_os = "android", all(target_vendor = "apple", not(target_os = "macos"))))'.dependencies.bytes]
 version = "1"

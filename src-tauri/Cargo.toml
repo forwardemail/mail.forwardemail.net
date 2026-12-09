@@ -141,10 +141,15 @@ opt-level = "s"
 # out of band (scripts/inject-android-native-symbols.cjs), because APKs
 # store native libraries uncompressed and Play never strips them.
 strip = "none"
+# The iOS link under Xcode 27 also depends on this: with debug info swift-rs
+# builds Swift in its debug configuration, which keeps the entry points of
+# the dialog, haptics and log plugins visible to the linker. See
+# vendor/tauri/README.forwardemail.md before turning it off.
 debug = "line-tables-only"
 
 # Vendored tauri 2.10.3 with the upstream iOS/Android plugin deadlock fixes
-# (tauri 2.11.0 and 2.11.3). See vendor/tauri/README.forwardemail.md; drop
-# this patch when the tauri crate and @tauri-apps/api move to 2.11.3 or later.
+# (tauri 2.11.0 and 2.11.3) and the Xcode 27 fixes (tauri 2.12.3). See
+# vendor/tauri/README.forwardemail.md; drop this patch when the tauri crate
+# moves to 2.12.3 or later, with @tauri-apps/api on the same minor.
 [patch.crates-io]
 tauri = { path = "vendor/tauri" }

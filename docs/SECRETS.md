@@ -297,7 +297,7 @@ This is not the backend `firebase-service-account.json` and not the client
 
 ### iOS TestFlight signing secrets
 
-The iOS release job builds a signed IPA and uploads it to TestFlight. It runs on `macos-26` and explicitly selects the latest stable Xcode toolchain so the active iPhoneOS SDK satisfies Apple’s current submission requirement.
+The iOS release job builds a signed IPA and uploads it to TestFlight. It runs on GitHub’s `xcode-27` image, selects the latest stable Xcode there, and stops before the build when the active iPhoneOS SDK is older than 27. App Store Connect warns about builds made with an older SDK (ITMS-90725) and refuses them from April 2027.
 
 Start in the Apple Developer portal and App Store Connect:
 

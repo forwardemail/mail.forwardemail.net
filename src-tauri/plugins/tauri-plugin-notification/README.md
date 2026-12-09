@@ -17,5 +17,10 @@ killed. Upstream's tap event carries no `extra` on iOS, so the app could not
 tell which message a tap was for (src/utils/notification-bridge.js also keeps
 an id map as a fallback).
 
+The `init_plugin_notification` entry point in
+ios/Sources/NotificationPlugin.swift is also `public`, as in upstream 2.6.0,
+so Xcode 27 keeps it visible to the Rust linker in every Swift build
+configuration (see vendor/tauri/README.forwardemail.md).
+
 Delete this directory and restore the crates.io dependency once an upstream
 release fixes the force unwrap.

@@ -91,9 +91,14 @@ if [ -z "${BOOTED_UDID:-}" ]; then
   if [ -n "${DEVICE_UDID:-}" ]; then
     echo "   📲 Booting simulator $DEVICE_NAME ($DEVICE_UDID)..."
     xcrun simctl boot "$DEVICE_UDID" 2>/dev/null || true
-    open -a Simulator
+    # Xcode 27 replaced Simulator.app with Device Hub, which shows a device
+    # through its devices:// link. The device is already booted, so a window
+    # that does not open is no reason to stop.
+    open -a Simulator 2>/dev/null \
+      || open "devices://device/open?id=$DEVICE_UDID" 2>/dev/null \
+      || true
   else
-    echo "   ⚠️  No iPhone simulator device found — open Simulator.app manually and retry"
+    echo "   ⚠️  No iPhone simulator device found — create one in Simulator (Device Hub in Xcode 27) and retry"
   fi
 else
   echo "   📲 Using booted simulator: $BOOTED_NAME ($BOOTED_UDID)"
@@ -128,6 +133,16 @@ echo ""
 # Schedule-X/Signals assigns inherited prototype methods during module startup.
 # Force the final mobile config merge so a stale native build cannot freeze them.
 TAURI_IOS_SECURITY_CONFIG='{"app":{"security":{"freezePrototype":false}}}'
+# Xcode 27's devicectl lists simulators next to connected iPhones, and the
+# Tauri CLI 2.10 takes them for iPhones: it builds the device app and tries to
+# install it on the simulator. On Xcode 27, open the project in Xcode instead,
+# where the simulator or iPhone is picked before Run. Drop this once the CLI
+# moves to 2.12 (cargo-mobile2 0.22.5 reads the new list).
+XCODE_MAJOR="$(xcodebuild -version 2>/dev/null | sed -n 's/^Xcode \([0-9]*\).*/\1/p' || true)"
+if [ "${XCODE_MAJOR:-0}" -ge 27 ]; then
+  echo "   Xcode $XCODE_MAJOR: opening Xcode. Pick the simulator or iPhone there, then Run."
+  exec npx tauri ios dev --open --config "$TAURI_IOS_SECURITY_CONFIG" "$@"
+fi
 if [ -n "$DEVICE_ARG" ]; then
   exec npx tauri ios dev --config "$TAURI_IOS_SECURITY_CONFIG" "$DEVICE_ARG" "$@"
 else

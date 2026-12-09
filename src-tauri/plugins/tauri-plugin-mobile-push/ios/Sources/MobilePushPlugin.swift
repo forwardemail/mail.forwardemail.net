@@ -325,7 +325,7 @@ private func onMain(_ work: @escaping () -> Void) {
 /// foreground. `options` is the `UNNotificationPresentationOptions` bitmask
 /// assembled on the Rust side from `ForegroundPresentationOptions`.
 @_cdecl("mobile_push_set_foreground_presentation")
-func setForegroundPresentation(_ options: UInt32) {
+public func setForegroundPresentation(_ options: UInt32) {
     configuredForegroundPresentation =
         UNNotificationPresentationOptions(rawValue: UInt(options))
     NSLog("[mobile-push] Foreground presentation set: %u", options)
@@ -341,7 +341,7 @@ func setForegroundPresentation(_ options: UInt32) {
 /// Called on a background thread; blocks until the user answers or
 /// `timeoutSecs` elapses. Error text (if any) is written to `errBuffer`.
 @_cdecl("mobile_push_request_permission")
-func requestPermissionDirect(
+public func requestPermissionDirect(
     _ timeoutSecs: Int32,
     _ errBuffer: UnsafeMutablePointer<CChar>?,
     _ errBufferLen: Int32
@@ -411,7 +411,7 @@ func requestPermissionDirect(
 /// to `errBuffer`.
 /// Returns: >0 token length, -1 error, -2 timeout, -3 simulator.
 @_cdecl("mobile_push_get_device_token")
-func getDeviceTokenDirect(
+public func getDeviceTokenDirect(
     _ buffer: UnsafeMutablePointer<CChar>,
     _ bufferLen: Int32,
     _ timeoutSecs: Int32,
@@ -495,7 +495,7 @@ func getDeviceTokenDirect(
 /// Returns the byte length, 0 when there are none, or -1 when the buffer is
 /// too small (the taps are put back).
 @_cdecl("mobile_push_take_pending_taps")
-func takePendingTapsDirect(_ buffer: UnsafeMutablePointer<CChar>, _ bufferLen: Int32) -> Int32 {
+public func takePendingTapsDirect(_ buffer: UnsafeMutablePointer<CChar>, _ bufferLen: Int32) -> Int32 {
     let taps = takeTaps()
     if taps.isEmpty {
         if bufferLen > 0 { buffer[0] = 0 }
@@ -518,7 +518,7 @@ func takePendingTapsDirect(_ buffer: UnsafeMutablePointer<CChar>, _ bufferLen: I
 /// notification permission can be re-enabled. Returns 1 when iOS accepted
 /// the request.
 @_cdecl("mobile_push_open_settings")
-func openSettingsDirect() -> Int32 {
+public func openSettingsDirect() -> Int32 {
     let sem = DispatchSemaphore(value: 0)
     var opened = false
     DispatchQueue.main.async {
@@ -642,7 +642,7 @@ public class MobilePushPlugin: Plugin {
 // MARK: - Plugin entry point
 
 @_cdecl("init_plugin_mobile_push")
-func initPlugin() -> Plugin {
+public func initPlugin() -> Plugin {
     // The app delegate may not exist yet here (Tao creates it during launch),
     // so delegate work stays lazy. Observers need no delegate and are set up
     // in load(webview:).
