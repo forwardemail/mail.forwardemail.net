@@ -180,6 +180,36 @@ describe('processOutbox', () => {
     expect((await getOutboxItem('a'))?.status).toBe('sent');
   });
 
+  // Several spam reports queued at once: the second was queued while the
+  // first was sending, and waited for the next interval to go.
+  it('sends an email queued while a run is under way, once that run ends', async () => {
+    vi.useFakeTimers();
+    const item = (id: string) => ({
+      account: 'me@test.com',
+      id,
+      status: 'pending',
+      retryCount: 0,
+      nextRetryAt: 0,
+      emailData: email,
+    });
+    h.outbox.set('a', item('a'));
+    // (queued, and the queue asked to run, while the first is sending)
+    let during: unknown;
+    h.remoteRequest.mockImplementationOnce(async () => {
+      h.outbox.set('b', item('b'));
+      during = await processOutbox();
+      return {};
+    });
+    const run = processOutbox();
+    await vi.runAllTimersAsync();
+    expect(during).toMatchObject({ skipped: true });
+    await run;
+    await vi.runAllTimersAsync();
+    expect((await getOutboxItem('a'))?.status).toBe('sent');
+    expect((await getOutboxItem('b'))?.status).toBe('sent');
+    expect(h.remoteRequest).toHaveBeenCalledTimes(2);
+  });
+
   it('on send failure, requeues as pending with an incremented retry + backoff', async () => {
     vi.useFakeTimers();
     h.remoteRequest.mockRejectedValue(new Error('smtp 451'));

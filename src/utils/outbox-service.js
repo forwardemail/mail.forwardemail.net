@@ -80,6 +80,10 @@ export const outboxProcessing = writable(false);
 
 // Track if processor is running
 let processorRunning = false;
+// A call while a run is under way: the run read the queue before it, and an
+// email queued since (the second of several spam reports) waited for the
+// next interval. The run goes through the queue once more when it ends.
+let processAgain = false;
 let processorInterval = null;
 
 function getAccount() {
@@ -790,6 +794,7 @@ export async function processOutbox() {
   }
 
   if (processorRunning) {
+    processAgain = true;
     return { processed: 0, sent: 0, failed: 0, skipped: true };
   }
 
@@ -836,6 +841,11 @@ export async function processOutbox() {
     processorRunning = false;
     outboxProcessing.set(false);
     await updateOutboxCount();
+  }
+
+  if (processAgain) {
+    processAgain = false;
+    void processOutbox();
   }
 
   return results;

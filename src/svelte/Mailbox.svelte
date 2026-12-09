@@ -2569,18 +2569,22 @@
 
   // Archive, Report spam and Delete in the reader's toolbar move it on to the
   // next message, so the second click of a double click went to that one and
-  // two messages went. That second click is let go, as is a press while an
-  // earlier one is still at work (a report is sent before the message moves).
-  let readerActionRunning = false;
+  // two messages went. That second click is let go, as is a press for a
+  // message an earlier press is still at work on (a report is sent before
+  // the message moves). The next message is not held up: a guard for every
+  // message ignored its presses until the move before came back from the
+  // server, and Report spam seemed to do nothing.
+  const readerActionsRunning = new Set<string>();
   const readerAction =
     (action: () => unknown) =>
     async (event?: MouseEvent): Promise<void> => {
-      if ((event?.detail ?? 0) > 1 || readerActionRunning) return;
-      readerActionRunning = true;
+      const id = getActiveMessage()?.id;
+      if ((event?.detail ?? 0) > 1 || !id || readerActionsRunning.has(id)) return;
+      readerActionsRunning.add(id);
       try {
         await action();
       } finally {
-        readerActionRunning = false;
+        readerActionsRunning.delete(id);
       }
     };
   const archiveFromReader = readerAction(() => archiveSelected());
@@ -5248,27 +5252,69 @@
     if (result) showToast('Deleted', 'success');
   };
 
+  // Reports each message, then moves them to Spam (or deletes them, as the
+  // setting says). Only the right-clicked message of a conversation was
+  // reported, and the rest were moved to Spam without a report. The user's
+  // own replies in it are not reported; a message whose report could not be
+  // made stays where it is.
+  const reportSpamTargets = async (targets: Message[]) => {
+    if (!targets.length) return;
+    if (targets.length > 5) showToast(`Reporting ${targets.length} messages...`, 'info');
+    const self = normalizeEmail(Local.get('email') || '');
+    const toMove: Message[] = [];
+    let reported = 0;
+    let address = '';
+    let error: unknown = null;
+    for (const msg of targets) {
+      if (self && normalizeEmail(msg.from || '') === self) {
+        toMove.push(msg);
+        continue;
+      }
+      try {
+        const result = await reportSpamMessage(msg);
+        if (!result) continue;
+        address = result.address;
+        reported++;
+        toMove.push(msg);
+      } catch (err) {
+        error = err;
+      }
+    }
+    if (!reported) {
+      if (error) showMutationError(error, 'Failed to report spam');
+      else showToast('Your own messages are not reported as spam', 'info');
+      return;
+    }
+    const what = reported === 1 ? '' : `${reported} messages `;
+    const failed = targets.length - toMove.length;
+    const unreported = failed ? `. ${failed} could not be reported` : '';
+    if (spamFolderPath && !shouldDeleteReportedSpam()) {
+      const moved = await moveTargets(toMove, spamFolderPath);
+      if (moved?.blocked) return;
+      clearSelection();
+      // (as bulkMoveTo does; one message's move reconciles with the server)
+      if (toMove.length > 1) void reloadMessages();
+      showToast(
+        `Reported ${what}to ${address} and moved to ${spamFolderName}${unreported}`,
+        failed ? 'warning' : 'success',
+      );
+      return;
+    }
+    const deleted = await deleteMessages(toMove);
+    if (deleted?.blocked) return;
+    showToast(
+      `Reported ${what}to ${address} and deleted${unreported}`,
+      failed ? 'warning' : 'success',
+    );
+  };
+
   const contextReportSpam = async () => {
-    if (!contextMenuMessage) return;
-    const messageToReport = contextMenuMessage;
     const targets = contextTargets();
     closeContextMenu();
-    try {
-      const result = await reportSpamMessage(messageToReport);
-      if (!result) return;
-      if (spamFolderPath && !shouldDeleteReportedSpam()) {
-        const moved = await moveTargets(targets, spamFolderPath);
-        if (moved?.blocked) return;
-        showToast(`Reported to ${result.address} and moved to ${spamFolderName}`, 'success');
-        return;
-      }
-      const delRes = await deleteMessages(targets);
-      if (delRes?.blocked) return;
-      showToast(`Reported to ${result.address} and deleted`, 'success');
-    } catch (err) {
-      showMutationError(err, 'Failed to report spam');
-    }
+    await reportSpamTargets(targets);
   };
+
+  const bulkReportSpam = () => reportSpamTargets(getSelectedMessagesFromConversations());
 
   const contextMoveTo = async (path) => {
     const targets = contextTargets();
@@ -8105,6 +8151,18 @@
                     onclick={bulkArchive}
                   >
                     <Archive class="h-5 w-5" />
+                  </button>
+                {/if}
+                {#if !listIsSpamOrJunk && !listIsDraftFolder && !listIsSentFolder && !listIsTrashFolder}
+                  <button
+                    class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                    type="button"
+                    aria-label="Report spam"
+                    data-tooltip="Report spam"
+                    data-tooltip-position="bottom"
+                    onclick={bulkReportSpam}
+                  >
+                    <ShieldAlert class="h-5 w-5" />
                   </button>
                 {/if}
                 <button

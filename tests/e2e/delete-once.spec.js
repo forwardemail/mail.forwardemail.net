@@ -77,3 +77,43 @@ test('a double click on Report spam reports and moves one message', async ({ pag
   expect(moves).toEqual(['msg-1 → Spam']);
   expect(reports).toHaveLength(1);
 });
+
+// The guard against a double click held every button while any earlier
+// action was at work: Report spam on the next message did nothing until the
+// move of the one before had come back from the server.
+test('Report spam on the next message works while the one before is still moving', async ({
+  page,
+}, testInfo) => {
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('webmail_reader_header_actions', '["reportSpam","delete"]');
+    } catch {
+      // sandboxed frame
+    }
+  });
+  const { moves, reports } = await openFirstMessage(page, testInfo);
+  // (a slow server: the first message's move takes a while to answer;
+  //  routed after the mock API's routes, so it comes before them)
+  await page.route(
+    (url) => url.pathname === '/v1/messages/msg-1',
+    async (route) => {
+      if (route.request().method() === 'PUT') await new Promise((r) => setTimeout(r, 4000));
+      await route.fallback();
+    },
+  );
+  const subject = page.locator('.fe-reader .fe-reader-subject');
+  const report = page.getByTestId('reader-header-reportSpam');
+
+  await report.click();
+  await expect(subject).not.toHaveText('Welcome to Webmail');
+  const next = (await subject.textContent())?.trim();
+  // (a deliberate click, not the second of a double click)
+  await page.waitForTimeout(700);
+  await report.click();
+  await expect(subject).not.toHaveText(next || '');
+
+  await expect.poll(() => reports.length).toBe(2);
+  await expect.poll(() => moves.length, { timeout: 10_000 }).toBe(2);
+  expect(new Set(moves).size).toBe(2);
+  expect(moves.every((move) => move.endsWith('→ Spam'))).toBe(true);
+});
