@@ -6,6 +6,13 @@ release notes are taken from here. To change what a commit says, add a
 `Release-note: <text>` line to its message (or `Release-note: none` to leave
 it out).
 
+## 1.2.6 (2026-12-09)
+
+### Fixes
+
+- Say "spam", not "junk", for the spam shortcuts and folder setting
+- Report spam on the next message right away, bulk Report spam
+
 ## 1.2.5 (2026-12-08)
 
 ### Fixes

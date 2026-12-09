@@ -36,6 +36,15 @@
   </screenshots>
   <!-- scripts/sync-version.cjs prepends a release entry on every version bump. -->
   <releases>
+    <release version="1.2.6" date="2026-12-09">
+      <description>
+        <p>Fixes</p>
+        <ul>
+          <li>Say &quot;spam&quot;, not &quot;junk&quot;, for the spam shortcuts and folder setting</li>
+          <li>Report spam on the next message right away, bulk Report spam</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.2.5" date="2026-12-08">
       <description>
         <p>Fixes</p>
