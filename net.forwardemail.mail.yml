@@ -22,13 +22,25 @@ modules:
   - name: forwardemail-mail
     buildsystem: simple
     build-options:
-      append-path: /usr/lib/sdk/node22/bin:/usr/lib/sdk/rust-stable/bin
+      append-path: /usr/lib/sdk/node22/bin:/usr/lib/sdk/rust-stable/bin:/run/build/forwardemail-mail/flatpak-node/pnpm/bin
       env:
         CARGO_HOME: /run/build/forwardemail-mail/cargo
         CARGO_NET_OFFLINE: 'true'
         PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
     build-commands:
-      - corepack enable
+      # The store flatpak-node-generator fills is pnpm 10's (lockfile v9 has
+      # no pnpm 9 store mode), and pnpm 10 hashes patches with sha256 where
+      # pnpm 9 used md5: rewrite the lockfile's patch hashes to match.
+      - >-
+        node -e "const fs = require('fs'), crypto = require('crypto');
+        let lock = fs.readFileSync('pnpm-lock.yaml', 'utf8');
+        for (const [, hash, file] of lock.matchAll(/hash: (\\w+)\\n\\s+path: (.+)/g))
+        lock = lock.replaceAll(hash, crypto.createHash('sha256')
+        .update(fs.readFileSync(file, 'utf8').replaceAll('\\r\\n', '\\n')).digest('hex'));
+        fs.writeFileSync('pnpm-lock.yaml', lock)"
+      - ln -s pnpm.cjs flatpak-node/pnpm/bin/pnpm
+      # Keep that pnpm rather than fetch package.json's packageManager.
+      - echo manage-package-manager-versions=false >> .npmrc
       - pnpm --version
       - pnpm install --offline --frozen-lockfile
       - pnpm tauri build --no-bundle
@@ -42,7 +54,8 @@ modules:
       # bump. No commit pin: the hash is unknown when the version hook runs.
       # Flathub submission is deferred past v1 (docs/release-readiness.md);
       # before submitting, regenerate flatpak-node-sources.json and
-      # flatpak-cargo-sources.json for the current lockfiles and pin the commit.
+      # flatpak-cargo-sources.json for the tag's lockfiles (see
+      # docs/distribution-publishing.md) and pin the commit.
       - type: git
         url: https://github.com/forwardemail/mail.forwardemail.net.git
         tag: v1.2.6
@@ -50,5 +63,11 @@ modules:
           type: git
           tag-pattern: ^v(?P<version>[0-9]+\.[0-9]+\.[0-9]+)$
           is-main-source: true
+      # pnpm itself: corepack can neither download it offline nor link it
+      # into the read-only SDK.
+      - type: archive
+        url: https://registry.npmjs.org/pnpm/-/pnpm-10.34.9.tgz
+        sha256: 7e8a946108e7baab119e51d27c24d6178b46545422643dbc91e34e2f1ee32e0f
+        dest: flatpak-node/pnpm
       - flatpak-node-sources.json
       - flatpak-cargo-sources.json

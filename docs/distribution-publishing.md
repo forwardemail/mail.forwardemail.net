@@ -173,7 +173,22 @@ kept in `finish-args` for review.
    flatpak-cargo-sources.json
    ```
 
-3. Build the exact submitted manifest locally before opening the PR. Install the
+3. Regenerate both sources files from the lockfiles of the tag the manifest
+   builds, with the generators from
+   [flatpak-builder-tools](https://github.com/flatpak/flatpak-builder-tools).
+   Playwright's browsers are test-only, so leave them out:
+
+   ```bash
+   flatpak-node-generator pnpm pnpm-lock.yaml --no-playwright-browsers \
+     -o flatpak-node-sources.json
+   python3 flatpak-cargo-generator.py src-tauri/Cargo.lock \
+     -o flatpak-cargo-sources.json
+   ```
+
+   The manifest installs with pnpm 10, whose store the generator fills (it has
+   no pnpm 9 store for lockfile v9), so keep its pnpm source on pnpm 10.
+
+4. Build the exact submitted manifest locally before opening the PR. Install the
    GNOME runtime and the `node22` and `rust-stable` SDK extensions requested by
    the manifest, then run:
 
@@ -183,7 +198,7 @@ kept in `finish-args` for review.
      build-dir net.forwardemail.mail.yml
    ```
 
-4. Open the Flathub submission pull request, answer the review questions, and
+5. Open the Flathub submission pull request, answer the review questions, and
    retain ownership of the resulting `flathub/net.forwardemail.mail` repository.
    The GitHub Actions bundle build is a pre-merge verification artifact; the
    Flathub build is the distribution build.
