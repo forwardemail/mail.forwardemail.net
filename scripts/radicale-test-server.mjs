@@ -23,7 +23,7 @@
  *   /testuser/calendar/   calendar "Personal", empty
  */
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { readFileSync } from 'node:fs';
@@ -220,8 +220,9 @@ async function waitUntilAnswering(port, container) {
     }
     await new Promise((r) => setTimeout(r, 250));
   }
-  const { stdout } = await run('docker', ['logs', container]).catch(() => ({ stdout: '' }));
-  throw new Error(`Radicale did not start: ${last?.message}\n${stdout}`);
+  // Radicale logs to stderr, so keep both streams.
+  const logs = await run('docker', ['logs', container]).catch(() => ({ stdout: '', stderr: '' }));
+  throw new Error(`Radicale did not start: ${last?.message}\n${logs.stdout}${logs.stderr}`);
 }
 
 /**
@@ -229,9 +230,15 @@ async function waitUntilAnswering(port, container) {
  * rejects when the container cannot be started.
  */
 export async function startRadicale() {
+  // Radicale runs as its own user (uid 2999) inside the container. mkdtemp
+  // makes the folder 0700, which that user cannot read on Linux. Docker
+  // Desktop on macOS ignores this, so it only fails in CI.
   const configDir = await mkdtemp(path.join(os.tmpdir(), 'fe-radicale-'));
-  await writeFile(path.join(configDir, 'config'), CONFIG);
-  await writeFile(path.join(configDir, 'users'), `${USER}:${PASSWORD}\nnewuser:newpass\n`);
+  await chmod(configDir, 0o755);
+  await writeFile(path.join(configDir, 'config'), CONFIG, { mode: 0o644 });
+  await writeFile(path.join(configDir, 'users'), `${USER}:${PASSWORD}\nnewuser:newpass\n`, {
+    mode: 0o644,
+  });
 
   const { stdout } = await run('docker', [
     'run',

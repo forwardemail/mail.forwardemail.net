@@ -63,8 +63,7 @@ export function oauthLinkFor(account?: string | null): OAuthLink | null {
     return null;
   }
   const link = accounts.find((a) => normalizeAccount(a?.email) === wanted)?.oauth as
-    | Partial<OAuthLink>
-    | undefined;
+    Partial<OAuthLink> | undefined;
   if (!link || !isOAuthProvider(link.provider) || typeof link.refreshToken !== 'string') {
     return null;
   }
