@@ -36,6 +36,18 @@
   </screenshots>
   <!-- scripts/sync-version.cjs prepends a release entry on every version bump. -->
   <releases>
+    <release version="1.2.7" date="2026-12-10">
+      <description>
+        <p>New</p>
+        <ul>
+          <li>Print a message on a page of its own, with the print dialog</li>
+        </ul>
+        <p>Fixes</p>
+        <ul>
+          <li>Build offline with pnpm 10 and current sources</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.2.6" date="2026-12-09">
       <description>
         <p>Fixes</p>

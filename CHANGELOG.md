@@ -6,6 +6,17 @@ release notes are taken from here. To change what a commit says, add a
 `Release-note: <text>` line to its message (or `Release-note: none` to leave
 it out).
 
+## 1.2.7 (2026-12-10)
+
+### New
+
+- Print a message on a page of its own, with the print dialog
+
+### Fixes
+
+- Build the App Store release with Xcode 27 and the iOS 27 SDK _(iOS)_
+- Build offline with pnpm 10 and current sources
+
 ## 1.2.6 (2026-12-09)
 
 ### Fixes
