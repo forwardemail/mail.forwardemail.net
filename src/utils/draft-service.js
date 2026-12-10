@@ -243,10 +243,15 @@ async function saveDraftNow(account, id, draftData, options) {
 
   // Filed with the draft's own account's credentials, read now: an account
   // switch while the save waits must not file it as the new account. Kept on
-  // this device only while that account has none here.
-  const authHeader = getAuthHeaderForAccount(account);
-  if (!authHeader) return { ...draft, syncStatus: 'local' };
-  const requestOptions = { authHeader };
+  // this device only while that account has none here. An account on a custom
+  // mail server has no Forward Email credentials and saves through its own
+  // server's connection instead.
+  let requestOptions = {};
+  if (!imapSettingsFor(account)) {
+    const authHeader = getAuthHeaderForAccount(account);
+    if (!authHeader) return { ...draft, syncStatus: 'local' };
+    requestOptions = { authHeader };
+  }
 
   if (sync && typeof navigator !== 'undefined' && isOnline()) {
     if (draftsGoThroughMainWindow(account)) return saveThroughMainWindow(account, draft);

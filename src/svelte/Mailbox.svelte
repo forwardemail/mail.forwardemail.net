@@ -5324,7 +5324,7 @@
     const self = normalizeEmail(Local.get('email') || '');
     const toMove: Message[] = [];
     let reported = 0;
-    let address = '';
+    let address: string | null = '';
     let error: unknown = null;
     for (const msg of targets) {
       if (self && normalizeEmail(msg.from || '') === self) {
@@ -5349,24 +5349,24 @@
     const what = reported === 1 ? '' : `${reported} messages `;
     const failed = targets.length - toMove.length;
     const unreported = failed ? `. ${failed} could not be reported` : '';
+    // With no report address (a custom mail server, unless one is set) the
+    // messages are only moved or deleted, and the toast must not claim more.
+    const done = (outcome: string) =>
+      address
+        ? `Reported ${what}to ${address} and ${outcome}${unreported}`
+        : `${what}${outcome}${unreported}`.replace(/^./, (c) => c.toUpperCase());
     if (spamFolderPath && !shouldDeleteReportedSpam()) {
       const moved = await moveTargets(toMove, spamFolderPath);
       if (moved?.blocked) return;
       clearSelection();
       // (as bulkMoveTo does; one message's move reconciles with the server)
       if (toMove.length > 1) void reloadMessages();
-      showToast(
-        `Reported ${what}to ${address} and moved to ${spamFolderName}${unreported}`,
-        failed ? 'warning' : 'success',
-      );
+      showToast(done(`moved to ${spamFolderName}`), failed ? 'warning' : 'success');
       return;
     }
     const deleted = await deleteMessages(toMove);
     if (deleted?.blocked) return;
-    showToast(
-      `Reported ${what}to ${address} and deleted${unreported}`,
-      failed ? 'warning' : 'success',
-    );
+    showToast(done('deleted'), failed ? 'warning' : 'success');
   };
 
   const contextReportSpam = async () => {

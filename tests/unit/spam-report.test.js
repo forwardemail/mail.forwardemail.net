@@ -157,7 +157,7 @@ describe('buildSpamReportEmail', () => {
 
   it('writes a date the API gives in milliseconds as a date', () => {
     const payload = buildSpamReportEmail({
-      reportAddress: '',
+      reportAddress: DEFAULT_SPAM_REPORT_ADDRESS,
       fromAddress: 'me@example.com',
       message: { ...message, date: 1788172439000 },
       eml: 'raw',
