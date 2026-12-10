@@ -71,7 +71,6 @@ env:
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: short
   NODE_VERSION: '26'
-  PNPM_VERSION: '9'
   # Release builds leave out the web inspector unless the WEB_INSPECTOR
   # repository variable is true (scripts/web-inspector-args.cjs). The Android
   # build script reads it directly; the iOS step passes the flag below.

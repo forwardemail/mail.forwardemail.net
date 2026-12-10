@@ -15,7 +15,6 @@ env:
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: short
   NODE_VERSION: '26'
-  PNPM_VERSION: '9'
 
 jobs:
   android:
@@ -74,10 +73,10 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
+      # (pnpm's version is package.json's packageManager: action-setup
+      #  6.1.1 fails when a version is given here as well)
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: ${{ env.PNPM_VERSION }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -128,10 +127,10 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
+      # (pnpm's version is package.json's packageManager: action-setup
+      #  6.1.1 fails when a version is given here as well)
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: ${{ env.PNPM_VERSION }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

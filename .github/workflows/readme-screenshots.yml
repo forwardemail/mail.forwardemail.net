@@ -62,10 +62,10 @@ jobs:
           # single push explicitly instead.
           persist-credentials: false
 
+      # (pnpm's version is package.json's packageManager: action-setup
+      #  6.1.1 fails when a version is given here as well)
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 9.15.9
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

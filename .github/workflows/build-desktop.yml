@@ -134,6 +134,13 @@ jobs:
     # for manual verification of the manifest until the lane is revived.
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-22.04
+    # flatpak-builder is not on GitHub's runners: the action runs in
+    # Flathub's image, which has it ("flatpak-builder: not found" without).
+    # The image only brings the tools; the GNOME 50 runtime and SDK the
+    # manifest names come from Flathub (--install-deps-from=flathub).
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-48
+      options: --privileged
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
