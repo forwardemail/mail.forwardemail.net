@@ -31,7 +31,8 @@
   import { describeFolderRetention } from '../utils/retention';
   import { validateLabelName } from '../utils/label-validation.ts';
   import DOMPurify from 'dompurify';
-  import { restoreBlockedImages, sanitizeQuotedHtml } from '../utils/sanitize.js';
+  import { htmlToPlainText, restoreBlockedImages, sanitizeQuotedHtml } from '../utils/sanitize.js';
+  import { printMessage } from '../utils/print-message';
   import { trustImageSender } from '../utils/remote-image-trust';
   import { linkToOpen } from '../utils/tracking-params';
   import PgpBadges from './components/PgpBadges.svelte';
@@ -40,6 +41,7 @@
   import { blockSender } from '../stores/filtersStore';
   import { isPgpSignedNodemailer } from '../utils/pgp-signed-parts';
   import UserX from '@lucide/svelte/icons/user-x';
+  import Printer from '@lucide/svelte/icons/printer';
   import {
     LABEL_PALETTE,
     pickLabelColor as pickLabelColorFromPalette,
@@ -1570,6 +1572,46 @@
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  // Print the open message on a page of its own (utils/print-message.ts):
+  // the toolbar's printer, the "…" menu and Ctrl+P. As the reader shows it:
+  // formatted or as text, with the pictures it loaded.
+  const printOpenMessage = async () => {
+    const msg = get(selectedMessage);
+    // (nothing to print from a terminal: its print controls are hidden too)
+    if (!msg || navigator.userAgent.includes('ForwardEmailCLI')) return false;
+    const html = get(messageBody) || '';
+    if (!html && !readerView.text) {
+      showToast('Wait for the message to load, then print', 'info');
+      return true;
+    }
+    const fromList = extractAddressList(msg, 'from');
+    try {
+      await printMessage(
+        {
+          subject: msg.subject,
+          from: fromList.length ? displayAddresses(fromList).join(', ') : msg.from,
+          to: recipientsList.join(', '),
+          cc: ccList.join(', '),
+          date: msg.date,
+          html,
+          plainText: readerView.plainText,
+          text: readerView.plainText ? readerView.text || htmlToPlainText(html) : '',
+          attachments: readerAttachments.map((att) => ({
+            name: att.name || att.filename || '',
+            size: formatAttachmentSize(att.size),
+          })),
+          account: Local.get('email') || '',
+        },
+        // (the apps cannot open a tab of their own: they print from a frame)
+        { useTab: !isTauri },
+      );
+    } catch (err) {
+      console.error('[Mailbox] Print failed', err);
+      showToast('Could not print this message', 'error');
+    }
+    return true;
   };
 
   let isDarkMode = $state(false);
@@ -3228,6 +3270,7 @@
       toggleReadSelected: () => toggleReadMessage(get(selectedMessageStore)),
       markJunkSelected,
       markNotJunkSelected: markNotSpam,
+      printOpenMessage,
       showShortcutsHelp: () => {
         shortcutsHelpOpen = true;
       },
@@ -9882,6 +9925,18 @@
                       {#if !readerTopBar}
                         {@render quickActions(false)}
                       {/if}
+                      <!-- (always here, as in Gmail: Print is also in the "…" menu) -->
+                      <button
+                        class="fe-reader-action fe-print-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground"
+                        type="button"
+                        aria-label="Print"
+                        data-tooltip="Print"
+                        data-tooltip-position="bottom"
+                        data-testid="reader-print"
+                        onclick={() => void printOpenMessage()}
+                      >
+                        <Printer class="h-4 w-4" />
+                      </button>
                       <div class="relative" data-action-menu>
                         <button
                           class="fe-reader-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground"
@@ -10088,6 +10143,18 @@
                                 <span>View original</span>
                               </button>
                             {/if}
+                            <button
+                              type="button"
+                              class="fe-print-action w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                              data-testid="reader-menu-print"
+                              onclick={() => {
+                                actionMenuOpen = false;
+                                void printOpenMessage();
+                              }}
+                            >
+                              <Printer class="h-4 w-4" />
+                              <span>Print</span>
+                            </button>
                             <div class="my-1 h-px bg-border"></div>
                             <div class="relative" bind:this={readerMoveBtnEl}>
                               <button

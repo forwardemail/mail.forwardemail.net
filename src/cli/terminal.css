@@ -208,6 +208,11 @@ input.opacity-0 {
   display: none !important;
 }
 
+/* Print: a terminal has no printer to send the message to. */
+.fe-print-action {
+  display: none !important;
+}
+
 /* The message editor takes clicks anywhere in its box, as in a browser. */
 .ProseMirror {
   min-height: 10px;

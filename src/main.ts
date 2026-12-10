@@ -1904,7 +1904,9 @@ function initKeyboardShortcuts() {
     }
   });
 
-  keyboardShortcuts.on('print', () => {
+  keyboardShortcuts.on('print', async () => {
+    // (the open message on a page of its own, as the reader's Print does)
+    if (currentRoute() === 'mailbox' && (await mailboxApi?.printOpenMessage?.())) return;
     try {
       globalThis.print();
     } catch {
