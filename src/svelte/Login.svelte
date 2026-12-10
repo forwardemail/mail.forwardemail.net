@@ -76,7 +76,6 @@
   let imapPort = $state('993');
   let imapSecurity = $state<'tls' | 'starttls'>('tls');
   let imapUsername = $state('');
-  let imapAllowLocal = $state(false);
   // A certificate the user chose to trust after the engine refused it.
   let imapTrustedCert = $state('');
   // The refused certificate, shown with its fingerprint so the user can
@@ -203,7 +202,6 @@
     imapPort = '993';
     imapSecurity = 'tls';
     imapUsername = '';
-    imapAllowLocal = false;
     imapTrustedCert = '';
     serverFields = false;
     suggestion = null;
@@ -303,7 +301,6 @@
         security: imapSecurity,
         username: imapUsername.trim() || address,
         password,
-        allowLocal: imapAllowLocal,
         ...(imapTrustedCert ? { trustedCert: imapTrustedCert } : {}),
       },
       { staySignedIn: signMe },
@@ -806,12 +803,6 @@
                   spellcheck={false}
                   bind:value={imapUsername}
                 />
-                <div class="flex items-center gap-2">
-                  <Checkbox id="imap-local" bind:checked={imapAllowLocal} />
-                  <Label for="imap-local" class="cursor-pointer text-xs text-muted-foreground">
-                    This server is on my own network
-                  </Label>
-                </div>
               </div>
             {/if}
             {#if certProblem}

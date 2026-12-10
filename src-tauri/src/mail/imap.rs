@@ -123,8 +123,9 @@ pub struct ImapSettings {
     pub password: String,
     #[serde(default)]
     pub auth: Auth,
-    /// The user said this server is on their own network.
-    #[serde(default)]
+    /// Set only by the engine's own tests. The page cannot set it: a server
+    /// on the local network is allowed through local_hosts.rs instead.
+    #[serde(skip_deserializing)]
     pub allow_local: bool,
     /// The SHA-256 fingerprint of a certificate the user chose to trust for
     /// this server (and only this host and port), when the system does not
@@ -1601,6 +1602,16 @@ pub async fn delete_folder(session: &mut Session, path: &str) -> Result<(), Mail
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_page_cannot_turn_off_the_local_network_block() {
+        let settings: ImapSettings = serde_json::from_str(
+            r#"{"host":"nas.home.arpa","port":993,"security":"tls","username":"me",
+                "password":"pw","allowLocal":true,"allow_local":true}"#,
+        )
+        .unwrap();
+        assert!(!settings.allow_local);
+    }
 
     #[test]
     fn an_old_uid_validity_does_not_pass() {

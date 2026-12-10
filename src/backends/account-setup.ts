@@ -168,7 +168,6 @@ async function finishSending(
           ...suggested,
           username: suggested.username || imap.username,
           password: imap.password,
-          allowLocal: imap.allowLocal,
           // One certificate usually serves every port of a host (Proton
           // Bridge does this), so a certificate trusted for incoming mail is
           // trusted for sending on the same host. The engine still accepts
@@ -226,7 +225,6 @@ export async function turnOnDavServer(
       url,
       username: imap.username,
       password: imap.password,
-      allowLocal: imap.allowLocal,
     });
     if (!found[kind === 'calendar' ? 'calendars' : 'contacts']) {
       progressSet(account, kind, {

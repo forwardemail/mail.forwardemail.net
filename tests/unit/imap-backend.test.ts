@@ -733,7 +733,7 @@ describe('errors', () => {
     expect(imapSignInErrorText({ kind: 'auth', message: 'AUTHENTICATIONFAILED' })).toMatch(
       /did not accept.*AUTHENTICATIONFAILED/,
     );
-    expect(imapSignInErrorText({ kind: 'local', message: 'x' })).toMatch(/own network/);
+    expect(imapSignInErrorText({ kind: 'local', message: 'x' })).toMatch(/not allowed.*Test/);
     expect(imapSignInErrorText(new Error('boom'))).toBe('boom');
   });
 

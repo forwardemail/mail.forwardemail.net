@@ -25,6 +25,7 @@ mod lean;
 mod live;
 #[cfg(test)]
 mod live_forward_email;
+mod local_hosts;
 mod net;
 mod oauth;
 mod smtp;
@@ -36,7 +37,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
-use tauri::{State, WebviewWindow};
+use tauri::{Manager, State, WebviewWindow};
 use tokio::sync::Mutex;
 
 pub use error::MailError;
@@ -428,6 +429,29 @@ pub async fn mail_route(
         "Too many lookups. Wait a minute and try again.",
     )?;
     Ok(autoconfig::route(&email, &autoconfig::Live::new()).await)
+}
+
+pub use local_hosts::load as load_local_hosts;
+
+/// Ask the user, in a native dialog, whether the app may connect to `host`
+/// on this computer or the local network. Returns whether it may. The page
+/// calls this after a command was refused with kind "local".
+#[tauri::command]
+pub async fn mail_allow_local(window: WebviewWindow, host: String) -> Result<bool, MailError> {
+    main_only(&window)?;
+    let host = local_hosts::normalize(&host);
+    if !net::valid_host(&host) {
+        return Err(MailError::input("That is not a valid server name"));
+    }
+    Ok(local_hosts::ask(window.app_handle(), &host).await)
+}
+
+/// Stop allowing a server on this computer or the local network.
+#[tauri::command]
+pub async fn mail_forget_local(window: WebviewWindow, host: String) -> Result<(), MailError> {
+    main_only(&window)?;
+    local_hosts::forget(window.app_handle(), &host);
+    Ok(())
 }
 
 /// A connection check for one server, stopping before sign-in (diagnose.rs).

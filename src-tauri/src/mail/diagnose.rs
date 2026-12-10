@@ -35,7 +35,9 @@ pub struct Target {
     pub host: String,
     pub port: u16,
     pub security: Security,
-    #[serde(default)]
+    /// Set only by the engine's own tests. The page cannot set it: a server
+    /// on the local network is allowed through local_hosts.rs instead.
+    #[serde(skip_deserializing)]
     pub allow_local: bool,
     #[serde(default)]
     pub trusted_cert: Option<String>,

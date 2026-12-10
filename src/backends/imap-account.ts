@@ -21,8 +21,6 @@ export interface ImapSettings {
   password: string;
   /** 'xoauth2' when a token signs in instead of a password. */
   auth?: MailAuth;
-  /** The user said this server is on their own network. */
-  allowLocal?: boolean;
   /**
    * The SHA-256 fingerprint of a certificate the user chose to trust for
    * this server, when the system does not trust it (a self-signed home
@@ -62,7 +60,6 @@ export function cleanImapSettings(input: unknown): ImapSettings | null {
     username,
     password,
     ...(tokenSignIn ? { auth: 'xoauth2' as const } : {}),
-    ...(raw.allowLocal === true ? { allowLocal: true } : {}),
     ...(cleanFingerprint(raw.trustedCert)
       ? { trustedCert: cleanFingerprint(raw.trustedCert)! }
       : {}),

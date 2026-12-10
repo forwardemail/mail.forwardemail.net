@@ -132,8 +132,8 @@ async function enterServer(
   await fill(browser, '#imap-host', HOST);
   await fill(browser, '#imap-port', String(port));
   await fill(browser, '#imap-username', servers.user);
-  // The test servers are on this machine, which the app refuses unless told.
-  await click(browser, '#imap-local');
+  // The test servers are on this machine. The app allows them because the
+  // harness started it with FE_E2E_LOCAL_MAIL_HOSTS (setup/global.ts).
 }
 
 async function submit(browser: WebdriverIO.Browser) {
@@ -263,8 +263,8 @@ describe('an account on a custom IMAP server', () => {
     expect(await textOf(browser, '[data-testid="servers-smtp-status"]')).toBe('Not set up');
     expect(await textOf(browser, '[data-testid="servers-calendar-status"]')).toBe('Not set up');
 
-    // Sending: the form starts from the incoming server's sign-in, password
-    // and "on my own network" included, so only the server needs typing.
+    // Sending: the form starts from the incoming server's sign-in and
+    // password, so only the server needs typing.
     await clickButton(browser, '[data-testid="servers-smtp"]', 'Set up');
     await browser.$('[data-testid="outgoing-server-form"]').waitForExist({ timeout: 15_000 });
     await fill(browser, '#smtp-host', HOST);

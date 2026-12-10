@@ -81,6 +81,7 @@ Scope: branch `feat/custom-imap-smtp` (d8a7dcae..60d0638f, 14 commits, about 29k
   - Fix: send the first request without credentials and add them only after a 401 from that origin. Limit cross-host redirects to the same registrable domain plus a known list (icloud.com).
 - **`allow_local` is set by the page** **(checked)**. A hostile frame that escaped isolation could probe the LAN. The ranges are also incomplete: 0.0.0.0/8, multicast, NAT64 `64:ff9b::/96`, 6to4 `2002::/16`, `fec0::/10`.
   - Fix: store the "my own network" choice in Rust per host (or confirm it with a native dialog), and extend the ranges.
+  - **Done 2026-12-10.** Ranges extended in batch 1. The page's flag is no longer read (`skip_deserializing`); Rust keeps the hosts the user allowed in a native dialog (`local_hosts.rs`), and a `local` refusal names the host so a redirect target is asked about too.
 - **The global sign-in limit** (`SIGN_INS_PER_MINUTE = 12`, `mod.rs:45`) counts every first open, DAV included. A cold start with 5 or more full accounts can hit `rate`. Count only failures, or limit per host and login.
 - **Repeated failed logins** (see §5) can lock the account at the provider or get the IP banned by fail2ban.
 - Low: `inside()` misses `%2e%2e`; async-imap trace logging includes the LOGIN line (off today, so pin `async_imap` to Warn); the OAuth redirect uses `localhost` while the listener binds 127.0.0.1 (use `127.0.0.1`, which Entra accepts).

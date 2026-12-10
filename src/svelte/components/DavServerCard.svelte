@@ -100,7 +100,6 @@
   let url = $state('');
   let username = $state('');
   let password = $state('');
-  let allowLocal = $state(false);
   let busy = $state<'' | 'find' | 'test' | 'save'>('');
   let error = $state('');
   let lookupNote = $state('');
@@ -121,7 +120,6 @@
     url = saved?.url ?? suggestedUrl ?? '';
     username = saved?.username ?? incoming?.username ?? account;
     password = '';
-    allowLocal = saved?.allowLocal ?? incoming?.allowLocal ?? false;
     error = '';
     lookupNote = '';
     found = null;
@@ -160,7 +158,6 @@
       url,
       username: username.trim() || account,
       password: password || fallbackPassword,
-      allowLocal,
     });
 
   const domain = () => account.split('@').pop() || account;
@@ -244,7 +241,6 @@
         // Empty keeps the saved password, or for a new server follows the
         // incoming mail password.
         ...(password ? { password } : saved?.password ? { password: saved.password } : {}),
-        ...(allowLocal ? { allowLocal: true } : {}),
       };
       await forget(kind);
       if (both) await forget(other);
@@ -378,12 +374,6 @@
           bind:value={password}
           oninput={() => (found = null)}
         />
-      </div>
-      <div class="flex items-center gap-2">
-        <Checkbox id={`dav-${kind}-local`} bind:checked={allowLocal} />
-        <Label for={`dav-${kind}-local`} class="cursor-pointer text-sm text-muted-foreground">
-          This server is on my own network
-        </Label>
       </div>
       {#if error}
         <p class="text-sm text-destructive" role="alert">{error}</p>

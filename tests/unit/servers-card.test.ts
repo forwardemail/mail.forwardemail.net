@@ -256,14 +256,12 @@ describe('the connection check', () => {
         host: 'mail.smallshop.example',
         port: 993,
         security: 'tls',
-        allowLocal: false,
       },
       {
         protocol: 'smtp',
         host: 'smtp.smallshop.example',
         port: 465,
         security: 'tls',
-        allowLocal: false,
       },
     ]);
     const imap = document.querySelector('[data-testid="connection-check-imap"]')!.textContent!;

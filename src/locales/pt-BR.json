@@ -210,7 +210,7 @@
       "dns": "Nenhum servidor com esse nome foi encontrado. Verifique a grafia do nome do servidor.",
       "refused": "O servidor não está aceitando conexões nessa porta. Verifique a porta: 993 para TLS ou 143 com STARTTLS (465 ou 587 para envio).",
       "closed": "O servidor fechou a conexão. Verifique a configuração de segurança e a porta.",
-      "local": "Esse servidor está neste computador ou na sua rede local. Marque \"Este servidor está na minha própria rede\" para usá-lo.",
+      "local": "Esse servidor está neste computador ou na sua rede local e não foi permitido. Teste o servidor nas configurações dele para ser perguntado de novo.",
       "rate": "Tentativas de login demais. Aguarde um minuto e tente novamente.",
       "input": "Verifique o nome do servidor, a porta, o nome de usuário e a senha.",
       "unsupported": "O servidor não oferece login com senha.",

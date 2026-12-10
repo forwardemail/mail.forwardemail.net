@@ -20,6 +20,11 @@ pub struct MailError {
     /// choose to trust it (kind "cert").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fingerprint: Option<String>,
+    /// The server that is on this computer or the local network (kind
+    /// "local"), so the app can ask the user to allow that one. After a
+    /// redirect it is not the one the user typed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
 }
 
 impl MailError {
@@ -29,6 +34,15 @@ impl MailError {
             message: crate::redaction::redact(message.as_ref()),
             recipient: None,
             fingerprint: None,
+            host: None,
+        }
+    }
+
+    /// A server on this computer or the local network the user has not allowed.
+    pub fn local(host: &str) -> Self {
+        Self {
+            host: Some(super::local_hosts::normalize(host)),
+            ..Self::new("local", "That server is on this computer or the local network")
         }
     }
 

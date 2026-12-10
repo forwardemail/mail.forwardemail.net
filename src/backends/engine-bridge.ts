@@ -22,6 +22,8 @@ export class MailEngineError extends Error {
   readonly isClientTimeout?: boolean;
   /** For kind "cert": the SHA-256 fingerprint of the certificate that was not trusted. */
   fingerprint?: string;
+  /** For kind "local": the server on this computer or the local network. */
+  host?: string;
   constructor(kind: string, message: string, recipient?: number) {
     super(message || 'The mail server request failed');
     this.name = 'MailEngineError';
@@ -88,6 +90,7 @@ export async function invokeEngine<T>(cmd: string, args: Record<string, unknown>
       message?: unknown;
       recipient?: unknown;
       fingerprint?: unknown;
+      host?: unknown;
     } | null;
     if (e && typeof e === 'object' && typeof e.kind === 'string') {
       const out = new MailEngineError(
@@ -96,11 +99,38 @@ export async function invokeEngine<T>(cmd: string, args: Record<string, unknown>
         typeof e.recipient === 'number' ? e.recipient : undefined,
       );
       if (typeof e.fingerprint === 'string') out.fingerprint = e.fingerprint;
+      if (typeof e.host === 'string') out.host = e.host;
       throw out;
     }
     throw new MailEngineError(
       'engine',
       typeof err === 'string' ? err : String((err as { message?: unknown })?.message ?? err),
     );
+  }
+}
+
+/**
+ * invokeEngine for a check the user started: sign-in, Test, or the setup
+ * that follows sign-in. A server on this computer or the local network is
+ * refused until the user allows it, which the engine asks about in a native
+ * dialog; the check then runs again. A calendar server can redirect to
+ * another local host, so a few rounds are allowed.
+ */
+export async function invokeAskingForLocal<T>(
+  cmd: string,
+  args: Record<string, unknown>,
+): Promise<T> {
+  for (let round = 0; ; round += 1) {
+    try {
+      return await invokeEngine<T>(cmd, args);
+    } catch (err) {
+      if (!(err instanceof MailEngineError) || err.kind !== 'local' || !err.host || round >= 3) {
+        throw err;
+      }
+      const allowed = await invokeEngine<boolean>('mail_allow_local', { host: err.host }).catch(
+        () => false,
+      );
+      if (allowed !== true) throw err;
+    }
   }
 }

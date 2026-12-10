@@ -7,7 +7,12 @@
  */
 
 import { writable } from 'svelte/store';
-import { invokeEngine, MailEngineError, onMailEngineReset } from './engine-bridge';
+import {
+  invokeAskingForLocal,
+  invokeEngine,
+  MailEngineError,
+  onMailEngineReset,
+} from './engine-bridge';
 import { imapSettingsFor, type ImapSettings } from './imap-account';
 import { forgetAccessToken, withCredentials } from './oauth';
 
@@ -21,7 +26,7 @@ export {
 
 /** Check settings by signing in and out again. Nothing is kept. */
 export function testImapSettings(imap: ImapSettings): Promise<void> {
-  return invokeEngine<void>('mail_test', { imap });
+  return invokeAskingForLocal<void>('mail_test', { imap });
 }
 
 const handles = new Map<string, Promise<string>>();

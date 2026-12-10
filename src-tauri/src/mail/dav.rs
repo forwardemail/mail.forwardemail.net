@@ -82,8 +82,9 @@ pub struct DavSettings {
     pub password: String,
     #[serde(default)]
     pub auth: DavAuth,
-    /// The user said this server is on their own network.
-    #[serde(default)]
+    /// Set only by the engine's own tests. The page cannot set it: a server
+    /// on the local network is allowed through local_hosts.rs instead.
+    #[serde(skip_deserializing)]
     pub allow_local: bool,
 }
 

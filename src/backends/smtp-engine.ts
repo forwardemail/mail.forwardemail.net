@@ -6,14 +6,19 @@
  * else.
  */
 
-import { invokeEngine, MailEngineError, onMailEngineReset } from './engine-bridge';
+import {
+  invokeAskingForLocal,
+  invokeEngine,
+  MailEngineError,
+  onMailEngineReset,
+} from './engine-bridge';
 import { forgetAccessToken, withCredentials } from './oauth';
 import { bytesToBase64 } from './imap-mapping';
 import { smtpSettingsFor, type SmtpSettings } from './smtp-account';
 
 /** Check settings by signing in and out again. Nothing is kept. */
 export function testSmtpSettings(smtp: SmtpSettings): Promise<void> {
-  return invokeEngine<void>('smtp_test', { smtp });
+  return invokeAskingForLocal<void>('smtp_test', { smtp });
 }
 
 const handles = new Map<string, Promise<string>>();

@@ -14,7 +14,6 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Label } from '$lib/components/ui/label';
-  import { Checkbox } from '$lib/components/ui/checkbox';
   import * as Card from '$lib/components/ui/card';
   import ConfirmRemoveDialog from './ConfirmRemoveDialog.svelte';
   import { isTauriDesktop } from '../../utils/platform.js';
@@ -63,7 +62,6 @@
   let security = $state<MailSecurity>('tls');
   let username = $state('');
   let password = $state('');
-  let allowLocal = $state(false);
   // A certificate the user chose to trust for this server (see net.rs).
   let trustedCert = $state('');
   // A certificate the engine refused, with its fingerprint to compare.
@@ -88,7 +86,6 @@
     security = from?.security ?? 'tls';
     username = from?.username ?? incoming?.username ?? account;
     password = '';
-    allowLocal = from?.allowLocal ?? incoming?.allowLocal ?? false;
     trustedCert = from?.trustedCert ?? '';
     refusedCert = '';
     error = '';
@@ -132,7 +129,6 @@
       security,
       username: username.trim() || account,
       password: password || fallbackPassword,
-      allowLocal,
       ...(certFor(host) ? { trustedCert: certFor(host) } : {}),
     });
 
@@ -317,12 +313,6 @@
           bind:value={password}
           oninput={() => (tested = false)}
         />
-      </div>
-      <div class="flex items-center gap-2">
-        <Checkbox id="smtp-local" bind:checked={allowLocal} />
-        <Label for="smtp-local" class="cursor-pointer text-sm text-muted-foreground">
-          This server is on my own network
-        </Label>
       </div>
       {#if error}
         <p class="text-sm text-destructive" role="alert">{error}</p>

@@ -7,7 +7,12 @@
  * calendar or address book home, never a server.
  */
 
-import { invokeEngine, MailEngineError, onMailEngineReset } from './engine-bridge';
+import {
+  invokeAskingForLocal,
+  invokeEngine,
+  MailEngineError,
+  onMailEngineReset,
+} from './engine-bridge';
 import { davServerFor, type DavKind, type DavServer } from './dav-account';
 
 export type { DavKind } from './dav-account';
@@ -52,7 +57,6 @@ const engineSettings = (server: DavServer) => ({
   url: server.url,
   username: server.username,
   password: server.password,
-  allowLocal: Boolean(server.allowLocal),
 });
 
 /**
@@ -60,7 +64,7 @@ const engineSettings = (server: DavServer) => ({
  * a server entered for one can be offered for the other. Nothing is kept.
  */
 export function testDavServer(server: DavServer): Promise<DavFound> {
-  return invokeEngine<DavFound>('dav_test', { dav: engineSettings(server) });
+  return invokeAskingForLocal<DavFound>('dav_test', { dav: engineSettings(server) });
 }
 
 export interface DavSuggestion {

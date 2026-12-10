@@ -26,6 +26,11 @@ export default async function globalSetup(project: TestProject) {
   const stderrLog = fs.createWriteStream(stderrPath);
 
   const driver: ChildProcess = spawn('tauri-webdriver', [], {
+    // The test mail servers are on this machine, which the app refuses until
+    // the user allows them in a native dialog that WebDriver cannot click. A
+    // debug build reads this instead (src-tauri/src/mail/local_hosts.rs); the
+    // driver passes its environment on to the app it starts.
+    env: { ...process.env, FE_E2E_LOCAL_MAIL_HOSTS: '127.0.0.1' },
     stdio: ['ignore', 'pipe', 'pipe'],
     shell: process.platform === 'win32',
   });

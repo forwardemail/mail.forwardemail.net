@@ -681,7 +681,13 @@ counted with the lookups (ten a minute).
 - Email and password
 - IMAP host, port, security (SSL/TLS or STARTTLS; plaintext is not offered)
 - Username, defaulting to the email address
-- "This server is on my own network"
+- No "on my own network" box. A server on this computer or the local network
+  is refused with kind `local` (naming the host) until the user allows it in
+  a native dialog. Sign-in and every Test ask, then try again; opening an
+  account in the background never asks. Rust keeps the allowed hosts
+  (`local_hosts.rs`, `local-mail-servers.json` in the app config folder) and
+  ignores anything the page sends about it. Debug builds also read
+  `FE_E2E_LOCAL_MAIL_HOSTS`, for the webview end-to-end tests.
 - The outgoing server is set up after sign-in (see "After sign-in")
 
 ### Autoconfig order
@@ -861,7 +867,7 @@ Calendar and Contacts as well as mail.
   and `carddav.forwardemail.net`, Fastmail and some self-hosted setups split
   the same way), sometimes with a different app password for each.
 - `src/backends/dav-account.ts`: the `caldav` and `carddav` fields on the
-  account record, each optional (url, username, allowLocal, and a password
+  account record, each optional (url, username, and a password
   only when it differs from the incoming mail one; without it the incoming
   mail password is used, so changing that does not leave these behind). A
   record written before the split (`dav`, one server with what it had) is
@@ -936,7 +942,8 @@ never builds or reads DAV XML and never sees a server URL it could change.
 The sending is `hyper` over the engine's own connection code (`net.rs`), so
 DAV gets the IMAP rules unchanged: TLS always, the operating system's
 certificate store, no "accept anyway", and no address on this machine or the
-local network unless the user allowed it. Replies are capped at 32 MB and
+local network unless the user allowed that host (`local_hosts.rs`), which is
+checked again for each redirect target. Replies are capped at 32 MB and
 each request at 60 seconds. `hyper`, `hyper-util`, `http` and
 `http-body-util` were already compiled in for the updater.
 

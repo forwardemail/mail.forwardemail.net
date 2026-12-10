@@ -26,8 +26,6 @@ export interface DavServer {
   url: string;
   username: string;
   password: string;
-  /** The user said this server is on their own network. */
-  allowLocal?: boolean;
 }
 
 /** What is kept on the account record. */
@@ -36,7 +34,6 @@ export interface StoredDavServer {
   username: string;
   /** Missing: use the incoming mail password. */
   password?: string;
-  allowLocal?: boolean;
 }
 
 const FIELD: Record<DavKind, 'caldav' | 'carddav'> = { calendar: 'caldav', contacts: 'carddav' };
@@ -57,7 +54,7 @@ export function cleanDavServer(input: unknown): DavServer | null {
   const username = String(raw.username ?? '').trim();
   const password = typeof raw.password === 'string' ? raw.password : '';
   if (!url || !username || !password) return null;
-  return { url, username, password, ...(raw.allowLocal === true ? { allowLocal: true } : {}) };
+  return { url, username, password };
 }
 
 function cleanStored(input: unknown): StoredDavServer | null {
@@ -69,7 +66,6 @@ function cleanStored(input: unknown): StoredDavServer | null {
     url,
     username,
     ...(typeof raw.password === 'string' && raw.password ? { password: raw.password } : {}),
-    ...(raw.allowLocal === true ? { allowLocal: true } : {}),
   };
 }
 

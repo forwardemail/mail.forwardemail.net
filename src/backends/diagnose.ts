@@ -38,7 +38,7 @@ export interface DiagnoseReport {
 /** Check a server. The settings' password and username are not sent. */
 export function diagnoseServer(
   protocol: DiagnoseProtocol,
-  settings: Pick<ImapSettings, 'host' | 'port' | 'security' | 'allowLocal' | 'trustedCert'>,
+  settings: Pick<ImapSettings, 'host' | 'port' | 'security' | 'trustedCert'>,
 ): Promise<DiagnoseReport> {
   return invokeEngine<DiagnoseReport>('mail_diagnose', {
     target: {
@@ -46,7 +46,6 @@ export function diagnoseServer(
       host: settings.host,
       port: settings.port,
       security: settings.security,
-      allowLocal: Boolean(settings.allowLocal),
       ...(settings.trustedCert ? { trustedCert: settings.trustedCert } : {}),
     },
   });

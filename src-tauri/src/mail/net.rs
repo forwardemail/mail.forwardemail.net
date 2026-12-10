@@ -4,8 +4,9 @@
 //! operating system does not trust is an error, unless the user chose to
 //! trust that exact certificate (by its SHA-256 fingerprint) for that
 //! server. Addresses on this machine or the local network are refused unless the
-//! user said the server is on their network, so a hostile page that reached
-//! these commands could not use them to probe the local network.
+//! user allowed that server in a native dialog (local_hosts.rs), so a hostile
+//! page that reached these commands could not use them to probe the local
+//! network.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, OnceLock};
@@ -105,7 +106,9 @@ pub fn valid_host(host: &str) -> bool {
 
 /// Resolve the host to the addresses to connect to. Connections are made to
 /// these exact addresses, so a second DNS answer cannot swap in a local one
-/// after the check. Every address is checked, not just the first.
+/// after the check. Every address is checked, not just the first. A local
+/// address is allowed only for a host the user allowed (local_hosts.rs), or
+/// with `allow_local`, which only the engine's own tests set.
 pub(super) async fn resolve(
     host: &str,
     port: u16,
@@ -130,11 +133,11 @@ pub(super) async fn resolve(
     if addrs.is_empty() {
         return Err(MailError::new("dns", "Could not find the server"));
     }
-    if !allow_local && addrs.iter().any(|a| is_local_address(a.ip())) {
-        return Err(MailError::new(
-            "local",
-            "That server is on this computer or the local network",
-        ));
+    if !allow_local
+        && addrs.iter().any(|a| is_local_address(a.ip()))
+        && !super::local_hosts::is_approved(host)
+    {
+        return Err(MailError::local(host));
     }
     Ok(addrs)
 }
@@ -623,10 +626,25 @@ mod tests {
     }
 
     #[test]
-    fn refuses_localhost_unless_the_server_is_on_my_network() {
+    fn refuses_localhost_unless_the_user_allowed_it() {
         tauri::async_runtime::block_on(async {
             let error = connect_plain("localhost", 993, false).await.unwrap_err();
             assert_eq!(error.kind, "local");
+            // Named, so the app can ask about this server
+            assert_eq!(error.host.as_deref(), Some("localhost"));
+        });
+    }
+
+    #[test]
+    fn reaches_a_local_server_the_user_allowed() {
+        tauri::async_runtime::block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            // (an address no other test allows, since the list is shared)
+            super::super::local_hosts::approve_for_tests("127.0.0.1");
+            connect_plain("127.0.0.1", port, false)
+                .await
+                .expect("an allowed local server should be reached");
         });
     }
 }

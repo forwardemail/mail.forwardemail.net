@@ -1463,6 +1463,8 @@ pub fn run() {
             mail::mail_watch,
             mail::mail_reconnect,
             mail::mail_diagnose,
+            mail::mail_allow_local,
+            mail::mail_forget_local,
             mail::oauth_providers,
             mail::oauth_sign_in,
             mail::oauth_refresh,
@@ -1624,6 +1626,8 @@ pub fn run() {
                 // Whether the user agreed to let the app use GnuPG, before
                 // the page can ask for anything
                 gpg::load_consent(app.handle());
+                // The servers on the local network the user allowed, likewise
+                mail::load_local_hosts(app.handle());
             }
 
             // Forward Android back button to the frontend
