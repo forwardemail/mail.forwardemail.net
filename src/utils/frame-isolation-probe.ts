@@ -25,8 +25,15 @@
  * added. Sign-in asks at launch, when the app is still busy starting, and a
  * clock started early ran out on slow machines (Windows CI) before the frame
  * had even loaded. That cost the whole session its opaque email frames.
+ *
+ * Windows is not asked. The app runs on the evergreen WebView2 runtime
+ * (tauri.conf.json, downloadBootstrapper), a current Chromium that always
+ * supports this, so a probe there could only be wrong. And it was: Chromium
+ * can start a separate process for an opaque-origin frame, and on a cold
+ * Windows start that sometimes took longer than the time allowed.
  */
 import { buildIframeSrcdoc } from './iframe-srcdoc';
+import { nativePlatform } from './platform.js';
 
 const SESSION_KEY = 'fe_opaque_frame_support';
 const PROBE_TIMEOUT_MS = 3000;
@@ -58,7 +65,7 @@ function rememberSupported(): void {
 
 /** The answer if already known this session, else null. */
 export function knownOpaqueFrameSupport(): boolean | null {
-  if (known === null) known = readSession();
+  if (known === null) known = nativePlatform === 'windows' ? true : readSession();
   return known;
 }
 

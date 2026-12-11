@@ -139,6 +139,23 @@ describe('probeOpaqueFrameSupport', () => {
     await expect(result).resolves.toBe(false);
   });
 
+  it('does not ask on Windows, whose WebView2 always runs the frame opaque', async () => {
+    vi.resetModules();
+    vi.doMock('../../src/utils/platform.js', async (importOriginal) => ({
+      ...(await importOriginal<Record<string, unknown>>()),
+      nativePlatform: 'windows',
+    }));
+    try {
+      const onWindows = await import('../../src/utils/frame-isolation-probe');
+      expect(onWindows.knownOpaqueFrameSupport()).toBe(true);
+      await expect(onWindows.probeOpaqueFrameSupport(500)).resolves.toBe(true);
+      expect(document.querySelector('iframe[aria-hidden="true"]')).toBeNull();
+    } finally {
+      vi.doUnmock('../../src/utils/platform.js');
+      vi.resetModules();
+    }
+  });
+
   it('asks only once per session', async () => {
     sessionStorage.setItem('fe_opaque_frame_support', '1');
     await expect(probeOpaqueFrameSupport(500)).resolves.toBe(true);
