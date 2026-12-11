@@ -29,6 +29,9 @@ patchedDependencies:
   '@tiptap/core@2.27.2':
     hash: gstdt4obimdkvjrxayh7qhbi4m
     path: patches/@tiptap__core@2.27.2.patch
+  caldav-adapter@9.4.1:
+    hash: 62pjwordv3qlht6nwfuvypy564
+    path: patches/caldav-adapter@9.4.1.patch
   rrule@2.8.1:
     hash: kxdlrgrisfibddxefj2m3jrj6a
     path: patches/rrule@2.8.1.patch
@@ -286,7 +289,7 @@ importers:
         version: 10.7.0(postcss@8.5.33)
       caldav-adapter:
         specifier: 9.4.1
-        version: 9.4.1
+        version: 9.4.1(patch_hash=62pjwordv3qlht6nwfuvypy564)
       css-tree:
         specifier: 3.2.1
         version: 3.2.1
@@ -9315,7 +9318,7 @@ snapshots:
 
   cac@6.7.14: {}
 
-  caldav-adapter@9.4.1:
+  caldav-adapter@9.4.1(patch_hash=62pjwordv3qlht6nwfuvypy564):
     dependencies:
       '@xmldom/xmldom': 0.8.15
       basic-auth: 2.0.1

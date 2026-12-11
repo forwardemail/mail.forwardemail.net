@@ -10,10 +10,11 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, inject } from 'vitest';
 import { newBrowser, closeBrowser } from '../support/browser.js';
-import { resolveAppBinary } from '../support/platform.js';
+import { offersCustomServers, resolveAppBinary } from '../support/platform.js';
 import { openApp, relaunchApp } from '../support/app.js';
 import { clearStorage, currentPath } from '../support/state.js';
 import { nativeClick } from '../support/interact.js';
+import { signInForm } from '../support/sign-in.js';
 
 const servers = inject('testServers');
 // A domain that does not exist, so the lookups after sign-in find nothing
@@ -120,6 +121,7 @@ async function enterServer(
   browser: WebdriverIO.Browser,
   { password = servers.password, port = servers.imapPort } = {},
 ) {
+  expect(await signInForm(browser)).toBe('two-step');
   // Step one: the address. Its .test domain has no mail exchanger, so the
   // app cannot tell where it is handled and offers both kinds of account.
   await fill(browser, 'input[autocomplete="username"]', ADDRESS);
@@ -180,7 +182,7 @@ async function openServers(browser: WebdriverIO.Browser) {
   await waitForServers(browser);
 }
 
-describe('an account on a custom IMAP server', () => {
+describe.skipIf(!offersCustomServers())('an account on a custom IMAP server', () => {
   let browser: WebdriverIO.Browser;
 
   beforeAll(async () => {

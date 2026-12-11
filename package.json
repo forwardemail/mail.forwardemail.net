@@ -230,7 +230,8 @@
     },
     "patchedDependencies": {
       "@tiptap/core@2.27.2": "patches/@tiptap__core@2.27.2.patch",
-      "rrule@2.8.1": "patches/rrule@2.8.1.patch"
+      "rrule@2.8.1": "patches/rrule@2.8.1.patch",
+      "caldav-adapter@9.4.1": "patches/caldav-adapter@9.4.1.patch"
     }
   }
 }

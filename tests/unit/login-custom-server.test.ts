@@ -11,6 +11,8 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 const h = vi.hoisted(() => ({
   accounts: [] as Array<Record<string, unknown>>,
   local: new Map<string, string>(),
+  // Whether this engine can isolate the email frame, and when it says so.
+  probe: () => Promise.resolve(true),
 }));
 
 vi.mock('../../src/utils/storage', () => {
@@ -50,7 +52,7 @@ vi.mock('../../src/utils/platform.js', async (importOriginal) => ({
   isTauriMobile: false,
 }));
 vi.mock('../../src/utils/frame-isolation-probe', () => ({
-  probeOpaqueFrameSupport: () => Promise.resolve(true),
+  probeOpaqueFrameSupport: () => h.probe(),
 }));
 vi.mock('../../src/utils/demo-mode', () => ({
   isDemoMode: () => false,
@@ -127,6 +129,7 @@ const continueAs = async (address: string) => {
 };
 
 beforeEach(() => {
+  h.probe = () => Promise.resolve(true);
   h.accounts = [];
   h.local.clear();
   calls = [];
@@ -152,6 +155,51 @@ afterEach(() => {
   document.body.innerHTML = '';
   setMailEngineForTests(null);
   vi.restoreAllMocks();
+});
+
+describe('before the app knows which sign-in it offers', () => {
+  // The desktop check takes up to a few seconds on first launch. A password
+  // typed in that time must not go to Forward Email for an address that may
+  // be elsewhere, so the form shows the address alone and cannot be sent.
+  let answer: (supported: boolean) => void;
+  beforeEach(() => {
+    h.probe = () =>
+      new Promise<boolean>((resolve) => {
+        answer = resolve;
+      });
+  });
+  const kind = () => document.querySelector('form')?.getAttribute('data-sign-in');
+  const sendButton = () => document.querySelector('button[type="submit"]') as HTMLButtonElement;
+
+  it('shows the address alone and sends nothing while it checks', async () => {
+    await mountForm();
+    expect(kind()).toBe('checking');
+    expect(passwordField()).toBeNull();
+    expect(sendButton().disabled).toBe(true);
+
+    type(emailField(), ADA);
+    await submit();
+    expect(calls).toEqual([]);
+    expect(api).toEqual([]);
+  });
+
+  it('becomes the two-step form when custom servers can be offered', async () => {
+    await mountForm();
+    answer(true);
+    await settle();
+    expect(kind()).toBe('two-step');
+    expect(passwordField()).toBeNull();
+    expect(sendButton().disabled).toBe(false);
+  });
+
+  it('becomes the Forward Email form, password included, when they cannot', async () => {
+    await mountForm();
+    answer(false);
+    await settle();
+    expect(kind()).toBe('one-step');
+    expect(passwordField()).not.toBeNull();
+    expect(sendButton().disabled).toBe(false);
+  });
 });
 
 describe('step one: the address', () => {

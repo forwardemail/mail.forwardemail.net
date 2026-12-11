@@ -91,6 +91,12 @@
   // Email domain, the custom server otherwise. Elsewhere (web, mobile, an
   // older desktop) the form is the one-step Forward Email sign-in.
   const twoStep = $derived(customServerAllowed === true);
+  // Until the desktop check above finishes, the form does not know which of
+  // the two it is. It shows the address alone and cannot be sent, so a
+  // password typed early cannot go to Forward Email for an address that is
+  // elsewhere. The check gives up after a few seconds.
+  const checkingSignIn = $derived(customServerAllowed === null);
+  const addressOnly = $derived(checkingSignIn || (twoStep && step === 'address'));
   let step = $state<'address' | 'password'>('address');
   let route = $state<MailRoute | null>(null);
   let routeBusy = $state(false);
@@ -433,7 +439,7 @@
   let demoLoading = $state(false);
 
   const submitButtonText = $derived(
-    twoStep && step === 'address'
+    addressOnly
       ? routeBusy
         ? 'Checking...'
         : 'Continue'
@@ -516,7 +522,7 @@
 
   const handleSubmit = async (event?: Event) => {
     event?.preventDefault?.();
-    if (submitRequest || routeBusy) return;
+    if (submitRequest || routeBusy || checkingSignIn) return;
     if (twoStep && step === 'address') {
       await continueWithAddress();
       return;
@@ -683,6 +689,7 @@
         }}
         novalidate
         class="grid gap-4"
+        data-sign-in={checkingSignIn ? 'checking' : twoStep ? 'two-step' : 'one-step'}
       >
         <div class="grid gap-2">
           <Label for="login-email" class="sr-only">Email address</Label>
@@ -724,7 +731,7 @@
           </div>
         {/if}
 
-        {#if !twoStep || step === 'password'}
+        {#if !addressOnly}
           <div class="grid gap-2">
             <Label for="login-password" class="sr-only">Password</Label>
             <Input
@@ -864,7 +871,11 @@
           </div>
         {/if}
 
-        <Button type="submit" class="w-full" disabled={submitRequest || routeBusy || lookupBusy}>
+        <Button
+          type="submit"
+          class="w-full"
+          disabled={submitRequest || routeBusy || lookupBusy || checkingSignIn}
+        >
           {submitButtonText}
         </Button>
 
