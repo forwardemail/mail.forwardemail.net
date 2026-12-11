@@ -122,7 +122,10 @@ export function searchFromQuery(query: Record<string, unknown>): ImapSearch | nu
 }
 
 interface EnginePage {
+  /** The messages the folder shows: those not marked \Deleted. */
   total: number;
+  /** The ones it holds that are marked \Deleted, which no list shows. */
+  hidden?: number;
   uidValidity?: number | null;
   /** The folder's change counter, on a server that keeps one (CONDSTORE). */
   highestModseq?: string | null;
@@ -294,7 +297,31 @@ export class ImapBackend implements MailBackend, MailReads {
     } else {
       folders = await this.loadFolders();
     }
-    return folders.filter((f) => f.selectable).map(folderToRecord);
+    return folders.filter((f) => f.selectable).map((f) => folderToRecord(this.shown(f)));
+  }
+
+  /**
+   * How many messages each folder holds that are marked \Deleted, by server
+   * path, as its last list said. Another mail app marks a message that way
+   * when it deletes one and removes it later; until then no list here shows
+   * it, but the server's count of the folder still includes it.
+   */
+  private readonly hidden = new Map<string, number>();
+
+  private noteHidden(serverPath: string, count: number) {
+    if (count > 0) this.hidden.set(serverPath, count);
+    else this.hidden.delete(serverPath);
+  }
+
+  /**
+   * A folder with its count as the lists show it. The sync compares that
+   * count with what it has cached, and would read a folder again from the
+   * top for messages no list will ever give it.
+   */
+  private shown(folder: EngineFolder): EngineFolder {
+    const hidden = this.hidden.get(folder.path) || 0;
+    if (!hidden || typeof folder.total !== 'number') return folder;
+    return { ...folder, total: Math.max(0, folder.total - hidden) };
   }
 
   async getFolder(id: MessageId): Promise<ServerRecord> {
@@ -352,13 +379,15 @@ export class ImapBackend implements MailBackend, MailReads {
     limit: number,
     map = true,
   ): Promise<MessageListPage> {
+    const serverFolder = await this.serverPath(folder);
     const result = await this.run<EnginePage>('imap_rows', {
-      folder: await this.serverPath(folder),
+      folder: serverFolder,
       page,
       limit,
     });
     const uidValidity = Number(result.uidValidity) || 0;
     this.noteValidity(folder, uidValidity);
+    this.noteHidden(serverFolder, Number(result.hidden) || 0);
     // Every row is as the folder was at this count. The sync pass keeps it
     // and next time asks only for what changed after it (changedPage).
     const token = changeToken(uidValidity, result.highestModseq);

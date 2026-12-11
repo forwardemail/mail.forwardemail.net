@@ -7,14 +7,15 @@
 use std::fmt::Debug;
 use std::time::Duration;
 
-use async_imap::types::{Flag, NameAttribute};
+use async_imap::imap_proto::{Capability, MailboxDatum, Response};
+use async_imap::types::NameAttribute;
 use base64::Engine;
-use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
 
+use super::command::{self, Fetched, Opened};
 use super::error::MailError;
 use super::net;
 
@@ -41,6 +42,9 @@ pub struct Session {
 struct Selected {
     folder: String,
     uid_validity: Option<u32>,
+    read_only: bool,
+    /// See `Opened::permanent`.
+    permanent: Option<Vec<String>>,
 }
 
 impl From<Inner> for Session {
@@ -73,10 +77,12 @@ impl Session {
         self.inner
     }
 
-    fn remember(&mut self, folder: &str, mailbox: &async_imap::types::Mailbox) {
+    fn remember(&mut self, folder: &str, mailbox: &Opened) {
         self.selected = Some(Selected {
             folder: folder.to_string(),
             uid_validity: mailbox.uid_validity,
+            read_only: mailbox.read_only,
+            permanent: mailbox.permanent.clone(),
         });
     }
 
@@ -334,19 +340,6 @@ fn decode_name(name: &str) -> String {
     utf7_imap::decode_utf7_imap(name.to_string())
 }
 
-fn flag_text(flag: &Flag<'_>) -> Option<String> {
-    Some(match flag {
-        Flag::Seen => "\\Seen".into(),
-        Flag::Answered => "\\Answered".into(),
-        Flag::Flagged => "\\Flagged".into(),
-        Flag::Deleted => "\\Deleted".into(),
-        Flag::Draft => "\\Draft".into(),
-        Flag::Custom(name) => name.to_string(),
-        // \Recent and \* say nothing about the message itself.
-        _ => return None,
-    })
-}
-
 /// A flag or keyword as it may be written into a STORE command: an atom,
 /// optionally starting with a backslash for a system flag.
 fn valid_flag(flag: &str) -> bool {
@@ -373,16 +366,23 @@ pub struct Folder {
 }
 
 pub async fn folders(session: &mut Session) -> Result<Vec<Folder>, MailError> {
-    let names: Vec<async_imap::types::Name> = timed(COMMAND_TIMEOUT, "listing folders", async {
-        session.list(Some(""), Some("*")).await?.try_collect().await
-    })
+    let answer = timed(
+        COMMAND_TIMEOUT,
+        "listing folders",
+        command::run(session, "LIST \"\" \"*\""),
+    )
     .await?;
 
-    let mut out = Vec::with_capacity(names.len());
-    for name in &names {
+    let mut out = Vec::new();
+    // The names as the server wrote them, to ask it about each one.
+    let mut names: Vec<String> = Vec::new();
+    for response in &answer.data {
+        let Response::MailboxData(MailboxDatum::List(name)) = response.parsed() else {
+            continue;
+        };
         let mut selectable = true;
         let mut special_use = None;
-        for attribute in name.attributes() {
+        for attribute in &name.name_attributes {
             match attribute {
                 NameAttribute::NoSelect => selectable = false,
                 NameAttribute::Sent => special_use = Some("sent"),
@@ -399,8 +399,8 @@ pub async fn folders(session: &mut Session) -> Result<Vec<Folder>, MailError> {
             }
         }
         out.push(Folder {
-            path: decode_name(name.name()),
-            delimiter: name.delimiter().map(str::to_string),
+            path: decode_name(&name.name),
+            delimiter: name.delimiter.as_deref().map(str::to_string),
             special_use,
             selectable,
             total: None,
@@ -408,7 +408,9 @@ pub async fn folders(session: &mut Session) -> Result<Vec<Folder>, MailError> {
             uid_validity: None,
             uid_next: None,
         });
+        names.push(name.name.to_string());
     }
+    drop(answer);
 
     // Counts come from STATUS, which does not change the selected folder. A
     // folder the server will not report on keeps empty counts.
@@ -419,7 +421,7 @@ pub async fn folders(session: &mut Session) -> Result<Vec<Folder>, MailError> {
         let status = timed(
             COMMAND_TIMEOUT,
             "reading a folder",
-            session.status(name.name(), "(MESSAGES UNSEEN UIDVALIDITY UIDNEXT)"),
+            session.status(name, "(MESSAGES UNSEEN UIDVALIDITY UIDNEXT)"),
         )
         .await;
         match status {
@@ -480,7 +482,11 @@ pub struct Row {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Page {
+    /// How many messages the folder shows: the ones not marked \Deleted.
     pub total: u32,
+    /// How many it holds that are marked \Deleted and so left out. The
+    /// folder list's own count includes them.
+    pub hidden: u32,
     pub uid_validity: Option<u32>,
     pub uid_next: Option<u32>,
     /// The folder's change counter when it was opened, on a server that
@@ -496,13 +502,20 @@ pub struct Page {
 /// megabytes long. The reader fetches the full message, headers and all.
 const ROW_QUERY: &str = "(UID FLAGS RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER.FIELDS (DATE SUBJECT FROM TO CC BCC REPLY-TO MESSAGE-ID IN-REPLY-TO REFERENCES CONTENT-TYPE)])";
 
-fn row_from(fetch: &async_imap::types::Fetch) -> Option<Row> {
-    let uid = fetch.uid?;
+/// A message's row. None for a message marked \Deleted: it is on its way
+/// out, whether this app marked it on a server that cannot remove one
+/// message alone, or another mail app did and has not tidied up yet. Other
+/// mail apps hide these too.
+fn row_from(fetch: &Fetched) -> Option<Row> {
+    let uid = fetch.uid()?;
+    if fetch.is_deleted() {
+        return None;
+    }
     Some(Row {
         uid,
-        flags: fetch.flags().filter_map(|f| flag_text(&f)).collect(),
-        size: fetch.size,
-        internal_date: fetch.internal_date().map(|d| d.to_rfc3339()),
+        flags: fetch.flags(),
+        size: fetch.size(),
+        internal_date: fetch.internal_date(),
         header: base64::engine::general_purpose::STANDARD.encode(fetch.header().unwrap_or(&[])),
     })
 }
@@ -519,46 +532,106 @@ pub async fn rows(
     let limit = limit.clamp(1, MAX_PAGE);
     let page = page.max(1);
     let mailbox = select_counted(session, folder, counter).await?;
-    let total = mailbox.exists;
+    // The positions of messages marked \Deleted. Usually none, and then
+    // this is one short answer. The page is counted out over the rest, so a
+    // page is full until the folder runs out: the sync reads a short page
+    // as the end of the folder.
+    let mut deleted = if mailbox.exists == 0 {
+        Vec::new()
+    } else {
+        timed(
+            COMMAND_TIMEOUT,
+            "listing messages",
+            run_search(session, &["SEARCH DELETED".to_string()]),
+        )
+        .await?
+    };
+    deleted.retain(|position| (1..=mailbox.exists).contains(position));
+    deleted.sort_unstable();
+    deleted.dedup();
+    let hidden = deleted.len() as u32;
     let mut out = Page {
-        total,
+        total: mailbox.exists - hidden,
+        hidden,
         uid_validity: mailbox.uid_validity,
         uid_next: mailbox.uid_next,
         highest_modseq: mailbox.highest_modseq.map(|n| n.to_string()),
         rows: Vec::new(),
     };
-    let skipped = (page - 1).saturating_mul(limit);
-    if skipped >= total {
+    let Some(set) = uid_set(&page_positions(mailbox.exists, &deleted, page, limit)) else {
         return Ok(out);
-    }
-    let high = total - skipped;
-    let low = high.saturating_sub(limit - 1).max(1);
-    let fetches: Vec<async_imap::types::Fetch> =
-        timed(COMMAND_TIMEOUT, "listing messages", async {
-            session
-                .fetch(format!("{low}:{high}"), ROW_QUERY)
-                .await?
-                .try_collect()
-                .await
-        })
-        .await?;
+    };
+    let fetches = timed(
+        COMMAND_TIMEOUT,
+        "listing messages",
+        command::fetch(session, &format!("FETCH {set} {ROW_QUERY}")),
+    )
+    .await?;
     out.rows = fetches.iter().filter_map(row_from).collect();
     out.rows.sort_by(|a, b| b.uid.cmp(&a.uid));
     Ok(out)
 }
 
-async fn select_mailbox(
+/// The positions in a folder that make up one page, counting back from the
+/// newest message and passing over the ones marked \Deleted. `deleted` is
+/// their positions, sorted, each once and none past `exists`.
+fn page_positions(exists: u32, deleted: &[u32], page: u32, limit: u32) -> Vec<u32> {
+    let skip = (page.max(1) - 1).saturating_mul(limit) as usize;
+    let mut marked = deleted.iter().rev().peekable();
+    let mut out = Vec::new();
+    let mut passed = 0usize;
+    for position in (1..=exists).rev() {
+        if marked.peek() == Some(&&position) {
+            marked.next();
+            continue;
+        }
+        passed += 1;
+        if passed > skip {
+            out.push(position);
+            if out.len() == limit as usize {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// A folder's name as it is written into a command.
+fn mailbox_arg(folder: &str) -> Result<String, MailError> {
+    let name = encode_name(folder);
+    if name.contains(['\r', '\n', '\0']) {
+        return Err(MailError::input("That folder name is not valid"));
+    }
+    Ok(quoted(&name))
+}
+
+/// SELECT or EXAMINE a folder and read what the server says about it.
+/// `ask` is " (CONDSTORE)" to have the change counter reported, or nothing.
+async fn open(
     session: &mut Session,
+    how: &str,
     folder: &str,
-) -> Result<async_imap::types::Mailbox, MailError> {
+    ask: &str,
+) -> Result<Opened, MailError> {
     // A SELECT that fails leaves no folder open (RFC 3501, 6.3.1).
     session.selected = None;
-    let mailbox = timed(
+    let command = format!("{how} {}{ask}", mailbox_arg(folder)?);
+    let answer = timed(
         COMMAND_TIMEOUT,
         "opening the folder",
-        session.inner.select(encode_name(folder)),
+        command::run(session, &command),
     )
     .await?;
+    let mut opened = Opened::default();
+    for response in &answer.data {
+        opened.note(response.parsed());
+    }
+    opened.note(answer.done.parsed());
+    Ok(opened)
+}
+
+async fn select_mailbox(session: &mut Session, folder: &str) -> Result<Opened, MailError> {
+    let mailbox = open(session, "SELECT", folder, "").await?;
     session.remember(folder, &mailbox);
     Ok(mailbox)
 }
@@ -593,17 +666,11 @@ async fn select_counted(
     session: &mut Session,
     folder: &str,
     counter: &ChangeCounter,
-) -> Result<async_imap::types::Mailbox, MailError> {
+) -> Result<Opened, MailError> {
     if !counter.kept(session).await? {
         return select_mailbox(session, folder).await;
     }
-    session.selected = None;
-    let mailbox = timed(
-        COMMAND_TIMEOUT,
-        "opening the folder",
-        session.inner.select_condstore(encode_name(folder)),
-    )
-    .await?;
+    let mailbox = open(session, "SELECT", folder, " (CONDSTORE)").await?;
     session.remember(folder, &mailbox);
     Ok(mailbox)
 }
@@ -649,16 +716,16 @@ pub async fn changes(
     if highest <= since || mailbox.exists == 0 {
         return Ok(Some(out));
     }
-    let fetches: Vec<async_imap::types::Fetch> =
-        timed(COMMAND_TIMEOUT, "reading what changed", async {
-            session
-                .uid_fetch("1:*", format!("(UID) (CHANGEDSINCE {since})"))
-                .await?
-                .try_collect()
-                .await
-        })
-        .await?;
-    out.uids = fetches.iter().filter_map(|f| f.uid).collect();
+    let fetches = timed(
+        COMMAND_TIMEOUT,
+        "reading what changed",
+        command::fetch(
+            session,
+            &format!("UID FETCH 1:* (UID) (CHANGEDSINCE {since})"),
+        ),
+    )
+    .await?;
+    out.uids = fetches.iter().filter_map(Fetched::uid).collect();
     out.uids.sort_unstable_by(|a, b| b.cmp(a));
     out.uids.dedup();
     out.uids.truncate(MAX_SEARCH_RESULTS);
@@ -711,14 +778,7 @@ pub async fn storage(session: &mut Session) -> Result<Option<Storage>, MailError
 /// Open a folder without the right to change it, for watching.
 pub(super) async fn examine(session: &mut Session, folder: &str) -> Result<(), MailError> {
     // Read-only, so it is not the folder changes can be sent to.
-    session.selected = None;
-    timed(
-        COMMAND_TIMEOUT,
-        "opening the folder",
-        session.inner.examine(encode_name(folder)),
-    )
-    .await
-    .map(|_| ())
+    open(session, "EXAMINE", folder, "").await.map(|_| ())
 }
 
 /// Make sure a folder still numbers its messages the way the caller thinks.
@@ -784,6 +844,7 @@ pub async fn rows_for(
     let mailbox = select_mailbox(session, folder).await?;
     let mut out = Page {
         total: mailbox.exists,
+        hidden: 0,
         uid_validity: mailbox.uid_validity,
         uid_next: mailbox.uid_next,
         highest_modseq: None,
@@ -797,11 +858,12 @@ pub async fn rows_for(
         .map(u32::to_string)
         .collect::<Vec<_>>()
         .join(",");
-    let fetches: Vec<async_imap::types::Fetch> =
-        timed(COMMAND_TIMEOUT, "listing messages", async {
-            session.uid_fetch(set, ROW_QUERY).await?.try_collect().await
-        })
-        .await?;
+    let fetches = timed(
+        COMMAND_TIMEOUT,
+        "listing messages",
+        command::fetch(session, &format!("UID FETCH {set} {ROW_QUERY}")),
+    )
+    .await?;
     out.rows = fetches.iter().filter_map(row_from).collect();
     out.rows.sort_by(|a, b| b.uid.cmp(&a.uid));
     Ok(out)
@@ -815,7 +877,7 @@ pub struct AllUids {
     pub uids: Vec<u32>,
 }
 
-/// Every message in a folder, by UID, with one UID SEARCH ALL. Comparing
+/// Every message in a folder, by UID, with one UID SEARCH. Comparing
 /// this with the cache finds what was deleted elsewhere; the server does not
 /// report removals any other way short of QRESYNC, and reading every header
 /// again to find them took minutes on a large folder.
@@ -825,14 +887,14 @@ pub async fn all_uids(session: &mut Session, folder: &str) -> Result<AllUids, Ma
     let mut uids: Vec<u32> = if mailbox.exists == 0 {
         Vec::new()
     } else {
+        // Not the ones marked \Deleted: the lists leave them out, and a
+        // message another mail app marks later has to leave the cache.
         timed(
             COMMAND_TIMEOUT,
             "listing messages",
-            session.uid_search("ALL"),
+            run_search(session, &["UID SEARCH UNDELETED".to_string()]),
         )
         .await?
-        .into_iter()
-        .collect()
     };
     uids.sort_unstable();
     Ok(AllUids {
@@ -961,9 +1023,8 @@ fn search_tokens(query: &SearchQuery) -> Result<Vec<Token>, MailError> {
         Some(false) => atom(&mut tokens, "NOT HEADER Content-Type \"multipart/mixed\""),
         None => {}
     }
-    if tokens.is_empty() {
-        atom(&mut tokens, "ALL");
-    }
+    // Never a message marked \Deleted: the lists leave those out too.
+    atom(&mut tokens, "UNDELETED");
     Ok(tokens)
 }
 
@@ -1017,57 +1078,32 @@ pub struct Found {
 /// matches and ignores whether the server said OK, so a search the server
 /// refused came back as "nothing found".
 async fn run_search(session: &mut Session, lines: &[String]) -> Result<Vec<u32>, MailError> {
-    use async_imap::imap_proto::{MailboxDatum, Response, Status};
-
-    let closed = || MailError::new("closed", "The server closed the connection");
     let (first, rest) = lines.split_first().expect("a search has at least one line");
-    // The library adds the tag, so drop the command name's leading word only
-    // when it is there: run_command takes the command itself.
     let id = session.run_command(first).await?;
     for line in rest {
         // The server has to say "go on" before the bytes of a literal.
         loop {
-            let response = session.read_response().await?.ok_or_else(closed)?;
-            match response.parsed() {
-                Response::Continue { .. } => break,
-                Response::Done { tag, outcome, .. } if *tag == id => {
-                    return Err(MailError::new(
-                        "server",
-                        outcome
-                            .information
-                            .as_deref()
-                            .unwrap_or("The search was refused"),
-                    ));
-                }
-                _ => {}
+            let response = command::read(session).await?;
+            if matches!(response.parsed(), Response::Continue { .. }) {
+                break;
+            }
+            if let Some(ended) = command::last_line(response.parsed(), &id) {
+                // Ended before the whole search was sent: refused, or a
+                // server that said OK to half a command.
+                ended?;
+                return Err(MailError::new("server", "The search was refused"));
             }
         }
         session.run_command_untagged(line).await?;
     }
     let mut uids = Vec::new();
     loop {
-        let response = session.read_response().await?.ok_or_else(closed)?;
-        match response.parsed() {
-            Response::MailboxData(MailboxDatum::Search(found)) => {
-                uids.extend(found.iter().copied())
-            }
-            Response::Done {
-                tag,
-                status,
-                outcome,
-            } if *tag == id => {
-                return match status {
-                    Status::Ok => Ok(uids),
-                    _ => Err(MailError::new(
-                        "server",
-                        outcome
-                            .information
-                            .as_deref()
-                            .unwrap_or("The search was refused"),
-                    )),
-                };
-            }
-            _ => {}
+        let response = command::read(session).await?;
+        if let Response::MailboxData(MailboxDatum::Search(found)) = response.parsed() {
+            uids.extend(found.iter().copied());
+        }
+        if let Some(ended) = command::last_line(response.parsed(), &id) {
+            return ended.map(|()| uids);
         }
     }
 }
@@ -1151,36 +1187,30 @@ async fn locate(
 }
 
 async fn header_of(session: &mut Session, uid: u32) -> Result<Option<Vec<u8>>, MailError> {
-    let fetches: Vec<async_imap::types::Fetch> =
-        timed(COMMAND_TIMEOUT, "reading the message", async {
-            session
-                .uid_fetch(uid.to_string(), "(UID BODY.PEEK[HEADER])")
-                .await?
-                .try_collect()
-                .await
-        })
-        .await?;
+    let fetches = timed(
+        COMMAND_TIMEOUT,
+        "reading the message",
+        command::fetch(session, &format!("UID FETCH {uid} (UID BODY.PEEK[HEADER])")),
+    )
+    .await?;
     Ok(fetches
         .iter()
-        .filter(|f| f.uid == Some(uid))
+        .filter(|f| f.uid() == Some(uid))
         .find_map(|f| f.header().map(<[u8]>::to_vec)))
 }
 
 /// One message's row, or None when the folder no longer has that UID.
 pub async fn row(session: &mut Session, folder: &str, uid: u32) -> Result<Option<Row>, MailError> {
     select(session, folder).await?;
-    let fetches: Vec<async_imap::types::Fetch> =
-        timed(COMMAND_TIMEOUT, "reading the message", async {
-            session
-                .uid_fetch(uid.to_string(), ROW_QUERY)
-                .await?
-                .try_collect()
-                .await
-        })
-        .await?;
+    let fetches = timed(
+        COMMAND_TIMEOUT,
+        "reading the message",
+        command::fetch(session, &format!("UID FETCH {uid} {ROW_QUERY}")),
+    )
+    .await?;
     Ok(fetches
         .iter()
-        .filter(|f| f.uid == Some(uid))
+        .filter(|f| f.uid() == Some(uid))
         .find_map(row_from))
 }
 
@@ -1191,18 +1221,15 @@ pub async fn raw(
     uid: u32,
 ) -> Result<Option<Vec<u8>>, MailError> {
     select(session, folder).await?;
-    let fetches: Vec<async_imap::types::Fetch> =
-        timed(COMMAND_TIMEOUT, "downloading the message", async {
-            session
-                .uid_fetch(uid.to_string(), "(UID BODY.PEEK[])")
-                .await?
-                .try_collect()
-                .await
-        })
-        .await?;
+    let fetches = timed(
+        COMMAND_TIMEOUT,
+        "downloading the message",
+        command::fetch(session, &format!("UID FETCH {uid} (UID BODY.PEEK[])")),
+    )
+    .await?;
     Ok(fetches
         .iter()
-        .filter(|f| f.uid == Some(uid))
+        .filter(|f| f.uid() == Some(uid))
         .find_map(|f| f.body().map(<[u8]>::to_vec)))
 }
 
@@ -1248,6 +1275,51 @@ fn checked_uid_set(uids: &[u32]) -> Result<Option<String>, MailError> {
     Ok(uid_set(uids))
 }
 
+/// Whether the open folder takes changes at all. A server answers a change
+/// to a read-only folder with NO, but some say OK and do nothing.
+fn writable(session: &Session) -> Result<(), MailError> {
+    takes_changes(session.selected.as_ref())
+}
+
+fn takes_changes(open: Option<&Selected>) -> Result<(), MailError> {
+    if open.is_some_and(|open| open.read_only) {
+        return Err(MailError::new(
+            "readonly",
+            "This folder can be read but not changed",
+        ));
+    }
+    Ok(())
+}
+
+/// Whether the open folder keeps these flags once they are set. A server
+/// says OK to a flag it does not keep and holds it for this connection only
+/// (RFC 3501, 7.1), so a label would look saved and be gone at the next look.
+/// `list` is a flag list as `flag_list` writes it.
+fn kept_here(session: &Session, list: &str) -> Result<(), MailError> {
+    keeps(session.selected.as_ref(), list)
+}
+
+fn keeps(open: Option<&Selected>, list: &str) -> Result<(), MailError> {
+    let Some(open) = open else {
+        return Ok(());
+    };
+    let permanent = open.permanent.as_deref();
+    for flag in list
+        .trim_matches(|c| c == '(' || c == ')')
+        .split_whitespace()
+    {
+        if command::is_kept(permanent, flag) {
+            continue;
+        }
+        return Err(if flag.starts_with('\\') {
+            MailError::new("readonly", "The server does not allow that change here")
+        } else {
+            MailError::new("nolabels", "The server does not keep labels in this folder")
+        });
+    }
+    Ok(())
+}
+
 /// STORE on the folder that is already open.
 async fn store_set(
     session: &mut Session,
@@ -1255,15 +1327,20 @@ async fn store_set(
     add: &Option<String>,
     remove: &Option<String>,
 ) -> Result<(), MailError> {
+    writable(session)?;
+    if let Some(list) = add {
+        kept_here(session, list)?;
+    }
     for (sign, list) in [("+", add), ("-", remove)] {
         let Some(list) = list else { continue };
-        timed(COMMAND_TIMEOUT, "changing the message", async {
-            session
-                .uid_store(set, format!("{sign}FLAGS.SILENT {list}"))
-                .await?
-                .try_collect::<Vec<_>>()
-                .await
-        })
+        timed(
+            COMMAND_TIMEOUT,
+            "changing the message",
+            command::run(
+                session,
+                &format!("UID STORE {set} {sign}FLAGS.SILENT {list}"),
+            ),
+        )
         .await?;
     }
     Ok(())
@@ -1306,14 +1383,20 @@ pub(super) async fn has_capability(session: &mut Session, name: &str) -> Result<
         let answer = timed(
             COMMAND_TIMEOUT,
             "asking the server",
-            session.inner.capabilities(),
+            command::run(session, "CAPABILITY"),
         )
         .await?;
         session.capabilities = Some(
             answer
+                .data
                 .iter()
+                .filter_map(|response| match response.parsed() {
+                    Response::Capabilities(all) => Some(all),
+                    _ => None,
+                })
+                .flatten()
                 .filter_map(|c| match c {
-                    async_imap::types::Capability::Atom(name) => Some(name.to_ascii_uppercase()),
+                    Capability::Atom(name) => Some(name.to_ascii_uppercase()),
                     _ => None,
                 })
                 .collect(),
@@ -1325,25 +1408,46 @@ pub(super) async fn has_capability(session: &mut Session, name: &str) -> Result<
         .is_some_and(|known| known.contains(&name.to_ascii_uppercase())))
 }
 
-async fn expunge_uid(session: &mut Session, uid: u32) -> Result<(), MailError> {
-    expunge_set(session, &uid.to_string()).await
-}
-
-async fn expunge_set(session: &mut Session, set: &str) -> Result<(), MailError> {
-    // UID EXPUNGE removes only these messages. Without it, a plain EXPUNGE
-    // would also remove anything another client had marked deleted, so the
-    // messages are left marked and the server or that client removes them.
+/// Remove messages that were just marked \Deleted from the open folder.
+async fn expunge(session: &mut Session, uids: &[u32]) -> Result<(), MailError> {
+    let Some(set) = uid_set(uids) else {
+        return Ok(());
+    };
+    // UID EXPUNGE removes only these messages.
     if has_capability(session, "UIDPLUS").await? {
-        timed(COMMAND_TIMEOUT, "deleting the message", async {
-            session
-                .uid_expunge(set)
-                .await?
-                .try_collect::<Vec<_>>()
-                .await
-        })
+        timed(
+            COMMAND_TIMEOUT,
+            "deleting the message",
+            command::run(session, &format!("UID EXPUNGE {set}")),
+        )
+        .await?;
+        return Ok(());
+    }
+    // Without it there is only EXPUNGE, which removes every message marked
+    // deleted, including ones another mail app marked and its user may still
+    // want back. So it is sent only when these are the only ones marked.
+    // Otherwise they stay marked, which hides them from the lists here, and
+    // the server or the other app removes them.
+    let marked = timed(
+        COMMAND_TIMEOUT,
+        "deleting the message",
+        run_search(session, &["UID SEARCH DELETED".to_string()]),
+    )
+    .await?;
+    if only_ours(&marked, uids) {
+        timed(
+            COMMAND_TIMEOUT,
+            "deleting the message",
+            command::run(session, "EXPUNGE"),
+        )
         .await?;
     }
     Ok(())
+}
+
+/// Whether every message marked deleted in a folder is one of `ours`.
+fn only_ours(marked: &[u32], ours: &[u32]) -> bool {
+    marked.iter().all(|uid| ours.contains(uid))
 }
 
 /// Move a message, and say where it is now when that can be found out.
@@ -1354,6 +1458,7 @@ pub async fn move_message(
     destination: &str,
 ) -> Result<Option<Located>, MailError> {
     select(session, folder).await?;
+    writable(session)?;
     // Read before the move: afterwards the message is not here to ask about.
     let message_id = header_of(session, uid)
         .await?
@@ -1375,7 +1480,7 @@ pub async fn move_message(
         )
         .await?;
         store(session, folder, uid, &["\\Deleted".to_string()], &[]).await?;
-        expunge_uid(session, uid).await?;
+        expunge(session, &[uid]).await?;
     }
     // The move is done. Not finding the new copy is not a failed move.
     Ok(match message_id {
@@ -1390,7 +1495,7 @@ pub async fn delete_message(
     uid: u32,
 ) -> Result<(), MailError> {
     store(session, folder, uid, &["\\Deleted".to_string()], &[]).await?;
-    expunge_uid(session, uid).await
+    expunge(session, &[uid]).await
 }
 
 /// Remove several messages from one folder for good.
@@ -1399,11 +1504,11 @@ pub async fn delete_many(
     folder: &str,
     uids: &[u32],
 ) -> Result<(), MailError> {
-    let Some(set) = checked_uid_set(uids)? else {
+    if checked_uid_set(uids)?.is_none() {
         return Ok(());
-    };
+    }
     store_many(session, folder, uids, &["\\Deleted".to_string()], &[]).await?;
-    expunge_set(session, &set).await
+    expunge(session, uids).await
 }
 
 /// One message of a batch that was moved, and where it is now when that
@@ -1421,18 +1526,15 @@ async fn headers_of_set(
     session: &mut Session,
     set: &str,
 ) -> Result<Vec<(u32, Vec<u8>)>, MailError> {
-    let fetches: Vec<async_imap::types::Fetch> =
-        timed(COMMAND_TIMEOUT, "reading the messages", async {
-            session
-                .uid_fetch(set, "(UID BODY.PEEK[HEADER])")
-                .await?
-                .try_collect()
-                .await
-        })
-        .await?;
+    let fetches = timed(
+        COMMAND_TIMEOUT,
+        "reading the messages",
+        command::fetch(session, &format!("UID FETCH {set} (UID BODY.PEEK[HEADER])")),
+    )
+    .await?;
     Ok(fetches
         .iter()
-        .filter_map(|f| Some((f.uid?, f.header()?.to_vec())))
+        .filter_map(|f| Some((f.uid()?, f.header()?.to_vec())))
         .collect())
 }
 
@@ -1483,6 +1585,7 @@ pub async fn move_many(
         return Ok(Vec::new());
     };
     select(session, folder).await?;
+    writable(session)?;
     // Read before the move: afterwards the messages are not here to ask about.
     let mut sources: Vec<(u32, Option<String>)> = headers_of_set(session, &set)
         .await?
@@ -1517,7 +1620,7 @@ pub async fn move_many(
         )
         .await?;
         store_set(session, &set, &Some("(\\Deleted)".to_string()), &None).await?;
-        expunge_set(session, &set).await?;
+        expunge(session, uids).await?;
     }
 
     // The move is done. Not finding the new copies is not a failed move.
@@ -1805,8 +1908,11 @@ mod tests {
 
     #[test]
     fn a_search_is_written_from_its_fields() {
-        assert_eq!(one_line(|_| {}), "UID SEARCH ALL");
-        assert_eq!(one_line(|q| q.unseen = Some(true)), "UID SEARCH UNSEEN");
+        assert_eq!(one_line(|_| {}), "UID SEARCH UNDELETED");
+        assert_eq!(
+            one_line(|q| q.unseen = Some(true)),
+            "UID SEARCH UNSEEN UNDELETED"
+        );
         assert_eq!(
             one_line(|q| {
                 q.text = Some("quarterly report".into());
@@ -1814,15 +1920,15 @@ mod tests {
                 q.unseen = Some(true);
                 q.since = Some("2026-03-09".into());
             }),
-            "UID SEARCH TEXT \"quarterly report\" FROM \"ada@example.com\" UNSEEN SINCE 9-Mar-2026"
+            "UID SEARCH TEXT \"quarterly report\" FROM \"ada@example.com\" UNSEEN SINCE 9-Mar-2026 UNDELETED"
         );
         assert_eq!(
             one_line(|q| q.to = Some("bob".into())),
-            "UID SEARCH OR TO \"bob\" CC \"bob\""
+            "UID SEARCH OR TO \"bob\" CC \"bob\" UNDELETED"
         );
         assert_eq!(
             one_line(|q| q.has_attachment = Some(true)),
-            "UID SEARCH HEADER Content-Type \"multipart/mixed\""
+            "UID SEARCH HEADER Content-Type \"multipart/mixed\" UNDELETED"
         );
     }
 
@@ -1831,7 +1937,7 @@ mod tests {
         // A quote and a backslash stay inside the string.
         assert_eq!(
             one_line(|q| q.subject = Some(r#"say "hi" \ bye"#.into())),
-            r#"UID SEARCH SUBJECT "say \"hi\" \\ bye""#
+            r#"UID SEARCH SUBJECT "say \"hi\" \\ bye" UNDELETED"#
         );
         // A line break would start a second command.
         assert_eq!(
@@ -1866,7 +1972,7 @@ mod tests {
     fn a_search_in_another_script_is_sent_as_a_literal() {
         assert_eq!(
             query(|q| q.text = Some("réunion".into())).unwrap(),
-            vec!["UID SEARCH CHARSET UTF-8 TEXT {8}", "réunion"]
+            vec!["UID SEARCH CHARSET UTF-8 TEXT {8}", "réunion UNDELETED"]
         );
         // The count is bytes, not letters, and plain text stays quoted.
         assert_eq!(
@@ -1881,7 +1987,7 @@ mod tests {
                 "UID SEARCH CHARSET UTF-8 SUBJECT {6}",
                 "東京 FROM \"zoe\" OR TO {6}",
                 "renée CC {6}",
-                "renée UNSEEN",
+                "renée UNSEEN UNDELETED",
             ]
         );
     }
@@ -1903,6 +2009,70 @@ mod tests {
             assert_eq!(decode_name(&encode_name(name)), name);
         }
         assert_eq!(encode_name("Entwürfe"), "Entw&APw-rfe");
+    }
+
+    fn open_folder(read_only: bool, permanent: Option<&[&str]>) -> Selected {
+        Selected {
+            folder: "INBOX".into(),
+            uid_validity: Some(1),
+            read_only,
+            permanent: permanent.map(|all| all.iter().map(|f| f.to_string()).collect()),
+        }
+    }
+
+    #[test]
+    fn a_page_is_counted_over_the_messages_not_marked_deleted() {
+        // Nothing marked: the newest five, then the next five.
+        assert_eq!(page_positions(12, &[], 1, 5), vec![12, 11, 10, 9, 8]);
+        assert_eq!(page_positions(12, &[], 2, 5), vec![7, 6, 5, 4, 3]);
+        assert_eq!(page_positions(12, &[], 3, 5), vec![2, 1]);
+        assert!(page_positions(12, &[], 4, 5).is_empty());
+        // Marked ones are passed over and the page is still full.
+        assert_eq!(page_positions(12, &[9, 11, 12], 1, 5), vec![10, 8, 7, 6, 5]);
+        assert_eq!(page_positions(12, &[9, 11, 12], 2, 5), vec![4, 3, 2, 1]);
+        assert!(page_positions(12, &[9, 11, 12], 3, 5).is_empty());
+        // Every message marked, and an empty folder.
+        assert!(page_positions(3, &[1, 2, 3], 1, 5).is_empty());
+        assert!(page_positions(0, &[], 1, 5).is_empty());
+    }
+
+    #[test]
+    fn everything_marked_deleted_is_removed_only_when_it_is_all_ours() {
+        assert!(only_ours(&[4, 9], &[9, 4, 12]));
+        assert!(only_ours(&[], &[9]));
+        // Message 7 was marked by another mail app.
+        assert!(!only_ours(&[4, 7, 9], &[4, 9]));
+    }
+
+    #[test]
+    fn a_read_only_folder_is_not_sent_changes() {
+        let shared = open_folder(true, Some(&[]));
+        assert_eq!(takes_changes(Some(&shared)).unwrap_err().kind, "readonly");
+        assert!(takes_changes(Some(&open_folder(false, None))).is_ok());
+        assert!(takes_changes(None).is_ok());
+    }
+
+    #[test]
+    fn a_label_the_server_would_not_keep_is_refused_before_it_looks_saved() {
+        // Exchange: the system flags and nothing else.
+        let exchange = open_folder(
+            false,
+            Some(&["\\Seen", "\\Answered", "\\Flagged", "\\Deleted", "\\Draft"]),
+        );
+        assert!(keeps(Some(&exchange), "(\\Seen \\Flagged)").is_ok());
+        assert_eq!(
+            keeps(Some(&exchange), "(\\Seen Project)").unwrap_err().kind,
+            "nolabels"
+        );
+        // Dovecot, Gmail: any keyword.
+        let dovecot = open_folder(false, Some(&["\\Seen", "\\Deleted", "\\*"]));
+        assert!(keeps(Some(&dovecot), "(Project $Forwarded)").is_ok());
+        assert_eq!(
+            keeps(Some(&dovecot), "(\\Flagged)").unwrap_err().kind,
+            "readonly"
+        );
+        // A server that does not say keeps everything.
+        assert!(keeps(Some(&open_folder(false, None)), "(Project)").is_ok());
     }
 
     #[test]

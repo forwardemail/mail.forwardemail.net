@@ -22,6 +22,8 @@ const KINDS = new Set([
   'missing',
   'nofolder',
   'exists',
+  'readonly',
+  'nolabels',
   'server',
   'cert',
   'cert_changed',

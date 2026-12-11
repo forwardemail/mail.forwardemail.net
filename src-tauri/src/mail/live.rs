@@ -397,6 +397,64 @@ fn a_search_the_server_refuses_is_an_error_not_an_empty_answer() {
 
 #[test]
 #[ignore = "needs the test mail server: pnpm test:mail-engine"]
+fn a_command_the_server_refuses_is_an_error_and_the_connection_goes_on() {
+    run(async {
+        let mut s = fresh().await;
+        imap::select(&mut s, "INBOX").await.unwrap();
+        // Not something a server can be asked for. The library's own fetch
+        // reads this answer as "no such message".
+        let refused = super::command::fetch(&mut s, "UID FETCH 1 (UID NOSUCHITEM)").await;
+        assert_eq!(refused.err().map(|e| e.kind), Some("server"));
+        // A flag change on a message set the server cannot read.
+        let refused = super::command::run(&mut s, "UID STORE 0 +FLAGS.SILENT (\\Seen)").await;
+        assert!(refused.is_err());
+        // Nothing was left unread on the connection.
+        let page = imap::rows_for(&mut s, "INBOX", &[1, 2, 3]).await.unwrap();
+        assert_eq!(uids(&page), vec![3, 2, 1]);
+    });
+}
+
+#[test]
+#[ignore = "needs the test mail server: pnpm test:mail-engine"]
+fn a_message_marked_deleted_but_not_yet_removed_is_left_out() {
+    run(async {
+        let mut s = fresh().await;
+        // Another mail app deletes a message and has not tidied up yet.
+        let mut other = connect(PASSWORD).await.unwrap();
+        imap::store(&mut other, "INBOX", 2, &strings(&["\\Deleted"]), &[])
+            .await
+            .unwrap();
+
+        // A page of two is still two messages: the marked one is passed
+        // over, not counted, and the folder's count goes with the list.
+        let page = imap::rows(&mut s, "INBOX", 1, 2, &counter()).await.unwrap();
+        assert_eq!(uids(&page), vec![3, 1]);
+        assert_eq!((page.total, page.hidden), (2, 1));
+        let chosen = imap::rows_for(&mut s, "INBOX", &[1, 2, 3]).await.unwrap();
+        assert_eq!(uids(&chosen), vec![3, 1]);
+        assert!(imap::row(&mut s, "INBOX", 2).await.unwrap().is_none());
+        assert_eq!(
+            imap::all_uids(&mut s, "INBOX").await.unwrap().uids,
+            vec![1, 3]
+        );
+        assert_eq!(
+            find(&mut s, "INBOX", |q| q.unseen = Some(true)).await,
+            vec![3]
+        );
+
+        // Put back, it is a message again.
+        imap::store(&mut other, "INBOX", 2, &[], &strings(&["\\Deleted"]))
+            .await
+            .unwrap();
+        let page = imap::rows(&mut s, "INBOX", 1, 50, &counter())
+            .await
+            .unwrap();
+        assert_eq!(uids(&page), vec![3, 2, 1]);
+    });
+}
+
+#[test]
+#[ignore = "needs the test mail server: pnpm test:mail-engine"]
 fn fetches_the_rows_of_chosen_messages() {
     run(async {
         let mut session = fresh().await;

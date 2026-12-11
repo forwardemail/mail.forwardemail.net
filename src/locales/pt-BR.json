@@ -220,6 +220,8 @@
       "quota": "A caixa de correio no servidor está cheia.",
       "missing": "Essa pasta não está no servidor.",
       "nofolder": "A pasta de destino não está no servidor.",
+      "readonly": "Esta pasta pode ser lida, mas não alterada.",
+      "nolabels": "O servidor não guarda etiquetas nesta pasta.",
       "exists": "Já existe uma pasta com esse nome no servidor.",
       "server": "O servidor recusou isso.",
       "cert": "O certificado do servidor não é confiável para este computador.",

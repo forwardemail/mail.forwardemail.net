@@ -93,7 +93,7 @@ impl From<async_imap::error::Error> for MailError {
 /// `code: Some(TryCreate), info: Some("Mailbox doesn't exist")` or
 /// `code: None, info: Some("[OVERQUOTA] Quota exceeded")`. imap-proto parses
 /// only some codes; the others stay at the start of the text.
-fn refusal(raw: &str) -> MailError {
+pub(super) fn refusal(raw: &str) -> MailError {
     let info = server_words(raw);
     let (code, words) = split_code(raw, &info);
     let kind = match code.as_deref() {

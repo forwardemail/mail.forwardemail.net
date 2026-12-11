@@ -14,12 +14,11 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use async_imap::imap_proto::{BodyStructure, ContentEncoding, MessageSection, SectionPath};
-use base64::Engine;
-use futures_util::TryStreamExt;
-
+use super::command;
 use super::error::MailError;
 use super::imap::{self, Session};
+use async_imap::imap_proto::{BodyStructure, ContentEncoding, MessageSection, SectionPath};
+use base64::Engine;
 
 /// A message up to this size is fetched whole in one request.
 const WHOLE_UP_TO: u32 = 1024 * 1024;
@@ -298,24 +297,24 @@ pub async fn lean_or_whole(
     uid: u32,
 ) -> Result<Option<Read>, MailError> {
     imap::select(session, folder).await?;
-    let fetches: Vec<async_imap::types::Fetch> =
-        imap::timed(FETCH_TIMEOUT, "reading the message", async {
-            session
-                .uid_fetch(uid.to_string(), "(UID RFC822.SIZE BODYSTRUCTURE)")
-                .await?
-                .try_collect()
-                .await
-        })
-        .await?;
-    let Some(fetch) = fetches.iter().find(|f| f.uid == Some(uid)) else {
+    let fetches = imap::timed(
+        FETCH_TIMEOUT,
+        "reading the message",
+        command::fetch(
+            session,
+            &format!("UID FETCH {uid} (UID RFC822.SIZE BODYSTRUCTURE)"),
+        ),
+    )
+    .await?;
+    let Some(fetch) = fetches.iter().find(|f| f.uid() == Some(uid)) else {
         return Ok(None);
     };
     let root = fetch.bodystructure().map(node_from);
-    let wanted = match (&root, fetch.size) {
+    let wanted = match (&root, fetch.size()) {
         (Some(root), Some(size)) if size > WHOLE_UP_TO => plan(root),
         _ => None,
     };
-    let large = fetch.size.is_some_and(|size| size > WHOLE_UP_TO);
+    let large = fetch.size().is_some_and(|size| size > WHOLE_UP_TO);
     let (Some(root), Some(wanted)) = (root, wanted) else {
         if large {
             return Ok(Some(Read::Whole));
@@ -332,16 +331,13 @@ pub async fn lean_or_whole(
         }
     }
     let query = format!("({})", items.join(" "));
-    let fetches: Vec<async_imap::types::Fetch> =
-        imap::timed(FETCH_TIMEOUT, "downloading the message", async {
-            session
-                .uid_fetch(uid.to_string(), &query)
-                .await?
-                .try_collect()
-                .await
-        })
-        .await?;
-    let Some(fetch) = fetches.iter().find(|f| f.uid == Some(uid)) else {
+    let fetches = imap::timed(
+        FETCH_TIMEOUT,
+        "downloading the message",
+        command::fetch(session, &format!("UID FETCH {uid} {query}")),
+    )
+    .await?;
+    let Some(fetch) = fetches.iter().find(|f| f.uid() == Some(uid)) else {
         return Ok(None);
     };
     let mut pieces = Pieces {
@@ -388,19 +384,19 @@ pub async fn part(
         .collect::<Vec<_>>()
         .join(".");
     imap::select(session, folder).await?;
-    let fetches: Vec<async_imap::types::Fetch> =
-        imap::timed(FETCH_TIMEOUT, "downloading the attachment", async {
-            session
-                .uid_fetch(uid.to_string(), format!("(UID BODY.PEEK[{section}])"))
-                .await?
-                .try_collect()
-                .await
-        })
-        .await?;
+    let fetches = imap::timed(
+        FETCH_TIMEOUT,
+        "downloading the attachment",
+        command::fetch(
+            session,
+            &format!("UID FETCH {uid} (UID BODY.PEEK[{section}])"),
+        ),
+    )
+    .await?;
     let wanted = SectionPath::Part(path, None);
     Ok(fetches
         .iter()
-        .filter(|f| f.uid == Some(uid))
+        .filter(|f| f.uid() == Some(uid))
         .find_map(|f| f.section(&wanted).map(<[u8]>::to_vec)))
 }
 

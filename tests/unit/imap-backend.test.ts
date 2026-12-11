@@ -629,6 +629,57 @@ describe('ImapBackend', () => {
     expect(page.rows[0].id).toBe(imapMessageId({ uidValidity: 7, uid: 12, folder: 'INBOX' }));
   });
 
+  it('counts a folder as its lists show it, without the mail marked deleted', async () => {
+    // Another mail app marked one of the three messages deleted and has not
+    // removed it yet. The server still counts it; no list here shows it.
+    engine.mockImplementation(async (cmd: string) => {
+      if (cmd === 'mail_open') return 'h';
+      if (cmd === 'imap_folders') return FOLDERS;
+      if (cmd === 'imap_rows') {
+        return {
+          total: 2,
+          hidden: 1,
+          uidValidity: 7,
+          rows: [{ uid: 12, flags: [], header: encode(HEADER) }],
+        };
+      }
+      return undefined;
+    });
+    const backend = new ImapBackend(ALICE);
+    const inbox = async () => (await backend.listFolders()).find((f) => f.path === 'INBOX');
+    expect((await inbox())?.total).toBe(3);
+
+    const page = await backend.listMessages({ folder: 'INBOX', page: 1, limit: 50 });
+    expect(page.total).toBe(2);
+    // The sync compares the two counts, so they have to agree.
+    expect((await inbox())?.total).toBe(2);
+
+    // The other app tidied up: the folder's own count is right again.
+    engine.mockImplementation(async (cmd: string) => {
+      if (cmd === 'mail_open') return 'h';
+      if (cmd === 'imap_folders') return [{ ...FOLDERS[0], total: 2 }, ...FOLDERS.slice(1)];
+      if (cmd === 'imap_rows') return { total: 2, hidden: 0, uidValidity: 7, rows: [] };
+      return undefined;
+    });
+    await backend.listMessages({ folder: 'INBOX', page: 1, limit: 50 });
+    expect((await inbox())?.total).toBe(2);
+  });
+
+  it('does not send again a change the server will never take', () => {
+    // A read-only folder, or a label on a server that keeps none: the change
+    // is put back in the list, not queued to be refused over and over.
+    expect(new MailEngineError('readonly', 'no').status).toBe(422);
+    expect(new MailEngineError('nolabels', 'no').status).toBe(422);
+    expect(imapSignInErrorText({ kind: 'readonly' })).toBe(
+      'This folder can be read but not changed.',
+    );
+    expect(imapSignInErrorText({ kind: 'nolabels' })).toBe(
+      'The server does not keep labels in this folder.',
+    );
+    // A refusal with no reason given may pass, so it is still tried again.
+    expect(new MailEngineError('server', 'no').status).toBeUndefined();
+  });
+
   it('returns a message source with the metadata the reader needs', async () => {
     const source = `${HEADER.trimEnd()}\r\n\r\nGrüße aus Köln\r\n`;
     engine.mockImplementation(async (cmd: string) => {

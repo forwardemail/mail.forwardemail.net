@@ -9,6 +9,8 @@ import { isTauriDesktop } from '../utils/platform.js';
 /**
  * kind: auth, tls, timeout, network, dns, refused, closed, local, rate, server,
  * input, missing, nofolder, exists, quota, stale, handle, forbidden, disabled,
+ * readonly (the folder, or that flag in it, cannot be changed), nolabels (the
+ * folder keeps no keywords),
  * and from a send: rejected, recipient, busy,
  * unsupported, unconfirmed
  */
@@ -34,7 +36,8 @@ export class MailEngineError extends Error {
     // another message, so the message the id meant is gone from there.
     if (kind === 'missing' || kind === 'stale') this.status = 404;
     // The server will say the same thing again, so nothing retries these.
-    if (['rejected', 'recipient', 'input', 'unsupported'].includes(kind)) this.status = 422;
+    const final = ['rejected', 'recipient', 'input', 'unsupported', 'readonly', 'nolabels'];
+    if (final.includes(kind)) this.status = 422;
     if (kind === 'rate' || kind === 'busy') this.status = 429;
     if (kind === 'unconfirmed') this.isClientTimeout = true;
   }

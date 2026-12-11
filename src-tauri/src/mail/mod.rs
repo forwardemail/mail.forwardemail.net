@@ -16,6 +16,7 @@
 //! - no command returns a password
 
 mod autoconfig;
+mod command;
 mod dav;
 mod diagnose;
 mod error;
