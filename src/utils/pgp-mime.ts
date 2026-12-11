@@ -39,6 +39,8 @@ export interface OuterHeaders {
 }
 
 const CRLF = '\r\n';
+/** RFC 5322 section 2.1.1: a line should stay within 78 characters. */
+const LINE_LIMIT = 78;
 
 let boundarySeq = 0;
 
@@ -96,10 +98,84 @@ export function encodeHeaderValue(value: string): string {
   const str = stripHeaderControls(value);
   if (!str) return '';
   if (/^[\x20-\x7E]*$/.test(str)) return str;
-  const bytes = new TextEncoder().encode(str);
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return `=?UTF-8?B?${btoa(binary)}?=`;
+  // An encoded-word may be 75 characters at most (RFC 2047 section 2), so a
+  // long value is a run of short ones with a space between, which a reader
+  // joins back together. 42 bytes is 56 base64 characters: with the wrapping
+  // and "Subject: " in front that still fits one line.
+  const encoder = new TextEncoder();
+  const words: string[] = [];
+  let chunk: number[] = [];
+  const flush = () => {
+    if (chunk.length) words.push(`=?UTF-8?B?${btoa(String.fromCharCode(...chunk))}?=`);
+    chunk = [];
+  };
+  // Whole characters only: an encoded-word must not split one.
+  for (const char of Array.from(str)) {
+    const bytes = encoder.encode(char);
+    if (chunk.length + bytes.length > 42) flush();
+    chunk.push(...bytes);
+  }
+  flush();
+  return words.join(' ');
+}
+
+/**
+ * An address with its domain in the ASCII form every server takes
+ * ("bücher.example" is "xn--bcher-kva.example", RFC 5891). Without this a
+ * message to such a domain needs a server with SMTPUTF8, and most refuse it.
+ * The part before the @ is left alone: only the receiving server may read it.
+ */
+export function asciiDomain(address: string): string {
+  const at = address.lastIndexOf('@');
+  const domain = address.slice(at + 1);
+  // eslint-disable-next-line no-control-regex
+  if (at < 0 || /^[\x00-\x7F]*$/.test(domain) || /[\s/?#:@\\[\]]/.test(domain)) return address;
+  try {
+    const host = new URL(`http://${domain}`).hostname;
+    return /^[a-z0-9.-]+$/.test(host) ? `${address.slice(0, at + 1)}${host}` : address;
+  } catch {
+    return address;
+  }
+}
+
+/** Wrap a header at its spaces so no line runs past the limit. */
+export function foldAtSpaces(line: string): string {
+  if (line.length <= LINE_LIMIT) return line;
+  const out: string[] = [];
+  let current = '';
+  for (const word of line.split(' ')) {
+    if (current && current.length + 1 + word.length > LINE_LIMIT) {
+      out.push(current);
+      current = word;
+    } else {
+      current = current ? `${current} ${word}` : word;
+    }
+  }
+  if (current) out.push(current);
+  return out.join(`${CRLF} `);
+}
+
+/** The Subject header, encoded and wrapped as needed. */
+export function subjectLine(subject: string | undefined): string {
+  return foldAtSpaces(`Subject: ${encodeHeaderValue(subject || '')}`);
+}
+
+/** An address header: on one line when it fits, else one address a line. */
+export function addressLine(name: string, addresses: string[]): string {
+  const entries = addresses.map((entry) => encodeAddressList([entry])).filter(Boolean);
+  const oneLine = `${name}: ${entries.join(', ')}`;
+  if (oneLine.length <= LINE_LIMIT) return oneLine;
+  return entries
+    .map((entry, i) =>
+      foldAtSpaces(`${i ? '' : `${name}: `}${entry}${i < entries.length - 1 ? ',' : ''}`),
+    )
+    .join(`${CRLF} `);
+}
+
+/** A header with parameters: on one line when it fits, else one parameter a line. */
+function paramLine(value: string, params: string[]): string {
+  const oneLine = [value, ...params].join('; ');
+  return oneLine.length <= LINE_LIMIT ? oneLine : [value, ...params].join(`;${CRLF} `);
 }
 
 /** Encode an address list, leaving the addr-spec alone and encoding display names. */
@@ -108,8 +184,9 @@ export function encodeAddressList(addresses: string[] | undefined): string {
     .map((entry) => {
       const clean = stripHeaderControls(entry);
       const match = clean.match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
-      if (!match) return clean.trim();
-      const [, name, addr] = match;
+      if (!match) return asciiDomain(clean.trim());
+      const [, name, rawAddr] = match;
+      const addr = asciiDomain(rawAddr.trim());
       if (!name) return addr;
       const stripped = name.replace(/^"|"$/g, '').replace(/\\"/g, '"');
       const encoded = encodeHeaderValue(stripped);
@@ -187,10 +264,10 @@ export function buildInnerMime(parts: MessageParts): string {
     const type = safeContentType(att.contentType);
     const cid = cidOf(att);
     return [
-      `Content-Type: ${type}; name="${encodeHeaderValue(filename)}"`,
+      paramLine(`Content-Type: ${type}`, [`name="${encodeHeaderValue(filename)}"`]),
       'Content-Transfer-Encoding: base64',
       cid ? `Content-ID: <${cid}>` : null,
-      `Content-Disposition: ${cid ? 'inline' : 'attachment'}; ${filenameParam(filename)}`,
+      paramLine(`Content-Disposition: ${cid ? 'inline' : 'attachment'}`, [filenameParam(filename)]),
       '',
       wrapBase64(att.content || ''),
     ]
@@ -199,7 +276,13 @@ export function buildInnerMime(parts: MessageParts): string {
   };
   const multipart = (subtype: string, label: string, sections: string[], param = ''): string => {
     const boundary = makeBoundary(label);
-    const chunks = [`Content-Type: multipart/${subtype}; boundary="${boundary}"${param}`, ''];
+    const chunks = [
+      paramLine(`Content-Type: multipart/${subtype}`, [
+        `boundary="${boundary}"`,
+        ...(param ? [param] : []),
+      ]),
+      '',
+    ];
     for (const section of sections) chunks.push(`--${boundary}`, section);
     chunks.push(`--${boundary}--`);
     return chunks.join(CRLF);
@@ -239,7 +322,7 @@ export function buildInnerMime(parts: MessageParts): string {
       'related',
       'rel',
       [body, ...embedded.map(attachmentPart)],
-      `; type="${rootType}"`,
+      `type="${rootType}"`,
     );
   }
   if (!attached.length) return body;
@@ -259,18 +342,21 @@ function outerHeaderLines(headers: OuterHeaders): string[] {
   const lines: string[] = [
     'MIME-Version: 1.0',
     `Date: ${date.toUTCString().replace(/GMT$/, '+0000')}`,
-    `From: ${encodeAddressList([headers.from])}`,
+    addressLine('From', [headers.from]),
   ];
-  if (headers.to?.length) lines.push(`To: ${encodeAddressList(headers.to)}`);
-  if (headers.cc?.length) lines.push(`Cc: ${encodeAddressList(headers.cc)}`);
-  if (headers.replyTo) lines.push(`Reply-To: ${encodeAddressList([headers.replyTo])}`);
-  lines.push(`Subject: ${encodeHeaderValue(headers.subject || '')}`);
+  // Wrapped like any other message: a long list of people or a long thread
+  // on one line can pass the 998 characters a server has to accept, and it
+  // may then refuse the message or cut the line.
+  if (headers.to?.length) lines.push(addressLine('To', headers.to));
+  if (headers.cc?.length) lines.push(addressLine('Cc', headers.cc));
+  if (headers.replyTo) lines.push(addressLine('Reply-To', [headers.replyTo]));
+  lines.push(subjectLine(headers.subject));
   const messageId = stripHeaderControls(headers.messageId).trim();
   const inReplyTo = stripHeaderControls(headers.inReplyTo).trim();
   const references = stripHeaderControls(headers.references).trim();
   if (messageId) lines.push(`Message-ID: ${messageId}`);
-  if (inReplyTo) lines.push(`In-Reply-To: ${inReplyTo}`);
-  if (references) lines.push(`References: ${references}`);
+  if (inReplyTo) lines.push(foldAtSpaces(`In-Reply-To: ${inReplyTo}`));
+  if (references) lines.push(foldAtSpaces(`References: ${references}`));
   return lines;
 }
 
@@ -279,7 +365,10 @@ export function buildPgpMimeMessage(armored: string, headers: OuterHeaders): str
   const lines = outerHeaderLines(headers);
 
   lines.push(
-    `Content-Type: multipart/encrypted; protocol="application/pgp-encrypted"; boundary="${boundary}"`,
+    paramLine('Content-Type: multipart/encrypted', [
+      'protocol="application/pgp-encrypted"',
+      `boundary="${boundary}"`,
+    ]),
     '',
     'This is an OpenPGP/MIME encrypted message (RFC 3156).',
     '',
@@ -324,7 +413,11 @@ export function buildPgpSignedMessage(
   const safeMicalg = /^pgp-[a-z0-9-]+$/.test(micalg) ? micalg : 'pgp-sha256';
   const lines = outerHeaderLines(headers);
   lines.push(
-    `Content-Type: multipart/signed; micalg="${safeMicalg}"; protocol="application/pgp-signature"; boundary="${boundary}"`,
+    paramLine('Content-Type: multipart/signed', [
+      `micalg="${safeMicalg}"`,
+      'protocol="application/pgp-signature"',
+      `boundary="${boundary}"`,
+    ]),
     '',
     'This is an OpenPGP/MIME signed message (RFC 3156).',
     `--${boundary}`,

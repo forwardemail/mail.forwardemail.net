@@ -810,8 +810,9 @@ const UNCONFIRMED_SEND_MESSAGE =
 const STALE_SENDING_MARGIN_MS = 90 * 1000;
 // An SMTP send has no single timeout: connecting, handing the message over
 // and waiting for the server to accept it each have their own, and a server
-// may scan a large message for minutes before it answers.
-const SMTP_SEND_MAX_MS = 12 * 60 * 1000;
+// may scan a large message for minutes before it answers. The engine allows
+// ten minutes for the upload and ten for that answer (smtp.rs).
+const SMTP_SEND_MAX_MS = 25 * 60 * 1000;
 const getStaleSendingMs = (item) =>
   (transportForItem(item) === 'forwardemail'
     ? getRequestTimeout('Emails', item?.emailData)

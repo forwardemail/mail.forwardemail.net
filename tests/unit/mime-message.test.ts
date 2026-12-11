@@ -260,3 +260,69 @@ describe('bareAddress', () => {
     expect(bareAddress(' ada@example.com ')).toBe('ada@example.com');
   });
 });
+
+describe('addresses in a domain with non-English letters', () => {
+  const built = () =>
+    buildMimeMessage({
+      ...base,
+      from: 'Jörg Müller <joerg@müller.example>',
+      to: ['Bücherei <info@bücher.example>'],
+      cc: ['anna@straße.example'],
+    });
+
+  it('go to the server in the ASCII form of the domain, which needs no SMTPUTF8', () => {
+    const { from, recipients } = built();
+    expect(from).toBe('joerg@xn--mller-kva.example');
+    expect(recipients).toEqual(['info@xn--bcher-kva.example', 'anna@xn--strae-oqa.example']);
+  });
+
+  it('are written the same way in the headers, which then hold no raw UTF-8', async () => {
+    const { raw } = built();
+    expect(isAscii(headerBlock(raw))).toBe(true);
+    const parsed = await parse(raw);
+    expect(parsed.from).toEqual({ name: 'Jörg Müller', address: 'joerg@xn--mller-kva.example' });
+    expect(parsed.to).toEqual([{ name: 'Bücherei', address: 'info@xn--bcher-kva.example' }]);
+    expect(parsed.cc).toEqual([{ name: '', address: 'anna@xn--strae-oqa.example' }]);
+  });
+
+  it('leave the part before the @ as it was typed', () => {
+    expect(bareAddress('josé@correo.example')).toBe('josé@correo.example');
+    expect(bareAddress('josé@españa.example')).toBe('josé@xn--espaa-rta.example');
+  });
+
+  it('leave an address alone when its domain is not one', () => {
+    expect(bareAddress('ada@exa mple.ü')).toBe('ada@exa mple.ü');
+    expect(bareAddress('ada@[192.0.2.1]')).toBe('ada@[192.0.2.1]');
+  });
+});
+
+describe('a long display name', () => {
+  it('is encoded in pieces short enough to be valid, and reads back whole', async () => {
+    const name = 'Αλέξανδρος Παπαδόπουλος, Τμήμα Εξυπηρέτησης Πελατών και Τεχνικής Υποστήριξης';
+    const built = buildMimeMessage({ ...base, to: [`"${name}" <support@example.gr>`] });
+    const lines = headerBlock(built.raw).split('\r\n');
+    expect(lines.every((line) => line.length <= 78)).toBe(true);
+    // RFC 2047 section 2: an encoded-word is 75 characters at most.
+    const words = headerBlock(built.raw).match(/=\?UTF-8\?B\?[^?]+\?=/g) || [];
+    expect(words.length).toBeGreaterThan(1);
+    expect(words.every((word) => word.length <= 75)).toBe(true);
+    const parsed = await parse(built.raw);
+    expect(parsed.to).toEqual([{ name, address: 'support@example.gr' }]);
+  });
+});
+
+describe('an attachment with a long name', () => {
+  it('has the name on a line of its own, and keeps it whole', async () => {
+    const filename = 'Quarterly results and forecast for the northern region, final version 3.pdf';
+    const built = buildMimeMessage({
+      ...base,
+      attachments: [{ filename, contentType: 'application/pdf', content: 'JVBERi0xLjQK' }],
+    });
+    expect(text(built.raw)).toContain(
+      `Content-Disposition: attachment;\r\n filename="${filename}"\r\n`,
+    );
+    expect(text(built.raw)).toContain(`Content-Type: application/pdf;\r\n name="${filename}"\r\n`);
+    const parsed = await parse(built.raw);
+    expect(parsed.attachments.map((a) => a.filename)).toEqual([filename]);
+  });
+});

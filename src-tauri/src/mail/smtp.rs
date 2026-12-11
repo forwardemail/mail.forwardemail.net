@@ -23,10 +23,22 @@ use super::net;
 /// An outgoing server is described by the same fields as an incoming one.
 pub type SmtpSettings = ImapSettings;
 
+/// The greeting, EHLO and sign-in. Shorter than RFC 5321 asks for (five
+/// minutes), because a person is waiting on these when settings are tested.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(60);
-/// Servers scan a message before they answer, so the last reply gets longer.
-const ACCEPT_TIMEOUT: Duration = Duration::from_secs(300);
-const WRITE_TIMEOUT: Duration = Duration::from_secs(300);
+// The waits of RFC 5321 section 4.5.3.2. A server may look up each recipient
+// before it answers, and scans the whole message before it accepts it.
+const ENVELOPE_TIMEOUT: Duration = Duration::from_secs(300);
+const DATA_TIMEOUT: Duration = Duration::from_secs(120);
+const ACCEPT_TIMEOUT: Duration = Duration::from_secs(600);
+/// How long one piece of the message may take to leave before the
+/// connection counts as stuck.
+const BLOCK_TIMEOUT: Duration = Duration::from_secs(180);
+const BLOCK: usize = 64 * 1024;
+/// How long the whole message may take to upload. The outbox waits this
+/// long, and the wait for the answer, before it takes a send for abandoned
+/// (outbox-service.js, SMTP_SEND_MAX_MS).
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 const MAX_REPLY_LINES: usize = 64;
 const MAX_LINE: u64 = 2048;
 pub const MAX_RECIPIENTS: usize = 500;
@@ -61,6 +73,20 @@ impl Reply {
             _ => "busy",
         };
         MailError::new(kind, format!("{} {}", self.code, self.text()))
+    }
+
+    /// The server did not take one recipient. 5xx is final: the address is
+    /// wrong or not allowed. 4xx is for now (greylisting, a full mailbox, a
+    /// server that is busy), so the message is worth sending again later.
+    fn recipient_refusal(&self, index: usize) -> MailError {
+        let text = format!("{} {}", self.code, self.text());
+        if (400..500).contains(&self.code) {
+            return MailError {
+                recipient: Some(index),
+                ..MailError::new("busy", text)
+            };
+        }
+        MailError::recipient(index, text)
     }
 }
 
@@ -164,7 +190,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Conn<S> {
 
     async fn write(&mut self, bytes: &[u8]) -> Result<(), MailError> {
         let io = self.io.get_mut();
-        tokio::time::timeout(WRITE_TIMEOUT, async {
+        tokio::time::timeout(BLOCK_TIMEOUT, async {
             io.write_all(bytes).await?;
             io.flush().await
         })
@@ -173,9 +199,27 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Conn<S> {
         .map_err(MailError::from)
     }
 
+    /// Send something long a piece at a time. Each piece has its own wait,
+    /// so a large message on a slow line is not cut off while it is still
+    /// moving, only when it stops.
+    async fn write_all(&mut self, bytes: &[u8]) -> Result<(), MailError> {
+        tokio::time::timeout(UPLOAD_TIMEOUT, async {
+            for block in bytes.chunks(BLOCK) {
+                self.write(block).await?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|_| MailError::timeout("sending to the server"))?
+    }
+
     pub(super) async fn command(&mut self, line: &str) -> Result<Reply, MailError> {
+        self.command_within(line, REPLY_TIMEOUT).await
+    }
+
+    async fn command_within(&mut self, line: &str, limit: Duration) -> Result<Reply, MailError> {
         self.write(format!("{line}\r\n").as_bytes()).await?;
-        self.read_reply(REPLY_TIMEOUT).await
+        self.read_reply(limit).await
     }
 
     /// The stream back, to upgrade it to TLS. Anything the server sent after
@@ -228,6 +272,10 @@ pub(super) async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
     let wrong = |reply: &Reply| {
         let kind = if reply.sending_turned_off() {
             "smtp_off"
+        } else if (400..500).contains(&reply.code) {
+            // 454 and its kind: the server could not check the password just
+            // now. Asking the person to sign in again would be wrong.
+            "busy"
         } else {
             "auth"
         };
@@ -295,8 +343,12 @@ pub fn valid_address(address: &str) -> bool {
             .any(|c| c.is_control() || c.is_whitespace() || c == '<' || c == '>')
 }
 
+/// The line that ends a message.
+const END_OF_DATA: &[u8] = b".\r\n";
+
 /// The message as it goes on the wire: every line ends CRLF, and a line that
 /// starts with a dot gets a second one so it cannot end the message early.
+/// The last line is END_OF_DATA.
 fn wire_body(message: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(message.len() + message.len() / 40 + 8);
     let mut at_line_start = true;
@@ -322,7 +374,7 @@ fn wire_body(message: &[u8]) -> Vec<u8> {
     if !at_line_start {
         out.extend_from_slice(b"\r\n");
     }
-    out.extend_from_slice(b".\r\n");
+    out.extend_from_slice(END_OF_DATA);
     out
 }
 
@@ -373,7 +425,7 @@ pub(super) async fn deliver<S: AsyncRead + AsyncWrite + Unpin>(
         }
         mail.push_str(" SMTPUTF8");
     }
-    let reply = conn.command(&mail).await?;
+    let reply = conn.command_within(&mail, ENVELOPE_TIMEOUT).await?;
     if reply.code != 250 {
         return Err(reply.refusal());
     }
@@ -381,20 +433,26 @@ pub(super) async fn deliver<S: AsyncRead + AsyncWrite + Unpin>(
     // One refused recipient stops the whole message. Sending to the rest
     // would leave the writer believing everyone got it.
     for (index, recipient) in recipients.iter().enumerate() {
-        let reply = conn.command(&format!("RCPT TO:<{recipient}>")).await?;
+        let reply = conn
+            .command_within(&format!("RCPT TO:<{recipient}>"), ENVELOPE_TIMEOUT)
+            .await?;
         if reply.code != 250 && reply.code != 251 {
             let _ = conn.command("RSET").await;
-            return Err(MailError::recipient(
-                index,
-                format!("{} {}", reply.code, reply.text()),
-            ));
+            return Err(reply.recipient_refusal(index));
         }
     }
 
-    let reply = conn.command("DATA").await?;
+    let reply = conn.command_within("DATA", DATA_TIMEOUT).await?;
     if reply.code != 354 {
         return Err(reply.refusal());
     }
+
+    // A server only has a message once it has read the line that ends it
+    // (RFC 5321 section 4.1.1.4). If the connection fails before that line
+    // is sent, nothing was delivered and sending again is safe.
+    let wire = wire_body(message);
+    let (body, end) = wire.split_at(wire.len() - END_OF_DATA.len());
+    conn.write_all(body).await?;
 
     // From here the server may have the message even if we never hear back.
     let unconfirmed = |err: MailError| {
@@ -407,7 +465,7 @@ pub(super) async fn deliver<S: AsyncRead + AsyncWrite + Unpin>(
             err
         }
     };
-    conn.write(&wire_body(message)).await.map_err(unconfirmed)?;
+    conn.write(end).await.map_err(unconfirmed)?;
     let reply = conn.read_reply(ACCEPT_TIMEOUT).await.map_err(unconfirmed)?;
     if reply.code != 250 {
         return Err(reply.refusal());
@@ -493,7 +551,10 @@ pub async fn send(
 ) -> Result<(), MailError> {
     let (mut conn, caps) = open(settings).await?;
     let result = deliver(&mut conn, &caps, from, recipients, message).await;
-    if result.is_ok() {
+    // Say goodbye whenever the server is still there to hear it, also after
+    // it refused the message (RFC 5321 section 4.1.1.10).
+    let gone = matches!(&result, Err(err) if err.is_connection() || err.kind == "unconfirmed");
+    if !gone {
         quit(&mut conn).await;
     }
     result
@@ -833,6 +894,106 @@ mod tests {
             let sent = script.await.unwrap();
             assert!(sent.ends_with("RSET\r\n"), "{sent}");
             assert!(!sent.contains("DATA"), "{sent}");
+        });
+    }
+
+    #[test]
+    fn a_recipient_refused_for_now_can_be_sent_again_later() {
+        run(async {
+            let (client, server) = tokio::io::duplex(4096);
+            // Greylisting, as Postfix with postgrey answers a first attempt.
+            let script = tokio::spawn(serve(
+                server,
+                "",
+                vec![
+                    "250 2.1.0 Ok\r\n",
+                    "450 4.2.0 <bob@example.org>: Recipient address rejected: Greylisted, see http://postgrey.schweikert.ch/help/example.org.html\r\n",
+                    "250 2.0.0 Ok\r\n",
+                ],
+            ));
+            let mut conn = Conn::new(client);
+            let err = deliver(
+                &mut conn,
+                &all_caps(),
+                "ada@example.com",
+                &to(&["bob@example.org"]),
+                b"Subject: Hi\r\n\r\nHello\r\n",
+            )
+            .await
+            .unwrap_err();
+            // Not "recipient": that kind tells the outbox to give up.
+            assert_eq!(err.kind, "busy");
+            assert_eq!(err.recipient, Some(0));
+            assert!(err.message.starts_with("450 4.2.0"), "{}", err.message);
+            drop(conn);
+            let sent = script.await.unwrap();
+            assert!(sent.ends_with("RSET\r\n"), "{sent}");
+            assert!(!sent.contains("DATA"), "{sent}");
+        });
+    }
+
+    #[test]
+    fn a_server_that_cannot_check_the_password_just_now_is_not_a_wrong_password() {
+        run(async {
+            let (client, server) = tokio::io::duplex(4096);
+            tokio::spawn(serve(
+                server,
+                "",
+                vec!["454 4.7.0 Temporary authentication failure: Connection lost to authentication server\r\n"],
+            ));
+            let mut conn = Conn::new(client);
+            let err = authenticate(&mut conn, &all_caps(), "ada", "s3cret", Auth::Password)
+                .await
+                .unwrap_err();
+            assert_eq!(err.kind, "busy");
+        });
+    }
+
+    #[test]
+    fn a_connection_lost_part_way_through_the_message_sent_nothing() {
+        run(async {
+            // Room for the commands but not for the message, so the upload
+            // stops when the server goes away in the middle of it.
+            let (client, mut server) = tokio::io::duplex(1024);
+            let script = tokio::spawn(async move {
+                let mut seen = Vec::new();
+                let mut buf = [0u8; 256];
+                for reply in ["250 ok\r\n", "250 ok\r\n", "354 go ahead\r\n"] {
+                    while !seen.ends_with(b"\r\n") {
+                        let n = server.read(&mut buf).await.unwrap();
+                        seen.extend_from_slice(&buf[..n]);
+                    }
+                    seen.clear();
+                    server.write_all(reply.as_bytes()).await.unwrap();
+                }
+                // Read a little of the message, then hang up.
+                let n = server.read(&mut buf).await.unwrap();
+                drop(server);
+                n
+            });
+            let mut conn = Conn::new(client);
+            let mut message = b"Subject: Photos\r\n\r\n".to_vec();
+            message.extend(
+                std::iter::repeat_n(b"QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=\r\n", 4000).flatten(),
+            );
+            let caps = Capabilities {
+                auth_plain: true,
+                ..Capabilities::default()
+            };
+            let err = deliver(
+                &mut conn,
+                &caps,
+                "ada@example.com",
+                &to(&["bob@example.org"]),
+                &message,
+            )
+            .await
+            .unwrap_err();
+            assert!(script.await.unwrap() > 0);
+            // The line that ends the message never left, so the server has
+            // nothing to deliver. "unconfirmed" would stop the outbox from
+            // trying again and tell the writer it may have been sent.
+            assert!(err.is_connection(), "{}", err.kind);
         });
     }
 

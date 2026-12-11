@@ -176,6 +176,22 @@ describe('a Forward Email account with its own outgoing server', () => {
     expect(h.remoteRequest.mock.calls.filter(([action]) => action === 'MessageCreate')).toEqual([]);
   });
 
+  it('tries again later when the server will not take an address just now', async () => {
+    // A greylisting server turns a first attempt away and takes the second.
+    failSend = new MailEngineError('busy', '450 4.2.0 Greylisted, try again later', 0);
+    await queueEmail(email, { skipProcess: true });
+    await processOutbox();
+
+    expect(item()).toMatchObject({ status: 'pending', retryCount: 1 });
+    expect(item().lastError).toBe(
+      'The server did not take charles@example.org for now: 450 4.2.0 Greylisted, try again later',
+    );
+    failSend = null;
+    h.outbox.set(String(item().id), { ...item(), nextRetryAt: Date.now() - 1 });
+    expect(await processOutbox()).toMatchObject({ sent: 1 });
+    expect(item().status).toBe('sent');
+  });
+
   it('does not resend a message the server may already have', async () => {
     failSend = new MailEngineError('unconfirmed', 'The server did not confirm the message.');
     await queueEmail(email, { skipProcess: true });

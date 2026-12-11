@@ -28,12 +28,15 @@ export async function sendThroughSmtp(
     await smtpSend(account, { from: built.from, recipients: built.recipients, raw: built.raw });
   } catch (err) {
     // The engine keeps addresses out of its messages; say which one here.
-    if (err instanceof MailEngineError && err.kind === 'recipient') {
-      const address = built.recipients[err.recipient ?? -1];
-      if (address) {
+    // "recipient" is a refusal for good. "busy" with a recipient is one for
+    // now (greylisting, a full mailbox), which the outbox tries again.
+    if (err instanceof MailEngineError && typeof err.recipient === 'number') {
+      const address = built.recipients[err.recipient];
+      const forNow = err.kind === 'busy';
+      if (address && (forNow || err.kind === 'recipient')) {
         throw new MailEngineError(
-          'recipient',
-          `The server refused ${address}: ${err.message}`,
+          err.kind,
+          `The server ${forNow ? 'did not take' : 'refused'} ${address}${forNow ? ' for now' : ''}: ${err.message}`,
           err.recipient,
         );
       }

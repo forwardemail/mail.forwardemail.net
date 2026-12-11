@@ -10,15 +10,16 @@
  */
 
 import {
+  addressLine,
+  asciiDomain,
   buildInnerMime,
-  encodeAddressList,
-  encodeHeaderValue,
+  foldAtSpaces,
   stripHeaderControls,
+  subjectLine,
   type MimeAttachment,
 } from './pgp-mime';
 
 const CRLF = '\r\n';
-const LINE_LIMIT = 78;
 
 export interface OutgoingEmail {
   from?: string;
@@ -59,58 +60,8 @@ const list = (value: string[] | string | undefined): string[] =>
 export function bareAddress(entry: string): string {
   const clean = stripHeaderControls(entry).trim();
   const bracketed = /<([^<>]+)>\s*$/.exec(clean);
-  return (bracketed ? bracketed[1] : clean).trim();
-}
-
-/** Wrap a header at its spaces so no line runs past the limit. */
-function foldAtSpaces(line: string): string {
-  if (line.length <= LINE_LIMIT) return line;
-  const out: string[] = [];
-  let current = '';
-  for (const word of line.split(' ')) {
-    if (current && current.length + 1 + word.length > LINE_LIMIT) {
-      out.push(current);
-      current = word;
-    } else {
-      current = current ? `${current} ${word}` : word;
-    }
-  }
-  if (current) out.push(current);
-  return out.join(`${CRLF} `);
-}
-
-/**
- * A subject that is not plain ASCII, as a run of short encoded-words. One
- * long encoded-word cannot be wrapped, and a server may refuse the line.
- */
-function subjectLine(subject: string): string {
-  const clean = stripHeaderControls(subject);
-  if (/^[\x20-\x7E]*$/.test(clean)) return foldAtSpaces(`Subject: ${clean}`);
-  const encoder = new TextEncoder();
-  const words: string[] = [];
-  let chunk = '';
-  let size = 0;
-  // Whole characters only: an encoded-word must not split one.
-  for (const char of Array.from(clean)) {
-    const bytes = encoder.encode(char).length;
-    // 42 bytes is 56 base64 characters: with the encoded-word wrapping and
-    // "Subject: " on the first line, that stays inside the line limit.
-    if (chunk && size + bytes > 42) {
-      words.push(encodeHeaderValue(chunk));
-      chunk = '';
-      size = 0;
-    }
-    chunk += char;
-    size += bytes;
-  }
-  if (chunk) words.push(encodeHeaderValue(chunk));
-  return `Subject: ${words.join(`${CRLF} `)}`;
-}
-
-function addressLine(name: string, addresses: string[]): string {
-  const entries = addresses.map((entry) => encodeAddressList([entry])).filter(Boolean);
-  const oneLine = `${name}: ${entries.join(', ')}`;
-  return oneLine.length <= LINE_LIMIT ? oneLine : `${name}: ${entries.join(`,${CRLF} `)}`;
+  // The envelope takes the same ASCII form of the domain as the headers.
+  return asciiDomain((bracketed ? bracketed[1] : clean).trim());
 }
 
 function dateLine(value: string | Date | undefined): string {
