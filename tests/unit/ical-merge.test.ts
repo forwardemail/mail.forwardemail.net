@@ -1,0 +1,461 @@
+import { describe, expect, it } from 'vitest';
+import {
+  attendeesOfIcal,
+  foldLine,
+  mergeEditedIcal,
+  unfoldLines,
+  withoutMethod,
+} from '../../src/utils/ical-merge';
+
+const text = (lines: string[]) => `${lines.join('\r\n')}\r\n`;
+
+// A weekly meeting as Thunderbird stores it on a CalDAV server after an
+// invitation was answered: organizer, attendees with their answers, a
+// skipped week, one moved week, two alarms and Thunderbird's own lines.
+const ZONE = [
+  'BEGIN:VTIMEZONE',
+  'TZID:Europe/Berlin',
+  'BEGIN:DAYLIGHT',
+  'TZOFFSETFROM:+0100',
+  'TZOFFSETTO:+0200',
+  'TZNAME:CEST',
+  'DTSTART:19700329T020000',
+  'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU',
+  'END:DAYLIGHT',
+  'BEGIN:STANDARD',
+  'TZOFFSETFROM:+0200',
+  'TZOFFSETTO:+0100',
+  'TZNAME:CET',
+  'DTSTART:19701025T030000',
+  'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU',
+  'END:STANDARD',
+  'END:VTIMEZONE',
+];
+const STORED = text([
+  'BEGIN:VCALENDAR',
+  'PRODID:-//Mozilla.org/NONSGML Mozilla Calendar V1.1//EN',
+  'VERSION:2.0',
+  ...ZONE,
+  'BEGIN:VEVENT',
+  'CREATED:20261002T081500Z',
+  'LAST-MODIFIED:20261020T101112Z',
+  'DTSTAMP:20261020T101112Z',
+  'UID:6b1f0c5e-8d2a-4c7b-9f3e-2a1d4e5f6a7b',
+  'SUMMARY:Platform sync',
+  'ORGANIZER;CN=Ines Hartmann:mailto:ines@example.org',
+  'ATTENDEE;CN=Ines Hartmann;PARTSTAT=ACCEPTED;ROLE=CHAIR:mailto:ines@example.org',
+  'ATTENDEE;CN=Tomasz Zielinski;PARTSTAT=TENTATIVE;ROLE=REQ-PARTICIPANT;RSVP=TRUE:mailto:Tomasz@example.org',
+  'ATTENDEE;CN="Okafor, Ada";PARTSTAT=DECLINED;ROLE=OPT-PARTICIPANT:mailto:ada@example.org',
+  'RRULE:FREQ=WEEKLY;BYDAY=TU',
+  'EXDATE;TZID=Europe/Berlin:20261117T100000',
+  'DTSTART;TZID=Europe/Berlin:20261006T100000',
+  'DTEND;TZID=Europe/Berlin:20261006T104500',
+  'CATEGORIES:Work,Platform',
+  'CLASS:PRIVATE',
+  'TRANSP:OPAQUE',
+  'SEQUENCE:2',
+  'LOCATION:Room 4',
+  'DESCRIPTION;ALTREP="data:text/html,%3Cb%3EAgenda%3C%2Fb%3E":Agenda',
+  'X-MOZ-GENERATION:3',
+  'BEGIN:VALARM',
+  'ACTION:DISPLAY',
+  'TRIGGER:-PT15M',
+  'DESCRIPTION:Platform sync',
+  'X-MOZ-LASTACK:20261013T074500Z',
+  'END:VALARM',
+  'BEGIN:VALARM',
+  'ACTION:EMAIL',
+  'TRIGGER:-P1D',
+  'SUMMARY:Tomorrow: Platform sync',
+  'DESCRIPTION:Platform sync',
+  'ATTENDEE:mailto:ines@example.org',
+  'END:VALARM',
+  'END:VEVENT',
+  'BEGIN:VEVENT',
+  'UID:6b1f0c5e-8d2a-4c7b-9f3e-2a1d4e5f6a7b',
+  'RECURRENCE-ID;TZID=Europe/Berlin:20261103T100000',
+  'DTSTAMP:20261020T101112Z',
+  'SUMMARY:Platform sync (moved)',
+  'DTSTART;TZID=Europe/Berlin:20261104T140000',
+  'DTEND;TZID=Europe/Berlin:20261104T144500',
+  'END:VEVENT',
+  'END:VCALENDAR',
+]);
+
+/**
+ * What the edit form sends for that event (Calendar.svelte,
+ * generateICalEvent): its own shell with a METHOD, the row's id where the
+ * UID goes, and only the fields the form holds.
+ */
+const edited = (changes: {
+  summary?: string;
+  times?: string[];
+  location?: string | null;
+  description?: string;
+  attendees?: string[];
+  alarm?: string | null;
+  zone?: string[];
+}) =>
+  [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Forward Email//Webmail//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    ...(changes.zone || ZONE),
+    'BEGIN:VEVENT',
+    'UID:L2Rhdi9jYWxlbmRhcnMvaW5lcy93b3JrLzZiMWYwYzVlLmljcw',
+    'DTSTAMP:20261211T140000Z',
+    ...(changes.times || [
+      'DTSTART;TZID=Europe/Berlin:20261006T100000',
+      'DTEND;TZID=Europe/Berlin:20261006T104500',
+    ]),
+    `SUMMARY:${changes.summary ?? 'Platform sync'}`,
+    `DESCRIPTION:${changes.description ?? 'Agenda'}`,
+    ...(changes.location === null ? [] : [`LOCATION:${changes.location ?? 'Room 4'}`]),
+    'RRULE:FREQ=WEEKLY;BYDAY=TU',
+    ...(changes.attendees ?? ['ines@example.org', 'tomasz@example.org', 'ada@example.org']).map(
+      (a) => `ATTENDEE;CN=${a}:mailto:${a}`,
+    ),
+    ...(changes.alarm === null
+      ? []
+      : [
+          'BEGIN:VALARM',
+          'ACTION:DISPLAY',
+          'DESCRIPTION:Platform sync',
+          `TRIGGER:${changes.alarm ?? '-PT15M'}`,
+          'END:VALARM',
+        ]),
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+const FORM_ATTENDEES = ['ines@example.org', 'tomasz@example.org', 'ada@example.org'];
+const merge = (changes: Parameters<typeof edited>[0], before = FORM_ATTENDEES) =>
+  mergeEditedIcal(STORED, edited(changes), { attendeesBefore: before });
+
+/** The lines of `after` that are not in `before`, and the other way round. */
+const diff = (before: string, after: string) => {
+  const a = unfoldLines(before);
+  const b = unfoldLines(after);
+  return {
+    added: b.filter((line) => !a.includes(line)),
+    removed: a.filter((line) => !b.includes(line)),
+  };
+};
+
+describe('an edit is written into the stored event', () => {
+  it('changes the title and the time stamps, and nothing else', () => {
+    const result = merge({ summary: 'Platform sync (weekly)' });
+    expect(diff(STORED, result)).toEqual({
+      added: [
+        'LAST-MODIFIED:20261211T140000Z',
+        'DTSTAMP:20261211T140000Z',
+        'SUMMARY:Platform sync (weekly)',
+      ],
+      removed: [
+        'LAST-MODIFIED:20261020T101112Z',
+        // The edited occurrence has the same stamp, and keeps it.
+        'SUMMARY:Platform sync',
+      ],
+    });
+    // The occurrence that was moved is still there with its own stamp.
+    expect(result).toContain('RECURRENCE-ID;TZID=Europe/Berlin:20261103T100000');
+    expect(unfoldLines(result).filter((l) => l === 'DTSTAMP:20261020T101112Z')).toHaveLength(1);
+  });
+
+  it('keeps the UID the server knows the event by', () => {
+    const result = merge({ summary: 'Renamed' });
+    expect(unfoldLines(result).filter((l) => l.startsWith('UID:'))).toEqual([
+      'UID:6b1f0c5e-8d2a-4c7b-9f3e-2a1d4e5f6a7b',
+      'UID:6b1f0c5e-8d2a-4c7b-9f3e-2a1d4e5f6a7b',
+    ]);
+  });
+
+  it("does not bring the form's METHOD or product name into the stored object", () => {
+    const result = merge({ summary: 'Renamed' });
+    expect(result).not.toMatch(/^METHOD/m);
+    expect(result).toContain('PRODID:-//Mozilla.org/NONSGML Mozilla Calendar V1.1//EN');
+    expect(result).not.toContain('Forward Email');
+  });
+
+  it('saves an event nobody changed as it was, but for the time stamps', () => {
+    const { added, removed } = diff(STORED, merge({}));
+    expect(added).toEqual(['LAST-MODIFIED:20261211T140000Z', 'DTSTAMP:20261211T140000Z']);
+    expect(removed).toEqual(['LAST-MODIFIED:20261020T101112Z']);
+  });
+
+  it('counts a move in time as a new revision', () => {
+    const result = merge({
+      times: [
+        'DTSTART;TZID=Europe/Berlin:20261006T110000',
+        'DTEND;TZID=Europe/Berlin:20261006T114500',
+      ],
+    });
+    expect(result).toContain('DTSTART;TZID=Europe/Berlin:20261006T110000');
+    expect(result).not.toContain('DTSTART;TZID=Europe/Berlin:20261006T100000');
+    expect(result).toContain('SEQUENCE:3');
+    expect(result).not.toContain('SEQUENCE:2');
+  });
+
+  it('does not count a new title as a new revision', () => {
+    expect(merge({ summary: 'Renamed' })).toContain('SEQUENCE:2');
+  });
+
+  it('removes a field the user emptied', () => {
+    const result = merge({ location: null });
+    expect(result).not.toMatch(/^LOCATION/m);
+    expect(result).toContain('SEQUENCE:3');
+  });
+
+  it('keeps the parameters of a description that did not change', () => {
+    expect(merge({ summary: 'Renamed' })).toContain(
+      'DESCRIPTION;ALTREP="data:text/html,%3Cb%3EAgenda%3C%2Fb%3E":Agenda',
+    );
+  });
+
+  it('replaces an end given as a length when the form sends an end time', () => {
+    const withLength = STORED.replace(
+      'DTEND;TZID=Europe/Berlin:20261006T104500\r\nCATEGORIES',
+      'DURATION:PT45M\r\nCATEGORIES',
+    );
+    const result = mergeEditedIcal(withLength, edited({}));
+    const main = result.slice(0, result.indexOf('END:VEVENT'));
+    // Both at once is not allowed (RFC 5545 section 3.6.1).
+    expect(main).not.toContain('DURATION:PT45M');
+    expect(main).toContain('DTEND;TZID=Europe/Berlin:20261006T104500');
+  });
+});
+
+describe('attendees', () => {
+  const people = (ical: string) =>
+    unfoldLines(ical.slice(0, ical.indexOf('BEGIN:VALARM'))).filter((l) =>
+      l.startsWith('ATTENDEE'),
+    );
+
+  it("keeps each person's answer when the list is unchanged", () => {
+    expect(people(merge({}))).toEqual(people(STORED));
+  });
+
+  it('removes the person the user removed and adds the one the user added', () => {
+    const result = merge({
+      attendees: ['ines@example.org', 'tomasz@example.org', 'chen@example.org'],
+    });
+    expect(people(result)).toEqual([
+      'ATTENDEE;CN=Ines Hartmann;PARTSTAT=ACCEPTED;ROLE=CHAIR:mailto:ines@example.org',
+      'ATTENDEE;CN=Tomasz Zielinski;PARTSTAT=TENTATIVE;ROLE=REQ-PARTICIPANT;RSVP=TRUE:mailto:Tomasz@example.org',
+      'ATTENDEE;CN=chen@example.org:mailto:chen@example.org',
+    ]);
+  });
+
+  it('keeps people the form never showed', () => {
+    // The form opened with an empty list (an older cached copy of the event).
+    const result = merge({ attendees: [] }, []);
+    expect(people(result)).toEqual(people(STORED));
+  });
+
+  it("lists the main event's attendees for the form", () => {
+    expect(attendeesOfIcal(STORED)).toEqual([
+      'ines@example.org',
+      'tomasz@example.org',
+      'ada@example.org',
+    ]);
+  });
+});
+
+describe('alarms', () => {
+  const alarms = (ical: string) => ical.match(/BEGIN:VALARM[\s\S]*?END:VALARM/g) || [];
+
+  it('keeps every alarm when the reminder is unchanged', () => {
+    expect(alarms(merge({}))).toEqual(alarms(STORED));
+  });
+
+  it('replaces the alarm the form shows and keeps the other', () => {
+    const result = alarms(merge({ alarm: '-PT30M' }));
+    expect(result).toHaveLength(2);
+    expect(result[0]).toContain('TRIGGER:-PT30M');
+    expect(result[0]).not.toContain('X-MOZ-LASTACK');
+    expect(result[1]).toBe(alarms(STORED)[1]);
+  });
+
+  it('removes the alarm the form shows when the reminder is turned off', () => {
+    expect(alarms(merge({ alarm: null }))).toEqual([alarms(STORED)[1]]);
+  });
+
+  it('keeps an alarm at a set time, which the form shows as none, and adds the new one', () => {
+    const fixed = STORED.replace('TRIGGER:-PT15M', 'TRIGGER;VALUE=DATE-TIME:20261006T070000Z');
+    const unchanged = alarms(mergeEditedIcal(fixed, edited({ alarm: null })));
+    expect(unchanged).toEqual(alarms(fixed));
+    const added = alarms(mergeEditedIcal(fixed, edited({ alarm: '-PT10M' })));
+    expect(added).toHaveLength(3);
+    expect(added[0]).toContain('TRIGGER;VALUE=DATE-TIME:20261006T070000Z');
+    expect(added[2]).toContain('TRIGGER:-PT10M');
+  });
+});
+
+describe('time zones', () => {
+  it('adds the definition of a zone the edit names, and keeps the ones in use', () => {
+    const lisbon = [
+      'BEGIN:VTIMEZONE',
+      'TZID:Europe/Lisbon',
+      'BEGIN:STANDARD',
+      'TZOFFSETFROM:+0100',
+      'TZOFFSETTO:+0000',
+      'DTSTART:19701025T020000',
+      'END:STANDARD',
+      'END:VTIMEZONE',
+    ];
+    const result = merge({
+      zone: lisbon,
+      times: [
+        'DTSTART;TZID=Europe/Lisbon:20261006T090000',
+        'DTEND;TZID=Europe/Lisbon:20261006T094500',
+      ],
+    });
+    expect(result).toContain('TZID:Europe/Lisbon');
+    // The moved occurrence is still in Berlin time.
+    expect(result).toContain('TZID:Europe/Berlin');
+    expect(result.indexOf('TZID:Europe/Lisbon')).toBeLessThan(result.indexOf('BEGIN:VEVENT'));
+  });
+
+  it('does not add a zone twice', () => {
+    expect(merge({}).match(/^TZID:Europe\/Berlin$/gm)).toHaveLength(1);
+  });
+});
+
+describe('ticking a task off', () => {
+  // A repeating task from Tasks.org (DAVx5), with a reminder.
+  const TASK = text([
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:+//IDN bitfire.at//ical4android (org.tasks)',
+    'BEGIN:VTODO',
+    'DTSTAMP:20261201T070000Z',
+    'UID:8170334221908763541',
+    'CREATED:20261101T070000Z',
+    'LAST-MODIFIED:20261201T070000Z',
+    'SUMMARY:Water the plants',
+    'PRIORITY:5',
+    'DUE;VALUE=DATE:20261212',
+    'RRULE:FREQ=WEEKLY;BYDAY=SA',
+    'STATUS:NEEDS-ACTION',
+    'X-APPLE-SORT-ORDER:689324400',
+    'BEGIN:VALARM',
+    'TRIGGER;RELATED=END:PT9H',
+    'ACTION:DISPLAY',
+    'DESCRIPTION:Default Tasks.org description',
+    'END:VALARM',
+    'END:VTODO',
+    'END:VCALENDAR',
+  ]);
+  // What Calendar.svelte builds for a completion: no alarm, no recurrence,
+  // the due date turned into a time.
+  const completion = (done: boolean) =>
+    [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Forward Email//Webmail//EN',
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+      'BEGIN:VTODO',
+      'UID:L2Rhdi90YXNrcy84MTcwMzM0MjIxOTA4NzYzNTQxLmljcw',
+      'DTSTAMP:20261211T150000Z',
+      'SUMMARY:Water the plants',
+      'DUE:20261212T000000Z',
+      `STATUS:${done ? 'COMPLETED' : 'NEEDS-ACTION'}`,
+      `PERCENT-COMPLETE:${done ? 100 : 0}`,
+      ...(done ? ['COMPLETED:20261211T150000Z'] : []),
+      'END:VTODO',
+      'END:VCALENDAR',
+    ].join('\r\n');
+  const only = { only: ['STATUS', 'PERCENT-COMPLETE', 'COMPLETED'] };
+
+  it('changes its status and leaves its due date, repeat and reminder alone', () => {
+    const done = mergeEditedIcal(TASK, completion(true), only);
+    expect(diff(TASK, done)).toEqual({
+      added: [
+        'DTSTAMP:20261211T150000Z',
+        'LAST-MODIFIED:20261211T150000Z',
+        'STATUS:COMPLETED',
+        'PERCENT-COMPLETE:100',
+        'COMPLETED:20261211T150000Z',
+      ],
+      removed: [
+        'DTSTAMP:20261201T070000Z',
+        'LAST-MODIFIED:20261201T070000Z',
+        'STATUS:NEEDS-ACTION',
+      ],
+    });
+  });
+
+  it('takes the completion time away again when the task is reopened', () => {
+    const done = mergeEditedIcal(TASK, completion(true), only);
+    const reopened = mergeEditedIcal(done, completion(false), only);
+    expect(reopened).not.toMatch(/^COMPLETED:/m);
+    expect(reopened).toContain('STATUS:NEEDS-ACTION');
+    expect(reopened).toContain('PERCENT-COMPLETE:0');
+    expect(reopened).toContain('RRULE:FREQ=WEEKLY;BYDAY=SA');
+  });
+
+  it('writes a full task edit without touching its repeat, which the form has no field for', () => {
+    const result = mergeEditedIcal(TASK, completion(false).replace('Water', 'Feed'));
+    expect(result).toContain('SUMMARY:Feed the plants');
+    expect(result).toContain('RRULE:FREQ=WEEKLY;BYDAY=SA');
+    expect(result).toContain('PRIORITY:5');
+  });
+});
+
+describe('what cannot be merged is sent as the form wrote it', () => {
+  it('when the stored text is not iCalendar', () => {
+    const edit = edited({});
+    expect(mergeEditedIcal('', edit)).toBe(edit);
+    expect(mergeEditedIcal('BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nEND:VCALENDAR', edit)).toBe(edit);
+  });
+
+  it('when the stored object is a task and the edit an event', () => {
+    const task = text(['BEGIN:VCALENDAR', 'BEGIN:VTODO', 'UID:1', 'END:VTODO', 'END:VCALENDAR']);
+    const edit = edited({});
+    expect(mergeEditedIcal(task, edit)).toBe(edit);
+  });
+});
+
+describe('lines', () => {
+  it('are folded at 75 octets and never inside a character', () => {
+    const line = `DESCRIPTION:${'Grüße aus Köln, 東京 und São Paulo. '.repeat(6)}`;
+    const folded = foldLine(line);
+    const parts = folded.split('\r\n');
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts) {
+      expect(new TextEncoder().encode(part).length).toBeLessThanOrEqual(75);
+    }
+    expect(parts.slice(1).every((part) => part.startsWith(' '))).toBe(true);
+    expect(unfoldLines(folded)).toEqual([line]);
+  });
+
+  it('keep a space that follows a fold', () => {
+    expect(unfoldLines('SUMMARY:Lunch\r\n  with Ada\r\n')).toEqual(['SUMMARY:Lunch with Ada']);
+  });
+
+  it('stored folded are read whole', () => {
+    const folded = STORED.replace('SUMMARY:Platform sync\r\n', 'SUMMARY:Platf\r\n orm sync\r\n');
+    expect(diff(STORED, mergeEditedIcal(folded, edited({}))).added).not.toContain(
+      'SUMMARY:Platform sync',
+    );
+  });
+});
+
+describe('withoutMethod', () => {
+  it('drops the METHOD line and nothing else', () => {
+    const ical = edited({});
+    const stored = withoutMethod(ical);
+    expect(stored).not.toMatch(/^METHOD/m);
+    expect(stored.split('\r\n')).toHaveLength(ical.split('\r\n').length - 1);
+    expect(withoutMethod(stored)).toBe(stored);
+  });
+
+  it('leaves a description that mentions a method', () => {
+    const ical =
+      'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDESCRIPTION:Our\\nMETHOD: agile\r\nEND:VEVENT\r\nEND:VCALENDAR';
+    expect(withoutMethod(ical)).toBe(ical);
+  });
+});

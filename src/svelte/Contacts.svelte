@@ -13,6 +13,7 @@
   import { Local } from '../utils/storage';
   import { isValidEmail } from '../utils/address';
   import { generateVCard, newVCardUid } from '../utils/vcard-generate';
+  import { parseVCard, type ParsedVCard } from '../utils/vcard-parse';
   import {
     removeContactFromCache,
     upsertContactInCache,
@@ -300,89 +301,6 @@
     const email = contact?.email || contact?.id || 'default';
     const hash = hashCode(email);
     return colors[hash % colors.length];
-  };
-
-  interface ParsedVCard {
-    name?: string;
-    emails: string[];
-    phones: string[];
-    notes?: string;
-    company?: string;
-    jobTitle?: string;
-    website?: string;
-    birthday?: string;
-    timezone?: string;
-    photo?: string;
-    address?: string;
-  }
-
-  const parseVCard = (content: string): ParsedVCard => {
-    if (!content) return { emails: [], phones: [] };
-    const parsed: ParsedVCard = { emails: [], phones: [] };
-    const rawLines = content.split(/\r?\n/);
-    const lines: string[] = [];
-    for (const line of rawLines) {
-      if (!line) continue;
-      if (/^[ \t]/.test(line) && lines.length) {
-        lines[lines.length - 1] += line.trimStart();
-      } else {
-        lines.push(line);
-      }
-    }
-    const unescapeText = (value: string): string =>
-      value.replace(/\\n/gi, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\');
-
-    for (const line of lines) {
-      const colonIndex = line.indexOf(':');
-      if (colonIndex === -1) continue;
-      const keyPart = line.slice(0, colonIndex);
-      const value = unescapeText(line.slice(colonIndex + 1));
-      // Strip vCard property group prefixes (e.g. "item1.TEL" → "TEL").
-      // iOS/macOS Contacts generates grouped properties like item1.TEL, item2.EMAIL, etc.
-      const rawKey = keyPart.split(';')[0].toUpperCase();
-      const key = rawKey.includes('.') ? rawKey.split('.').pop()! : rawKey;
-
-      if (key === 'FN' && !parsed.name) {
-        parsed.name = value;
-      } else if (key === 'N' && !parsed.name) {
-        const [last, first, additional, prefix, suffix] = value.split(';');
-        const parts = [prefix, first, additional, last, suffix].filter(Boolean);
-        if (parts.length) parsed.name = parts.join(' ').replace(/\s+/g, ' ').trim();
-      } else if (key === 'EMAIL') {
-        if (value) parsed.emails.push(value);
-      } else if (key === 'TEL') {
-        // Handle VALUE=uri format: "tel:+15551234567" → "+15551234567"
-        const phone = value.replace(/^tel:/i, '');
-        if (phone) parsed.phones.push(phone);
-      } else if (key === 'NOTE') {
-        parsed.notes = value;
-      } else if (key === 'ORG') {
-        parsed.company = value;
-      } else if (key === 'TITLE') {
-        parsed.jobTitle = value;
-      } else if (key === 'URL') {
-        parsed.website = value;
-      } else if (key === 'BDAY') {
-        if (value.length === 8) {
-          parsed.birthday = `${value.substring(0, 4)}-${value.substring(4, 6)}-${value.substring(6, 8)}`;
-        } else {
-          parsed.birthday = value;
-        }
-      } else if (key === 'TZ') {
-        parsed.timezone = value;
-      } else if (key === 'PHOTO') {
-        const typeMatch = keyPart.match(/TYPE=([^;:]+)/i);
-        const photoType = typeMatch ? typeMatch[1].toLowerCase() : 'png';
-        if (value) {
-          parsed.photo = value.startsWith('data:')
-            ? value
-            : `data:image/${photoType};base64,${value}`;
-        }
-      } else if (key === 'ADR') {
-        parsed.address = value;
-      }
-    }
-    return parsed;
   };
 
   /**

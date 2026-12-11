@@ -12,6 +12,7 @@
 import ICAL from 'ical.js';
 import { Remote } from '../utils/remote';
 import { zonedWallClockToUTC } from '../utils/ical-datetime';
+import { attendeesOfIcal, withoutMethod } from '../utils/ical-merge';
 import { storedDavServerFor } from './dav-account';
 import {
   davCollections,
@@ -261,6 +262,7 @@ export function eventRecordFromIcal(
     description: text('description'),
     location: text('location'),
     url: text('url'),
+    attendees: attendeesOfIcal(ical).join(', '),
     status: text('status'),
     component_type: isTodo ? 'VTODO' : 'VEVENT',
     start_date: iso(start.value, start.tzid),
@@ -401,14 +403,16 @@ export class DavCalendar implements CalendarBackend {
     return record;
   }
 
-  async createEvent(calendarId: string, ical: string) {
+  async createEvent(calendarId: string, text: string) {
+    const ical = withoutMethod(text);
     const calendarHref = hrefOfDavId(calendarId);
     const href = hrefForNewEvent(calendarHref, ical);
     const etag = await davPut(this.account, 'calendar', href, ical, null);
     return this.remember(href, calendarHref, ical, etag);
   }
 
-  async updateEvent(id: string, calendarId: string, ical: string) {
+  async updateEvent(id: string, calendarId: string, text: string) {
+    const ical = withoutMethod(text);
     const href = hrefOfDavId(id);
     const targetHref = hrefOfDavId(calendarId);
     const currentHref = href.slice(0, href.lastIndexOf('/') + 1);

@@ -62,6 +62,7 @@
     type TasksSortKey,
   } from '../stores/settingsStore';
   import { currentAccount } from '../stores/mailboxActions';
+  import { attendeesOfIcal, mergeEditedIcal } from '../utils/ical-merge';
   import {
     applyPendingEventMutations as overlayPendingEventMutations,
     icalUid,
@@ -1996,7 +1997,13 @@
         location: e.location || '',
         url: e.url || '',
         timezone: e.timezone || getDefaultTimezone(),
-        attendees: e.attendees || '',
+        // A server that only hands over the iCalendar text (CalDAV) has the
+        // attendees in it. Without them the form would open with none.
+        attendees:
+          e.attendees ||
+          (typeof e.ical === 'string' && /^ATTENDEE/im.test(e.ical)
+            ? attendeesOfIcal(e.ical).join(', ')
+            : ''),
         notify: e.notify || e.reminder || 0,
         componentType,
         allDay: allDayInfo.allDay,
@@ -3483,6 +3490,13 @@
     showDeleteConfirm = false;
   };
 
+  // The iCalendar text the server holds for an item, as last read or written.
+  const storedIcalOf = (item: Record<string, unknown> | undefined): string => {
+    const raw = item?.raw as Record<string, unknown> | undefined;
+    if (typeof raw?.ical === 'string') return raw.ical;
+    return typeof item?.ical === 'string' ? item.ical : '';
+  };
+
   const updateEvent = async () => {
     const isTodo = editEvent.componentType === 'VTODO';
     const {
@@ -3572,9 +3586,29 @@
     }
     const persistId = id.includes('::') ? id.split('::')[0] : id;
 
+    // The form holds some of an event. The rest (its UID, the organizer,
+    // each attendee's answer, exception dates, edited occurrences, what
+    // another app added) is in the stored text, so the edit is written into
+    // that and not sent in place of it.
+    const storedEvent =
+      previousEvent ||
+      (allEvents.find(
+        (ev) =>
+          ((ev as Record<string, unknown>).id || (ev as Record<string, unknown>).uid) === persistId,
+      ) as Record<string, unknown> | undefined);
+    const storedIcal = storedIcalOf(storedEvent);
+    if (storedIcal) {
+      icalData = mergeEditedIcal(storedIcal, icalData, {
+        attendeesBefore: parseAttendeeList((storedEvent?.attendees as string) || ''),
+      });
+    }
+
     // Apply the edit locally and close the modal right away. The PUT runs
     // below and restores the previous version if it fails.
     const patch = {
+      ...(storedIcal
+        ? { raw: { ...((storedEvent?.raw as Record<string, unknown>) || {}), ical: icalData } }
+        : {}),
       title,
       start: startISO,
       end: endISO,
@@ -3738,14 +3772,31 @@
       return;
     }
 
+    // Ticking a task off changes its status and nothing else: its alarms,
+    // its recurrence and the rest of the stored text stay as they are.
+    const storedIcal = storedIcalOf(task);
+    if (storedIcal) {
+      icalData = mergeEditedIcal(storedIcal, icalData, {
+        only: ['STATUS', 'PERCENT-COMPLETE', 'COMPLETED'],
+      });
+    }
+
     // Apply the change locally first so the checkbox responds instantly.
     // The server write runs below and rolls this back if it fails.
     const previous = {
       status: (task.status as string) || '',
       completedAt: (task.completedAt as string) || '',
       percentComplete: Number(task.percentComplete || 0),
+      ...(storedIcal ? { raw: task.raw } : {}),
     };
-    const patch = { status, completedAt, percentComplete };
+    const patch = {
+      status,
+      completedAt,
+      percentComplete,
+      ...(storedIcal
+        ? { raw: { ...((task.raw as Record<string, unknown>) || {}), ical: icalData } }
+        : {}),
+    };
     const token = ++pendingMutationToken;
     pendingEventMutations.set(taskId, { token, patch });
     allEvents = allEvents.map((ev) =>
@@ -3755,7 +3806,7 @@
     );
     applySelectedEvents();
     if (editEvent.id === taskId) {
-      editEvent = { ...editEvent, ...patch };
+      editEvent = { ...editEvent, status, completedAt, percentComplete };
     }
     persistEventsCache(calendarId);
     setError('');
@@ -3780,7 +3831,12 @@
         );
         applySelectedEvents();
         if (editEvent.id === taskId) {
-          editEvent = { ...editEvent, ...previous };
+          editEvent = {
+            ...editEvent,
+            status: previous.status,
+            completedAt: previous.completedAt,
+            percentComplete: previous.percentComplete,
+          };
         }
         persistEventsCache(calendarId);
       }

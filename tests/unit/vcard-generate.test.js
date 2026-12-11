@@ -5,6 +5,7 @@ import {
   generateVCard,
   structuredNameLine,
 } from '../../src/utils/vcard-generate.ts';
+import { parseVCard } from '../../src/utils/vcard-parse.ts';
 
 function makeContact(overrides = {}) {
   return {
@@ -344,9 +345,10 @@ describe('generateVCard', () => {
 
       // All other properties preserved
       expect(result).toContain('PRODID:-//Apple Inc.//iOS 17.4.1//EN');
-      expect(result).toContain('N:Appleseed;Johnny;;;');
-      // ORG is regenerated through escapeVCardText, so semicolons get escaped
-      expect(result).toContain('ORG:Apple Inc.\\;Engineering');
+      // The structured name follows the rename: Apple Contacts shows N.
+      expect(result).toContain('N:Appleseed;Johnny B.;;;');
+      // The company was not edited, so its two parts and its group stay.
+      expect(result).toContain('item1.ORG:Apple Inc.;Engineering');
       expect(result).toContain('TITLE:Chief Seed Officer');
 
       // All three phones preserved
@@ -501,5 +503,126 @@ describe('N and UID for CardDAV clients', () => {
     const names = vcard.split('\r\n').filter((l) => /^(?:[\w-]+\.)?N[;:]/i.test(l));
     expect(names).toEqual(['item1.N:Doe;Jo;;;']);
     expect(vcard).not.toContain('UID:');
+  });
+});
+
+describe('a field the user did not change is written back as it was stored', () => {
+  // What Contacts.svelte does on save: read the card, put the fields in the
+  // form, write the form back.
+  const saveWith = (original, edits = {}) => {
+    const shown = parseVCard(original);
+    return generateVCard(
+      makeContact({
+        name: shown.name || '',
+        email: shown.emails[0] || '',
+        phone: shown.phones[0] || '',
+        notes: shown.notes || '',
+        company: shown.company || '',
+        jobTitle: shown.jobTitle || '',
+        timezone: shown.timezone || '',
+        website: shown.website || '',
+        birthday: shown.birthday || '',
+        photo: shown.photo || '',
+        address: shown.address || '',
+        ...edits,
+        _originalContent: original,
+      }),
+    );
+  };
+
+  // A card as Nextcloud Contacts writes it (vCard 4.0).
+  const nextcloud = [
+    'BEGIN:VCARD',
+    'VERSION:4.0',
+    'PRODID:-//Sabre//Sabre VObject 4.5.4//EN',
+    'UID:4f3c8a52-1f0e-4a8e-9a0b-6e1f6c1c2d11',
+    'FN:Marta Kowalska',
+    'N:Kowalska;Marta;Anna;Dr.;',
+    'ORG:Politechnika Warszawska;Wydzia\u0142 Fizyki',
+    'TITLE;LANGUAGE=pl:Adiunkt',
+    'EMAIL;TYPE=WORK:marta.kowalska@example.edu',
+    'TEL;TYPE=CELL;VALUE=uri:tel:+48-601-234-567',
+    'ADR;TYPE=HOME;LABEL="ul. Koszykowa 75\\nWarszawa":;;ul. Koszykowa 75\\, m. 4;Warszawa;;00-662;Polska',
+    'BDAY:--0412',
+    'PHOTO:data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJ',
+    'NOTE:Prefers email.\\nOffice hours: Tue\\, Thu',
+    'REV:20261102T091500Z',
+    'END:VCARD',
+  ].join('\r\n');
+
+  it('saves a card from another app unchanged when nothing was edited', () => {
+    expect(saveWith(nextcloud)).toBe(nextcloud);
+  });
+
+  it('changes only the note when only the note was edited', () => {
+    const result = saveWith(nextcloud, { notes: 'Prefers phone.' });
+    const before = nextcloud.split('\r\n');
+    const after = result.split('\r\n');
+    expect(after.filter((line, i) => line !== before[i])).toEqual(['NOTE:Prefers phone.']);
+  });
+
+  it('keeps a birthday without a year', () => {
+    // The old save wrote this back as "0412", which is no date at all.
+    expect(saveWith(nextcloud, { name: 'Marta Nowak' })).toContain('BDAY:--0412');
+  });
+
+  it('keeps a JPEG a JPEG, and in the form its vCard version uses', () => {
+    const result = saveWith(nextcloud, { jobTitle: 'Profesor' });
+    expect(result).toContain('PHOTO:data:image/jpeg;base64,/9j/4AAQ');
+    expect(result).not.toContain('ENCODING=b');
+  });
+
+  it('writes a new picture as a data: address in a 4.0 card and as base64 in a 3.0 one', () => {
+    const picture = 'data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==';
+    expect(saveWith(nextcloud, { photo: picture })).toContain(`PHOTO:${picture}`);
+    const v3 = nextcloud.replace('VERSION:4.0', 'VERSION:3.0');
+    expect(saveWith(v3, { photo: picture })).toContain(
+      'PHOTO;ENCODING=b;TYPE=WEBP:UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==',
+    );
+  });
+
+  it('keeps a picture that is a link, which the form does not show', () => {
+    const linked = nextcloud.replace(
+      /^PHOTO:.*$/m,
+      'PHOTO;MEDIATYPE=image/png:https://cloud.example.edu/avatars/marta.png',
+    );
+    expect(parseVCard(linked).photo).toBeUndefined();
+    expect(saveWith(linked, { notes: 'x' })).toContain(
+      'PHOTO;MEDIATYPE=image/png:https://cloud.example.edu/avatars/marta.png',
+    );
+  });
+
+  it('keeps the tel: form of a number when the number is edited', () => {
+    expect(saveWith(nextcloud, { phone: '+48-22-555-0100' })).toContain(
+      'TEL;TYPE=CELL;VALUE=uri:tel:+48-22-555-0100',
+    );
+  });
+
+  it('keeps the parts of a company when one part is edited', () => {
+    const result = saveWith(nextcloud, { company: 'Uniwersytet Warszawski;Wydzia\u0142 Fizyki' });
+    expect(result).toContain('ORG:Uniwersytet Warszawski;Wydzia\u0142 Fizyki');
+  });
+
+  it('puts an address typed as plain text in the street part', () => {
+    const result = saveWith(nextcloud, { address: 'ul. Nowowiejska 15, Warszawa' });
+    expect(result).toContain(
+      'ADR;TYPE=HOME;LABEL="ul. Koszykowa 75\\nWarszawa":;;ul. Nowowiejska 15\\, Warszawa;;;;',
+    );
+    // And it reads back as the text that was typed.
+    expect(parseVCard(result).address).toBe('ul. Nowowiejska 15, Warszawa');
+  });
+
+  it("writes a new contact's address in the street part too", () => {
+    const fresh = generateVCard(makeContact({ name: 'A B', address: '1 High St, Leeds' }));
+    expect(fresh).toContain('ADR:;;1 High St\\, Leeds;;;;');
+    expect(parseVCard(fresh).address).toBe('1 High St, Leeds');
+  });
+
+  it('keeps a second note and edits the first, the one the form shows', () => {
+    const two = nextcloud.replace('REV:', 'NOTE:Added by the phone\r\nREV:');
+    expect(parseVCard(two).notes).toBe('Prefers email.\nOffice hours: Tue, Thu');
+    const result = saveWith(two, { notes: 'Changed' });
+    expect(result).toContain('NOTE:Changed');
+    expect(result).toContain('NOTE:Added by the phone');
   });
 });

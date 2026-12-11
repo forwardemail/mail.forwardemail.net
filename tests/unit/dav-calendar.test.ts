@@ -366,6 +366,24 @@ describe('writing', () => {
     expect(server.items.get(`${WORK}review.ics`)!.data).toContain('Review v2');
   });
 
+  it('stores an event without the METHOD line the form writes', async () => {
+    // RFC 4791 section 4.1: a stored object must not have one. Some servers
+    // refuse it, and others hand it on to clients that then treat the event
+    // as an invitation.
+    const backend = calendarBackendFor(ADA)!;
+    const withMethod = ics('launch@x.example', 'Launch').replace(
+      'BEGIN:VEVENT',
+      'METHOD:PUBLISH\r\nBEGIN:VEVENT',
+    );
+    expect(withMethod).toContain('METHOD:PUBLISH');
+    const created = (await backend.createEvent(davId(WORK), withMethod)) as { id: string };
+    expect(server.items.get(`${WORK}launch@x.example.ics`)!.data).not.toContain('METHOD');
+    await backend.updateEvent(created.id, davId(WORK), withMethod.replace('Launch', 'Launch 2'));
+    const stored = server.items.get(`${WORK}launch@x.example.ics`)!.data;
+    expect(stored).toContain('Launch 2');
+    expect(stored).not.toContain('METHOD');
+  });
+
   it('does not overwrite a change made elsewhere first', async () => {
     const backend = calendarBackendFor(ADA)!;
     const events = (await backend.listEvents(davId(WORK))) as Array<{ id: string }>;
@@ -469,6 +487,25 @@ describe('reading iCalendar text into the fields the screen uses', () => {
       'END:VCALENDAR',
     ].join('\r\n');
     expect(eventRecordFromIcal(series, `${WORK}s1.ics`, WORK, null)!.summary).toBe('Weekly');
+  });
+
+  it('lists the attendees, so the edit form opens with them', () => {
+    const ical = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      'UID:kickoff@x.example',
+      'DTSTART:20261214T090000Z',
+      'DTEND:20261214T100000Z',
+      'SUMMARY:Kickoff',
+      'ORGANIZER;CN=Ada:mailto:ada@example.org',
+      'ATTENDEE;CN=Ada;PARTSTAT=ACCEPTED:mailto:ada@example.org',
+      'ATTENDEE;CN=Grace;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:MAILTO:Grace@Example.org',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    const record = eventRecordFromIcal(ical, `${WORK}kickoff.ics`, WORK, '"1"')!;
+    expect(record.attendees).toBe('ada@example.org, grace@example.org');
   });
 
   it('gives back nothing for text that is not iCalendar', () => {
