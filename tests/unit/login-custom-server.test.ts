@@ -208,7 +208,7 @@ describe('step one: the address', () => {
     expect(passwordField()).toBeNull();
     expect(button('Continue')).toBeTruthy();
     expect(byTestId('route-note')?.textContent?.replace(/\s+/g, ' ')).toMatch(
-      /your domain only, never your address/,
+      /Thunderbird's public directory is asked\. It gets your domain only, never your address/,
     );
     expect(byTestId('account-kind')).toBeNull();
   });

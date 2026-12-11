@@ -719,14 +719,26 @@
         </div>
 
         {#if twoStep && step === 'address'}
-          <div class="text-xs text-muted-foreground" data-testid="route-note">
-            Continue checks whether your address is on Forward Email.
-            <details class="inline">
-              <summary class="inline cursor-pointer text-fg-link">What is sent?</summary>
-              That check asks only your computer's own name lookup for your domain's mail records. If
-              your address is elsewhere, its server settings are looked up: your domain's own settings
-              file first, then Thunderbird's public directory, which is sent your domain only, never your
-              address.
+          <div
+            class="grid gap-1 text-xs leading-relaxed text-muted-foreground"
+            data-testid="route-note"
+          >
+            <p>Continue checks where your email is hosted.</p>
+            <details>
+              <summary class="cursor-pointer text-fg-link">What is sent?</summary>
+              <ul class="mt-2 grid list-disc gap-2 pl-4">
+                <li>
+                  Your computer looks up your domain's mail records, as it does for any website.
+                </li>
+                <li>
+                  If your email is not on Forward Email, the app looks for its server settings. Your
+                  email provider's own settings file is asked first, with your address.
+                </li>
+                <li>
+                  If that finds nothing, Thunderbird's public directory is asked. It gets your
+                  domain only, never your address.
+                </li>
+              </ul>
             </details>
           </div>
         {/if}
