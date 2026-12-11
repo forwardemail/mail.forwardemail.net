@@ -216,6 +216,32 @@ describe('folders', () => {
     expect(folders[0]).toMatchObject({ total: 3, unseen_count: 1, uid_validity: 7 });
   });
 
+  it('makes a new folder under INBOX on a server that keeps every folder there', async () => {
+    // Courier: a folder at the top level is refused with "Invalid mailbox name".
+    const courier = [
+      { path: 'INBOX', delimiter: '.', selectable: true },
+      { path: 'INBOX.Sent', delimiter: '.', specialUse: 'sent', selectable: true },
+      { path: 'INBOX.Trash', delimiter: '.', specialUse: 'trash', selectable: true },
+      { path: 'INBOX.Drafts', delimiter: '.', selectable: true },
+    ];
+    engine.mockImplementation(async (cmd: string) =>
+      cmd === 'mail_open' ? 'mail-0-abc' : cmd === 'imap_folders' ? courier : undefined,
+    );
+    const backend = new ImapBackend(ALICE);
+    await backend.createFolder('Projects/2027');
+    await backend.createFolder('INBOX/Receipts');
+    expect(callsTo('imap_create_folder').map((call) => call[1].path)).toEqual([
+      'INBOX.Projects.2027',
+      'INBOX.Receipts',
+    ]);
+  });
+
+  it('makes a new folder at the top level when other folders are there', async () => {
+    const backend = new ImapBackend(ALICE);
+    await backend.createFolder('Projects');
+    expect(callsTo('imap_create_folder')[0][1]).toMatchObject({ path: 'Projects' });
+  });
+
   it("sends the server's own separator back to it", async () => {
     const backend = new ImapBackend(ALICE);
     await backend.createFolder('INBOX/Clients/Globex');

@@ -250,6 +250,25 @@ export const toClientPath = (serverPath: string, delimiter: string): string =>
 export const toServerPath = (clientPath: string, delimiter: string): string =>
   delimiter && delimiter !== '/' ? clientPath.split('/').join(delimiter) : clientPath;
 
+/**
+ * Where this account's own folders go, when that is not the top level.
+ *
+ * Some servers (Courier, and Cyrus or Dovecot set up that way) keep every
+ * folder under INBOX: "INBOX.Sent", "INBOX.Trash". A new folder has to be
+ * made there too, and "Projects" at the top level is refused. The server
+ * says so in its NAMESPACE answer, which the mail engine's parser cannot
+ * read, so it is told from the list: every folder but the inbox is under it.
+ */
+export function personalPrefix(folders: Array<Pick<EngineFolder, 'path' | 'delimiter'>>): string {
+  const delimiter = folders.find((f) => f.delimiter)?.delimiter;
+  if (!delimiter) return '';
+  const others = folders.filter((f) => f.path.toUpperCase() !== 'INBOX');
+  const under = (path: string) => path.toUpperCase().startsWith(`INBOX${delimiter}`);
+  return others.length && others.every((f) => under(f.path))
+    ? others[0].path.slice(0, 'INBOX'.length + delimiter.length)
+    : '';
+}
+
 export function folderToRecord(folder: EngineFolder): ServerRecord {
   const delimiter = folder.delimiter || '/';
   const path = toClientPath(folder.path, delimiter);

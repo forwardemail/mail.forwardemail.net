@@ -126,6 +126,7 @@ fn address_books_and_calendars_sharing_a_home_are_told_apart() {
             .collect();
         assert_eq!(summary, [(BOOK, Some("Contacts"))]);
         assert!(books[0].supports_sync && books[0].sync_token.is_some());
+        assert!(!books[0].read_only);
 
         let calendars = account.collections(Kind::Calendar).await.unwrap();
         let hrefs: Vec<_> = calendars.iter().map(|c| c.href.as_str()).collect();

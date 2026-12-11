@@ -53,7 +53,7 @@ const ics = (uid: string, summary: string, start = 'DTSTART:20261105T120000Z') =
 /** A CalDAV server in miniature: what the engine commands would reach. */
 function fakeServer() {
   let rev = 0;
-  const calendars = new Map<string, { name: string; color: string }>([
+  const calendars = new Map<string, { name: string; color: string; readOnly?: boolean }>([
     [WORK, { name: 'Work', color: '#CC3333FF' }],
     [HOMECAL, { name: 'Home', color: '#3366CCFF' }],
   ]);
@@ -92,6 +92,7 @@ function fakeServer() {
           syncToken: `t${rev}`,
           supportsSync: true,
           etag: null,
+          readOnly: c.readOnly === true,
         }));
       case 'dav_changes': {
         const collection = String(args.href);
@@ -204,6 +205,45 @@ describe('which calendar an account has', () => {
       kind: 'calendar',
       dav: { url: 'https://caldav.example.org', password: 'pw' },
     });
+  });
+});
+
+describe('an event saved through the Forward Email API', () => {
+  // What the event form builds for an event with a guest: the METHOD is
+  // for the invitation that goes out by mail, not for the stored copy.
+  const invitation = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Forward Email//Webmail//EN',
+    'METHOD:REQUEST',
+    'BEGIN:VEVENT',
+    'UID:planning-1',
+    'DTSTART:20261105T120000Z',
+    'DTEND:20261105T130000Z',
+    'SUMMARY:Planning',
+    'ORGANIZER:mailto:bob@forwardemail.net',
+    'ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:grace@example.org',
+    'END:VEVENT',
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n');
+  const sentIcal = () => String(h.remoteRequest.mock.calls.at(-1)![1].ical);
+
+  it('is stored without the METHOD line, and with everything else', async () => {
+    h.remoteRequest.mockResolvedValue({});
+    await forwardEmailCalendar.createEvent('cal-1', invitation);
+    expect(h.remoteRequest.mock.calls.at(-1)![1]).toMatchObject({ calendar_id: 'cal-1' });
+    expect(sentIcal()).toBe(invitation.replace('METHOD:REQUEST\r\n', ''));
+
+    await forwardEmailCalendar.updateEvent('ev-1', 'cal-1', invitation);
+    expect(h.remoteRequest.mock.calls.at(-1)![1]).toMatchObject({ id: 'ev-1' });
+    expect(sentIcal()).toBe(invitation.replace('METHOD:REQUEST\r\n', ''));
+  });
+
+  it('is sent as it is when there is no METHOD', async () => {
+    h.remoteRequest.mockResolvedValue({});
+    await forwardEmailCalendar.createEvent('cal-1', ics('plain', 'Plain'));
+    expect(sentIcal()).toBe(ics('plain', 'Plain'));
   });
 });
 
@@ -423,6 +463,66 @@ describe('writing', () => {
     expect(server.calendars.get(href)?.color).toBe('#33AA55FF');
     await backend.deleteCalendar(created.id);
     expect(server.calendars.has(href)).toBe(false);
+  });
+});
+
+describe('a calendar shared to be looked at, not changed', () => {
+  const HOLIDAYS = `${HOME}holidays_shared_by_grace/`;
+  beforeEach(() => {
+    server.calendars.set(HOLIDAYS, { name: 'Team holidays', color: '#33AA55FF', readOnly: true });
+    server.write(`${HOLIDAYS}newyear.ics`, ics('newyear', 'New Year'));
+  });
+  const sent = () =>
+    server.calls.filter((c) => ['dav_put', 'dav_delete'].includes(c.cmd)).map((c) => c.cmd);
+
+  it('is listed as read-only, and its events are shown', async () => {
+    const backend = calendarBackendFor(ADA)!;
+    const calendars = (await backend.listCalendars())!;
+    expect(calendars.map((c) => [c.name, c.read_only])).toEqual([
+      ['Work', false],
+      ['Home', false],
+      ['Team holidays', true],
+    ]);
+    expect(titles(await backend.listEvents(davId(HOLIDAYS)))).toEqual(['New Year']);
+  });
+
+  it('is not sent a new event, an edit or a delete', async () => {
+    const backend = calendarBackendFor(ADA)!;
+    const [newYear] = (await backend.listEvents(davId(HOLIDAYS))) as Array<{ id: string }>;
+    await expect(backend.createEvent(davId(HOLIDAYS), ics('mine', 'Mine'))).rejects.toMatchObject({
+      kind: 'readonly',
+      status: 422,
+    });
+    await expect(
+      backend.updateEvent(newYear.id, davId(HOLIDAYS), ics('newyear', 'Changed')),
+    ).rejects.toMatchObject({ kind: 'readonly' });
+    await expect(backend.deleteEvent(newYear.id, davId(HOLIDAYS))).rejects.toMatchObject({
+      kind: 'readonly',
+    });
+    expect(sent()).toEqual([]);
+    expect(server.items.get(`${HOLIDAYS}newyear.ics`)!.data).toContain('New Year');
+  });
+
+  it('keeps an event that cannot be moved out of it, without leaving a copy', async () => {
+    const backend = calendarBackendFor(ADA)!;
+    const [newYear] = (await backend.listEvents(davId(HOLIDAYS))) as Array<{ id: string }>;
+    await expect(
+      backend.updateEvent(newYear.id, davId(WORK), ics('newyear', 'New Year')),
+    ).rejects.toMatchObject({ kind: 'readonly' });
+    expect(sent()).toEqual([]);
+    expect([...server.items.keys()].filter((href) => href.includes('newyear'))).toEqual([
+      `${HOLIDAYS}newyear.ics`,
+    ]);
+  });
+
+  it('is not sent an event moved into it from another calendar', async () => {
+    const backend = calendarBackendFor(ADA)!;
+    const events = (await backend.listEvents(davId(WORK))) as Array<{ id: string }>;
+    const review = events.find((e) => hrefOfDavId(e.id).endsWith('review.ics'))!;
+    await expect(
+      backend.updateEvent(review.id, davId(HOLIDAYS), ics('review', 'Review')),
+    ).rejects.toMatchObject({ kind: 'readonly' });
+    expect(sent()).toEqual([]);
   });
 });
 

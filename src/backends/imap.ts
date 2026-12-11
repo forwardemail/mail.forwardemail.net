@@ -25,6 +25,7 @@ import {
   rowToRecord,
   toClientPath,
   toServerPath,
+  personalPrefix,
   type EngineFolder,
   type EngineRow,
   type ImapMessageRef,
@@ -230,7 +231,11 @@ export class ImapBackend implements MailBackend, MailReads {
     // A folder not in the list yet (just created): use the separator the
     // server's other folders use.
     const delimiter = folders.find((f) => f.delimiter)?.delimiter || '/';
-    return toServerPath(clientPath, delimiter);
+    const path = toServerPath(clientPath, delimiter);
+    const prefix = personalPrefix(folders);
+    return prefix && !path.toUpperCase().startsWith(prefix.toUpperCase())
+      ? `${prefix}${path}`
+      : path;
   }
 
   private async trashPath(): Promise<string | null> {

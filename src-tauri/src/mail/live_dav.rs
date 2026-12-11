@@ -148,6 +148,8 @@ fn lists_calendars_with_their_names_and_colours() {
     run(async {
         let account = open().await;
         let calendars = account.collections(Kind::Calendar).await.unwrap();
+        // Its own calendars, which the server says it may change.
+        assert!(calendars.iter().all(|c| !c.read_only));
         let summary: Vec<_> = calendars
             .iter()
             .map(|c| (c.href.as_str(), c.name.as_deref(), c.color.as_deref()))

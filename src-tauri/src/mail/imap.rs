@@ -4,11 +4,13 @@
 //! as bytes and the JavaScript parser the app already has reads them, so
 //! there is one parser for every kind of account.
 
+use std::collections::HashSet;
 use std::fmt::Debug;
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use async_imap::imap_proto::{Capability, MailboxDatum, Response};
-use async_imap::types::NameAttribute;
+use async_imap::imap_proto::{Capability, MailboxDatum, Response, Status};
+use async_imap::types::{NameAttribute, UnsolicitedResponse};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -18,6 +20,7 @@ use tokio_rustls::client::TlsStream;
 use super::command::{self, Fetched, Opened};
 use super::error::MailError;
 use super::net;
+use super::scram::{self, Scram};
 
 type Inner = async_imap::Session<TlsStream<TcpStream>>;
 
@@ -204,8 +207,21 @@ where
         client.read_response(),
     )
     .await?;
-    if greeting.is_none() {
+    let Some(greeting) = greeting else {
         return Err(MailError::new("closed", "The server closed the connection"));
+    };
+    // A server may greet with BYE: too many connections, or down for
+    // maintenance. Signing in to it would only get a confusing error.
+    if let Response::Data {
+        status: Status::Bye,
+        outcome,
+    } = greeting.parsed()
+    {
+        let why = outcome.information.as_deref().unwrap_or("no reason given");
+        return Err(MailError::new(
+            "busy",
+            format!("The server is not taking connections: {why}"),
+        ));
     }
     Ok(())
 }
@@ -271,16 +287,140 @@ impl async_imap::Authenticator for NothingMore {
     }
 }
 
+/// The whole of AUTHENTICATE PLAIN: no other identity, the name, the password.
+struct Plain(String);
+
+impl async_imap::Authenticator for Plain {
+    type Response = String;
+
+    fn process(&mut self, _challenge: &[u8]) -> Self::Response {
+        self.0.clone()
+    }
+}
+
+/// SCRAM answers each message the server sends. It is shared so the result
+/// can be read once the library has finished with it.
+struct ScramTurns(Arc<StdMutex<Scram>>);
+
+impl async_imap::Authenticator for ScramTurns {
+    type Response = Vec<u8>;
+
+    fn process(&mut self, challenge: &[u8]) -> Self::Response {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .turn(challenge)
+    }
+}
+
+/// What the server lists before sign-in, sign-in methods as "AUTH=NAME".
+async fn offered(
+    client: &mut async_imap::Client<TlsStream<TcpStream>>,
+) -> Result<HashSet<String>, MailError> {
+    // Before sign-in the library only runs a command to its end, handing
+    // the lines of the answer to a channel on the way.
+    let (lines, answer) = async_channel::unbounded();
+    client
+        .run_command_and_check_ok("CAPABILITY", Some(lines))
+        .await?;
+    let mut names = HashSet::new();
+    while let Ok(line) = answer.try_recv() {
+        let UnsolicitedResponse::Other(line) = line else {
+            continue;
+        };
+        let Response::Capabilities(all) = line.parsed() else {
+            continue;
+        };
+        for capability in all {
+            match capability {
+                Capability::Atom(name) => names.insert(name.to_ascii_uppercase()),
+                Capability::Auth(name) => {
+                    names.insert(format!("AUTH={}", name.to_ascii_uppercase()))
+                }
+                _ => false,
+            };
+        }
+    }
+    Ok(names)
+}
+
+#[derive(Debug, PartialEq)]
+enum PasswordSignIn {
+    Login,
+    Plain,
+    Scram,
+}
+
+/// How to send a password to this server.
+///
+/// LOGIN is what every server has and what this app has always used, so it
+/// stays the first choice. It cannot be used when the server turns it off
+/// (LOGINDISABLED, RFC 3501 section 6.2.3: it must then not be sent), and it
+/// cannot carry letters outside ASCII, which AUTHENTICATE PLAIN can. SCRAM is
+/// for a server that offers neither.
+fn password_sign_in(
+    offered: Option<&HashSet<String>>,
+    username: &str,
+    password: &str,
+) -> Result<PasswordSignIn, MailError> {
+    // A server that would not say is signed in to as before.
+    let Some(offered) = offered else {
+        return Ok(PasswordSignIn::Login);
+    };
+    let disabled = offered.contains("LOGINDISABLED");
+    if !disabled && username.is_ascii() && password.is_ascii() {
+        return Ok(PasswordSignIn::Login);
+    }
+    if offered.contains("AUTH=PLAIN") {
+        return Ok(PasswordSignIn::Plain);
+    }
+    if offered.contains(&format!("AUTH={}", scram::MECHANISM)) {
+        return Ok(PasswordSignIn::Scram);
+    }
+    if disabled {
+        return Err(MailError::new(
+            "unsupported",
+            "The server does not offer sign-in with a password",
+        ));
+    }
+    Ok(PasswordSignIn::Login)
+}
+
 /// Send the user name and password on a connection that is already secure.
 pub(super) async fn sign_in(
-    client: async_imap::Client<TlsStream<TcpStream>>,
+    mut client: async_imap::Client<TlsStream<TcpStream>>,
     username: &str,
     password: &str,
     auth: Auth,
 ) -> Result<Session, MailError> {
+    let how = if auth == Auth::Password {
+        let listed = match timed(LOGIN_TIMEOUT, "asking the server", offered(&mut client)).await {
+            Ok(names) => Some(names),
+            Err(err) if err.is_connection() => return Err(err),
+            Err(_) => None,
+        };
+        password_sign_in(listed.as_ref(), username, password)?
+    } else {
+        PasswordSignIn::Login
+    };
+    let exchange = match how {
+        PasswordSignIn::Scram => Some(Arc::new(StdMutex::new(Scram::new(username, password)?))),
+        _ => None,
+    };
     let attempt = async {
         match auth {
-            Auth::Password => client.login(username, password).await,
+            Auth::Password => match how {
+                PasswordSignIn::Login => client.login(username, password).await,
+                PasswordSignIn::Plain => {
+                    client
+                        .authenticate("PLAIN", Plain(format!("\0{username}\0{password}")))
+                        .await
+                }
+                PasswordSignIn::Scram => {
+                    let turns = ScramTurns(exchange.clone().expect("made above"));
+                    client.authenticate(scram::MECHANISM, turns).await
+                }
+            },
             Auth::Xoauth2 => {
                 // Sent on the same line as the command, the way Gmail and
                 // Microsoft document it. A strict server refuses XOAUTH2
@@ -295,7 +435,19 @@ pub(super) async fn sign_in(
     };
     match tokio::time::timeout(LOGIN_TIMEOUT, attempt).await {
         Err(_) => Err(MailError::timeout("signing in")),
-        Ok(Ok(session)) => Ok(Session::from(session)),
+        Ok(Ok(session)) => {
+            // The server has to have shown that it knows the password too.
+            let proven = exchange
+                .as_ref()
+                .is_none_or(|e| e.lock().unwrap_or_else(|e| e.into_inner()).verified());
+            if !proven {
+                return Err(MailError::new(
+                    "auth",
+                    "The server did not prove it knows the password",
+                ));
+            }
+            Ok(Session::from(session))
+        }
         Ok(Err((err, _client))) => Err(match err {
             async_imap::error::Error::No(text) | async_imap::error::Error::Bad(text) => {
                 MailError::new(login_refusal_kind(&text), text)
@@ -338,6 +490,21 @@ fn encode_name(name: &str) -> String {
 
 fn decode_name(name: &str) -> String {
     utf7_imap::decode_utf7_imap(name.to_string())
+}
+
+/// A folder name as the server means it. The parser hands a quoted name
+/// back with its escapes still in (a backslash before each quote mark and
+/// each backslash), and a name sent back like that names no folder.
+fn unescaped(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut chars = name.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (c, chars.peek()) {
+            ('\\', Some('\\' | '"')) => out.push(chars.next().expect("peeked")),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// A flag or keyword as it may be written into a STORE command: an atom,
@@ -398,8 +565,9 @@ pub async fn folders(session: &mut Session) -> Result<Vec<Folder>, MailError> {
                 _ => {}
             }
         }
+        let raw_name = unescaped(&name.name);
         out.push(Folder {
-            path: decode_name(&name.name),
+            path: decode_name(&raw_name),
             delimiter: name.delimiter.as_deref().map(str::to_string),
             special_use,
             selectable,
@@ -408,7 +576,7 @@ pub async fn folders(session: &mut Session) -> Result<Vec<Folder>, MailError> {
             uid_validity: None,
             uid_next: None,
         });
-        names.push(name.name.to_string());
+        names.push(raw_name);
     }
     drop(answer);
 
@@ -1678,7 +1846,17 @@ pub async fn create_folder(session: &mut Session, path: &str) -> Result<(), Mail
         "creating the folder",
         session.create(encode_name(path)),
     )
-    .await
+    .await?;
+    // Thunderbird and others only show folders the account is subscribed
+    // to, so a new folder is subscribed as they do it. A server that keeps
+    // no subscriptions says no, and nothing is lost.
+    let _ = timed(
+        COMMAND_TIMEOUT,
+        "subscribing to the folder",
+        session.subscribe(encode_name(path)),
+    )
+    .await;
+    Ok(())
 }
 
 pub async fn rename_folder(session: &mut Session, from: &str, to: &str) -> Result<(), MailError> {
@@ -1688,7 +1866,21 @@ pub async fn rename_folder(session: &mut Session, from: &str, to: &str) -> Resul
         "renaming the folder",
         session.rename(encode_name(from), encode_name(to)),
     )
-    .await
+    .await?;
+    // A rename does not move the subscription (RFC 3501 section 6.3.5).
+    let _ = timed(
+        COMMAND_TIMEOUT,
+        "subscribing to the folder",
+        session.subscribe(encode_name(to)),
+    )
+    .await;
+    let _ = timed(
+        COMMAND_TIMEOUT,
+        "unsubscribing from the folder",
+        session.unsubscribe(encode_name(from)),
+    )
+    .await;
+    Ok(())
 }
 
 pub async fn delete_folder(session: &mut Session, path: &str) -> Result<(), MailError> {
@@ -1699,7 +1891,15 @@ pub async fn delete_folder(session: &mut Session, path: &str) -> Result<(), Mail
         "deleting the folder",
         session.delete(encode_name(path)),
     )
-    .await
+    .await?;
+    // Or other apps go on listing a folder that is not there.
+    let _ = timed(
+        COMMAND_TIMEOUT,
+        "unsubscribing from the folder",
+        session.unsubscribe(encode_name(path)),
+    )
+    .await;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -2001,6 +2201,54 @@ mod tests {
             Some("<lower@example.com>")
         );
         assert_eq!(message_id_of(b"Subject: none\r\n\r\nbody"), None);
+    }
+
+    #[test]
+    fn a_quoted_folder_name_is_read_without_its_escapes() {
+        // As the parser hands them over, for folders named: Q&A "drafts",
+        // DOMAIN\\ada, and one with nothing to unescape.
+        assert_eq!(unescaped(r#"Q&-A \"drafts\""#), r#"Q&-A "drafts""#);
+        assert_eq!(unescaped(r"DOMAIN\\ada"), r"DOMAIN\ada");
+        assert_eq!(unescaped("Sent Items"), "Sent Items");
+        // A lone backslash can only have come in a literal, as it is.
+        assert_eq!(unescaped(r"a\b"), r"a\b");
+        // Read and written back, it is the name the server sent.
+        assert_eq!(quoted(&unescaped(r#"a\"b\\c"#)), r#""a\"b\\c""#);
+    }
+
+    fn offers(names: &[&str]) -> HashSet<String> {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn a_password_is_sent_the_way_the_server_allows() {
+        use PasswordSignIn::*;
+        let how = |names: &[&str], user: &str, pass: &str| {
+            password_sign_in(Some(&offers(names)), user, pass)
+        };
+        // Dovecot's usual list after TLS.
+        let dovecot = ["IMAP4REV1", "SASL-IR", "IDLE", "AUTH=PLAIN", "AUTH=LOGIN"];
+        assert_eq!(how(&dovecot, "ada@example.org", "s3cret").unwrap(), Login);
+        // LOGIN cannot carry these letters; PLAIN can.
+        assert_eq!(how(&dovecot, "ada@example.org", "pässwörd").unwrap(), Plain);
+        assert_eq!(how(&dovecot, "jörg@example.org", "s3cret").unwrap(), Plain);
+        // LOGIN turned off: it must not be sent at all.
+        let no_login = ["IMAP4REV1", "LOGINDISABLED", "AUTH=PLAIN"];
+        assert_eq!(how(&no_login, "ada", "s3cret").unwrap(), Plain);
+        let scram_only = ["IMAP4REV1", "LOGINDISABLED", "AUTH=SCRAM-SHA-256"];
+        assert_eq!(how(&scram_only, "ada", "s3cret").unwrap(), Scram);
+        // Nothing this app can do, and no password is sent to find that out.
+        let kerberos = ["IMAP4REV1", "LOGINDISABLED", "AUTH=GSSAPI"];
+        assert_eq!(
+            how(&kerberos, "ada", "s3cret").unwrap_err().kind,
+            "unsupported"
+        );
+        // SCRAM is listed by servers that cannot do it for every account,
+        // so it is not chosen while a plain way is there.
+        let both = ["AUTH=SCRAM-SHA-256", "AUTH=PLAIN"];
+        assert_eq!(how(&both, "ada", "s3cret").unwrap(), Login);
+        // A server that would not list anything is signed in to as before.
+        assert_eq!(password_sign_in(None, "ada", "pässwörd").unwrap(), Login);
     }
 
     #[test]

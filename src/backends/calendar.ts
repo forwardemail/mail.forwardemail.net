@@ -118,14 +118,17 @@ export const forwardEmailCalendar: CalendarBackend = {
   createEvent(calendarId, ical) {
     return Remote.request(
       'CalendarEventCreate',
-      { calendar_id: calendarId, ical },
+      // A stored event has no METHOD (RFC 4791 section 4.1). The API serves
+      // what it is given to CalDAV clients, which take one with a METHOD for
+      // an invitation.
+      { calendar_id: calendarId, ical: withoutMethod(ical) },
       { method: 'POST' },
     );
   },
   updateEvent(id, calendarId, ical) {
     return Remote.request(
       'CalendarEventUpdate',
-      { id, calendar_id: calendarId, ical },
+      { id, calendar_id: calendarId, ical: withoutMethod(ical) },
       { method: 'PUT', pathOverride: `/v1/calendar-events/${id}` },
     );
   },
@@ -296,6 +299,8 @@ export class DavCalendar implements CalendarBackend {
   /** Each calendar's own sync token, from the last listing, and when it was read. */
   private markers = new Map<string, string | null>();
   private markersAt = 0;
+  /** Calendars the server lets this account read and not change. */
+  private readOnly = new Set<string>();
 
   constructor(account: string) {
     this.account = account;
@@ -318,6 +323,7 @@ export class DavCalendar implements CalendarBackend {
     this.calendarHrefs = collections.map((c) => c.href);
     this.markers = new Map(collections.map((c) => [c.href, c.syncToken]));
     this.markersAt = Date.now();
+    this.readOnly = new Set(collections.filter((c) => c.readOnly).map((c) => c.href));
     return collections
       .sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9))
       .map((c) => ({
@@ -328,7 +334,18 @@ export class DavCalendar implements CalendarBackend {
         description: c.description || '',
         order: c.order,
         href: c.href,
+        read_only: c.readOnly === true,
       }));
+  }
+
+  /**
+   * Stop a change to a calendar that is only shared to be looked at, before
+   * it is sent: the server would refuse it with a bare "forbidden".
+   */
+  private mustTakeChanges(calendarHref: string): void {
+    if (this.readOnly.has(calendarHref)) {
+      throw new MailEngineError('readonly', 'This calendar can be read but not changed');
+    }
   }
 
   private async sync(
@@ -406,6 +423,7 @@ export class DavCalendar implements CalendarBackend {
   async createEvent(calendarId: string, text: string) {
     const ical = withoutMethod(text);
     const calendarHref = hrefOfDavId(calendarId);
+    this.mustTakeChanges(calendarHref);
     const href = hrefForNewEvent(calendarHref, ical);
     const etag = await davPut(this.account, 'calendar', href, ical, null);
     return this.remember(href, calendarHref, ical, etag);
@@ -417,12 +435,15 @@ export class DavCalendar implements CalendarBackend {
     const targetHref = hrefOfDavId(calendarId);
     const currentHref = href.slice(0, href.lastIndexOf('/') + 1);
     if (currentHref && targetHref && currentHref !== targetHref) {
+      // Checked first, or the event would be copied and never taken away.
+      this.mustTakeChanges(currentHref);
       // Moved to another calendar: write it there, then remove the old copy.
       const created = await this.createEvent(calendarId, ical);
       await this.deleteEvent(id, davId(currentHref));
       return created;
     }
     const calendarHref = targetHref || currentHref;
+    this.mustTakeChanges(calendarHref);
     const etag = await this.etagOf(href, calendarHref);
     const next = await davPut(this.account, 'calendar', href, ical, etag);
     return this.remember(href, calendarHref, ical, next);
@@ -431,6 +452,7 @@ export class DavCalendar implements CalendarBackend {
   async deleteEvent(id: string, calendarId: string) {
     const href = hrefOfDavId(id);
     const calendarHref = hrefOfDavId(calendarId) || href.slice(0, href.lastIndexOf('/') + 1);
+    this.mustTakeChanges(calendarHref);
     const etag = await this.etagOf(href, calendarHref);
     if (etag) await davDelete(this.account, 'calendar', href, etag);
     await this.synced.get(calendarHref)?.delete(href);

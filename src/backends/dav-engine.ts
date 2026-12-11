@@ -33,6 +33,8 @@ export interface DavCollection {
   syncToken: string | null;
   supportsSync: boolean;
   etag: string | null;
+  /** The server lets this account read the collection and not change it. */
+  readOnly?: boolean;
 }
 
 export interface DavChanges {

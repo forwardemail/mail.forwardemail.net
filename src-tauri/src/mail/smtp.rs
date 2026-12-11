@@ -19,6 +19,7 @@ use tokio_rustls::client::TlsStream;
 use super::error::MailError;
 use super::imap::{Auth, ImapSettings, Security};
 use super::net;
+use super::scram::{self, Scram};
 
 /// An outgoing server is described by the same fields as an incoming one.
 pub type SmtpSettings = ImapSettings;
@@ -96,6 +97,7 @@ pub(super) struct Capabilities {
     auth_plain: bool,
     auth_login: bool,
     auth_xoauth2: bool,
+    auth_scram: bool,
     /// The largest message the server takes, when it says.
     size: Option<u64>,
     smtputf8: bool,
@@ -120,6 +122,7 @@ impl Capabilities {
                             "PLAIN" => caps.auth_plain = true,
                             "LOGIN" => caps.auth_login = true,
                             "XOAUTH2" => caps.auth_xoauth2 = true,
+                            scram::MECHANISM => caps.auth_scram = true,
                             _ => {}
                         }
                     }
@@ -320,6 +323,38 @@ pub(super) async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
             return Err(wrong(&reply));
         }
         let reply = conn.command(&b64(password.as_bytes())).await?;
+        return if reply.code == 235 {
+            Ok(())
+        } else {
+            Err(wrong(&reply))
+        };
+    }
+    // Only when no plain way is offered: see scram.rs.
+    if caps.auth_scram {
+        let said = |reply: &Reply| {
+            base64::engine::general_purpose::STANDARD
+                .decode(reply.text().trim())
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .ok_or_else(|| MailError::new("server", "The server's sign-in answer is not valid"))
+        };
+        let mut scram = Scram::new(username, password)?;
+        let first = b64(scram.first().as_bytes());
+        let reply = conn
+            .command(&format!("AUTH {} {first}", scram::MECHANISM))
+            .await?;
+        if reply.code != 334 {
+            return Err(wrong(&reply));
+        }
+        let proof = scram.respond(&said(&reply)?)?;
+        let reply = conn.command(&b64(proof.as_bytes())).await?;
+        if reply.code != 334 {
+            return Err(wrong(&reply));
+        }
+        // The server shows that it knows the password too, then waits for
+        // an empty line before it says yes.
+        scram.check(&said(&reply)?)?;
+        let reply = conn.command("").await?;
         return if reply.code == 235 {
             Ok(())
         } else {
@@ -628,6 +663,7 @@ mod tests {
                     auth_plain: true,
                     auth_login: true,
                     auth_xoauth2: false,
+                    auth_scram: false,
                     size: Some(52_428_800),
                     smtputf8: true,
                     eight_bit: true,
@@ -683,6 +719,35 @@ mod tests {
                 .unwrap();
             drop(conn);
             assert_eq!(script.await.unwrap(), "AUTH LOGIN\r\nYWRh\r\nczNjcmV0\r\n");
+        });
+    }
+
+    #[test]
+    fn a_server_with_only_scram_is_refused_a_proof_it_cannot_match() {
+        run(async {
+            // A made-up server cannot know the nonce this sign-in picks, so
+            // its challenge is not a continuation of it and nothing more is
+            // sent: no proof made from the password leaves the app.
+            let (client, server) = tokio::io::duplex(4096);
+            let script = tokio::spawn(serve(
+                server,
+                "",
+                vec!["334 cj1zb21lb25lLWVsc2Uscz1XMjJaYUowU05ZN3NvRXNVRWpiNmdRPT0saT00MDk2\r\n"],
+            ));
+            let caps = Capabilities::from_ehlo(&Reply {
+                code: 250,
+                lines: vec!["mx.example.net".into(), "AUTH SCRAM-SHA-256 GSSAPI".into()],
+            });
+            assert!(caps.auth_scram && !caps.auth_plain && !caps.auth_login);
+            let mut conn = Conn::new(client);
+            let err = authenticate(&mut conn, &caps, "ada", "s3cret", Auth::Password)
+                .await
+                .unwrap_err();
+            assert_eq!(err.kind, "server");
+            drop(conn);
+            let sent = script.await.unwrap();
+            assert!(sent.starts_with("AUTH SCRAM-SHA-256 biws"), "{sent}");
+            assert_eq!(sent.lines().count(), 1, "{sent}");
         });
     }
 

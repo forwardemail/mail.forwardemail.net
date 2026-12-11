@@ -348,7 +348,18 @@ impl DavAccount {
                     .and_then(|(_, v)| v.clone())
                     .filter(|v| !v.is_empty())
             };
+            // Asked apart from the rest: its value is elements, not text.
+            let read_only = self
+                .run(
+                    &home.origin,
+                    Privileges {
+                        href: &collection.href,
+                    },
+                )
+                .await
+                .is_ok_and(|granted| is_read_only(&granted));
             out.push(Collection {
+                read_only,
                 name: get("displayname"),
                 color: get("calendar-color"),
                 description: get("calendar-description").or_else(|| get("addressbook-description")),
@@ -611,6 +622,89 @@ impl DavAccount {
     }
 }
 
+/// What the signed-in user may do with a collection: its
+/// current-user-privilege-set (RFC 3744 section 5.4), as the names of the
+/// privileges. libdav reads a property's text, and this one has none.
+struct Privileges<'a> {
+    href: &'a str,
+}
+
+/// The names of the privileges in a PROPFIND answer. Empty when the server
+/// did not say (the property comes back empty under a 404 status).
+fn granted_privileges(body: &[u8]) -> Vec<String> {
+    let mut reader = quick_xml::Reader::from_reader(body);
+    let mut inside = false;
+    let mut granted = Vec::new();
+    loop {
+        use quick_xml::events::Event;
+        match reader.read_event() {
+            Ok(event @ (Event::Start(_) | Event::Empty(_))) => {
+                let opens = matches!(event, Event::Start(_));
+                let (Event::Start(e) | Event::Empty(e)) = event else {
+                    continue;
+                };
+                let name = String::from_utf8_lossy(e.local_name().as_ref()).to_ascii_lowercase();
+                if name == "current-user-privilege-set" {
+                    // Written as an empty element it holds nothing, and
+                    // what follows it is not in it.
+                    inside = opens;
+                } else if inside && name != "privilege" {
+                    granted.push(name);
+                }
+            }
+            Ok(Event::End(e)) if e.local_name().as_ref() == b"current-user-privilege-set" => {
+                inside = false;
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    granted
+}
+
+/// Read-only means the server listed what is allowed and nothing in the list
+/// lets an item be added or changed. A server that lists nothing is taken to
+/// allow changes, as before: it will refuse one itself if it does not.
+fn is_read_only(granted: &[String]) -> bool {
+    const CHANGES: [&str; 4] = ["all", "write", "write-content", "bind"];
+    !granted.is_empty() && !granted.iter().any(|p| CHANGES.contains(&p.as_str()))
+}
+
+impl DavRequest for Privileges<'_> {
+    type Response = Vec<String>;
+    type ParseError = libdav::requests::ParseResponseError;
+    type Error<E> = libdav::dav::WebDavError<E>;
+
+    fn prepare_request(&self, base_url: Uri) -> Result<Request<String>, http::Error> {
+        let mut parts = base_url.into_parts();
+        parts.path_and_query = Some(http::uri::PathAndQuery::try_from(self.href)?);
+        Request::builder()
+            .method(http::Method::from_bytes(b"PROPFIND")?)
+            .uri(Uri::from_parts(parts)?)
+            .header("Depth", "0")
+            .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
+            .body(
+                concat!(
+                    r#"<?xml version="1.0" encoding="utf-8"?>"#,
+                    r#"<D:propfind xmlns:D="DAV:"><D:prop><D:current-user-privilege-set/></D:prop></D:propfind>"#
+                )
+                .to_string(),
+            )
+    }
+
+    fn parse_response(
+        &self,
+        parts: &http::response::Parts,
+        body: &[u8],
+    ) -> Result<Vec<String>, Self::ParseError> {
+        if parts.status.is_success() {
+            Ok(granted_privileges(body))
+        } else {
+            Err(parts.status.into())
+        }
+    }
+}
+
 /// MKCALENDAR (RFC 4791 section 5.3.1), with a name, a colour and events
 /// only. libdav has Extended MKCOL instead; this uses its request trait so it
 /// goes through the same transport and checks.
@@ -682,6 +776,10 @@ pub struct Collection {
     pub sync_token: Option<String>,
     pub supports_sync: bool,
     pub etag: Option<String>,
+    /// The server says this account may read the collection and not change
+    /// it: a calendar someone shared to look at, a subscribed one, a
+    /// company address book.
+    pub read_only: bool,
 }
 
 #[derive(Serialize, Debug)]
@@ -1224,6 +1322,62 @@ mod tests {
             auth: DavAuth::Password,
             allow_local: false,
         }
+    }
+
+    #[test]
+    fn a_shared_calendar_that_may_only_be_read_is_read_only() {
+        // Nextcloud, for a calendar shared without "can edit".
+        let shared = br#"<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav">
+ <d:response>
+  <d:href>/remote.php/dav/calendars/ada/team_shared_by_grace/</d:href>
+  <d:propstat>
+   <d:prop>
+    <d:current-user-privilege-set>
+     <d:privilege><d:read/></d:privilege>
+     <d:privilege><d:read-acl/></d:privilege>
+     <d:privilege><d:read-current-user-privilege-set/></d:privilege>
+     <d:privilege><cal:read-free-busy/></d:privilege>
+    </d:current-user-privilege-set>
+   </d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+ </d:response>
+</d:multistatus>"#;
+        let granted = granted_privileges(shared);
+        assert_eq!(
+            granted,
+            [
+                "read",
+                "read-acl",
+                "read-current-user-privilege-set",
+                "read-free-busy"
+            ]
+        );
+        assert!(is_read_only(&granted));
+    }
+
+    #[test]
+    fn a_calendar_of_ones_own_is_not_read_only() {
+        // Radicale, for the owner: other prefixes, and the broad privileges.
+        let own = br#"<multistatus xmlns="DAV:"><response><href>/ada/work/</href><propstat><prop>
+<current-user-privilege-set><privilege><read /></privilege><privilege><all /></privilege>
+<privilege><write /></privilege><privilege><write-properties /></privilege>
+<privilege><write-content /></privilege></current-user-privilege-set>
+</prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>"#;
+        assert!(!is_read_only(&granted_privileges(own)));
+        // May add items but not change the collection itself.
+        assert!(!is_read_only(&["read".to_string(), "bind".to_string()]));
+    }
+
+    #[test]
+    fn a_server_that_does_not_say_is_not_taken_for_read_only() {
+        let silent = br#"<D:multistatus xmlns:D="DAV:"><D:response><D:href>/cal/</D:href>
+<D:propstat><D:prop><D:current-user-privilege-set/></D:prop>
+<D:status>HTTP/1.1 404 Not Found</D:status></D:propstat></D:response></D:multistatus>"#;
+        assert_eq!(granted_privileges(silent), Vec::<String>::new());
+        assert!(!is_read_only(&[]));
+        assert!(!is_read_only(&granted_privileges(b"not xml at all <")));
     }
 
     #[test]

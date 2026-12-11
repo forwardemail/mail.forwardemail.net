@@ -4,7 +4,16 @@ import { imapSignInErrorText } from './imap-errors';
 import { mailText } from './mail-text';
 import type { DavKind } from './dav-account';
 
-const OWN_TEXT = new Set(['auth', 'tls', 'input', 'unsupported', 'forbidden', 'conflict', 'quota']);
+const OWN_TEXT = new Set([
+  'auth',
+  'tls',
+  'input',
+  'unsupported',
+  'forbidden',
+  'conflict',
+  'quota',
+  'readonly',
+]);
 const PROTOCOL: Record<DavKind, string> = { calendar: 'CalDAV', contacts: 'CardDAV' };
 
 function text(kind: string, k: DavKind): string | null {

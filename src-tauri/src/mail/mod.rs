@@ -29,6 +29,7 @@ mod live_forward_email;
 mod local_hosts;
 mod net;
 mod oauth;
+mod scram;
 mod smtp;
 mod watch;
 

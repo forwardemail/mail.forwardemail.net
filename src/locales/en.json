@@ -239,6 +239,7 @@
       "forbidden": "The {server} refused this account.",
       "conflict": "It was changed somewhere else first. Your change was not saved.",
       "quota": "The {server} has no room for this.",
+      "readonly": "This is shared with you to look at. It cannot be changed here.",
       "words": {
         "calendar": {
           "server": "calendar server",

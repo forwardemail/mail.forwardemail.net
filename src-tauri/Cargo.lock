@@ -1555,6 +1555,7 @@ dependencies = [
 name = "forwardemail-desktop"
 version = "1.2.7"
 dependencies = [
+ "async-channel 2.5.0",
  "async-imap",
  "base64 0.22.1",
  "core-foundation 0.10.1",

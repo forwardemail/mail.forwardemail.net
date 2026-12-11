@@ -60,6 +60,9 @@ function fakeServer() {
   write(`${BOOK}bob.vcf`, vcard('bob', 'Bob Stone', 'bob@example.com', ['TEL:+1 555 0100']));
   write(`${BOOK}renee.vcf`, vcard('renee', 'Renée Dürr', 'renee@example.fr'));
   const calls: Array<{ cmd: string; args: Record<string, unknown> }> = [];
+  const books: Array<{ href: string; name: string; readOnly?: boolean }> = [
+    { href: BOOK, name: 'Contacts' },
+  ];
 
   const invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
     calls.push({ cmd, args });
@@ -73,25 +76,31 @@ function fakeServer() {
           contactsHome: '/dav/card/ada/',
         };
       case 'dav_collections':
-        return [
-          {
-            href: BOOK,
-            name: 'Contacts',
-            color: null,
-            description: null,
-            order: null,
-            syncToken: `t${rev}`,
-            supportsSync: true,
-            etag: null,
-          },
-        ];
+        return books.map((book) => ({
+          href: book.href,
+          name: book.name,
+          color: null,
+          description: null,
+          order: null,
+          syncToken: `t${rev}`,
+          supportsSync: true,
+          etag: null,
+          readOnly: book.readOnly === true,
+        }));
       case 'dav_changes': {
         const since = args.token ? Number(String(args.token).slice(1)) : null;
+        const within = ([href]: [string, unknown]) => href.startsWith(String(args.href));
         const changed = [...items]
+          .filter(within)
           .filter(([, i]) => since == null || i.rev > since)
           .map(([href, i]) => ({ href, etag: i.etag }));
         const deleted =
-          since == null ? [] : [...removed].filter(([, r]) => r > since).map(([href]) => href);
+          since == null
+            ? []
+            : [...removed]
+                .filter(within)
+                .filter(([, r]) => r > since)
+                .map(([href]) => href);
         return { full: since == null, token: `t${rev}`, changed, deleted };
       }
       case 'dav_get':
@@ -123,7 +132,7 @@ function fakeServer() {
         throw { kind: 'input', message: `unexpected ${cmd}` };
     }
   };
-  return { invoke, calls, items, write };
+  return { invoke, calls, items, write, books };
 }
 
 let server: ReturnType<typeof fakeServer>;
@@ -317,6 +326,77 @@ describe('writing', () => {
     const renee = list!.find((c) => c.full_name === 'Renée Dürr')!;
     await backend.deleteContact(renee.id);
     expect(server.items.has(`${BOOK}renee.vcf`)).toBe(false);
+  });
+});
+
+describe('an account with more than one address book', () => {
+  const TEAM = '/dav/card/ada/team/';
+  const DIRECTORY = '/dav/card/ada/company_shared_by_it/';
+  // Nextcloud's "Recently contacted": addresses mail went to, kept by an app.
+  const RECENT = '/dav/card/ada/z-app-generated--contactsinteraction--recent/';
+  beforeEach(() => {
+    server.books.push(
+      { href: TEAM, name: 'Team' },
+      { href: DIRECTORY, name: 'Company', readOnly: true },
+      { href: RECENT, name: 'Recently contacted' },
+    );
+    server.write(`${TEAM}grace.vcf`, vcard('grace', 'Grace Hopper', 'grace@example.org'));
+    server.write(`${DIRECTORY}it.vcf`, vcard('it', 'IT Helpdesk', 'it@example.org'));
+    server.write(`${RECENT}r1.vcf`, vcard('r1', 'bob@example.com', 'bob@example.com'));
+  });
+  const writes = () =>
+    server.calls.filter((c) => ['dav_put', 'dav_delete'].includes(c.cmd)).map((c) => c.args.href);
+
+  it('shows the contacts of every one, but not the list an app keeps', async () => {
+    const backend = contactsBackendFor(ADA)!;
+    expect(names(await backend.listContacts())).toEqual([
+      'Bob Stone',
+      'Grace Hopper',
+      'IT Helpdesk',
+      'Renée Dürr',
+    ]);
+  });
+
+  it('saves an edit in the address book the contact is in', async () => {
+    const backend = contactsBackendFor(ADA)!;
+    const list = (await backend.listContacts())!;
+    const grace = list.find((c) => c.full_name === 'Grace Hopper')!;
+    await backend.updateContact(grace.id, {
+      content: vcard('grace', 'Grace B. Hopper', 'grace@example.org'),
+    });
+    expect(writes()).toEqual([`${TEAM}grace.vcf`]);
+    expect(server.items.get(`${TEAM}grace.vcf`)!.data).toContain('FN:Grace B. Hopper');
+    expect(names(await backend.listContacts())).toContain('Grace B. Hopper');
+  });
+
+  it('removes a contact from the address book it is in', async () => {
+    const backend = contactsBackendFor(ADA)!;
+    const list = (await backend.listContacts())!;
+    await backend.deleteContact(list.find((c) => c.full_name === 'Grace Hopper')!.id);
+    expect(server.items.has(`${TEAM}grace.vcf`)).toBe(false);
+    expect(names(await backend.listContacts())).not.toContain('Grace Hopper');
+  });
+
+  it('does not send a change to one it may only read', async () => {
+    const backend = contactsBackendFor(ADA)!;
+    const list = (await backend.listContacts())!;
+    const helpdesk = list.find((c) => c.full_name === 'IT Helpdesk')!;
+    await expect(
+      backend.updateContact(helpdesk.id, { content: vcard('it', 'Changed', 'it@example.org') }),
+    ).rejects.toMatchObject({ kind: 'readonly' });
+    await expect(backend.deleteContact(helpdesk.id)).rejects.toMatchObject({ kind: 'readonly' });
+    expect(writes()).toEqual([]);
+  });
+
+  it('puts a new contact in the first one it may change', async () => {
+    server.books.reverse();
+    server.books.shift(); // Recently contacted
+    // Now: Company (read-only), Team, Contacts.
+    const backend = contactsBackendFor(ADA)!;
+    const created = await backend.createContact({
+      content: vcard('alan', 'Alan Turing', 'alan@example.org'),
+    });
+    expect(hrefOfDavId(created.id)).toBe(`${TEAM}alan.vcf`);
   });
 });
 

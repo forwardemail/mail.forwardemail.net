@@ -153,25 +153,44 @@ export function withVCardUid(content: string, uid: string): string {
 const uidOf = (content: string) => /^UID[^:\r\n]*:(.+)$/im.exec(content)?.[1]?.trim() || '';
 
 /**
- * The CardDAV address book of one account: the first one in its home, which
- * is the default on every server seen so far. What was read is kept on this
- * device (dav-sync.ts), so opening Contacts, now or after a restart, only
- * fetches what changed.
+ * An address book a server app fills in by itself. Nextcloud keeps "Recently
+ * contacted" in each account's home under a name that starts this way. It is
+ * a list of addresses mail was sent to, not contacts anyone saved, and it
+ * would show each of those people a second time.
+ */
+const madeByAnApp = (href: string) =>
+  /^z-app-generated--/i.test(href.split('/').filter(Boolean).pop() || '');
+
+const bookOf = (href: string) => href.slice(0, href.lastIndexOf('/') + 1);
+
+interface Book {
+  href: string;
+  readOnly: boolean;
+  synced: DavCollectionSync<ContactRecord>;
+}
+
+/**
+ * The CardDAV address books of one account: every one in its home, as other
+ * CardDAV apps show them, so a shared or second address book is not left
+ * out. A new contact goes in the first one the account may change. What was
+ * read is kept on this device (dav-sync.ts), so opening Contacts, now or
+ * after a restart, only fetches what changed.
  */
 export class DavContacts implements ContactsBackend {
   private readonly account: string;
-  private book: string | null = null;
-  private synced: DavCollectionSync<ContactRecord> | null = null;
+  private books: Book[] | null = null;
 
   constructor(account: string) {
     this.account = account;
   }
 
-  private async addressBook(): Promise<string> {
-    if (this.book) return this.book;
-    const books = await davCollections(this.account, 'contacts');
-    let first = books[0]?.href;
-    if (!first) {
+  private async addressBooks(): Promise<Book[]> {
+    if (this.books) return this.books;
+    const found = (await davCollections(this.account, 'contacts')).filter(
+      (c) => !madeByAnApp(c.href),
+    );
+    let list = found.map((c) => ({ href: c.href, readOnly: c.readOnly === true }));
+    if (!list.length) {
       // A new account on some servers (Radicale, for one) has a home for
       // address books but none in it. Other clients create one, and so does
       // this one, so Contacts works the first time it is opened.
@@ -182,37 +201,52 @@ export class DavContacts implements ContactsBackend {
           'This server has no address book for this account',
         );
       }
-      first = `${home.endsWith('/') ? home : `${home}/`}contacts/`;
+      const first = `${home.endsWith('/') ? home : `${home}/`}contacts/`;
       await davCreateAddressBook(this.account, first, 'Contacts');
+      list = [{ href: first, readOnly: false }];
     }
-    this.book = first;
-    this.synced = new DavCollectionSync(this.account, 'contacts', first, contactRecordFromVCard);
-    return first;
+    this.books = list.map((book) => ({
+      ...book,
+      synced: new DavCollectionSync(this.account, 'contacts', book.href, contactRecordFromVCard),
+    }));
+    return this.books;
   }
 
-  private async collection(): Promise<DavCollectionSync<ContactRecord>> {
-    await this.addressBook();
-    return this.synced!;
+  /** The address book a card is in, which its href says. */
+  private async bookFor(href: string): Promise<Book> {
+    const books = await this.addressBooks();
+    return books.find((b) => b.href === bookOf(href)) || books[0];
+  }
+
+  private mustTakeChanges(book: Book): void {
+    if (book.readOnly) {
+      throw new MailEngineError('readonly', 'This address book can be read but not changed');
+    }
   }
 
   async listContacts({ isCurrent = () => true }: ContactListOptions = {}) {
-    const synced = await this.collection();
-    return synced.sync({ isCurrent });
+    const all: ContactRecord[] = [];
+    for (const book of await this.addressBooks()) {
+      const contacts = await book.synced.sync({ isCurrent });
+      if (contacts === null || !isCurrent()) return null;
+      all.push(...contacts);
+    }
+    return all;
   }
 
-  private async etagOf(href: string): Promise<string | null> {
-    const known = (await this.collection()).get(href);
+  private async etagOf(book: Book, href: string): Promise<string | null> {
+    const known = book.synced.get(href);
     if (known?.etag) return known.etag;
-    const [fetched] = await davGet(this.account, 'contacts', await this.addressBook(), [href]);
+    const [fetched] = await davGet(this.account, 'contacts', book.href, [href]);
     return fetched?.etag || null;
   }
 
-  private async remember(href: string, content: string, etag: string | null) {
+  private async remember(book: Book, href: string, content: string, etag: string | null) {
     let latestEtag = etag;
     let latest = content;
     if (!latestEtag) {
       // The server did not say the new etag; read back what it stored.
-      const [fetched] = await davGet(this.account, 'contacts', await this.addressBook(), [href]);
+      const [fetched] = await davGet(this.account, 'contacts', book.href, [href]);
       latestEtag = fetched?.etag || null;
       latest = fetched?.data || content;
     }
@@ -221,36 +255,43 @@ export class DavContacts implements ContactsBackend {
       href,
       content: latest,
     };
-    await (await this.collection()).set(href, { etag: latestEtag, record });
+    await book.synced.set(href, { etag: latestEtag, record });
     return record;
   }
 
   async createContact(payload: ContactPayload) {
-    const book = await this.addressBook();
+    const books = await this.addressBooks();
+    const book = books.find((b) => !b.readOnly) || books[0];
+    this.mustTakeChanges(book);
     const uid = payload.uid || uidOf(payload.content) || crypto.randomUUID();
     const content = withVCardUid(payload.content, uid);
     const safe = /^[A-Za-z0-9._@-]{1,200}$/.test(uid) ? uid : crypto.randomUUID();
-    const href = `${book.endsWith('/') ? book : `${book}/`}${encodeURIComponent(safe).replace(/%40/g, '@')}.vcf`;
+    const base = book.href.endsWith('/') ? book.href : `${book.href}/`;
+    const href = `${base}${encodeURIComponent(safe).replace(/%40/g, '@')}.vcf`;
     const etag = await davPut(this.account, 'contacts', href, content, null);
-    return this.remember(href, content, etag);
+    return this.remember(book, href, content, etag);
   }
 
   async updateContact(id: string, payload: ContactPayload) {
     const href = hrefOfDavId(id);
-    const known = (await this.collection()).get(href);
+    const book = await this.bookFor(href);
+    this.mustTakeChanges(book);
+    const known = book.synced.get(href);
     // Keep the UID the card already has; the server matches on it.
     const uid = uidOf(known?.record.content || '') || payload.uid || crypto.randomUUID();
     const content = withVCardUid(payload.content, uid);
-    const etag = await this.etagOf(href);
+    const etag = await this.etagOf(book, href);
     const next = await davPut(this.account, 'contacts', href, content, etag);
-    return this.remember(href, content, next);
+    return this.remember(book, href, content, next);
   }
 
   async deleteContact(id: string) {
     const href = hrefOfDavId(id);
-    const etag = await this.etagOf(href);
+    const book = await this.bookFor(href);
+    this.mustTakeChanges(book);
+    const etag = await this.etagOf(book, href);
     if (etag) await davDelete(this.account, 'contacts', href, etag);
-    await (await this.collection()).delete(href);
+    await book.synced.delete(href);
   }
 }
 
