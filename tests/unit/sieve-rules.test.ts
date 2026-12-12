@@ -68,6 +68,24 @@ describe('rulesToSieve', () => {
     expect(flagged).toContain('require ["body", "imap4flags"];');
   });
 
+  it('does not ask a standard server for redirect, which is not an extension', () => {
+    const rules = [
+      createRule({
+        name: 'Forward',
+        conditions: [{ field: 'from', op: 'contains', value: 'billing' }],
+        actions: { redirect: 'books@example.org', fileinto: 'Clients/Acme' },
+      }),
+    ];
+    const out = rulesToSieve(rules, {
+      standard: true,
+      folderPath: (path) => `INBOX.${path.replace(/\//g, '.')}`,
+    });
+    expect(out).toContain('require ["copy", "fileinto", "mailbox"];');
+    expect(out).toContain('  fileinto :create "INBOX.Clients.Acme";');
+    // What the builder reads back is the folder as the app names it.
+    expect(sieveToRules(out)).toEqual(rules);
+  });
+
   it('declares redirect and copy for a forwarding rule (fb-40677b8c)', () => {
     // The rule from the report: any of subject/body contains "invoice", star
     // it, forward a copy. The backend rejected the save because redirect was

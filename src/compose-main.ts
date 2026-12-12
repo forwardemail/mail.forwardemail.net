@@ -31,6 +31,7 @@ import { installRuntimeErrorNotifier } from './utils/runtime-error-notifier';
 import { initDbCryptoBridge, setExternalIdbKey } from './utils/db-crypto-bridge.js';
 import { listenForComposeLockState } from './utils/compose-crypto-sync';
 import { setAccountsWithoutOutgoing, setOutboxSenders } from './backends/smtp-account';
+import { setHandedOverIdentities } from './utils/identities';
 import { setDraftRelay } from './utils/draft-service';
 import {
   isLockEnabled,
@@ -284,6 +285,7 @@ async function initFromTauriEvent() {
         undoSendDelay,
         idbKey,
         outboxSenders,
+        identities,
         engineAccounts,
         withoutOutgoing,
       } = event.payload as {
@@ -294,11 +296,13 @@ async function initFromTauriEvent() {
         undoSendDelay?: string;
         idbKey?: string;
         outboxSenders?: string[];
+        identities?: Record<string, unknown>;
         engineAccounts?: string[];
         withoutOutgoing?: string[];
       };
 
       setOutboxSenders(outboxSenders);
+      setHandedOverIdentities(identities);
       setAccountsWithoutOutgoing(withoutOutgoing);
       setDraftRelay(
         Array.isArray(engineAccounts) && engineAccounts.length

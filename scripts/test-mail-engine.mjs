@@ -2,9 +2,10 @@
 /**
  * Runs the Rust mail engine's tests against a real IMAP and SMTP server,
  * its calendar tests against a CalDAV server (dav-test-server.mjs), and its
- * contacts tests against Radicale in Docker (radicale-test-server.mjs).
- * Without Docker the contacts tests are skipped with a warning, except on CI,
- * where that is an error.
+ * contacts tests against Radicale in Docker (radicale-test-server.mjs) and
+ * its filter tests against Dovecot in Docker (dovecot-test-server.mjs).
+ * Without Docker the contacts and filter tests are skipped with a warning,
+ * except on CI, where that is an error.
  *
  * The server is ImapKit (mail-test-server.mjs), reset to its mailboxes
  * before each test. This starts it on free local ports,
@@ -19,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { startDavServer } from './dav-test-server.mjs';
 import { startMailServer } from './mail-test-server.mjs';
+import { startDovecot } from './dovecot-test-server.mjs';
 import { dockerAvailable, startRadicale } from './radicale-test-server.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -46,6 +48,26 @@ if (wantsCardDav) {
   }
 }
 
+// Only when the filter tests (mail::live::sieve::*) match the filter.
+const wantsSieve = !only || 'sieve'.startsWith(only) || only.startsWith('sieve');
+let dovecot = null;
+if (wantsSieve) {
+  if (await dockerAvailable()) {
+    dovecot = await startDovecot().catch(async (error) => {
+      await mail.stop().catch(() => {});
+      await dav.stop().catch(() => {});
+      await radicale?.stop().catch(() => {});
+      console.error(error);
+      process.exit(1);
+    });
+  } else if (process.env.CI) {
+    console.error('Docker is needed for the filter tests (Dovecot) and is not available.');
+    process.exit(1);
+  } else {
+    console.warn('\nDocker is not running: skipping the filter tests (mail::live::sieve).\n');
+  }
+}
+
 const env = {
   ...process.env,
   MAIL_TEST_IMAP_TLS_PORT: String(mail.imapTlsPort),
@@ -60,6 +82,7 @@ const env = {
         MAIL_TEST_CARDDAV_CONTROL_PORT: String(radicale.controlPort),
       }
     : {}),
+  ...(dovecot ? { MAIL_TEST_SIEVE_PORT: String(dovecot.sievePort) } : {}),
 };
 
 // mail::live covers mail, calendars (mail::live::dav) and contacts
@@ -77,6 +100,7 @@ const cargo = spawn(
     '--ignored',
     '--test-threads=1',
     ...(radicale ? [] : ['--skip', 'mail::live::carddav']),
+    ...(dovecot ? [] : ['--skip', 'mail::live::sieve']),
   ],
   { cwd: path.join(root, 'src-tauri'), env, stdio: 'inherit' },
 );
@@ -85,5 +109,6 @@ cargo.on('exit', async (code, signal) => {
   await mail.stop().catch(() => {});
   await dav.stop().catch(() => {});
   await radicale?.stop().catch(() => {});
+  await dovecot?.stop().catch(() => {});
   process.exit(signal ? 1 : (code ?? 1));
 });

@@ -31,6 +31,7 @@ import { setMailEngineForTests } from '../../src/backends/imap-engine';
 import { getMailBackend, resetMailBackendsForTests } from '../../src/backends';
 import { bytesToBase64 } from '../../src/backends/imap-mapping';
 import {
+  checkOtherFolders,
   ensureInboxWatch,
   handleMailChanged,
   INBOX_CHANGED_EVENT,
@@ -51,10 +52,16 @@ const row = (uid: number, subject: string, flags: string[] = []) => ({
 });
 
 let inbox: Record<string, { uidValidity: number; rows: ReturnType<typeof row>[] }>;
+/** Folders other than the inbox on Alice's server, by the server's own path. */
+let folders: Record<
+  string,
+  { specialUse?: string; uidValidity: number; uidNext: number; rows: ReturnType<typeof row>[] }
+>;
 let announced: Array<{ data: Record<string, unknown>; otherAccount: boolean }>;
 let heard: string[];
 let watched: string[];
 let commands: string[];
+let statusAsked: string[];
 // This file runs without a window, so stand in for the one the app listens on.
 const target = globalThis as { dispatchEvent?: (event: Event) => boolean };
 
@@ -64,10 +71,17 @@ beforeEach(() => {
     'handle-alice': { uidValidity: 7, rows: [row(11, 'Old news'), row(10, 'Older news')] },
     'handle-work': { uidValidity: 3, rows: [row(5, 'Standup notes')] },
   };
+  folders = {
+    // A Sieve rule on the server files the list's mail here.
+    'Lists.rust-users': { uidValidity: 21, uidNext: 4, rows: [row(3, 'Weekly digest')] },
+    Archive: { specialUse: 'archive', uidValidity: 22, uidNext: 41, rows: [] },
+    Sent: { specialUse: 'sent', uidValidity: 23, uidNext: 9, rows: [] },
+  };
   announced = [];
   heard = [];
   watched = [];
   commands = [];
+  statusAsked = [];
   resetMailBackendsForTests();
   let opened = 0;
   setMailEngineForTests(async (cmd, args = {}) => {
@@ -77,13 +91,26 @@ beforeEach(() => {
     if (cmd === 'mail_watch') watched.push(String(args.handle));
     if (cmd === 'imap_folders') {
       return [
-        { path: 'INBOX', delimiter: '/', selectable: true, total: 2, unseen: 0 },
-        { path: 'Archive', delimiter: '/', selectable: true, total: 40, unseen: 0 },
+        { path: 'INBOX', delimiter: '.', selectable: true, total: 2, unseen: 0 },
+        ...Object.entries(folders).map(([path, f]) => ({
+          path,
+          delimiter: '.',
+          selectable: true,
+          specialUse: f.specialUse,
+          total: f.rows.length,
+          unseen: 0,
+        })),
       ];
     }
-    if (cmd === 'imap_status') return { total: 3, unseen: 1, uidValidity: 7, uidNext: 14 };
+    if (cmd === 'imap_status') {
+      statusAsked.push(String(args.folder));
+      const f = folders[String(args.folder)];
+      return f
+        ? { total: f.rows.length, unseen: 0, uidValidity: f.uidValidity, uidNext: f.uidNext }
+        : { total: 3, unseen: 1, uidValidity: 7, uidNext: 14 };
+    }
     if (cmd === 'imap_rows') {
-      const box = inbox[String(args.handle)];
+      const box = folders[String(args.folder)] || inbox[String(args.handle)];
       return { total: box.rows.length, uidValidity: box.uidValidity, rows: box.rows };
     }
     return null;
@@ -92,7 +119,9 @@ beforeEach(() => {
     announced.push({ data, otherAccount: opts.otherAccount });
   });
   target.dispatchEvent = (event: Event) => {
-    if (event.type === INBOX_CHANGED_EVENT) heard.push((event as CustomEvent).detail.account);
+    if (event.type !== INBOX_CHANGED_EVENT) return true;
+    const { account, folder } = (event as CustomEvent).detail;
+    heard.push(folder ? `${account} ${folder}` : account);
     return true;
   };
 });
@@ -181,6 +210,68 @@ describe('watching an IMAP inbox', () => {
   });
 });
 
+describe('mail the server files into another folder', () => {
+  const arrive = (path: string, uid: number, subject: string, flags: string[] = []) => {
+    folders[path].rows.unshift(row(uid, subject, flags));
+    folders[path].uidNext = uid + 1;
+  };
+  const subjects = () => announced.map((a) => (a.data.message as { subject: string }).subject);
+
+  it('is not news the first time the folders are looked at', async () => {
+    await checkOtherFolders(ALICE);
+    expect(announced).toEqual([]);
+    expect(heard).toEqual([]);
+  });
+
+  it('is announced under its folder, and the app is told which folder changed', async () => {
+    await checkOtherFolders(ALICE);
+    arrive('Lists.rust-users', 4, 'RFC: async closures');
+    arrive('Lists.rust-users', 5, 'Re: RFC: async closures');
+
+    await checkOtherFolders(ALICE);
+
+    expect(subjects()).toEqual(['RFC: async closures', 'Re: RFC: async closures']);
+    // The folder as the app names it, not with the server's separator.
+    expect(announced[0].data).toMatchObject({ _account: ALICE, mailbox: 'Lists/rust-users' });
+    expect(heard).toEqual([`${ALICE} Lists/rust-users`]);
+
+    await checkOtherFolders(ALICE);
+    expect(announced).toHaveLength(2);
+  });
+
+  it('does not ask about folders that never hold news', async () => {
+    await checkOtherFolders(ALICE);
+    expect(statusAsked).toEqual(['Lists.rust-users']);
+  });
+
+  it('is not news when the folder only lost mail or was renumbered', async () => {
+    await checkOtherFolders(ALICE);
+    folders['Lists.rust-users'].rows = [];
+    await checkOtherFolders(ALICE);
+    // UIDVALIDITY changed: the higher numbers are the old messages again.
+    folders['Lists.rust-users'] = { uidValidity: 99, uidNext: 500, rows: [row(499, 'Old')] };
+    await checkOtherFolders(ALICE);
+    expect(announced).toEqual([]);
+    expect(heard).toEqual([]);
+  });
+
+  it('is not news in a folder that was made since the last look', async () => {
+    await checkOtherFolders(ALICE);
+    folders['Receipts'] = { uidValidity: 30, uidNext: 3, rows: [row(2, 'Order 7'), row(1, 'x')] };
+    // The folder list is read again, as it is when the app shows it.
+    await getMailBackend(ALICE)!.listFolders();
+    statusAsked = [];
+    await checkOtherFolders(ALICE);
+    expect(statusAsked).toEqual(['Lists.rust-users', 'Receipts']);
+    expect(announced).toEqual([]);
+    // From here on it is watched like the others.
+    folders['Receipts'].rows.unshift(row(3, 'Order 8'));
+    folders['Receipts'].uidNext = 4;
+    await checkOtherFolders(ALICE);
+    expect(subjects()).toEqual(['Order 8']);
+  });
+});
+
 describe('a burst of changes', () => {
   const newMail = () => {
     inbox['handle-alice'].rows = [row(12, 'Lunch?'), ...inbox['handle-alice'].rows];
@@ -232,7 +323,7 @@ describe('the folder list after the inbox changed', () => {
 
     await handleMailChanged({ handle: 'handle-alice', flagsOnly: true });
 
-    expect(await counts()).toEqual({ INBOX: 1, Archive: 0 });
+    expect(await counts()).toEqual({ INBOX: 1, 'Lists/rust-users': 0, Archive: 0, Sent: 0 });
     expect(commands).toEqual(['imap_status']);
     // The next list, with nothing heard in between, is a full one again.
     commands = [];

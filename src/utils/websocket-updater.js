@@ -882,8 +882,10 @@ function createWebSocketUpdater() {
         // Another signed-in account's inbox: it is read when it is opened.
         if (!sameAccount(Local.get('email') || 'default', account)) return;
         const folders = get(mailboxStore.state.folders) || [];
-        const inbox = folders.find((f) => f.path?.toUpperCase?.() === 'INBOX');
-        refreshFolderOnServer(account, inbox, 'INBOX');
+        // Another folder when the server's filters filed new mail there.
+        const path = isNonEmptyString(event.detail.folder) ? event.detail.folder : 'INBOX';
+        const changed = folders.find((f) => f.path?.toUpperCase?.() === path.toUpperCase());
+        refreshFolderOnServer(account, changed, path);
         // The unread badge comes from the folder list.
         mailboxStore.actions.loadFolders?.({ force: true })?.catch?.(() => {});
       };

@@ -7,7 +7,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 
-const hoisted = vi.hoisted(() => ({ remoteRequest: vi.fn() }));
+const hoisted = vi.hoisted(() => ({
+  remoteRequest: vi.fn(),
+  // Set to stand in for the signed-in account; otherwise storage answers.
+  email: null as string | null,
+  accounts: [] as unknown[],
+}));
+
+vi.mock('../../src/utils/storage', async (original) => {
+  const actual = (await original()) as { Local: { get(key: string): unknown } };
+  return {
+    ...actual,
+    Local: {
+      ...actual.Local,
+      get: (key: string) =>
+        key === 'email' && hoisted.email ? hoisted.email : actual.Local.get(key),
+    },
+    Accounts: { getAll: () => hoisted.accounts },
+  };
+});
 
 vi.mock('../../src/utils/remote', () => ({
   Remote: { request: (...a: unknown[]) => hoisted.remoteRequest(...a) },
@@ -28,6 +46,8 @@ const {
 const { createRule, rulesToSieve, MANAGED_SCRIPT_NAME } =
   await import('../../src/utils/sieve-rules');
 
+const { setMailEngineForTests } = await import('../../src/backends/imap-engine');
+
 const managedRule = createRule({
   name: 'Newsletters',
   conditions: [{ field: 'from', op: 'contains', value: 'news@example.com' }],
@@ -37,7 +57,187 @@ const managedRule = createRule({
 beforeEach(() => {
   vi.clearAllMocks();
   hoisted.remoteRequest.mockReset();
+  hoisted.email = null;
+  hoisted.accounts = [];
+  setMailEngineForTests(null);
   resetFilters();
+});
+
+describe('an account on a custom mail server', () => {
+  const ADA = 'ada@example.org';
+  /** The filter service of Ada's server: scripts by name, one of them running. */
+  let scripts: Map<string, string>;
+  let running: string | null;
+  let calls: Array<[string, Record<string, unknown>]>;
+  let down: { kind: string; message: string } | null;
+
+  beforeEach(() => {
+    hoisted.email = ADA;
+    hoisted.accounts = [
+      {
+        email: ADA,
+        kind: 'imap',
+        imap: {
+          host: 'mail.example.org',
+          port: 993,
+          security: 'tls',
+          username: ADA,
+          password: 'pw',
+        },
+      },
+    ];
+    scripts = new Map();
+    running = null;
+    calls = [];
+    down = null;
+    setMailEngineForTests(async (cmd, args = {}) => {
+      if (cmd === 'mail_open') return 'h-ada';
+      calls.push([cmd, args]);
+      if (down) throw down;
+      const name = String(args.name);
+      switch (cmd) {
+        // Folders as this server names them: under INBOX, parted by dots.
+        case 'imap_folders':
+          return [
+            { path: 'INBOX', delimiter: '.', selectable: true },
+            { path: 'INBOX.Newsletters', delimiter: '.', selectable: true },
+            { path: 'INBOX.Sent', delimiter: '.', selectable: true, specialUse: 'sent' },
+          ];
+        case 'sieve_list':
+          return {
+            scripts: [...scripts.keys()].map((n) => ({ name: n, active: n === running })),
+            extensions: ['fileinto', 'imap4flags'],
+          };
+        case 'sieve_read':
+          return scripts.get(name);
+        case 'sieve_save':
+          if (args.activate && running && running !== name) {
+            throw {
+              kind: 'conflict',
+              message: `Another filter script is running on this server: ${running}`,
+            };
+          }
+          scripts.set(name, String(args.content));
+          if (args.activate) running = name;
+          return null;
+        case 'sieve_delete':
+          scripts.delete(name);
+          if (running === name) running = null;
+          return null;
+        default:
+          throw { kind: 'input', message: `unexpected ${cmd}` };
+      }
+    });
+    resetFilters();
+  });
+
+  it('keeps its filters on its own server and asks nothing of Forward Email', async () => {
+    await loadFilters();
+    expect(get(filterRules)).toEqual([]);
+
+    expect(await saveFilters([managedRule])).toBe(true);
+
+    const stored = scripts.get(MANAGED_SCRIPT_NAME)!;
+    // The folder by the server's own name, or the mail would be filed
+    // into a folder that is not there.
+    expect(stored).toContain('fileinto :create "INBOX.Newsletters";');
+    expect(running).toBe(MANAGED_SCRIPT_NAME);
+    // The builder still shows the folder as the app names it.
+    expect(get(filterRules)).toEqual([managedRule]);
+    expect(get(filtersActive)).toBe(true);
+    expect(hoisted.remoteRequest).not.toHaveBeenCalled();
+  });
+
+  it('writes a forwarding rule the way a standard Sieve server takes it', async () => {
+    const forward = createRule({
+      name: 'Invoices',
+      conditions: [{ field: 'subject', op: 'contains', value: 'invoice' }],
+      actions: { redirect: 'books@example.org', fileinto: 'Clients/Acme' },
+    });
+    await loadFilters();
+    expect(await saveFilters([forward])).toBe(true);
+    const stored = scripts.get(MANAGED_SCRIPT_NAME)!;
+    // redirect is part of Sieve itself. Dovecot refuses a script that asks
+    // for it as an extension.
+    expect(stored).toContain('require ["copy", "fileinto", "mailbox"];');
+    expect(stored).toContain('redirect :copy "books@example.org";');
+    // A folder that is not on the server yet goes where its folders go.
+    expect(stored).toContain('fileinto :create "INBOX.Clients.Acme";');
+  });
+
+  it('reads back filters saved from another device', async () => {
+    scripts.set(MANAGED_SCRIPT_NAME, rulesToSieve([managedRule]));
+    running = MANAGED_SCRIPT_NAME;
+    await loadFilters();
+    expect(get(filterRules)).toEqual([managedRule]);
+    expect(get(filtersActive)).toBe(true);
+  });
+
+  it('does not stop a script another app has running', async () => {
+    scripts.set('roundcube', 'require ["vacation"];\nvacation "Away until Monday";\n');
+    running = 'roundcube';
+    await loadFilters();
+    expect(get(foreignScripts).map((s) => [s.name, s.is_active])).toEqual([['roundcube', true]]);
+
+    expect(await saveFilters([managedRule])).toBe(false);
+
+    expect(running).toBe('roundcube');
+    expect(scripts.has(MANAGED_SCRIPT_NAME)).toBe(false);
+    expect(get(filtersError)).toMatch(/roundcube.*one script at a time/s);
+    // The builder stays usable; this is not "filters do not exist here".
+    expect(get(filtersBlocked)).toBe('');
+  });
+
+  it('does not save over filters changed elsewhere since they were read', async () => {
+    scripts.set(MANAGED_SCRIPT_NAME, rulesToSieve([managedRule]));
+    running = MANAGED_SCRIPT_NAME;
+    await loadFilters();
+    const other = createRule({
+      name: 'Receipts',
+      conditions: [{ field: 'subject', op: 'contains', value: 'receipt' }],
+      actions: { fileinto: 'Receipts' },
+    });
+    scripts.set(MANAGED_SCRIPT_NAME, rulesToSieve([managedRule, other]));
+
+    expect(await saveFilters([])).toBe(false);
+
+    expect(scripts.get(MANAGED_SCRIPT_NAME)).toBe(rulesToSieve([managedRule, other]));
+    expect(calls.filter(([cmd]) => cmd === 'sieve_save')).toEqual([]);
+  });
+
+  it('removes the script, and only its own, when every filter is deleted', async () => {
+    scripts.set('roundcube', 'keep;');
+    scripts.set(MANAGED_SCRIPT_NAME, rulesToSieve([managedRule]));
+    running = MANAGED_SCRIPT_NAME;
+    await loadFilters();
+
+    expect(await deleteAllFilters()).toBe(true);
+
+    expect([...scripts.keys()]).toEqual(['roundcube']);
+    expect(get(filterRules)).toEqual([]);
+  });
+
+  it('says so when the server has no filter service', async () => {
+    down = { kind: 'network', message: 'Connection refused (os error 61)' };
+    await loadFilters();
+    expect(get(filtersBlocked)).toBe('nosieve');
+    expect(get(filtersError)).toBe('');
+  });
+
+  it('shows what the server says is wrong with a script it will not take', async () => {
+    await loadFilters();
+    const refuse = { kind: 'input', message: "line 1: unknown Sieve capability `imap4flags'." };
+    down = null;
+    const engine = async (cmd: string) => {
+      if (cmd === 'mail_open') return 'h-ada';
+      if (cmd === 'sieve_list') return { scripts: [], extensions: ['fileinto'] };
+      throw refuse;
+    };
+    setMailEngineForTests(engine);
+    expect(await saveFilters([managedRule])).toBe(false);
+    expect(get(filtersError)).toContain('unknown Sieve capability');
+    expect(get(filtersBlocked)).toBe('');
+  });
 });
 
 describe('loadFilters', () => {

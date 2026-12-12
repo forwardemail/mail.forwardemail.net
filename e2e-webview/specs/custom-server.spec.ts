@@ -258,6 +258,53 @@ describe.skipIf(!offersCustomServers())('an account on a custom IMAP server', ()
     expect(await currentPath(browser)).not.toMatch(/^\/mailbox/);
   });
 
+  it('keeps other addresses to send from, once sending is set up', async () => {
+    await signIn(browser);
+    await browser.$('[data-testid="account-setup"]').waitForExist({ timeout: 30_000 });
+    await openServers(browser);
+    // An account that cannot send yet has no From line to choose.
+    expect(await browser.$('[data-testid="identities-card"]').isExisting()).toBe(false);
+
+    await clickButton(browser, '[data-testid="servers-smtp"]', 'Set up');
+    await browser.$('[data-testid="outgoing-server-form"]').waitForExist({ timeout: 15_000 });
+    await fill(browser, '#smtp-host', HOST);
+    await fill(browser, '#smtp-security', 'starttls');
+    await fill(browser, '#smtp-port', String(servers.smtpPort));
+    await browser.execute(() =>
+      document.querySelector<HTMLFormElement>('[data-testid="servers-smtp"] form')?.requestSubmit(),
+    );
+    await waitForText(browser, '[data-testid="servers-smtp-status"]', /^Set up$/, 30_000);
+
+    await browser.$('[data-testid="identities-card"]').waitForExist({ timeout: 15_000 });
+    const add = async (address: string) => {
+      await fill(browser, '[data-testid="identity-email"]', address);
+      await browser.execute(() =>
+        document
+          .querySelector<HTMLFormElement>('[data-testid="identities-card"] form')
+          ?.requestSubmit(),
+      );
+    };
+    await add('sales@custom-server.e2e.test');
+    await waitForText(browser, '[data-testid="identities-list"]', /sales@custom-server\.e2e\.test/);
+    // The account itself is already in the From menu, and is not added twice.
+    await add(ADDRESS);
+    await waitForText(browser, '[data-testid="identities-card"] [role="alert"]', /account itself/);
+    expect(await textOf(browser, '[data-testid="identities-list"]')).not.toContain(ADDRESS);
+  });
+
+  it('says so when the mail server has no filter service', async () => {
+    await signIn(browser);
+    await click(browser, '[aria-label="Settings"]');
+    await browser.waitUntil(async () => (await currentPath(browser)) === '/mailbox/settings', {
+      timeout: 15_000,
+    });
+    await browser.execute(() => {
+      location.hash = '#filters';
+    });
+    // The test mail server has IMAP and SMTP and nothing on the filter port.
+    await waitForText(browser, '[data-testid="filters-no-sieve"]', /no filter service/, 30_000);
+  });
+
   it('sets up sending and the calendar from Servers', async () => {
     await signIn(browser);
     await browser.$('[data-testid="account-setup"]').waitForExist({ timeout: 30_000 });

@@ -16,6 +16,8 @@
 import { get, writable, type Writable } from 'svelte/store';
 import { Remote } from '../utils/remote';
 import { requireMailBackend } from '../backends';
+import { imapSettingsFor } from '../backends/imap-account';
+import { mailCommand } from '../backends/imap-engine';
 import { Local } from '../utils/storage';
 import { getAuthHeaderForAccount } from '../utils/auth';
 import { canonicalizeLabelKeyword } from '../utils/labels';
@@ -35,6 +37,7 @@ import {
   rulesToSieve,
   sieveToRules,
   type FilterRule,
+  type SieveDialect,
 } from '../utils/sieve-rules';
 
 export interface SieveScriptSummary {
@@ -49,7 +52,7 @@ export interface SieveScriptSummary {
 }
 
 /** Why filters cannot be used on this alias at all, if so. */
-export type FiltersBlockedReason = '' | 'imap' | 'catchall';
+export type FiltersBlockedReason = '' | 'imap' | 'catchall' | 'nosieve';
 
 export const filterRules: Writable<FilterRule[]> = writable([]);
 export const filtersLoading: Writable<boolean> = writable(false);
@@ -77,6 +80,10 @@ let stateAccount = '';
 export const managedScriptUnreadable: Writable<boolean> = writable(false);
 
 const errorMessage = (err: unknown): string => {
+  if ((err as { kind?: unknown })?.kind === 'conflict') {
+    // A mail server runs one filter script at a time (ManageSieve).
+    return `${(err as { message?: string }).message || 'Another filter script is running on this server'}. A server runs one script at a time, so saving here would stop that one. Turn it off in the app that made it, then save again.`;
+  }
   const raw =
     (err as { message?: string })?.message ||
     (err as { error?: string })?.error ||
@@ -84,8 +91,59 @@ const errorMessage = (err: unknown): string => {
   return String(raw);
 };
 
-/** Map the two hard preconditions the API enforces onto a reason code. */
+/**
+ * An account on a custom mail server keeps its filters on that server, read
+ * and written over ManageSieve by the mail engine (src-tauri/src/mail/sieve.rs)
+ * with the account's own user name and password. Nothing about it goes to
+ * Forward Email. A script is known by its name there, so the name is its id.
+ */
+const onOwnServer = (account: string) => Boolean(imapSettingsFor(account));
+
+/**
+ * How a script is written for the account's server. A custom server holds
+ * to the Sieve RFCs and names folders its own way.
+ */
+async function dialectFor(account: string, rules: FilterRule[]): Promise<SieveDialect> {
+  if (!onOwnServer(account)) return {};
+  const backend = requireMailBackend(account) as unknown as {
+    serverPathFor?: (path: string) => Promise<string>;
+  };
+  const paths = new Map<string, string>();
+  for (const rule of rules) {
+    const folder = rule.actions?.fileinto;
+    if (folder && !paths.has(folder) && backend.serverPathFor) {
+      paths.set(folder, await backend.serverPathFor(folder));
+    }
+  }
+  return { standard: true, folderPath: (path) => paths.get(path) || path };
+}
+
+interface EngineListing {
+  scripts: { name: string; active: boolean }[];
+  extensions: string[];
+}
+
+async function ownServerScripts(account: string): Promise<SieveScriptSummary[]> {
+  const listing = await mailCommand<EngineListing>(account, 'sieve_list');
+  return (listing?.scripts || []).map((script) => ({
+    id: script.name,
+    name: script.name,
+    is_active: script.active,
+  }));
+}
+
+/**
+ * Why filters cannot be used on this account at all, if so: one of the two
+ * preconditions the API enforces, or a custom server with no filter service
+ * that can be reached.
+ */
 function blockedReason(err: unknown): FiltersBlockedReason {
+  const kind = (err as { kind?: unknown })?.kind;
+  if (typeof kind === 'string') {
+    // Nothing answers on the filter port, or it has no way in with a password.
+    const unreachable = ['network', 'dns', 'refused', 'timeout', 'closed', 'unsupported', 'tls'];
+    return unreachable.includes(kind) ? 'nosieve' : '';
+  }
   const message = errorMessage(err).toLowerCase();
   if (message.includes('imap must be enabled')) return 'imap';
   if (message.includes('catch-all') || message.includes('wildcard')) return 'catchall';
@@ -446,6 +504,14 @@ async function fetchServerState(
   account: string,
   isCurrent: () => boolean = () => true,
 ): Promise<ServerState | null> {
+  if (onOwnServer(account)) {
+    const scripts = await ownServerScripts(account);
+    if (!isCurrent()) return null;
+    const managed = scripts.find((s) => s.name === MANAGED_SCRIPT_NAME) || null;
+    if (!managed) return { scripts, managed, content: '' };
+    const content = await mailCommand<string>(account, 'sieve_read', { name: managed.name });
+    return { scripts, managed, content: content || '' };
+  }
   const auth = requestOptionsFor(account);
   const res = await Remote.request('SieveScripts', {}, { ...auth, method: 'GET' });
   if (!isCurrent()) return null;
@@ -557,9 +623,9 @@ export async function saveFilters(rules: FilterRule[]): Promise<boolean> {
   filtersSaving.set(true);
   filtersError.set('');
   filtersWarnings.set([]);
-  const content = rulesToSieve(rules);
 
   try {
+    const content = rulesToSieve(rules, await dialectFor(account, rules));
     if (await changedSinceLoad(account)) {
       await loadFilters();
       filtersError.set(CHANGED_ELSEWHERE);
@@ -568,7 +634,15 @@ export async function saveFilters(rules: FilterRule[]): Promise<boolean> {
 
     const auth = requestOptionsFor(account);
     let saved: SieveScriptSummary;
-    if (managedScriptId) {
+    if (onOwnServer(account)) {
+      await mailCommand(account, 'sieve_save', {
+        name: MANAGED_SCRIPT_NAME,
+        content,
+        activate: true,
+      });
+      saved = { id: MANAGED_SCRIPT_NAME, name: MANAGED_SCRIPT_NAME };
+      managedScriptId = MANAGED_SCRIPT_NAME;
+    } else if (managedScriptId) {
       saved = (await Remote.request(
         'SieveScriptUpdate',
         { content, activate: true },
@@ -624,15 +698,19 @@ export async function deleteAllFilters(): Promise<boolean> {
       filtersError.set(CHANGED_ELSEWHERE);
       return false;
     }
-    await Remote.request(
-      'SieveScriptDelete',
-      {},
-      {
-        ...requestOptionsFor(account),
-        method: 'DELETE',
-        pathOverride: `/v1/sieve-scripts/${encodeURIComponent(managedScriptId)}`,
-      },
-    );
+    if (onOwnServer(account)) {
+      await mailCommand(account, 'sieve_delete', { name: managedScriptId });
+    } else {
+      await Remote.request(
+        'SieveScriptDelete',
+        {},
+        {
+          ...requestOptionsFor(account),
+          method: 'DELETE',
+          pathOverride: `/v1/sieve-scripts/${encodeURIComponent(managedScriptId)}`,
+        },
+      );
+    }
     managedScriptId = null;
     loadedContent = '';
     filterRules.set([]);

@@ -145,14 +145,14 @@ export function exactConditionAddress(condition: FilterCondition): string {
  * its folder in the model for when the user unchecks delete, but emits no
  * fileinto and so must not require it.
  */
-export function requiredCapabilities(rules: FilterRule[]): string[] {
+export function requiredCapabilities(rules: FilterRule[], dialect: SieveDialect = {}): string[] {
   const caps = new Set<string>();
   for (const rule of rules || []) {
     if (!rule.enabled || isRuleEmpty(rule)) continue;
     if ((rule.conditions || []).some((c) => c.field === 'body' && (c.value || '').trim())) {
       caps.add('body');
     }
-    for (const line of actionLines(rule.actions || {})) {
+    for (const line of actionLines(rule.actions || {}, dialect)) {
       // Look only at the command and its tags. The quoted argument is a folder
       // name or address the user typed, and a folder called "redirect" must
       // not pull in an extension.
@@ -163,15 +163,33 @@ export function requiredCapabilities(rules: FilterRule[]): string[] {
       if (command === 'addflag') caps.add('imap4flags');
       // RFC 5228 makes redirect a core command. The Forward Email engine
       // accepts it undeclared now, but refused it for a time, so it is still
-      // declared for servers from then.
-      if (command === 'redirect') caps.add('redirect');
+      // declared for servers from then. Any other server refuses a script
+      // that declares it: it is not an extension, and naming an unknown
+      // one is an error (Dovecot: "`redirect' is not known as a Sieve
+      // capability").
+      if (command === 'redirect' && !dialect.standard) caps.add('redirect');
       if (tags.includes(':copy')) caps.add('copy');
     }
   }
   return [...caps].sort();
 }
 
-function actionLines(actions: FilterActions): string[] {
+/**
+ * How the script has to be written for the server it goes to. Nothing set
+ * is the Forward Email engine.
+ */
+export interface SieveDialect {
+  /** A server that holds to RFC 5228 (anything over ManageSieve). */
+  standard?: boolean;
+  /**
+   * The server's own name for a folder the app knows by its "/" path. A
+   * server that separates folders with "." or keeps them under "INBOX."
+   * would otherwise be told to file into a folder it does not have.
+   */
+  folderPath?: (path: string) => string;
+}
+
+function actionLines(actions: FilterActions, dialect: SieveDialect = {}): string[] {
   const lines: string[] = [];
 
   // Flags come first so they are set on the copy that fileinto files away.
@@ -201,7 +219,10 @@ function actionLines(actions: FilterActions): string[] {
 
   // :create so filing into a folder the user has not made yet does not fail
   // the whole script at delivery time.
-  if (actions.fileinto) lines.push(`  fileinto :create ${quoted(actions.fileinto)};`);
+  if (actions.fileinto) {
+    const folder = dialect.folderPath?.(actions.fileinto) || actions.fileinto;
+    lines.push(`  fileinto :create ${quoted(folder)};`);
+  }
 
   if (actions.stop) lines.push('  stop;');
   return lines;
@@ -221,9 +242,9 @@ export function isRuleEmpty(rule: FilterRule): boolean {
  * Render a rule set as a complete Sieve script, with the rule JSON in a leading
  * comment so the builder can read its own rules back.
  */
-export function rulesToSieve(rules: FilterRule[]): string {
+export function rulesToSieve(rules: FilterRule[], dialect: SieveDialect = {}): string {
   const usable = (rules || []).filter((r) => !isRuleEmpty(r));
-  const caps = requiredCapabilities(usable);
+  const caps = requiredCapabilities(usable, dialect);
 
   const lines: string[] = [
     '# Filters managed by the Forward Email webmail app.',
@@ -247,7 +268,7 @@ export function rulesToSieve(rules: FilterRule[]): string {
       .filter((t): t is string => Boolean(t));
     if (!tests.length) continue;
 
-    const body = actionLines(rule.actions);
+    const body = actionLines(rule.actions, dialect);
     if (!body.length) continue;
 
     lines.push(`# ${rule.name || 'Untitled rule'}`);

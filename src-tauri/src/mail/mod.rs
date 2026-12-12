@@ -30,6 +30,7 @@ mod local_hosts;
 mod net;
 mod oauth;
 mod scram;
+mod sieve;
 mod smtp;
 mod watch;
 
@@ -1013,6 +1014,85 @@ pub async fn imap_delete_folder(
     main_only(&window)?;
     let account = state.account(&handle).await?;
     with_session!(account, |s| imap::delete_folder(s, &path))
+}
+
+/// The filter scripts on the account's server and the Sieve extensions it
+/// has. The filter service is signed in to with the account's own user name
+/// and password, which stay here.
+#[tauri::command]
+pub async fn sieve_list(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    place: Option<sieve::Place>,
+) -> Result<sieve::Listing, MailError> {
+    main_only(&window)?;
+    let account = state.account(&handle).await?;
+    state
+        .sign_in(sieve::list(&account.settings, &place.unwrap_or_default()))
+        .await
+}
+
+#[tauri::command]
+pub async fn sieve_read(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    place: Option<sieve::Place>,
+    name: String,
+) -> Result<String, MailError> {
+    main_only(&window)?;
+    let account = state.account(&handle).await?;
+    state
+        .sign_in(sieve::read(
+            &account.settings,
+            &place.unwrap_or_default(),
+            &name,
+        ))
+        .await
+}
+
+/// Store a filter script and, with `activate`, make it the one that runs.
+#[tauri::command]
+pub async fn sieve_save(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    place: Option<sieve::Place>,
+    name: String,
+    content: String,
+    activate: bool,
+) -> Result<(), MailError> {
+    main_only(&window)?;
+    let account = state.account(&handle).await?;
+    state
+        .sign_in(sieve::save(
+            &account.settings,
+            &place.unwrap_or_default(),
+            &name,
+            &content,
+            activate,
+        ))
+        .await
+}
+
+#[tauri::command]
+pub async fn sieve_delete(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    place: Option<sieve::Place>,
+    name: String,
+) -> Result<(), MailError> {
+    main_only(&window)?;
+    let account = state.account(&handle).await?;
+    state
+        .sign_in(sieve::delete(
+            &account.settings,
+            &place.unwrap_or_default(),
+            &name,
+        ))
+        .await
 }
 
 /// Sign in to an outgoing server and out again, to check settings.

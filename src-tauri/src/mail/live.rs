@@ -1373,3 +1373,6 @@ mod dav;
 
 #[path = "live_carddav.rs"]
 mod carddav;
+
+#[path = "live_sieve.rs"]
+mod sieve;

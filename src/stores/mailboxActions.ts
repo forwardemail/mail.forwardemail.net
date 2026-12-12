@@ -62,6 +62,7 @@ import {
   supersedeQueuedMutations,
 } from '../utils/mutation-queue';
 import { getCatchallCredentialFor, listCatchallAddresses } from '../utils/catchall-credentials';
+import { listIdentities } from '../utils/identities';
 import {
   getMailBackend,
   requireMailBackend,
@@ -200,6 +201,11 @@ const getUserEmails = () => {
   acctList.forEach((acct) => {
     if (acct?.email) emails.add(normalizeEmail(acct.email));
   });
+
+  // The other addresses the account being viewed sends from: a reply to
+  // mail sent to one of them goes out from it, and it is not copied on a
+  // reply to all.
+  for (const identity of listIdentities(primary)) emails.add(normalizeEmail(identity.email));
 
   return emails;
 };

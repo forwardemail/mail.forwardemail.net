@@ -16,7 +16,10 @@ import { ImapBackend } from './imap';
 import { getMailBackend } from './index';
 import type { ServerRecord } from './types';
 
-/** Fired on the window when a watched inbox changed. detail: { account, flagsOnly } */
+/**
+ * Fired on the window when a watched folder changed.
+ * detail: { account, flagsOnly, folder } with folder absent for the inbox.
+ */
 export const INBOX_CHANGED_EVENT = 'mail:inbox-changed';
 
 /** How far down the inbox to look for mail that arrived since the last look. */
@@ -27,6 +30,11 @@ const NEWEST = 15;
  * flag change made in the app comes back as one event per message.
  */
 const QUIET_MS = 750;
+/**
+ * How often to ask about the other folders. The server only speaks up about
+ * the inbox, so mail its filters file elsewhere is found by asking.
+ */
+const OTHER_FOLDERS_EVERY_MS = 5 * 60 * 1000;
 
 type Announce = (data: Record<string, unknown>, opts: { otherAccount: boolean }) => unknown;
 
@@ -37,6 +45,9 @@ interface Seen {
 }
 
 const seen = new Map<string, Seen>();
+/** Where each other folder stood at the last look, by account then folder path. */
+const marks = new Map<string, Map<string, { uidValidity: number; uidNext: number }>>();
+const otherFolderTimers = new Map<string, ReturnType<typeof setInterval>>();
 const chains = new Map<string, Promise<void>>();
 /** Events waiting for the quiet window to end, by account. */
 const pending = new Map<
@@ -86,6 +97,60 @@ async function check(account: string): Promise<void> {
       { otherAccount: !isActiveAccount(account) },
     );
   }
+}
+
+/**
+ * Ask where the folders other than the inbox stand, and announce what
+ * arrived in any of them since the last look. As with the inbox, the first
+ * look only records where things stand.
+ */
+export async function checkOtherFolders(account: string): Promise<void> {
+  const backend = getMailBackend(account);
+  if (!(backend instanceof ImapBackend) || !backend.isReady()) return;
+  const now = await backend.otherFolderMarks();
+  const before = marks.get(key(account));
+  marks.set(key(account), new Map(now.map((m) => [m.path, m])));
+  if (!before) return;
+  for (const mark of now) {
+    const was = before.get(mark.path);
+    // A folder first seen now, or one the server has reset, has no "since".
+    if (!was || was.uidValidity !== mark.uidValidity || mark.uidNext <= was.uidNext) continue;
+    backend.noteCountsChanged(mark.serverPath);
+    try {
+      globalThis.dispatchEvent?.(
+        new CustomEvent(INBOX_CHANGED_EVENT, {
+          detail: { account, flagsOnly: false, folder: mark.path },
+        }),
+      );
+    } catch {
+      // No window to tell.
+    }
+    const page = await backend.listMessages({ folder: mark.path, page: 1, limit: NEWEST });
+    const fresh = (page.rows || [])
+      .filter((row) => (Number(row.uid) || 0) >= was.uidNext)
+      .sort((a, b) => Number(a.uid) - Number(b.uid));
+    if (!fresh.length) continue;
+    if (!announce) {
+      const manager = await import('../utils/notification-manager');
+      announce = manager.announceNewMail as Announce;
+    }
+    for (const message of fresh) {
+      await announce(
+        { _account: account, mailbox: mark.path, message },
+        { otherAccount: !isActiveAccount(account) },
+      );
+    }
+  }
+}
+
+function queueOtherFolders(account: string): Promise<void> {
+  const run = (chains.get(key(account)) || Promise.resolve()).then(() =>
+    checkOtherFolders(account).catch((err) => {
+      console.warn('[imap-watch] could not look at the other folders', err);
+    }),
+  );
+  chains.set(key(account), run);
+  return run;
 }
 
 /** One look at a time per account; a change during a look queues one more. */
@@ -180,6 +245,15 @@ export async function ensureInboxWatch(account: string): Promise<void> {
   startEngineWakeWatch();
   await backend.watchInbox();
   if (!seen.has(key(account))) await queueCheck(account);
+  if (!otherFolderTimers.has(key(account))) {
+    otherFolderTimers.set(
+      key(account),
+      setInterval(() => void queueOtherFolders(account), OTHER_FOLDERS_EVERY_MS),
+    );
+    // Not awaited: it is a STATUS for each folder, and opening the inbox
+    // does not wait for it.
+    void queueOtherFolders(account);
+  }
 }
 
 /** Test seam. Events are taken one by one unless a quiet window is given. */
@@ -188,6 +262,9 @@ export function resetInboxWatchForTests(announcer: Announce | null = null, quiet
   pending.clear();
   quietMs = quiet;
   seen.clear();
+  marks.clear();
+  for (const timer of otherFolderTimers.values()) clearInterval(timer);
+  otherFolderTimers.clear();
   chains.clear();
   listening = null;
   announce = announcer;

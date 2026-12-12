@@ -18,6 +18,7 @@ import { folders as foldersStore } from '../stores/folderStore';
 import { resolveSentFolder } from './sent-folder';
 import { getIdbKeyForComposeWindow } from './crypto-store.js';
 import { listAccountsWithoutOutgoing, listOutboxSenders } from '../backends/smtp-account';
+import { identitiesOf, type Identity } from './identities';
 import { listImapAccounts } from '../backends/imap-account';
 
 let composeCounter = 0;
@@ -32,6 +33,7 @@ const pendingInits = new Map<
     sentFolder: string;
     undoSendDelay: string;
     outboxSenders: string[];
+    identities: Record<string, Identity[]>;
     engineAccounts: string[];
     withoutOutgoing: string[];
   }
@@ -183,6 +185,8 @@ export async function openComposeWindow(options?: ComposeWindowOptions): Promise
       // window queues their messages for this window to send, and cannot
       // always read the account list to know which they are.
       outboxSenders: listOutboxSenders(),
+      // The other addresses those accounts send from, for the From menu.
+      identities: identitiesOf(listOutboxSenders()),
       // Accounts on a custom IMAP server: this window saves their drafts.
       engineAccounts: listImapAccounts(),
       // Accounts that cannot send until an outgoing server is saved: the

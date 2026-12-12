@@ -15,6 +15,8 @@
   import MailtoSettings from './components/MailtoSettings.svelte';
   import GlobalShortcutSettings from './components/GlobalShortcutSettings.svelte';
   import FiltersSettings from './components/FiltersSettings.svelte';
+  import IdentitiesCard from './components/IdentitiesCard.svelte';
+  import { transportFor } from '../backends/smtp-account';
   import SignatureEditor from './components/SignatureEditor.svelte';
   import RecipientKeysCard from './components/RecipientKeysCard.svelte';
   import { forceDeleteAllDatabases } from '../utils/db-recovery.js';
@@ -2407,6 +2409,11 @@
   // mean something for a Forward Email account are left out.
   const customServer = $derived(imapSettingsFor($currentAccount || aliasEmail));
   const onCustomServer = $derived(Boolean(customServer));
+  // Other From addresses only mean something once the account can send.
+  const accountSendsThroughOwnServer = $derived.by(() => {
+    void $capabilitiesVersion;
+    return transportFor($currentAccount || aliasEmail) === 'smtp';
+  });
   const sections = $derived(
     allSections.filter(
       (sec) =>
@@ -3511,18 +3518,18 @@
             incoming={customServer}
             onToast={(message, type) => toasts?.show?.(message, type)}
           />
+          {#if accountSendsThroughOwnServer}
+            <IdentitiesCard
+              account={$currentAccount}
+              onToast={(message, type) => toasts?.show?.(message, type)}
+            />
+          {/if}
         {/if}
 
         {@render spamReportingCard()}
       {/if}
 
-      {#if section === 'filters' && !accountCapabilities.filters}
-        <p class="text-sm text-muted-foreground" data-testid="filters-unavailable">
-          Server-side filters need a Forward Email account. Filters for other mail servers (Sieve)
-          are not supported yet.
-        </p>
-      {/if}
-      {#if section === 'filters' && accountCapabilities.filters}
+      {#if section === 'filters' && (accountCapabilities.filters || onCustomServer)}
         <FiltersSettings
           visible={$active}
           account={activeEmail || Local.get('email') || ''}

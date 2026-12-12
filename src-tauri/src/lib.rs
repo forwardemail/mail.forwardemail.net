@@ -1498,6 +1498,10 @@ pub fn run() {
             mail::smtp_open,
             mail::smtp_close,
             mail::smtp_send,
+            mail::sieve_list,
+            mail::sieve_read,
+            mail::sieve_save,
+            mail::sieve_delete,
             #[cfg(desktop)]
             mail::dav_test,
             #[cfg(desktop)]

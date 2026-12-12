@@ -1679,8 +1679,19 @@
 
   const getCalendarById = (id: string) => calendars.find((c) => getCalendarId(c) === id);
 
-  const resolveActiveCalendarId = () =>
-    activeCalendarId || selectedCalendarIds[0] || getCalendarId(calendars[0]) || '';
+  // A calendar the server lets this account read and not change: one
+  // someone shared to look at, or a subscribed one (CalDAV accounts).
+  const isReadOnlyCalendar = (cal: unknown) =>
+    (cal as Record<string, unknown> | null)?.read_only === true;
+
+  // Where a new event goes. Not a calendar that cannot take one, while
+  // there is another that can.
+  const resolveActiveCalendarId = () => {
+    const wanted = activeCalendarId || selectedCalendarIds[0] || getCalendarId(calendars[0]) || '';
+    if (!isReadOnlyCalendar(getCalendarById(wanted))) return wanted;
+    const writable = calendars.find((cal) => !isReadOnlyCalendar(cal));
+    return (writable && getCalendarId(writable)) || wanted;
+  };
 
   const activeCalendar = () => getCalendarById(resolveActiveCalendarId());
 
@@ -4686,7 +4697,9 @@
                 {#each calendars as cal}
                   {@const calId = getCalendarId(cal)}
                   {#if calId}
-                    <Select.Item value={calId as string}>{getCalendarLabel(cal)}</Select.Item>
+                    <Select.Item value={calId as string} disabled={isReadOnlyCalendar(cal)}>
+                      {getCalendarLabel(cal)}{isReadOnlyCalendar(cal) ? ' (read-only)' : ''}
+                    </Select.Item>
                   {/if}
                 {/each}
               </Select.Content>
@@ -5171,7 +5184,9 @@
                 {#each calendars as cal}
                   {@const calId = getCalendarId(cal)}
                   {#if calId}
-                    <Select.Item value={calId as string}>{getCalendarLabel(cal)}</Select.Item>
+                    <Select.Item value={calId as string} disabled={isReadOnlyCalendar(cal)}>
+                      {getCalendarLabel(cal)}{isReadOnlyCalendar(cal) ? ' (read-only)' : ''}
+                    </Select.Item>
                   {/if}
                 {/each}
               </Select.Content>

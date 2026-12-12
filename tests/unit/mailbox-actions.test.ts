@@ -419,6 +419,39 @@ beforeEach(() => {
   currentAccount.set('user@example.com');
 });
 
+describe('another address the account sends from', () => {
+  // user@example.com is on a custom server and also answers to sales@.
+  beforeEach(() => {
+    hoisted.localStore.set(
+      'identities_user@example.com',
+      JSON.stringify([{ email: 'sales@example.com', name: 'Example Sales' }]),
+    );
+  });
+
+  it('is what a reply goes out from, when the mail was sent to it', () => {
+    const msg = { from: ['client@else.test'], to: ['Sales <SALES@example.com>'] };
+    expect(pickOwnAddress(msg)).toBe('sales@example.com');
+  });
+
+  it('is not written to on a reply to all', () => {
+    const msg = {
+      from: ['client@else.test'],
+      to: ['sales@example.com', 'partner@else.test'],
+      cc: ['user@example.com'],
+    };
+    expect(computeReplyTargets(msg, { replyAll: true })).toMatchObject({
+      to: ['client@else.test', 'partner@else.test'],
+      cc: [],
+    });
+  });
+
+  it('is not taken for an own address once it is removed', () => {
+    hoisted.localStore.delete('identities_user@example.com');
+    const msg = { from: ['client@else.test'], to: ['sales@example.com'] };
+    expect(pickOwnAddress(msg)).toBe('user@example.com');
+  });
+});
+
 describe('pickOwnAddress (reply and forward From)', () => {
   const catchall = (domain: string, addresses: string[] = []) =>
     hoisted.localStore.set(

@@ -113,6 +113,7 @@
     listCatchallDomains,
     rememberCatchallAddress,
   } from '../utils/catchall-credentials';
+  import { findIdentity, listIdentities, type Identity } from '../utils/identities';
   import { getAuthHeaderForAccount } from '../utils/auth';
   import { MAX_SCHEDULE_LEAD_MS, queueEmail, scheduleEmail } from '../utils/outbox-service';
   import { needsOutgoingServer, sendsThroughOutbox, transportFor } from '../backends/smtp-account';
@@ -275,6 +276,12 @@
   let customFromDomain = $state('');
   let customFromLocal = $state('');
   let customFromInputEl = $state<HTMLInputElement | undefined>();
+  // Another address the sending account goes by (utils/identities.ts), when
+  // one is chosen. The message still goes out as that account, so
+  // sendingAddress stays the account; only the From line is the identity's.
+  let identity = $state<Identity | null>(null);
+  // The identities of each account in the From menu, by account as listed.
+  let identitiesByAccount = $state<Record<string, Identity[]>>({});
   let toInput = $state('');
   let ccInput = $state('');
   let bccInput = $state('');
@@ -338,6 +345,13 @@
     );
     catchallDomains = listCatchallDomains();
     catchallAddresses = listCatchallAddresses();
+    // Only an account that sends through its own server has them.
+    identitiesByAccount = Object.fromEntries(
+      sendableAccounts
+        .filter((acct) => sendsThroughOutbox(acct.email))
+        .map((acct) => [acct.email, listIdentities(acct.email)] as const)
+        .filter(([, list]) => list.length),
+    );
   };
 
   const customFromAddress = $derived(
@@ -366,8 +380,13 @@
     onSetUpSending?.();
   };
 
-  const fromDisplayName = $derived(
+  const accountDisplayName = $derived(
     sendAsAccount ? getProfileNameFor(sendAsAccount) : $profileName || '',
+  );
+  // What the From line of the message says.
+  const fromHeaderAddress = $derived(identity?.email || sendingAddress);
+  const fromDisplayName = $derived(
+    identity ? identity.name || accountDisplayName : accountDisplayName,
   );
 
   // Prefill, drafts and replies name an address; keep it only when it is an
@@ -376,9 +395,17 @@
     refreshSendableAccounts();
     customFromDomain = '';
     customFromLocal = '';
+    identity = null;
     const match = sendableAccounts.find((acct) => sameEmail(acct.email, address || ''));
     if (match) {
       fromAddress = sameEmail(match.email, activeEmail) ? '' : match.email;
+      return;
+    }
+    // Another address of one of those accounts: the account sends it.
+    const own = findIdentity(address, Object.keys(identitiesByAccount));
+    if (own) {
+      fromAddress = sameEmail(own.account, activeEmail) ? '' : own.account;
+      identity = own.identity;
       return;
     }
     fromAddress = '';
@@ -392,6 +419,7 @@
   };
 
   const startCustomFrom = async (domain: string) => {
+    identity = null;
     fromAddress = '';
     customFromDomain = domain;
     customFromLocal = '';
@@ -1516,7 +1544,7 @@
     id: currentDraftId || undefined,
     serverId: currentDraftServerId || undefined,
     createdAt: currentDraftSyncedAt || undefined,
-    from: sendingAddress,
+    from: fromHeaderAddress,
     to: [...toList],
     cc: [...ccList],
     bcc: [...bccList],
@@ -1775,6 +1803,7 @@
     syncActiveEmail();
     draftAccount = activeEmail;
     fromAddress = '';
+    identity = null;
     customFromDomain = '';
     customFromLocal = '';
     toList = [];
@@ -2840,7 +2869,7 @@
       error = missingSenderError();
       return null;
     }
-    const email = sendingAddress;
+    const email = fromHeaderAddress;
     if (!isValidEmail(email)) {
       error = `Invalid From address: ${email}`;
       return null;
@@ -2857,6 +2886,7 @@
     if (ccRecipients.length) payload.cc = ccRecipients;
     if (bccRecipients.length) payload.bcc = bccRecipients;
     if (replyTo) payload.reply_to = replyTo;
+    else if (identity?.replyTo) payload.reply_to = identity.replyTo;
     if (inReplyTo) payload.inReplyTo = inReplyTo;
     if (references) payload.references = references;
     if (replyToMessageId) payload._replyToMessageId = replyToMessageId;
@@ -4236,8 +4266,8 @@
                     {#if !customFromDomain}
                       <span class="truncate">
                         {fromDisplayName
-                          ? `${fromDisplayName} <${sendingAddress}>`
-                          : sendingAddress}
+                          ? `${fromDisplayName} <${fromHeaderAddress}>`
+                          : fromHeaderAddress}
                       </span>
                     {/if}
                     <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -4258,6 +4288,19 @@
                       {/if}
                     </div>
                   </DropdownMenu.Item>
+                  {#each identitiesByAccount[account.email] || [] as other (other.email)}
+                    <DropdownMenu.Item
+                      onclick={() => selectFrom(other.email)}
+                      data-testid="compose-from-identity"
+                    >
+                      <div class="min-w-0 pl-3">
+                        <div class="truncate">{other.email}</div>
+                        <div class="truncate text-xs text-muted-foreground">
+                          {other.name ? `${other.name}, sent` : 'Sent'} through {account.email}
+                        </div>
+                      </div>
+                    </DropdownMenu.Item>
+                  {/each}
                 {/each}
                 {#if catchallDomains.length}
                   <DropdownMenu.Separator />

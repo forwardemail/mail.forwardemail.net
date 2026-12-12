@@ -167,6 +167,7 @@ const ACCOUNT_LOCAL_KEY_PREFIXES = [
   'spam_report_delete_',
   'prefetch_folders_',
   'default_calendar_id_',
+  'identities_',
 ];
 
 const clearAccountLocalData = (email) => {

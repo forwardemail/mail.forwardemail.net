@@ -238,6 +238,14 @@ export class ImapBackend implements MailBackend, MailReads {
       : path;
   }
 
+  /**
+   * The server's own name for a folder, for something that names it to the
+   * server outside IMAP: a filter that files mail into it.
+   */
+  serverPathFor(clientPath: string): Promise<string> {
+    return this.serverPath(clientPath);
+  }
+
   private async trashPath(): Promise<string | null> {
     const folders = await this.knownFolders();
     const trash =
@@ -292,6 +300,36 @@ export class ImapBackend implements MailBackend, MailReads {
     }
     this.folders = folders;
     return folders;
+  }
+
+  /**
+   * Where each folder that can get new mail stands, other than the inbox:
+   * its path as the app knows it and the UID its next message will get.
+   * A filter on the server files mail straight into such folders, and the
+   * inbox watcher hears nothing of it. One STATUS each, so folders that
+   * never hold news (Sent, Drafts, Trash, Junk, Archive, All) are left out
+   * and so is anything past the first forty.
+   */
+  async otherFolderMarks(): Promise<
+    Array<{ path: string; serverPath: string; uidValidity: number; uidNext: number }>
+  > {
+    const QUIET = new Set(['sent', 'drafts', 'trash', 'junk', 'archive', 'all', 'flagged']);
+    const candidates = (await this.knownFolders())
+      .filter((f) => f.selectable && f.path.toUpperCase() !== 'INBOX')
+      .filter((f) => !f.specialUse || !QUIET.has(f.specialUse))
+      .slice(0, 40);
+    const marks = [];
+    for (const folder of candidates) {
+      const counts = await this.run<Partial<EngineFolder>>('imap_status', { folder: folder.path });
+      if (!counts?.uidNext || !counts.uidValidity) continue;
+      marks.push({
+        path: folderToRecord(folder).path as string,
+        serverPath: folder.path,
+        uidValidity: counts.uidValidity,
+        uidNext: counts.uidNext,
+      });
+    }
+    return marks;
   }
 
   async listFolders(): Promise<ServerRecord[]> {
