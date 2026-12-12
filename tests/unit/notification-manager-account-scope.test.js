@@ -209,6 +209,56 @@ describe('notification-manager multi-account store scoping', () => {
     });
   });
 
+  // Settings, Notifications: an account can be muted, and quiet hours hold
+  // every alert back. The mail still goes in the list either way.
+  describe('with notification rules set', () => {
+    const withRules = async (rules) => {
+      const { Local } = await import('../../src/utils/storage.js');
+      Local.get.mockImplementation((key) =>
+        key === 'email'
+          ? 'a@example.com'
+          : key === 'notification_rules'
+            ? JSON.stringify(rules)
+            : null,
+      );
+    };
+    afterEach(async () => {
+      const { Local } = await import('../../src/utils/storage.js');
+      Local.get.mockImplementation((key) => (key === 'email' ? 'a@example.com' : null));
+      vi.useRealTimers();
+    });
+
+    it('does not alert for a muted account, and still does for the others', async () => {
+      await withRules({ mutedAccounts: ['b@example.com'] });
+      wsClient.emit('newMessage', newMessageEvent({ account: 'b@example.com', uid: 301 }));
+      await settle();
+      expect(notify).not.toHaveBeenCalled();
+
+      wsClient.emit('newMessage', newMessageEvent({ account: 'a@example.com', uid: 302 }));
+      await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+      expect(notify.mock.calls[0][0].data.account).toBe('a@example.com');
+    });
+
+    it('still lists the mail of a muted account that is on screen', async () => {
+      await withRules({ mutedAccounts: ['a@example.com'] });
+      wsClient.emit('newMessage', newMessageEvent({ account: 'a@example.com', uid: 303 }));
+      await vi.waitFor(() => expect(messagesStore.value).toHaveLength(1));
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it('does not alert during quiet hours', async () => {
+      const hour = new Date().getHours();
+      const pad = (n) => String((n + 24) % 24).padStart(2, '0');
+      // An hour either side of now, whenever the test runs.
+      await withRules({
+        quietHours: { enabled: true, from: `${pad(hour - 1)}:00`, to: `${pad(hour + 2)}:00` },
+      });
+      wsClient.emit('newMessage', newMessageEvent({ account: 'a@example.com', uid: 304 }));
+      await settle();
+      expect(notify).not.toHaveBeenCalled();
+    });
+  });
+
   it('scopes the notification dedup tag by account so UIDs cannot collide', async () => {
     // UIDs are per-mailbox counters, so two accounts routinely hold the same
     // one. The tag has to carry the account or the first account to see UID 105

@@ -47,6 +47,7 @@ import { openNotificationTarget } from './notification-open.ts';
 import { isLockEnabled, isVaultLocked } from './crypto-store.js';
 import { SETTINGS_REGISTRY } from '../stores/settingsRegistry.ts';
 import { sharePushPreviewWithServiceWorker } from './web-push.js';
+import { newMailMayAlert } from './notification-rules.ts';
 
 // ── What a new-mail alert may show ─────────────────────────────────────────
 // Settings > Privacy & Security, one level for while App Lock has the app
@@ -1200,8 +1201,13 @@ async function _handleNewMessageInner(
   // data side effects above must still run so caches stay in sync, but the
   // visual must not repeat. WebSocket payloads carry a boolean, FCM data
   // payloads carry the string 'true'.
+  // Held back as well for an account the user muted and during quiet hours
+  // (Settings, Notifications). The mail is already in the list and counted.
   const alertSuppressed =
-    suppressVisual || data.suppressAlert === true || data.suppressAlert === 'true';
+    suppressVisual ||
+    data.suppressAlert === true ||
+    data.suppressAlert === 'true' ||
+    !newMailMayAlert(openAccount);
 
   if (alertSuppressed) {
     // OS already showed this notification via push (FCM/APNs) — skip all visuals.

@@ -76,6 +76,7 @@ tauri-plugin-single-instance = "2.4.1"
 tauri-plugin-window-state = "2.4.1"
 tauri-plugin-updater = "2.10.1"
 tauri-plugin-global-shortcut = "2.3.1"
+tauri-plugin-autostart = "2.5.1"
 tauri-plugin-webdriver = { version = "0.2.1", optional = true }
 # OS credential store for the key that seals credentials in localStorage
 # (src/device_key.rs). The Linux backend is the pure-Rust Secret Service

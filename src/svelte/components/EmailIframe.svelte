@@ -30,6 +30,13 @@
   import { describeLinkTarget, type LinkPreview } from '../../utils/link-preview';
   import { keyboardShortcuts } from '../../utils/keyboard-shortcuts';
   import { portal } from '../../utils/portal';
+  import { readerZoom } from '../../utils/reader-zoom';
+  import {
+    findState,
+    registerFindFrame,
+    reportFindCount,
+    type FindFrame,
+  } from '../../utils/find-in-message';
 
   interface Props {
     html: string;
@@ -74,6 +81,7 @@
   // untrusted email data.
   const showLinkPreview = isTauriDesktop;
   let linkPreview: LinkPreview | null = $state(null);
+  let unregisterFind: (() => void) | null = null;
 
   // Track which messages we've already attempted recovery for (prevents loops)
   const recoveryAttempted = new Set<string>();
@@ -312,6 +320,7 @@
       'ready',
       'swipe',
       'key',
+      'find-result',
     ];
     if (!validTypes.includes(data.type)) {
       return;
@@ -335,6 +344,11 @@
           { type: 'shortcuts', keys: keyboardShortcuts.getEventCombos() },
           '*',
         );
+        // A document loaded while the find bar is open has no marks yet.
+        if ($findState.open && $findState.query) {
+          reportFindCount(findFrame, $findState.query, 0);
+          findFrame.send($findState.query, -1);
+        }
         // Iframe has initialized - cancel recovery since it's working
         if (recoveryTimeoutId) {
           clearTimeout(recoveryTimeoutId);
@@ -401,7 +415,47 @@
       case 'key':
         relayKey(data.payload);
         break;
+
+      case 'find-result':
+        if (typeof data.payload?.query === 'string' && Number.isInteger(data.payload.count)) {
+          reportFindCount(findFrame, data.payload.query, Math.max(0, data.payload.count));
+          if (typeof data.payload.top === 'number') scrollToMatch(data.payload.top);
+        }
+        break;
     }
+  }
+
+  // Find in message (utils/find-in-message.ts). The frame is as tall as the
+  // email, so it is the reader around it that scrolls to a match.
+  const findFrame: FindFrame = {
+    element: () => iframeRef,
+    send: (query, current) =>
+      iframeRef?.contentWindow?.postMessage({ type: 'find', query, current }, '*'),
+  };
+
+  function scrollToMatch(top: number) {
+    if (!iframeRef) return;
+    let scroller: HTMLElement | null = iframeRef.parentElement;
+    while (scroller) {
+      const overflowY = getComputedStyle(scroller).overflowY;
+      if (
+        (overflowY === 'auto' || overflowY === 'scroll') &&
+        scroller.scrollHeight > scroller.clientHeight
+      ) {
+        break;
+      }
+      scroller = scroller.parentElement;
+    }
+    // The frame reports page pixels; on screen they are scaled by the zoom.
+    const matchY = iframeRef.getBoundingClientRect().top + top * $readerZoom;
+    if (!scroller) {
+      window.scrollBy({ top: matchY - window.innerHeight / 2 });
+      return;
+    }
+    const box = scroller.getBoundingClientRect();
+    // Left alone when the match is already comfortably in view.
+    if (matchY > box.top + 60 && matchY < box.bottom - 60) return;
+    scroller.scrollBy({ top: matchY - (box.top + box.height / 2) });
   }
 
   // A key pressed while the email has the focus (after a click in it),
@@ -519,6 +573,7 @@
       });
     }
     window.addEventListener('message', handleMessage);
+    unregisterFind = registerFindFrame(findFrame);
 
     // Set initial dark mode state
     isDarkMode = detectDarkMode();
@@ -543,6 +598,7 @@
     mounted = false;
     linkPreview = null;
     window.removeEventListener('message', handleMessage);
+    unregisterFind?.();
     themeObserver?.disconnect();
     stopHeightPolling();
 
@@ -564,7 +620,12 @@
 </script>
 
 {#key contentSignature}
-  <div class="fe-email-iframe-container" style="height: {iframeHeight}px;">
+  <!-- zoom scales the email as a browser's zoom does: the frame gets a
+       narrower page to lay out, and its height in page pixels scales with it. -->
+  <div
+    class="fe-email-iframe-container"
+    style="height: {iframeHeight}px;{$readerZoom === 1 ? '' : ` zoom: ${$readerZoom};`}"
+  >
     <!-- The email document gets an opaque origin wherever the engine runs the
          frame runtime that way (frame-isolation-probe.ts). With
          allow-same-origin next to allow-scripts, a script that got past the

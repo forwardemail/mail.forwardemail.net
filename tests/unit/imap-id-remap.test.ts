@@ -257,3 +257,49 @@ describe('a bulk move on a server where the id changes', () => {
     expect([...h.messages.keys()]).toEqual([inArchive]);
   });
 });
+
+// Undo has to name the message by the id it has now. On a server where a
+// move changes the id, the one it had before means nothing in the new folder.
+describe('undoing a move on a server where the id changes', () => {
+  const backInInbox = imapMessageId({ uidValidity: 7, uid: 13, folder: 'INBOX' });
+  const toasts = {
+    shown: [] as Array<{ message: string; type: string; action?: { callback: () => void } }>,
+    show(message: string, type: string, options?: { action?: { callback: () => void } }) {
+      this.shown.push({ message, type, action: options?.action });
+      return this.shown.length;
+    },
+    dismiss: vi.fn(),
+  };
+  const cached = { id: inInbox, account: ME, folder: 'INBOX', uid: 12, subject: 'Lease' };
+
+  beforeEach(() => {
+    toasts.shown = [];
+    mailboxStore.actions.setToasts(toasts as never);
+    h.messages.set(inInbox, { ...cached });
+    mailboxStore.state.messages.setImmediate([{ ...cached }] as never);
+    h.moveMessage.mockImplementation(async (id: string, target: string) =>
+      target === 'Archive' ? { [id]: inArchive } : { [id]: backInInbox },
+    );
+  });
+  afterEach(() => mailboxStore.actions.setToasts(null as never));
+
+  it('offers Undo, and moves the message back under its new id', async () => {
+    await mailboxStore.actions.bulkMoveMessages([{ ...cached }], 'Archive');
+    const offer = toasts.shown.find((t) => t.action);
+    expect(offer?.message).toBe('Moved to Archive');
+
+    offer!.action!.callback();
+    await vi.waitFor(() => expect(h.moveMessage).toHaveBeenCalledTimes(2));
+    expect(h.moveMessage).toHaveBeenLastCalledWith(inArchive, 'INBOX');
+    await vi.waitFor(() => expect([...h.messages.keys()]).toEqual([backInInbox]));
+    expect(h.messages.get(backInInbox)).toMatchObject({ folder: 'INBOX', subject: 'Lease' });
+    // Putting it back is not itself something to undo.
+    expect(toasts.shown.filter((t) => t.action)).toHaveLength(1);
+  });
+
+  it('offers nothing for a move the server has not made yet', async () => {
+    h.moveMessage.mockRejectedValue(new Error('connection lost'));
+    await mailboxStore.actions.bulkMoveMessages([{ ...cached }], 'Archive');
+    expect(toasts.shown.filter((t) => t.action)).toEqual([]);
+  });
+});

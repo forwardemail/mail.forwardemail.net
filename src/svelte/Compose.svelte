@@ -13,6 +13,8 @@
   import Color from '@tiptap/extension-color';
   import FontFamily from '@tiptap/extension-font-family';
   import { ImageWithSize } from '../utils/compose-image';
+  import { attachmentSizeAdvice, FORWARD_EMAIL_MESSAGE_LIMIT } from '../utils/attachment-size';
+  import { filesToPaste } from '../utils/paste-files';
 
   // Custom FontSize extension to add fontSize support to TextStyle
   const FontSize = Extension.create({
@@ -638,6 +640,16 @@
       if (Array.isArray(data)) return total + data.length;
       return total + (Number(size) || 0);
     }, 0),
+  );
+
+  // Said before sending: a refusal for size otherwise arrives as a bounce.
+  // Forward Email's limit is known; a custom server only says its own when
+  // the message is handed to it.
+  const sizeAdvice = $derived(
+    attachmentSizeAdvice(
+      attachmentBytes,
+      transportFor(Local.get('email') || '') === 'smtp' ? null : FORWARD_EMAIL_MESSAGE_LIMIT,
+    ),
   );
 
   let focusedField = $state('to');
@@ -2351,6 +2363,21 @@
         handlePaste: (view, event) => {
           const clipboardData = event.clipboardData;
           if (!clipboardData) return false;
+
+          // A copied picture or file (a screenshot, a file from the file
+          // manager): pictures go into the message where the cursor is,
+          // anything else is attached. Left alone when text came with it:
+          // a spreadsheet selection carries a picture of itself next to
+          // the cells, and the cells are what was meant.
+          const pasted = filesToPaste(clipboardData);
+          if (pasted.length) {
+            event.preventDefault();
+            const pictures = pasted.filter((file) => file.type.startsWith('image/'));
+            const others = pasted.filter((file) => !file.type.startsWith('image/'));
+            pictures.forEach(processSelectedImage);
+            if (others.length) void processSelectedFiles(others);
+            return true;
+          }
 
           // If HTML is on the clipboard, let TipTap handle it natively
           const html = clipboardData.getData('text/html');
@@ -4592,6 +4619,15 @@
               </Button>
             </div>
           {/each}
+        </div>
+      {/if}
+
+      {#if sizeAdvice}
+        <div class="px-4 py-2 shrink-0" data-testid="attachment-size-advice">
+          <Alert.Root variant={sizeAdvice.level === 'over' ? 'destructive' : 'default'}>
+            <AlertTriangle class="h-4 w-4" />
+            <Alert.Description>{sizeAdvice.message}</Alert.Description>
+          </Alert.Root>
         </div>
       {/if}
 

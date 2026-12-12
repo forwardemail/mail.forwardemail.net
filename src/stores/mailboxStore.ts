@@ -20,6 +20,7 @@ import { Local } from '../utils/storage';
 import { searchStore } from './searchStore';
 import { cacheManager } from '../utils/cache-manager';
 import { normalizeSubject, parseReferences } from '../utils/threading';
+import { configureMoveUndo, noteMoved, type UndoBatch } from '../utils/undo-move';
 import { formatFriendlyDate } from '../utils/date';
 import { normalizeMessageForCache, getMessageApiId } from '../utils/sync-helpers';
 import { cacheSentRecipients } from '../utils/contact-cache';
@@ -3302,7 +3303,7 @@ const createMailboxStore = () => {
   const moveMessage = async (
     msg,
     targetOverride,
-    { stayInFolder = true, allowFromSent = false, demoAction = 'Move' } = {},
+    { stayInFolder = true, allowFromSent = false, demoAction = 'Move', offerUndo = true } = {},
   ) => {
     const apiId = getMessageApiId(msg);
     if (!apiId) return { success: false };
@@ -3431,10 +3432,18 @@ const createMailboxStore = () => {
     }
 
     try {
-      await applyIdRemap(account, await requireMailBackend(account).moveMessage(apiId, target));
+      const remap = await requireMailBackend(account).moveMessage(apiId, target);
+      await applyIdRemap(account, remap);
       settleUnreadChange(recordId, account);
       settlePendingDeletes([msg.id]);
       result.success = true;
+      // Only a move the server has made can be undone; a queued one has not
+      // happened yet.
+      if (offerUndo && msg.folder) {
+        noteMoved(account, target, [
+          { id: remap?.[String(apiId)] || recordId, from: msg.folder, message: { ...msg } },
+        ]);
+      }
     } catch (err) {
       warn('moveMessage failed, queuing for retry', err);
       await queueMutation('move', mutationPayload, { account });
@@ -3464,7 +3473,11 @@ const createMailboxStore = () => {
    * Bulk move messages - optimized for performance
    * Batches UI updates, API calls, DB writes, and search indexing
    */
-  const bulkMoveMessages = async (messagesToMove, target, { demoAction = 'Move' } = {}) => {
+  const bulkMoveMessages = async (
+    messagesToMove,
+    target,
+    { demoAction = 'Move', offerUndo = true } = {},
+  ) => {
     if (!target || !messagesToMove?.length) return { success: 0, failed: 0 };
 
     const account = Local.get('email') || 'default';
@@ -3629,6 +3642,21 @@ const createMailboxStore = () => {
 
       for (const remap of remaps) await applyIdRemap(account, remap);
 
+      if (offerUndo && successfulMoves.length) {
+        const newIds = Object.assign({}, ...remaps.map((remap) => remap || {}));
+        noteMoved(
+          account,
+          target,
+          successfulMoves
+            .filter((msg) => msg.folder)
+            .map((msg) => ({
+              id: newIds[String(msg.id)] || msg.id,
+              from: msg.folder,
+              message: { ...msg },
+            })),
+        );
+      }
+
       // Recount sidebar folder badges now that db.messages has the moved
       // messages under the target folder. Without this the target folder
       // (especially a just-created one) shows a stale zero until the next
@@ -3645,6 +3673,58 @@ const createMailboxStore = () => {
 
     return { success, failed };
   };
+
+  // Undo of a move (utils/undo-move.ts): the messages go back to the folder
+  // each came from, by the same path as any other move.
+  const restoreMoved = async (batch: UndoBatch) => {
+    const toasts = get(toastsRef);
+    if ((Local.get('email') || 'default') !== batch.account) {
+      toasts?.show?.('Switch back to the account the messages are in to undo this', 'info');
+      return false;
+    }
+    const byFolder = new Map<string, Record<string, unknown>[]>();
+    for (const item of batch.items) {
+      const rows = byFolder.get(item.from) || [];
+      rows.push({ ...item.message, id: item.id, folder: batch.to, uid: null });
+      byFolder.set(item.from, rows);
+    }
+    let restored = 0;
+    let failed = 0;
+    for (const [from, rows] of byFolder) {
+      const result = await bulkMoveMessages(rows, from, { demoAction: 'Undo', offerUndo: false });
+      restored += result.success || 0;
+      failed += result.failed || 0;
+    }
+    if (restored) await loadMessages().catch(() => {});
+    if (failed) {
+      toasts?.show?.(
+        restored
+          ? `Moved ${restored} back, ${failed} could not be moved`
+          : 'Could not undo the move',
+        'error',
+      );
+    } else if (restored) {
+      toasts?.show?.(restored === 1 ? 'Moved back' : `${restored} messages moved back`, 'info');
+    }
+    return restored > 0;
+  };
+
+  toastsRef.subscribe((toasts) => {
+    configureMoveUndo(
+      toasts
+        ? {
+            show: (message, action, duration) =>
+              toasts.show?.(message, 'info', { duration, action }) ?? null,
+            dismiss: (id) => toasts.dismiss?.(id),
+            restore: restoreMoved,
+            folderName: (path) => {
+              const folder = (get(folders) || []).find((f) => f.path === path);
+              return folder?.name || path;
+            },
+          }
+        : null,
+    );
+  });
 
   /**
    * Roll back the local half of a mutation transaction whose backend half is

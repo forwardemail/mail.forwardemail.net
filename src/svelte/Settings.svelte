@@ -13,6 +13,7 @@
   import DeviceSyncCard from './components/DeviceSyncCard.svelte';
   import ScanPairingCode from './components/ScanPairingCode.svelte';
   import MailtoSettings from './components/MailtoSettings.svelte';
+  import BackgroundSettings from './components/BackgroundSettings.svelte';
   import GlobalShortcutSettings from './components/GlobalShortcutSettings.svelte';
   import FiltersSettings from './components/FiltersSettings.svelte';
   import IdentitiesCard from './components/IdentitiesCard.svelte';
@@ -3183,6 +3184,7 @@
       {#if section === 'privacy'}
         <!-- Default Email App (mailto handler) -->
         <MailtoSettings />
+        <BackgroundSettings onToast={(message, type) => toasts?.show?.(message, type)} />
 
         <!-- App Lock section - above PGP encryption -->
         <AppLockSettings />

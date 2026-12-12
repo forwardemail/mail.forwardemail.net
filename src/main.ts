@@ -158,6 +158,10 @@ import {
   loading,
   messageLoading,
 } from './stores/messageStore';
+import { canFindInMessage, openFind } from './utils/find-in-message';
+import { undoLastMove } from './utils/undo-move';
+import { resetReaderZoom, stepReaderZoom, zoomLabel } from './utils/reader-zoom';
+import { applyCloseToTray } from './utils/background-running';
 import {
   threadingEnabled,
   sidebarOpen,
@@ -2137,9 +2141,29 @@ function initKeyboardShortcuts() {
     mailboxApi?.focusSearch?.();
   });
 
+  // Size of the message being read. The toast says where it landed, since
+  // with no message open nothing else on screen changes.
+  const zoomTo = (zoom: number) => toasts?.show?.(`Message text ${zoomLabel(zoom)}`, 'info', 1500);
+  keyboardShortcuts.on('zoom-in', () => {
+    if (currentRoute() === 'mailbox') zoomTo(stepReaderZoom(1));
+  });
+  keyboardShortcuts.on('zoom-out', () => {
+    if (currentRoute() === 'mailbox') zoomTo(stepReaderZoom(-1));
+  });
+  keyboardShortcuts.on('zoom-reset', () => {
+    if (currentRoute() === 'mailbox') zoomTo(resetReaderZoom());
+  });
+
+  keyboardShortcuts.on('undo-move', () => {
+    if (currentRoute() !== 'mailbox') return;
+    void undoLastMove();
+  });
+
+  // With a message open, finds text in it; otherwise searches the mailbox.
   keyboardShortcuts.on('find-in-message', () => {
     if (currentRoute() !== 'mailbox') return;
-    mailboxApi?.focusSearch?.();
+    if (canFindInMessage()) openFind();
+    else mailboxApi?.focusSearch?.();
   });
 
   keyboardShortcuts.on('quick-filter-advanced', () => {
@@ -2512,6 +2536,7 @@ async function bootstrap() {
     applyTheme(getEffectiveSettingValue('theme'));
     applyDensity(getEffectiveSettingValue('list_density'));
     threadingEnabled.set(getEffectiveSettingValue('conversation_view') !== false);
+    void applyCloseToTray().catch(() => {});
     layoutPreviewEnabled.subscribe(applyLayoutPreview);
   } catch (error) {
     console.warn('[bootstrap] Early theme/density apply failed:', error);

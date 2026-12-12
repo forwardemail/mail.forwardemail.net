@@ -58,12 +58,22 @@ const DEFAULT_SHORTCUTS = {
   e: { action: 'archive', label: 'Archive message' },
   delete: { action: 'delete', label: 'Delete message' },
   'shift+delete': { action: 'delete-permanent', label: 'Delete bypassing Trash' },
+  // Ctrl+Z in a text field undoes typing, so this one stays out of them.
+  'ctrl+z': {
+    action: 'undo-move',
+    label: 'Undo the last delete, archive or move',
+    notInFields: true,
+  },
 
   // Search & Filter
   'ctrl+k': { action: 'quick-filter', label: 'Quick Filter / folder search' },
-  // Searches the mailbox. Finding text inside the open message is not built
-  // yet, and the label used to promise it.
-  'ctrl+f': { action: 'find-in-message', label: 'Search messages' },
+  'ctrl+=': { action: 'zoom-in', label: 'Larger message text' },
+  'ctrl+-': { action: 'zoom-out', label: 'Smaller message text' },
+  'ctrl+0': { action: 'zoom-reset', label: 'Message text at normal size' },
+  'ctrl+f': {
+    action: 'find-in-message',
+    label: 'Find text in the open message (searches the mailbox when none is open)',
+  },
   'ctrl+shift+k': { action: 'quick-filter-advanced', label: 'Quick-filter messages in folder' },
 
   // Other useful
@@ -248,6 +258,17 @@ class KeyboardShortcutManager {
     return parts.join(' ');
   }
 
+  /** Whether the element is somewhere text is typed. */
+  isTextField(target) {
+    const tagName = (target?.tagName || '').toLowerCase();
+    return (
+      tagName === 'input' ||
+      tagName === 'textarea' ||
+      Boolean(target?.isContentEditable) ||
+      target?.getAttribute?.('contenteditable') === 'true'
+    );
+  }
+
   /**
    * Check if an element should ignore keyboard shortcuts
    */
@@ -281,6 +302,8 @@ class KeyboardShortcutManager {
         if (!this.enabled || this.captureInProgress) return;
         if (this.shouldIgnoreEvent(event)) return;
         if (shortcut.context && shortcut.context !== this.context) return;
+        // Left to the text field, which has its own meaning for the key.
+        if (shortcut.notInFields && this.isTextField(event.target)) return;
         // One key press, one action: two names hotkeys-js gives the same key
         // (Delete is "delete" and "del") each ran it, so a press of Delete
         // moved two messages to the Trash.

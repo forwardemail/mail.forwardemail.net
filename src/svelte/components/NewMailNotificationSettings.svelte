@@ -4,6 +4,13 @@
   import Bell from '@lucide/svelte/icons/bell';
   import BellOff from '@lucide/svelte/icons/bell-off';
   import BellRing from '@lucide/svelte/icons/bell-ring';
+  import { Checkbox } from '$lib/components/ui/checkbox';
+  import { Accounts } from '../../utils/storage';
+  import {
+    loadNotificationRules,
+    saveNotificationRules,
+    type NotificationRules,
+  } from '../../utils/notification-rules';
   import {
     canTurnOffNotifications,
     getNotificationPermissionState,
@@ -95,6 +102,29 @@
     }
   };
 
+  // When new mail may interrupt (utils/notification-rules.ts).
+  let rules = $state<NotificationRules>(loadNotificationRules());
+  const accounts: string[] = [
+    ...new Set(
+      (Accounts.getAll() as Array<{ email?: string }>)
+        .map((account) =>
+          String(account?.email || '')
+            .trim()
+            .toLowerCase(),
+        )
+        .filter(Boolean),
+    ),
+  ];
+
+  const setQuiet = (change: Partial<NotificationRules['quietHours']>) => {
+    rules = saveNotificationRules({ ...rules, quietHours: { ...rules.quietHours, ...change } });
+  };
+
+  const setAccountAlerts = (account: string, on: boolean) => {
+    const muted = rules.mutedAccounts.filter((a) => a !== account);
+    rules = saveNotificationRules({ ...rules, mutedAccounts: on ? muted : [...muted, account] });
+  };
+
   const description = $derived.by(() => {
     switch (permission) {
       case 'granted':
@@ -139,6 +169,58 @@
           Turn off notifications
         </Button>
       {/if}
+    {/if}
+  </div>
+
+  <div class="space-y-3 border-t border-border pt-3" data-testid="notification-rules">
+    <label class="flex items-center gap-3">
+      <Checkbox
+        checked={rules.quietHours.enabled}
+        onCheckedChange={(value) => setQuiet({ enabled: value === true })}
+        data-testid="quiet-hours-toggle"
+      />
+      <span>Quiet hours</span>
+    </label>
+    {#if rules.quietHours.enabled}
+      <div class="flex flex-wrap items-center gap-2 pl-7 text-sm">
+        <span>From</span>
+        <input
+          type="time"
+          class="h-9 border border-input bg-background px-2"
+          aria-label="Quiet hours start"
+          value={rules.quietHours.from}
+          onchange={(event) => setQuiet({ from: event.currentTarget.value })}
+          data-testid="quiet-hours-from"
+        />
+        <span>to</span>
+        <input
+          type="time"
+          class="h-9 border border-input bg-background px-2"
+          aria-label="Quiet hours end"
+          value={rules.quietHours.to}
+          onchange={(event) => setQuiet({ to: event.currentTarget.value })}
+          data-testid="quiet-hours-to"
+        />
+      </div>
+    {/if}
+    <p class="text-sm text-muted-foreground">
+      During quiet hours new mail arrives without a notification.
+    </p>
+
+    {#if accounts.length > 1}
+      <div class="space-y-2">
+        <div class="text-sm font-medium">Notify for</div>
+        {#each accounts as account (account)}
+          <label class="flex items-center gap-3 text-sm">
+            <Checkbox
+              checked={!rules.mutedAccounts.includes(account)}
+              onCheckedChange={(value) => setAccountAlerts(account, value === true)}
+              data-testid="notify-account"
+            />
+            <span class="break-all">{account}</span>
+          </label>
+        {/each}
+      </div>
     {/if}
   </div>
 </div>

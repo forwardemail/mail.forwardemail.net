@@ -41,6 +41,7 @@
   import AccountSetupCard from './components/AccountSetupCard.svelte';
   import PasswordRefusedCard from './components/PasswordRefusedCard.svelte';
   import UnsubscribeButton from './components/UnsubscribeButton.svelte';
+  import FindBar from './components/FindBar.svelte';
   import { blockSender } from '../stores/filtersStore';
   import { isPgpSignedNodemailer } from '../utils/pgp-signed-parts';
   import UserX from '@lucide/svelte/icons/user-x';
@@ -7395,6 +7396,7 @@
         </div>
       </div>
 
+      <FindBar />
       {#if isTauriDesktop}
         <TabBar />
       {/if}
