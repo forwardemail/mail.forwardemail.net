@@ -1,7 +1,8 @@
 import Dexie from 'dexie';
 import { db } from './db';
 import { Local } from './storage';
-import { Remote } from './remote';
+import { requireMailBackend } from '../backends';
+import { contactsBackendFor, forwardEmailContacts } from '../backends/contacts';
 import { getAuthHeaderForAccount } from './auth';
 import { warn } from './logger.ts';
 import { isOnline } from './network-status';
@@ -23,7 +24,6 @@ import { isDemoMode } from './demo-mode';
 // addresses for up to its old TTL after users upgrade.
 const CONTACT_KEY_PREFIX = 'contacts_v2_';
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
-const CONTACTS_PAGE_SIZE = 500;
 
 function getAccount() {
   return Local.get('email') || 'default';
@@ -154,45 +154,31 @@ function sortContacts(contacts) {
 }
 
 /**
- * Extract a contacts list from the API response.
- */
-function getContactsList(response) {
-  if (Array.isArray(response)) return response;
-  return response?.Result || response?.contacts || [];
-}
-
-/**
- * Fetch contacts from the API and update the cache.
+ * Fetch the account's contacts and update the cache: from the Forward Email
+ * API, or from the account's own CardDAV server (src/backends/contacts.ts).
  */
 async function fetchAndCache(account) {
-  // Authenticate every page as the account the cache entry is for. Reading the
-  // active credentials per request let a refresh that outlived an account
-  // switch file the new account's contacts under the old one.
-  const authHeader = getAuthHeaderForAccount(account);
-  if (!authHeader) {
-    throw new Error('No credentials available for this account');
-  }
+  const backend = contactsBackendFor(account);
+  // An account on a custom server with no address book has no contacts to
+  // offer; it is not an error.
+  if (!backend) return [];
 
-  const allContacts = [];
-
-  for (let page = 1; page < 10_000; page += 1) {
-    const res = await Remote.request(
-      'Contacts',
-      {
-        page,
-        limit: CONTACTS_PAGE_SIZE,
-      },
-      { authHeader },
-    );
-    const list = getContactsList(res);
-    allContacts.push(...list);
-
-    if (list.length < CONTACTS_PAGE_SIZE) {
-      break;
+  let allContacts;
+  if (backend === forwardEmailContacts) {
+    // Authenticate every page as the account the cache entry is for. Reading
+    // the active credentials per request let a refresh that outlived an
+    // account switch file the new account's contacts under the old one.
+    const authHeader = getAuthHeaderForAccount(account);
+    if (!authHeader) {
+      throw new Error('No credentials available for this account');
     }
+    allContacts = await backend.listContacts({ authHeader });
+  } else {
+    // The CardDAV backend is per account already.
+    allContacts = await backend.listContacts();
   }
 
-  const contacts = sortContacts(allContacts.flatMap(normalizeContact));
+  const contacts = sortContacts((allContacts || []).flatMap(normalizeContact));
   await writeCache(account, contacts).catch(() => {});
   return contacts;
 }
@@ -416,22 +402,12 @@ function readCachedSent(account, sentFolder, fields = SENT_FIELDS) {
 // this server keeps address fields on lightweight lists: these rows are
 // cached and must carry recipients.
 async function fetchSentPage(account, sentFolder, page) {
-  // With no stored header the active account's credentials are used (and demo
-  // mode answers), so that is only allowed for the active account.
-  const authHeader = getAuthHeaderForAccount(account);
-  if (!authHeader && account !== getAccount()) {
-    throw new Error('No credentials available for this account');
-  }
-  const res = await Remote.request(
-    'MessageList',
-    {
-      folder: sentFolder,
-      page,
-      limit: SENT_PAGE_SIZE,
-      ...(lightweightListSupported() ? { lightweight: true } : {}),
-    },
-    { method: 'GET', pathOverride: '/v1/messages', ...(authHeader ? { authHeader } : {}) },
-  );
+  const res = await requireMailBackend(account).requestMessageList({
+    folder: sentFolder,
+    page,
+    limit: SENT_PAGE_SIZE,
+    ...(lightweightListSupported() ? { lightweight: true } : {}),
+  });
   const list = Array.isArray(res)
     ? res
     : res?.data || res?.messages || res?.Result?.List || res?.Result || [];

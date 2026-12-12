@@ -12,6 +12,7 @@
   import { searchStore } from '../stores/searchStore';
   import { getPendingDeleteIds, getPendingFlagMutations } from '../stores/mailboxStore';
   import { Remote } from '../utils/remote';
+  import { requireMailBackend } from '../backends';
   import { isDemoBlockedError, isDemoMode, showDemoBlockedToast } from '../utils/demo-mode';
   import { evaluateEdgeSwipe, isEdgeSwipeStart } from '../utils/mobile-edge-swipe';
   import { db } from '../utils/db';
@@ -37,7 +38,10 @@
   import { linkToOpen } from '../utils/tracking-params';
   import PgpBadges from './components/PgpBadges.svelte';
   import SenderWarningBanner from './components/SenderWarningBanner.svelte';
+  import AccountSetupCard from './components/AccountSetupCard.svelte';
+  import PasswordRefusedCard from './components/PasswordRefusedCard.svelte';
   import UnsubscribeButton from './components/UnsubscribeButton.svelte';
+  import FindBar from './components/FindBar.svelte';
   import { blockSender } from '../stores/filtersStore';
   import { isPgpSignedNodemailer } from '../utils/pgp-signed-parts';
   import UserX from '@lucide/svelte/icons/user-x';
@@ -97,6 +101,8 @@
     deleteOutboxItem,
     cancelScheduledEmail,
     getOutboxStats,
+    retryOutboxItem,
+    UNCONFIRMED_SEND_MESSAGE,
   } from '../utils/outbox-service';
   import {
     syncProgress,
@@ -263,6 +269,7 @@
     openMessageTab,
   } from '../stores/tabStore';
   import { isTauriDesktop } from '../utils/platform.js';
+  import { capabilitiesFor, capabilitiesVersion } from '../backends/capabilities';
   import {
     messageMatchesHint,
     takeNotificationMessageHint,
@@ -780,6 +787,16 @@
   let hasNextPage = chooseStore(source.state?.hasNextPage, mailboxView?.hasNextPage, false);
   let accounts = storeToStore(mailboxView?.accounts, []);
   let currentAccount = storeToStore(mailboxView?.currentAccount, '');
+  // What this account's server offers. An account on a custom IMAP server has
+  // mail only, so the links to Contacts, Calendar and Tasks are left out.
+  // Read again when a server is saved for the account (capabilitiesVersion).
+  const accountCapabilities = $derived.by(() => {
+    void $capabilitiesVersion;
+    return capabilitiesFor($currentAccount || Local.get('email'));
+  });
+  // The storage meter links to Forward Email billing, except in store builds
+  // and for an account whose storage is on its own mail server.
+  const noBillingLink = $derived(hidePurchaseLinks || !accountCapabilities.storagePlan);
   let accountMenuOpen = storeToStore(mailboxView?.accountMenuOpen, false);
   let sidebarOpen = chooseWritableStore(source.state?.sidebarOpen, mailboxView?.sidebarOpen, true);
   let mobileReader = storeToStore(mailboxView?.mobileReader, false);
@@ -1331,6 +1348,15 @@
   // Only above the drawer breakpoint: below it the sidebar is an overlay and
   // the top bar is the only way to open it.
   const nativeShell = $derived(layoutPreview && viewportWidth > DRAWER_MAX_WIDTH);
+  // A large folder's first sync, shown at the foot of the sidebar until done.
+  const firstSyncShown = $derived(
+    $syncProgress.active && $syncProgress.stage === 'backfill' && $syncProgress.total > 0,
+  );
+  const firstSyncPercent = $derived(
+    firstSyncShown
+      ? Math.min(100, Math.floor(($syncProgress.current / $syncProgress.total) * 100))
+      : 0,
+  );
   // True once macOS has given the window an overlay title bar. The pane
   // headers are then what the window is dragged by.
   const dragRegion = $derived(nativeShell && $titlebarOverlay ? '' : undefined);
@@ -1839,9 +1865,16 @@
   ];
   const getSortLabel = (value) =>
     sortOptions.find((opt) => opt.value === value)?.label || 'Newest first';
-  const buildFilterLabel = (unreadOnly, attachmentsOnly, labelFilters, labelMapData) => {
+  const buildFilterLabel = (
+    unreadOnly,
+    attachmentsOnly,
+    labelFilters,
+    labelMapData,
+    starred = false,
+  ) => {
     const parts = [];
     if (unreadOnly) parts.push('Unread');
+    if (starred) parts.push('Starred');
     if (attachmentsOnly) parts.push('Attachments');
     if (labelFilters && labelFilters.length > 0) {
       labelFilters.forEach((labelId) => {
@@ -1854,7 +1887,7 @@
     return parts.join(' + ');
   };
   const filterLabel = $derived(
-    buildFilterLabel($unreadOnly, $hasAttachmentsOnly, $filterByLabel, labelMap),
+    buildFilterLabel($unreadOnly, $hasAttachmentsOnly, $filterByLabel, labelMap, $starredOnly),
   );
   const pickLabelColor = () => {
     const color = pickLabelColorFromPalette(labelPaletteIndex, labelPalette);
@@ -2600,13 +2633,20 @@
     // Reuse the standard move and delete flows so selection advance and
     // demo-mode preflight behave exactly like a normal move or delete.
     if (spamFolderPath && !shouldDeleteReportedSpam()) {
-      await moveReaderTo(spamFolderPath, {
-        successToast: `Reported to ${address} and moved to ${spamFolderName}`,
-      });
+      await moveReaderTo(spamFolderPath, { successToast: spamReportedText(address, false) });
       return;
     }
     await deleteSelected();
-    showToast(`Reported to ${address} and deleted`, 'success');
+    showToast(spamReportedText(address, true), 'success');
+  };
+
+  // With no report address (a custom mail server, unless one is set) the
+  // message is only moved or deleted, and the toast must not claim more.
+  const spamReportedText = (address, deleted) => {
+    const outcome = deleted ? 'deleted' : `moved to ${spamFolderName}`;
+    return address
+      ? `Reported to ${address} and ${outcome}`
+      : `${outcome.charAt(0).toUpperCase()}${outcome.slice(1)}`;
   };
 
   // Archive, Report spam and Delete in the reader's toolbar move it on to the
@@ -2898,14 +2938,10 @@
       const account = Local.get('email') || '';
       const openById = async () => {
         try {
-          const res = await Remote.request(
-            'Message',
-            {},
-            {
-              method: 'GET',
-              pathOverride: `/v1/messages/${encodeURIComponent(messageId)}?folder=${encodeURIComponent(folder)}&raw=false`,
-            },
-          );
+          const res = await requireMailBackend(account || 'default').requestMessage(messageId, {
+            folder: folder,
+            raw: false,
+          });
           const raw = res?.Result || res;
           if (!raw || typeof raw !== 'object' || !isActive) return;
           // Still the same account and nothing else was opened meanwhile.
@@ -3321,9 +3357,13 @@
     };
   });
 
+  // Kept as a setting so the list comes back the same way next launch.
   const toggleThreading = () => {
-    const current = get(threadingEnabled);
-    threadingEnabled.set(!current);
+    const next = !get(threadingEnabled);
+    threadingEnabled.set(next);
+    void setSettingValue('conversation_view', next).catch((err) =>
+      console.warn('[Mailbox] Could not save the conversation view choice:', err),
+    );
   };
   const selectAllVisible = (list = []) => {
     if (!selectionMode) {
@@ -4638,6 +4678,32 @@
     }
   };
 
+  // Send a message the outbox gave up on. One whose answer never came may
+  // already have gone out, so that one is asked about first.
+  const retryFailedOutboxItem = (item) => {
+    if (!item?.id) return;
+    const send = async () => {
+      try {
+        const result = await retryOutboxItem(item.id);
+        await loadOutboxItems();
+        selectedOutboxItem = outboxItems.find((entry) => entry.id === item.id) || null;
+        if (result?.success === false && result.error) showToast(result.error, 'error');
+      } catch (err) {
+        console.error('[Mailbox] Failed to retry outbox item:', err);
+        showToast('Could not send the message again', 'error');
+      }
+    };
+    if (item.lastError === UNCONFIRMED_SEND_MESSAGE) {
+      showConfirmDialog(
+        'Send again?',
+        'The server may already have sent this message. Check Sent first: sending again could deliver it twice.',
+        send,
+      );
+      return;
+    }
+    void send();
+  };
+
   const showConfirmDialog = (title, message, action, danger = false) => {
     confirmDialogTitle = title;
     confirmDialogMessage = message;
@@ -4895,18 +4961,10 @@
       await supersedeQueuedMutations({ account, messageIds: [apiId], type: 'toggleRead' }).catch(
         () => [],
       );
-      await Remote.request(
-        'MessageUpdate',
-        flagChangeBody(
-          updated.flags,
-          updated.is_unread ? { remove: ['\\Seen'] } : { add: ['\\Seen'] },
-        ),
-        {
-          method: 'PUT',
-          pathOverride: `/v1/messages/${encodeURIComponent(apiId)}`,
-          authHeader: getAuthHeaderForAccount(account) || undefined,
-        },
-      );
+      await requireMailBackend(account).changeFlags(apiId, {
+        flags: Array.isArray(updated.flags) ? updated.flags : [],
+        ...(updated.is_unread ? { remove: ['\\Seen'] } : { add: ['\\Seen'] }),
+      });
     } catch (err) {
       // A message the server no longer has needs no count kept for it
       const gone = err?.status === 404 || /not (found|exist)/i.test(err?.message || '');
@@ -5306,7 +5364,7 @@
     const self = normalizeEmail(Local.get('email') || '');
     const toMove: Message[] = [];
     let reported = 0;
-    let address = '';
+    let address: string | null = '';
     let error: unknown = null;
     for (const msg of targets) {
       if (self && normalizeEmail(msg.from || '') === self) {
@@ -5331,24 +5389,24 @@
     const what = reported === 1 ? '' : `${reported} messages `;
     const failed = targets.length - toMove.length;
     const unreported = failed ? `. ${failed} could not be reported` : '';
+    // With no report address (a custom mail server, unless one is set) the
+    // messages are only moved or deleted, and the toast must not claim more.
+    const done = (outcome: string) =>
+      address
+        ? `Reported ${what}to ${address} and ${outcome}${unreported}`
+        : `${what}${outcome}${unreported}`.replace(/^./, (c) => c.toUpperCase());
     if (spamFolderPath && !shouldDeleteReportedSpam()) {
       const moved = await moveTargets(toMove, spamFolderPath);
       if (moved?.blocked) return;
       clearSelection();
       // (as bulkMoveTo does; one message's move reconciles with the server)
       if (toMove.length > 1) void reloadMessages();
-      showToast(
-        `Reported ${what}to ${address} and moved to ${spamFolderName}${unreported}`,
-        failed ? 'warning' : 'success',
-      );
+      showToast(done(`moved to ${spamFolderName}`), failed ? 'warning' : 'success');
       return;
     }
     const deleted = await deleteMessages(toMove);
     if (deleted?.blocked) return;
-    showToast(
-      `Reported ${what}to ${address} and deleted${unreported}`,
-      failed ? 'warning' : 'success',
-    );
+    showToast(done('deleted'), failed ? 'warning' : 'success');
   };
 
   const contextReportSpam = async () => {
@@ -7031,6 +7089,30 @@
 
 <!-- Layout preview: the sidebar toggle. It leads the list's title row, or the
      search band when the list is empty and has no title row. -->
+<!-- An account's own notices: a refused password, and the setup checklist
+     for a custom server. Above the whole window in the classic layout. In the
+     layout preview the top strip belongs to the window's own buttons (the
+     macOS traffic lights sit over it), so they go at the top of the message
+     list instead. -->
+{#snippet accountCards()}
+  {#if $currentAccount}
+    <PasswordRefusedCard
+      account={$currentAccount}
+      onSignedIn={() => {
+        // Folders first: loading them starts the inbox watcher again on
+        // the new connection.
+        void Promise.resolve(mailboxStore?.actions?.loadFolders?.())
+          .catch(() => {})
+          .then(() => reloadMessages());
+      }}
+    />
+    <AccountSetupCard
+      account={$currentAccount}
+      onOpenSettings={() => navigate('/mailbox/settings#server')}
+    />
+  {/if}
+{/snippet}
+
 {#snippet sidebarToggle()}
   <button
     class="fe-band-button"
@@ -7130,6 +7212,9 @@
           </button>
         </div>
       {/if}
+      {#if $currentAccount && !nativeShell}
+        {@render accountCards()}
+      {/if}
       <div
         class="flex items-center gap-3 px-4 py-2 bg-muted/50 dark:bg-background"
         class:hidden={nativeShell}
@@ -7208,9 +7293,9 @@
                 <button
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
-                  data-tooltip="Contacts"
+                  data-tooltip={accountCapabilities.contacts ? 'Contacts' : 'Contacts (not set up)'}
                   data-tooltip-position="bottom"
-                  aria-label="Contacts"
+                  aria-label={accountCapabilities.contacts ? 'Contacts' : 'Contacts, not set up'}
                   onclick={() => navigate('/contacts')}
                 >
                   <BookUser class="h-4.5 w-4.5" />
@@ -7218,9 +7303,9 @@
                 <button
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
-                  data-tooltip="Calendar"
+                  data-tooltip={accountCapabilities.calendar ? 'Calendar' : 'Calendar (not set up)'}
                   data-tooltip-position="bottom"
-                  aria-label="Calendar"
+                  aria-label={accountCapabilities.calendar ? 'Calendar' : 'Calendar, not set up'}
                   onclick={() => navigate('/calendar')}
                 >
                   <CalendarIcon class="h-4.5 w-4.5" />
@@ -7228,9 +7313,9 @@
                 <button
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
-                  data-tooltip="Tasks"
+                  data-tooltip={accountCapabilities.calendar ? 'Tasks' : 'Tasks (not set up)'}
                   data-tooltip-position="bottom"
-                  aria-label="Tasks"
+                  aria-label={accountCapabilities.calendar ? 'Tasks' : 'Tasks, not set up'}
                   onclick={() => navigate('/calendar#tasks')}
                 >
                   <ListTodo class="h-4.5 w-4.5" />
@@ -7311,6 +7396,7 @@
         </div>
       </div>
 
+      <FindBar />
       {#if isTauriDesktop}
         <TabBar />
       {/if}
@@ -7670,8 +7756,44 @@
               {/if}
             </div>
 
+            {#if firstSyncShown}
+              <!-- A large folder's first sync takes a while; until it is done,
+                   older mail is not in the list or in search. -->
+              <div
+                class="mx-3 mb-2 mt-auto rounded-md border border-border bg-muted/40 px-3 py-2 text-xs"
+                role="status"
+                aria-live="polite"
+                data-testid="first-sync"
+              >
+                <div class="flex items-center gap-2 font-medium text-foreground">
+                  <span
+                    class="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-border border-t-primary"
+                    aria-hidden="true"
+                  ></span>
+                  <span class="truncate">Syncing {$syncProgress.folder}</span>
+                  <span class="ml-auto tabular-nums text-muted-foreground">
+                    {firstSyncPercent}%
+                  </span>
+                </div>
+                <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-border" aria-hidden="true">
+                  <div
+                    class="h-full rounded-full bg-primary transition-[width] duration-500"
+                    style={`width: ${firstSyncPercent}%`}
+                  ></div>
+                </div>
+                <p class="mt-1.5 tabular-nums text-muted-foreground">
+                  {$syncProgress.current.toLocaleString()} of {$syncProgress.total.toLocaleString()}
+                  messages
+                </p>
+                <p class="text-muted-foreground">Search covers the mail synced so far.</p>
+              </div>
+            {/if}
             <!-- Collapsible sidebar bottom -->
-            <div class="mt-auto p-3 border-t border-border" data-fe-sidebar-more>
+            <div
+              class="p-3 border-t border-border"
+              class:mt-auto={!firstSyncShown}
+              data-fe-sidebar-more
+            >
               <button
                 type="button"
                 class="flex items-center justify-between gap-2 w-full px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
@@ -7770,12 +7892,12 @@
             {#if $storageTotal > 0}
               <!-- App Store and Google Play builds show the meter without the billing link. -->
               <svelte:element
-                this={hidePurchaseLinks ? 'div' : 'a'}
-                href={hidePurchaseLinks ? undefined : 'https://forwardemail.net/my-account/billing'}
-                target={hidePurchaseLinks ? undefined : '_blank'}
-                rel={hidePurchaseLinks ? undefined : 'noopener noreferrer'}
-                class={`block px-3 pb-3 mx-2 mb-2 ${hidePurchaseLinks ? '' : 'hover:bg-accent/50 transition-colors'}`}
-                title={hidePurchaseLinks ? undefined : 'Manage billing and storage'}
+                this={noBillingLink ? 'div' : 'a'}
+                href={noBillingLink ? undefined : 'https://forwardemail.net/my-account/billing'}
+                target={noBillingLink ? undefined : '_blank'}
+                rel={noBillingLink ? undefined : 'noopener noreferrer'}
+                class={`block px-3 pb-3 mx-2 mb-2 ${noBillingLink ? '' : 'hover:bg-accent/50 transition-colors'}`}
+                title={noBillingLink ? undefined : 'Manage billing and storage'}
                 data-testid="sidebar-storage"
               >
                 <div class="flex items-center justify-between text-xs text-muted-foreground mb-1">
@@ -7848,6 +7970,7 @@
                   </button>
                 {/if}
               </div>
+              {@render accountCards()}
             {/if}
             <!-- The toolbar goes away only once the list has settled as empty
                  (showEmptyState). Tied to the list's length, it vanished for
@@ -8074,6 +8197,16 @@
                           <span>With attachments</span>
                           {#if $hasAttachmentsOnly}<Check class="ml-auto h-4 w-4 shrink-0" />{/if}
                         </button>
+                        <button
+                          type="button"
+                          data-testid="filter-starred"
+                          class={`flex items-center w-full px-3 py-2 text-sm transition-colors ${$starredOnly ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'}`}
+                          aria-pressed={$starredOnly}
+                          onclick={() => starredOnly.set(!$starredOnly)}
+                        >
+                          <span>Starred</span>
+                          {#if $starredOnly}<Check class="ml-auto h-4 w-4 shrink-0" />{/if}
+                        </button>
                         {#if availableLabelsFromStore && availableLabelsFromStore.length > 0}
                           <div class="my-1 h-px bg-border"></div>
                           <div
@@ -8103,6 +8236,17 @@
                             {/if}
                           {/each}
                         {/if}
+                        <div class="my-1 h-px bg-border"></div>
+                        <button
+                          type="button"
+                          data-testid="toggle-conversations"
+                          class="flex items-center w-full px-3 py-2 text-sm transition-colors hover:bg-accent"
+                          aria-pressed={$threadingEnabled}
+                          onclick={toggleThreading}
+                        >
+                          <span>Group as conversations</span>
+                          {#if $threadingEnabled}<Check class="ml-auto h-4 w-4 shrink-0" />{/if}
+                        </button>
                         <div class="my-1 h-px bg-border"></div>
                         <button
                           type="button"
@@ -9618,7 +9762,17 @@
                   <div
                     class="flex items-center gap-3 p-3 bg-destructive/10 border border-destructive/20 text-sm text-destructive mx-4 mt-4"
                   >
-                    <small>Error: {selectedOutboxItem.lastError}</small>
+                    <small class="min-w-0 flex-1">Error: {selectedOutboxItem.lastError}</small>
+                    {#if selectedOutboxItem.status === 'failed'}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        data-testid="outbox-retry"
+                        onclick={() => retryFailedOutboxItem(selectedOutboxItem)}
+                      >
+                        Try again
+                      </Button>
+                    {/if}
                   </div>
                 {/if}
                 <!-- (contain: paint keeps what the message draws inside this box) -->
@@ -11093,6 +11247,7 @@
                         <div class="mb-4" class:invisible={!$messageBody}>
                           <CalendarInviteCard
                             invite={parsedInvite}
+                            calendar={accountCapabilities.calendar}
                             sender={normalizeEmail(
                               extractAddressList($selectedMessage, 'from')[0] || '',
                             )}

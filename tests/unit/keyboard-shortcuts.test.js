@@ -153,3 +153,87 @@ describe('keyboard shortcuts', () => {
     expect(Object.values(labels).filter((label) => /junk/i.test(label))).toEqual([]);
   });
 });
+
+// Ctrl+Z puts a deleted message back, but in a text field it has to stay the
+// field's own undo: the shortcut must not swallow the press there.
+describe('undo shortcut and text fields', () => {
+  let manager;
+  beforeEach(async () => {
+    localStorage.clear();
+    manager = await loadManager();
+  });
+  afterEach(() => manager.destroy());
+
+  const ctrlZ = (target) => {
+    const event = new KeyboardEvent('keydown', {
+      key: 'z',
+      keyCode: 90,
+      which: 90,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(event);
+    return event;
+  };
+
+  it('undoes the last move from the message list', () => {
+    const undo = vi.fn();
+    manager.on('undo-move', undo);
+    const event = ctrlZ(document.body);
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('leaves the press to an input, a textarea and the message editor', () => {
+    const undo = vi.fn();
+    manager.on('undo-move', undo);
+    const input = document.createElement('input');
+    const area = document.createElement('textarea');
+    const editor = document.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    document.body.append(input, area, editor);
+    for (const field of [input, area, editor]) {
+      expect(ctrlZ(field).defaultPrevented).toBe(false);
+    }
+    expect(undo).not.toHaveBeenCalled();
+    input.remove();
+    area.remove();
+    editor.remove();
+  });
+});
+
+describe('message text size shortcuts', () => {
+  let manager;
+  beforeEach(async () => {
+    localStorage.clear();
+    manager = await loadManager();
+  });
+  afterEach(() => manager.destroy());
+
+  it('runs larger, smaller and normal size from Ctrl with =, - and 0', () => {
+    const calls = [];
+    for (const action of ['zoom-in', 'zoom-out', 'zoom-reset']) {
+      manager.on(action, () => calls.push(action));
+    }
+    // (pressed and let go, as a person does)
+    const send = (key, keyCode) => {
+      for (const type of ['keydown', 'keyup']) {
+        document.body.dispatchEvent(
+          new KeyboardEvent(type, {
+            key,
+            keyCode,
+            which: keyCode,
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }
+    };
+    send('=', 187);
+    send('-', 189);
+    send('0', 48);
+    expect(calls).toEqual(['zoom-in', 'zoom-out', 'zoom-reset']);
+  });
+});

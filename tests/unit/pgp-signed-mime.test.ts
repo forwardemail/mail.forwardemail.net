@@ -99,7 +99,8 @@ describe('buildPgpSignedMessage', () => {
       subject: 'Signed',
     });
 
-    expect(raw).toMatch(
+    // Read as a mail client does, with wrapped header lines joined.
+    expect(raw.replace(/\r\n[ \t]/g, ' ')).toMatch(
       /Content-Type: multipart\/signed; micalg="pgp-sha\d+"; protocol="application\/pgp-signature"/,
     );
     expect(raw).not.toMatch(/[^\r]\n/);

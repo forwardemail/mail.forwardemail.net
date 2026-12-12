@@ -2,76 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/**
- * Standalone copy of the parseVCard logic from Contacts.svelte.
- * Kept in sync so we can unit-test without mounting the Svelte component.
- */
-function parseVCard(content) {
-  if (!content) return { emails: [], phones: [] };
-  const parsed = { emails: [], phones: [] };
-  const rawLines = content.split(/\r?\n/);
-  const lines = [];
-  for (const line of rawLines) {
-    if (!line) continue;
-    if (/^[ \t]/.test(line) && lines.length) {
-      lines[lines.length - 1] += line.trimStart();
-    } else {
-      lines.push(line);
-    }
-  }
-  const unescapeText = (value) =>
-    value.replace(/\\n/gi, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\');
-
-  for (const line of lines) {
-    const colonIndex = line.indexOf(':');
-    if (colonIndex === -1) continue;
-    const keyPart = line.slice(0, colonIndex);
-    const value = unescapeText(line.slice(colonIndex + 1));
-    // Strip vCard property group prefixes (e.g. "item1.TEL" → "TEL").
-    const rawKey = keyPart.split(';')[0].toUpperCase();
-    const key = rawKey.includes('.') ? rawKey.split('.').pop() : rawKey;
-
-    if (key === 'FN' && !parsed.name) {
-      parsed.name = value;
-    } else if (key === 'N' && !parsed.name) {
-      const [last, first, additional, prefix, suffix] = value.split(';');
-      const parts = [prefix, first, additional, last, suffix].filter(Boolean);
-      if (parts.length) parsed.name = parts.join(' ').replace(/\s+/g, ' ').trim();
-    } else if (key === 'EMAIL') {
-      if (value) parsed.emails.push(value);
-    } else if (key === 'TEL') {
-      const phone = value.replace(/^tel:/i, '');
-      if (phone) parsed.phones.push(phone);
-    } else if (key === 'NOTE') {
-      parsed.notes = value;
-    } else if (key === 'ORG') {
-      parsed.company = value;
-    } else if (key === 'TITLE') {
-      parsed.jobTitle = value;
-    } else if (key === 'URL') {
-      parsed.website = value;
-    } else if (key === 'BDAY') {
-      if (value.length === 8) {
-        parsed.birthday = `${value.substring(0, 4)}-${value.substring(4, 6)}-${value.substring(6, 8)}`;
-      } else {
-        parsed.birthday = value;
-      }
-    } else if (key === 'TZ') {
-      parsed.timezone = value;
-    } else if (key === 'PHOTO') {
-      const typeMatch = keyPart.match(/TYPE=([^;:]+)/i);
-      const photoType = typeMatch ? typeMatch[1].toLowerCase() : 'png';
-      if (value) {
-        parsed.photo = value.startsWith('data:')
-          ? value
-          : `data:image/${photoType};base64,${value}`;
-      }
-    } else if (key === 'ADR') {
-      parsed.address = value;
-    }
-  }
-  return parsed;
-}
+import { parseVCard } from '../../src/utils/vcard-parse.ts';
 
 describe('parseVCard', () => {
   describe('basic vCard parsing', () => {
@@ -213,9 +144,11 @@ describe('parseVCard', () => {
 
   describe('line folding', () => {
     it('should handle folded lines (continuation with leading whitespace)', () => {
+      // RFC 6350 section 3.2: a fold is a line break and ONE space. A second
+      // space is part of the value.
       const vcard = 'BEGIN:VCARD\r\nFN:Very Long Name That Gets\r\n  Folded\r\nEND:VCARD';
       const result = parseVCard(vcard);
-      expect(result.name).toBe('Very Long Name That GetsFolded');
+      expect(result.name).toBe('Very Long Name That Gets Folded');
     });
   });
 
@@ -224,6 +157,12 @@ describe('parseVCard', () => {
       const vcard = 'BEGIN:VCARD\r\nNOTE:Line one\\nLine two\r\nEND:VCARD';
       const result = parseVCard(vcard);
       expect(result.notes).toBe('Line one\nLine two');
+    });
+
+    it('reads an escaped backslash as one backslash, not as the start of a line break', () => {
+      // A Windows path in a note: "C:\\new" is stored as C:\\\\new.
+      const vcard = 'BEGIN:VCARD\r\nNOTE:Files in C:\\\\new\\, as agreed\r\nEND:VCARD';
+      expect(parseVCard(vcard).notes).toBe('Files in C:\\new, as agreed');
     });
 
     it('should unescape \\, to comma', () => {

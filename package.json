@@ -29,6 +29,8 @@
     "pretest": "pnpm install --frozen-lockfile --prefer-offline",
     "test": "pnpm run lint:fix && pnpm run format:fix && vitest run",
     "test:unit": "vitest run",
+    "test:mail-engine": "node scripts/test-mail-engine.mjs",
+    "test:forward-email": "node scripts/test-forward-email.mjs",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
@@ -53,6 +55,7 @@
     "tauri:dev": "pnpm tauri:check-cache && pnpm tauri:sync-version && tauri dev",
     "tauri:build": "pnpm tauri:check-cache && pnpm tauri:sync-version && node scripts/web-inspector-args.cjs --exec tauri build",
     "tauri:build:debug": "pnpm tauri:check-cache && pnpm tauri:sync-version && tauri build --debug",
+    "tauri:build:test": "tauri build --debug --bundles app --config src-tauri/tauri.test.conf.json",
     "tauri:android:dev": "bash scripts/android-dev.sh",
     "tauri:android:dev:fdroid": "ANDROID_PUSH_PROVIDER=unified-push bash scripts/android-dev.sh",
     "tauri:android:dev:play": "ANDROID_PUSH_PROVIDER=both bash scripts/android-dev.sh",
@@ -151,6 +154,7 @@
     "@vitest/coverage-v8": "^2.1.9",
     "@xterm/headless": "6.0.0",
     "autoprefixer": "^10.7.0",
+    "caldav-adapter": "9.4.1",
     "css-tree": "3.2.1",
     "emoji-picker-element-data": "^1.8.0",
     "eslint": "^9.39.5",
@@ -159,7 +163,9 @@
     "fake-indexeddb": "6.2.8",
     "globals": "^14.0.0",
     "husky": "^9.1.7",
+    "imapkit": "5.3.2",
     "jsdom": "^25.0.1",
+    "koa": "3.3.0",
     "lint-staged": "^15.5.2",
     "mode-watcher": "^1.1.0",
     "np": "^10.3.0",
@@ -168,6 +174,7 @@
     "prettier": "3.10.1",
     "prettier-plugin-svelte": "4.2.0",
     "rollup-plugin-visualizer": "^5.14.0",
+    "smtp-server": "3.21.6",
     "svelte-check": "^4.7.8",
     "svelte-eslint-parser": "^1.10.1",
     "svelte-sonner": "^1.2.3",
@@ -223,7 +230,8 @@
     },
     "patchedDependencies": {
       "@tiptap/core@2.27.2": "patches/@tiptap__core@2.27.2.patch",
-      "rrule@2.8.1": "patches/rrule@2.8.1.patch"
+      "rrule@2.8.1": "patches/rrule@2.8.1.patch",
+      "caldav-adapter@9.4.1": "patches/caldav-adapter@9.4.1.patch"
     }
   }
 }

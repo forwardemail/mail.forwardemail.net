@@ -200,5 +200,114 @@
       "hintComplete": "Completar",
       "hintCancel": "Cancelar"
     }
+  },
+  "mail": {
+    "errors": {
+      "auth": "O servidor não aceitou esse nome de usuário e senha.",
+      "tls": "Não foi possível criar uma conexão segura com o servidor. Verifique a configuração de segurança e a porta.",
+      "timeout": "O servidor não respondeu a tempo. Verifique o nome do servidor e a porta.",
+      "network": "Não foi possível alcançar o servidor. Verifique o nome do servidor e a porta.",
+      "dns": "Nenhum servidor com esse nome foi encontrado. Verifique a grafia do nome do servidor.",
+      "refused": "O servidor não está aceitando conexões nessa porta. Verifique a porta: 993 para TLS ou 143 com STARTTLS (465 ou 587 para envio).",
+      "closed": "O servidor fechou a conexão. Verifique a configuração de segurança e a porta.",
+      "local": "Esse servidor está neste computador ou na sua rede local e não foi permitido. Teste o servidor nas configurações dele para ser perguntado de novo.",
+      "rate": "Tentativas de login demais. Aguarde um minuto e tente novamente.",
+      "input": "Verifique o nome do servidor, a porta, o nome de usuário e a senha.",
+      "unsupported": "O servidor não oferece login com senha.",
+      "denied": "O login não foi concluído.",
+      "rejected": "O servidor recusou a conexão.",
+      "busy": "O servidor está ocupado. Tente novamente em instantes.",
+      "quota": "A caixa de correio no servidor está cheia.",
+      "missing": "Essa pasta não está no servidor.",
+      "nofolder": "A pasta de destino não está no servidor.",
+      "readonly": "Esta pasta pode ser lida, mas não alterada.",
+      "nolabels": "O servidor não guarda etiquetas nesta pasta.",
+      "exists": "Já existe uma pasta com esse nome no servidor.",
+      "server": "O servidor recusou isso.",
+      "cert": "O certificado do servidor não é confiável para este computador.",
+      "cert_changed": "O certificado do servidor mudou desde que você confiou nele. Se quem administra o servidor não o trocou, alguém pode estar interceptando a conexão. Não faça login até saber o motivo.",
+      "admin": "Sua organização precisa aprovar este app antes que esta conta possa entrar com ele. Peça ao administrador de TI para liberá-lo e tente de novo.",
+      "smtp_off": "A entrada funcionou, mas sua organização desativou o envio por apps de e-mail para esta conta (SMTP AUTH). Peça ao administrador de TI para ativá-lo na sua caixa de correio. A leitura de e-mails não é afetada.",
+      "fallback": "Falha no login. Tente novamente.",
+      "withDetail": "{lead} ({detail})"
+    },
+    "dav": {
+      "auth": "O {server} não aceitou esse nome de usuário e senha. Alguns provedores pedem uma senha de app para {things}.",
+      "tls": "Não foi possível criar uma conexão segura com o {server}. O endereço precisa começar com https://.",
+      "input": "Verifique o endereço do servidor, o nome de usuário e a senha. O endereço precisa começar com https://.",
+      "unsupported": "Nenhum {server} foi encontrado nesse endereço. Tente o endereço {protocol} exato que seu provedor informa.",
+      "forbidden": "O {server} recusou esta conta.",
+      "conflict": "Isso foi alterado em outro lugar antes. Sua alteração não foi salva.",
+      "quota": "O {server} não tem espaço para isso.",
+      "readonly": "Isto foi compartilhado com você apenas para leitura. Não pode ser alterado aqui.",
+      "words": {
+        "calendar": {
+          "server": "servidor de calendário",
+          "things": "calendários"
+        },
+        "contacts": {
+          "server": "servidor de contatos",
+          "things": "contatos"
+        }
+      }
+    },
+    "lookupSource": {
+      "domain": "Configurações publicadas por {domain}.",
+      "directory": "Configurações do diretório público do Thunderbird.",
+      "provider": "Configurações do provedor que hospeda o e-mail de {domain}.",
+      "dns": "Nomes de servidor dos registros DNS de {domain}. Confira antes de fazer login."
+    },
+    "providers": {
+      "needsApp": "{provider} precisa de uma senha de app aqui, não da senha da sua conta.",
+      "needsImap": "Verifique se o IMAP está ativado nas configurações do {provider}. Com a verificação em duas etapas ativada, o {provider} precisa de uma senha de app aqui.",
+      "needsBridge": "Use a senha que o Proton Mail Bridge mostra, não a sua senha do Proton.",
+      "needsOAuth": "O {provider} não aceita senhas de apps de e-mail. A entrada é feita pela página dele."
+    },
+    "servers": {
+      "status": {
+        "done": "Configurado",
+        "checking": "Verificando {host}…",
+        "looking": "Procurando…",
+        "found": "Encontrado nos registros DNS do seu domínio",
+        "missing": "Não configurado"
+      },
+      "kinds": {
+        "smtp": "envio",
+        "calendar": "calendário",
+        "contacts": "contatos"
+      },
+      "nothingPublished": {
+        "one": "Nada foi publicado para {what}. Configure manualmente.",
+        "other": "Nada foi publicado para {what}. Configure-os manualmente."
+      }
+    },
+    "diagnose": {
+      "title": "Verificação de conexão",
+      "intro": "Verifica cada servidor até o login. Nenhuma senha é enviada.",
+      "run": "Verificar conexão",
+      "running": "Verificando…",
+      "copy": "Copiar relatório",
+      "copied": "Relatório copiado",
+      "incoming": "E-mail recebido",
+      "sending": "Envio",
+      "steps": {
+        "dns": "Nome do servidor consultado",
+        "connect": "Conectado",
+        "starttls": "STARTTLS aceito",
+        "tls": "Conexão segura",
+        "capabilities": "O servidor respondeu"
+      },
+      "ms": "{ms} ms",
+      "certificate": "Certificado",
+      "certFor": "Para {subject}",
+      "certIssuer": "Emitido por {issuer}",
+      "certExpires": "Válido até {date}",
+      "certSystem": "Confiável para este computador",
+      "certYou": "Confiável por você (impressão digital)",
+      "certNone": "Não confiável",
+      "signIn": "Métodos de login: {methods}",
+      "offers": "Oferece: {list}",
+      "allGood": "Tudo até o login funciona."
+    }
   }
 }

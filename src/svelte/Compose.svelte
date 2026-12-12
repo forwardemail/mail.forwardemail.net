@@ -12,7 +12,9 @@
   import TextAlign from '@tiptap/extension-text-align';
   import Color from '@tiptap/extension-color';
   import FontFamily from '@tiptap/extension-font-family';
-  import Image from '@tiptap/extension-image';
+  import { ImageWithSize } from '../utils/compose-image';
+  import { attachmentSizeAdvice, FORWARD_EMAIL_MESSAGE_LIMIT } from '../utils/attachment-size';
+  import { filesToPaste } from '../utils/paste-files';
 
   // Custom FontSize extension to add fontSize support to TextStyle
   const FontSize = Extension.create({
@@ -85,6 +87,7 @@
   import { isTauriDesktop, isTouchPrimary } from '../utils/platform';
   import { i18n } from '../utils/i18n';
   import { Remote } from '../utils/remote';
+  import { requireMailBackend } from '../backends';
   import { isDemoBlockedError, isDemoMode, showDemoBlockedToast } from '../utils/demo-mode';
   import {
     getContacts,
@@ -112,8 +115,11 @@
     listCatchallDomains,
     rememberCatchallAddress,
   } from '../utils/catchall-credentials';
+  import { findIdentity, listIdentities, type Identity } from '../utils/identities';
   import { getAuthHeaderForAccount } from '../utils/auth';
   import { MAX_SCHEDULE_LEAD_MS, queueEmail, scheduleEmail } from '../utils/outbox-service';
+  import { needsOutgoingServer, sendsThroughOutbox, transportFor } from '../backends/smtp-account';
+  import { capabilitiesVersion } from '../backends/capabilities';
   import {
     forgetPendingSend,
     markPendingSendQueued,
@@ -127,6 +133,8 @@
   import { parseMailto, mailtoToPrefill } from '../utils/mailto';
   import {
     saveDraft,
+    draftsGoThroughMainWindow,
+    removeDraftMessageThroughMainWindow,
     getDraft,
     deleteDraft,
     listDrafts,
@@ -217,6 +225,8 @@
     onSent?: (result?: unknown) => void;
     /** Starts signing in another account, so it can be picked as From. */
     onAddAccount?: () => void;
+    /** Open the server settings, for an account that cannot send yet. */
+    onSetUpSending?: () => void;
     nativeWindow?: boolean;
   }
 
@@ -225,6 +235,7 @@
     registerApi = () => {},
     onSent = () => {},
     onAddAccount,
+    onSetUpSending,
     nativeWindow = false,
   }: Props = $props();
 
@@ -267,6 +278,12 @@
   let customFromDomain = $state('');
   let customFromLocal = $state('');
   let customFromInputEl = $state<HTMLInputElement | undefined>();
+  // Another address the sending account goes by (utils/identities.ts), when
+  // one is chosen. The message still goes out as that account, so
+  // sendingAddress stays the account; only the From line is the identity's.
+  let identity = $state<Identity | null>(null);
+  // The identities of each account in the From menu, by account as listed.
+  let identitiesByAccount = $state<Record<string, Identity[]>>({});
   let toInput = $state('');
   let ccInput = $state('');
   let bccInput = $state('');
@@ -324,10 +341,19 @@
     sendableAccounts = listSendableAccounts(
       accounts.map((acct) => ({ email: acct?.email, name: getProfileNameFor(acct?.email || '') })),
       activeEmail,
-      (email) => Boolean(getAuthHeaderForAccount(email)),
+      // An account that sends through its own outgoing server needs no API
+      // credentials to be offered.
+      (email) => Boolean(getAuthHeaderForAccount(email)) || transportFor(email) === 'smtp',
     );
     catchallDomains = listCatchallDomains();
     catchallAddresses = listCatchallAddresses();
+    // Only an account that sends through its own server has them.
+    identitiesByAccount = Object.fromEntries(
+      sendableAccounts
+        .filter((acct) => sendsThroughOutbox(acct.email))
+        .map((acct) => [acct.email, listIdentities(acct.email)] as const)
+        .filter(([, list]) => list.length),
+    );
   };
 
   const customFromAddress = $derived(
@@ -342,8 +368,27 @@
   const sendAsAccount = $derived(
     sendingAddress && !sameEmail(sendingAddress, activeEmail) ? sendingAddress : null,
   );
-  const fromDisplayName = $derived(
+  // An account on a custom server with no outgoing server yet. The message
+  // can still be written and saved as a draft; Send would only fail.
+  const cannotSendYet = $derived.by(() => {
+    void $capabilitiesVersion;
+    return needsOutgoingServer(sendAsAccount || activeAccount());
+  });
+
+  // Leaves for Settings: the main window closes this composer first, saving
+  // the draft, as for adding an account.
+  const setUpSending = async () => {
+    if (!nativeWindow) await closeComposer();
+    onSetUpSending?.();
+  };
+
+  const accountDisplayName = $derived(
     sendAsAccount ? getProfileNameFor(sendAsAccount) : $profileName || '',
+  );
+  // What the From line of the message says.
+  const fromHeaderAddress = $derived(identity?.email || sendingAddress);
+  const fromDisplayName = $derived(
+    identity ? identity.name || accountDisplayName : accountDisplayName,
   );
 
   // Prefill, drafts and replies name an address; keep it only when it is an
@@ -352,9 +397,17 @@
     refreshSendableAccounts();
     customFromDomain = '';
     customFromLocal = '';
+    identity = null;
     const match = sendableAccounts.find((acct) => sameEmail(acct.email, address || ''));
     if (match) {
       fromAddress = sameEmail(match.email, activeEmail) ? '' : match.email;
+      return;
+    }
+    // Another address of one of those accounts: the account sends it.
+    const own = findIdentity(address, Object.keys(identitiesByAccount));
+    if (own) {
+      fromAddress = sameEmail(own.account, activeEmail) ? '' : own.account;
+      identity = own.identity;
       return;
     }
     fromAddress = '';
@@ -368,6 +421,7 @@
   };
 
   const startCustomFrom = async (domain: string) => {
+    identity = null;
     fromAddress = '';
     customFromDomain = domain;
     customFromLocal = '';
@@ -379,6 +433,8 @@
   const sendAsRequestOptions = (): { authHeader?: string } | null => {
     // (the active account can change while a send waits, on the PIN prompt)
     syncActiveEmail();
+    // Sent by the main window's outbox through the account's own server.
+    if (sendsThroughOutbox(sendAsAccount || activeAccount())) return {};
     const sender = resolveSenderAuth(sendAsAccount, activeAccount());
     return sender ? senderRequestOptions(sender) : null;
   };
@@ -586,6 +642,16 @@
     }, 0),
   );
 
+  // Said before sending: a refusal for size otherwise arrives as a bounce.
+  // Forward Email's limit is known; a custom server only says its own when
+  // the message is handed to it.
+  const sizeAdvice = $derived(
+    attachmentSizeAdvice(
+      attachmentBytes,
+      transportFor(Local.get('email') || '') === 'smtp' ? null : FORWARD_EMAIL_MESSAGE_LIMIT,
+    ),
+  );
+
   let focusedField = $state('to');
   interface RecipientOption {
     email: string;
@@ -598,16 +664,6 @@
   const RECIPIENT_OPTIONS_TTL_MS = 60 * 1000;
   let contactOptions = $state<RecipientOption[]>([]);
   let editorView = $state<Editor | null>(null);
-
-  const ImageWithSize = Image.extend({
-    addAttributes() {
-      return {
-        ...this.parent?.(),
-        width: { default: null },
-        height: { default: null },
-      };
-    },
-  });
 
   const encodeRawHtml = (value: string) => {
     if (!value) return '';
@@ -1490,7 +1546,7 @@
     id: currentDraftId || undefined,
     serverId: currentDraftServerId || undefined,
     createdAt: currentDraftSyncedAt || undefined,
-    from: sendingAddress,
+    from: fromHeaderAddress,
     to: [...toList],
     cc: [...ccList],
     bcc: [...bccList],
@@ -1749,6 +1805,7 @@
     syncActiveEmail();
     draftAccount = activeEmail;
     fromAddress = '';
+    identity = null;
     customFromDomain = '';
     customFromLocal = '';
     toList = [];
@@ -2080,15 +2137,13 @@
 
     // Delete from server (404 means already gone — treat as success)
     try {
-      await Remote.request(
-        'MessageDelete',
-        {},
-        {
-          method: 'DELETE',
-          pathOverride: `/v1/messages/${encodeURIComponent(String(apiId))}?permanent=1`,
-          authHeader: getAuthHeaderForAccount(account) || undefined,
-        },
-      );
+      if (draftsGoThroughMainWindow(account)) {
+        // A compose window may not use the mail engine. The main window
+        // removes the draft from the custom IMAP server.
+        removeDraftMessageThroughMainWindow(account, String(apiId));
+      } else {
+        await requireMailBackend(account).deleteMessage(String(apiId), { permanent: true });
+      }
     } catch (err) {
       const status = (err as { status?: number })?.status;
       if (status !== 404) {
@@ -2308,6 +2363,21 @@
         handlePaste: (view, event) => {
           const clipboardData = event.clipboardData;
           if (!clipboardData) return false;
+
+          // A copied picture or file (a screenshot, a file from the file
+          // manager): pictures go into the message where the cursor is,
+          // anything else is attached. Left alone when text came with it:
+          // a spreadsheet selection carries a picture of itself next to
+          // the cells, and the cells are what was meant.
+          const pasted = filesToPaste(clipboardData);
+          if (pasted.length) {
+            event.preventDefault();
+            const pictures = pasted.filter((file) => file.type.startsWith('image/'));
+            const others = pasted.filter((file) => !file.type.startsWith('image/'));
+            pictures.forEach(processSelectedImage);
+            if (others.length) void processSelectedFiles(others);
+            return true;
+          }
 
           // If HTML is on the clipboard, let TipTap handle it natively
           const html = clipboardData.getData('text/html');
@@ -2816,7 +2886,7 @@
       error = missingSenderError();
       return null;
     }
-    const email = sendingAddress;
+    const email = fromHeaderAddress;
     if (!isValidEmail(email)) {
       error = `Invalid From address: ${email}`;
       return null;
@@ -2833,6 +2903,7 @@
     if (ccRecipients.length) payload.cc = ccRecipients;
     if (bccRecipients.length) payload.bcc = bccRecipients;
     if (replyTo) payload.reply_to = replyTo;
+    else if (identity?.replyTo) payload.reply_to = identity.replyTo;
     if (inReplyTo) payload.inReplyTo = inReplyTo;
     if (references) payload.references = references;
     if (replyToMessageId) payload._replyToMessageId = replyToMessageId;
@@ -3178,9 +3249,17 @@
       return;
     }
 
-    if (!isOnline) {
+    // An account with its own outgoing server is sent by the main window's
+    // outbox: only that window may use the mail engine, and the outbox
+    // already files the Sent copy and retries. So the message is queued here
+    // as it is offline, and the main window is told to send it now.
+    const sendFromOutbox = isOnline && sendsThroughOutbox(sendAsAccount || activeAccount());
+    if (!isOnline || sendFromOutbox) {
       try {
-        await queueEmail(payload, { sendAs: sendAsAccount });
+        const queued = await queueEmail(payload, {
+          sendAs: sendAsAccount,
+          skipProcess: sendFromOutbox,
+        });
         rememberRecipients(payload);
         const msgIdToDelete = sourceMessageId;
         const serverDraftIdToDelete = currentDraftServerId;
@@ -3198,17 +3277,23 @@
         if (serverDraftIdToDelete && serverDraftIdToDelete !== msgIdToDelete) {
           await deleteSourceMessage(serverDraftIdToDelete);
         }
-        if (!nativeWindow) toasts?.show?.('Message queued - will send when online', 'info');
+        if (!nativeWindow && !sendFromOutbox) {
+          toasts?.show?.('Message queued - will send when online', 'info');
+        }
         setVisible(false);
         const shouldArchive = archiveAfterSend;
         reset();
         onSent?.({
           ...replyContextFor(payload),
           queued: true,
+          // The outbox says "Message sent" itself once the server has it.
+          sendNow: sendFromOutbox,
+          outboxId: queued.id,
           archive: shouldArchive,
-          toast: nativeWindow
-            ? { message: 'Message queued - will send when online', type: 'info' }
-            : undefined,
+          toast:
+            nativeWindow && !sendFromOutbox
+              ? { message: 'Message queued - will send when online', type: 'info' }
+              : undefined,
         });
         if (nativeWindow) closeNativeWindow();
       } catch (err) {
@@ -4138,6 +4223,27 @@
         bind:this={composeScrollEl}
       >
         <div class="space-y-2 shrink-0">
+          {#if cannotSendYet}
+            <div
+              class="flex flex-wrap items-center gap-x-3 gap-y-1 border border-state-caution/30 bg-state-caution/10 px-3 py-2 text-sm"
+              role="status"
+              data-testid="compose-no-outgoing"
+            >
+              <span>
+                {sendAsAccount || activeAccount()} has no outgoing server yet, so mail from it cannot
+                be sent. Your draft is kept.
+              </span>
+              {#if onSetUpSending}
+                <button
+                  type="button"
+                  class="font-medium underline underline-offset-2 hover:no-underline"
+                  onclick={setUpSending}
+                >
+                  Set up sending
+                </button>
+              {/if}
+            </div>
+          {/if}
           <div
             class="flex items-center gap-2 min-h-[44px] md:min-h-[38px] px-3 py-1 border border-input bg-background shadow-xs text-base md:text-sm"
             data-testid="compose-from"
@@ -4177,8 +4283,8 @@
                     {#if !customFromDomain}
                       <span class="truncate">
                         {fromDisplayName
-                          ? `${fromDisplayName} <${sendingAddress}>`
-                          : sendingAddress}
+                          ? `${fromDisplayName} <${fromHeaderAddress}>`
+                          : fromHeaderAddress}
                       </span>
                     {/if}
                     <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -4199,6 +4305,19 @@
                       {/if}
                     </div>
                   </DropdownMenu.Item>
+                  {#each identitiesByAccount[account.email] || [] as other (other.email)}
+                    <DropdownMenu.Item
+                      onclick={() => selectFrom(other.email)}
+                      data-testid="compose-from-identity"
+                    >
+                      <div class="min-w-0 pl-3">
+                        <div class="truncate">{other.email}</div>
+                        <div class="truncate text-xs text-muted-foreground">
+                          {other.name ? `${other.name}, sent` : 'Sent'} through {account.email}
+                        </div>
+                      </div>
+                    </DropdownMenu.Item>
+                  {/each}
                 {/each}
                 {#if catchallDomains.length}
                   <DropdownMenu.Separator />
@@ -4500,6 +4619,15 @@
               </Button>
             </div>
           {/each}
+        </div>
+      {/if}
+
+      {#if sizeAdvice}
+        <div class="px-4 py-2 shrink-0" data-testid="attachment-size-advice">
+          <Alert.Root variant={sizeAdvice.level === 'over' ? 'destructive' : 'default'}>
+            <AlertTriangle class="h-4 w-4" />
+            <Alert.Description>{sizeAdvice.message}</Alert.Description>
+          </Alert.Root>
         </div>
       {/if}
 
@@ -5201,6 +5329,13 @@
               {scheduleInfo?.date || ''} at {scheduleInfo?.time || ''}
             </span>
           </div>
+          {#if sendsThroughOutbox(sendAsAccount || activeAccount())}
+            <!-- Only Forward Email holds a message until its send time. -->
+            <p class="text-xs text-muted-foreground" data-testid="schedule-local-note">
+              This account sends through its own server, so the message waits on this device and
+              goes out at that time only if this app is open then.
+            </p>
+          {/if}
           {#if error}
             <Alert.Root variant="destructive">
               <AlertTriangle class="h-4 w-4" />

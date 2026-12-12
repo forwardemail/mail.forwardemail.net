@@ -1,0 +1,33 @@
+diff --git a/index.js b/index.js
+index 4f29b4fc051619f968b4600d67619b65c407d3d3..64327530c3485cefb0180f573b22aa09dab58d4e 100644
+--- a/index.js
++++ b/index.js
+@@ -1,4 +1,5 @@
+-const path = require('node:path');
++// URLs, not file paths: posix joins, so Windows does not put backslashes in routes.
++const path = require('node:path').posix;
+ const { pathToRegexp } = require('path-to-regexp');
+ const basicAuth = require('basic-auth');
+ const parseBody = require('./common/parse-body');
+diff --git a/routes/calendar/calendar/event-response.js b/routes/calendar/calendar/event-response.js
+index 7477513bb45f3958e5529ace62cc3de58586837b..71ef5c6a2a0f51a1f5a4842b79833aa570bedaec 100644
+--- a/routes/calendar/calendar/event-response.js
++++ b/routes/calendar/calendar/event-response.js
+@@ -1,4 +1,5 @@
+-const path = require('node:path');
++// URLs, not file paths: posix joins, so Windows does not put backslashes in routes.
++const path = require('node:path').posix;
+ const _ = require('lodash');
+ const {
+   response,
+diff --git a/routes/calendar/calendar/propfind.js b/routes/calendar/calendar/propfind.js
+index 2478c010f30c7f6a15853c205f2d95e02f314075..71376b171c200dda0a8ad12b6b53482ce76fc608 100644
+--- a/routes/calendar/calendar/propfind.js
++++ b/routes/calendar/calendar/propfind.js
+@@ -1,4 +1,5 @@
+-const path = require('node:path');
++// URLs, not file paths: posix joins, so Windows does not put backslashes in routes.
++const path = require('node:path').posix;
+ const _ = require('lodash');
+ const xml = require('../../../common/xml');
+ const {

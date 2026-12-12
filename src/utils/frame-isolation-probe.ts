@@ -20,13 +20,27 @@
  * probe frame's runtime back as well, so running out of time can also mean
  * the engine was slow to answer: the probe keeps listening for a while and
  * takes a late yes, and a no lasts only until the app is next loaded.
+ *
+ * The time allowed starts when the probe frame has loaded, not when it is
+ * added. Sign-in asks at launch, when the app is still busy starting, and a
+ * clock started early ran out on slow machines (Windows CI) before the frame
+ * had even loaded. That cost the whole session its opaque email frames.
+ *
+ * Windows is not asked. The app runs on the evergreen WebView2 runtime
+ * (tauri.conf.json, downloadBootstrapper), a current Chromium that always
+ * supports this, so a probe there could only be wrong. And it was: Chromium
+ * can start a separate process for an opaque-origin frame, and on a cold
+ * Windows start that sometimes took longer than the time allowed.
  */
 import { buildIframeSrcdoc } from './iframe-srcdoc';
+import { nativePlatform } from './platform.js';
 
 const SESSION_KEY = 'fe_opaque_frame_support';
 const PROBE_TIMEOUT_MS = 3000;
 // How long a probe that ran out of time still waits for a late ready
 const LATE_READY_MS = 30000;
+// How long the probe frame may take to load before the answer is no
+const LOAD_CEILING_MS = 15000;
 
 let pending: Promise<boolean> | null = null;
 let known: boolean | null = null;
@@ -51,7 +65,7 @@ function rememberSupported(): void {
 
 /** The answer if already known this session, else null. */
 export function knownOpaqueFrameSupport(): boolean | null {
-  if (known === null) known = readSession();
+  if (known === null) known = nativePlatform === 'windows' ? true : readSession();
   return known;
 }
 
@@ -71,6 +85,7 @@ function runProbe(timeoutMs: number, onLateReady: () => void): Promise<boolean> 
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     let timedOut = false;
+    let answered = false;
     const stop = () => {
       clearTimeout(timer);
       window.removeEventListener('message', onMessage);
@@ -80,17 +95,32 @@ function runProbe(timeoutMs: number, onLateReady: () => void): Promise<boolean> 
       if (event.source !== frame.contentWindow) return;
       const data = event.data as { type?: string; payload?: { token?: string } } | null;
       if (data?.type !== 'ready' || data.payload?.token !== token) return;
+      answered = true;
       stop();
       if (timedOut) onLateReady();
       else resolve(true);
     };
-
-    window.addEventListener('message', onMessage);
-    timer = setTimeout(() => {
+    const runOutOfTime = () => {
+      if (timedOut) return;
       timedOut = true;
       resolve(false);
+      clearTimeout(timer);
       timer = setTimeout(stop, LATE_READY_MS);
-    }, timeoutMs);
+    };
+
+    window.addEventListener('message', onMessage);
+    // The runtime usually reports in before the frame's load event. If not,
+    // it gets timeoutMs from then.
+    frame.addEventListener(
+      'load',
+      () => {
+        if (answered || timedOut) return;
+        clearTimeout(timer);
+        timer = setTimeout(runOutOfTime, timeoutMs);
+      },
+      { once: true },
+    );
+    timer = setTimeout(runOutOfTime, LOAD_CEILING_MS);
     frame.srcdoc = buildIframeSrcdoc('<p></p>', false, false, token);
     document.body.appendChild(frame);
   });

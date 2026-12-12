@@ -130,6 +130,12 @@ describe('buildInnerMime', () => {
     });
     expect(out).toContain('Content-ID: <logo>');
     expect(out).toContain('Content-Disposition: inline');
+    // With the body, not among the attachments (RFC 2387).
+    // Read as a mail client does, with wrapped header lines joined.
+    expect(out.replace(/\r\n[ \t]/g, ' ')).toMatch(
+      /^Content-Type: multipart\/related; boundary="[^"]+"; type="text\/html"\r\n/,
+    );
+    expect(out).not.toContain('multipart/mixed');
   });
 
   it('ignores attachments with no content rather than emitting an empty part', () => {
@@ -223,5 +229,76 @@ describe('buildPgpMimeMessage', () => {
 
   it('leaves a readable note for clients that cannot decrypt', () => {
     expect(buildPgpMimeMessage(armored, headers)).toMatch(/OpenPGP\/MIME encrypted message/i);
+  });
+});
+
+// An encrypted or signed message is built here whole, also for a Forward
+// Email account: the API sends `raw` on as it is.
+describe('the outer headers of a long conversation with many people', () => {
+  const people = Array.from(
+    { length: 40 },
+    (_, i) => `Member ${i + 1} <member${i + 1}@list.example.org>`,
+  );
+  const thread = Array.from(
+    { length: 30 },
+    (_, i) => `<msg-${i + 1}.0123456789abcdef@mail.example.org>`,
+  );
+  const message = buildPgpMimeMessage(
+    '-----BEGIN PGP MESSAGE-----\n\nwcBM\n-----END PGP MESSAGE-----',
+    {
+      from: 'Ada Lovelace <ada@example.com>',
+      to: people,
+      cc: ['Grüße aus dem Büro für Öffentlichkeitsarbeit und Kommunikation <presse@büro.example>'],
+      subject:
+        'Protokoll der Sitzung des Ausschusses für Straßenbau und Öffentliche Verkehrsmittel vom März',
+      messageId: '<n1@example.com>',
+      inReplyTo: thread[29],
+      references: thread.join(' '),
+    },
+  );
+  const head = message.split('\r\n\r\n')[0];
+  const unfolded = head.replace(/\r\n[ \t]/g, ' ');
+  const header = (name: string) =>
+    unfolded.split('\r\n').find((line) => line.startsWith(`${name}: `)) || '';
+
+  it('are wrapped, so no line comes near the 998 characters a server must take', () => {
+    // Before, To alone was one line of about 1,900 characters.
+    expect(Math.max(...head.split('\r\n').map((line) => line.length))).toBeLessThanOrEqual(78);
+  });
+
+  it('still name everyone and every earlier message', () => {
+    expect(header('To').slice(4).split(', ')).toEqual(people);
+    expect(header('References').slice(12).split(' ')).toEqual(thread);
+  });
+
+  it('carry a long subject as several valid encoded-words that read back whole', () => {
+    const words = header('Subject').slice(9).split(' ');
+    expect(words.length).toBeGreaterThan(1);
+    expect(words.every((word) => word.length <= 75)).toBe(true);
+    expect(words.map((word) => decodeB64(word.slice('=?UTF-8?B?'.length, -2))).join('')).toBe(
+      'Protokoll der Sitzung des Ausschusses für Straßenbau und Öffentliche Verkehrsmittel vom März',
+    );
+  });
+
+  it('write a domain with non-English letters in its ASCII form', () => {
+    expect(header('Cc')).toContain('<presse@xn--bro-hoa.example>');
+    expect(Array.from(head).every((c) => c.charCodeAt(0) < 128)).toBe(true);
+  });
+});
+
+describe('encodeHeaderValue on a long value', () => {
+  it('never splits a character between two encoded-words', () => {
+    const value = '日本語の件名はとても長くなることがあります。'.repeat(4);
+    const words = encodeHeaderValue(value).split(' ');
+    expect(words.length).toBeGreaterThan(1);
+    // Each piece is valid UTF-8 by itself: a decoder that turns each word
+    // into text before joining them still gets the value right.
+    const strict = new TextDecoder('utf-8', { fatal: true });
+    const pieces = words.map((word) =>
+      strict.decode(
+        Uint8Array.from(atob(word.slice('=?UTF-8?B?'.length, -2)), (c) => c.charCodeAt(0)),
+      ),
+    );
+    expect(pieces.join('')).toBe(value);
   });
 });

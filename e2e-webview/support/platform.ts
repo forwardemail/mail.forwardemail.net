@@ -37,3 +37,15 @@ export function resolveAppBinary(): string {
     ].join('\n'),
   );
 }
+
+// Runners whose web engine cannot isolate the email frame (WebKitGTK on
+// Ubuntu 22.04, WebKit on macOS 15), so the app correctly offers only the
+// Forward Email sign-in there (Login.svelte, frame-isolation-probe.ts). CI
+// names the runner in E2E_RUNNER. Run locally, every engine is expected to
+// offer custom servers, so a machine that cannot will fail loudly.
+const ONE_STEP_SIGN_IN_RUNNERS = ['linux-22', 'macos-x64', 'macos-arm64'];
+
+/** Whether this runner's app should offer custom servers at sign-in. */
+export function offersCustomServers(): boolean {
+  return !ONE_STEP_SIGN_IN_RUNNERS.includes(process.env.E2E_RUNNER ?? '');
+}

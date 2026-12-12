@@ -9,9 +9,24 @@
   import Play from '@lucide/svelte/icons/play';
   import QrCodeIcon from '@lucide/svelte/icons/qr-code';
   import ScanPairingCode from './components/ScanPairingCode.svelte';
-  import { isTauriMobile } from '../utils/platform.js';
+  import { isTauriMobile, isTauriDesktop } from '../utils/platform.js';
   import { shouldHidePurchaseLinks } from '../utils/store-policy.js';
-  import { signInWithAliasPassword } from '../utils/alias-sign-in';
+  import { signInWithAliasPassword, signInWithImap, signInWithOAuth } from '../utils/alias-sign-in';
+  import { listOAuthProviders, OAUTH_SERVERS, type OAuthProvider } from '../backends/oauth';
+  import { probeOpaqueFrameSupport } from '../utils/frame-isolation-probe';
+  import { imapSignInErrorText } from '../backends/imap-errors';
+  import { mailText } from '../backends/mail-text';
+  import { authFailureHint, providerForAddress } from '../backends/providers';
+  import { tick } from 'svelte';
+  import { mailEngineEnabled } from '../backends/engine-bridge';
+  import { finishAccountSetup } from '../backends/account-setup';
+  import {
+    findMailRoute,
+    findMailSettings,
+    suggestionSourceText,
+    type MailRoute,
+    type MailSuggestion,
+  } from '../backends/autoconfig';
   import { Local, Accounts } from '../utils/storage';
   import { activateDemoMode, isDemoMode } from '../utils/demo-mode';
   import { DEMO_EMAIL, DEMO_ALIAS_AUTH } from '../utils/demo-data';
@@ -52,6 +67,290 @@
   let email = $state(getInitialEmail());
   let password = $state('');
 
+  // Signing in to a custom IMAP server. Desktop only, and only where the
+  // email frame is isolated from the app: the mail engine can open network
+  // connections, so it is not offered where an email could reach it.
+  let customServer = $state(false);
+  let customServerAllowed = $state<boolean | null>(isTauriDesktop ? null : false);
+  let imapHost = $state('');
+  let imapPort = $state('993');
+  let imapSecurity = $state<'tls' | 'starttls'>('tls');
+  let imapUsername = $state('');
+  // A certificate the user chose to trust after the engine refused it.
+  let imapTrustedCert = $state('');
+  // The refused certificate, shown with its fingerprint so the user can
+  // compare it before trusting it.
+  let certProblem = $state<{ fingerprint: string; message: string; host: string } | null>(null);
+  let hostInput = $state<HTMLInputElement | null>(null);
+  let passwordInput = $state<HTMLInputElement | null>(null);
+
+  // Where the engine can tell where an address's mail is handled, sign-in has
+  // two steps: the address, then the password. The route is decided from the
+  // domain's mail exchanger before the password field shows, so the password
+  // only ever goes to where it belongs: Forward Email's API for a Forward
+  // Email domain, the custom server otherwise. Elsewhere (web, mobile, an
+  // older desktop) the form is the one-step Forward Email sign-in.
+  const twoStep = $derived(customServerAllowed === true);
+  // Until the desktop check above finishes, the form does not know which of
+  // the two it is. It shows the address alone and cannot be sent, so a
+  // password typed early cannot go to Forward Email for an address that is
+  // elsewhere. The check gives up after a few seconds.
+  const checkingSignIn = $derived(customServerAllowed === null);
+  const addressOnly = $derived(checkingSignIn || (twoStep && step === 'address'));
+  let step = $state<'address' | 'password'>('address');
+  let route = $state<MailRoute | null>(null);
+  let routeBusy = $state(false);
+  let emailInput = $state<HTMLInputElement | null>(null);
+
+  // A provider known from the address alone to refuse the normal password,
+  // for a word after a refused sign-in (providers.ts). Nothing is looked up.
+  const provider = $derived(customServer ? providerForAddress((email || '').trim()) : null);
+
+  // Sign-in through a provider's own page (Gmail, Microsoft 365). Offered
+  // under the same rule as a custom server, and only for the providers this
+  // build was given a client id for.
+  let oauthProviders = $state<OAuthProvider[]>([]);
+  let oauthWaiting = $state<OAuthProvider | null>(null);
+
+  // Where the engine cannot be used nothing is offered and nothing is said
+  // about it. The note about the operating system is for where it can.
+  let engineEnabled = $state(false);
+
+  if (isTauriDesktop) {
+    mailEngineEnabled()
+      .then(async (enabled) => {
+        engineEnabled = enabled;
+        if (!enabled) {
+          customServerAllowed = false;
+          return;
+        }
+        const supported = await probeOpaqueFrameSupport();
+        customServerAllowed = supported;
+        if (supported) oauthProviders = await listOAuthProviders();
+      })
+      .catch(() => {
+        customServerAllowed = false;
+      });
+  }
+
+  const handleOAuth = async (provider: OAuthProvider) => {
+    if (submitRequest || oauthWaiting) return;
+    oauthWaiting = provider;
+    submitError = '';
+    submitErrorAdditional = '';
+    try {
+      await signInWithOAuth(provider, { staySignedIn: signMe });
+      onSuccess?.('/mailbox');
+    } catch (error) {
+      submitError = imapSignInErrorText(error);
+    } finally {
+      oauthWaiting = null;
+    }
+  };
+
+  // Settings looked up for an address that is not on Forward Email, to fill
+  // the server fields. Only what a published source gave is filled in; the
+  // rest stays empty for the user. The form says beforehand that the lookup
+  // tells Thunderbird's directory the domain.
+  let lookupBusy = $state(false);
+  let lookupNote = $state('');
+  let lookupHint = $state('');
+  let suggestion = $state<{ email: string; found: MailSuggestion } | null>(null);
+  // The server fields, open for a custom server.
+  let serverFields = $state(false);
+
+  const lookedUpFor = (address: string) =>
+    suggestion !== null && suggestion.email.toLowerCase() === address.toLowerCase();
+
+  /**
+   * Look up the settings for an address and fill the form. Resolves with
+   * true when there is an incoming server to sign in to.
+   */
+  const lookUp = async (address: string): Promise<boolean> => {
+    lookupBusy = true;
+    lookupNote = '';
+    lookupHint = '';
+    suggestion = null;
+    try {
+      const found = await findMailSettings(address);
+      if (!found?.imap) {
+        lookupNote = 'No settings were found for this address. Enter your server below.';
+        return false;
+      }
+      imapHost = found.imap.host;
+      imapPort = String(found.imap.port);
+      imapSecurity = found.imap.security;
+      imapUsername =
+        found.imap.username && found.imap.username.toLowerCase() !== address.toLowerCase()
+          ? found.imap.username
+          : '';
+      suggestion = { email: address, found };
+      lookupNote = suggestionSourceText(found, address);
+      if (found.signInWith) {
+        const label = OAUTH_SERVERS[found.signInWith].label;
+        lookupHint = oauthProviders.includes(found.signInWith)
+          ? `${label} signs in through its own page. Use "Sign in with ${label}" below.`
+          : `${label} usually refuses your normal password here. Use an app password if your account has one.`;
+      }
+      return true;
+    } catch (error) {
+      // The engine's own words: not a full address, or too many lookups.
+      lookupNote =
+        (error as Error)?.message || 'The lookup could not be run. Enter your server below.';
+      return false;
+    } finally {
+      lookupBusy = false;
+    }
+  };
+
+  const resetServer = () => {
+    imapHost = '';
+    imapPort = '993';
+    imapSecurity = 'tls';
+    imapUsername = '';
+    imapTrustedCert = '';
+    serverFields = false;
+    suggestion = null;
+    lookupNote = '';
+    lookupHint = '';
+    certProblem = null;
+  };
+
+  /**
+   * A custom server for this address: the server fields open, filled with
+   * what the lookup found and empty where it found nothing. Focus goes to
+   * the provider's own sign-in button where it has one, else to the first
+   * thing left to fill in.
+   */
+  const chooseOther = async (address: string) => {
+    customServer = true;
+    serverFields = true;
+    submitError = '';
+    submitErrorAdditional = '';
+    if (!lookedUpFor(address)) await lookUp(address);
+    await tick();
+    const signInWith = suggestion?.found.signInWith;
+    if (signInWith && oauthProviders.includes(signInWith)) {
+      document.querySelector<HTMLButtonElement>(`[data-oauth="${signInWith}"]`)?.focus();
+    } else if (!imapHost.trim()) {
+      hostInput?.focus();
+    } else {
+      passwordInput?.focus();
+    }
+  };
+
+  const chooseForwardEmail = () => {
+    customServer = false;
+    submitError = '';
+    submitErrorAdditional = '';
+    certProblem = null;
+  };
+
+  /** Step one: find where the address's mail is handled, then ask for the password. */
+  const continueWithAddress = async () => {
+    const address = (email || '').trim();
+    if (!/^[^@\s]+@[^@\s]+$/.test(address)) {
+      submitError = 'Enter your full email address.';
+      return;
+    }
+    routeBusy = true;
+    submitError = '';
+    submitErrorAdditional = '';
+    let found: MailRoute;
+    try {
+      found = await findMailRoute(address);
+    } catch (error) {
+      // Too many lookups in a minute.
+      submitError = (error as Error)?.message || 'Your address could not be checked.';
+      return;
+    } finally {
+      routeBusy = false;
+    }
+    resetServer();
+    route = found;
+    step = 'password';
+    if (found === 'other') {
+      await chooseOther(address);
+      return;
+    }
+    customServer = false;
+    await tick();
+    passwordInput?.focus();
+  };
+
+  /** Back to step one, to sign in with a different address. */
+  const backToAddress = async (focus = true) => {
+    step = 'address';
+    route = null;
+    customServer = false;
+    password = '';
+    submitError = '';
+    submitErrorAdditional = '';
+    resetServer();
+    if (focus) {
+      await tick();
+      emailInput?.focus();
+    }
+  };
+
+  const signInToCustomServer = async (address: string) => {
+    if (!imapHost.trim()) {
+      serverFields = true;
+      submitError = 'Enter your incoming mail server.';
+      return false;
+    }
+    await signInWithImap(
+      address,
+      {
+        host: imapHost.trim(),
+        port: Number(imapPort),
+        security: imapSecurity,
+        username: imapUsername.trim() || address,
+        password,
+        ...(imapTrustedCert ? { trustedCert: imapTrustedCert } : {}),
+      },
+      { staySignedIn: signMe },
+    );
+    // The outgoing, calendar and contacts servers are found while the inbox
+    // is already open; the card above the message list shows how it went.
+    void finishAccountSetup(address, { suggestedSmtp: suggestedSmtpFor(address) });
+    return true;
+  };
+
+  // The outgoing server that came with the settings in the form, as long as
+  // the user has not pointed the form at a different address or server.
+  const suggestedSmtpFor = (address: string) => {
+    if (!suggestion?.found.smtp || !suggestion.found.imap) return undefined;
+    if (suggestion.email.toLowerCase() !== address.toLowerCase()) return undefined;
+    if (suggestion.found.imap.host !== imapHost.trim().toLowerCase()) return undefined;
+    return suggestion.found.smtp;
+  };
+
+  /**
+   * The user compared the fingerprint and trusts it: sign in again, with the
+   * engine accepting that certificate (and only it) for this server.
+   */
+  const trustCertificate = async () => {
+    if (!certProblem) return;
+    imapTrustedCert = certProblem.fingerprint;
+    await handleSubmit();
+  };
+
+  // A different server is a different certificate.
+  $effect(() => {
+    if (certProblem && imapHost.trim() !== certProblem.host) certProblem = null;
+    if (imapTrustedCert && certProblem === null && !imapHost.trim()) imapTrustedCert = '';
+  });
+
+  const setImapSecurity = (value: string) => {
+    const next = value === 'starttls' ? 'starttls' : 'tls';
+    // Follow the usual port for the choice unless the user typed their own.
+    if (imapPort === '993' || imapPort === '143' || !imapPort) {
+      imapPort = next === 'tls' ? '993' : '143';
+    }
+    imapSecurity = next;
+  };
+
   // Guard to prevent multiple event listener attachments
   let loginEffectInitialized = false;
   // Clear email field when navigating to add_account or after sign out
@@ -67,6 +366,7 @@
       isAddingAccount = getIsAddingAccount();
     };
     const handleLoginClearFields = () => {
+      void backToAddress(false);
       const params = new URLSearchParams(window.location.search);
       const emailParam = params.get('email');
       if (emailParam) {
@@ -79,6 +379,7 @@
     };
 
     const handlePrefillEmail = (e: Event) => {
+      void backToAddress(false);
       email = (e as CustomEvent).detail || '';
       syncAddAccountState();
     };
@@ -137,7 +438,17 @@
   let submitErrorAdditional = $state('');
   let demoLoading = $state(false);
 
-  const submitButtonText = $derived(submitRequest ? 'Signing in...' : 'Sign In');
+  const submitButtonText = $derived(
+    addressOnly
+      ? routeBusy
+        ? 'Checking...'
+        : 'Continue'
+      : lookupBusy
+        ? 'Finding your server...'
+        : submitRequest
+          ? 'Signing in...'
+          : 'Sign In',
+  );
 
   // Check if user has at least one logged-in account with usable credentials.
   // Stale account entries (left over from a previous session whose credentials
@@ -149,7 +460,9 @@
     if (!Array.isArray(accounts) || accounts.length === 0) return false;
 
     // At least one account must have usable credentials
-    const hasCredentials = accounts.some((a) => a.aliasAuth || a.apiKey);
+    const hasCredentials = accounts.some(
+      (a) => a.aliasAuth || a.apiKey || (a.kind === 'imap' && a.imap),
+    );
     if (hasCredentials) return true;
 
     // Also check the shared credential keys (single-account legacy path)
@@ -209,7 +522,11 @@
 
   const handleSubmit = async (event?: Event) => {
     event?.preventDefault?.();
-    if (submitRequest) return;
+    if (submitRequest || routeBusy || checkingSignIn) return;
+    if (twoStep && step === 'address') {
+      await continueWithAddress();
+      return;
+    }
 
     // Rate limiting check
     if (loginLockoutUntil > Date.now()) {
@@ -227,9 +544,14 @@
     submitRequest = true;
     submitError = '';
     submitErrorAdditional = '';
+    certProblem = null;
 
     try {
-      await signInWithAliasPassword(trimmedEmail, password, { staySignedIn: signMe });
+      if (customServer) {
+        if (!(await signInToCustomServer(trimmedEmail))) return;
+      } else {
+        await signInWithAliasPassword(trimmedEmail, password, { staySignedIn: signMe });
+      }
 
       // Clear form fields after successful login
       email = '';
@@ -243,7 +565,24 @@
         loginAttempts = 0;
         submitError = `Too many failed attempts. Please try again in ${LOGIN_LOCKOUT_MS / 1000} seconds.`;
       } else {
-        if ((error as { status?: number })?.status === 408) {
+        if (customServer) {
+          const kind = (error as { kind?: string })?.kind;
+          submitError = imapSignInErrorText(error);
+          if (kind === 'auth' && provider) submitError += ` ${authFailureHint(provider)}`;
+          const fingerprint = (error as { fingerprint?: string })?.fingerprint;
+          certProblem =
+            kind === 'cert' && fingerprint
+              ? { fingerprint, message: submitError, host: imapHost.trim() }
+              : null;
+          if (certProblem) submitError = '';
+          // A wrong password is fixed in the password field. Anything else
+          // (no answer, the wrong port) may be the settings, which open and
+          // take focus. A certificate is answered in its own box.
+          if (kind !== 'auth' && !certProblem) {
+            await tick();
+            hostInput?.focus();
+          }
+        } else if ((error as { status?: number })?.status === 408) {
           submitError =
             'Sign in timed out while loading folders for this mailbox. Please try again.';
         } else {
@@ -260,7 +599,10 @@
 </script>
 
 <div class="flex w-full flex-col items-center gap-3">
-  {#if hasActiveSession()}
+  <!-- Adding an account always has one to go back to, whether or not its
+       credentials can be read from here (a custom server account keeps its
+       password in the vault). -->
+  {#if isAddingAccount || hasActiveSession()}
     <Card.Root class="w-[92%] max-w-[480px] py-0">
       <Card.Content class="flex items-center gap-2 p-3">
         <Button variant="ghost" size="icon" onclick={goToMailbox} aria-label="Back to Mailbox">
@@ -278,10 +620,68 @@
       <div class="flex justify-center mb-4" aria-hidden="true">
         <img src="/icons/favicon.svg" alt="Forward Email logo" class="h-20 w-20" />
       </div>
-      <Card.Title class="text-3xl font-bold">Forward Email</Card.Title>
+      <Card.Title class="text-3xl font-bold">
+        {customServer ? 'Sign in to your email' : 'Forward Email'}
+      </Card.Title>
     </Card.Header>
 
     <Card.Content>
+      {#if twoStep && step === 'password' && route === 'unknown'}
+        <p class="mb-2 text-center text-xs text-muted-foreground" data-testid="route-unknown">
+          Could not tell where this address's email is handled. Choose your account:
+        </p>
+        <div
+          role="radiogroup"
+          aria-label="Which account"
+          class="mb-4 grid grid-cols-2 gap-1 rounded-md bg-muted p-1 text-sm"
+          data-testid="account-kind"
+        >
+          {#each [{ custom: false, label: 'Forward Email' }, { custom: true, label: 'Other email provider' }] as choice (choice.label)}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={customServer === choice.custom}
+              data-testid={choice.custom ? 'custom-imap-toggle' : 'forward-email-toggle'}
+              class="rounded px-2 py-1.5 font-medium {customServer === choice.custom
+                ? 'bg-background shadow-sm'
+                : 'text-muted-foreground'}"
+              onclick={() => {
+                if (customServer === choice.custom) return;
+                if (choice.custom) void chooseOther((email || '').trim());
+                else chooseForwardEmail();
+              }}
+            >
+              {choice.label}
+            </button>
+          {/each}
+        </div>
+      {:else if isTauriDesktop && engineEnabled && customServerAllowed === false}
+        <p class="mb-4 text-center text-xs text-muted-foreground">
+          Other email providers need macOS 26 or later, Windows 10 or later, or Linux with WebKitGTK
+          from Ubuntu 24.04 or later.
+        </p>
+      {/if}
+
+      {#if customServer && oauthProviders.length}
+        <div class="mb-4 grid gap-2" data-testid="oauth-sign-in">
+          {#each oauthProviders as oauth (oauth)}
+            <Button
+              type="button"
+              variant="outline"
+              class="w-full"
+              data-oauth={oauth}
+              disabled={submitRequest || oauthWaiting !== null}
+              onclick={() => handleOAuth(oauth)}
+            >
+              {oauthWaiting === oauth
+                ? 'Finish signing in in your browser…'
+                : `Sign in with ${OAUTH_SERVERS[oauth].label}`}
+            </Button>
+          {/each}
+          <p class="text-center text-xs text-muted-foreground">Or sign in with a password:</p>
+        </div>
+      {/if}
+
       <form
         onsubmit={(e) => {
           e.preventDefault();
@@ -289,42 +689,210 @@
         }}
         novalidate
         class="grid gap-4"
+        data-sign-in={checkingSignIn ? 'checking' : twoStep ? 'two-step' : 'one-step'}
       >
         <div class="grid gap-2">
-          <Input
-            type="email"
-            placeholder="you@example.com"
-            autocomplete="username"
-            bind:value={email}
-            required
-          />
+          <Label for="login-email" class="sr-only">Email address</Label>
+          <div class="flex items-center gap-2">
+            <Input
+              id="login-email"
+              type="email"
+              placeholder="you@example.com"
+              autocomplete="username"
+              bind:value={email}
+              bind:ref={emailInput}
+              readonly={twoStep && step === 'password'}
+              required
+            />
+            {#if twoStep && step === 'password'}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="login-change-address"
+                onclick={() => backToAddress()}
+              >
+                Change
+              </Button>
+            {/if}
+          </div>
         </div>
 
-        <div class="grid gap-2">
-          <Input
-            type="password"
-            placeholder="Password"
-            autocomplete="current-password"
-            bind:value={password}
-            required
-          />
-        </div>
+        {#if twoStep && step === 'address'}
+          <div
+            class="grid gap-1 text-xs leading-relaxed text-muted-foreground"
+            data-testid="route-note"
+          >
+            <p>Continue checks where your email is hosted.</p>
+            <details>
+              <summary class="cursor-pointer text-fg-link">What is sent?</summary>
+              <ul class="mt-2 grid list-disc gap-2 pl-4">
+                <li>
+                  Your computer looks up your domain's mail records, as it does for any website.
+                </li>
+                <li>
+                  If your email is not on Forward Email, the app looks for its server settings. Your
+                  email provider's own settings file is asked first, with your address.
+                </li>
+                <li>
+                  If that finds nothing, Thunderbird's public directory is asked. It gets your
+                  domain only, never your address.
+                </li>
+              </ul>
+            </details>
+          </div>
+        {/if}
 
-        <p class="text-center text-xs text-muted-foreground">
-          Use your alias email and generated password to sign in.
-        </p>
+        {#if !addressOnly}
+          <div class="grid gap-2">
+            <Label for="login-password" class="sr-only">Password</Label>
+            <Input
+              id="login-password"
+              type="password"
+              placeholder="Password"
+              autocomplete="current-password"
+              bind:value={password}
+              bind:ref={passwordInput}
+              aria-invalid={submitError ? 'true' : undefined}
+              aria-describedby={submitError ? 'login-error' : undefined}
+              required
+            />
+          </div>
 
-        <div class="flex items-center gap-2">
-          <Checkbox id="stay-signed" bind:checked={signMe} />
-          <Label for="stay-signed" class="cursor-pointer text-sm">Stay signed in</Label>
-        </div>
+          {#if customServer}
+            <div aria-live="polite" class="grid gap-2">
+              <p class="text-xs text-muted-foreground" data-testid="imap-lookup-note">
+                {lookupBusy ? 'Looking up your server settings...' : lookupNote}
+              </p>
+              {#if lookupHint}
+                <p class="text-xs text-foreground" data-testid="imap-lookup-hint">{lookupHint}</p>
+              {/if}
+            </div>
+            {#if serverFields}
+              <div class="grid gap-2" id="imap-settings" data-testid="imap-settings">
+                <Label for="imap-host" class="text-xs text-muted-foreground">IMAP server</Label>
+                <Input
+                  id="imap-host"
+                  type="text"
+                  placeholder="imap.example.com"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck={false}
+                  bind:value={imapHost}
+                  bind:ref={hostInput}
+                  required
+                />
+                <div class="grid grid-cols-2 gap-2">
+                  <div class="grid gap-1">
+                    <Label for="imap-security" class="text-xs text-muted-foreground">
+                      Security
+                    </Label>
+                    <select
+                      id="imap-security"
+                      class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                      value={imapSecurity}
+                      onchange={(e) =>
+                        setImapSecurity((e.currentTarget as HTMLSelectElement).value)}
+                    >
+                      <option value="tls">SSL/TLS</option>
+                      <option value="starttls">STARTTLS</option>
+                    </select>
+                  </div>
+                  <div class="grid gap-1">
+                    <Label for="imap-port" class="text-xs text-muted-foreground">Port</Label>
+                    <Input
+                      id="imap-port"
+                      type="text"
+                      inputmode="numeric"
+                      autocomplete="off"
+                      bind:value={imapPort}
+                      required
+                    />
+                  </div>
+                </div>
+                <Label for="imap-username" class="text-xs text-muted-foreground">
+                  Username (leave empty to use the email address)
+                </Label>
+                <Input
+                  id="imap-username"
+                  type="text"
+                  placeholder={email || 'you@example.com'}
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck={false}
+                  bind:value={imapUsername}
+                />
+              </div>
+            {/if}
+            {#if certProblem}
+              <div
+                role="alert"
+                class="grid gap-2 rounded-md border border-state-caution/40 bg-state-caution/10 p-3 text-xs"
+                data-testid="cert-problem"
+              >
+                <p class="font-medium text-foreground">{certProblem.message}</p>
+                <p class="text-muted-foreground">
+                  Only trust it if this fingerprint matches the one shown by {certProblem.host} (for Proton
+                  Mail Bridge, the certificate it exports from its settings; for your own server, ask
+                  whoever runs it). The app will then accept this certificate, and no other, for this
+                  server.
+                </p>
+                <code
+                  class="break-all rounded bg-background p-2 font-mono"
+                  data-testid="cert-fingerprint"
+                >
+                  SHA-256 {certProblem.fingerprint}
+                </code>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={submitRequest}
+                  onclick={trustCertificate}
+                  data-testid="cert-trust"
+                >
+                  Trust this certificate and sign in
+                </Button>
+              </div>
+            {/if}
+            <p class="text-center text-xs text-muted-foreground">
+              Sending, calendar and contacts are set up after you sign in where your provider
+              publishes them, or in Settings. Filters need a Forward Email account.
+            </p>
+          {:else}
+            <p class="text-center text-xs text-muted-foreground">
+              Use your alias email and generated password to sign in.
+            </p>
+            {#if twoStep && route === 'forwardemail'}
+              <p class="text-center text-xs">
+                <button
+                  type="button"
+                  class="text-fg-link underline-offset-4 hover:underline"
+                  data-testid="use-other-server"
+                  onclick={() => chooseOther((email || '').trim())}
+                >
+                  Use other server settings
+                </button>
+              </p>
+            {/if}
+          {/if}
 
-        <Button type="submit" class="w-full" disabled={submitRequest}>
+          <div class="flex items-center gap-2">
+            <Checkbox id="stay-signed" bind:checked={signMe} />
+            <Label for="stay-signed" class="cursor-pointer text-sm">Stay signed in</Label>
+          </div>
+        {/if}
+
+        <Button
+          type="submit"
+          class="w-full"
+          disabled={submitRequest || routeBusy || lookupBusy || checkingSignIn}
+        >
           {submitButtonText}
         </Button>
 
         {#if submitError}
-          <Alert.Root variant="destructive">
+          <Alert.Root variant="destructive" id="login-error">
             <Alert.Description>
               {submitError}
               {#if submitErrorAdditional}
@@ -377,7 +945,7 @@
     </Card.Content>
 
     <!-- App Store and Google Play builds may not link to sign-up outside the store. -->
-    {#if !hidePurchaseLinks}
+    {#if !hidePurchaseLinks && !customServer}
       <Card.Footer class="flex-col gap-1 text-center text-sm text-muted-foreground">
         <span>
           Don't have an account?

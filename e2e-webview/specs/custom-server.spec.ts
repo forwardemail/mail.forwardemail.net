@@ -1,0 +1,349 @@
+/**
+ * An account on a custom IMAP server, end to end in the real app: sign in
+ * with only the incoming server, read the inbox, then set up sending and the
+ * calendar from Settings → Servers. Everything runs against local servers
+ * (setup/test-servers.ts), so nothing here talks to Forward Email.
+ *
+ * The compose warning for an account with no outgoing server is not covered:
+ * compose opens in its own window on desktop, which these tests cannot drive
+ * reliably (see native-compose-window.spec.ts).
+ */
+import { describe, it, expect, beforeAll, afterAll, beforeEach, inject } from 'vitest';
+import { newBrowser, closeBrowser } from '../support/browser.js';
+import { offersCustomServers, resolveAppBinary } from '../support/platform.js';
+import { openApp, relaunchApp } from '../support/app.js';
+import { clearStorage, currentPath } from '../support/state.js';
+import { nativeClick } from '../support/interact.js';
+import { signInForm } from '../support/sign-in.js';
+
+const servers = inject('testServers');
+// A domain that does not exist, so the lookups after sign-in find nothing
+// and the servers are entered by hand, as for a small provider.
+const ADDRESS = `${servers.user}@custom-server.e2e.test`;
+// The servers listen on IPv4 only, and localhost can resolve to ::1 first.
+const HOST = '127.0.0.1';
+
+async function resetServers(): Promise<void> {
+  const post = (port: number, route: string) =>
+    fetch(`http://127.0.0.1:${port}${route}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    }).then((r) => {
+      if (!r.ok) throw new Error(`${route}: ${r.status}`);
+    });
+  await Promise.all([
+    post(servers.mailControlPort, '/v1/reset'),
+    post(servers.davControlPort, '/__test/reset'),
+  ]);
+}
+
+/**
+ * Put a value in an input or select the way typing does for Svelte's
+ * bind:value: through the element's own value setter, then an input and a
+ * change event.
+ */
+async function fill(browser: WebdriverIO.Browser, selector: string, value: string) {
+  await browser.$(selector).waitForExist({ timeout: 15_000 });
+  await browser.execute(
+    (sel: string, next: string) => {
+      const el = document.querySelector(sel) as HTMLInputElement | HTMLSelectElement;
+      const proto = Object.getPrototypeOf(el) as object;
+      Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, next);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+    selector,
+    value,
+  );
+}
+
+async function click(browser: WebdriverIO.Browser, selector: string) {
+  const el = await browser.$(selector);
+  await el.waitForExist({ timeout: 15_000 });
+  await nativeClick(browser, el);
+}
+
+/** A button by its text, inside the element `within` selects. */
+async function clickButton(browser: WebdriverIO.Browser, within: string, label: string) {
+  await browser.waitUntil(
+    () =>
+      browser.execute(
+        (sel: string, text: string) => {
+          const button = Array.from(document.querySelectorAll(`${sel} button`)).find(
+            (b) => b.textContent?.trim() === text,
+          ) as HTMLButtonElement | undefined;
+          if (!button || button.disabled) return false;
+          button.click();
+          return true;
+        },
+        within,
+        label,
+      ),
+    { timeout: 15_000, timeoutMsg: `no "${label}" button in ${within}` },
+  );
+}
+
+async function textOf(browser: WebdriverIO.Browser, selector: string): Promise<string> {
+  return browser.execute(
+    (sel: string) => document.querySelector(sel)?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+    selector,
+  );
+}
+
+async function waitForText(
+  browser: WebdriverIO.Browser,
+  selector: string,
+  pattern: RegExp,
+  timeout = 20_000,
+) {
+  await browser.waitUntil(async () => pattern.test(await textOf(browser, selector)), {
+    timeout,
+    timeoutMsg: `${selector} never matched ${pattern}; it read "${await textOf(browser, selector)}"`,
+  });
+}
+
+/** The Servers list, or what Settings showed instead. */
+async function waitForServers(browser: WebdriverIO.Browser) {
+  const shown = await browser
+    .$('[data-testid="servers"]')
+    .waitForExist({ timeout: 15_000 })
+    .catch(() => false);
+  if (!shown) {
+    const where = await browser.execute(() => `${location.pathname}${location.hash}`);
+    const page = await browser.execute(() => document.body.innerText.replace(/\s+/g, ' '));
+    throw new Error(`Servers is not shown at ${where}: "${page.slice(0, 400)}"`);
+  }
+}
+
+/** Fill in the sign-in form with the incoming server only, entered by hand. */
+async function enterServer(
+  browser: WebdriverIO.Browser,
+  { password = servers.password, port = servers.imapPort } = {},
+) {
+  expect(await signInForm(browser)).toBe('two-step');
+  // Step one: the address. Its .test domain has no mail exchanger, so the
+  // app cannot tell where it is handled and offers both kinds of account.
+  await fill(browser, 'input[autocomplete="username"]', ADDRESS);
+  await submit(browser);
+  await click(browser, '[data-testid="custom-imap-toggle"]');
+  // The settings lookup finds nothing for it; wait for it to finish so it
+  // cannot land on top of what is typed below.
+  await waitForText(browser, '[data-testid="imap-lookup-note"]', /No settings were found/, 60_000);
+  await fill(browser, 'input[autocomplete="current-password"]', password);
+  await fill(browser, '#imap-host', HOST);
+  await fill(browser, '#imap-port', String(port));
+  await fill(browser, '#imap-username', servers.user);
+  // The test servers are on this machine. The app allows them because the
+  // harness started it with FE_E2E_LOCAL_MAIL_HOSTS (setup/global.ts).
+}
+
+async function submit(browser: WebdriverIO.Browser) {
+  await browser.execute(() => document.querySelector('form')?.requestSubmit());
+}
+
+/** The error the sign-in form shows, once it shows one. */
+async function signInError(browser: WebdriverIO.Browser): Promise<string> {
+  const selector = 'form [role="alert"]';
+  await browser.waitUntil(async () => (await textOf(browser, selector)) !== '', {
+    timeout: 30_000,
+    timeoutMsg: `no sign-in error was shown; the form read "${await textOf(browser, 'form')}"`,
+  });
+  return textOf(browser, selector);
+}
+
+async function signIn(browser: WebdriverIO.Browser) {
+  await enterServer(browser);
+  await waitForMailbox(browser);
+}
+
+async function waitForMailbox(browser: WebdriverIO.Browser) {
+  await submit(browser);
+  const opened = await browser
+    .waitUntil(async () => (await currentPath(browser)).startsWith('/mailbox'), {
+      timeout: 30_000,
+    })
+    .catch(() => false);
+  if (!opened) {
+    // What the form says is what went wrong.
+    throw new Error(`sign-in did not open the mailbox: "${await textOf(browser, 'form')}"`);
+  }
+}
+
+async function openServers(browser: WebdriverIO.Browser) {
+  await click(browser, '[aria-label="Settings"]');
+  await browser.waitUntil(async () => (await currentPath(browser)) === '/mailbox/settings', {
+    timeout: 15_000,
+  });
+  // The section follows the address, as the in-app links to it do.
+  await browser.execute(() => {
+    location.hash = '#server';
+  });
+  await waitForServers(browser);
+}
+
+describe.skipIf(!offersCustomServers())('an account on a custom IMAP server', () => {
+  let browser: WebdriverIO.Browser;
+
+  beforeAll(async () => {
+    browser = await newBrowser({
+      hostname: '127.0.0.1',
+      port: 4444,
+      logLevel: 'warn',
+      capabilities: {
+        'tauri:options': { application: resolveAppBinary() },
+      } as WebdriverIO.Capabilities,
+    });
+  }, 60_000);
+
+  afterAll(closeBrowser);
+
+  // Each test signs in afresh in a new app instance. Reloading the page
+  // instead left the last test's engine handles behind and, now and then, an
+  // IndexedDB the new page could not open, so the inbox never loaded.
+  beforeEach(async () => {
+    await resetServers();
+    await openApp(browser);
+    await clearStorage(browser);
+    await relaunchApp(browser);
+    await openApp(browser);
+  });
+
+  it('opens the inbox from the incoming server alone, and says sending is not set up', async () => {
+    await signIn(browser);
+
+    // The server's messages, read over IMAP.
+    await waitForText(browser, 'body', /Lunch on Thursday\?/, 30_000);
+    expect(await textOf(browser, 'body')).toMatch(/Quarterly report with the full ledger/);
+
+    // Nothing was found for sending, so the card above the list says so and
+    // takes the user to Servers.
+    await waitForText(browser, '[data-testid="account-setup-smtp"]', /not set up/);
+    await click(browser, '[data-testid="account-setup-smtp"] button');
+    await browser.waitUntil(async () => (await currentPath(browser)) === '/mailbox/settings', {
+      timeout: 15_000,
+      timeoutMsg: 'the set-up card did not open Settings',
+    });
+    await waitForServers(browser);
+    expect(await textOf(browser, '[data-testid="servers-incoming"]')).toContain(
+      `${HOST}:${servers.imapPort}`,
+    );
+  });
+
+  it('says a wrong password was refused, and signs in once it is corrected', async () => {
+    await enterServer(browser, { password: 'not-the-password' });
+    await submit(browser);
+    expect(await signInError(browser)).toMatch(/did not accept that username and password/);
+    expect(await currentPath(browser)).not.toMatch(/^\/mailbox/);
+
+    // The server settings stay as entered, so only the password needs fixing.
+    expect(await browser.$('#imap-host').getValue()).toBe(HOST);
+    await fill(browser, 'input[autocomplete="current-password"]', servers.password);
+    await waitForMailbox(browser);
+    await waitForText(browser, 'body', /Lunch on Thursday\?/, 30_000);
+  });
+
+  it('refuses a server whose certificate is not trusted', async () => {
+    await enterServer(browser, { port: servers.untrustedPort });
+    await submit(browser);
+    // The certificate is the reason, not the protocol or the port, and it is
+    // shown with its fingerprint so the user can compare it before trusting it.
+    await browser.$('[data-testid="cert-problem"]').waitForExist({ timeout: 30_000 });
+    expect(await textOf(browser, '[data-testid="cert-problem"]')).toMatch(
+      /certificate is not from an authority this computer trusts/,
+    );
+    expect(await textOf(browser, '[data-testid="cert-fingerprint"]')).toMatch(
+      /SHA-256 ([0-9A-F]{2}:){31}[0-9A-F]{2}/,
+    );
+    expect(await currentPath(browser)).not.toMatch(/^\/mailbox/);
+  });
+
+  it('keeps other addresses to send from, once sending is set up', async () => {
+    await signIn(browser);
+    await browser.$('[data-testid="account-setup"]').waitForExist({ timeout: 30_000 });
+    await openServers(browser);
+    // An account that cannot send yet has no From line to choose.
+    expect(await browser.$('[data-testid="identities-card"]').isExisting()).toBe(false);
+
+    await clickButton(browser, '[data-testid="servers-smtp"]', 'Set up');
+    await browser.$('[data-testid="outgoing-server-form"]').waitForExist({ timeout: 15_000 });
+    await fill(browser, '#smtp-host', HOST);
+    await fill(browser, '#smtp-security', 'starttls');
+    await fill(browser, '#smtp-port', String(servers.smtpPort));
+    await browser.execute(() =>
+      document.querySelector<HTMLFormElement>('[data-testid="servers-smtp"] form')?.requestSubmit(),
+    );
+    await waitForText(browser, '[data-testid="servers-smtp-status"]', /^Set up$/, 30_000);
+
+    await browser.$('[data-testid="identities-card"]').waitForExist({ timeout: 15_000 });
+    const add = async (address: string) => {
+      await fill(browser, '[data-testid="identity-email"]', address);
+      await browser.execute(() =>
+        document
+          .querySelector<HTMLFormElement>('[data-testid="identities-card"] form')
+          ?.requestSubmit(),
+      );
+    };
+    await add('sales@custom-server.e2e.test');
+    await waitForText(browser, '[data-testid="identities-list"]', /sales@custom-server\.e2e\.test/);
+    // The account itself is already in the From menu, and is not added twice.
+    await add(ADDRESS);
+    await waitForText(browser, '[data-testid="identities-card"] [role="alert"]', /account itself/);
+    expect(await textOf(browser, '[data-testid="identities-list"]')).not.toContain(ADDRESS);
+  });
+
+  it('says so when the mail server has no filter service', async () => {
+    await signIn(browser);
+    await click(browser, '[aria-label="Settings"]');
+    await browser.waitUntil(async () => (await currentPath(browser)) === '/mailbox/settings', {
+      timeout: 15_000,
+    });
+    await browser.execute(() => {
+      location.hash = '#filters';
+    });
+    // The test mail server has IMAP and SMTP and nothing on the filter port.
+    await waitForText(browser, '[data-testid="filters-no-sieve"]', /no filter service/, 30_000);
+  });
+
+  it('sets up sending and the calendar from Servers', async () => {
+    await signIn(browser);
+    await browser.$('[data-testid="account-setup"]').waitForExist({ timeout: 30_000 });
+    await openServers(browser);
+    expect(await textOf(browser, '[data-testid="servers-smtp-status"]')).toBe('Not set up');
+    expect(await textOf(browser, '[data-testid="servers-calendar-status"]')).toBe('Not set up');
+
+    // Sending: the form starts from the incoming server's sign-in and
+    // password, so only the server needs typing.
+    await clickButton(browser, '[data-testid="servers-smtp"]', 'Set up');
+    await browser.$('[data-testid="outgoing-server-form"]').waitForExist({ timeout: 15_000 });
+    await fill(browser, '#smtp-host', HOST);
+    await fill(browser, '#smtp-security', 'starttls');
+    await fill(browser, '#smtp-port', String(servers.smtpPort));
+    await browser.execute(() =>
+      document.querySelector<HTMLFormElement>('[data-testid="servers-smtp"] form')?.requestSubmit(),
+    );
+    await waitForText(browser, '[data-testid="servers-smtp-status"]', /^Set up$/, 30_000);
+    expect(await textOf(browser, '[data-testid="servers-smtp"]')).toContain(HOST);
+
+    // Calendar: the server's address, the rest from the incoming server.
+    await clickButton(browser, '[data-testid="servers-calendar"]', 'Set up');
+    await browser.$('[data-testid="dav-server-calendar-form"]').waitForExist({ timeout: 15_000 });
+    await fill(browser, '#dav-calendar-url', `https://${HOST}:${servers.davPort}/`);
+    await browser.execute(() =>
+      document
+        .querySelector<HTMLFormElement>('[data-testid="servers-calendar"] form')
+        ?.requestSubmit(),
+    );
+    await waitForText(browser, '[data-testid="servers-calendar-status"]', /^Set up$/, 30_000);
+    expect(await textOf(browser, '[data-testid="servers-contacts-status"]')).toBe('Not set up');
+
+    // With a calendar server the account has Calendar, and it shows the
+    // server's calendars.
+    await click(browser, '[data-testid="settings-header"] [aria-label="Back"]');
+    await click(browser, 'button[aria-label="Calendar"]');
+    await browser.$('[data-testid="calendar-ready"]').waitForExist({ timeout: 30_000 });
+    const filter = await browser.$('.calendar-filter');
+    await filter.click();
+    await waitForText(browser, '[role="menu"]', /Personal.*Work|Work.*Personal/);
+  });
+});

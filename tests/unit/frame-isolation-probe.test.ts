@@ -23,6 +23,11 @@ function probeFrame(): HTMLIFrameElement {
   return frame;
 }
 
+/** The probe frame finished loading; its time to report in starts now. */
+function loaded(frame: HTMLIFrameElement) {
+  frame.dispatchEvent(new Event('load'));
+}
+
 function postReady(frame: HTMLIFrameElement, token: string) {
   window.dispatchEvent(
     new MessageEvent('message', {
@@ -50,6 +55,7 @@ describe('probeOpaqueFrameSupport', () => {
   it('says no when the runtime never reports in, until the app is next loaded', async () => {
     vi.useFakeTimers();
     const result = probeOpaqueFrameSupport(500);
+    loaded(probeFrame());
     vi.advanceTimersByTime(600);
     await expect(result).resolves.toBe(false);
     expect(knownOpaqueFrameSupport()).toBe(false);
@@ -65,6 +71,7 @@ describe('probeOpaqueFrameSupport', () => {
     const result = probeOpaqueFrameSupport(500);
     const frame = probeFrame();
     const token = frame.srcdoc.match(/data-fe-token="([^"]+)"/)?.[1] || '';
+    loaded(frame);
     vi.advanceTimersByTime(600);
     await expect(result).resolves.toBe(false);
 
@@ -80,6 +87,7 @@ describe('probeOpaqueFrameSupport', () => {
     const result = probeOpaqueFrameSupport(500);
     const frame = probeFrame();
     const token = frame.srcdoc.match(/data-fe-token="([^"]+)"/)?.[1] || '';
+    loaded(frame);
     vi.advanceTimersByTime(600);
     await expect(result).resolves.toBe(false);
     vi.advanceTimersByTime(30000);
@@ -99,8 +107,53 @@ describe('probeOpaqueFrameSupport', () => {
         source: window,
       }),
     );
+    loaded(frame);
     vi.advanceTimersByTime(600);
     await expect(result).resolves.toBe(false);
+  });
+
+  it('starts counting when the probe frame has loaded, not while the app is busy starting', async () => {
+    vi.useFakeTimers();
+    let answer: boolean | null = null;
+    const result = probeOpaqueFrameSupport(500);
+    void result.then((supported) => {
+      answer = supported;
+    });
+    const frame = probeFrame();
+    const token = frame.srcdoc.match(/data-fe-token="([^"]+)"/)?.[1] || '';
+    // A slow launch: the frame has not loaded long after the time allowed.
+    vi.advanceTimersByTime(5000);
+    await Promise.resolve();
+    expect(answer).toBeNull();
+
+    loaded(frame);
+    vi.advanceTimersByTime(400);
+    postReady(frame, token);
+    await expect(result).resolves.toBe(true);
+  });
+
+  it('says no when the probe frame never loads', async () => {
+    vi.useFakeTimers();
+    const result = probeOpaqueFrameSupport(500);
+    vi.advanceTimersByTime(15000);
+    await expect(result).resolves.toBe(false);
+  });
+
+  it('does not ask on Windows, whose WebView2 always runs the frame opaque', async () => {
+    vi.resetModules();
+    vi.doMock('../../src/utils/platform.js', async (importOriginal) => ({
+      ...(await importOriginal<Record<string, unknown>>()),
+      nativePlatform: 'windows',
+    }));
+    try {
+      const onWindows = await import('../../src/utils/frame-isolation-probe');
+      expect(onWindows.knownOpaqueFrameSupport()).toBe(true);
+      await expect(onWindows.probeOpaqueFrameSupport(500)).resolves.toBe(true);
+      expect(document.querySelector('iframe[aria-hidden="true"]')).toBeNull();
+    } finally {
+      vi.doUnmock('../../src/utils/platform.js');
+      vi.resetModules();
+    }
   });
 
   it('asks only once per session', async () => {

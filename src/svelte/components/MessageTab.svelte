@@ -58,6 +58,8 @@
   import {
     buildReplyQuotedBody,
     buildForwardQuotedBody,
+    buildReplyPrefill,
+    pickOwnAddress,
     addReplyPrefix,
     addForwardPrefix,
     stripQuoteCollapseMarkup,
@@ -297,38 +299,15 @@
 
   // ─── Actions ────────────────────────────────────────────────────────
 
-  function getDeliveredToAddress(): string {
-    if (!message) return '';
-    const raw = (message as { envelope_to?: unknown }).envelope_to || message.to || '';
-    // The first recipient; To is often a list in one string, and a name in it
-    // can hold a comma ("Doe, John <john@...>"), so skip pieces with no address
-    return (
-      recipientsToList(raw as Parameters<typeof recipientsToList>[0])
-        .map((addr) => normalizeEmail(addr))
-        .find((email) => email.includes('@')) || ''
-    );
-  }
-
   function handleReply(replyAll = false) {
     if (!message) return;
-    const sender = message.from || '';
-    const deliveredTo = getDeliveredToAddress();
     // Strip quote-collapse viewing markup before encoding for reply
     const cleanBody = stripQuoteCollapseMarkup(body);
     const quotedBody = buildReplyQuotedBody(message, cleanBody);
     openComposeWindow({
       action: 'reply',
-      prefill: {
-        subject: addReplyPrefix(message.subject),
-        from: deliveredTo,
-        to: replyAll ? message.to || '' : sender,
-        cc: replyAll ? message.cc || '' : undefined,
-        date: message.date || message.created_at,
-        html: quotedBody,
-        inReplyTo: message.header_message_id || message.msgid || message.id,
-        replyToMessageId: message.id || null,
-        replyToMessageFolder: message.folder || null,
-      },
+      // Addressed and threaded as a reply from the mailbox is.
+      prefill: { ...buildReplyPrefill(message, { replyAll }), html: quotedBody },
     });
   }
 
@@ -351,7 +330,6 @@
 
   async function handleForward() {
     if (!message) return;
-    const deliveredTo = getDeliveredToAddress();
     // Strip quote-collapse viewing markup before encoding for forward
     const cleanBody = stripQuoteCollapseMarkup(body);
     const quotedBody = buildForwardQuotedBody(message, cleanBody);
@@ -363,7 +341,9 @@
       action: 'forward',
       prefill: {
         subject: addForwardPrefix(message.subject),
-        from: deliveredTo,
+        // Whichever of the user's own addresses the message came to, as a
+        // forward from the mailbox picks it.
+        from: pickOwnAddress(message),
         html: quotedBody,
         attachments: forwardAttachments,
       },

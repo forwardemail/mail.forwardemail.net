@@ -5,6 +5,26 @@ import { warn } from './logger.ts';
 // two lowercase language letters, a hyphen, two uppercase region letters.
 const REGION_LOCALE = /^[a-z]{2}-[A-Z]{2}$/;
 
+/** The languages there is a file for in src/locales. */
+export const AVAILABLE_LOCALES = ['en', 'pt-BR'];
+
+/**
+ * The translation to use for a language the browser asks for: the same tag
+ * if there is one, otherwise one in the same language. "pt" and "pt-PT"
+ * both get pt-BR, the only Portuguese there is. Nothing when the language
+ * has no translation.
+ */
+export function matchLocale(tag) {
+  const wanted = String(tag || '').toLowerCase();
+  if (!wanted) return null;
+  const exact = AVAILABLE_LOCALES.find((locale) => locale.toLowerCase() === wanted);
+  if (exact) return exact;
+  const language = wanted.split('-')[0];
+  return (
+    AVAILABLE_LOCALES.find((locale) => locale.toLowerCase().split('-')[0] === language) || null
+  );
+}
+
 class I18n {
   constructor() {
     this.translations = {};
@@ -35,11 +55,14 @@ class I18n {
   detectBrowserLocale() {
     if (typeof navigator === 'undefined') return 'en';
 
-    const language = navigator.language || navigator.userLanguage;
-    if (!language) return 'en';
-
-    // Extract base language code (e.g., 'en' from 'en-US')
-    return language.split('-')[0].toLowerCase();
+    const wanted = navigator.languages?.length
+      ? navigator.languages
+      : [navigator.language || navigator.userLanguage];
+    for (const tag of wanted) {
+      const match = matchLocale(tag);
+      if (match) return match;
+    }
+    return 'en';
   }
 
   /**

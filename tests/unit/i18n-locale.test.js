@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { i18n } from '../../src/utils/i18n';
+import { readdirSync } from 'node:fs';
+import { AVAILABLE_LOCALES, i18n, matchLocale } from '../../src/utils/i18n';
 
 // Schedule-X's translate() throws "Invalid locale: <x>" unless the tag matches
 // /^[a-z]{2}-[A-Z]{2}$/ exactly. That throw is uncaught during the calendar's
@@ -63,5 +64,64 @@ describe('i18n.getShortFormattingLocale', () => {
       const out = i18n.getShortFormattingLocale();
       if (out !== undefined) expect(out).toMatch(SCHEDULE_X_LOCALE);
     }
+  });
+});
+
+describe('choosing a translation for the browser language', () => {
+  const languages = Object.getOwnPropertyDescriptor(Navigator.prototype, 'languages');
+  afterEach(() => {
+    if (languages) Object.defineProperty(Navigator.prototype, 'languages', languages);
+  });
+  const browserAsksFor = (list) =>
+    Object.defineProperty(Navigator.prototype, 'languages', {
+      get: () => list,
+      configurable: true,
+    });
+
+  it('lists exactly the files in src/locales', () => {
+    const files = readdirSync('src/locales')
+      .filter((name) => name.endsWith('.json'))
+      .map((name) => name.replace(/\.json$/, ''));
+    expect([...AVAILABLE_LOCALES].sort()).toEqual(files.sort());
+  });
+
+  it('gives Brazilian Portuguese to a browser set to it, however it is spelled', () => {
+    expect(matchLocale('pt-BR')).toBe('pt-BR');
+    expect(matchLocale('pt-br')).toBe('pt-BR');
+  });
+
+  it('gives the only Portuguese there is to other Portuguese speakers', () => {
+    expect(matchLocale('pt')).toBe('pt-BR');
+    expect(matchLocale('pt-PT')).toBe('pt-BR');
+  });
+
+  it('gives English to every kind of English', () => {
+    expect(matchLocale('en-GB')).toBe('en');
+    expect(matchLocale('en')).toBe('en');
+  });
+
+  it('has nothing for a language with no translation', () => {
+    expect(matchLocale('de-DE')).toBeNull();
+    expect(matchLocale('')).toBeNull();
+    // Not Portuguese, though it starts the same.
+    expect(matchLocale('pta')).toBeNull();
+  });
+
+  it('takes the first language in the list that has a translation', () => {
+    browserAsksFor(['de-DE', 'pt-BR', 'en-US']);
+    expect(i18n.detectBrowserLocale()).toBe('pt-BR');
+  });
+
+  it('falls back to English when none has one', () => {
+    browserAsksFor(['de-DE', 'ja']);
+    expect(i18n.detectBrowserLocale()).toBe('en');
+  });
+
+  it('loads the Portuguese file for a browser set to pt-BR', async () => {
+    browserAsksFor(['pt-BR']);
+    const loaded = await i18n.setLocale(i18n.detectBrowserLocale());
+    expect(loaded).toBe(true);
+    expect(i18n.t('settings.threadingDisabled')).toBe('Visualização em conversa desativada');
+    await i18n.setLocale('en');
   });
 });

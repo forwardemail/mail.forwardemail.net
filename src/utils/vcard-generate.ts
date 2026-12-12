@@ -3,6 +3,10 @@
  * the edited fields into the card the server holds for an existing one.
  */
 
+import { shownValue, unfoldVCard, vcardPropKey } from './vcard-parse';
+
+export { vcardPropKey };
+
 /** The contact fields a vCard is written from. */
 export interface VCardContact {
   name: string;
@@ -39,6 +43,33 @@ export const structuredNameLine = (name: string): string => {
   return `N:${escapeVCardText(family)};${escapeVCardText(parts.join(' '))};;;`;
 };
 
+/**
+ * A value made of parts (ORG is name;unit, ADR has seven). The form shows
+ * the parts with `;` between them, so a `;` typed there separates parts.
+ */
+const structuredText = (value: string): string =>
+  value
+    .split(';')
+    .map((part) => escapeVCardText(part))
+    .join(';');
+
+/** An ADR value. Text typed without parts is the street, the third of seven. */
+const structuredAddress = (value: string): string =>
+  value.includes(';') ? structuredText(value) : `;;${escapeVCardText(value)};;;;`;
+
+/** A date from the form (YYYY-MM-DD) in the basic form every vCard version reads. */
+const birthdayValue = (value: string): string =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) ? value.replace(/-/g, '') : value;
+
+/** A PHOTO line for a picture the form holds as a data: address. */
+const photoLine = (photo: string, v4: boolean): string => {
+  const match = /^data:image\/([^;,]+);base64,(.*)$/is.exec(photo);
+  // vCard 4 has no ENCODING parameter: the picture is the data: address itself.
+  if (v4 && match) return `PHOTO:${photo}`;
+  const type = (match?.[1] || 'png').toUpperCase();
+  return `PHOTO;ENCODING=b;TYPE=${type}:${match ? match[2] : photo}`;
+};
+
 /** A UID for a contact created on this device. */
 export const newVCardUid = (): string =>
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -60,227 +91,126 @@ export const buildFreshVCard = (contact: VCardContact): string => {
   lines.push(structuredNameLine(contact.name));
   if (contact.email) lines.push(`EMAIL;TYPE=INTERNET:${contact.email}`);
   if (contact.phone) lines.push(`TEL:${contact.phone}`);
-  if (contact.company) lines.push(`ORG:${escapeVCardText(contact.company)}`);
+  if (contact.company) lines.push(`ORG:${structuredText(contact.company)}`);
   if (contact.jobTitle) lines.push(`TITLE:${escapeVCardText(contact.jobTitle)}`);
   if (contact.website) lines.push(`URL:${contact.website}`);
-  if (contact.address) lines.push(`ADR:${escapeVCardText(contact.address)}`);
-  if (contact.birthday) lines.push(`BDAY:${contact.birthday.replace(/-/g, '')}`);
+  if (contact.address) lines.push(`ADR:${structuredAddress(contact.address)}`);
+  if (contact.birthday) lines.push(`BDAY:${birthdayValue(contact.birthday)}`);
   if (contact.timezone) lines.push(`TZ:${contact.timezone}`);
   if (contact.notes) lines.push(`NOTE:${escapeVCardText(contact.notes)}`);
-  if (contact.photo) {
-    const photoData = contact.photo.replace(/^data:image\/[^;]+;base64,/, '');
-    lines.push(`PHOTO;ENCODING=b;TYPE=PNG:${photoData}`);
-  }
+  if (contact.photo) lines.push(photoLine(contact.photo, false));
   lines.push('END:VCARD');
   return lines.join('\r\n');
 };
 
-/**
- * Extract the vCard property key from a raw line key-part, stripping group
- * prefixes (e.g. "item1.TEL;type=CELL" → "TEL") and parameters.
- */
-export const vcardPropKey = (keyPart: string): string => {
-  const rawKey = keyPart.split(';')[0].toUpperCase();
-  return rawKey.includes('.') ? rawKey.split('.').pop()! : rawKey;
+/** The form field each editable property is written from. */
+const FIELDS: Record<string, keyof VCardContact> = {
+  FN: 'name',
+  EMAIL: 'email',
+  TEL: 'phone',
+  NOTE: 'notes',
+  ORG: 'company',
+  TITLE: 'jobTitle',
+  URL: 'website',
+  ADR: 'address',
+  BDAY: 'birthday',
+  TZ: 'timezone',
+  PHOTO: 'photo',
 };
 
 /**
- * Round-trip-safe vCard generator.  When the contact has original vCard
- * content from the server (_originalContent), edits are merged back into
- * that content so that all properties the UI does not edit (extra phones,
- * extra emails, addresses, labels, vendor extensions, UID, PRODID, REV,
- * N, X-ABLabel, etc.) are preserved verbatim.
+ * One property line for a value from the form. `keyPart` is the stored
+ * line's name with its group and parameters, kept where they still apply.
+ */
+function writeLine(key: string, value: string, keyPart: string, raw: string, v4: boolean): string {
+  // Parameters that say how the old value was encoded do not fit a new one.
+  const head = /ENCODING=|CHARSET=/i.test(keyPart) ? key : keyPart;
+  switch (key) {
+    case 'EMAIL':
+    case 'URL':
+      return `${head}:${value}`;
+    case 'TEL':
+      return `${head}:${/^tel:/i.test(raw) ? 'tel:' : ''}${value}`;
+    case 'ORG':
+      return `${head}:${structuredText(value)}`;
+    case 'ADR':
+      return `${head}:${structuredAddress(value)}`;
+    case 'BDAY':
+      return `BDAY:${birthdayValue(value)}`;
+    case 'TZ':
+      return `TZ:${value}`;
+    case 'PHOTO':
+      return photoLine(value, v4);
+    default:
+      return `${head}:${escapeVCardText(value)}`;
+  }
+}
+
+/**
+ * The vCard to save for a contact.
  *
- * For brand-new contacts (no _originalContent), a fresh vCard is built.
+ * A new contact (no `_originalContent`) gets a fresh card. A saved one gets
+ * the card the server holds with the edit written into it: a property is
+ * rewritten only when the form differs from what it showed for the stored
+ * line. Every other line is kept exactly as it was, among them the
+ * properties the form has no field for (more phones and addresses, labels,
+ * PRODID, REV, what another app added) and the ones it shows but the user
+ * left alone, with their parameters and structure.
  */
 export const generateVCard = (contact: VCardContact): string => {
   if (!contact._originalContent) return buildFreshVCard(contact);
 
-  // Unfold the original content
-  const rawLines = contact._originalContent.split(/\r?\n/);
-  const lines: string[] = [];
-  for (const line of rawLines) {
-    if (!line) continue;
-    if (/^[ \t]/.test(line) && lines.length) {
-      lines[lines.length - 1] += line.slice(1);
-    } else {
-      lines.push(line);
-    }
-  }
-
-  // Track which editable properties we've seen so we know what to insert
-  let fnSeen = false;
-  let firstEmailSeen = false;
-  let firstTelSeen = false;
-  let noteSeen = false;
-  let orgSeen = false;
-  let titleSeen = false;
-  let urlSeen = false;
-  let adrSeen = false;
-  let bdaySeen = false;
-  let tzSeen = false;
-  let photoSeen = false;
-  let nSeen = false;
-  let uidSeen = false;
-
+  const lines = unfoldVCard(contact._originalContent);
+  const v4 = lines.some((l) => /^VERSION:\s*4/i.test(l));
+  const seen = new Set<string>();
   const result: string[] = [];
+  let renamed = false;
+  let nameLine = -1;
 
   for (const line of lines) {
     const colonIndex = line.indexOf(':');
-    if (colonIndex === -1) {
-      result.push(line);
-      continue;
-    }
-
-    const keyPart = line.slice(0, colonIndex);
+    const keyPart = colonIndex === -1 ? '' : line.slice(0, colonIndex);
     const key = vcardPropKey(keyPart);
-
-    if (key === 'BEGIN' || key === 'END' || key === 'VERSION') {
+    const field = FIELDS[key];
+    // Only the first of each kind is in the form.
+    if (!field || seen.has(key)) {
+      if (key === 'N' && !seen.has('N')) nameLine = result.length;
+      seen.add(key);
       result.push(line);
       continue;
     }
-
-    if (key === 'N') nSeen = true;
-    if (key === 'UID') uidSeen = true;
-
-    if (key === 'FN') {
-      if (!fnSeen) {
-        fnSeen = true;
-        if (contact.name) {
-          result.push(`FN:${escapeVCardText(contact.name)}`);
-        }
-        // If name is empty, drop the FN line
-      } else {
-        result.push(line); // preserve additional FN lines
-      }
-    } else if (key === 'EMAIL') {
-      if (!firstEmailSeen) {
-        firstEmailSeen = true;
-        if (contact.email) {
-          // Preserve the original parameters (TYPE=INTERNET, etc.)
-          result.push(`${keyPart}:${contact.email}`);
-        }
-        // If email cleared, drop this line
-      } else {
-        result.push(line); // preserve additional emails verbatim
-      }
-    } else if (key === 'TEL') {
-      if (!firstTelSeen) {
-        firstTelSeen = true;
-        if (contact.phone) {
-          result.push(`${keyPart}:${contact.phone}`);
-        }
-      } else {
-        result.push(line); // preserve additional phones verbatim
-      }
-    } else if (key === 'NOTE') {
-      if (!noteSeen) {
-        noteSeen = true;
-        if (contact.notes) {
-          result.push(`NOTE:${escapeVCardText(contact.notes)}`);
-        }
-      } else {
-        result.push(line);
-      }
-    } else if (key === 'ORG') {
-      if (!orgSeen) {
-        orgSeen = true;
-        if (contact.company) {
-          result.push(`ORG:${escapeVCardText(contact.company)}`);
-        }
-      } else {
-        result.push(line);
-      }
-    } else if (key === 'TITLE') {
-      if (!titleSeen) {
-        titleSeen = true;
-        if (contact.jobTitle) {
-          result.push(`TITLE:${escapeVCardText(contact.jobTitle)}`);
-        }
-      } else {
-        result.push(line);
-      }
-    } else if (key === 'URL') {
-      if (!urlSeen) {
-        urlSeen = true;
-        if (contact.website) {
-          result.push(`${keyPart}:${contact.website}`);
-        }
-      } else {
-        result.push(line);
-      }
-    } else if (key === 'ADR') {
-      if (!adrSeen) {
-        adrSeen = true;
-        if (contact.address) {
-          result.push(`${keyPart}:${contact.address}`);
-        }
-      } else {
-        result.push(line);
-      }
-    } else if (key === 'BDAY') {
-      if (!bdaySeen) {
-        bdaySeen = true;
-        if (contact.birthday) {
-          result.push(`BDAY:${contact.birthday.replace(/-/g, '')}`);
-        }
-      } else {
-        result.push(line);
-      }
-    } else if (key === 'TZ') {
-      if (!tzSeen) {
-        tzSeen = true;
-        if (contact.timezone) {
-          result.push(`TZ:${contact.timezone}`);
-        }
-      } else {
-        result.push(line);
-      }
-    } else if (key === 'PHOTO') {
-      if (!photoSeen) {
-        photoSeen = true;
-        if (contact.photo) {
-          const photoData = contact.photo.replace(/^data:image\/[^;]+;base64,/, '');
-          result.push(`PHOTO;ENCODING=b;TYPE=PNG:${photoData}`);
-        }
-      } else {
-        result.push(line);
-      }
-    } else {
-      // Preserve ALL unknown/unedited properties verbatim:
-      // N, PRODID, UID, REV, X-ABLabel, X-ABADR, X-ABUID, etc.
+    seen.add(key);
+    const raw = line.slice(colonIndex + 1);
+    const value = String(contact[field] || '');
+    if (value === shownValue(key, keyPart, raw)) {
       result.push(line);
+      continue;
     }
+    if (key === 'FN') renamed = true;
+    // An emptied field removes its line.
+    if (value) result.push(writeLine(key, value, keyPart, raw, v4));
   }
 
-  // Insert any new fields the user added that weren't in the original
-  const insertBefore = result.findIndex((l) => l.toUpperCase().startsWith('END:VCARD'));
-  const insertAt = insertBefore >= 0 ? insertBefore : result.length;
-  const toInsert: string[] = [];
+  // N is the name other apps sort and often show by, so it follows a rename.
+  if (renamed && nameLine !== -1 && contact.name) {
+    result[nameLine] = structuredNameLine(contact.name);
+  }
 
+  // Fields the stored card had no line for go before END:VCARD.
+  const toInsert: string[] = [];
   // A card saved before N and UID were always written gets them on its next
   // save, so it starts to sync to strict CardDAV clients too. The UID is the
   // one the server already holds for the contact.
-  if (!uidSeen && contact.uid) toInsert.push(`UID:${contact.uid}`);
-  if (!fnSeen && contact.name) toInsert.push(`FN:${escapeVCardText(contact.name)}`);
-  if (!nSeen) toInsert.push(structuredNameLine(contact.name));
-  if (!firstEmailSeen && contact.email) toInsert.push(`EMAIL;TYPE=INTERNET:${contact.email}`);
-  if (!firstTelSeen && contact.phone) toInsert.push(`TEL:${contact.phone}`);
-  if (!orgSeen && contact.company) toInsert.push(`ORG:${escapeVCardText(contact.company)}`);
-  if (!titleSeen && contact.jobTitle) toInsert.push(`TITLE:${escapeVCardText(contact.jobTitle)}`);
-  if (!urlSeen && contact.website) toInsert.push(`URL:${contact.website}`);
-  if (!adrSeen && contact.address) toInsert.push(`ADR:${escapeVCardText(contact.address)}`);
-  if (!bdaySeen && contact.birthday) toInsert.push(`BDAY:${contact.birthday.replace(/-/g, '')}`);
-  if (!tzSeen && contact.timezone) toInsert.push(`TZ:${contact.timezone}`);
-  if (!noteSeen && contact.notes) toInsert.push(`NOTE:${escapeVCardText(contact.notes)}`);
-  if (!photoSeen && contact.photo) {
-    const photoData = contact.photo.replace(/^data:image\/[^;]+;base64,/, '');
-    toInsert.push(`PHOTO;ENCODING=b;TYPE=PNG:${photoData}`);
+  if (!seen.has('UID') && contact.uid) toInsert.push(`UID:${contact.uid}`);
+  if (!seen.has('FN') && contact.name) toInsert.push(`FN:${escapeVCardText(contact.name)}`);
+  if (!seen.has('N')) toInsert.push(structuredNameLine(contact.name));
+  for (const [key, field] of Object.entries(FIELDS)) {
+    const value = String(contact[field] || '');
+    if (key === 'FN' || seen.has(key) || !value) continue;
+    toInsert.push(writeLine(key, value, key === 'EMAIL' ? 'EMAIL;TYPE=INTERNET' : key, '', v4));
   }
-
-  if (toInsert.length) {
-    result.splice(insertAt, 0, ...toInsert);
-  }
+  const end = result.findIndex((l) => l.toUpperCase().startsWith('END:VCARD'));
+  result.splice(end >= 0 ? end : result.length, 0, ...toInsert);
 
   return result.join('\r\n');
 };
