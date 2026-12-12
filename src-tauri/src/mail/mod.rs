@@ -353,12 +353,21 @@ macro_rules! with_session {
             let $session = guard.as_mut().expect("session was just set");
             match $body.await {
                 Ok(value) => {
-                    connection.touch();
+                    // Done, but a step after the work lost the connection.
+                    if guard.as_ref().is_some_and(|s| s.is_broken()) {
+                        *guard = None;
+                    } else {
+                        connection.touch();
+                    }
                     break Ok(value);
                 }
                 Err(err) => {
                     let err: MailError = err;
-                    if err.is_connection() {
+                    // A TLS failure in the middle of a command (a broken
+                    // record) leaves the connection as unusable as a lost
+                    // one; sign-in problems with certificates come up in
+                    // login above, not here.
+                    if err.is_connection() || err.kind == "tls" {
                         *guard = None;
                         if $once {
                             break Err(MailError::unconfirmed(&err));
@@ -970,7 +979,19 @@ pub async fn imap_create_folder(
 ) -> Result<(), MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::create_folder(s, &path))
+    // Sent once: tried again after it worked, the server says the folder
+    // exists and a folder that was made is reported as an error. When the
+    // answer was lost, the folder list says whether it was made.
+    match with_session!(once account, |s| imap::create_folder(s, &path)) {
+        Err(err) if err.kind == "unconfirmed" => {
+            if with_session!(account, |s| imap::folder_listed(s, &path))? {
+                Ok(())
+            } else {
+                with_session!(once account, |s| imap::create_folder(s, &path))
+            }
+        }
+        done => done,
+    }
 }
 
 #[tauri::command]
@@ -983,7 +1004,21 @@ pub async fn imap_rename_folder(
 ) -> Result<(), MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::rename_folder(s, &from, &to))
+    // Sent once, as creating a folder is.
+    match with_session!(once account, |s| imap::rename_folder(s, &from, &to)) {
+        Err(err) if err.kind == "unconfirmed" => {
+            let old_there = with_session!(account, |s| imap::folder_listed(s, &from))?;
+            let new_there = with_session!(account, |s| imap::folder_listed(s, &to))?;
+            match (old_there, new_there) {
+                (false, true) => Ok(()),
+                (true, false) => {
+                    with_session!(once account, |s| imap::rename_folder(s, &from, &to))
+                }
+                _ => Err(err),
+            }
+        }
+        done => done,
+    }
 }
 
 #[tauri::command]
@@ -995,7 +1030,17 @@ pub async fn imap_delete_folder(
 ) -> Result<(), MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::delete_folder(s, &path))
+    // Sent once, as creating a folder is.
+    match with_session!(once account, |s| imap::delete_folder(s, &path)) {
+        Err(err) if err.kind == "unconfirmed" => {
+            if with_session!(account, |s| imap::folder_listed(s, &path))? {
+                with_session!(once account, |s| imap::delete_folder(s, &path))
+            } else {
+                Ok(())
+            }
+        }
+        done => done,
+    }
 }
 
 /// The filter scripts on the account's server and the Sieve extensions it

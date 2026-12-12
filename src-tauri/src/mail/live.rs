@@ -961,6 +961,22 @@ fn saves_a_draft_and_reads_back_exactly_what_was_saved() {
 
 #[test]
 #[ignore = "needs the test mail server: pnpm test:mail-engine"]
+fn tells_whether_a_folder_is_there_by_its_exact_name() {
+    run(async {
+        let mut s = fresh().await;
+        imap::create_folder(&mut s, "Belege 2026").await.unwrap();
+        imap::create_folder(&mut s, "Größe").await.unwrap();
+
+        assert!(imap::folder_listed(&mut s, "Belege 2026").await.unwrap());
+        assert!(imap::folder_listed(&mut s, "Größe").await.unwrap());
+        assert!(!imap::folder_listed(&mut s, "Belege 2027").await.unwrap());
+        // A pattern to LIST, which would match "Belege 2026".
+        assert!(!imap::folder_listed(&mut s, "Belege*").await.unwrap());
+    });
+}
+
+#[test]
+#[ignore = "needs the test mail server: pnpm test:mail-engine"]
 fn creates_renames_and_deletes_folders() {
     run(async {
         let mut s = fresh().await;

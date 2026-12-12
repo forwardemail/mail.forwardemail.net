@@ -490,15 +490,16 @@ pub(super) async fn deliver<S: AsyncRead + AsyncWrite + Unpin>(
     conn.write_all(body).await?;
 
     // From here the server may have the message even if we never hear back.
+    // Anything but a reply that could be read is unconfirmed, not only a lost
+    // connection: a reply line too long to read or a broken TLS record says
+    // nothing about whether the message was taken, and sending it again
+    // could deliver it twice.
     let unconfirmed = |err: MailError| {
-        if err.is_connection() {
-            MailError::new(
-                "unconfirmed",
-                "The server did not confirm the message. It may have been sent.",
-            )
-        } else {
-            err
-        }
+        log::warn!("[smtp] no readable answer after the message: {}", err.kind);
+        MailError::new(
+            "unconfirmed",
+            "The server did not confirm the message. It may have been sent.",
+        )
     };
     conn.write(end).await.map_err(unconfirmed)?;
     let reply = conn.read_reply(ACCEPT_TIMEOUT).await.map_err(unconfirmed)?;
@@ -1082,6 +1083,61 @@ mod tests {
             .await
             .unwrap_err();
             assert_eq!(err.kind, "unconfirmed");
+        });
+    }
+
+    #[test]
+    fn an_answer_after_the_message_that_cannot_be_read_is_unconfirmed() {
+        // The server queued the message, then sent a reply line far longer
+        // than any SMTP reply may be. Sending again would deliver it twice.
+        let long = format!("250 {}\r\n", "q".repeat(5000));
+        run(async move {
+            let (client, server) = tokio::io::duplex(16384);
+            let replies: Vec<&str> = vec!["250 ok\r\n", "250 ok\r\n", "354 go ahead\r\n", &long];
+            let replies: Vec<String> = replies.into_iter().map(String::from).collect();
+            tokio::spawn(async move {
+                let refs: Vec<&str> = replies.iter().map(String::as_str).collect();
+                serve(server, "", refs).await
+            });
+            let mut conn = Conn::new(client);
+            let err = deliver(
+                &mut conn,
+                &all_caps(),
+                "ada@example.com",
+                &to(&["bob@example.org"]),
+                b"Subject: Hi\r\n\r\nHello\r\n",
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(err.kind, "unconfirmed");
+        });
+    }
+
+    #[test]
+    fn a_refusal_after_the_message_is_still_a_refusal() {
+        run(async {
+            let (client, server) = tokio::io::duplex(4096);
+            tokio::spawn(serve(
+                server,
+                "",
+                vec![
+                    "250 ok\r\n",
+                    "250 ok\r\n",
+                    "354 go ahead\r\n",
+                    "554 5.7.1 Message refused as spam\r\n",
+                ],
+            ));
+            let mut conn = Conn::new(client);
+            let err = deliver(
+                &mut conn,
+                &all_caps(),
+                "ada@example.com",
+                &to(&["bob@example.org"]),
+                b"Subject: Hi\r\n\r\nHello\r\n",
+            )
+            .await
+            .unwrap_err();
+            assert_ne!(err.kind, "unconfirmed");
         });
     }
 

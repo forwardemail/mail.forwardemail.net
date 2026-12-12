@@ -39,6 +39,10 @@ pub struct Session {
     inner: Inner,
     capabilities: Option<std::collections::HashSet<String>>,
     selected: Option<Selected>,
+    /// The connection was lost during a step whose failure did not fail
+    /// the command (see `kept`). The command still answers, and the
+    /// session is not used again.
+    broken: bool,
 }
 
 /// The folder a connection has open for changes.
@@ -56,6 +60,7 @@ impl From<Inner> for Session {
             inner,
             capabilities: None,
             selected: None,
+            broken: false,
         }
     }
 }
@@ -74,6 +79,20 @@ impl std::ops::DerefMut for Session {
 }
 
 impl Session {
+    /// See `broken`.
+    pub(super) fn is_broken(&self) -> bool {
+        self.broken
+    }
+
+    /// The outcome of a step taken after the command's own work is done,
+    /// such as finding a moved message again. Its failure does not fail the
+    /// command, but a lost connection is remembered: the answer to the
+    /// abandoned step may still arrive, and the next command on this
+    /// connection would read it as its own.
+    fn kept<T>(&mut self, result: Result<T, MailError>) -> Option<T> {
+        kept_noting(&mut self.broken, result)
+    }
+
     fn remember(&mut self, folder: &str, mailbox: &Opened) {
         self.selected = Some(Selected {
             folder: folder.to_string(),
@@ -85,6 +104,30 @@ impl Session {
 
     fn selected(&self, folder: &str) -> Option<&Selected> {
         self.selected.as_ref().filter(|s| s.folder == folder)
+    }
+}
+
+/// See `Session::kept`.
+fn kept_noting<T>(broken: &mut bool, result: Result<T, MailError>) -> Option<T> {
+    match result {
+        Ok(value) => Some(value),
+        Err(err) => {
+            if err.is_connection() {
+                *broken = true;
+            }
+            None
+        }
+    }
+}
+
+/// The outcome of a step taken before the command's own work, that the
+/// command can do without. A refusal is None; a lost connection is an error,
+/// so the work is not attempted on a connection that is gone or out of step.
+fn optional<T>(result: Result<T, MailError>) -> Result<Option<T>, MailError> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(err) if err.is_connection() => Err(err),
+        Err(_) => Ok(None),
     }
 }
 
@@ -951,11 +994,22 @@ pub async fn changes(
         ),
     )
     .await?;
-    out.uids = fetches.iter().filter_map(Fetched::uid).collect();
-    out.uids.sort_unstable_by(|a, b| b.cmp(a));
-    out.uids.dedup();
-    out.uids.truncate(MAX_SEARCH_RESULTS);
+    let Some(uids) = changed_uids(fetches.iter().filter_map(Fetched::uid).collect()) else {
+        return Ok(None);
+    };
+    out.uids = uids;
     Ok(Some(out))
+}
+
+/// The changed UIDs newest first, or None when there are more than one
+/// answer may carry. Cutting the list short is not an option: the counter
+/// handed back with it covers every change, so the ones cut would never be
+/// asked about again (another app marking a large folder read, say). The
+/// caller reads the folder whole instead (RFC 7162 3.1.4.1).
+fn changed_uids(mut uids: Vec<u32>) -> Option<Vec<u32>> {
+    uids.sort_unstable_by(|a, b| b.cmp(a));
+    uids.dedup();
+    (uids.len() <= MAX_SEARCH_RESULTS).then_some(uids)
 }
 
 /// How much of the mailbox's storage is used, in bytes.
@@ -1710,7 +1764,10 @@ pub async fn move_message(
     }
     // The move is done. Not finding the new copy is not a failed move.
     Ok(match message_id {
-        Some(id) => locate(session, destination, &id).await.unwrap_or(None),
+        Some(id) => {
+            let found = locate(session, destination, &id).await;
+            session.kept(found).flatten()
+        }
         None => None,
     })
 }
@@ -1822,13 +1879,14 @@ pub async fn move_many(
     sources.dedup_by_key(|(uid, _)| *uid);
     let dest = encode_name(destination);
     // Not knowing this only costs the new ids, so a refusal is not an error.
-    let next_uid = timed(
-        COMMAND_TIMEOUT,
-        "reading a folder",
-        session.status(&dest, "(UIDNEXT)"),
-    )
-    .await
-    .ok()
+    let next_uid = optional(
+        timed(
+            COMMAND_TIMEOUT,
+            "reading a folder",
+            session.status(&dest, "(UIDNEXT)"),
+        )
+        .await,
+    )?
     .and_then(|mailbox| mailbox.uid_next);
 
     if has_capability(session, "MOVE").await? {
@@ -1862,11 +1920,13 @@ pub async fn move_many(
     let Some(next_uid) = next_uid else {
         return Ok(unknown(&sources));
     };
-    let Ok(mailbox) = select_mailbox(session, destination).await else {
+    let opened = select_mailbox(session, destination).await;
+    let Some(mailbox) = session.kept(opened) else {
         return Ok(unknown(&sources));
     };
     // "n:*" always names the last message, even one older than n.
-    let Ok(mut arrived) = headers_of_set(session, &format!("{next_uid}:*")).await else {
+    let found = headers_of_set(session, &format!("{next_uid}:*")).await;
+    let Some(mut arrived) = session.kept(found) else {
         return Ok(unknown(&sources));
     };
     arrived.retain(|(uid, _)| *uid >= next_uid);
@@ -1878,6 +1938,49 @@ pub async fn move_many(
     Ok(pair_moved(&sources, &arrived, mailbox.uid_validity))
 }
 
+/// Send an APPEND and its message.
+///
+/// The library's own APPEND read exactly one line after the command and
+/// gave up unless it was the go-ahead. A server may say something first
+/// ("* 5 EXISTS", an alert), and is then still waiting for the message: the
+/// next command's bytes were taken as part of it, and that command hung for
+/// its whole time limit. A refusal (no such folder, over quota) also lost its
+/// reason. Here other lines are read past, and a refusal keeps its kind.
+async fn append_literal(
+    session: &mut Session,
+    line: &str,
+    message: &[u8],
+) -> Result<(), MailError> {
+    use tokio::io::AsyncWriteExt;
+    let id = session.run_command(line).await?;
+    loop {
+        let response = command::read(session).await?;
+        if matches!(response.parsed(), Response::Continue { .. }) {
+            break;
+        }
+        if let Some(ended) = command::last_line(response.parsed(), &id) {
+            ended?;
+            return Err(MailError::new(
+                "server",
+                "The server ended the save before the message was sent",
+            ));
+        }
+    }
+    // The command line went out flushed, so the message follows it on the
+    // connection itself.
+    let lost = |e: std::io::Error| MailError::new("network", e.to_string());
+    let stream = session.get_mut();
+    stream.write_all(message).await.map_err(lost)?;
+    stream.write_all(b"\r\n").await.map_err(lost)?;
+    stream.flush().await.map_err(lost)?;
+    loop {
+        let response = command::read(session).await?;
+        if let Some(ended) = command::last_line(response.parsed(), &id) {
+            return ended;
+        }
+    }
+}
+
 pub async fn append(
     session: &mut Session,
     folder: &str,
@@ -1885,17 +1988,44 @@ pub async fn append(
     message: &[u8],
 ) -> Result<Option<Located>, MailError> {
     let flags = flag_list(flags)?;
+    let line = format!(
+        "APPEND {}{} {{{}}}",
+        mailbox_arg(folder)?,
+        flags.map(|f| format!(" {f}")).unwrap_or_default(),
+        message.len()
+    );
     timed(
         upload_timeout(message.len()),
         "saving the message",
-        session.append(encode_name(folder), flags.as_deref(), None, message),
+        append_literal(session, &line, message),
     )
     .await?;
     // Saved. Not finding it again is not a failed save.
     Ok(match message_id_of(message) {
-        Some(id) => locate(session, folder, &id).await.unwrap_or(None),
+        Some(id) => {
+            let found = locate(session, folder, &id).await;
+            session.kept(found).flatten()
+        }
         None => None,
     })
+}
+
+/// Whether the server lists a folder with exactly this name. Used to learn
+/// whether a folder change whose answer was lost was made.
+pub async fn folder_listed(session: &mut Session, path: &str) -> Result<bool, MailError> {
+    let wanted = encode_name(path);
+    let answer = timed(
+        COMMAND_TIMEOUT,
+        "listing folders",
+        command::run(session, &format!("LIST \"\" {}", mailbox_arg(path)?)),
+    )
+    .await?;
+    // A name with * or % in it is a pattern to LIST, so only an exact
+    // match counts.
+    Ok(answer.data.iter().any(|line| {
+        matches!(line.parsed(), Response::MailboxData(MailboxDatum::List(name))
+            if unescaped(&name.name) == wanted)
+    }))
 }
 
 pub async fn create_folder(session: &mut Session, path: &str) -> Result<(), MailError> {
@@ -1908,12 +2038,13 @@ pub async fn create_folder(session: &mut Session, path: &str) -> Result<(), Mail
     // Thunderbird and others only show folders the account is subscribed
     // to, so a new folder is subscribed as they do it. A server that keeps
     // no subscriptions says no, and nothing is lost.
-    let _ = timed(
+    let subscribed = timed(
         COMMAND_TIMEOUT,
         "subscribing to the folder",
         session.subscribe(encode_name(path)),
     )
     .await;
+    session.kept(subscribed);
     Ok(())
 }
 
@@ -1926,24 +2057,28 @@ pub async fn rename_folder(session: &mut Session, from: &str, to: &str) -> Resul
     )
     .await?;
     // A rename does not move the subscription (RFC 3501 section 6.3.5).
-    let _ = timed(
+    let subscribed = timed(
         COMMAND_TIMEOUT,
         "subscribing to the folder",
         session.subscribe(encode_name(to)),
     )
     .await;
-    let _ = timed(
+    if session.kept(subscribed).is_none() && session.is_broken() {
+        return Ok(());
+    }
+    let unsubscribed = timed(
         COMMAND_TIMEOUT,
         "unsubscribing from the folder",
         session.unsubscribe(encode_name(from)),
     )
     .await;
+    session.kept(unsubscribed);
     Ok(())
 }
 
 pub async fn delete_folder(session: &mut Session, path: &str) -> Result<(), MailError> {
     // A selected folder cannot be deleted on some servers.
-    let _ = examine(session, "INBOX").await;
+    optional(examine(session, "INBOX").await)?;
     timed(
         COMMAND_TIMEOUT,
         "deleting the folder",
@@ -1951,12 +2086,13 @@ pub async fn delete_folder(session: &mut Session, path: &str) -> Result<(), Mail
     )
     .await?;
     // Or other apps go on listing a folder that is not there.
-    let _ = timed(
+    let unsubscribed = timed(
         COMMAND_TIMEOUT,
         "unsubscribing from the folder",
         session.unsubscribe(encode_name(path)),
     )
     .await;
+    session.kept(unsubscribed);
     Ok(())
 }
 
@@ -2332,6 +2468,41 @@ mod tests {
             // Asked for again exactly as listed, so the folder still opens.
             assert_eq!(encode_name(raw), raw);
         }
+    }
+
+    #[test]
+    fn a_lost_connection_in_a_step_the_command_can_do_without_is_not_forgotten() {
+        // After the work: the command still answers, the session is dropped.
+        let mut broken = false;
+        assert_eq!(kept_noting(&mut broken, Ok::<u32, MailError>(7)), Some(7));
+        let refused = MailError::new("server", "NO [CANNOT] not here");
+        assert_eq!(kept_noting::<u32>(&mut broken, Err(refused)), None);
+        assert!(!broken);
+        let late = MailError::timeout("reading a folder");
+        assert_eq!(kept_noting::<u32>(&mut broken, Err(late)), None);
+        assert!(broken);
+
+        // Before the work: a refusal is done without, a lost connection
+        // stops the command before it acts on a connection out of step.
+        let refused = MailError::new("server", "NO [CANNOT] not here");
+        assert!(matches!(optional::<u32>(Err(refused)), Ok(None)));
+        let closed = MailError::new("closed", "The server closed the connection");
+        assert_eq!(
+            optional::<u32>(Err(closed)).err().map(|e| e.kind),
+            Some("closed")
+        );
+    }
+
+    #[test]
+    fn a_change_list_too_long_for_one_answer_is_not_cut_short() {
+        assert_eq!(changed_uids(vec![3, 9, 3, 5]), Some(vec![9, 5, 3]));
+        let at_limit: Vec<u32> = (1..=MAX_SEARCH_RESULTS as u32).collect();
+        assert_eq!(
+            changed_uids(at_limit).map(|u| u.len()),
+            Some(MAX_SEARCH_RESULTS)
+        );
+        // Another app marked 50,000 messages read: the folder is read whole.
+        assert_eq!(changed_uids((1..=50_000).collect()), None);
     }
 
     #[test]
