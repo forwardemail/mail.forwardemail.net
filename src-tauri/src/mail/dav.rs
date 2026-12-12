@@ -396,8 +396,60 @@ impl DavAccount {
     ) -> Result<Changes, MailError> {
         let (home, href) = self.inside(kind, href)?;
         let home = home.clone();
+        let first = token.filter(|t| !t.is_empty());
+        let mut since = first.map(str::to_string);
+        let mut changed: Vec<Listed> = Vec::new();
+        let mut deleted: Vec<String> = Vec::new();
+        // A server may answer in parts: it marks the collection 507 and gives
+        // a token to ask for the rest with (RFC 6578 section 3.6). Taking the
+        // first part as everything would make the app drop what it did not
+        // see, on a first sync, and never be sent it again.
+        for _ in 0..MAX_SYNC_PARTS {
+            let Some(part) = self.changes_part(&home, href, since.as_deref()).await? else {
+                return self.list_all(&home, href).await;
+            };
+            for gone in part.deleted {
+                changed.retain(|c| c.href != gone);
+                if !deleted.contains(&gone) {
+                    deleted.push(gone);
+                }
+            }
+            for item in part.changed {
+                deleted.retain(|d| *d != item.href);
+                changed.retain(|c| c.href != item.href);
+                changed.push(item);
+            }
+            since = Some(part.token);
+            if !part.truncated {
+                return Ok(Changes {
+                    full: first.is_none(),
+                    token: since,
+                    changed,
+                    deleted,
+                });
+            }
+        }
+        // Still more after many parts: what came is kept, and the rest comes
+        // with the token next time. Not everything was listed, so nothing
+        // the app holds may be taken as gone.
+        Ok(Changes {
+            full: false,
+            token: since,
+            changed,
+            deleted,
+        })
+    }
+
+    /// One sync-collection request. None when the token was refused or the
+    /// server cannot sync, so everything has to be listed instead.
+    async fn changes_part(
+        &self,
+        home: &Home,
+        href: &str,
+        since: Option<&str>,
+    ) -> Result<Option<SyncPart>, MailError> {
         let mut request = SyncCollection::new(href);
-        if let Some(token) = token.filter(|t| !t.is_empty()) {
+        if let Some(token) = since {
             request = request.with_sync_token(token);
         }
         let prepared = request
@@ -413,50 +465,62 @@ impl DavAccount {
             prepared,
         )
         .await?;
+        // A token the server no longer knows comes back as 403 with a
+        // precondition (RFC 6578 section 3.2), and from some servers as 409
+        // or 412. None of them is a sign-in problem or a lost change.
+        if since.is_some()
+            && matches!(
+                parts.status,
+                StatusCode::CONFLICT | StatusCode::PRECONDITION_FAILED
+            )
+        {
+            return Ok(None);
+        }
         let parsed = request.parse_response(&parts, &body);
-        // A refused token comes back as 403 with a precondition, which is not
-        // a sign-in problem; anything else 401 or 403 is.
         if !matches!(parsed, Err(SyncCollectionParseError::PreconditionFailed(_))) {
             status_error(parts.status)?;
         }
-        match parsed {
-            Ok(sync) => Ok(Changes {
-                full: token.is_none_or(str::is_empty),
-                token: Some(sync.new_sync_token),
-                changed: sync
-                    .changed
-                    .into_iter()
-                    .filter(|r| r.href.starts_with(&home.path))
-                    .map(|r| Listed {
-                        href: r.href,
-                        etag: r.etag,
-                    })
-                    .collect(),
-                deleted: sync
-                    .deleted
-                    .into_iter()
-                    .filter(|h| h.starts_with(&home.path))
-                    .collect(),
-            }),
-            // An old token, or no sync support at all: list everything.
-            Err(_) => {
-                let listed = self.run(&home.origin, ListResources::new(href)).await?;
-                Ok(Changes {
-                    full: true,
-                    token: None,
-                    changed: listed
-                        .resources
-                        .into_iter()
-                        .filter(|r| r.href.starts_with(&home.path) && r.href != href)
-                        .map(|r| Listed {
-                            href: r.href,
-                            etag: r.etag,
-                        })
-                        .collect(),
-                    deleted: Vec::new(),
+        let Ok(sync) = parsed else {
+            return Ok(None);
+        };
+        Ok(Some(SyncPart {
+            token: sync.new_sync_token,
+            truncated: answered_in_part(&body),
+            changed: sync
+                .changed
+                .into_iter()
+                .filter(|r| r.href.starts_with(&home.path))
+                .map(|r| Listed {
+                    href: r.href,
+                    etag: r.etag,
                 })
-            }
-        }
+                .collect(),
+            deleted: sync
+                .deleted
+                .into_iter()
+                .filter(|h| h.starts_with(&home.path))
+                .collect(),
+        }))
+    }
+
+    /// Every resource in a collection, for a server that cannot say what
+    /// changed.
+    async fn list_all(&self, home: &Home, href: &str) -> Result<Changes, MailError> {
+        let listed = self.run(&home.origin, ListResources::new(href)).await?;
+        Ok(Changes {
+            full: true,
+            token: None,
+            changed: listed
+                .resources
+                .into_iter()
+                .filter(|r| r.href.starts_with(&home.path) && r.href != href)
+                .map(|r| Listed {
+                    href: r.href,
+                    etag: r.etag,
+                })
+                .collect(),
+            deleted: Vec::new(),
+        })
     }
 
     /// The data of up to MULTIGET_BATCH resources in one collection.
@@ -801,6 +865,50 @@ pub struct Listed {
     pub etag: Option<String>,
 }
 
+/// One part of a sync-collection answer.
+struct SyncPart {
+    token: String,
+    truncated: bool,
+    changed: Vec<Listed>,
+    deleted: Vec<String>,
+}
+
+/// Parts of one sync-collection answer asked for before the rest is left for
+/// the next sync.
+const MAX_SYNC_PARTS: usize = 20;
+
+/// Whether a sync-collection answer says there is more (RFC 6578 section
+/// 3.6): a response with no properties whose own status is 507. libdav drops
+/// that response, so it is looked for here.
+fn answered_in_part(body: &[u8]) -> bool {
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::Reader::from_reader(body);
+    let mut path: Vec<Vec<u8>> = Vec::new();
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => path.push(e.local_name().as_ref().to_ascii_lowercase()),
+            Ok(Event::End(_)) => {
+                path.pop();
+            }
+            Ok(Event::Text(text)) => {
+                let in_response_status = path.len() >= 2
+                    && path[path.len() - 1] == b"status"
+                    && path[path.len() - 2] == b"response";
+                if in_response_status
+                    && String::from_utf8_lossy(text.as_ref())
+                        .split_whitespace()
+                        .nth(1)
+                        == Some("507")
+                {
+                    return true;
+                }
+            }
+            Ok(Event::Eof) | Err(_) => return false,
+            _ => {}
+        }
+    }
+}
+
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Changes {
@@ -846,23 +954,57 @@ fn status_error(status: StatusCode) -> Result<(), MailError> {
     }
 }
 
-/// The hosts of one account that have asked for its password.
-#[derive(Clone, Default)]
-struct Challenged(Arc<std::sync::Mutex<std::collections::HashSet<Origin>>>);
+/// The addresses discovery stopped at with kind "moved" in the last two
+/// minutes. The user is only asked about one of these (dav_use_moved), so the
+/// page cannot put up the question for an address of its own choosing.
+fn moved_to() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>> {
+    static MOVED: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
+    > = std::sync::OnceLock::new();
+    MOVED.get_or_init(Default::default)
+}
+
+const MOVED_FOR: Duration = Duration::from_secs(120);
+
+fn note_moved(url: &str) {
+    let mut moved = moved_to().lock().unwrap_or_else(|e| e.into_inner());
+    moved.retain(|_, at| at.elapsed() < MOVED_FOR);
+    moved.insert(url.to_string(), std::time::Instant::now());
+}
+
+/// Whether discovery just stopped at `url` because it asked for the password.
+pub fn was_moved_to(url: &str) -> bool {
+    moved_to()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(url)
+        .is_some_and(|at| at.elapsed() < MOVED_FOR)
+}
+
+/// Where one account's password may go: only the server the user entered,
+/// and whether that server has asked for it yet.
+#[derive(Clone)]
+struct Challenged {
+    entered: Origin,
+    asked: Arc<std::sync::atomic::AtomicBool>,
+}
 
 impl Challenged {
+    fn new(entered: Origin) -> Self {
+        Self {
+            entered,
+            asked: Arc::default(),
+        }
+    }
+
     fn has(&self, origin: &Origin) -> bool {
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .contains(origin)
+        origin == &self.entered && self.asked.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn add(&self, origin: &Origin) {
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(origin.clone());
+        if origin == &self.entered {
+            self.asked.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 }
 
@@ -879,15 +1021,22 @@ fn copy_request(request: &Request<String>) -> Result<Request<String>, MailError>
         .map_err(|_| MailError::input("That request could not be repeated"))
 }
 
-/// Send a request, giving the password only to a host that asks for it.
+/// Send a request, giving the password only to the server the user entered,
+/// and only once it asks for it.
 ///
-/// The first request to a host goes without credentials; a 401 means the
-/// host wants them, and the request is sent again with them. Discovery tries
-/// addresses the user may not control: a bare domain's web host (often a site
-/// builder or a parking page), its well-known paths, and wherever those
-/// redirect. Sending the mail password to each of them up front would hand it
-/// to whoever runs that web server. A host that answered 401 once is
-/// remembered for the account, so later requests to it cost one round trip.
+/// The first request goes without credentials; a 401 means the server wants
+/// them, and the request is sent again with them. Discovery tries addresses
+/// the user may not control: a bare domain's web host (often a site builder
+/// or a parking page), its well-known paths, and wherever those redirect.
+/// Sending the mail password to each of them up front would hand it to
+/// whoever runs that web server. Once the entered server answered 401, later
+/// requests to it carry the password from the start.
+///
+/// Another host reached by a redirect, or named as a home, gets requests
+/// without the password. If it asks for one, this stops with kind "moved"
+/// and that address, so the user can choose to use it instead: a redirect
+/// from a parked domain to a host that answers 401 would otherwise collect
+/// the password.
 async fn send_signed_in(
     connect: &Connect,
     pool: &Pool,
@@ -909,6 +1058,16 @@ async fn send_signed_in(
     let (parts, body) = send(&link, None, origin, request).await?;
     if parts.status != StatusCode::UNAUTHORIZED {
         return Ok((parts, body));
+    }
+    if origin != &challenged.entered {
+        let path = again.uri().path();
+        let url = format!(
+            "https://{}{}",
+            origin.authority(),
+            if path.is_empty() { "/" } else { path }
+        );
+        note_moved(&url);
+        return Err(MailError::moved(url));
     }
     challenged.add(origin);
     send(&link, Some(authorization), origin, again).await
@@ -1188,10 +1347,10 @@ pub async fn discover(
 ) -> Result<DavAccount, MailError> {
     settings.validate()?;
     let authorization = settings.authorization();
-    let challenged = Challenged::default();
     let pool = Pool::default();
     let allow_local = settings.allow_local;
     let start = settings.start()?;
+    let challenged = Challenged::new(Origin::of(&start)?);
 
     // The principal: at the address given, then at the well-known paths of
     // its host when the address was just a host (RFC 6764 section 5).
@@ -1227,9 +1386,7 @@ pub async fn discover(
                 }
             }
             // A wrong password will not get better at the next address.
-            Err(err) if err.kind == "auth" || err.kind == "tls" || err.kind == "local" => {
-                return Err(err)
-            }
+            Err(err) if matches!(err.kind, "auth" | "tls" | "local" | "moved") => return Err(err),
             Err(err) => last_error = Some(err),
         }
     }
@@ -1359,6 +1516,40 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_given_in_parts_is_told_from_a_whole_one() {
+        // RFC 6578 section 3.6, example from the RFC.
+        let part = br#"<?xml version="1.0" encoding="utf-8" ?>
+<D:multistatus xmlns:D="DAV:">
+  <D:response>
+    <D:href>http://webdav.example.com/home/cyrusdaboo/collection/1.ics</D:href>
+    <D:propstat><D:prop><D:getetag>"00001-abcd1"</D:getetag></D:prop>
+      <D:status>HTTP/1.1 200 OK</D:status></D:propstat>
+  </D:response>
+  <D:response>
+    <D:href>http://webdav.example.com/home/cyrusdaboo/collection/</D:href>
+    <D:status>HTTP/1.1 507 Insufficient Storage</D:status>
+    <D:error><D:number-of-matches-within-limits/></D:error>
+  </D:response>
+  <D:sync-token>http://example.com/ns/sync/1233</D:sync-token>
+</D:multistatus>"#;
+        assert!(answered_in_part(part));
+
+        // A deleted item has its own 404 status; that is not "more to come".
+        let whole = br#"<d:multistatus xmlns:d="DAV:">
+<d:response><d:href>/dav/cal/ada/work/gone.ics</d:href>
+<d:status>HTTP/1.1 404 Not Found</d:status></d:response>
+<d:response><d:href>/dav/cal/ada/work/kept.ics</d:href><d:propstat><d:prop>
+<d:getetag>"2"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+<d:sync-token>http://radicale.org/ns/sync/9</d:sync-token></d:multistatus>"#;
+        assert!(!answered_in_part(whole));
+        // A property the server cannot give, as a propstat status.
+        let property = br#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>/a.ics</d:href>
+<d:propstat><d:prop><d:getetag/></d:prop><d:status>HTTP/1.1 507 Insufficient Storage</d:status>
+</d:propstat></d:response></d:multistatus>"#;
+        assert!(!answered_in_part(property));
+    }
+
+    #[test]
     fn a_shared_calendar_that_may_only_be_read_is_read_only() {
         // Nextcloud, for a calendar shared without "can edit".
         let shared = br#"<?xml version="1.0"?>
@@ -1460,22 +1651,24 @@ mod tests {
     }
 
     #[test]
-    fn a_host_is_remembered_once_it_asked_for_the_password() {
-        let challenged = Challenged::default();
+    fn only_the_entered_server_is_given_the_password() {
         let here = Origin {
             host: "dav.example.com".into(),
             port: 443,
         };
         let elsewhere = Origin {
-            host: "www.example.com".into(),
+            host: "collector.example".into(),
             port: 443,
         };
+        let challenged = Challenged::new(here.clone());
         assert!(!challenged.has(&here));
         challenged.add(&here);
         assert!(challenged.has(&here));
-        assert!(!challenged.has(&elsewhere));
         // Clones of an account share what was learned.
         assert!(challenged.clone().has(&here));
+        // Another host asking does not make it one the password goes to.
+        challenged.add(&elsewhere);
+        assert!(!challenged.has(&elsewhere));
     }
 
     #[test]
@@ -1488,7 +1681,10 @@ mod tests {
     fn account() -> DavAccount {
         DavAccount {
             authorization: String::new(),
-            challenged: Challenged::default(),
+            challenged: Challenged::new(Origin {
+                host: "dav.example.com".into(),
+                port: 443,
+            }),
             allow_local: false,
             connect: system_connect(),
             pool: Pool::default(),

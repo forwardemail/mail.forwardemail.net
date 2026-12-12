@@ -195,6 +195,8 @@
     }
     try {
       const result = await testDavServer(server);
+      // The user chose the server this one sent them on to: show and save that.
+      if (result.url) url = result.url;
       if (!result[kind === 'calendar' ? 'calendars' : 'contacts']) {
         error = t.none;
         return null;

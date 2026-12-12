@@ -28,6 +28,11 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(60);
 pub const MAX_SCRIPT: usize = 1024 * 1024;
 const MAX_LINE: u64 = 16 * 1024;
 const MAX_LINES: usize = 2000;
+/// All one answer may add up to, its lines and literals together. Each part
+/// has its own limit, but one line can chain any number of literals and an
+/// answer can have MAX_LINES lines, so without this a server could make the
+/// app hold gigabytes. Room for the largest script and a list of names.
+const MAX_ANSWER: usize = MAX_SCRIPT + 1024 * 1024;
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Script {
@@ -184,13 +189,25 @@ fn quoted(value: &str) -> Result<String, MailError> {
 
 pub(super) struct Conn<S> {
     io: BufReader<S>,
+    /// What is left of MAX_ANSWER for the answer being read.
+    left: usize,
+}
+
+fn too_long() -> MailError {
+    MailError::new("server", "The server sent an answer that is too long")
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> Conn<S> {
     pub(super) fn new(stream: S) -> Self {
         Self {
             io: BufReader::new(stream),
+            left: MAX_ANSWER,
         }
+    }
+
+    fn spend(&mut self, bytes: usize) -> Result<(), MailError> {
+        self.left = self.left.checked_sub(bytes).ok_or_else(too_long)?;
+        Ok(())
     }
 
     async fn read_line(&mut self) -> Result<Vec<Token>, MailError> {
@@ -204,6 +221,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Conn<S> {
             if read == 0 {
                 return Err(MailError::new("closed", "The server closed the connection"));
             }
+            self.spend(read)?;
             if raw.last() != Some(&b'\n') {
                 return Err(MailError::new(
                     "server",
@@ -220,6 +238,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Conn<S> {
                     "The server sent a filter script that is too large",
                 ));
             }
+            // Counted before it is read, so it is never held.
+            self.spend(size)?;
             let mut literal = vec![0u8; size];
             self.io.read_exact(&mut literal).await?;
             tokens.push(Token::Text(String::from_utf8_lossy(&literal).into_owned()));
@@ -228,12 +248,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Conn<S> {
     }
 
     async fn read_line_in_time(&mut self) -> Result<Vec<Token>, MailError> {
+        self.left = MAX_ANSWER;
         tokio::time::timeout(REPLY_TIMEOUT, self.read_line())
             .await
             .map_err(|_| MailError::timeout("waiting for the filter service"))?
     }
 
     async fn read_answer(&mut self) -> Result<Answer, MailError> {
+        self.left = MAX_ANSWER;
         tokio::time::timeout(REPLY_TIMEOUT, async {
             let mut lines = Vec::new();
             loop {
@@ -267,10 +289,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Conn<S> {
                     });
                 }
                 if lines.len() >= MAX_LINES {
-                    return Err(MailError::new(
-                        "server",
-                        "The server sent an answer that is too long",
-                    ));
+                    return Err(too_long());
                 }
                 lines.push(line);
             }
@@ -744,6 +763,50 @@ mod tests {
             server.write_all(b"{99999999}\r\n").await.unwrap();
             let err = Conn::new(client).read_answer().await.unwrap_err();
             assert_eq!(err.kind, "server");
+        });
+    }
+
+    #[test]
+    fn literals_chained_on_one_line_stop_at_the_limit_for_an_answer() {
+        run(async {
+            let (client, mut server) = tokio::io::duplex(64 * 1024);
+            let feed = tokio::spawn(async move {
+                // Each literal is under the limit for one script; together
+                // they would never end.
+                let chunk = vec![b'x'; 512 * 1024];
+                loop {
+                    if server.write_all(b"{524288}\r\n").await.is_err()
+                        || server.write_all(&chunk).await.is_err()
+                    {
+                        return;
+                    }
+                }
+            });
+            let err = Conn::new(client).read_answer().await.unwrap_err();
+            assert_eq!(err.kind, "server");
+            assert!(err.message.contains("too long"), "{}", err.message);
+            feed.abort();
+        });
+    }
+
+    #[test]
+    fn many_lines_each_with_a_large_literal_stop_at_the_limit_for_an_answer() {
+        run(async {
+            let (client, mut server) = tokio::io::duplex(64 * 1024);
+            let feed = tokio::spawn(async move {
+                let chunk = vec![b'x'; 900 * 1024];
+                loop {
+                    if server.write_all(b"\"name\" {921600}\r\n").await.is_err()
+                        || server.write_all(&chunk).await.is_err()
+                        || server.write_all(b"\r\n").await.is_err()
+                    {
+                        return;
+                    }
+                }
+            });
+            let err = Conn::new(client).read_answer().await.unwrap_err();
+            assert!(err.message.contains("too long"), "{}", err.message);
+            feed.abort();
         });
     }
 

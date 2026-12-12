@@ -14,15 +14,16 @@ import { cleanDavServer } from '../../src/backends/dav-account';
 
 type Call = { cmd: string; args: Record<string, unknown> };
 
-const localRefusal = (host: string) => ({
+const localRefusal = (host: string, port: number) => ({
   kind: 'local',
   message: 'That server is on this computer or the local network',
   host,
+  port,
 });
 
 /**
- * An engine that refuses the hosts not yet allowed, and allows the ones the
- * user agrees to (`answers`, by host).
+ * An engine that refuses the servers not yet allowed, and allows the ones the
+ * user agrees to (`answers`, by host:port), as the engine does: one port at a time.
  */
 function engine(answers: Record<string, boolean>, { redirectTo = '' } = {}) {
   const calls: Call[] = [];
@@ -30,15 +31,17 @@ function engine(answers: Record<string, boolean>, { redirectTo = '' } = {}) {
   setMailEngineForTests(async (cmd, args = {}) => {
     calls.push({ cmd, args });
     if (cmd === 'mail_allow_local') {
-      const host = String(args.host);
-      if (answers[host]) allowed.add(host);
-      return answers[host] === true;
+      const server = `${args.host}:${args.port}`;
+      if (answers[server]) allowed.add(server);
+      return answers[server] === true;
     }
     const settings = (args.imap || args.smtp || args.dav) as Record<string, unknown>;
-    const host = String(settings.host ?? new URL(String(settings.url)).hostname);
-    if (!allowed.has(host)) throw localRefusal(host);
+    const url = settings.url ? new URL(String(settings.url)) : null;
+    const host = String(settings.host ?? url?.hostname);
+    const port = Number(settings.port ?? (url?.port || 443));
+    if (!allowed.has(`${host}:${port}`)) throw localRefusal(host, port);
     // A calendar server that sends discovery on to another machine at home
-    if (redirectTo && !allowed.has(redirectTo)) throw localRefusal(redirectTo);
+    if (redirectTo && !allowed.has(`${redirectTo}:443`)) throw localRefusal(redirectTo, 443);
     return cmd === 'dav_test' ? { calendars: true, contacts: false } : null;
   });
   return calls;
@@ -56,14 +59,25 @@ afterEach(() => setMailEngineForTests(null));
 
 describe('a server on the local network', () => {
   it('is offered to the user when they test it, and tested again once allowed', async () => {
-    const calls = engine({ 'nas.home.arpa': true });
+    const calls = engine({ 'nas.home.arpa:993': true });
     await testImapSettings(imap);
     expect(calls.map((c) => c.cmd)).toEqual(['mail_test', 'mail_allow_local', 'mail_test']);
-    expect(calls[1].args).toEqual({ host: 'nas.home.arpa' });
+    expect(calls[1].args).toEqual({ host: 'nas.home.arpa', port: 993 });
+  });
+
+  it('is asked about again for another port on the same machine', async () => {
+    // Allowing IMAP on the home server does not open its SMTP port.
+    const calls = engine({ 'nas.home.arpa:993': true, 'nas.home.arpa:587': true });
+    await testImapSettings(imap);
+    await testSmtpSettings({ ...imap, port: 587, security: 'starttls' });
+    expect(calls.filter((c) => c.cmd === 'mail_allow_local').map((c) => c.args)).toEqual([
+      { host: 'nas.home.arpa', port: 993 },
+      { host: 'nas.home.arpa', port: 587 },
+    ]);
   });
 
   it('stays refused when the user says no, with the engine words kept', async () => {
-    const calls = engine({ 'nas.home.arpa': false });
+    const calls = engine({ 'nas.home.arpa:587': false });
     const error = await testSmtpSettings({ ...imap, port: 587, security: 'starttls' }).catch(
       (e) => e,
     );
@@ -75,7 +89,7 @@ describe('a server on the local network', () => {
 
   it('asks about the host a calendar server redirected to, too', async () => {
     const calls = engine(
-      { 'dav.home.arpa': true, 'nas.home.arpa': true },
+      { 'dav.home.arpa:443': true, 'nas.home.arpa:443': true },
       {
         redirectTo: 'nas.home.arpa',
       },

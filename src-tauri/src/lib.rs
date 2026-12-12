@@ -1517,6 +1517,7 @@ pub fn run() {
             mail::mail_diagnose,
             mail::mail_allow_local,
             mail::mail_forget_local,
+            mail::dav_use_moved,
             mail::oauth_providers,
             mail::oauth_sign_in,
             mail::oauth_refresh,

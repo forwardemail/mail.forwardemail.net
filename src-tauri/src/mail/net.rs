@@ -107,7 +107,8 @@ pub fn valid_host(host: &str) -> bool {
 /// Resolve the host to the addresses to connect to. Connections are made to
 /// these exact addresses, so a second DNS answer cannot swap in a local one
 /// after the check. Every address is checked, not just the first. A local
-/// address is allowed only for a host the user allowed (local_hosts.rs), or
+/// address is allowed only for a host and port the user allowed
+/// (local_hosts.rs), or
 /// with `allow_local`, which only the engine's own tests set.
 pub(super) async fn resolve(
     host: &str,
@@ -135,9 +136,10 @@ pub(super) async fn resolve(
     }
     if !allow_local
         && addrs.iter().any(|a| is_local_address(a.ip()))
-        && !super::local_hosts::is_approved(host)
+        && !super::local_hosts::is_approved(host, port)
     {
-        return Err(MailError::local(host));
+        super::local_hosts::note_refused(host, port);
+        return Err(MailError::local(host, port));
     }
     Ok(addrs)
 }
@@ -630,8 +632,9 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let error = connect_plain("localhost", 993, false).await.unwrap_err();
             assert_eq!(error.kind, "local");
-            // Named, so the app can ask about this server
+            // Named, so the app can ask about this server and port
             assert_eq!(error.host.as_deref(), Some("localhost"));
+            assert_eq!(error.port, Some(993));
         });
     }
 
@@ -641,10 +644,14 @@ mod tests {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
             // (an address no other test allows, since the list is shared)
-            super::super::local_hosts::approve_for_tests("127.0.0.1");
+            super::super::local_hosts::approve_for_tests("127.0.0.1", port);
             connect_plain("127.0.0.1", port, false)
                 .await
                 .expect("an allowed local server should be reached");
+            // Another service on the same machine stays out of reach.
+            let other = if port == u16::MAX { port - 1 } else { port + 1 };
+            let error = connect_plain("127.0.0.1", other, false).await.unwrap_err();
+            assert_eq!(error.kind, "local");
         });
     }
 }

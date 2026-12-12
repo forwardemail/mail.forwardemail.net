@@ -22,6 +22,11 @@ export interface DavFound {
   contacts: boolean;
   calendarHome: string | null;
   contactsHome: string | null;
+  /**
+   * Set when the server entered sent discovery on to another one and the user
+   * chose to use that one: the address to save instead of the one entered.
+   */
+  url?: string;
 }
 
 export interface DavCollection {
@@ -65,8 +70,28 @@ const engineSettings = (server: DavServer) => ({
  * Sign in and say what the server has, calendars and address books both, so
  * a server entered for one can be offered for the other. Nothing is kept.
  */
-export function testDavServer(server: DavServer): Promise<DavFound> {
-  return invokeAskingForLocal<DavFound>('dav_test', { dav: engineSettings(server) });
+export async function testDavServer(server: DavServer): Promise<DavFound> {
+  let current = server;
+  for (let round = 0; ; round += 1) {
+    try {
+      const found = await invokeAskingForLocal<DavFound>('dav_test', {
+        dav: engineSettings(current),
+      });
+      return current === server ? found : { ...found, url: current.url };
+    } catch (err) {
+      // The password only goes to the server entered. Another one that asks
+      // for it is used only if the user agrees, and is then the one saved.
+      if (!(err instanceof MailEngineError) || err.kind !== 'moved' || !err.url || round >= 2) {
+        throw err;
+      }
+      const use = await invokeEngine<boolean>('dav_use_moved', {
+        from: current.url,
+        to: err.url,
+      }).catch(() => false);
+      if (use !== true) throw err;
+      current = { ...current, url: err.url };
+    }
+  }
 }
 
 export interface DavSuggestion {

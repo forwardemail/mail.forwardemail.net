@@ -220,12 +220,14 @@ export async function turnOnDavServer(
     return false;
   }
   progressSet(account, kind, { state: 'checking', host });
+  let saveUrl = url;
   try {
     const found = await testDavServer({
       url,
       username: imap.username,
       password: imap.password,
     });
+    if (found.url) saveUrl = found.url;
     if (!found[kind === 'calendar' ? 'calendars' : 'contacts']) {
       progressSet(account, kind, {
         state: 'failed',
@@ -242,7 +244,7 @@ export async function turnOnDavServer(
     return false;
   }
   // No password is kept for it: it follows the incoming mail password.
-  if (!saveDavServer(account, kind, { url, username: imap.username })) {
+  if (!saveDavServer(account, kind, { url: saveUrl, username: imap.username })) {
     progressSet(account, kind, {
       state: 'failed',
       host,

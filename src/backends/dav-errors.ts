@@ -13,6 +13,7 @@ const OWN_TEXT = new Set([
   'conflict',
   'quota',
   'readonly',
+  'moved',
 ]);
 const PROTOCOL: Record<DavKind, string> = { calendar: 'CalDAV', contacts: 'CardDAV' };
 

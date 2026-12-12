@@ -26,6 +26,10 @@ export class MailEngineError extends Error {
   fingerprint?: string;
   /** For kind "local": the server on this computer or the local network. */
   host?: string;
+  /** For kind "local": the port on that server. Allowing it allows only this port. */
+  port?: number;
+  /** For kind "moved": the server discovery was sent on to, which asked for the password. */
+  url?: string;
   constructor(kind: string, message: string, recipient?: number) {
     super(message || 'The mail server request failed');
     this.name = 'MailEngineError';
@@ -95,6 +99,8 @@ export async function invokeEngine<T>(cmd: string, args: Record<string, unknown>
       recipient?: unknown;
       fingerprint?: unknown;
       host?: unknown;
+      port?: unknown;
+      url?: unknown;
     } | null;
     if (e && typeof e === 'object' && typeof e.kind === 'string') {
       const out = new MailEngineError(
@@ -104,6 +110,8 @@ export async function invokeEngine<T>(cmd: string, args: Record<string, unknown>
       );
       if (typeof e.fingerprint === 'string') out.fingerprint = e.fingerprint;
       if (typeof e.host === 'string') out.host = e.host;
+      if (typeof e.port === 'number') out.port = e.port;
+      if (typeof e.url === 'string') out.url = e.url;
       throw out;
     }
     throw new MailEngineError(
@@ -128,12 +136,19 @@ export async function invokeAskingForLocal<T>(
     try {
       return await invokeEngine<T>(cmd, args);
     } catch (err) {
-      if (!(err instanceof MailEngineError) || err.kind !== 'local' || !err.host || round >= 3) {
+      if (
+        !(err instanceof MailEngineError) ||
+        err.kind !== 'local' ||
+        !err.host ||
+        !err.port ||
+        round >= 3
+      ) {
         throw err;
       }
-      const allowed = await invokeEngine<boolean>('mail_allow_local', { host: err.host }).catch(
-        () => false,
-      );
+      const allowed = await invokeEngine<boolean>('mail_allow_local', {
+        host: err.host,
+        port: err.port,
+      }).catch(() => false);
       if (allowed !== true) throw err;
     }
   }

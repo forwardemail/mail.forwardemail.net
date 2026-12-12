@@ -131,6 +131,35 @@ fn opened_for_one_kind_it_finds_only_that_and_says_when_there_is_none() {
 
 #[test]
 #[ignore = "needs the test server: pnpm test:mail-engine"]
+fn the_password_is_not_sent_to_another_host_a_redirect_leads_to() {
+    run(async {
+        reset().await;
+        // 127.0.0.1 sends discovery on to localhost: to the engine, someone
+        // else's server that asks for the password.
+        let start = format!("https://{}/moved/", host());
+        let err = dav::discover(&settings(&start, PASSWORD), test_connect(), None)
+            .await
+            .err()
+            .expect("the other host must not be signed in to");
+        assert_eq!(err.kind, "moved", "{}", err.message);
+        let elsewhere = format!("https://localhost:{}/dav/", port("MAIL_TEST_DAV_PORT"));
+        assert_eq!(err.url.as_deref(), Some(elsewhere.as_str()));
+        assert_eq!(control("GET", "/__test/signed-in-at").await, "[]");
+
+        // Once the user chose that address, it is the one signed in to.
+        let account = dav::discover(&settings(&elsewhere, PASSWORD), test_connect(), None)
+            .await
+            .expect("discovery at the address the user accepted");
+        assert_eq!(account.found().calendar_home.as_deref(), Some(HOME));
+        assert_eq!(
+            control("GET", "/__test/signed-in-at").await,
+            r#"["localhost"]"#
+        );
+    });
+}
+
+#[test]
+#[ignore = "needs the test server: pnpm test:mail-engine"]
 fn a_wrong_password_says_so() {
     run(async {
         reset().await;
@@ -227,6 +256,53 @@ fn reads_a_whole_calendar_then_only_what_changed() {
         let changed: Vec<_> = next.changed.iter().map(|r| r.href.as_str()).collect();
         assert_eq!(changed, [added.as_str()]);
         assert_eq!(next.deleted, [standup.href.clone()]);
+    });
+}
+
+#[test]
+#[ignore = "needs the test server: pnpm test:mail-engine"]
+fn a_first_sync_answered_in_parts_lists_the_whole_calendar() {
+    run(async {
+        let account = open().await;
+        let work = format!("{HOME}work/");
+        control("POST", "/__test/sync/parts").await;
+
+        let first = account.changes(Kind::Calendar, &work, None).await.unwrap();
+        // Taken as the whole calendar, so it must hold every event, not just
+        // the part the server sent first.
+        assert!(first.full);
+        let mut hrefs: Vec<_> = first.changed.iter().map(|r| r.href.clone()).collect();
+        hrefs.sort();
+        assert_eq!(
+            hrefs,
+            [
+                format!("{work}reunion-1.ics"),
+                format!("{work}standup-1.ics")
+            ]
+        );
+        assert!(
+            first.token.as_deref().is_some_and(|t| t.contains("/sync/")),
+            "the token after the last part: {:?}",
+            first.token
+        );
+    });
+}
+
+#[test]
+#[ignore = "needs the test server: pnpm test:mail-engine"]
+fn a_token_refused_with_412_lists_everything_again() {
+    run(async {
+        let account = open().await;
+        let work = format!("{HOME}work/");
+        let first = account.changes(Kind::Calendar, &work, None).await.unwrap();
+        control("POST", "/__test/sync/refuse-412").await;
+
+        let next = account
+            .changes(Kind::Calendar, &work, first.token.as_deref())
+            .await
+            .expect("a refused token is not an error to show");
+        assert!(next.full);
+        assert_eq!(next.changed.len(), 2);
     });
 }
 

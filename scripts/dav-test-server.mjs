@@ -10,16 +10,25 @@
  * ({ key, cert }) given to startDavServer.
  *
  *   /.well-known/caldav     301 to /dav/
+ *   /moved/                 301 to /dav/ on another host name for this server
+ *                           (127.0.0.1 and localhost), as a parked domain
+ *                           could send discovery to someone else's server
  *   /dav/...                CalDAV
  *
  * On a second, plain HTTP port that serves nothing else (like ImapKit's
  * control port):
  *   POST /__test/reset      put the calendars back as below
  *   GET  /__test/events/:calendarId   what the server holds, for assertions
+ *   GET  /__test/signed-in-at         the host names a password was sent to
+ *   POST /__test/sync/:mode           how sync-collection answers until the
+ *                                     next reset: "parts" gives one event,
+ *                                     then the rest (RFC 6578 section 3.6);
+ *                                     "refuse-412" refuses any token with 412
  */
 import http from 'node:http';
 import https from 'node:https';
 import { readFileSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import Koa from 'koa';
@@ -253,12 +262,73 @@ const data = {
   },
 };
 
+/** Host names (without the port) that were sent a password since the last reset. */
+const signedInAt = new Set();
+/** How sync-collection answers: see the comment at the top. */
+let syncMode = 'normal';
+const PART_TOKEN = 'http://dav-test-server.invalid/part/1';
+
+const escapeXml = (text) =>
+  String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+const responseFor = ({ href, etag }) =>
+  `<D:response><D:href>${escapeXml(href)}</D:href><D:propstat><D:prop>` +
+  `<D:getetag>${escapeXml(etag)}</D:getetag></D:prop>` +
+  `<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
+
+/**
+ * Answers a sync-collection REPORT itself in the modes other than "normal".
+ * Returns false to leave the request to caldav-adapter.
+ */
+function syncOverride(ctx, body) {
+  if (!/sync-collection/.test(body)) return false;
+  const token = /<[^>]*sync-token>([^<]*)</.exec(body)?.[1]?.trim() ?? '';
+  if (syncMode === 'refuse-412') {
+    if (!token) return false;
+    ctx.status = 412;
+    return true;
+  }
+  if (syncMode !== 'parts') return false;
+  const id = new RegExp(`^/dav/cal/${PRINCIPAL}/([^/]+)/$`).exec(ctx.path)?.[1];
+  const calendar = id && calendars.get(decodeURIComponent(id));
+  if (!calendar || (token && token !== PART_TOKEN)) return false;
+  const events = live(calendar).sort((a, b) => a.href.localeCompare(b.href));
+  const responses = token
+    ? events.slice(1).map(responseFor)
+    : [
+        responseFor(events[0]),
+        `<D:response><D:href>${escapeXml(ctx.path)}</D:href>` +
+          `<D:status>HTTP/1.1 507 Insufficient Storage</D:status>` +
+          `<D:error><D:number-of-matches-within-limits/></D:error></D:response>`,
+      ];
+  ctx.status = 207;
+  ctx.type = 'application/xml; charset=utf-8';
+  ctx.body =
+    `<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">` +
+    responses.join('') +
+    `<D:sync-token>${escapeXml(token ? calendar.synctoken : PART_TOKEN)}</D:sync-token>` +
+    `</D:multistatus>`;
+  return true;
+}
+
 function controlApp() {
   const app = new Koa();
   app.use(async (ctx) => {
     if (ctx.path === '/__test/reset' && ctx.method === 'POST') {
       reset();
+      signedInAt.clear();
+      syncMode = 'normal';
       ctx.status = 204;
+      return;
+    }
+    const mode = /^\/__test\/sync\/([a-z0-9-]+)$/.exec(ctx.path);
+    if (mode && ctx.method === 'POST') {
+      syncMode = mode[1];
+      ctx.status = 204;
+      return;
+    }
+    if (ctx.path === '/__test/signed-in-at' && ctx.method === 'GET') {
+      ctx.body = [...signedInAt].sort();
       return;
     }
     const peek = /^\/__test\/events\/([^/]+)$/.exec(ctx.path);
@@ -277,6 +347,25 @@ function controlApp() {
 
 export async function startDavServer({ host = '127.0.0.1', credentials } = {}) {
   const app = new Koa();
+  app.use(async (ctx, next) => {
+    if (ctx.get('authorization')) signedInAt.add(ctx.hostname);
+    if (ctx.path === '/moved/') {
+      const other = ctx.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+      const port = ctx.host.slice(ctx.host.lastIndexOf(':') + 1);
+      ctx.status = 301;
+      ctx.redirect(`https://${other}:${port}/dav/`);
+      return;
+    }
+    if (syncMode !== 'normal' && ctx.method === 'REPORT') {
+      const chunks = [];
+      for await (const chunk of ctx.req) chunks.push(chunk);
+      const body = Buffer.concat(chunks);
+      if (syncOverride(ctx, body.toString('utf8'))) return;
+      // Read here, so given back for caldav-adapter to read again.
+      ctx.req = Readable.from([body]);
+    }
+    await next();
+  });
   app.use(
     caldavAdapter({
       caldavRoot: 'dav',

@@ -25,6 +25,14 @@ pub struct MailError {
     /// redirect it is not the one the user typed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+    /// The port on that server. Allowing a server allows only that port.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    /// Where a calendar or contacts server sent the app on to, when that
+    /// other server asked for the password (kind "moved"). The password is
+    /// only sent there once the user agrees to use that address instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 impl MailError {
@@ -35,14 +43,32 @@ impl MailError {
             recipient: None,
             fingerprint: None,
             host: None,
+            port: None,
+            url: None,
         }
     }
 
     /// A server on this computer or the local network the user has not allowed.
-    pub fn local(host: &str) -> Self {
+    pub fn local(host: &str, port: u16) -> Self {
         Self {
             host: Some(super::local_hosts::normalize(host)),
-            ..Self::new("local", "That server is on this computer or the local network")
+            port: Some(port),
+            ..Self::new(
+                "local",
+                "That server is on this computer or the local network",
+            )
+        }
+    }
+
+    /// A calendar or contacts server on another host than the one entered
+    /// asked for the password.
+    pub fn moved(url: String) -> Self {
+        Self {
+            url: Some(url),
+            ..Self::new(
+                "moved",
+                "The server sent the app on to another server that asks for your password",
+            )
         }
     }
 

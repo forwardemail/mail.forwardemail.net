@@ -239,6 +239,7 @@
       "forbidden": "The {server} refused this account.",
       "conflict": "It was changed somewhere else first. Your change was not saved.",
       "quota": "The {server} has no room for this.",
+      "moved": "The {server} sent the app on to another server that asks for your password. The password was not sent there. Enter that server’s address if your provider uses it.",
       "readonly": "This is shared with you to look at. It cannot be changed here.",
       "words": {
         "calendar": {

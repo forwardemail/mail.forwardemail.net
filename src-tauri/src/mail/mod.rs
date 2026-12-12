@@ -428,23 +428,79 @@ pub async fn mail_route(
 pub use local_hosts::load as load_local_hosts;
 
 /// Ask the user, in a native dialog, whether the app may connect to `host`
-/// on this computer or the local network. Returns whether it may. The page
-/// calls this after a command was refused with kind "local".
+/// on `port`, on this computer or the local network. Returns whether it may.
+/// The page calls this after a command was refused with kind "local".
 #[tauri::command]
-pub async fn mail_allow_local(window: WebviewWindow, host: String) -> Result<bool, MailError> {
+pub async fn mail_allow_local(
+    window: WebviewWindow,
+    host: String,
+    port: u16,
+) -> Result<bool, MailError> {
     main_only(&window)?;
     let host = local_hosts::normalize(&host);
     if !net::valid_host(&host) {
         return Err(MailError::input("That is not a valid server name"));
     }
-    Ok(local_hosts::ask(window.app_handle(), &host).await)
+    if port == 0 {
+        return Err(MailError::input("That is not a valid port"));
+    }
+    Ok(local_hosts::ask(window.app_handle(), &host, port).await)
+}
+
+/// Ask the user, in a native dialog, whether to use the calendar or contacts
+/// server discovery was sent on to (`to`, from an error of kind "moved")
+/// instead of the one they entered (`from`). Returns whether to. Only an
+/// address the engine just stopped at is asked about.
+#[tauri::command]
+pub async fn dav_use_moved(
+    window: WebviewWindow,
+    from: String,
+    to: String,
+) -> Result<bool, MailError> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+    main_only(&window)?;
+    if !dav::was_moved_to(&to) {
+        return Ok(false);
+    }
+    let shown = |url: &str| -> String {
+        url.parse::<http::Uri>()
+            .ok()
+            .and_then(|u| u.host().map(str::to_string))
+            .unwrap_or_else(|| url.chars().filter(|c| !c.is_control()).take(200).collect())
+    };
+    let dialog = window
+        .app_handle()
+        .dialog()
+        .message(format!(
+            "\u{201c}{}\u{201d} sent the app on to \u{201c}{}\u{201d}, which asks for your \
+             password.\n\n\
+             Use that server for your calendars and contacts? Your password will be \
+             sent to it. Only do this if your provider uses that address.",
+            shown(&from),
+            shown(&to),
+        ))
+        .title("Use another server?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Use It".into(),
+            "Cancel".into(),
+        ));
+    // The dialog waits for the user; keep that off the async workers.
+    Ok(tokio::task::spawn_blocking(move || dialog.blocking_show())
+        .await
+        .unwrap_or(false))
 }
 
 /// Stop allowing a server on this computer or the local network.
 #[tauri::command]
-pub async fn mail_forget_local(window: WebviewWindow, host: String) -> Result<(), MailError> {
+pub async fn mail_forget_local(
+    window: WebviewWindow,
+    host: String,
+    port: u16,
+) -> Result<(), MailError> {
     main_only(&window)?;
-    local_hosts::forget(window.app_handle(), &host);
+    local_hosts::forget(window.app_handle(), &host, port);
     Ok(())
 }
 
