@@ -500,14 +500,13 @@ has to be isolated first.
 
 ### Command surface
 
-- **Build switch.** A release build refuses every mail command unless it was
-  compiled with `FE_CUSTOM_MAIL=1` (`engine_enabled` in
-  `src-tauri/src/mail/mod.rs`). The answer is fixed at compile time, so
-  nothing in the webview can turn it on. Debug builds have it on. The app
-  asks once through `mail_enabled` (`mailEngineEnabled` in
-  `src/backends/engine-bridge.ts`) and offers neither the sign-in link nor
-  the Outgoing server card when the answer is no. This is the flag phase 1
-  ships behind: the release workflow does not set the variable yet.
+- **No build switch.** Every desktop build has the engine. Earlier, a
+  release build refused every mail command unless it was compiled with
+  `FE_CUSTOM_MAIL=1`; that switch is gone. The app still asks once through
+  `mail_enabled` (`mailEngineEnabled` in `src/backends/engine-bridge.ts`),
+  which answers yes only to the main window, and offers neither the sign-in
+  link nor the Outgoing server card when the answer is no or the command
+  does not exist (mobile, the web).
 - **Not enforced in Rust: the frame rule.** Whether the email frame is
   isolated is found out by the page (`frame-isolation-probe.ts`). On an
   engine where it is not isolated, script that escaped an email can do

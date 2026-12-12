@@ -62,7 +62,7 @@
     type TasksSortKey,
   } from '../stores/settingsStore';
   import { currentAccount } from '../stores/mailboxActions';
-  import { attendeesOfIcal, mergeEditedIcal } from '../utils/ical-merge';
+  import { attendeesOfIcal, mergeEditedIcal, withoutMethod } from '../utils/ical-merge';
   import {
     applyPendingEventMutations as overlayPendingEventMutations,
     icalUid,
@@ -1332,34 +1332,47 @@
     return negative ? total : 0;
   };
 
+  // The file is the event as the server holds it, so a repeating event keeps
+  // its rule and its changed or skipped days, and an all-day one stays all
+  // day. One occurrence exports its whole series. Only an event with nothing
+  // stored is written out again from what the list knows.
   const exportEventAsICS = (event: Record<string, unknown> | undefined) => {
     if (!event) return;
-    const icalContent = isTaskEvent(event)
-      ? generateICalTodo({
-          summary: event.title as string,
-          description: (event.description as string) || '',
-          location: (event.location as string) || '',
-          url: (event.url as string) || '',
-          timezone: (event.timezone as string) || getDefaultTimezone(),
-          start: event.start as string,
-          due: (event.end as string) || (event.start as string),
-          uid: event.id as string,
-          status: (event.status as string) || '',
-          completedAt: (event.completedAt as string) || '',
-          percentComplete: Number(event.percentComplete) || 0,
-        })
-      : generateICalEvent({
-          summary: event.title as string,
-          description: (event.description as string) || '',
-          location: (event.location as string) || '',
-          url: (event.url as string) || '',
-          timezone: (event.timezone as string) || getDefaultTimezone(),
-          attendees: (event.attendees as string) || '',
-          start: event.start as string,
-          end: event.end as string,
-          uid: event.id as string,
-          reminder: Number(event.notify) || 0,
-        });
+    const seriesId = String(event.id || '').split('::')[0];
+    const series = (allEvents || []).find(
+      (ev) =>
+        String((ev as Record<string, unknown>).id || (ev as Record<string, unknown>).uid || '') ===
+        seriesId,
+    ) as Record<string, unknown> | undefined;
+    const stored = storedIcalOf(series) || storedIcalOf(event);
+    const icalContent = stored
+      ? withoutMethod(stored)
+      : isTaskEvent(event)
+        ? generateICalTodo({
+            summary: event.title as string,
+            description: (event.description as string) || '',
+            location: (event.location as string) || '',
+            url: (event.url as string) || '',
+            timezone: (event.timezone as string) || getDefaultTimezone(),
+            start: event.start as string,
+            due: (event.end as string) || (event.start as string),
+            uid: event.id as string,
+            status: (event.status as string) || '',
+            completedAt: (event.completedAt as string) || '',
+            percentComplete: Number(event.percentComplete) || 0,
+          })
+        : generateICalEvent({
+            summary: event.title as string,
+            description: (event.description as string) || '',
+            location: (event.location as string) || '',
+            url: (event.url as string) || '',
+            timezone: (event.timezone as string) || getDefaultTimezone(),
+            attendees: (event.attendees as string) || '',
+            start: event.start as string,
+            end: event.end as string,
+            uid: event.id as string,
+            reminder: Number(event.notify) || 0,
+          });
     const filename = ((event.title as string) || 'event').replace(/[^a-z0-9]/gi, '_');
     downloadFile(icalContent, `${filename}.ics`, 'text/calendar;charset=utf-8');
     toasts?.show?.(isTaskEvent(event) ? 'Task exported' : 'Event exported', 'success');

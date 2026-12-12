@@ -357,6 +357,18 @@ describe('an account with more than one address book', () => {
     ]);
   });
 
+  it('says which contacts are in an address book that cannot be changed', async () => {
+    const backend = contactsBackendFor(ADA)!;
+    const list = (await backend.listContacts())!;
+    const locked = list.filter((c) => c.read_only === true).map((c) => c.full_name);
+    expect(locked).toEqual(['IT Helpdesk']);
+    // Read again from what was kept, the answer is the same.
+    const again = (await backend.listContacts())!;
+    expect(again.filter((c) => c.read_only === true).map((c) => c.full_name)).toEqual([
+      'IT Helpdesk',
+    ]);
+  });
+
   it('saves an edit in the address book the contact is in', async () => {
     const backend = contactsBackendFor(ADA)!;
     const list = (await backend.listContacts())!;

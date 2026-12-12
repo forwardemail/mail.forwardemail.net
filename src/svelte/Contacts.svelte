@@ -85,6 +85,8 @@
     uid?: string;
     /** Original vCard content from the server — used for round-trip-safe saves. */
     _originalContent?: string;
+    /** In an address book the server lets this account read but not change. */
+    readOnly?: boolean;
   }
 
   interface Props {
@@ -572,6 +574,7 @@
           raw: c,
           uid: (c.uid as string) || undefined,
           _originalContent: (c.content as string) || '',
+          readOnly: c.read_only === true,
         };
       });
       contacts = mapped;
@@ -1324,7 +1327,8 @@
           <button
             type="button"
             role="menuitem"
-            class="flex w-full items-center px-2 py-1.5 text-sm text-destructive hover:bg-accent"
+            class="flex w-full items-center px-2 py-1.5 text-sm text-destructive hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
+            disabled={menuContact.readOnly}
             onclick={() => runContactMenuAction(openDeleteConfirm)}
           >
             <Trash2 class="mr-2 h-4 w-4" />
@@ -1445,6 +1449,7 @@
                 <DropdownMenu.Separator />
                 <DropdownMenu.Item
                   class="text-destructive"
+                  disabled={selectedContact?.readOnly}
                   onclick={() => openDeleteConfirm(selectedContact)}
                 >
                   <Trash2 class="mr-2 h-4 w-4" />
@@ -1456,100 +1461,110 @@
 
           <!-- Contact Form -->
           <Card.Root>
-            <Card.Content class="space-y-4 pt-6">
-              <div class="space-y-2">
-                <Label for="contact-name">Name</Label>
-                <Input id="contact-name" type="text" bind:value={draft.name} />
-              </div>
-              <div class="space-y-2">
-                <Label for="contact-email">Email</Label>
-                <Input id="contact-email" type="email" bind:value={draft.email} />
-              </div>
-              <div class="space-y-2">
-                <Label for="contact-phone">Phone</Label>
-                <Input id="contact-phone" type="tel" bind:value={draft.phone} />
-              </div>
-              <div class="space-y-2">
-                <Label for="contact-notes">Notes</Label>
-                <Textarea id="contact-notes" rows={4} bind:value={draft.notes} />
-              </div>
-
-              {#if draft.photo}
-                <Button variant="ghost" size="sm" onclick={removePhoto}>Remove photo</Button>
+            <Card.Content class="pt-6">
+              {#if selectedContact?.readOnly}
+                <p class="mb-4 text-sm text-muted-foreground" data-testid="contact-read-only">
+                  This contact is in an address book you can read but not change.
+                </p>
               {/if}
+              <fieldset
+                class="m-0 min-w-0 space-y-4 border-0 p-0"
+                disabled={selectedContact?.readOnly}
+              >
+                <div class="space-y-2">
+                  <Label for="contact-name">Name</Label>
+                  <Input id="contact-name" type="text" bind:value={draft.name} />
+                </div>
+                <div class="space-y-2">
+                  <Label for="contact-email">Email</Label>
+                  <Input id="contact-email" type="email" bind:value={draft.email} />
+                </div>
+                <div class="space-y-2">
+                  <Label for="contact-phone">Phone</Label>
+                  <Input id="contact-phone" type="tel" bind:value={draft.phone} />
+                </div>
+                <div class="space-y-2">
+                  <Label for="contact-notes">Notes</Label>
+                  <Textarea id="contact-notes" rows={4} bind:value={draft.notes} />
+                </div>
 
-              <input
-                id="contact-photo-upload"
-                type="file"
-                accept="image/*"
-                onchange={handlePhotoSelect}
-                class="hidden"
-              />
-
-              <!-- Optional Fields -->
-              <div class="border-t border-border pt-4">
-                <button
-                  type="button"
-                  class="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
-                  onclick={() => (optionalFieldsExpanded = !optionalFieldsExpanded)}
-                >
-                  {#if optionalFieldsExpanded}
-                    <ChevronDown class="h-4 w-4" />
-                  {:else}
-                    <ChevronRight class="h-4 w-4" />
-                  {/if}
-                  <span>Additional info</span>
-                  {#if !optionalFieldsExpanded && (draft.company || draft.jobTitle || draft.timezone || draft.website || draft.birthday || draft.address)}
-                    <span class="text-fg-link">*</span>
-                  {/if}
-                </button>
-
-                {#if optionalFieldsExpanded}
-                  <div class="mt-4 space-y-4">
-                    <div class="space-y-2">
-                      <Label for="contact-company">Company</Label>
-                      <Input id="contact-company" type="text" bind:value={draft.company} />
-                    </div>
-                    <div class="space-y-2">
-                      <Label for="contact-job">Job Title</Label>
-                      <Input id="contact-job" type="text" bind:value={draft.jobTitle} />
-                    </div>
-                    <div class="space-y-2">
-                      <Label for="contact-timezone">Time Zone</Label>
-                      <Input
-                        id="contact-timezone"
-                        type="text"
-                        placeholder="e.g., America/Chicago"
-                        bind:value={draft.timezone}
-                      />
-                    </div>
-                    <div class="space-y-2">
-                      <Label for="contact-website">Website</Label>
-                      <Input
-                        id="contact-website"
-                        type="url"
-                        placeholder="https://"
-                        bind:value={draft.website}
-                      />
-                    </div>
-                    <div class="space-y-2">
-                      <Label for="contact-birthday">Birthday</Label>
-                      <Input id="contact-birthday" type="date" bind:value={draft.birthday} />
-                    </div>
-                    <div class="space-y-2">
-                      <Label for="contact-address">Address</Label>
-                      <Input
-                        id="contact-address"
-                        type="text"
-                        placeholder="Street, City, State, ZIP"
-                        bind:value={draft.address}
-                      />
-                    </div>
-                  </div>
+                {#if draft.photo}
+                  <Button variant="ghost" size="sm" onclick={removePhoto}>Remove photo</Button>
                 {/if}
-              </div>
+
+                <input
+                  id="contact-photo-upload"
+                  type="file"
+                  accept="image/*"
+                  onchange={handlePhotoSelect}
+                  class="hidden"
+                />
+
+                <!-- Optional Fields -->
+                <div class="border-t border-border pt-4">
+                  <button
+                    type="button"
+                    class="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
+                    onclick={() => (optionalFieldsExpanded = !optionalFieldsExpanded)}
+                  >
+                    {#if optionalFieldsExpanded}
+                      <ChevronDown class="h-4 w-4" />
+                    {:else}
+                      <ChevronRight class="h-4 w-4" />
+                    {/if}
+                    <span>Additional info</span>
+                    {#if !optionalFieldsExpanded && (draft.company || draft.jobTitle || draft.timezone || draft.website || draft.birthday || draft.address)}
+                      <span class="text-fg-link">*</span>
+                    {/if}
+                  </button>
+
+                  {#if optionalFieldsExpanded}
+                    <div class="mt-4 space-y-4">
+                      <div class="space-y-2">
+                        <Label for="contact-company">Company</Label>
+                        <Input id="contact-company" type="text" bind:value={draft.company} />
+                      </div>
+                      <div class="space-y-2">
+                        <Label for="contact-job">Job Title</Label>
+                        <Input id="contact-job" type="text" bind:value={draft.jobTitle} />
+                      </div>
+                      <div class="space-y-2">
+                        <Label for="contact-timezone">Time Zone</Label>
+                        <Input
+                          id="contact-timezone"
+                          type="text"
+                          placeholder="e.g., America/Chicago"
+                          bind:value={draft.timezone}
+                        />
+                      </div>
+                      <div class="space-y-2">
+                        <Label for="contact-website">Website</Label>
+                        <Input
+                          id="contact-website"
+                          type="url"
+                          placeholder="https://"
+                          bind:value={draft.website}
+                        />
+                      </div>
+                      <div class="space-y-2">
+                        <Label for="contact-birthday">Birthday</Label>
+                        <Input id="contact-birthday" type="date" bind:value={draft.birthday} />
+                      </div>
+                      <div class="space-y-2">
+                        <Label for="contact-address">Address</Label>
+                        <Input
+                          id="contact-address"
+                          type="text"
+                          placeholder="Street, City, State, ZIP"
+                          bind:value={draft.address}
+                        />
+                      </div>
+                    </div>
+                  {/if}
+                </div>
+              </fieldset>
             </Card.Content>
-            {#if hasChanges}
+            {#if hasChanges && !selectedContact?.readOnly}
               <Card.Footer class="flex justify-end gap-2">
                 <Button variant="ghost" onclick={cancelEditInline}>Cancel</Button>
                 <Button onclick={saveInline}>Save</Button>

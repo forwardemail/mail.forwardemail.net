@@ -213,8 +213,8 @@
           <p class="text-sm text-muted-foreground">
             When the password changes, the mailbox asks for the new one; you do not need to sign
             out. To use another server or username, sign out of this account under General and sign
-            in again. Settings and labels for this account are kept on this device. Filters are not
-            available for it yet.
+            in again. Settings and labels for this account are kept on this device. Filters are kept
+            on the server, where it offers them.
           </p>
         </div>
       {/if}

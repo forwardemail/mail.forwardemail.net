@@ -229,7 +229,8 @@ export class DavContacts implements ContactsBackend {
     for (const book of await this.addressBooks()) {
       const contacts = await book.synced.sync({ isCurrent });
       if (contacts === null || !isCurrent()) return null;
-      all.push(...contacts);
+      // Said on each contact, so the screen offers no edit it would refuse.
+      all.push(...(book.readOnly ? contacts.map((c) => ({ ...c, read_only: true })) : contacts));
     }
     return all;
   }

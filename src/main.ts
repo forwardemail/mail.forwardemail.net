@@ -2511,6 +2511,7 @@ async function bootstrap() {
   try {
     applyTheme(getEffectiveSettingValue('theme'));
     applyDensity(getEffectiveSettingValue('list_density'));
+    threadingEnabled.set(getEffectiveSettingValue('conversation_view') !== false);
     layoutPreviewEnabled.subscribe(applyLayoutPreview);
   } catch (error) {
     console.warn('[bootstrap] Early theme/density apply failed:', error);

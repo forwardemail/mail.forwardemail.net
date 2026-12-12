@@ -100,6 +100,8 @@
     deleteOutboxItem,
     cancelScheduledEmail,
     getOutboxStats,
+    retryOutboxItem,
+    UNCONFIRMED_SEND_MESSAGE,
   } from '../utils/outbox-service';
   import {
     syncProgress,
@@ -1862,9 +1864,16 @@
   ];
   const getSortLabel = (value) =>
     sortOptions.find((opt) => opt.value === value)?.label || 'Newest first';
-  const buildFilterLabel = (unreadOnly, attachmentsOnly, labelFilters, labelMapData) => {
+  const buildFilterLabel = (
+    unreadOnly,
+    attachmentsOnly,
+    labelFilters,
+    labelMapData,
+    starred = false,
+  ) => {
     const parts = [];
     if (unreadOnly) parts.push('Unread');
+    if (starred) parts.push('Starred');
     if (attachmentsOnly) parts.push('Attachments');
     if (labelFilters && labelFilters.length > 0) {
       labelFilters.forEach((labelId) => {
@@ -1877,7 +1886,7 @@
     return parts.join(' + ');
   };
   const filterLabel = $derived(
-    buildFilterLabel($unreadOnly, $hasAttachmentsOnly, $filterByLabel, labelMap),
+    buildFilterLabel($unreadOnly, $hasAttachmentsOnly, $filterByLabel, labelMap, $starredOnly),
   );
   const pickLabelColor = () => {
     const color = pickLabelColorFromPalette(labelPaletteIndex, labelPalette);
@@ -3347,9 +3356,13 @@
     };
   });
 
+  // Kept as a setting so the list comes back the same way next launch.
   const toggleThreading = () => {
-    const current = get(threadingEnabled);
-    threadingEnabled.set(!current);
+    const next = !get(threadingEnabled);
+    threadingEnabled.set(next);
+    void setSettingValue('conversation_view', next).catch((err) =>
+      console.warn('[Mailbox] Could not save the conversation view choice:', err),
+    );
   };
   const selectAllVisible = (list = []) => {
     if (!selectionMode) {
@@ -4662,6 +4675,32 @@
     } catch (err) {
       showMutationError(err, 'Failed to archive messages');
     }
+  };
+
+  // Send a message the outbox gave up on. One whose answer never came may
+  // already have gone out, so that one is asked about first.
+  const retryFailedOutboxItem = (item) => {
+    if (!item?.id) return;
+    const send = async () => {
+      try {
+        const result = await retryOutboxItem(item.id);
+        await loadOutboxItems();
+        selectedOutboxItem = outboxItems.find((entry) => entry.id === item.id) || null;
+        if (result?.success === false && result.error) showToast(result.error, 'error');
+      } catch (err) {
+        console.error('[Mailbox] Failed to retry outbox item:', err);
+        showToast('Could not send the message again', 'error');
+      }
+    };
+    if (item.lastError === UNCONFIRMED_SEND_MESSAGE) {
+      showConfirmDialog(
+        'Send again?',
+        'The server may already have sent this message. Check Sent first: sending again could deliver it twice.',
+        send,
+      );
+      return;
+    }
+    void send();
   };
 
   const showConfirmDialog = (title, message, action, danger = false) => {
@@ -8156,6 +8195,16 @@
                           <span>With attachments</span>
                           {#if $hasAttachmentsOnly}<Check class="ml-auto h-4 w-4 shrink-0" />{/if}
                         </button>
+                        <button
+                          type="button"
+                          data-testid="filter-starred"
+                          class={`flex items-center w-full px-3 py-2 text-sm transition-colors ${$starredOnly ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'}`}
+                          aria-pressed={$starredOnly}
+                          onclick={() => starredOnly.set(!$starredOnly)}
+                        >
+                          <span>Starred</span>
+                          {#if $starredOnly}<Check class="ml-auto h-4 w-4 shrink-0" />{/if}
+                        </button>
                         {#if availableLabelsFromStore && availableLabelsFromStore.length > 0}
                           <div class="my-1 h-px bg-border"></div>
                           <div
@@ -8185,6 +8234,17 @@
                             {/if}
                           {/each}
                         {/if}
+                        <div class="my-1 h-px bg-border"></div>
+                        <button
+                          type="button"
+                          data-testid="toggle-conversations"
+                          class="flex items-center w-full px-3 py-2 text-sm transition-colors hover:bg-accent"
+                          aria-pressed={$threadingEnabled}
+                          onclick={toggleThreading}
+                        >
+                          <span>Group as conversations</span>
+                          {#if $threadingEnabled}<Check class="ml-auto h-4 w-4 shrink-0" />{/if}
+                        </button>
                         <div class="my-1 h-px bg-border"></div>
                         <button
                           type="button"
@@ -9700,7 +9760,17 @@
                   <div
                     class="flex items-center gap-3 p-3 bg-destructive/10 border border-destructive/20 text-sm text-destructive mx-4 mt-4"
                   >
-                    <small>Error: {selectedOutboxItem.lastError}</small>
+                    <small class="min-w-0 flex-1">Error: {selectedOutboxItem.lastError}</small>
+                    {#if selectedOutboxItem.status === 'failed'}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        data-testid="outbox-retry"
+                        onclick={() => retryFailedOutboxItem(selectedOutboxItem)}
+                      >
+                        Try again
+                      </Button>
+                    {/if}
                   </div>
                 {/if}
                 <!-- (contain: paint keeps what the message draws inside this box) -->

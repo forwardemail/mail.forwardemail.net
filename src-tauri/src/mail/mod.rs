@@ -4,8 +4,6 @@
 //! The webview can use these commands to open a TLS connection to a mail
 //! server and act on a mailbox, so they are kept narrow:
 //!
-//! - a release build refuses all of them unless it was compiled with
-//!   FE_CUSTOM_MAIL=1
 //! - only the main window may call them; the compose windows and anything
 //!   else are refused
 //! - only `mail_test` and `mail_open` take a server name. Every other command
@@ -291,25 +289,7 @@ impl MailState {
     }
 }
 
-/// Whether a build has the engine switched on. A release build has it off
-/// unless it was compiled with FE_CUSTOM_MAIL=1, so the commands refuse every
-/// caller until custom servers are released on purpose. The answer is fixed
-/// when the app is compiled and nothing the webview says can change it.
-fn enabled_for(debug_build: bool, flag: Option<&str>) -> bool {
-    debug_build || flag == Some("1")
-}
-
-fn engine_enabled() -> bool {
-    enabled_for(cfg!(debug_assertions), option_env!("FE_CUSTOM_MAIL"))
-}
-
 fn main_only(window: &WebviewWindow) -> Result<(), MailError> {
-    if !engine_enabled() {
-        return Err(MailError::new(
-            "disabled",
-            "Custom mail servers are not available in this version",
-        ));
-    }
     if window.label() == "main" {
         Ok(())
     } else {
@@ -320,7 +300,9 @@ fn main_only(window: &WebviewWindow) -> Result<(), MailError> {
     }
 }
 
-/// Lets the app decide whether to offer a custom server at all.
+/// Whether this window may use the mail engine, so the app knows whether to
+/// offer a custom server. Every desktop build has the engine; an app that
+/// has no such command at all (mobile, the web) offers none.
 #[tauri::command]
 pub fn mail_enabled(window: WebviewWindow) -> bool {
     main_only(&window).is_ok()
@@ -1522,18 +1504,6 @@ mod tests {
         assert_eq!(state.note_send().unwrap_err().kind, "rate");
         // Sign-ins are counted on their own.
         assert!(state.note_sign_in().is_ok());
-    }
-
-    #[test]
-    fn a_release_build_has_the_engine_off_until_it_is_asked_for() {
-        assert!(!enabled_for(false, None));
-        assert!(enabled_for(false, Some("1")));
-        // Anything but the exact value leaves it off.
-        assert!(!enabled_for(false, Some("")));
-        assert!(!enabled_for(false, Some("0")));
-        assert!(!enabled_for(false, Some("true")));
-        // A debug build always has it, so development needs no setting.
-        assert!(enabled_for(true, None));
     }
 
     #[test]

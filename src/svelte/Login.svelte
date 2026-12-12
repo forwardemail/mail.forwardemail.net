@@ -112,8 +112,8 @@
   let oauthProviders = $state<OAuthProvider[]>([]);
   let oauthWaiting = $state<OAuthProvider | null>(null);
 
-  // A build that has the engine switched off offers nothing and says nothing
-  // about it. The note about the operating system is for a build that has it.
+  // Where the engine cannot be used nothing is offered and nothing is said
+  // about it. The note about the operating system is for where it can.
   let engineEnabled = $state(false);
 
   if (isTauriDesktop) {

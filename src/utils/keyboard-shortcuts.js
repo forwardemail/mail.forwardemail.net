@@ -61,7 +61,9 @@ const DEFAULT_SHORTCUTS = {
 
   // Search & Filter
   'ctrl+k': { action: 'quick-filter', label: 'Quick Filter / folder search' },
-  'ctrl+f': { action: 'find-in-message', label: 'Find text in current message' },
+  // Searches the mailbox. Finding text inside the open message is not built
+  // yet, and the label used to promise it.
+  'ctrl+f': { action: 'find-in-message', label: 'Search messages' },
   'ctrl+shift+k': { action: 'quick-filter-advanced', label: 'Quick-filter messages in folder' },
 
   // Other useful

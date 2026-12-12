@@ -12,7 +12,7 @@
   import TextAlign from '@tiptap/extension-text-align';
   import Color from '@tiptap/extension-color';
   import FontFamily from '@tiptap/extension-font-family';
-  import Image from '@tiptap/extension-image';
+  import { ImageWithSize } from '../utils/compose-image';
 
   // Custom FontSize extension to add fontSize support to TextStyle
   const FontSize = Extension.create({
@@ -652,16 +652,6 @@
   const RECIPIENT_OPTIONS_TTL_MS = 60 * 1000;
   let contactOptions = $state<RecipientOption[]>([]);
   let editorView = $state<Editor | null>(null);
-
-  const ImageWithSize = Image.extend({
-    addAttributes() {
-      return {
-        ...this.parent?.(),
-        width: { default: null },
-        height: { default: null },
-      };
-    },
-  });
 
   const encodeRawHtml = (value: string) => {
     if (!value) return '';

@@ -801,7 +801,7 @@ async function sendOutboxItem(queuedItem) {
   }
 }
 
-const UNCONFIRMED_SEND_MESSAGE =
+export const UNCONFIRMED_SEND_MESSAGE =
   'The server did not confirm this message in time. It may have been sent; check Sent before retrying.';
 
 // Longer than the send request timeout plus margin, so an item another tab is

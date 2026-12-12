@@ -1177,11 +1177,12 @@ export const addForwardPrefix = (subject) => {
 };
 
 /**
- * Reply to a message
- * Opens compose immediately and loads body asynchronously
+ * Everything about a reply but its quoted body: who it goes to, which of
+ * the user's addresses it comes from, and the headers that keep it in its
+ * thread. Shared by the mailbox and the desktop message tab, so a reply is
+ * addressed and threaded the same wherever it is started.
  */
-export const replyTo = async (msg, options = {}) => {
-  if (!composeModalRef) return;
+export const buildReplyPrefill = (msg, options: { replyAll?: boolean } = {}) => {
   // Reply from the address the message was sent to (see pickOwnAddress).
   // Using the sender's address would make the API reject the send with
   // "From header must be equal to ...".
@@ -1191,6 +1192,9 @@ export const replyTo = async (msg, options = {}) => {
     msg?.nodemailer?.headers?.['message-id'] || msg?.nodemailer?.headers?.['Message-ID'];
   const headerValue = headerRecord?.value || headerRecord?.text || headerRecord;
   const headerId = Array.isArray(headerValue) ? headerValue[0] : headerValue;
+  // Only ever the message's own Message-ID. The id this app or the server
+  // knows the message by means nothing to the person replied to, and as
+  // In-Reply-To it breaks the thread in their mail app.
   const inReplyTo =
     msg?.message_id ||
     msg?.messageId ||
@@ -1224,9 +1228,7 @@ export const replyTo = async (msg, options = {}) => {
   }
   const references = refsArray.join(' ');
 
-  // Open compose immediately with loading state
-  const replyToApiId = getMessageApiId(msg);
-  composeModalRef.reply?.({
+  return {
     subject: addReplyPrefix(msg?.subject),
     from: replyFromAddress,
     // Who wrote the message being answered, for the "On <date>, <sender>
@@ -1236,13 +1238,28 @@ export const replyTo = async (msg, options = {}) => {
     to: targets.to,
     cc: targets.cc,
     date: msg?.date || msg?.dateMs,
-    html: '<p><br></p>', // Start with empty paragraph for cursor position
-    bodyLoading: true, // Signal that body is loading
     // Bracketed, since an encrypted send writes it into the raw headers as is
     inReplyTo: normalizedInReplyTo,
     references,
-    replyToMessageId: replyToApiId || null,
+    replyToMessageId: getMessageApiId(msg) || null,
     replyToMessageFolder: msg?.folder || null,
+  };
+};
+
+/**
+ * Reply to a message
+ * Opens compose immediately and loads body asynchronously
+ */
+export const replyTo = async (msg, options = {}) => {
+  if (!composeModalRef) return;
+  const prefill = buildReplyPrefill(msg, options);
+  const inReplyTo = prefill.inReplyTo;
+
+  // Open compose immediately with loading state
+  composeModalRef.reply?.({
+    ...prefill,
+    html: '<p><br></p>', // Start with empty paragraph for cursor position
+    bodyLoading: true, // Signal that body is loading
   });
 
   // Fetch body from cache (no network request)

@@ -68,9 +68,10 @@ onMailEngineReset(() => {
 });
 
 /**
- * Whether this build of the app has the engine switched on. A release build
- * has it off until custom servers are released, and then every engine command
- * is refused, so nothing that leads to one is offered.
+ * Whether this app has the mail engine and this window may use it. Every
+ * desktop build does, in its main window. A build from before custom
+ * servers were released refuses every engine command, and where the answer
+ * is no, nothing that leads to one is offered.
  */
 export function mailEngineEnabled(): Promise<boolean> {
   if (!mailEngineAvailable()) return Promise.resolve(false);
