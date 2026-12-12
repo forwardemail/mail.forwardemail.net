@@ -35,7 +35,7 @@ vi.mock('../../src/utils/tauri-bridge.js', () => ({
 }));
 
 import {
-  applyCloseToTray,
+  closeAction,
   closeToTrayEnabled,
   getStartAtLogin,
   setCloseToTray,
@@ -51,27 +51,18 @@ beforeEach(() => {
 });
 
 describe('keeping the app running in the background', () => {
-  it('quits on close until the user says otherwise', async () => {
-    expect(closeToTrayEnabled()).toBe(false);
-    await applyCloseToTray();
-    expect(h.calls).toEqual([{ cmd: 'set_close_to_tray', args: { enabled: false } }]);
-  });
-
-  it('remembers the choice and tells the shell again at the next launch', async () => {
-    await setCloseToTray(true);
+  it('hides the window on close, as the app always did, until the user turns that off', () => {
     expect(closeToTrayEnabled()).toBe(true);
-    h.calls = [];
-    // (a new launch: the shell starts with the window closing the app)
-    await applyCloseToTray();
-    expect(h.calls).toEqual([{ cmd: 'set_close_to_tray', args: { enabled: true } }]);
-    await setCloseToTray(false);
-    expect(closeToTrayEnabled()).toBe(false);
+    expect(closeAction()).toBe('hide');
   });
 
-  it('does not remember a choice the shell refused', async () => {
-    h.refuse = 'set_close_to_tray';
-    await expect(setCloseToTray(true)).rejects.toThrow('refused');
-    expect(closeToTrayEnabled()).toBe(false);
+  it('quits on close once turned off, and remembers it', () => {
+    setCloseToTray(false);
+    expect(closeAction()).toBe('quit');
+    // (the next launch reads the same stored choice)
+    expect(h.stored.get('close_to_tray')).toBe('false');
+    setCloseToTray(true);
+    expect(closeAction()).toBe('hide');
   });
 
   it('reads and changes starting at sign-in through the system', async () => {
@@ -88,10 +79,9 @@ describe('keeping the app running in the background', () => {
 
   it('does nothing outside the desktop app', async () => {
     h.desktop = false;
-    await applyCloseToTray();
-    await setCloseToTray(true);
+    setCloseToTray(false);
     expect(await getStartAtLogin()).toBeNull();
     expect(h.calls).toEqual([]);
-    expect(closeToTrayEnabled()).toBe(false);
+    expect(h.stored.size).toBe(0);
   });
 });

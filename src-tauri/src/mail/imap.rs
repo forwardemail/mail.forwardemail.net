@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 use std::fmt::Debug;
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock, RwLock};
 use std::time::Duration;
 
 use async_imap::imap_proto::{Capability, MailboxDatum, Response, Status};
@@ -74,12 +74,6 @@ impl std::ops::DerefMut for Session {
 }
 
 impl Session {
-    /// For IDLE, which takes the connection over. What the session knew
-    /// about the open folder does not survive it.
-    pub(super) fn into_inner(self) -> Inner {
-        self.inner
-    }
-
     fn remember(&mut self, folder: &str, mailbox: &Opened) {
         self.selected = Some(Selected {
             folder: folder.to_string(),
@@ -484,12 +478,76 @@ fn login_refusal_kind(text: &str) -> &'static str {
     }
 }
 
+/// Folder names the server listed that are not valid modified UTF-7. Some
+/// servers store a name such as "Q&A" exactly as typed. Those names are shown
+/// as they came and must go back the same way, or the server would be asked
+/// for "Q&-A", which it does not have.
+fn verbatim_names() -> &'static RwLock<HashSet<String>> {
+    static NAMES: OnceLock<RwLock<HashSet<String>>> = OnceLock::new();
+    NAMES.get_or_init(|| RwLock::new(HashSet::new()))
+}
+
 fn encode_name(name: &str) -> String {
+    let verbatim = verbatim_names()
+        .read()
+        .map(|names| names.contains(name))
+        .unwrap_or(false);
+    if verbatim {
+        return name.to_string();
+    }
     utf7_imap::encode_utf7_imap(name.to_string())
 }
 
+/// A listed name as the user should see it. A name that is not valid
+/// modified UTF-7 is kept as the server sent it (RFC 3501 5.1.3 asks for
+/// that to be treated as data, not refused).
 fn decode_name(name: &str) -> String {
-    utf7_imap::decode_utf7_imap(name.to_string())
+    match decode_mutf7(name) {
+        Some(decoded) => decoded,
+        None => {
+            if let Ok(mut names) = verbatim_names().write() {
+                names.insert(name.to_string());
+            }
+            name.to_string()
+        }
+    }
+}
+
+/// Modified UTF-7 (RFC 3501 5.1.3): "&-" is "&", and "&...-" holds UTF-16
+/// in base64 with "," for "/" and no padding. None when the text breaks
+/// those rules.
+fn decode_mutf7(name: &str) -> Option<String> {
+    use base64::engine::general_purpose::STANDARD_NO_PAD;
+    let mut out = String::with_capacity(name.len());
+    let mut rest = name;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let end = after.find('-')?;
+        let shifted = &after[..end];
+        if shifted.is_empty() {
+            out.push('&');
+        } else {
+            if !shifted
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b',')
+            {
+                return None;
+            }
+            let bytes = STANDARD_NO_PAD.decode(shifted.replace(',', "/")).ok()?;
+            if bytes.len() % 2 != 0 {
+                return None;
+            }
+            let units: Vec<u16> = bytes
+                .chunks_exact(2)
+                .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+                .collect();
+            out.push_str(&String::from_utf16(&units).ok()?);
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    Some(out)
 }
 
 /// A folder name as the server means it. The parser hands a quoted name
@@ -2257,6 +2315,33 @@ mod tests {
             assert_eq!(decode_name(&encode_name(name)), name);
         }
         assert_eq!(encode_name("Entwürfe"), "Entw&APw-rfe");
+    }
+
+    #[test]
+    fn a_name_that_is_not_modified_utf7_is_kept_as_the_server_sent_it() {
+        // Each of these used to abort the app while the folder list loaded.
+        for raw in [
+            "Q&A - Archive",
+            "Tom&Jerry",
+            "Kunden &AOk",
+            "&Jjo!-",
+            "&A-",
+            "&2D0-",
+        ] {
+            assert_eq!(decode_name(raw), raw);
+            // Asked for again exactly as listed, so the folder still opens.
+            assert_eq!(encode_name(raw), raw);
+        }
+    }
+
+    #[test]
+    fn modified_utf7_decodes_as_rfc_3501_describes() {
+        assert_eq!(decode_mutf7("&ZeVnLIqe-").as_deref(), Some("日本語"));
+        assert_eq!(decode_mutf7("Mail & Co").as_deref(), None);
+        assert_eq!(decode_mutf7("Mail &- Co").as_deref(), Some("Mail & Co"));
+        assert_eq!(decode_mutf7("&2D3eAQ-").as_deref(), Some("😁"));
+        // A lone surrogate is not text.
+        assert_eq!(decode_mutf7("&2D0-"), None);
     }
 
     fn open_folder(read_only: bool, permanent: Option<&[&str]>) -> Selected {

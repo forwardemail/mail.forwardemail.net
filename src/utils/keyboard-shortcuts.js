@@ -6,6 +6,7 @@
  */
 
 import hotkeys from 'hotkeys-js';
+import { isTauriDesktop } from './platform.js';
 
 const STORAGE_KEY = 'keyboard_shortcuts';
 
@@ -67,9 +68,11 @@ const DEFAULT_SHORTCUTS = {
 
   // Search & Filter
   'ctrl+k': { action: 'quick-filter', label: 'Quick Filter / folder search' },
-  'ctrl+=': { action: 'zoom-in', label: 'Larger message text' },
-  'ctrl+-': { action: 'zoom-out', label: 'Smaller message text' },
-  'ctrl+0': { action: 'zoom-reset', label: 'Message text at normal size' },
+  // Desktop app only: in a browser these keys zoom the page, which people
+  // rely on and the app must not take from them.
+  'ctrl+=': { action: 'zoom-in', label: 'Larger message text', desktopOnly: true },
+  'ctrl+-': { action: 'zoom-out', label: 'Smaller message text', desktopOnly: true },
+  'ctrl+0': { action: 'zoom-reset', label: 'Message text at normal size', desktopOnly: true },
   'ctrl+f': {
     action: 'find-in-message',
     label: 'Find text in the open message (searches the mailbox when none is open)',
@@ -297,6 +300,7 @@ class KeyboardShortcutManager {
 
     Object.entries(this.shortcuts).forEach(([combo, shortcut]) => {
       if (shortcut.sequence) return; // handled by sequence listener
+      if (!this.offeredHere(shortcut)) return;
       const normalizedCombo = this.normalizeShortcut(combo);
       const handler = (event) => {
         if (!this.enabled || this.captureInProgress) return;
@@ -427,6 +431,11 @@ class KeyboardShortcutManager {
     return /^f\d{1,2}$/.test(parts[parts.length - 1]);
   }
 
+  /** False for a desktop-only shortcut outside the desktop app. */
+  offeredHere(shortcut) {
+    return !shortcut?.desktopOnly || Boolean(isTauriDesktop);
+  }
+
   /**
    * Get all shortcuts as a list (for help dialog)
    */
@@ -435,6 +444,7 @@ class KeyboardShortcutManager {
 
     for (const [key, shortcut] of Object.entries(this.shortcuts)) {
       if (this.isMac && this.isFunctionKeyCombo(key)) continue;
+      if (!this.offeredHere(shortcut)) continue;
       list.push({
         key: this.formatKey(key),
         originalKey: key,
@@ -584,6 +594,7 @@ class KeyboardShortcutManager {
     for (const [combo, shortcut] of Object.entries(this.shortcuts)) {
       // (a shortcut nothing listens for prevents nothing here either)
       if (shortcut.sequence || !this.handlers.has(shortcut.action)) continue;
+      if (!this.offeredHere(shortcut)) continue;
       const parts = this.normalizeShortcut(combo).split('+');
       const key = parts.pop();
       const shift = parts.includes('shift');

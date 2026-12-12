@@ -866,6 +866,39 @@ describe('sweeping a folder on a custom server', () => {
   });
 });
 
+describe('a message from a custom server in an older charset', () => {
+  const IMAP = 'imap@x.test';
+
+  it('reads the text from the bytes and keeps no copy of them', async () => {
+    const folder = 'Latin1';
+    const id = 'imap-1-41-TGF0aW4x';
+    table('messages').set(keyOf([IMAP, id]), { id, account: IMAP, folder, date: 1 });
+    // "Grüße aus Köln" in ISO-8859-1, sent 8bit: ü, ß and ö are single bytes
+    // that are not valid UTF-8.
+    const head =
+      'From: Jörg <joerg@example.de>\r\nTo: ada@example.org\r\nSubject: Hallo\r\n' +
+      'MIME-Version: 1.0\r\nContent-Type: text/plain; charset=iso-8859-1\r\n' +
+      'Content-Transfer-Encoding: 8bit\r\n\r\n';
+    const bytes = new Uint8Array([
+      ...new TextEncoder().encode(head),
+      ...[0x47, 0x72, 0xfc, 0xdf, 0x65, 0x20, 0x61, 0x75, 0x73, 0x20],
+      ...[0x4b, 0xf6, 0x6c, 0x6e, 0x0d, 0x0a],
+    ]);
+    relayHook = (method) =>
+      method === 'getMessage'
+        ? { id, folder, raw: new TextDecoder().decode(bytes), rawBytes: bytes }
+        : { rows: [], total: 0 };
+
+    await runTask({ type: 'bodies', folder, limit: 10, account: IMAP });
+
+    const cached = table('messageBodies').get(keyOf([IMAP, id]));
+    expect(cached?.textContent || cached?.body).toContain('Grüße aus Köln');
+    expect(cached?.meta).toBeTruthy();
+    expect((cached?.meta as Row).rawBytes).toBeUndefined();
+    relayHook = null;
+  });
+});
+
 describe('bodies pass', () => {
   it('keeps going past a message that fails and does not retry it on the next pass', async () => {
     const folder = 'Bodies';

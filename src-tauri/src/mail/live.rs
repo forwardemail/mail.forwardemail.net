@@ -18,7 +18,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_imap::extensions::idle::IdleResponse;
 use base64::Engine;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -35,7 +34,7 @@ use tokio_rustls::rustls::{
 use tokio_rustls::TlsConnector;
 
 use super::imap::{self, SearchQuery, Session};
-use super::{lean, oauth, smtp};
+use super::{lean, oauth, smtp, watch};
 
 const USER: &str = "testuser";
 const PASSWORD: &str = "testpass";
@@ -1099,9 +1098,7 @@ fn hears_about_new_mail_while_parked_on_the_inbox() {
         let mut session = fresh().await;
         imap::examine(&mut session, "INBOX").await.unwrap();
 
-        // As watch.rs does it.
-        let mut idle = session.into_inner().idle();
-        idle.init().await.expect("the server accepted IDLE");
+        // The round watch.rs runs.
         let arrives = tokio::spawn(async {
             tokio::time::sleep(Duration::from_millis(300)).await;
             control(
@@ -1111,16 +1108,13 @@ fn hears_about_new_mail_while_parked_on_the_inbox() {
             )
             .await;
         });
-        let response = {
-            let (wait, _keep_waiting) = idle.wait_with_timeout(Duration::from_secs(15));
-            wait.await.unwrap()
-        };
+        let heard = watch::idle_round(&mut session, Duration::from_secs(15))
+            .await
+            .expect("the server accepted IDLE and DONE");
         arrives.await.unwrap();
-        assert!(matches!(response, IdleResponse::NewData(_)), "{response:?}");
+        assert!(heard.contains(&watch::Said::Change));
 
         // The same connection is usable again once the wait is over.
-        let mut session: imap::Session =
-            idle.done().await.expect("the server accepted DONE").into();
         let page = imap::rows(&mut session, "INBOX", 1, 1, &counter())
             .await
             .unwrap();

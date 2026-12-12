@@ -26,6 +26,7 @@ import {
   toClientPath,
   toServerPath,
   personalPrefix,
+  withKnownSpecialUse,
   type EngineFolder,
   type EngineRow,
   type ImapMessageRef,
@@ -167,7 +168,6 @@ export class UnsupportedForAccountError extends Error {
   }
 }
 
-const TRASH_NAMES = /^(trash|deleted items|deleted messages|deleted|bin)$/i;
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
@@ -208,7 +208,7 @@ export class ImapBackend implements MailBackend, MailReads {
       this.changedCounts.clear();
       this.loadingFolders = this.run<EngineFolder[]>('imap_folders')
         .then((list) => {
-          this.folders = Array.isArray(list) ? list : [];
+          this.folders = withKnownSpecialUse(Array.isArray(list) ? list : []);
           return this.folders;
         })
         .finally(() => {
@@ -248,9 +248,8 @@ export class ImapBackend implements MailBackend, MailReads {
 
   private async trashPath(): Promise<string | null> {
     const folders = await this.knownFolders();
-    const trash =
-      folders.find((f) => f.specialUse === 'trash') ||
-      folders.find((f) => TRASH_NAMES.test(toClientPath(f.path, f.delimiter || '/')));
+    // Marked by the server, or found by its name (withKnownSpecialUse).
+    const trash = folders.find((f) => f.specialUse === 'trash');
     return trash ? trash.path : null;
   }
 
@@ -520,7 +519,6 @@ export class ImapBackend implements MailBackend, MailReads {
     return folders
       .filter((f) => f.selectable && f.specialUse !== 'trash' && f.specialUse !== 'junk')
       .map((f) => folderToRecord(f).path)
-      .filter((path) => !TRASH_NAMES.test(path))
       .slice(0, MAX_SEARCH_FOLDERS);
   }
 
@@ -615,10 +613,18 @@ export class ImapBackend implements MailBackend, MailReads {
       uid: ref.uid,
       folder: ref.folder,
       subject: parsed.subject,
-      // The reader takes a message's source as text.
+      // Text for the callers that search or show the source. Decoding it
+      // as UTF-8 breaks any part in another 8-bit charset, so the reader
+      // parses `rawBytes` instead; it is never stored.
       raw: new TextDecoder().decode(bytes),
+      rawBytes: bytes,
       nodemailer: metaFromHeader(parsed),
     };
+  }
+
+  /** The message's source exactly as the server stores it, for saving as .eml. */
+  async sourceBytes(id: MessageId): Promise<Uint8Array> {
+    return this.messageBytes(id, true);
   }
 
   /** One attachment of a message, by the section number its marker named. */
@@ -908,9 +914,8 @@ export class ImapBackend implements MailBackend, MailReads {
   /** The server's Drafts folder as the app names it, or the name given when it has none. */
   private async draftsFolder(fallback: string): Promise<string> {
     const folders = await this.knownFolders();
-    const drafts =
-      folders.find((f) => f.specialUse === 'drafts') ||
-      folders.find((f) => /^(inbox[./])?drafts?$/i.test(toClientPath(f.path, f.delimiter || '/')));
+    // Marked by the server, or found by its name (withKnownSpecialUse).
+    const drafts = folders.find((f) => f.specialUse === 'drafts');
     return drafts ? folderToRecord(drafts).path : fallback;
   }
 

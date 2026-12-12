@@ -445,21 +445,12 @@ async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
     ))
 }
 
-/// Where the filter service is, when it is not on the mail server's own
-/// name at the usual port.
-#[derive(Default, Clone, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Place {
-    #[serde(default)]
-    pub host: Option<String>,
-    #[serde(default)]
-    pub port: Option<u16>,
-}
-
 type Secure = Conn<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>;
 
-/// Connect, secure the connection and sign in.
-async fn open(settings: &ImapSettings, place: &Place) -> Result<(Secure, Offered), MailError> {
+/// Connect, secure the connection and sign in. The filter service is always
+/// the one on the mail server's own name: the password is never sent to any
+/// other host.
+async fn open(settings: &ImapSettings) -> Result<(Secure, Offered), MailError> {
     settings.validate()?;
     if settings.auth != Auth::Password {
         return Err(MailError::new(
@@ -467,26 +458,12 @@ async fn open(settings: &ImapSettings, place: &Place) -> Result<(Secure, Offered
             "Filters on the server need an account that signs in with a password",
         ));
     }
-    let own_host = settings.host.trim();
-    let host = place
-        .host
-        .as_deref()
-        .map(str::trim)
-        .filter(|h| !h.is_empty())
-        .unwrap_or(own_host);
-    if !net::valid_host(host) {
-        return Err(MailError::input("That is not a valid server name"));
-    }
-    let port = place.port.unwrap_or(DEFAULT_PORT);
-    let stream = net::connect_plain(host, port, settings.allow_local).await?;
+    let host = settings.host.trim();
+    let stream = net::connect_plain(host, DEFAULT_PORT, settings.allow_local).await?;
     let stream = ready_for_tls(stream).await?;
-    // A certificate the user chose to trust for the mail server is also
-    // trusted here when it is the same host showing the same certificate.
-    let trusted = settings
-        .trusted_cert
-        .as_deref()
-        .filter(|_| host.eq_ignore_ascii_case(own_host));
-    let stream = net::upgrade(host, stream, trusted).await?;
+    // A certificate the user chose to trust for the mail server is trusted
+    // here too: it is the same host, and it must show the same certificate.
+    let stream = net::upgrade(host, stream, settings.trusted_cert.as_deref()).await?;
     sign_in(stream, &settings.username, &settings.password).await
 }
 
@@ -623,8 +600,8 @@ pub(super) async fn remove<S: AsyncRead + AsyncWrite + Unpin>(
     Ok(())
 }
 
-pub async fn list(settings: &ImapSettings, place: &Place) -> Result<Listing, MailError> {
-    let (mut conn, offered) = open(settings, place).await?;
+pub async fn list(settings: &ImapSettings) -> Result<Listing, MailError> {
+    let (mut conn, offered) = open(settings).await?;
     let result = scripts(&mut conn).await;
     goodbye(&mut conn).await;
     Ok(Listing {
@@ -633,8 +610,8 @@ pub async fn list(settings: &ImapSettings, place: &Place) -> Result<Listing, Mai
     })
 }
 
-pub async fn read(settings: &ImapSettings, place: &Place, name: &str) -> Result<String, MailError> {
-    let (mut conn, _) = open(settings, place).await?;
+pub async fn read(settings: &ImapSettings, name: &str) -> Result<String, MailError> {
+    let (mut conn, _) = open(settings).await?;
     let result = get(&mut conn, name).await;
     goodbye(&mut conn).await;
     result
@@ -642,19 +619,18 @@ pub async fn read(settings: &ImapSettings, place: &Place, name: &str) -> Result<
 
 pub async fn save(
     settings: &ImapSettings,
-    place: &Place,
     name: &str,
     content: &str,
     activate: bool,
 ) -> Result<(), MailError> {
-    let (mut conn, _) = open(settings, place).await?;
+    let (mut conn, _) = open(settings).await?;
     let result = put(&mut conn, name, content, activate).await;
     goodbye(&mut conn).await;
     result
 }
 
-pub async fn delete(settings: &ImapSettings, place: &Place, name: &str) -> Result<(), MailError> {
-    let (mut conn, _) = open(settings, place).await?;
+pub async fn delete(settings: &ImapSettings, name: &str) -> Result<(), MailError> {
+    let (mut conn, _) = open(settings).await?;
     let result = remove(&mut conn, name).await;
     goodbye(&mut conn).await;
     result

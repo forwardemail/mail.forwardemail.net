@@ -216,6 +216,58 @@ describe('folders', () => {
     expect(folders[0]).toMatchObject({ total: 3, unseen_count: 1, uid_validity: 7 });
   });
 
+  it('names the special folders of a server that marks none', async () => {
+    // Apple's iCloud-style names on a server without SPECIAL-USE, with a
+    // user's own "Trash" deeper down that must not be taken for the bin.
+    const unmarked = [
+      { path: 'INBOX', delimiter: '/', selectable: true },
+      { path: 'Deleted Messages', delimiter: '/', selectable: true },
+      { path: 'Sent Messages', delimiter: '/', selectable: true },
+      { path: 'Junk', delimiter: '/', selectable: true },
+      { path: 'Archives', delimiter: '/', selectable: true },
+      { path: 'Clients/Trash', delimiter: '/', selectable: true },
+    ];
+    engine.mockImplementation(async (cmd: string) =>
+      cmd === 'mail_open' ? 'h' : cmd === 'imap_folders' ? unmarked : undefined,
+    );
+    const backend = new ImapBackend(ALICE);
+
+    const folders = await backend.listFolders();
+    const use = Object.fromEntries(folders.map((f) => [f.path, f.specialUse ?? null]));
+    expect(use).toEqual({
+      INBOX: null,
+      'Deleted Messages': '\\Trash',
+      'Sent Messages': '\\Sent',
+      Junk: '\\Junk',
+      Archives: '\\Archive',
+      'Clients/Trash': null,
+    });
+
+    // Delete goes to the bin the server has, not a "Trash" it never made.
+    await backend.deleteMessage(imapMessageId({ uidValidity: 7, uid: 12, folder: 'INBOX' }));
+    expect(callsTo('imap_move_many')[0][1]).toMatchObject({ destination: 'Deleted Messages' });
+  });
+
+  it("keeps the server's own markers over a folder that only has the name", async () => {
+    const marked = [
+      { path: 'INBOX', delimiter: '.', selectable: true },
+      { path: 'INBOX.Trash', delimiter: '.', selectable: true },
+      { path: 'INBOX.Bin', delimiter: '.', specialUse: 'trash', selectable: true },
+      { path: 'INBOX.Drafts', delimiter: '.', selectable: true },
+    ];
+    engine.mockImplementation(async (cmd: string) =>
+      cmd === 'mail_open' ? 'h' : cmd === 'imap_folders' ? marked : undefined,
+    );
+    const folders = await new ImapBackend(ALICE).listFolders();
+    const use = Object.fromEntries(folders.map((f) => [f.path, f.specialUse ?? null]));
+    expect(use).toEqual({
+      INBOX: null,
+      'INBOX/Trash': null,
+      'INBOX/Bin': '\\Trash',
+      'INBOX/Drafts': '\\Drafts',
+    });
+  });
+
   it('makes a new folder under INBOX on a server that keeps every folder there', async () => {
     // Courier: a folder at the top level is refused with "Invalid mailbox name".
     const courier = [

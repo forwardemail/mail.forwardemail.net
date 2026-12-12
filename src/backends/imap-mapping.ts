@@ -251,6 +251,45 @@ export const toServerPath = (clientPath: string, delimiter: string): string =>
   delimiter && delimiter !== '/' ? clientPath.split('/').join(delimiter) : clientPath;
 
 /**
+ * The names mail apps give their special folders: Thunderbird, Apple Mail,
+ * Outlook and the webmail of the big providers.
+ */
+const KNOWN_NAMES: Array<[string, RegExp]> = [
+  ['trash', /^(trash|deleted items|deleted messages|deleted|bin)$/i],
+  ['junk', /^(junk|junk e-?mail|spam|bulk mail)$/i],
+  ['sent', /^(sent|sent items|sent messages|sent mail)$/i],
+  ['drafts', /^drafts?$/i],
+  ['archive', /^archives?$/i],
+];
+
+/**
+ * Folders with a special use filled in from their names, for a server that
+ * marks none of that kind (the markers, RFC 6154, are optional). Without it
+ * the app and the backend disagreed: Delete moved mail to a "Trash" folder
+ * that did not exist on a server whose bin is "Deleted Messages".
+ *
+ * Only a folder at the top, or right under the INBOX that holds every
+ * folder on some servers, is taken: "Clients/Trash" is the user's own.
+ */
+export function withKnownSpecialUse(folders: EngineFolder[]): EngineFolder[] {
+  const marked = new Set(folders.map((f) => f.specialUse).filter(Boolean));
+  const chosen = new Map<string, string>();
+  for (const [use, names] of KNOWN_NAMES) {
+    if (marked.has(use)) continue;
+    const found = folders.find((f) => {
+      if (!f.selectable || f.specialUse || [...chosen.values()].includes(f.path)) return false;
+      const parts = f.delimiter ? f.path.split(f.delimiter) : [f.path];
+      const top = parts.length === 1 || (parts.length === 2 && parts[0].toUpperCase() === 'INBOX');
+      return top && names.test(parts[parts.length - 1]);
+    });
+    if (found) chosen.set(use, found.path);
+  }
+  if (!chosen.size) return folders;
+  const useOf = new Map([...chosen].map(([use, path]) => [path, use]));
+  return folders.map((f) => (useOf.has(f.path) ? { ...f, specialUse: useOf.get(f.path) } : f));
+}
+
+/**
  * Where this account's own folders go, when that is not the top level.
  *
  * Some servers (Courier, and Cyrus or Dovecot set up that way) keep every

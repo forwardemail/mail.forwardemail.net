@@ -259,10 +259,10 @@
     let found: MailRoute;
     try {
       found = await findMailRoute(address);
-    } catch (error) {
-      // Too many lookups in a minute.
-      submitError = (error as Error)?.message || 'Your address could not be checked.';
-      return;
+    } catch {
+      // Too many lookups in a minute, or no answer: the user picks, as for
+      // an address the lookup could not place.
+      found = 'unknown';
     } finally {
       routeBusy = false;
     }
@@ -626,10 +626,20 @@
     </Card.Header>
 
     <Card.Content>
-      {#if twoStep && step === 'password' && route === 'unknown'}
-        <p class="mb-2 text-center text-xs text-muted-foreground" data-testid="route-unknown">
-          Could not tell where this address's email is handled. Choose your account:
-        </p>
+      {#if twoStep && step === 'password' && (route === 'unknown' || route === 'other')}
+        <!-- Also for "other": a Forward Email domain can have another
+             provider's filter as its mail exchanger, and its owner must
+             still be able to sign in to Forward Email. -->
+        {#if route === 'unknown'}
+          <p class="mb-2 text-center text-xs text-muted-foreground" data-testid="route-unknown">
+            Could not tell where this address's email is handled. Choose your account:
+          </p>
+        {:else}
+          <p class="mb-2 text-center text-xs text-muted-foreground" data-testid="route-other">
+            This address's email looks to be handled by another provider. If it is a Forward Email
+            account, choose Forward Email:
+          </p>
+        {/if}
         <div
           role="radiogroup"
           aria-label="Which account"

@@ -123,12 +123,24 @@ impl Origin {
         })
     }
 
-    fn base(&self) -> Uri {
-        let authority = if self.port == 443 {
-            self.host.clone()
+    /// The host and port as written in an address or a Host header. An IPv6
+    /// address goes in brackets there (RFC 3986 3.2.2): left bare, its colons
+    /// read as a port, and building the address failed.
+    fn authority(&self) -> String {
+        let host = if self.host.contains(':') {
+            format!("[{}]", self.host)
         } else {
-            format!("{}:{}", self.host, self.port)
+            self.host.clone()
         };
+        if self.port == 443 {
+            host
+        } else {
+            format!("{host}:{}", self.port)
+        }
+    }
+
+    fn base(&self) -> Uri {
+        let authority = self.authority();
         Uri::builder()
             .scheme("https")
             .authority(authority)
@@ -1019,11 +1031,7 @@ async fn send(
     parts.uri = path
         .parse()
         .map_err(|_| MailError::input("That is not a valid path"))?;
-    let host_header = if origin.port == 443 {
-        origin.host.clone()
-    } else {
-        format!("{}:{}", origin.host, origin.port)
-    };
+    let host_header = origin.authority();
     parts.headers.insert(
         header::HOST,
         host_header
@@ -1322,6 +1330,32 @@ mod tests {
             auth: DavAuth::Password,
             allow_local: false,
         }
+    }
+
+    #[test]
+    fn an_ipv6_server_address_is_written_back_with_its_brackets() {
+        // Typed by the user, or in a redirect's Location: either used to
+        // abort the app while the base address was built.
+        for (typed, base) in [
+            ("https://[2001:db8::7]/dav/", "https://[2001:db8::7]/"),
+            (
+                "https://[2001:db8::7]:8443/dav/",
+                "https://[2001:db8::7]:8443/",
+            ),
+            (
+                "https://[::ffff:203.0.113.9]/",
+                "https://[::ffff:203.0.113.9]/",
+            ),
+        ] {
+            let origin = Origin::of(&typed.parse().unwrap()).unwrap();
+            assert_eq!(origin.base().to_string(), base);
+        }
+        let origin = Origin::of(&"https://[2001:db8::7]:8443/".parse().unwrap()).unwrap();
+        // Connecting and checking the certificate use the bare address.
+        assert_eq!(origin.host, "2001:db8::7");
+        assert_eq!(origin.authority(), "[2001:db8::7]:8443");
+        let origin = Origin::of(&"https://dav.example.com:8443/".parse().unwrap()).unwrap();
+        assert_eq!(origin.authority(), "dav.example.com:8443");
     }
 
     #[test]

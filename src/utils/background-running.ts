@@ -13,20 +13,22 @@ const CLOSE_TO_TRAY_KEY = 'close_to_tray';
 
 export const backgroundRunningSupported = (): boolean => Boolean(isTauriDesktop);
 
-export const closeToTrayEnabled = (): boolean => Local.get(CLOSE_TO_TRAY_KEY) === 'true';
+/**
+ * On unless the user turned it off: the desktop app has always hidden its
+ * window on close, and people rely on mail still arriving after that.
+ */
+export const closeToTrayEnabled = (): boolean => Local.get(CLOSE_TO_TRAY_KEY) !== 'false';
 
-/** Tell the app shell what closing the window should do. It forgets between launches. */
-export async function applyCloseToTray(): Promise<void> {
+export function setCloseToTray(enabled: boolean): void {
   if (!backgroundRunningSupported()) return;
-  await invoke('set_close_to_tray', { enabled: closeToTrayEnabled() });
-}
-
-export async function setCloseToTray(enabled: boolean): Promise<void> {
-  if (!backgroundRunningSupported()) return;
-  // The shell first: a choice it refused must not be remembered as made.
-  await invoke('set_close_to_tray', { enabled });
   Local.set(CLOSE_TO_TRAY_KEY, enabled ? 'true' : 'false');
 }
+
+/**
+ * What closing the main window does. Quitting goes the way Quit in the
+ * menu does, so a message still inside its undo time is sent first.
+ */
+export const closeAction = (): 'hide' | 'quit' => (closeToTrayEnabled() ? 'hide' : 'quit');
 
 /** Whether the system is set to start the app at sign-in. Null when it cannot say. */
 export async function getStartAtLogin(): Promise<boolean | null> {

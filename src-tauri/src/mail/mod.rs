@@ -1006,13 +1006,10 @@ pub async fn sieve_list(
     window: WebviewWindow,
     state: State<'_, MailState>,
     handle: String,
-    place: Option<sieve::Place>,
 ) -> Result<sieve::Listing, MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
-    state
-        .sign_in(sieve::list(&account.settings, &place.unwrap_or_default()))
-        .await
+    state.sign_in(sieve::list(&account.settings)).await
 }
 
 #[tauri::command]
@@ -1020,18 +1017,11 @@ pub async fn sieve_read(
     window: WebviewWindow,
     state: State<'_, MailState>,
     handle: String,
-    place: Option<sieve::Place>,
     name: String,
 ) -> Result<String, MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
-    state
-        .sign_in(sieve::read(
-            &account.settings,
-            &place.unwrap_or_default(),
-            &name,
-        ))
-        .await
+    state.sign_in(sieve::read(&account.settings, &name)).await
 }
 
 /// Store a filter script and, with `activate`, make it the one that runs.
@@ -1040,7 +1030,6 @@ pub async fn sieve_save(
     window: WebviewWindow,
     state: State<'_, MailState>,
     handle: String,
-    place: Option<sieve::Place>,
     name: String,
     content: String,
     activate: bool,
@@ -1048,13 +1037,7 @@ pub async fn sieve_save(
     main_only(&window)?;
     let account = state.account(&handle).await?;
     state
-        .sign_in(sieve::save(
-            &account.settings,
-            &place.unwrap_or_default(),
-            &name,
-            &content,
-            activate,
-        ))
+        .sign_in(sieve::save(&account.settings, &name, &content, activate))
         .await
 }
 
@@ -1063,18 +1046,11 @@ pub async fn sieve_delete(
     window: WebviewWindow,
     state: State<'_, MailState>,
     handle: String,
-    place: Option<sieve::Place>,
     name: String,
 ) -> Result<(), MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
-    state
-        .sign_in(sieve::delete(
-            &account.settings,
-            &place.unwrap_or_default(),
-            &name,
-        ))
-        .await
+    state.sign_in(sieve::delete(&account.settings, &name)).await
 }
 
 /// Sign in to an outgoing server and out again, to check settings.

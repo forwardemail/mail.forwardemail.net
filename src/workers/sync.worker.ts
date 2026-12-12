@@ -1970,12 +1970,21 @@ async function fetchAndCacheBodyWithOptions(account, folder, msg, options = {}) 
 
   const requestPromise = (async () => {
     // A locked PGP copy is decrypted where it is: the ciphertext is the same.
-    const result = lockedCopy
+    const fetched = lockedCopy
       ? {
           ...((lockedCopy as { meta?: Record<string, unknown> }).meta || {}),
           raw: lockedCopy.raw,
         }
       : await downloadDetail();
+    // The source as bytes, from a custom IMAP server. Parsed from these, a
+    // part in an 8-bit charset other than UTF-8 keeps its text. Not stored:
+    // the record below goes into the cache as the message's meta.
+    const rawBytes = fetched?.rawBytes instanceof Uint8Array ? fetched.rawBytes : null;
+    let result = fetched;
+    if (rawBytes) {
+      result = { ...fetched };
+      delete result.rawBytes;
+    }
     const raw = result?.raw;
     let body = '';
     let textContent = '';
@@ -2063,7 +2072,7 @@ async function fetchAndCacheBodyWithOptions(account, folder, msg, options = {}) 
           return { id: apiId, folder, pgpLocked: true, raw, meta: result };
         }
       } else {
-        const parsed = await parseRawMessage(raw);
+        const parsed = await parseRawMessage(rawBytes || raw);
         if (parsed) {
           body = parsed.body;
           textContent = parsed.textContent;

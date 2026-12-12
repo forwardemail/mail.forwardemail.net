@@ -8,12 +8,12 @@
 
 use std::time::Duration;
 
-use async_imap::extensions::idle::IdleResponse;
 use async_imap::imap_proto::Response;
 use async_imap::types::UnsolicitedResponse;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+use super::command;
 use super::error::MailError;
 use super::imap::{self, ImapSettings};
 
@@ -39,7 +39,7 @@ struct Changed<'a> {
 
 /// What one thing the server said means for the app.
 #[derive(Clone, Copy, PartialEq)]
-enum Said {
+pub(super) enum Said {
     /// "Still here" and the like.
     Nothing,
     Flags,
@@ -50,6 +50,7 @@ enum Said {
 fn said(response: &Response<'_>) -> Said {
     match response {
         Response::Fetch(..) => Said::Flags,
+        Response::Continue { .. } => Said::Nothing,
         Response::Data {
             status: async_imap::imap_proto::Status::Ok,
             ..
@@ -58,20 +59,97 @@ fn said(response: &Response<'_>) -> Said {
     }
 }
 
-/// What the server said during one wait: None for nothing, otherwise
-/// whether it was only about flags. The wait ends on the first thing said;
-/// the rest of a burst, and anything said while the wait was being ended,
-/// is queued on the session and read here, so a new message right after a
-/// flag change is not taken for another flag change, nor missed.
-fn what_was_said(first: Option<&Response<'_>>, session: &imap::Session) -> Option<bool> {
-    let mut all: Vec<Said> = first.map(said).into_iter().collect();
+/// One IDLE round on the open folder: start it, wait up to `wait` for the
+/// server to say something, and end it. Returns what was said, including the
+/// rest of a burst that arrived while the round was being ended, so a new
+/// message right after a flag change is not taken for another flag change.
+///
+/// The library's own IDLE start reads the text of a refusal with unwrap, so
+/// a server that answered a bare "BAD" aborted the app, and it waited out
+/// the whole time limit on a "NO". Here a refusal is an ordinary error.
+pub(super) async fn idle_round(
+    session: &mut imap::Session,
+    wait: Duration,
+) -> Result<Vec<Said>, MailError> {
+    let mut heard: Vec<Said> = Vec::new();
+    // Whatever the server said before this round, on the session's queue.
     while let Ok(next) = session.unsolicited_responses.try_recv() {
-        all.push(match next {
+        heard.push(match next {
             UnsolicitedResponse::Other(data) => said(data.parsed()),
             _ => Said::Change,
         });
     }
-    flags_only(&all)
+
+    let id = imap::timed(
+        imap::LOGIN_TIMEOUT,
+        "watching the inbox",
+        session.run_command("IDLE"),
+    )
+    .await?;
+    imap::timed(imap::LOGIN_TIMEOUT, "watching the inbox", async {
+        loop {
+            let line = command::read(session).await?;
+            let parsed = line.parsed();
+            if let Response::Continue { .. } = parsed {
+                return Ok::<(), MailError>(());
+            }
+            if let Some(verdict) = command::last_line(parsed, &id) {
+                verdict?;
+                return Err(MailError::new(
+                    "server",
+                    "The server ended the watch before it began",
+                ));
+            }
+            heard.push(said(parsed));
+        }
+    })
+    .await?;
+
+    // Some(true) when the server ended IDLE itself, which needs no DONE.
+    let waited = tokio::time::timeout(wait, async {
+        loop {
+            let line = command::read(session).await?;
+            let parsed = line.parsed();
+            if let Some(verdict) = command::last_line(parsed, &id) {
+                verdict?;
+                return Ok::<bool, MailError>(true);
+            }
+            match said(parsed) {
+                Said::Nothing => continue,
+                other => {
+                    heard.push(other);
+                    return Ok(false);
+                }
+            }
+        }
+    })
+    .await;
+    let ended_by_server = match waited {
+        Err(_) => false,
+        Ok(result) => result?,
+    };
+    if ended_by_server {
+        return Ok(heard);
+    }
+
+    imap::timed(
+        imap::LOGIN_TIMEOUT,
+        "watching the inbox",
+        session.run_command_untagged("DONE"),
+    )
+    .await?;
+    imap::timed(imap::LOGIN_TIMEOUT, "watching the inbox", async {
+        loop {
+            let line = command::read(session).await?;
+            let parsed = line.parsed();
+            if let Some(verdict) = command::last_line(parsed, &id) {
+                return verdict;
+            }
+            heard.push(said(parsed));
+        }
+    })
+    .await?;
+    Ok(heard)
 }
 
 /// None when nothing was said, otherwise whether it was all about flags.
@@ -124,24 +202,10 @@ async fn watch(
     *was_connected = true;
 
     loop {
-        let mut idle = session.into_inner().idle();
-        imap::timed(imap::LOGIN_TIMEOUT, "watching the inbox", idle.init()).await?;
-        let response = {
-            // Dropping the second value would end the wait at once.
-            let (wait, _keep_waiting) = idle.wait_with_timeout(IDLE_FOR);
-            wait.await
-        };
-        session = imap::timed(imap::LOGIN_TIMEOUT, "watching the inbox", idle.done())
-            .await?
-            .into();
+        let heard = idle_round(&mut session, IDLE_FOR).await?;
         // A full round trip worked, so the next failure starts from a short wait.
         *retry = FIRST_RETRY;
-        let response = response?;
-        let first = match &response {
-            IdleResponse::NewData(data) => Some(data.parsed()),
-            _ => None,
-        };
-        if let Some(flags_only) = what_was_said(first, &session) {
+        if let Some(flags_only) = flags_only(&heard) {
             tell(app, handle, flags_only);
         }
     }

@@ -3091,7 +3091,14 @@ export const downloadOriginal = async (msg) => {
   // encrypted one is downloaded as it reads, decrypted here, when it can be;
   // View original offers both.
   const { raw, decryptedRaw } = await loadOriginal(target);
-  const eml = decryptedRaw || raw;
+  let eml: string | Uint8Array = decryptedRaw || raw;
+  // Saved byte for byte where the server allows it, so a message in an
+  // 8-bit charset other than UTF-8 is not damaged by a round trip as text.
+  const backend = requireMailBackend(Local.get('email') || 'default');
+  const apiId = getMessageApiId(target);
+  if (!decryptedRaw && apiId && typeof backend.sourceBytes === 'function') {
+    eml = await backend.sourceBytes(apiId).catch(() => eml);
+  }
   if (!eml) {
     toastsRef?.show?.('Original message not available to download', 'error');
     return;

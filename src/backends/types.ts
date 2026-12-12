@@ -194,6 +194,13 @@ export interface MailBackend extends MailMutations, FolderOps {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   requestMessageList(query: object, opts?: ListRequestOptions): Promise<any>;
 
+  /**
+   * The message's source byte for byte, where the server hands it over that
+   * way. Text decoded as UTF-8 cannot be turned back into the original bytes
+   * of a message in another 8-bit charset, so a saved .eml uses this.
+   */
+  sourceBytes?(id: MessageId): Promise<Uint8Array>;
+
   readonly kind: BackendKind;
   /** The account this backend acts as. It never acts as another one. */
   readonly account: string;

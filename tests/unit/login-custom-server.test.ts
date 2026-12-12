@@ -394,6 +394,46 @@ describe('an address that could not be checked', () => {
   });
 });
 
+// A Forward Email domain behind another provider's spam filter has that
+// filter as its mail exchanger. Its owner could not reach Forward Email
+// sign-in at all, only the other server's form.
+describe('a Forward Email address whose mail exchanger is another provider', () => {
+  it('can still choose Forward Email, and the password goes only to the API', async () => {
+    await continueAs(KIM);
+    expect(byTestId('route-other')).not.toBeNull();
+    expect(document.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toMatch(
+      /Other email provider/,
+    );
+
+    button('Forward Email').click();
+    await settle();
+    expect(byTestId('imap-settings')).toBeNull();
+    type(passwordField()!, 'generated-password');
+    await submit();
+    expect(api).toHaveLength(1);
+    expect(commands()).toEqual(['mail_route', 'mail_autoconfig']);
+    expect(landed).toEqual(['/mailbox']);
+  });
+});
+
+describe('when the address cannot be looked up just now', () => {
+  beforeEach(() => {
+    engine = (cmd, args) => {
+      if (cmd === 'mail_route') throw new Error('Too many lookups. Try again in a minute.');
+      return world(cmd, args);
+    };
+  });
+
+  it('asks which account it is instead of stopping at the address', async () => {
+    await continueAs(KIM);
+    expect(byTestId('route-unknown')).not.toBeNull();
+    type(passwordField()!, 'generated-password');
+    await submit();
+    expect(api).toHaveLength(1);
+    expect(commands()).toEqual(['mail_route']);
+  });
+});
+
 describe('changing the address', () => {
   it('goes back to step one and forgets the password and servers', async () => {
     await continueAs(KIM);

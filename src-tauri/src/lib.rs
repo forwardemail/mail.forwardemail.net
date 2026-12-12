@@ -429,11 +429,6 @@ async fn set_shell_background(app: tauri::AppHandle, dark: bool) -> Result<(), S
     Ok(())
 }
 
-/// Whether closing the main window keeps the app running in the tray. Off
-/// until the app says otherwise from its settings (Settings, General).
-#[cfg(desktop)]
-static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(false);
-
 /// The launch argument a start at login passes, so the app comes up in the
 /// tray without a window in the user's way.
 #[cfg(desktop)]
@@ -443,17 +438,6 @@ const START_HIDDEN_ARG: &str = "--minimized";
 #[cfg(desktop)]
 fn starts_hidden<I: IntoIterator<Item = String>>(args: I) -> bool {
     args.into_iter().skip(1).any(|arg| arg == START_HIDDEN_ARG)
-}
-
-/// Sets whether closing the main window hides it and leaves the app running.
-#[cfg(desktop)]
-#[tauri::command]
-fn set_close_to_tray(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
-    if window.label() != "main" {
-        return Err("Only the main window can change this".to_string());
-    }
-    CLOSE_TO_TRAY.store(enabled, Ordering::SeqCst);
-    Ok(())
 }
 
 /// Whether the app is set to start when the user signs in to the computer.
@@ -1335,19 +1319,7 @@ pub fn run() {
             .plugin(tauri_plugin_autostart::init(
                 tauri_plugin_autostart::MacosLauncher::LaunchAgent,
                 Some(vec![START_HIDDEN_ARG]),
-            ))
-            // Closing the main window leaves the app in the tray when the
-            // user asked for that, so mail keeps arriving and scheduled
-            // messages still go out. Quit (menu, tray, Cmd+Q) still quits.
-            .on_window_event(|window, event| {
-                if window.label() != "main" || !CLOSE_TO_TRAY.load(Ordering::SeqCst) {
-                    return;
-                }
-                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
-            });
+            ));
 
         // tauri-plugin-window-state persists window size/position across
         // launches. Under the webdriver feature this causes problems on
@@ -1501,8 +1473,6 @@ pub fn run() {
             gpg::gpg_verify,
             #[cfg(desktop)]
             toggle_window_visibility,
-            #[cfg(desktop)]
-            set_close_to_tray,
             #[cfg(desktop)]
             get_start_at_login,
             #[cfg(desktop)]
@@ -1892,9 +1862,16 @@ mod start_hidden_tests {
     #[test]
     fn only_a_start_at_login_stays_in_the_tray() {
         assert!(starts_hidden(args(&["forward-email", "--minimized"])));
-        assert!(starts_hidden(args(&["forward-email", "mailto:a@b.example", "--minimized"])));
+        assert!(starts_hidden(args(&[
+            "forward-email",
+            "mailto:a@b.example",
+            "--minimized"
+        ])));
         assert!(!starts_hidden(args(&["forward-email"])));
-        assert!(!starts_hidden(args(&["forward-email", "mailto:a@b.example"])));
+        assert!(!starts_hidden(args(&[
+            "forward-email",
+            "mailto:a@b.example"
+        ])));
         // The program's own path is not an argument, whatever it is called.
         assert!(!starts_hidden(args(&["--minimized"])));
         // Nothing but the exact flag.

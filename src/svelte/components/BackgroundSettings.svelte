@@ -28,14 +28,9 @@
     });
   });
 
-  const changeCloseToTray = async (next: boolean) => {
-    try {
-      await setCloseToTray(next);
-      closeToTray = next;
-    } catch {
-      closeToTray = closeToTrayEnabled();
-      onToast?.('Could not change what closing the window does', 'error');
-    }
+  const changeCloseToTray = (next: boolean) => {
+    setCloseToTray(next);
+    closeToTray = closeToTrayEnabled();
   };
 
   const changeStartAtLogin = async (next: boolean) => {
@@ -71,6 +66,7 @@
       </label>
       <p class="text-sm text-muted-foreground">
         The app stays in the system tray or menu bar. Use Quit there, or in the menu, to stop it.
+        When this is off, closing the window quits the app.
       </p>
       {#if startAtLogin !== null}
         <label class="flex items-center gap-3">

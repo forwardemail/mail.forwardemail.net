@@ -43,6 +43,7 @@
 
 import { getAuthHeader, buildAliasAuthHeader } from './auth.ts';
 import { isTauri, isTauriDesktop, isTauriMobile, getPlatform } from './platform.js';
+import { closeAction } from './background-running';
 
 // ── Constants ──────────────────────────────────────────────────────────────
 
@@ -442,10 +443,18 @@ async function setupDesktopKeepAlive() {
 
     const win = getCurrentWindow();
 
-    // Intercept window close to hide instead of quit (keep in tray).
-    // A pending undo-send keeps running: hiding is not undo and not quit.
+    // Closing hides the window and leaves the app in the tray, unless the
+    // user turned that off (Settings, Running in the background). Then it
+    // quits the way Quit in the menu does, which sends a message still
+    // inside its undo time first; destroying the window here would not.
+    // A pending undo-send keeps running when hidden: hiding is not undo.
     await win.onCloseRequested(async (event) => {
       event.preventDefault();
+      if (closeAction() === 'quit') {
+        const { exit } = await import('@tauri-apps/plugin-process');
+        await exit(0);
+        return;
+      }
       await win.hide();
       try {
         globalThis.__fePendingSendHidden?.();

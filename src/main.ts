@@ -161,7 +161,6 @@ import {
 import { canFindInMessage, openFind } from './utils/find-in-message';
 import { undoLastMove } from './utils/undo-move';
 import { resetReaderZoom, stepReaderZoom, zoomLabel } from './utils/reader-zoom';
-import { applyCloseToTray } from './utils/background-running';
 import {
   threadingEnabled,
   sidebarOpen,
@@ -2536,7 +2535,6 @@ async function bootstrap() {
     applyTheme(getEffectiveSettingValue('theme'));
     applyDensity(getEffectiveSettingValue('list_density'));
     threadingEnabled.set(getEffectiveSettingValue('conversation_view') !== false);
-    void applyCloseToTray().catch(() => {});
     layoutPreviewEnabled.subscribe(applyLayoutPreview);
   } catch (error) {
     console.warn('[bootstrap] Early theme/density apply failed:', error);
