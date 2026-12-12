@@ -494,8 +494,19 @@ async function recordSentSideEffects(item, account, requestOptions, built = null
     try {
       if (transportForItem(item) !== 'forwardemail') {
         // Sent through the sending account's own server: the copy is that
-        // account's, and needs none of the API credentials checked below.
-        await saveSentCopyToFolder(item.emailData, sendingAccountFor(item), {}, built);
+        // account's. On a custom IMAP server it goes to that server. A
+        // Forward Email account with its own outgoing server files it
+        // through the API with its own login: with none given, the request
+        // would use whichever account is on screen by now, and the copy
+        // landed in that account's Sent folder.
+        const sending = sendingAccountFor(item);
+        let options = {};
+        if (!imapSettingsFor(sending)) {
+          const authHeader = getAuthHeaderForAccount(sending);
+          if (!authHeader) throw new Error(missingSenderMessage(sending));
+          options = { authHeader };
+        }
+        await saveSentCopyToFolder(item.emailData, sending, options, built);
       } else {
         const sender = senderFor(item);
         if (!sender) throw new Error(missingSenderMessage(item.sendAs));

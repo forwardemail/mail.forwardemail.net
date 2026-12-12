@@ -17,8 +17,10 @@ vi.mock('../../src/utils/platform.js', () => ({
 const probe = vi.hoisted(() => ({
   supported: true as boolean | null,
   answer: Promise.resolve(true),
+  mustBeOpaque: false,
 }));
 vi.mock('../../src/utils/frame-isolation-probe', () => ({
+  emailFrameMustBeOpaque: () => probe.mustBeOpaque,
   knownOpaqueFrameSupport: () => probe.supported,
   probeOpaqueFrameSupport: () => probe.answer,
 }));
@@ -31,6 +33,7 @@ afterEach(() => {
   platform.mobile = false;
   probe.supported = true;
   probe.answer = Promise.resolve(true);
+  probe.mustBeOpaque = false;
 });
 
 /** Post a message the way the sandboxed runtime would, from this iframe's window. */
@@ -210,6 +213,18 @@ describe('<EmailIframe /> sandbox', () => {
     const iframe = document.querySelector('iframe.fe-email-iframe') as HTMLIFrameElement;
     expect(iframe.getAttribute('sandbox')).toBe('allow-scripts allow-same-origin');
     expect(iframe.getAttribute('data-frame-isolation')).toBe('same-origin');
+  });
+
+  // A probe that ran out of time on a busy start says no for the whole page
+  // load. With a custom server's password in the mail engine, script in a
+  // same-origin frame could have used it.
+  it('stays opaque, whatever the probe said, when the mail engine holds a password', () => {
+    probe.supported = false;
+    probe.mustBeOpaque = true;
+    render(EmailIframe, { props: { html: '<p>hi</p>', messageId: 'sb5' } });
+    const iframe = document.querySelector('iframe.fe-email-iframe') as HTMLIFrameElement;
+    expect(iframe.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(iframe.getAttribute('data-frame-isolation')).toBe('opaque');
   });
 
   it('rebuilds the frame with allow-same-origin when the probe says no', async () => {

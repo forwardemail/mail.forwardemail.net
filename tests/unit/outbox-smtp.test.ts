@@ -31,8 +31,11 @@ vi.mock('../../src/utils/remote', () => ({
 }));
 vi.mock('../../src/utils/auth', () => ({
   getAuthHeader: () => '',
-  getAuthHeaderForAccount: (email: string) =>
-    h.accounts.find((a) => a.email === email)?.aliasAuth ? 'Basic YWRhOnB3' : '',
+  // Each account's own login, so a request can be told apart by whose it is.
+  getAuthHeaderForAccount: (email: string) => {
+    const alias = h.accounts.find((a) => a.email === email)?.aliasAuth;
+    return alias ? `Basic ${Buffer.from(String(alias)).toString('base64')}` : '';
+  },
 }));
 vi.mock('../../src/utils/catchall-credentials', () => ({ buildCatchallAuthHeader: () => '' }));
 vi.mock('../../src/utils/logger.ts', () => ({ warn: vi.fn(), log: vi.fn(), error: vi.fn() }));
@@ -383,5 +386,25 @@ describe('sending as another signed-in account', () => {
 
     expect(only('smtp_send')[0].args).toMatchObject({ from: 'work@example.net' });
     expect(h.remoteRequest.mock.calls.filter(([action]) => action === 'Emails')).toEqual([]);
+  });
+
+  it("files the Sent copy in that account's mailbox with its own login", async () => {
+    h.accounts = [
+      { email: 'ada@example.com', aliasAuth: 'ada@example.com:pw' },
+      { email: 'work@example.net', aliasAuth: 'work@example.net:pw', smtp: SMTP },
+    ];
+    await queueEmail(
+      { ...email, from: 'work@example.net' },
+      { skipProcess: true, sendAs: 'work@example.net' },
+    );
+    await processOutbox();
+
+    const copies = h.remoteRequest.mock.calls.filter(([action]) => action === 'MessageCreate');
+    expect(copies).toHaveLength(1);
+    // Without a login of its own, the copy went in with the session of the
+    // account on screen, into that account's Sent folder.
+    expect(copies[0][2]).toMatchObject({
+      authHeader: `Basic ${Buffer.from('work@example.net:pw').toString('base64')}`,
+    });
   });
 });

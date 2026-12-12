@@ -24,6 +24,7 @@
   import { htmlToPlainText } from '../../utils/sanitize.js';
   import { isTauriDesktop, isTauriMobile } from '../../utils/platform.js';
   import {
+    emailFrameMustBeOpaque,
     knownOpaqueFrameSupport,
     probeOpaqueFrameSupport,
   } from '../../utils/frame-isolation-probe';
@@ -104,10 +105,16 @@
   // - plainText: recreate to re-measure height for the new rendering mode
   // Whether the email document can have an opaque origin here. Web: yes.
   // Tauri mobile: not yet (see the comment on the iframe). Tauri desktop:
-  // what the once-per-session probe found; null while it runs, when the frame
-  // is opaque and is rebuilt if the engine turns out not to support that.
+  // always, when an account has given the mail engine its credentials
+  // (emailFrameMustBeOpaque); otherwise what the once-per-session probe
+  // found, null while it runs, when the frame is opaque and is rebuilt if
+  // the engine turns out not to support that.
   let opaqueSupported = $state<boolean | null>(
-    isTauriMobile ? false : isTauriDesktop ? knownOpaqueFrameSupport() : true,
+    isTauriMobile
+      ? false
+      : isTauriDesktop
+        ? emailFrameMustBeOpaque() || knownOpaqueFrameSupport()
+        : true,
   );
   const sameOriginFrame = $derived(opaqueSupported === false);
   const contentSignature = $derived(

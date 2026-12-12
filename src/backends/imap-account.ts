@@ -81,6 +81,30 @@ export function imapSettingsFor(account?: string | null): ImapSettings | null {
   return cleanImapSettings(record.imap);
 }
 
+/** The address of every account signed in on this device. */
+export function signedInEmails(): string[] {
+  try {
+    return ((Accounts.getAll() || []) as Array<{ email?: string }>)
+      .map((a) => a?.email || '')
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * False while the saved account list is sealed and cannot be read: App
+ * Lock is locked, or the device key has not loaded yet. The list then reads
+ * as empty, which must not be taken for nobody being signed in.
+ */
+export function accountsReadable(): boolean {
+  try {
+    return Accounts.isReadable() !== false;
+  } catch {
+    return false;
+  }
+}
+
 /** Every signed-in account whose mail is on a custom IMAP server. */
 export function listImapAccounts(): string[] {
   let accounts: Array<{ email?: string }> = [];

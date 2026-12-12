@@ -33,7 +33,10 @@
  * Windows start that sometimes took longer than the time allowed.
  */
 import { buildIframeSrcdoc } from './iframe-srcdoc';
-import { nativePlatform } from './platform.js';
+import { isTauriDesktop, nativePlatform } from './platform.js';
+import { imapSettingsFor, signedInEmails } from '../backends/imap-account';
+import { smtpSettingsFor } from '../backends/smtp-account';
+import { davServerFor } from '../backends/dav-account';
 
 const SESSION_KEY = 'fe_opaque_frame_support';
 const PROBE_TIMEOUT_MS = 3000;
@@ -145,6 +148,30 @@ export function probeOpaqueFrameSupport(timeoutMs = PROBE_TIMEOUT_MS): Promise<b
     });
   }
   return pending;
+}
+
+/**
+ * Whether email frames on this device must be opaque whatever the probe
+ * said. The probe can run out of time on an engine that does support opaque
+ * frames (a busy start), and that page load then gave every email a frame
+ * with the app's own origin. Where an account has handed the mail engine a
+ * password or token (a custom mail, outgoing, calendar or contacts server),
+ * script in such a frame could use it through the engine: read the mail,
+ * send as the user, add a forwarding filter. So those devices never get that
+ * frame. Custom servers are only offered where the probe said yes, so an
+ * opaque frame works there; a slow start only delays the runtime's ready.
+ */
+export function emailFrameMustBeOpaque(): boolean {
+  if (!isTauriDesktop) return false;
+  // (none while the list is sealed by App Lock: no email is shown then)
+  return signedInEmails().some((email) =>
+    Boolean(
+      imapSettingsFor(email) ||
+      smtpSettingsFor(email) ||
+      davServerFor(email, 'calendar') ||
+      davServerFor(email, 'contacts'),
+    ),
+  );
 }
 
 /** Test seam. */

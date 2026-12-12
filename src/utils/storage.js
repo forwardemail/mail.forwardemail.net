@@ -698,6 +698,16 @@ const writeAccountsList = (storage, storageKey, accounts) => {
 
 export const Accounts = {
   /**
+   * False while the saved list is sealed and cannot be read: App Lock is
+   * locked, or the device key has not loaded yet. getAll() then answers []
+   * as if nobody were signed in, which it must not be taken for.
+   */
+  isReadable() {
+    if (!hasLocalStorage) return true;
+    return readAccountsList(localStorage, ACCOUNTS_KEY) !== null;
+  },
+
+  /**
    * Get persistent accounts from localStorage
    */
   getPersistent() {

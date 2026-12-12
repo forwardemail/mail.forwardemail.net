@@ -2383,6 +2383,8 @@ async function showLockScreen(): Promise<void> {
         // point left to run this. Without it the app sits unlocked with
         // dead sockets and a queue that has not drained.
         try {
+          // Skipped at launch while the accounts could not be read.
+          preconnectApi();
           processMutationQueue();
           syncPushForActiveAccount();
           globalThis.dispatchEvent(new CustomEvent('fe:force-reconnect'));

@@ -1,5 +1,5 @@
 import { config } from '../config';
-import { anyForwardEmailAccount } from '../backends/imap-account';
+import { accountsReadable, anyForwardEmailAccount } from '../backends/imap-account';
 
 /**
  * Warm up the connection to the Forward Email API, but only when it will be
@@ -10,6 +10,10 @@ import { anyForwardEmailAccount } from '../backends/imap-account';
  * the user's own mail server.
  */
 export function preconnectApi(doc: Document = document): boolean {
+  // A sealed account list reads as nobody signed in, which would open the
+  // connection for a device whose accounts are all on other servers. It is
+  // asked again once the list can be read (after App Lock is unlocked).
+  if (!accountsReadable()) return false;
   if (!anyForwardEmailAccount()) return false;
   let origin: string;
   try {
