@@ -656,8 +656,19 @@
   );
   // Derived IDs for active-message highlighting — using $derived ensures
   // Svelte 5 re-evaluates {#each} item classes when the selection changes.
-  const activeConvId = $derived($selectedConversation?.id ?? null);
   const activeMsgId = $derived($selectedMessage?.id ?? null);
+  // A message the store opened by itself (the first one in a folder just
+  // opened) comes with no conversation, so the row holding it is the open one.
+  const activeConvId = $derived.by(() => {
+    if ($selectedConversation?.id) return $selectedConversation.id;
+    if (!activeMsgId) return null;
+    const holds = (list: unknown) => Array.isArray(list) && list.some((m) => m?.id === activeMsgId);
+    const conv = ($filteredConversations || []).find(
+      (c: { messages?: unknown; previewMessages?: unknown }) =>
+        holds(c?.messages) || holds(c?.previewMessages),
+    );
+    return conv?.id ?? null;
+  });
   // The checked rows as a Set. Each row reads its own state from it once
   // ({@const} in the row), so checking a message re-renders that row only;
   // before, every row scanned the whole selection several times per change.
@@ -2128,6 +2139,10 @@
 
     // Performance: Prevent reload if same message already selected
     if (lastSelectedMessageId === lastMessage?.id && $selectedMessage?.id === lastMessage?.id) {
+      // A message the store opened by itself on a folder switch has no
+      // conversation yet. The click selects it, so the row's actions and the
+      // thread work, without loading the email again.
+      if ($selectedConversation?.id !== conv?.id) updateSelectedConversation(conv);
       // Already selected - skip reload but still handle UI state
       if (isProductivityLayout || isClassicMobileViewport()) {
         // Selected behind the closed reader (a search) and only now shown
