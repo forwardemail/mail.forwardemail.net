@@ -81,6 +81,15 @@ describe('keyboard shortcuts', () => {
     expect(combos).not.toContain('ctrl+enter');
   });
 
+  it('lists apart the key presses a text field keeps for itself', () => {
+    // An email frame leaves these to a field of the email: Ctrl+Z there undoes
+    // the typing, not the last move.
+    manager.on('undo-move', () => {});
+    manager.on('print', () => {});
+    expect(manager.getEventCombos()).toEqual(expect.arrayContaining(['ctrl+z', 'ctrl+p']));
+    expect(manager.getEventCombos({ notInFieldsOnly: true })).toEqual(['ctrl+z']);
+  });
+
   it('runs a shortcut for a key press dispatched from an element, as the email frame relays one', () => {
     const help = vi.fn();
     manager.on('help', help);

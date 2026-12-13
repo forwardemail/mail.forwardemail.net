@@ -20,7 +20,7 @@ import { Local } from '../utils/storage';
 import { searchStore } from './searchStore';
 import { cacheManager } from '../utils/cache-manager';
 import { normalizeSubject, parseReferences } from '../utils/threading';
-import { configureMoveUndo, noteMoved, type UndoBatch } from '../utils/undo-move';
+import { configureMoveUndo, forgetUndo, noteMoved, type UndoBatch } from '../utils/undo-move';
 import { formatFriendlyDate } from '../utils/date';
 import { normalizeMessageForCache, getMessageApiId } from '../utils/sync-helpers';
 import { cacheSentRecipients } from '../utils/contact-cache';
@@ -3439,10 +3439,9 @@ const createMailboxStore = () => {
       result.success = true;
       // Only a move the server has made can be undone; a queued one has not
       // happened yet.
-      if (offerUndo && msg.folder) {
-        noteMoved(account, target, [
-          { id: remap?.[String(apiId)] || recordId, from: msg.folder, message: { ...msg } },
-        ]);
+      const undoId = idAfterMove(account, apiId, remap, recordId);
+      if (offerUndo && msg.folder && undoId != null) {
+        noteMoved(account, target, [{ id: undoId, from: msg.folder, message: { ...msg } }]);
       }
     } catch (err) {
       warn('moveMessage failed, queuing for retry', err);
@@ -3473,10 +3472,26 @@ const createMailboxStore = () => {
    * Bulk move messages - optimized for performance
    * Batches UI updates, API calls, DB writes, and search indexing
    */
+  // The id a moved message has now, for undoing the move. On a server where
+  // a move changes the id (IMAP) and the new one could not be found (a
+  // message without a Message-ID), there is nothing to move back: the old id
+  // names a message already gone from its folder, and moving it would be a
+  // silent no-op. Null then, and the move is not offered for undo.
+  const idAfterMove = (
+    account: string,
+    oldId: string | number,
+    remap: Record<string, string> | null | undefined,
+    fallback: string | number,
+  ): string | number | null => {
+    const next = remap?.[String(oldId)];
+    if (next) return next;
+    return requireMailBackend(account).kind === 'imap' ? null : fallback;
+  };
+
   const bulkMoveMessages = async (
     messagesToMove,
     target,
-    { demoAction = 'Move', offerUndo = true } = {},
+    { demoAction = 'Move', offerUndo = true, queueFailed = true } = {},
   ) => {
     if (!target || !messagesToMove?.length) return { success: 0, failed: 0 };
 
@@ -3572,6 +3587,10 @@ const createMailboxStore = () => {
           results.push(true);
         } else {
           results.push(false);
+          // An undo that the server refused is not retried: the message is
+          // most likely gone (Trash emptied, deleted elsewhere), and a queued
+          // retry would put its row back in the folder it came from.
+          if (!queueFailed) continue;
           // Queued for retry. The cached row moves too (below), as in the
           // single-message path, or the message would reappear in the source
           // folder once the pending delete expires while still offline. A
@@ -3648,9 +3667,10 @@ const createMailboxStore = () => {
           account,
           target,
           successfulMoves
-            .filter((msg) => msg.folder)
-            .map((msg) => ({
-              id: newIds[String(msg.id)] || msg.id,
+            .map((msg) => ({ msg, id: idAfterMove(account, msg.id, newIds, msg.id) }))
+            .filter(({ msg, id }) => msg.folder && id != null)
+            .map(({ msg, id }) => ({
+              id: id as string | number,
               from: msg.folder,
               message: { ...msg },
             })),
@@ -3691,7 +3711,11 @@ const createMailboxStore = () => {
     let restored = 0;
     let failed = 0;
     for (const [from, rows] of byFolder) {
-      const result = await bulkMoveMessages(rows, from, { demoAction: 'Undo', offerUndo: false });
+      const result = await bulkMoveMessages(rows, from, {
+        demoAction: 'Undo',
+        offerUndo: false,
+        queueFailed: false,
+      });
       restored += result.success || 0;
       failed += result.failed || 0;
     }
@@ -3709,7 +3733,11 @@ const createMailboxStore = () => {
     return restored > 0;
   };
 
-  toastsRef.subscribe((toasts) => {
+  type UndoToasts = {
+    show?: (message: string, type: string, options?: Record<string, unknown>) => number | null;
+    dismiss?: (id: number) => void;
+  };
+  toastsRef.subscribe((toasts: UndoToasts | null) => {
     configureMoveUndo(
       toasts
         ? {
@@ -3717,6 +3745,10 @@ const createMailboxStore = () => {
               toasts.show?.(message, 'info', { duration, action }) ?? null,
             dismiss: (id) => toasts.dismiss?.(id),
             restore: restoreMoved,
+            currentAccount: () => Local.get('email') || 'default',
+            tell: (message) => {
+              toasts.show?.(message, 'info', { duration: 5000 });
+            },
             folderName: (path) => {
               const folder = (get(folders) || []).find((f) => f.path === path);
               return folder?.name || path;
@@ -4049,6 +4081,7 @@ const createMailboxStore = () => {
     if (isSystemFolder(folderPath)) {
       throw new Error('Cannot delete system folders');
     }
+    forgetUndo(folderPath);
 
     const account = Local.get('email') || 'default';
 
@@ -4342,6 +4375,8 @@ const createMailboxStore = () => {
 
   const emptyFolder = async (folderPath: string) => {
     if (!folderPath) return { success: false, count: 0, error: 'No folder specified' };
+    // An undo of a move into or out of this folder has nothing left to move
+    forgetUndo(folderPath);
 
     const account = Local.get('email') || 'default';
 

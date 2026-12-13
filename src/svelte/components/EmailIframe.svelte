@@ -348,7 +348,12 @@
         readyToken = frameDoc.token;
         // The key presses the app handles, for the runtime's keyboard relay.
         iframeRef?.contentWindow?.postMessage(
-          { type: 'shortcuts', keys: keyboardShortcuts.getEventCombos() },
+          {
+            type: 'shortcuts',
+            keys: keyboardShortcuts.getEventCombos(),
+            // Typing keys in a field of the email (Ctrl+Z undoes the typing)
+            notInFields: keyboardShortcuts.getEventCombos({ notInFieldsOnly: true }),
+          },
           '*',
         );
         // A document loaded while the find bar is open has no marks yet.

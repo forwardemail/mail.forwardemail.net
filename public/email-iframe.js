@@ -381,9 +381,11 @@
   //
   // The parent says which key presses it handles; for those the browser's own
   // action is prevented here (Ctrl+P, Ctrl+F, F5), as it is when the press
-  // lands in the app's document.
+  // lands in the app's document. Some of them are the field's own in a field
+  // (Ctrl+Z undoes typing there), and those are left to the field.
   (function () {
     var handled = [];
+    var notInFields = [];
     var READING_KEYS = [
       'Tab',
       'Enter',
@@ -402,11 +404,15 @@
       if (e.source !== parent) return;
       var data = e.data;
       if (!data || data.type !== 'shortcuts' || !Array.isArray(data.keys)) return;
-      handled = data.keys
-        .filter(function (key) {
-          return typeof key === 'string';
-        })
-        .slice(0, 500);
+      var strings = function (list) {
+        return (Array.isArray(list) ? list : [])
+          .filter(function (key) {
+            return typeof key === 'string';
+          })
+          .slice(0, 500);
+      };
+      handled = strings(data.keys);
+      notInFields = strings(data.notInFields);
     });
 
     function isField(target) {
@@ -430,6 +436,7 @@
       if (e.isComposing || e.keyCode === 229) return;
       var modified = e.ctrlKey || e.metaKey || e.altKey;
       if (!modified && (isField(e.target) || READING_KEYS.indexOf(e.key) !== -1)) return;
+      if (isField(e.target) && notInFields.indexOf(comboOf(e)) !== -1) return;
       if (e.type === 'keydown' && handled.indexOf(comboOf(e)) !== -1) e.preventDefault();
       parent.postMessage(
         {

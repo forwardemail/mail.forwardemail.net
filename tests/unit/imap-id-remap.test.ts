@@ -302,4 +302,31 @@ describe('undoing a move on a server where the id changes', () => {
     await mailboxStore.actions.bulkMoveMessages([{ ...cached }], 'Archive');
     expect(toasts.shown.filter((t) => t.action)).toEqual([]);
   });
+
+  it('offers nothing when the server could not say where the message went', async () => {
+    // No Message-ID, so the engine cannot find it in its new folder. The old
+    // id names a message already gone from the Inbox, and moving that back
+    // would do nothing at all while saying it had.
+    h.moveMessage.mockResolvedValue({});
+    await mailboxStore.actions.bulkMoveMessages([{ ...cached }], 'Archive');
+    expect(toasts.shown.filter((t) => t.action)).toEqual([]);
+
+    await mailboxStore.actions.moveMessage({ ...cached }, 'Archive');
+    expect(toasts.shown.filter((t) => t.action)).toEqual([]);
+  });
+
+  it('leaves the message where it is when the server refuses to move it back', async () => {
+    const { queueMutation } = await import('../../src/utils/mutation-queue');
+    await mailboxStore.actions.bulkMoveMessages([{ ...cached }], 'Archive');
+    const offer = toasts.shown.find((t) => t.action);
+    // Gone from Archive in the meantime (deleted from another client)
+    h.moveMessage.mockRejectedValue(new Error('NO [NONEXISTENT] No such message'));
+    vi.mocked(queueMutation).mockClear();
+
+    offer!.action!.callback();
+    await vi.waitFor(() => expect(toasts.shown.at(-1)?.message).toBe('Could not undo the move'));
+    expect(queueMutation).not.toHaveBeenCalled();
+    expect([...h.messages.keys()]).toEqual([inArchive]);
+    expect(h.messages.get(inArchive)).toMatchObject({ folder: 'Archive' });
+  });
 });

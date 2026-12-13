@@ -3,6 +3,7 @@ import {
   UNDO_JOIN_MS,
   UNDO_WINDOW_MS,
   configureMoveUndo,
+  forgetUndo,
   noteMoved,
   pendingUndo,
   undoActionToCarry,
@@ -18,12 +19,16 @@ let clock = 0;
 let toasts: Array<{ id: number; message: string; action: ToastAction; open: boolean }>;
 let restored: UndoBatch[];
 let restoreResult = true;
+let onScreen = ME;
+let told: string[] = [];
 
 beforeEach(() => {
   clock = 1_000_000;
   toasts = [];
   restored = [];
   restoreResult = true;
+  onScreen = ME;
+  told = [];
   configureMoveUndo({
     show: (message, action) => {
       toasts.push({ id: toasts.length + 1, message, action, open: true });
@@ -37,6 +42,8 @@ beforeEach(() => {
       return restoreResult;
     },
     folderName: (path) => (path === 'Trash' ? 'Bin' : path),
+    currentAccount: () => onScreen,
+    tell: (message) => told.push(message),
     now: () => clock,
   });
 });
@@ -116,6 +123,40 @@ describe('undo of a move', () => {
     expect(undoActionToCarry()).toBeNull();
     // Still undoable from the keyboard after that.
     expect(pendingUndo()).not.toBeNull();
+  });
+
+  it('waits while another account is on screen, and works once back', async () => {
+    noteMoved(ME, 'Trash', [row('m1')]);
+    onScreen = 'grace@example.org';
+    expect(await undoLastMove()).toBe(false);
+    expect(restored).toEqual([]);
+    expect(told).toEqual(['Switch back to the account the messages are in to undo this']);
+
+    onScreen = ME;
+    expect(await undoLastMove()).toBe(true);
+    expect(restored).toHaveLength(1);
+  });
+
+  it('is forgotten when the folder the messages went to is emptied', async () => {
+    noteMoved(ME, 'Trash', [row('m1')]);
+    forgetUndo('Trash');
+    expect(pendingUndo()).toBeNull();
+    expect(openToasts()).toEqual([]);
+    expect(await undoLastMove()).toBe(false);
+    expect(restored).toEqual([]);
+  });
+
+  it('is forgotten when the folder they came from is deleted', () => {
+    noteMoved(ME, 'Archive', [row('m1', 'Projects/Old')]);
+    forgetUndo('Projects/Old');
+    expect(pendingUndo()).toBeNull();
+  });
+
+  it('is kept when another folder is emptied', () => {
+    noteMoved(ME, 'Archive', [row('m1')]);
+    forgetUndo('Spam');
+    expect(pendingUndo()).not.toBeNull();
+    expect(openToasts()).toHaveLength(1);
   });
 
   it('does nothing when no messages were moved', () => {

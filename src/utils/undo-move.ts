@@ -36,6 +36,10 @@ interface Deps {
   restore: (batch: UndoBatch) => Promise<boolean>;
   /** What to call a folder in the toast. */
   folderName: (path: string) => string;
+  /** The account on screen. An undo waits while another one is. */
+  currentAccount?: () => string;
+  /** Tell the user something, in a toast of its own. */
+  tell?: (message: string) => void;
   now?: () => number;
 }
 
@@ -109,8 +113,17 @@ export function undoActionToCarry(): ToastAction | null {
   return action();
 }
 
-/** Forget the offer: the folder list changed under it, or the account did. */
-export function forgetUndo(): void {
+/**
+ * Forget the offer. With a folder, only when the moves involve it: emptying
+ * Trash or deleting a folder takes the messages an undo would move back, and
+ * the move back would fail, or find another message.
+ */
+export function forgetUndo(folder?: string): void {
+  if (!pending) return;
+  if (folder && pending.to !== folder && !pending.items.some((item) => item.from === folder)) {
+    return;
+  }
+  if (pending.toastId != null) deps?.dismiss(pending.toastId);
   pending = null;
 }
 
@@ -119,6 +132,12 @@ export async function undoLastMove(): Promise<boolean> {
   const batch = pendingUndo();
   const toastId = pending?.toastId ?? null;
   if (!batch || !deps || restoring) return false;
+  // On another account the moves are left as they are, to undo once back on
+  // their own (within the time allowed).
+  if (deps.currentAccount && deps.currentAccount() !== batch.account) {
+    deps.tell?.('Switch back to the account the messages are in to undo this');
+    return false;
+  }
   // Taken before the wait, so a second press cannot move them twice.
   pending = null;
   restoring = true;

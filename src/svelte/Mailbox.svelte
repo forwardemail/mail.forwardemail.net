@@ -190,6 +190,7 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import { titlebarOverlay } from '../utils/titlebar';
   import { layoutPreviewEnabled } from '../stores/layoutPreview';
+  import { undoActionToCarry } from '../utils/undo-move';
   import SectionSwitcher from './components/SectionSwitcher.svelte';
   import PanelLeft from '@lucide/svelte/icons/panel-left';
   import Pencil from '@lucide/svelte/icons/pencil';
@@ -2596,7 +2597,10 @@
       }
       if (selectedMessages.length) clearSelection();
       await archiveMessages(targets, { reload: false });
-      showToast(targets.length > 1 ? `Archived ${targets.length} messages` : 'Archived', 'success');
+      showMoveToast(
+        targets.length > 1 ? `Archived ${targets.length} messages` : 'Archived',
+        'success',
+      );
     } catch (err) {
       console.warn('archiveSelected failed', err);
       showMutationError(err, 'Failed to archive');
@@ -2655,7 +2659,7 @@
       return;
     }
     await deleteSelected();
-    showToast(spamReportedText(address, true), 'success');
+    showMoveToast(spamReportedText(address, true), 'success');
   };
 
   // With no report address (a custom mail server, unless one is set) the
@@ -3811,7 +3815,7 @@
           resetAfterRemoval();
           try {
             const result = await archiving;
-            if (!result?.blocked) showToast('Archived', 'success');
+            if (!result?.blocked) showMoveToast('Archived', 'success');
           } catch (err) {
             showMutationError(err, 'Failed to archive');
           }
@@ -4066,9 +4070,9 @@
       }
 
       if (totalMessageCount === 1) {
-        showToast(`Moved to ${folder.name}`, 'success');
+        showMoveToast(`Moved to ${folder.name}`, 'success');
       } else {
-        showToast(`Moved ${totalMessageCount} message(s) to ${folder.name}`, 'success');
+        showMoveToast(`Moved ${totalMessageCount} message(s) to ${folder.name}`, 'success');
       }
     } catch (err) {
       console.error('Failed to move message:', err);
@@ -4301,7 +4305,12 @@
     });
   };
 
-  const showToast = (msg, type = 'info') => mailboxView?.toasts?.show?.(msg, type);
+  const showToast = (msg, type = 'info', options?: Record<string, unknown>) =>
+    mailboxView?.toasts?.show?.(msg, type, options);
+  // A confirmation of a move, archive or delete. Only one toast shows at a
+  // time, so it carries the Undo button the move's own toast offered.
+  const showMoveToast = (msg: string, type = 'success') =>
+    showToast(msg, type, { duration: 5000, action: undoActionToCarry() });
   const showMutationError = (error: unknown, message: string) => {
     if (!isDemoBlockedError(error)) showToast(message, 'error');
   };
@@ -4661,7 +4670,7 @@
         void reloadMessages();
 
         if (success > 0) {
-          showToast(`Archived ${success} conversation${success === 1 ? '' : 's'}`, 'success');
+          showMoveToast(`Archived ${success} conversation${success === 1 ? '' : 's'}`, 'success');
         }
         if (failed > 0) {
           showToast(`Failed to archive ${failed} message${failed === 1 ? '' : 's'}`, 'error');
@@ -4834,7 +4843,7 @@
         void reloadMessages();
 
         if (success > 0) {
-          showToast(`Moved ${success} conversation${success === 1 ? '' : 's'}`, 'success');
+          showMoveToast(`Moved ${success} conversation${success === 1 ? '' : 's'}`, 'success');
         }
         if (failed > 0) {
           showToast(`Failed to move ${failed} message${failed === 1 ? '' : 's'}`, 'error');
@@ -4902,7 +4911,7 @@
         moveResult = await mailboxView.bulkMoveTo(path);
       }
       if (moveResult?.success !== false) {
-        showToast(successToast, 'success');
+        showMoveToast(successToast, 'success');
         if (fallback && !advanceFirst) {
           if ($threadingEnabled) selectConversation(fallback);
           else selectMessage(fallback);
@@ -5368,7 +5377,7 @@
     // with the server in the background.
     const result = await deleteMessages(targets);
     if (result?.blocked) return;
-    if (result) showToast('Deleted', 'success');
+    if (result) showMoveToast('Deleted', 'success');
   };
 
   // Reports each message, then moves them to Spam (or deletes them, as the
@@ -5419,12 +5428,12 @@
       clearSelection();
       // (as bulkMoveTo does; one message's move reconciles with the server)
       if (toMove.length > 1) void reloadMessages();
-      showToast(done(`moved to ${spamFolderName}`), failed ? 'warning' : 'success');
+      showMoveToast(done(`moved to ${spamFolderName}`), failed ? 'warning' : 'success');
       return;
     }
     const deleted = await deleteMessages(toMove);
     if (deleted?.blocked) return;
-    showToast(done('deleted'), failed ? 'warning' : 'success');
+    showMoveToast(done('deleted'), failed ? 'warning' : 'success');
   };
 
   const contextReportSpam = async () => {

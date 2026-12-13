@@ -1,7 +1,6 @@
 import { writable } from 'svelte/store';
 import { mount, unmount } from 'svelte';
 import Toasts from './components/Toasts.svelte';
-import { undoActionToCarry } from '../utils/undo-move';
 
 export function createToastHost(target) {
   if (!target) {
@@ -52,8 +51,6 @@ export function createToastHost(target) {
         resolvedAction = timeoutOrOptions.action;
       }
     }
-    // A confirmation shown right after a move keeps the offer to undo it.
-    if (!resolvedAction && type === 'success') resolvedAction = undoActionToCarry();
     // Always show a single toast at a time.
     dismiss();
     const id = (nextId += 1);

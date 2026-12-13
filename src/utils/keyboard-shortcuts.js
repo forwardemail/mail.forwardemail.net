@@ -588,12 +588,13 @@ class KeyboardShortcutManager {
    * prevents the browser's own action for these while it relays them here, as
    * the handlers do for a press in this document.
    */
-  getEventCombos() {
+  getEventCombos({ notInFieldsOnly = false } = {}) {
     const eventKeys = { esc: 'escape', space: ' ', del: 'delete', return: 'enter' };
     const combos = new Set();
     for (const [combo, shortcut] of Object.entries(this.shortcuts)) {
       // (a shortcut nothing listens for prevents nothing here either)
       if (shortcut.sequence || !this.handlers.has(shortcut.action)) continue;
+      if (notInFieldsOnly && !shortcut.notInFields) continue;
       if (!this.offeredHere(shortcut)) continue;
       const parts = this.normalizeShortcut(combo).split('+');
       const key = parts.pop();
