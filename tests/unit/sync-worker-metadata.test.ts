@@ -99,5 +99,25 @@ describe('sync worker metadata pass', () => {
     expect(requests.every((url) => !url.searchParams.has('since_modseq'))).toBe(true);
     expect(manifest?.lastModSeq).toBe(9);
     expect(table('messages').size).toBe(2);
+    // The unread message it added, for a new-mail pass to download next. The
+    // one already read elsewhere is not one of them.
+    expect(done?.newUnreadIds).toEqual(['64b7f0c2e4b0a1a2b3c4d5e7']);
+  });
+
+  it('reports no new unread messages once they are cached', async () => {
+    const onmessage = (self as unknown as { onmessage: (event: unknown) => void }).onmessage;
+    posted.length = 0;
+    onmessage({
+      data: {
+        type: 'task',
+        taskId: 't2',
+        task: { type: 'metadata', account: 'me@x.test', folder: 'INBOX', pageSize: 2 },
+      },
+    });
+
+    await vi.waitFor(() => expect(posted.some((m) => m.type === 'taskComplete')).toBe(true));
+    const done = posted.find((m) => m.type === 'taskComplete');
+    expect(done?.newUnreadIds).toEqual([]);
+    expect(table('messages').size).toBe(2);
   });
 });

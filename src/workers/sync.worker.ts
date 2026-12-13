@@ -461,7 +461,7 @@ async function writeMessages(
     : taskPendingFlags;
   if (!dbPort) {
     console.warn('[sync.worker] No db connection for writeMessages');
-    return { inserted: 0, updated: 0 };
+    return { inserted: 0, updated: 0, insertedIds: [] };
   }
 
   // The worker outlives account switches and holds credentials for several
@@ -476,6 +476,10 @@ async function writeMessages(
 
   const toUpsert = [];
   const changedForIndex = [];
+  // Unread messages this batch added, in the order the server listed them
+  // (newest first). A metadata pass started by a new-mail event downloads
+  // their bodies next (see newMailBodies in sync-controller.js).
+  const insertedIds: string[] = [];
   let inserted = 0;
   let updated = 0;
 
@@ -490,6 +494,7 @@ async function writeMessages(
       const fresh = applyPendingFlagChange(msg, pendingFlag);
       toUpsert.push(fresh);
       changedForIndex.push(fresh);
+      if (fresh.is_unread) insertedIds.push(fresh.id);
       inserted += 1;
       return;
     }
@@ -514,7 +519,7 @@ async function writeMessages(
     });
   }
 
-  return { inserted, updated };
+  return { inserted, updated, insertedIds };
 }
 
 // ============================================================================
@@ -535,6 +540,11 @@ const forwardEmailReadsFor = (account: string) =>
     authHeader: () => requireAuth(account),
     fetch: fetchWithTimeout,
   });
+
+// The most new unread ids one metadata pass reports. A pass over a folder the
+// cache had never seen adds a whole page of them, and only the newest are
+// worth downloading ahead of a click.
+const NEW_UNREAD_IDS_CAP = 20;
 
 async function runMetadataTask(task, postProgress) {
   const account = accountKey(task.account);
@@ -563,6 +573,7 @@ async function runMetadataTask(task, postProgress) {
   let totalFetched = 0;
   let totalInserted = 0;
   let totalUpdated = 0;
+  const newUnreadIds: string[] = [];
 
   while (true) {
     if (totalFetched >= maxMessages) break;
@@ -599,6 +610,11 @@ async function runMetadataTask(task, postProgress) {
     totalFetched += normalized.length;
     totalInserted += writeResult.inserted;
     totalUpdated += writeResult.updated;
+    if (newUnreadIds.length < NEW_UNREAD_IDS_CAP) {
+      newUnreadIds.push(
+        ...(writeResult.insertedIds || []).slice(0, NEW_UNREAD_IDS_CAP - newUnreadIds.length),
+      );
+    }
 
     normalized.forEach((item) => {
       // The id is a server ObjectId, not a UID: Math.max on it gave NaN.
@@ -659,6 +675,7 @@ async function runMetadataTask(task, postProgress) {
     fetched: totalFetched,
     inserted: totalInserted,
     updated: totalUpdated,
+    newUnreadIds,
     lastUID,
     lastModSeq,
   };
@@ -2655,9 +2672,10 @@ async function handleTask(taskId, task) {
       summary = await runBackfillTask(task, (p) => {
         self.postMessage({ ...p, taskId });
       });
-    } else if (task.type === 'bodies' || task.type === 'prefetch') {
-      // 'prefetch' is an ID-targeted body warm; runBodiesTask branches on
-      // task.messageIds and stays silent (no progress, no manifest write).
+    } else if (task.type === 'bodies' || task.type === 'prefetch' || task.type === 'newMail') {
+      // 'prefetch' and 'newMail' are ID-targeted body warms; runBodiesTask
+      // branches on task.messageIds and stays silent (no progress, no
+      // manifest write).
       await runBodiesTask(task, (p) => {
         self.postMessage({ ...p, taskId });
       });

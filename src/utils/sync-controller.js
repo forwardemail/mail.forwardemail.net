@@ -12,6 +12,7 @@ import { warn } from './logger.ts';
 import { getPendingDeleteIds, getPendingFlagMutations, mailboxStore } from '../stores/mailboxStore';
 import { Local } from './storage.js';
 import { nextBackfillDecision } from '../workers/sync-pure.ts';
+import { NEW_MAIL_BODY_LIMIT, mergeNewMailIds, warmsNewMail } from './new-mail-bodies.ts';
 
 let searchPortConnected = false;
 
@@ -66,6 +67,18 @@ const buildQueueKey = (task) => `${task.type}:${task.folder}`;
 // Max look-ahead bodies warmed per prefetch request. Small on purpose: a tight
 // worklist drains fast so it never meaningfully contends with a foreground open.
 const PREFETCH_LIMIT = 8;
+// Settings > Storage > Body Prefetch (device setting, on unless turned off)
+const bodyPrefetchEnabled = () => Local.get('cache_prefetch_enabled') !== 'false';
+const knownFolders = () => {
+  let folders = [];
+  try {
+    const store = mailboxStore?.state?.folders;
+    if (store?.subscribe) store.subscribe((value) => (folders = value || []))();
+  } catch {
+    folders = [];
+  }
+  return folders;
+};
 const pushTask = (task) => {
   const key = buildQueueKey(task);
   if (queuedKeys.has(key)) return false;
@@ -182,6 +195,7 @@ async function runTask(task) {
       { timeout: 120_000 },
     );
     noteFolderSynced(account, task.folder, result, { newest: true });
+    if (task.newMail) queueNewMailBodies(account, task.folder, result?.newUnreadIds);
     if (task.wantBodies) {
       unshiftTask({
         type: 'bodies',
@@ -261,6 +275,15 @@ async function runTask(task) {
       },
       { timeout: 60000 },
     );
+  } else if (task.type === 'newMail') {
+    await sendSyncTask(
+      {
+        ...task,
+        account: currentAccount,
+        limit: Math.min(task.messageIds?.length || NEW_MAIL_BODY_LIMIT, NEW_MAIL_BODY_LIMIT),
+      },
+      { timeout: 60000 },
+    );
   } else if (task.type === 'prefetch') {
     // ID-targeted look-ahead body warm. limit is bounded by the id count so the
     // worker never fans out beyond what we asked for.
@@ -296,7 +319,7 @@ async function pump() {
   queuedKeys.delete(buildQueueKey(task));
   // Prefetch is a silent look-ahead: it must not flip the sync status to
   // "running" or paint "Syncing…" in the progress UI on every selection.
-  const silent = task.type === 'prefetch';
+  const silent = task.type === 'prefetch' || task.type === 'newMail';
   if (silent) {
     setStatus({ queue: [...queue] });
   } else {
@@ -530,17 +553,42 @@ export function syncFolderForEvent(account, folder) {
   }
   currentAccount = normalizedAccount;
 
-  unshiftTask(
-    takeTask(buildQueueKey({ type: 'metadata', folder: folderPath })) || {
+  const queued = takeTask(buildQueueKey({ type: 'metadata', folder: folderPath }));
+  unshiftTask({
+    ...(queued || {
       type: 'metadata',
       folder: folderPath,
       pageSize: settings.pageSize || 50,
       maxMessages: settings.maxHeaders,
       wantBodies: false,
-    },
-  );
+    }),
+    // The unread messages this pass adds are downloaded next
+    newMail: true,
+  });
   setStatus({ account: currentAccount, queue: [...queue] });
   pump();
+}
+
+/**
+ * Download the bodies of messages a new-mail sync just added, so the one a
+ * notification points at opens from the cache. Silent, like prefetch, and
+ * one task per folder: ids from later events join the one still waiting.
+ */
+function queueNewMailBodies(account, folder, ids) {
+  if (!Array.isArray(ids) || !ids.length || !folder) return;
+  if (account !== currentAccount || !bodyPrefetchEnabled()) return;
+  if (!warmsNewMail(folder, knownFolders())) return;
+  const waiting = takeTask(buildQueueKey({ type: 'newMail', folder }));
+  // Next, ahead of background sync of other folders: someone was just told
+  // about this mail. It is small, and what the user asks for later (opening
+  // a folder, a selection's prefetch) still goes in front of it.
+  unshiftTask({
+    type: 'newMail',
+    folder,
+    account,
+    messageIds: mergeNewMailIds(waiting?.messageIds, ids),
+  });
+  setStatus({ queue: [...queue] });
 }
 
 export function pauseSync() {
