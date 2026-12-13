@@ -425,6 +425,9 @@
     _editingRawDescription: false,
   });
 
+  // The edit form as it opened, to tell what the user changed from what
+  // the occurrence they opened already said (see updateEvent).
+  let editEventOpened: typeof editEvent | null = null;
   let editEvent = $state({
     id: '',
     calendarId: '',
@@ -3510,6 +3513,7 @@
       fullEvent.timezone ||
       fullEvent.attendees
     );
+    editEventOpened = $state.snapshot(editEvent) as typeof editEvent;
     editEventModal = true;
     showDeleteConfirm = false;
   };
@@ -3519,6 +3523,29 @@
     const raw = item?.raw as Record<string, unknown> | undefined;
     if (typeof raw?.ical === 'string') return raw.ical;
     return typeof item?.ical === 'string' ? item.ical : '';
+  };
+
+  /** What the edit form would have written for event `id` had nothing been changed. */
+  const openedEventIcal = (id: string): string | undefined => {
+    const opened = editEventOpened;
+    if (!opened || opened.id !== id) return undefined;
+    const values = computeEventDateValues(opened);
+    if (!values.ok) return undefined;
+    try {
+      return generateICalEvent({
+        summary: opened.title,
+        timezone: opened.timezone || getDefaultTimezone(),
+        start: values.values.startISO,
+        end: values.values.endISO,
+        uid: id.includes('::') ? id.split('::')[0] : id,
+        recurrence: opened.recurrence,
+        allDay: opened.allDay,
+        startValue: values.values.startValue,
+        endValue: values.values.endValue,
+      });
+    } catch {
+      return undefined;
+    }
   };
 
   const updateEvent = async () => {
@@ -3624,6 +3651,9 @@
     if (storedIcal) {
       icalData = mergeEditedIcal(storedIcal, icalData, {
         attendeesBefore: parseAttendeeList((storedEvent?.attendees as string) || ''),
+        // The form opened on one occurrence, with its date. For a series the
+        // change is what the user did to that, not that occurrence's date.
+        opened: isTodo ? undefined : openedEventIcal(id),
       });
     }
 

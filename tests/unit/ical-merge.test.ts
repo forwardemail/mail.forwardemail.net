@@ -459,3 +459,169 @@ describe('withoutMethod', () => {
     expect(withoutMethod(ical)).toBe(ical);
   });
 });
+
+describe('moving a recurring series', () => {
+  // The fixture with a second edited week: retitled, still at its own time.
+  const RETITLED = [
+    'BEGIN:VEVENT',
+    'UID:6b1f0c5e-8d2a-4c7b-9f3e-2a1d4e5f6a7b',
+    'RECURRENCE-ID;TZID=Europe/Berlin:20261110T100000',
+    'DTSTAMP:20261020T101112Z',
+    'SUMMARY:Platform sync (with design)',
+    'DTSTART;TZID=Europe/Berlin:20261110T100000',
+    'DTEND;TZID=Europe/Berlin:20261110T104500',
+    'END:VEVENT',
+  ];
+  const stored = STORED.replace('END:VCALENDAR', `${RETITLED.join('\r\n')}\r\nEND:VCALENDAR`);
+  const times = (start: string, end: string) => [
+    `DTSTART;TZID=Europe/Berlin:${start}`,
+    `DTEND;TZID=Europe/Berlin:${end}`,
+  ];
+  /** The lines named `name` in the events, in order; not the zone's own. */
+  const lines = (ical: string, name: string) => {
+    let depth = 0;
+    return unfoldLines(ical).filter((l) => {
+      if (l === 'BEGIN:VTIMEZONE') depth += 1;
+      if (l === 'END:VTIMEZONE') depth -= 1;
+      return depth === 0 && l.split(/[;:]/)[0] === name;
+    });
+  };
+
+  it('moves the skipped week and the edited weeks with it to the new time', () => {
+    const result = mergeEditedIcal(
+      stored,
+      edited({ times: times('20261006T110000', '20261006T114500') }),
+      { attendeesBefore: FORM_ATTENDEES },
+    );
+    expect(lines(result, 'DTSTART')[0]).toBe('DTSTART;TZID=Europe/Berlin:20261006T110000');
+    // The skipped week stays skipped instead of coming back at 11:00.
+    expect(lines(result, 'EXDATE')).toEqual(['EXDATE;TZID=Europe/Berlin:20261117T110000']);
+    expect(lines(result, 'RECURRENCE-ID')).toEqual([
+      'RECURRENCE-ID;TZID=Europe/Berlin:20261103T110000',
+      'RECURRENCE-ID;TZID=Europe/Berlin:20261110T110000',
+    ]);
+    // The week moved to Wednesday 14:00 stays where it was put; the week
+    // that was only retitled moves with the rest.
+    expect(lines(result, 'DTSTART').slice(1)).toEqual([
+      'DTSTART;TZID=Europe/Berlin:20261104T140000',
+      'DTSTART;TZID=Europe/Berlin:20261110T110000',
+    ]);
+    expect(lines(result, 'DTEND').slice(1)).toEqual([
+      'DTEND;TZID=Europe/Berlin:20261104T144500',
+      'DTEND;TZID=Europe/Berlin:20261110T114500',
+    ]);
+    expect(lines(result, 'SEQUENCE')).toEqual(['SEQUENCE:3']);
+  });
+
+  it('changes nothing about the dates when edited from a later week without moving it', () => {
+    // The form opened on the week of 1 December and only the title changed.
+    const week = times('20261201T100000', '20261201T104500');
+    const result = mergeEditedIcal(stored, edited({ times: week, summary: 'Platform weekly' }), {
+      attendeesBefore: FORM_ATTENDEES,
+      opened: edited({ times: week }),
+    });
+    // The series still starts in October: the weeks before December stay.
+    expect(lines(result, 'DTSTART')[0]).toBe('DTSTART;TZID=Europe/Berlin:20261006T100000');
+    expect(lines(result, 'DTEND')[0]).toBe('DTEND;TZID=Europe/Berlin:20261006T104500');
+    expect(lines(result, 'EXDATE')).toEqual(['EXDATE;TZID=Europe/Berlin:20261117T100000']);
+    expect(lines(result, 'SEQUENCE')).toEqual(['SEQUENCE:2']);
+    expect(result).toContain('SUMMARY:Platform weekly');
+  });
+
+  it('applies a new time set on a later week to the whole series from its start', () => {
+    const result = mergeEditedIcal(
+      stored,
+      edited({ times: times('20261201T113000', '20261201T120000') }),
+      {
+        attendeesBefore: FORM_ATTENDEES,
+        opened: edited({ times: times('20261201T100000', '20261201T104500') }),
+      },
+    );
+    expect(lines(result, 'DTSTART')[0]).toBe('DTSTART;TZID=Europe/Berlin:20261006T113000');
+    // The new length too: half an hour.
+    expect(lines(result, 'DTEND')[0]).toBe('DTEND;TZID=Europe/Berlin:20261006T120000');
+    expect(lines(result, 'EXDATE')).toEqual(['EXDATE;TZID=Europe/Berlin:20261117T113000']);
+  });
+
+  it('reads an exception written in UTC in the series zone, across the change of clocks', () => {
+    // The series starts in summer time (UTC+2); 17 November is winter time
+    // (UTC+1), so 10:00 there is 09:00Z.
+    const utcSkip = stored.replace(
+      'EXDATE;TZID=Europe/Berlin:20261117T100000',
+      'EXDATE:20261117T090000Z',
+    );
+    const result = mergeEditedIcal(
+      utcSkip,
+      edited({ times: times('20261006T110000', '20261006T114500') }),
+      { attendeesBefore: FORM_ATTENDEES },
+    );
+    expect(lines(result, 'EXDATE')).toEqual(['EXDATE;TZID=Europe/Berlin:20261117T110000']);
+  });
+
+  it('writes every exception as a time when an all-day series gets one', () => {
+    const allDay = text([
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Apple Inc.//macOS 15.1//EN',
+      'BEGIN:VEVENT',
+      'UID:2C1D6E1B-74A0-4E7B-9E59-3E2F0D7C5B11',
+      'DTSTAMP:20251220T090000Z',
+      'DTSTART;VALUE=DATE:20260105',
+      'DTEND;VALUE=DATE:20260106',
+      'RRULE:FREQ=WEEKLY;BYDAY=MO',
+      'EXDATE;VALUE=DATE:20260112',
+      'SUMMARY:Team planning',
+      'END:VEVENT',
+      'BEGIN:VEVENT',
+      'UID:2C1D6E1B-74A0-4E7B-9E59-3E2F0D7C5B11',
+      'RECURRENCE-ID;VALUE=DATE:20260119',
+      'DTSTAMP:20251220T090000Z',
+      'DTSTART;VALUE=DATE:20260119',
+      'DTEND;VALUE=DATE:20260120',
+      'SUMMARY:Team planning (offsite)',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ]);
+    const form = text([
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Forward Email//Webmail//EN',
+      ...ZONE,
+      'BEGIN:VEVENT',
+      'UID:x',
+      'DTSTAMP:20261211T140000Z',
+      'DTSTART;TZID=Europe/Berlin:20260105T090000',
+      'DTEND;TZID=Europe/Berlin:20260105T100000',
+      'SUMMARY:Team planning',
+      'RRULE:FREQ=WEEKLY;BYDAY=MO',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ]);
+    const result = mergeEditedIcal(allDay, form);
+    // RFC 5545: EXDATE and RECURRENCE-ID have the same value type as DTSTART.
+    expect(lines(result, 'DTSTART')).toEqual([
+      'DTSTART;TZID=Europe/Berlin:20260105T090000',
+      'DTSTART;TZID=Europe/Berlin:20260119T090000',
+    ]);
+    expect(lines(result, 'EXDATE')).toEqual(['EXDATE;TZID=Europe/Berlin:20260112T090000']);
+    expect(lines(result, 'RECURRENCE-ID')).toEqual([
+      'RECURRENCE-ID;TZID=Europe/Berlin:20260119T090000',
+    ]);
+    expect(lines(result, 'DTEND')).toEqual([
+      'DTEND;TZID=Europe/Berlin:20260105T100000',
+      'DTEND;TZID=Europe/Berlin:20260119T100000',
+    ]);
+    // The zone the times name is now in the object.
+    expect(result).toContain('TZID:Europe/Berlin');
+  });
+
+  it('leaves the dates of an event that does not repeat alone', () => {
+    const once = STORED.replace('RRULE:FREQ=WEEKLY;BYDAY=TU\r\n', '');
+    const result = mergeEditedIcal(
+      once,
+      edited({ times: times('20261006T110000', '20261006T114500') }),
+      { attendeesBefore: FORM_ATTENDEES },
+    );
+    expect(lines(result, 'EXDATE')).toEqual(['EXDATE;TZID=Europe/Berlin:20261117T100000']);
+  });
+});

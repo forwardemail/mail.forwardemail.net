@@ -9,6 +9,8 @@
  * 4.1: it identifies the object on the server).
  */
 
+import { zoneOffsetMinutes } from './ical-datetime';
+
 interface Component {
   name: string;
   /** Property lines and nested components, in the order they were stored. */
@@ -171,6 +173,153 @@ const RESCHEDULES = ['DTSTART', 'DTEND', 'DUE', 'DURATION', 'RRULE', 'LOCATION']
 /** Time and place are compared with their parameters: a TZID is part of the time. */
 const WHOLE_LINE = new Set(['DTSTART', 'DTEND', 'DUE']);
 
+/**
+ * A date or date-time value as stored: `wall` is its wall-clock fields read
+ * as if they were UTC, so two values in the same zone subtract as the clock
+ * on the wall does, across a change to or from summer time too.
+ */
+interface When {
+  date: boolean;
+  utc: boolean;
+  /** The zone name, without quotes. Empty for a date, UTC or a floating time. */
+  tzid: string;
+  /** The TZID parameter as written, quotes and all, to write it back the same. */
+  tzParam: string;
+  wall: number;
+}
+
+const WHEN_RE = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/i;
+
+function paramsOf(line: string): string[] {
+  const colon = colonOf(line);
+  const head = colon === -1 ? line : line.slice(0, colon);
+  const out: string[] = [];
+  let quoted = false;
+  let part = '';
+  for (const char of head) {
+    if (char === '"') quoted = !quoted;
+    if (char === ';' && !quoted) {
+      out.push(part);
+      part = '';
+    } else part += char;
+  }
+  out.push(part);
+  return out.slice(1);
+}
+
+function whenOf(params: string[], value: string): When | null {
+  const m = WHEN_RE.exec(value.trim());
+  if (!m) return null;
+  const [, y, mo, d, h, mi, sec, z] = m;
+  const date = h === undefined;
+  const utc = Boolean(z);
+  const tzParam = date || utc ? '' : params.find((p) => /^TZID=/i.test(p)) || '';
+  return {
+    date,
+    utc,
+    tzParam,
+    tzid: tzParam.slice(5).replace(/^"|"$/g, ''),
+    wall: Date.UTC(+y, +mo - 1, +d, +(h || 0), +(mi || 0), +(sec || 0)),
+  };
+}
+
+const whenOfLine = (line: string | null | undefined): When | null =>
+  line ? whenOf(paramsOf(line), valueOf(line)) : null;
+
+const sameForm = (a: When, b: When) => a.date === b.date && a.utc === b.utc && a.tzid === b.tzid;
+
+/** The instant a value names, or null for a date, which names a day and not an instant. */
+function instantOf(w: When): number | null {
+  if (w.date) return null;
+  if (w.utc) return w.wall;
+  if (w.tzid) {
+    // Twice, so a time near a change to or from summer time settles.
+    let offset = zoneOffsetMinutes(w.tzid, new Date(w.wall));
+    if (offset !== null) {
+      offset = zoneOffsetMinutes(w.tzid, new Date(w.wall - offset * 60000)) ?? offset;
+      return w.wall - offset * 60000;
+    }
+  }
+  // Floating: the same clock time wherever the reader is; this device's.
+  const f = new Date(w.wall);
+  return new Date(
+    f.getUTCFullYear(),
+    f.getUTCMonth(),
+    f.getUTCDate(),
+    f.getUTCHours(),
+    f.getUTCMinutes(),
+    f.getUTCSeconds(),
+  ).getTime();
+}
+
+/** The wall-clock of `w` as read in the zone of `zone`. */
+function wallIn(w: When, zone: When): number {
+  if (w.date || zone.date) return w.wall;
+  if (w.utc === zone.utc && w.tzid === zone.tzid) return w.wall;
+  const at = instantOf(w);
+  if (at === null) return w.wall;
+  if (zone.utc) return at;
+  if (zone.tzid) {
+    const offset = zoneOffsetMinutes(zone.tzid, new Date(at));
+    if (offset !== null) return at + offset * 60000;
+  }
+  const d = new Date(at);
+  return Date.UTC(
+    d.getFullYear(),
+    d.getMonth(),
+    d.getDate(),
+    d.getHours(),
+    d.getMinutes(),
+    d.getSeconds(),
+  );
+}
+
+const pad = (n: number, size = 2) => String(n).padStart(size, '0');
+
+/** A wall-clock written the way `form` is: its parameters and its value. */
+function inForm(wall: number, form: When): { params: string; value: string } {
+  const d = new Date(wall);
+  const day = `${pad(d.getUTCFullYear(), 4)}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}`;
+  if (form.date) return { params: ';VALUE=DATE', value: day };
+  const time = `T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
+  return {
+    params: form.tzParam ? `;${form.tzParam}` : '',
+    value: `${day}${time}${form.utc ? 'Z' : ''}`,
+  };
+}
+
+/**
+ * A line of dates (EXDATE, RDATE, RECURRENCE-ID, DTSTART...) with each value
+ * read in the zone of `from`, moved by `delta` and written the way `to` is.
+ * Other parameters (RANGE, for one) stay. A line that cannot be read, or a
+ * list of periods, is kept as it was.
+ */
+function movedLine(line: string, from: When, to: When, delta: number): string {
+  const params = paramsOf(line);
+  if (params.some((p) => /^VALUE=PERIOD$/i.test(p))) return line;
+  const values = valueOf(line).split(',');
+  const out: Array<{ params: string; value: string }> = [];
+  for (const value of values) {
+    const w = whenOf(params, value);
+    if (!w) return line;
+    out.push(inForm(wallIn(w, from) + delta, to));
+  }
+  const colon = colonOf(line);
+  const name = (colon === -1 ? line : line.slice(0, colon)).split(';')[0];
+  const kept = params.filter((p) => !/^(TZID|VALUE)=/i.test(p)).map((p) => `;${p}`);
+  return `${name}${kept.join('')}${out[0].params}:${out.map((o) => o.value).join(',')}`;
+}
+
+/** The stored line when the new one says the same thing, so its spelling stays. */
+const sameOr = (stored: string | undefined, next: string) =>
+  stored !== undefined && whenEqual(stored, next) ? stored : next;
+
+function whenEqual(a: string, b: string): boolean {
+  const x = whenOfLine(a);
+  const y = whenOfLine(b);
+  return Boolean(x && y && sameForm(x, y) && x.wall === y.wall);
+}
+
 export interface MergeOptions {
   /**
    * The only properties this edit decides, when it is narrower than the
@@ -184,6 +333,15 @@ export interface MergeOptions {
    * never showed is kept.
    */
   attendeesBefore?: string[];
+  /**
+   * For a whole recurring series: what the form would have written had
+   * nothing been changed. The form opens on one occurrence and shows that
+   * occurrence's date, so its start is not the series start; what the user
+   * changed is the difference between this and `edited`, and only that
+   * difference is applied to the series start. Without it the series start
+   * is taken as what the form opened with.
+   */
+  opened?: string;
 }
 
 /**
@@ -225,6 +383,81 @@ export function mergeEditedIcal(stored: string, edited: string, options: MergeOp
       result.set(name, was);
     } else result.set(name, now);
   }
+
+  // A recurring series moves by what the user changed, and its exception
+  // dates and edited occurrences move with it. Left where they were, they
+  // no longer name an occurrence: a removed occurrence comes back, and an
+  // edited one shows next to the occurrence it replaced (RFC 5545 sections
+  // 3.8.4.4 and 3.8.5.1, which also want them the same type as DTSTART).
+  const recurring = props(into, 'RRULE').length > 0 || props(into, 'RDATE').length > 0;
+  const startNow = decided.has('DTSTART') ? result.get('DTSTART') : null;
+  const storedStart = props(into, 'DTSTART')[0];
+  if (!narrow && recurring && startNow && storedStart) {
+    const openedCal = options.opened ? parse(options.opened) : null;
+    const openedMain = openedCal ? children(openedCal, from.name)[0] : undefined;
+    const shown = whenOfLine(openedMain ? props(openedMain, 'DTSTART')[0] : storedStart);
+    const now = whenOfLine(startNow);
+    const was = whenOfLine(storedStart);
+    if (shown && now && was) {
+      const delta = now.wall - shown.wall;
+      const start = inForm(wallIn(was, shown) + delta, now);
+      const startLine = sameOr(storedStart, `DTSTART${start.params}:${start.value}`);
+      result.set('DTSTART', startLine);
+      // The length of an occurrence, before and after: an edited occurrence
+      // that had the series' length gets its new one.
+      const lengthOf = (c: Component, startLine?: string) => {
+        const a = whenOfLine(startLine ?? props(c, 'DTSTART')[0]);
+        const b = whenOfLine(props(c, 'DTEND')[0] ?? props(c, 'DUE')[0]);
+        return a && b ? b.wall - a.wall : null;
+      };
+      const lengthBefore = lengthOf(into);
+      const endEdited = whenOfLine(result.get('DTEND') ?? result.get('DUE'));
+      const lengthAfter = endEdited ? endEdited.wall - now.wall : null;
+      // The end keeps the length the form gave the occurrence.
+      for (const name of ['DTEND', 'DUE']) {
+        const endNow = decided.has(name) ? result.get(name) : null;
+        const end = whenOfLine(endNow);
+        if (!endNow || !end) continue;
+        const at = inForm(whenOfLine(startLine)!.wall + (end.wall - now.wall), end);
+        result.set(name, sameOr(props(into, name)[0], `${name}${at.params}:${at.value}`));
+      }
+      if (delta !== 0 || !sameForm(was, now)) {
+        into.items = into.items.map((item) =>
+          typeof item === 'string' && (nameOf(item) === 'EXDATE' || nameOf(item) === 'RDATE')
+            ? movedLine(item, shown, now, delta)
+            : item,
+        );
+        const uid = valueOf(props(into, 'UID')[0] || '');
+        for (const other of children(base, into.name)) {
+          const rid = props(other, 'RECURRENCE-ID')[0];
+          if (!rid || valueOf(props(other, 'UID')[0] || '') !== uid) continue;
+          const ridWhen = whenOfLine(rid);
+          const otherStart = whenOfLine(props(other, 'DTSTART')[0]);
+          // An occurrence the user left at its time moves with the series;
+          // one they moved stays where they put it.
+          const unmoved =
+            ridWhen && otherStart && wallIn(otherStart, shown) === wallIn(ridWhen, shown);
+          const seriesLength =
+            lengthBefore !== null && lengthAfter !== null && lengthOf(other) === lengthBefore;
+          const newStart = unmoved
+            ? movedLine(props(other, 'DTSTART')[0], shown, now, delta)
+            : null;
+          other.items = other.items.map((item) => {
+            if (typeof item !== 'string') return item;
+            const name = nameOf(item);
+            if (name === 'RECURRENCE-ID') return movedLine(item, shown, now, delta);
+            if (!unmoved || !newStart) return item;
+            if (name === 'DTSTART') return newStart;
+            if (name !== 'DTEND' && name !== 'DUE') return item;
+            if (!seriesLength || !endEdited) return movedLine(item, shown, now, delta);
+            const at = inForm(whenOfLine(newStart)!.wall + lengthAfter!, endEdited);
+            return `${name}${at.params}:${at.value}`;
+          });
+        }
+      }
+    }
+  }
+
   const changed = (name: string) =>
     decided.has(name) && (result.get(name) ?? null) !== (props(into, name)[0] ?? null);
 

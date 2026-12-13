@@ -14,16 +14,19 @@
  * Caveats:
  *   - Window-bounded: callers must supply a [windowStart, windowEnd]
  *     range. We never expand an unbounded RRULE for all eternity.
- *   - rrule.js handles DST transitions for floating-time RRULEs but
- *     events with TZID parameters need their VTIMEZONE to be in the ICS
- *     (which iCloud and Google Calendar both include). The backend's
- *     prepare-ics.js ensures VTIMEZONE is present.
+ *   - rrule.js gives each occurrence of a zoned or floating series back
+ *     with its UTC fields set to the wall-clock on this device (10:00 in
+ *     Berlin comes back as 10:00Z in Berlin and 04:00Z in New York).
+ *     expandRecurringMaster turns those into real instants; a series in
+ *     UTC or of whole days comes back as it is. Zone names are resolved
+ *     with the runtime's own zone data (Intl), not the VTIMEZONE.
  *   - "This and following" series splits aren't implemented here.
  *   - Set `localStorage['debug:recurrence'] = '1'` to log expansion
  *     timing and override merging.
  */
 
 import { rrulestr, type RRule, type RRuleSet } from 'rrule';
+import { zoneOffsetMinutes } from './ical-datetime';
 
 const debug = (...args: unknown[]) => {
   try {
@@ -154,12 +157,29 @@ function ownProps(lines: string[]): string[] {
   return out;
 }
 
+/** The zone a TZID parameter names, or '' when the line has none. */
+function tzidOf(line: string): string {
+  const colon = line.indexOf(':');
+  const head = colon === -1 ? line : line.slice(0, colon);
+  const match = /;TZID=("[^"]*"|[^;:]+)/i.exec(head);
+  return match ? match[1].replace(/^"|"$/g, '') : '';
+}
+
+/**
+ * The instant a wall-clock in `tzid` names, or null when the runtime does
+ * not know the zone. Worked out twice so a time near a change to or from
+ * summer time settles.
+ */
+function zonedInstant(tzid: string, wall: number): Date | null {
+  const first = zoneOffsetMinutes(tzid, new Date(wall));
+  if (first === null) return null;
+  const second = zoneOffsetMinutes(tzid, new Date(wall - first * 60000)) ?? first;
+  return new Date(wall - second * 60000);
+}
+
 // Parse a CalDAV date or datetime value (local floating, UTC, or
-// TZID-anchored) into a JS Date. We treat TZID-anchored times as if
-// they were in the local timezone for display purposes — full TZID
-// resolution would require ical.js's VTIMEZONE parser. The underlying
-// ICS preserves the original, so most events round-trip correctly even
-// without full TZID resolution.
+// TZID-anchored) into a JS Date. A TZID time is read in that zone; a zone
+// the runtime does not know is read as this device's, as a floating time is.
 function parseIcalDate(line: string | undefined): Date | null {
   if (!line) return null;
   const value = getPropValue(line);
@@ -180,6 +200,11 @@ function parseIcalDate(line: string | undefined): Date | null {
   const min = Number(mi);
   const sec = Number(ss);
   if (z === 'Z') return new Date(Date.UTC(year, month, day, hour, min, sec));
+  const tzid = tzidOf(line);
+  if (tzid) {
+    const zoned = zonedInstant(tzid, Date.UTC(year, month, day, hour, min, sec));
+    if (zoned) return zoned;
+  }
   return new Date(year, month, day, hour, min, sec);
 }
 
@@ -201,10 +226,11 @@ function toRruleDtstartLine(line: string): string {
 function parseExdates(lines: string[]): Date[] {
   const out: Date[] = [];
   for (const line of findAllProps(lines, 'EXDATE')) {
-    // EXDATE may have multiple comma-separated values.
+    // EXDATE may have multiple comma-separated values, all in the line's zone.
     const value = getPropValue(line);
+    const tzid = tzidOf(line);
     for (const v of value.split(',')) {
-      const d = parseIcalDate(`X:${v.trim()}`);
+      const d = parseIcalDate(`X${tzid ? `;TZID=${tzid}` : ''}:${v.trim()}`);
       if (d) out.push(d);
     }
   }
@@ -403,15 +429,48 @@ export function expandRecurringMaster(
     return [];
   }
 
+  // rrule.js reads and returns a zoned or floating series as this device's
+  // wall-clock written into the UTC fields of a Date (see the top of the
+  // file). The window goes in that way and the occurrences come back out
+  // of it; a series in UTC, or of whole days (made UTC above), needs neither.
+  const startForm = detectIcsDateFormat(dtstartLine);
+  const wallClock = startForm.zone === 'tzid' || startForm.zone === 'floating';
+  const toRrule = (d: Date) =>
+    wallClock
+      ? new Date(
+          Date.UTC(
+            d.getFullYear(),
+            d.getMonth(),
+            d.getDate(),
+            d.getHours(),
+            d.getMinutes(),
+            d.getSeconds(),
+          ),
+        )
+      : d;
+  const fromRrule = (d: Date) =>
+    wallClock
+      ? new Date(
+          d.getUTCFullYear(),
+          d.getUTCMonth(),
+          d.getUTCDate(),
+          d.getUTCHours(),
+          d.getUTCMinutes(),
+          d.getUTCSeconds(),
+        )
+      : d;
+
   // Window expansion — never run the rule unbounded.
   let occurrences: Date[] = [];
   try {
-    occurrences = rruleSet.between(
-      windowStart,
-      windowEnd,
-      true,
-      (_date, index) => index < MAX_INSTANCES_PER_SERIES,
-    );
+    occurrences = rruleSet
+      .between(
+        toRrule(windowStart),
+        toRrule(windowEnd),
+        true,
+        (_date, index) => index < MAX_INSTANCES_PER_SERIES,
+      )
+      .map(fromRrule);
   } catch (err) {
     debug('rrulestr.between failed', err);
     return [];
@@ -853,8 +912,8 @@ function detectIcsDateFormat(line: string | undefined): IcsDateFormat {
   const semi = line.indexOf(';');
   if (semi !== -1 && semi < colon) {
     const params = line.slice(semi + 1, colon);
-    const tzMatch = params.match(/TZID=([^;]+)/i);
-    if (tzMatch) return { zone: 'tzid', tzid: tzMatch[1] };
+    const tzMatch = params.match(/TZID=("[^"]*"|[^;]+)/i);
+    if (tzMatch) return { zone: 'tzid', tzid: tzMatch[1].replace(/^"|"$/g, '') };
   }
   return { zone: 'floating' };
 }
@@ -894,12 +953,15 @@ function formatOccurrenceForReference(occurrence: Date, referenceLine: string | 
       return formatIcsDateUtc(occurrence);
     case 'date-only':
       return formatIcsDateOnly(occurrence);
+    case 'tzid': {
+      // The wall-clock in the series' zone, whatever zone this device is in.
+      const offset = fmt.tzid ? zoneOffsetMinutes(fmt.tzid, occurrence) : null;
+      if (offset !== null) {
+        return formatIcsDateUtc(new Date(occurrence.getTime() + offset * 60000)).slice(0, -1);
+      }
+      return formatIcsDateFloating(occurrence);
+    }
     case 'floating':
-    case 'tzid':
-      // For TZID, full conversion would need the tz database. Best-effort
-      // floating format works when JS local TZ matches the master's TZID
-      // (true for all events created in webmail). Cross-zone TZID overrides
-      // are a known limitation.
       return formatIcsDateFloating(occurrence);
   }
 }

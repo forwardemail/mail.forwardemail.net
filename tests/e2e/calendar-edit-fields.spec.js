@@ -249,3 +249,96 @@ test('a series still shows far from today', async ({ page }) => {
   // The May grid runs from Monday April 27 to Sunday June 7: six Mondays
   await expect(standup).toHaveCount(6);
 });
+
+test.describe('editing a whole weekly series from a later week', () => {
+  // The browser runs in the series' zone, as most people editing their own
+  // meetings do, so the form shows the times the server holds.
+  test.use({ timezoneId: 'Europe/Berlin' });
+
+  const weeklyIcal = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Mozilla.org/NONSGML Mozilla Calendar V1.1//EN',
+    'BEGIN:VTIMEZONE',
+    'TZID:Europe/Berlin',
+    'BEGIN:DAYLIGHT',
+    'TZOFFSETFROM:+0100',
+    'TZOFFSETTO:+0200',
+    'TZNAME:CEST',
+    'DTSTART:19700329T020000',
+    'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU',
+    'END:DAYLIGHT',
+    'BEGIN:STANDARD',
+    'TZOFFSETFROM:+0200',
+    'TZOFFSETTO:+0100',
+    'TZNAME:CET',
+    'DTSTART:19701025T030000',
+    'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU',
+    'END:STANDARD',
+    'END:VTIMEZONE',
+    'BEGIN:VEVENT',
+    'UID:platform-sync',
+    'DTSTAMP:20260820T090000Z',
+    'DTSTART;TZID=Europe/Berlin:20260901T100000',
+    'DTEND;TZID=Europe/Berlin:20260901T104500',
+    'RRULE:FREQ=WEEKLY;BYDAY=TU',
+    'EXDATE;TZID=Europe/Berlin:20260915T100000',
+    'SEQUENCE:1',
+    'SUMMARY:Platform sync',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  async function saveSeriesFromOctober(page, change) {
+    await page.clock.install({ time: new Date('2026-10-06T06:00:00.000Z') });
+    await setupAuthenticatedSession(page);
+    await mockApi(page, {
+      calendars,
+      events: [
+        {
+          id: 'platform-sync',
+          uid: 'platform-sync',
+          calendar_id: 'calendar',
+          summary: 'Platform sync',
+          start_date: '2026-09-01T08:00:00.000Z',
+          end_date: '2026-09-01T08:45:00.000Z',
+          ical: weeklyIcal,
+        },
+      ],
+    });
+    await page.goto('/calendar');
+    await expect(page.getByTestId('calendar-ready')).toBeVisible({ timeout: 10_000 });
+    // This week's occurrence, five weeks after the series began
+    await page.getByText('Platform sync', { exact: true }).first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: 'Edit event' })).toBeVisible();
+    await change(dialog);
+    await dialog.getByRole('button', { name: 'Update' }).click();
+    const put = page.waitForRequest(
+      (r) => r.method() === 'PUT' && r.url().includes('/v1/calendar-events/platform-sync'),
+    );
+    await page.getByRole('button', { name: 'All events in the series' }).click();
+    return (await put).postDataJSON().ical;
+  }
+
+  test('a new title keeps the series start and the skipped week', async ({ page }) => {
+    const ical = await saveSeriesFromOctober(page, (dialog) =>
+      dialog.getByRole('textbox').first().fill('Platform weekly'),
+    );
+    expect(ical).toContain('SUMMARY:Platform weekly');
+    // Not moved to 6 October: the September weeks stay
+    expect(ical).toContain('DTSTART;TZID=Europe/Berlin:20260901T100000');
+    expect(ical).toContain('EXDATE;TZID=Europe/Berlin:20260915T100000');
+  });
+
+  test('a new time moves the series and the skipped week with it', async ({ page }) => {
+    const ical = await saveSeriesFromOctober(page, async (dialog) => {
+      const times = dialog.locator('input[type="time"]');
+      await times.nth(0).fill('11:00');
+      await times.nth(1).fill('11:45');
+    });
+    expect(ical).toContain('DTSTART;TZID=Europe/Berlin:20260901T110000');
+    expect(ical).toContain('DTEND;TZID=Europe/Berlin:20260901T114500');
+    expect(ical).toContain('EXDATE;TZID=Europe/Berlin:20260915T110000');
+  });
+});
