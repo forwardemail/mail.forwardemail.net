@@ -41,9 +41,16 @@ import {
 const ALICE = 'alice@example.org';
 const WORK = 'work@example.net';
 
-const row = (uid: number, subject: string, flags: string[] = []) => ({
+// The time the server received the message, which a move or copy keeps.
+const row = (
+  uid: number,
+  subject: string,
+  flags: string[] = [],
+  internalDate = new Date().toISOString(),
+) => ({
   uid,
   flags,
+  internalDate,
   header: bytesToBase64(
     new TextEncoder().encode(
       `From: Zoe <zoe@example.net>\r\nSubject: ${subject}\r\nMessage-ID: <m${uid}@example.net>\r\n\r\n`,
@@ -211,8 +218,14 @@ describe('watching an IMAP inbox', () => {
 });
 
 describe('mail the server files into another folder', () => {
-  const arrive = (path: string, uid: number, subject: string, flags: string[] = []) => {
-    folders[path].rows.unshift(row(uid, subject, flags));
+  const arrive = (
+    path: string,
+    uid: number,
+    subject: string,
+    flags: string[] = [],
+    internalDate?: string,
+  ) => {
+    folders[path].rows.unshift(row(uid, subject, flags, internalDate));
     folders[path].uidNext = uid + 1;
   };
   const subjects = () => announced.map((a) => (a.data.message as { subject: string }).subject);
@@ -237,6 +250,35 @@ describe('mail the server files into another folder', () => {
 
     await checkOtherFolders(ALICE);
     expect(announced).toHaveLength(2);
+  });
+
+  it('is not news when the user moved it there, even unread', async () => {
+    await checkOtherFolders(ALICE);
+    // Mail from last week, moved out of the inbox unread: a new number in
+    // this folder, but the server received it long before the last look.
+    arrive('Lists.rust-users', 4, 'Meetup next month', [], '2026-12-06T09:14:00Z');
+    arrive('Lists.rust-users', 5, 'Re: Meetup next month', [], '2026-12-06T11:02:00Z');
+    // And one the server's filter delivered here in the meantime.
+    arrive('Lists.rust-users', 6, 'This week in Rust 579');
+
+    await checkOtherFolders(ALICE);
+
+    expect(subjects()).toEqual(['This week in Rust 579']);
+    // The folder did change, so its list and count are still refreshed.
+    expect(heard).toEqual([`${ALICE} Lists/rust-users`]);
+  });
+
+  it('allows for a server clock a few minutes behind ours', async () => {
+    await checkOtherFolders(ALICE);
+    arrive(
+      'Lists.rust-users',
+      4,
+      'Release notes',
+      [],
+      new Date(Date.now() - 4 * 60 * 1000).toISOString(),
+    );
+    await checkOtherFolders(ALICE);
+    expect(subjects()).toEqual(['Release notes']);
   });
 
   it('does not ask about folders that never hold news', async () => {

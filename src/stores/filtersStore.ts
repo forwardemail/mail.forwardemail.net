@@ -115,7 +115,14 @@ async function dialectFor(account: string, rules: FilterRule[]): Promise<SieveDi
       paths.set(folder, await backend.serverPathFor(folder));
     }
   }
-  return { standard: true, folderPath: (path) => paths.get(path) || path };
+  const extensions = sieveExtensions.get(account);
+  return {
+    standard: true,
+    folderPath: (path) => paths.get(path) || path,
+    // Only when the server said which extensions it has: before that, filing
+    // into a folder that is not there yet is worth asking for.
+    noCreate: Boolean(extensions && !extensions.includes('mailbox')),
+  };
 }
 
 interface EngineListing {
@@ -123,8 +130,17 @@ interface EngineListing {
   extensions: string[];
 }
 
+/** The Sieve extensions each custom server says it has, lowercased. */
+const sieveExtensions = new Map<string, string[]>();
+
 async function ownServerScripts(account: string): Promise<SieveScriptSummary[]> {
   const listing = await mailCommand<EngineListing>(account, 'sieve_list');
+  if (Array.isArray(listing?.extensions)) {
+    sieveExtensions.set(
+      account,
+      listing.extensions.map((name) => String(name).toLowerCase()),
+    );
+  }
   return (listing?.scripts || []).map((script) => ({
     id: script.name,
     name: script.name,

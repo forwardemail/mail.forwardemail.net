@@ -2,6 +2,7 @@ import { db } from './db';
 import { warn } from './logger.ts';
 import { dropPendingSendsForAccount } from './pending-send.ts';
 import {
+  hasDataKey,
   isSensitiveLocalKey,
   isVaultLocked,
   protectLocalValue,
@@ -669,13 +670,28 @@ export async function reconcileOrphanedAccountData() {
  * Returns null when the value is encrypted and the vault is locked,
  * distinct from [] so writers can refuse to overwrite it.
  */
+// The last list decrypted, by what was stored. The list is read for every
+// message the app looks at (which server holds an account's mail), and
+// decrypting it each time cost more than the rest of that lookup.
+let revealedAccounts = { data: '', text: '' };
+
+const revealAccounts = (data) => {
+  const appLock = data.startsWith(ENCRYPTED_PREFIX);
+  // Only while the key that opened it is still here: once App Lock locks, the
+  // list is as unreadable as it is on disk.
+  const keyHere = appLock ? hasDataKey() : !isDeviceSealed(data) || hasDeviceKey();
+  if (!keyHere) revealedAccounts = { data: '', text: '' };
+  else if (revealedAccounts.data === data) return revealedAccounts.text;
+  const text = appLock ? revealLocalValue(data) : unsealFromDevice(data);
+  revealedAccounts = text === null ? { data: '', text: '' } : { data, text };
+  return text;
+};
+
 const readAccountsList = (storage, storageKey) => {
   try {
     const data = storage.getItem(storageKey);
     if (!data) return [];
-    const text = data.startsWith(ENCRYPTED_PREFIX)
-      ? revealLocalValue(data)
-      : unsealFromDevice(data);
+    const text = revealAccounts(data);
     if (text === null) return null;
     const parsed = JSON.parse(text);
     return Array.isArray(parsed) ? parsed : [];

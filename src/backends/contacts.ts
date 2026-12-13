@@ -144,9 +144,17 @@ export function contactRecordFromVCard(
   };
 }
 
-/** A card with a UID, as CardDAV requires (RFC 6352 section 5.1). */
+/**
+ * A card with a UID, as CardDAV requires (RFC 6352 section 5.1). It goes after
+ * VERSION, which has to come right after BEGIN (RFC 6350 section 6.7.9).
+ */
 export function withVCardUid(content: string, uid: string): string {
   if (/^UID[;:]/im.test(content)) return content;
+  const afterVersion = content.replace(
+    /^VERSION:[^\r\n]*\r?\n/im,
+    (version) => `${version}UID:${uid}\r\n`,
+  );
+  if (afterVersion !== content) return afterVersion;
   return content.replace(/^BEGIN:VCARD\r?\n/i, (begin) => `${begin}UID:${uid}\r\n`);
 }
 

@@ -72,8 +72,13 @@ function dateLine(value: string | Date | undefined): string {
 
 function messageIdFor(email: OutgoingEmail, from: string): string {
   const given = stripHeaderControls(email.messageId).trim();
-  if (given) return given.startsWith('<') ? given : `<${given}>`;
-  const domain = from.split('@')[1] || 'localhost';
+  if (given) {
+    // An id made elsewhere with a domain that is not plain ASCII gets the same
+    // treatment as an address; it may not go out as raw UTF-8.
+    const ascii = asciiDomain(given.replace(/^<|>$/g, ''));
+    return `<${ascii}>`;
+  }
+  const domain = asciiDomain(from).split('@')[1] || 'localhost';
   const random = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
     b.toString(16).padStart(2, '0'),
   ).join('');

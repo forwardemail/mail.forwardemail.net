@@ -33,6 +33,35 @@ export const escapeVCardText = (value: string): string =>
   value.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
 
 /**
+ * A line cut into pieces of at most 75 bytes, each after the first starting
+ * with a space (RFC 6350 section 3.2). A photo is otherwise one line of tens
+ * of thousands of characters. A character is never split across two pieces.
+ */
+export const foldVCardLine = (line: string): string => {
+  const encoder = new TextEncoder();
+  if (encoder.encode(line).length <= 75) return line;
+  const pieces: string[] = [];
+  let piece = '';
+  let bytes = 0;
+  for (const char of Array.from(line)) {
+    const size = encoder.encode(char).length;
+    // The space in front of a continuation counts toward its 75.
+    if (bytes + size > (pieces.length ? 74 : 75)) {
+      pieces.push(piece);
+      piece = '';
+      bytes = 0;
+    }
+    piece += char;
+    bytes += size;
+  }
+  pieces.push(piece);
+  return pieces.join('\r\n ');
+};
+
+/** A card with every line folded, for one written here from scratch. */
+const foldedCard = (lines: string[]): string => lines.map(foldVCardLine).join('\r\n');
+
+/**
  * The N (structured name) line for a display name: the last word is the
  * family name and the rest the given name, the same split the API makes when
  * it writes a card itself.
@@ -100,7 +129,7 @@ export const buildFreshVCard = (contact: VCardContact): string => {
   if (contact.notes) lines.push(`NOTE:${escapeVCardText(contact.notes)}`);
   if (contact.photo) lines.push(photoLine(contact.photo, false));
   lines.push('END:VCARD');
-  return lines.join('\r\n');
+  return foldedCard(lines);
 };
 
 /** The form field each editable property is written from. */
@@ -188,12 +217,12 @@ export const generateVCard = (contact: VCardContact): string => {
     }
     if (key === 'FN') renamed = true;
     // An emptied field removes its line.
-    if (value) result.push(writeLine(key, value, keyPart, raw, v4));
+    if (value) result.push(foldVCardLine(writeLine(key, value, keyPart, raw, v4)));
   }
 
   // N is the name other apps sort and often show by, so it follows a rename.
   if (renamed && nameLine !== -1 && contact.name) {
-    result[nameLine] = structuredNameLine(contact.name);
+    result[nameLine] = foldVCardLine(structuredNameLine(contact.name));
   }
 
   // Fields the stored card had no line for go before END:VCARD.
@@ -210,7 +239,7 @@ export const generateVCard = (contact: VCardContact): string => {
     toInsert.push(writeLine(key, value, key === 'EMAIL' ? 'EMAIL;TYPE=INTERNET' : key, '', v4));
   }
   const end = result.findIndex((l) => l.toUpperCase().startsWith('END:VCARD'));
-  result.splice(end >= 0 ? end : result.length, 0, ...toInsert);
+  result.splice(end >= 0 ? end : result.length, 0, ...toInsert.map(foldVCardLine));
 
   return result.join('\r\n');
 };

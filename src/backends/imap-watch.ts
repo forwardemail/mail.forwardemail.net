@@ -35,6 +35,12 @@ const QUIET_MS = 750;
  * the inbox, so mail its filters file elsewhere is found by asking.
  */
 const OTHER_FOLDERS_EVERY_MS = 5 * 60 * 1000;
+/**
+ * How much earlier than the last look a message in another folder may say it
+ * arrived and still count as new. The arrival time is the server's clock, so
+ * this covers a server clock that runs behind ours.
+ */
+const ARRIVAL_SLACK_MS = 10 * 60 * 1000;
 
 type Announce = (data: Record<string, unknown>, opts: { otherAccount: boolean }) => unknown;
 
@@ -47,6 +53,8 @@ interface Seen {
 const seen = new Map<string, Seen>();
 /** Where each other folder stood at the last look, by account then folder path. */
 const marks = new Map<string, Map<string, { uidValidity: number; uidNext: number }>>();
+/** When the other folders were last looked at, by account. */
+const lookedAt = new Map<string, number>();
 const otherFolderTimers = new Map<string, ReturnType<typeof setInterval>>();
 const chains = new Map<string, Promise<void>>();
 /** Events waiting for the quiet window to end, by account. */
@@ -109,7 +117,9 @@ export async function checkOtherFolders(account: string): Promise<void> {
   if (!(backend instanceof ImapBackend) || !backend.isReady()) return;
   const now = await backend.otherFolderMarks();
   const before = marks.get(key(account));
+  const lastLook = lookedAt.get(key(account)) || 0;
   marks.set(key(account), new Map(now.map((m) => [m.path, m])));
+  lookedAt.set(key(account), Date.now());
   if (!before) return;
   for (const mark of now) {
     const was = before.get(mark.path);
@@ -128,6 +138,11 @@ export async function checkOtherFolders(account: string): Promise<void> {
     const page = await backend.listMessages({ folder: mark.path, page: 1, limit: NEWEST });
     const fresh = (page.rows || [])
       .filter((row) => (Number(row.uid) || 0) >= was.uidNext)
+      // A message moved or copied here, by the user in this app or in any
+      // other, also gets a new number, but it keeps the time the server first
+      // received it. Only mail that reached the server since the last look is
+      // news.
+      .filter((row) => arrivedSince(row.internal_date, lastLook - ARRIVAL_SLACK_MS))
       .sort((a, b) => Number(a.uid) - Number(b.uid));
     if (!fresh.length) continue;
     if (!announce) {
@@ -141,6 +156,12 @@ export async function checkOtherFolders(account: string): Promise<void> {
       );
     }
   }
+}
+
+function arrivedSince(internalDate: unknown, since: number): boolean {
+  const at = typeof internalDate === 'string' ? Date.parse(internalDate) : NaN;
+  // A server that gives no arrival time is taken at its word that this is new.
+  return !Number.isFinite(at) || at >= since;
 }
 
 function queueOtherFolders(account: string): Promise<void> {
@@ -263,6 +284,7 @@ export function resetInboxWatchForTests(announcer: Announce | null = null, quiet
   quietMs = quiet;
   seen.clear();
   marks.clear();
+  lookedAt.clear();
   for (const timer of otherFolderTimers.values()) clearInterval(timer);
   otherFolderTimers.clear();
   chains.clear();

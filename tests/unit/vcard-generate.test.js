@@ -7,6 +7,9 @@ import {
 } from '../../src/utils/vcard-generate.ts';
 import { parseVCard } from '../../src/utils/vcard-parse.ts';
 
+// The card as a reader sees it, with folded lines joined back (RFC 6350 section 3.2).
+const unfolded = (card) => card.replace(/\r\n[ \t]/g, '');
+
 function makeContact(overrides = {}) {
   return {
     id: null,
@@ -574,9 +577,9 @@ describe('a field the user did not change is written back as it was stored', () 
 
   it('writes a new picture as a data: address in a 4.0 card and as base64 in a 3.0 one', () => {
     const picture = 'data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==';
-    expect(saveWith(nextcloud, { photo: picture })).toContain(`PHOTO:${picture}`);
+    expect(unfolded(saveWith(nextcloud, { photo: picture }))).toContain(`PHOTO:${picture}`);
     const v3 = nextcloud.replace('VERSION:4.0', 'VERSION:3.0');
-    expect(saveWith(v3, { photo: picture })).toContain(
+    expect(unfolded(saveWith(v3, { photo: picture }))).toContain(
       'PHOTO;ENCODING=b;TYPE=WEBP:UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==',
     );
   });
@@ -605,11 +608,24 @@ describe('a field the user did not change is written back as it was stored', () 
 
   it('puts an address typed as plain text in the street part', () => {
     const result = saveWith(nextcloud, { address: 'ul. Nowowiejska 15, Warszawa' });
-    expect(result).toContain(
+    expect(unfolded(result)).toContain(
       'ADR;TYPE=HOME;LABEL="ul. Koszykowa 75\\nWarszawa":;;ul. Nowowiejska 15\\, Warszawa;;;;',
     );
     // And it reads back as the text that was typed.
     expect(parseVCard(result).address).toBe('ul. Nowowiejska 15, Warszawa');
+  });
+
+  it('folds the lines it writes at 75 bytes, never inside a character', () => {
+    const photo = `data:image/jpeg;base64,${'/9j/4AAQSkZJRgABAQEAYABgAAD'.repeat(40)}`;
+    const notes = 'Spotkanie w sprawie budżetu, potem obiad. Zadzwonić do Łukasza w piątek rano.';
+    const card = saveWith(nextcloud, { photo, notes });
+    const encoder = new TextEncoder();
+    // Only the lines the user left alone stay as the server stored them.
+    const long = card.split('\r\n').filter((line) => encoder.encode(line).length > 75);
+    expect(long.every((line) => nextcloud.split('\r\n').includes(line))).toBe(true);
+    expect(card).toContain('\r\n ');
+    expect(parseVCard(card).notes).toBe(notes);
+    expect(unfolded(card)).toContain(`PHOTO:${photo}`);
   });
 
   it("writes a new contact's address in the street part too", () => {

@@ -70,9 +70,16 @@ describe('an account on a custom mail server', () => {
   let running: string | null;
   let calls: Array<[string, Record<string, unknown>]>;
   let down: { kind: string; message: string } | null;
+  /** What the server says it can do: Dovecot Pigeonhole's own list. */
+  let extensions: string[];
 
   beforeEach(() => {
     hoisted.email = ADA;
+    extensions = (
+      'fileinto reject envelope encoded-character vacation subaddress ' +
+      'comparator-i;ascii-numeric relational regex imap4flags copy include variables ' +
+      'body enotify environment mailbox date index ihave duplicate mime foreverypart extracttext'
+    ).split(' ');
     hoisted.accounts = [
       {
         email: ADA,
@@ -106,7 +113,7 @@ describe('an account on a custom mail server', () => {
         case 'sieve_list':
           return {
             scripts: [...scripts.keys()].map((n) => ({ name: n, active: n === running })),
-            extensions: ['fileinto', 'imap4flags'],
+            extensions,
           };
         case 'sieve_read':
           return scripts.get(name);
@@ -163,6 +170,18 @@ describe('an account on a custom mail server', () => {
     expect(stored).toContain('redirect :copy "books@example.org";');
     // A folder that is not on the server yet goes where its folders go.
     expect(stored).toContain('fileinto :create "INBOX.Clients.Acme";');
+  });
+
+  it('files without :create on a server that lacks the "mailbox" extension', async () => {
+    // A server that refuses a script asking for an extension it lacks would
+    // refuse every folder filter, though plain fileinto works there.
+    extensions = ['FILEINTO', 'IMAP4FLAGS', 'COPY', 'VACATION'];
+    await loadFilters();
+    expect(await saveFilters([managedRule])).toBe(true);
+    const stored = scripts.get(MANAGED_SCRIPT_NAME)!;
+    expect(stored).toContain('fileinto "INBOX.Newsletters";');
+    expect(stored).not.toContain('mailbox');
+    expect(stored).toContain('require ["fileinto"];');
   });
 
   it('reads back filters saved from another device', async () => {

@@ -87,6 +87,7 @@ export default defineConfig({
         /mobile-stability\.spec/,
         /mobile-list-position\.spec/,
         /mobile-reader-history\.spec/,
+        /mobile-reader-toolbar\.spec/,
         /compose-recipient-suggestions\.spec/,
         /adapters\/web\//,
       ],

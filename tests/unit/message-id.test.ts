@@ -10,6 +10,12 @@ describe('createMessageId', () => {
     expect(createMessageId('Shaun <shaun@warman.life>')).toMatch(/@warman\.life>$/);
   });
 
+  it('writes a domain with non-English letters in its ASCII form', () => {
+    expect(createMessageId('Bücherei <info@bücher.example>')).toMatch(
+      /^<[0-9a-f-]+@xn--bcher-kva\.example>$/,
+    );
+  });
+
   it('falls back to a fixed domain when there is no address', () => {
     expect(createMessageId('')).toMatch(/@forwardemail\.net>$/);
   });

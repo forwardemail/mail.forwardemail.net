@@ -480,6 +480,11 @@ function isUnlocked() {
   return _dek !== null && _enabled;
 }
 
+/** Whether the key that reveals App Lock values is in memory. */
+function hasDataKey() {
+  return _dek !== null;
+}
+
 /**
  * Whether the vault is holding everything shut: app lock is on, a vault exists,
  * and the DEK is not in memory.
@@ -1273,6 +1278,7 @@ export {
   copyPlainCredentialsToSession,
   protectLocalValue,
   revealLocalValue,
+  hasDataKey,
 
   // Session continuity + DB engine key material
   restoreSessionDek,

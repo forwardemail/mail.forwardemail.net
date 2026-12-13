@@ -1495,6 +1495,7 @@ pub fn run() {
             mail::mail_enabled,
             #[cfg(desktop)]
             mail::mail_autoconfig,
+            #[cfg(desktop)]
             mail::mail_route,
             #[cfg(desktop)]
             mail::dav_autoconfig,
@@ -1506,26 +1507,41 @@ pub fn run() {
             mail::mail_close,
             #[cfg(desktop)]
             mail::imap_folders,
+            #[cfg(desktop)]
             mail::imap_status,
+            #[cfg(desktop)]
             mail::imap_all_uids,
             #[cfg(desktop)]
             mail::imap_rows,
+            #[cfg(desktop)]
             mail::imap_rows_for,
+            #[cfg(desktop)]
             mail::imap_search,
+            #[cfg(desktop)]
             mail::mail_watch,
+            #[cfg(desktop)]
             mail::mail_reconnect,
+            #[cfg(desktop)]
             mail::mail_diagnose,
+            #[cfg(desktop)]
             mail::mail_allow_local,
+            #[cfg(desktop)]
             mail::mail_forget_local,
+            #[cfg(desktop)]
             mail::dav_use_moved,
+            #[cfg(desktop)]
             mail::oauth_providers,
+            #[cfg(desktop)]
             mail::oauth_sign_in,
+            #[cfg(desktop)]
             mail::oauth_refresh,
             #[cfg(desktop)]
             mail::imap_row,
             #[cfg(desktop)]
             mail::imap_raw,
+            #[cfg(desktop)]
             mail::imap_message,
+            #[cfg(desktop)]
             mail::imap_part,
             #[cfg(desktop)]
             mail::imap_storage,
@@ -1547,13 +1563,21 @@ pub fn run() {
             mail::imap_rename_folder,
             #[cfg(desktop)]
             mail::imap_delete_folder,
+            #[cfg(desktop)]
             mail::smtp_test,
+            #[cfg(desktop)]
             mail::smtp_open,
+            #[cfg(desktop)]
             mail::smtp_close,
+            #[cfg(desktop)]
             mail::smtp_send,
+            #[cfg(desktop)]
             mail::sieve_list,
+            #[cfg(desktop)]
             mail::sieve_read,
+            #[cfg(desktop)]
             mail::sieve_save,
+            #[cfg(desktop)]
             mail::sieve_delete,
             #[cfg(desktop)]
             mail::dav_test,

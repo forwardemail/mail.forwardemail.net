@@ -295,7 +295,8 @@ describe('writing', () => {
     const content = ['BEGIN:VCARD', 'VERSION:3.0', 'FN:No Uid', 'END:VCARD', ''].join('\r\n');
     const created = await backend.createContact({ content });
     const stored = server.items.get(hrefOfDavId(created.id))!.data;
-    expect(stored).toMatch(/^BEGIN:VCARD\r\nUID:[0-9a-f-]{36}\r\n/);
+    // After VERSION, which has to come right after BEGIN (RFC 6350 section 6.7.9).
+    expect(stored).toMatch(/^BEGIN:VCARD\r\nVERSION:3\.0\r\nUID:[0-9a-f-]{36}\r\n/);
   });
 
   it('keeps the UID a card already has when it is edited', async () => {

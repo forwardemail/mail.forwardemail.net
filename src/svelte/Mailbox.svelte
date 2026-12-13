@@ -9843,6 +9843,20 @@
               {:else if $selectedMessage}
                 <!-- Quick actions (Settings > Appearance > Layout > Customize message view):
                      the top bar in Full Screen, the header row in Classic. -->
+                {#snippet menuPrint()}
+                  <button
+                    type="button"
+                    class="fe-print-action w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                    data-testid="reader-menu-print"
+                    onclick={() => {
+                      actionMenuOpen = false;
+                      void printOpenMessage();
+                    }}
+                  >
+                    <Printer class="h-4 w-4" />
+                    <span>Print</span>
+                  </button>
+                {/snippet}
                 {#snippet quickActions(big: boolean)}
                   {@const btn = big
                     ? 'fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent'
@@ -10020,7 +10034,10 @@
                        tooltips and Move menu, which hang below the bar. The
                        bar goes on top while the pointer or focus is in it. -->
                   <div
-                    class="fe-reader-toolbar sticky top-0 z-20 hover:z-30 focus-within:z-30 bg-[var(--color-panel)] flex items-center gap-2 p-2 border-b border-border"
+                    class={[
+                      'fe-reader-toolbar sticky top-0 z-20 hover:z-30 focus-within:z-30 bg-[var(--color-panel)] flex items-center gap-2 p-2 border-b border-border',
+                      isMobile && 'fe-reader-toolbar-phone',
+                    ]}
                     style="padding-top: max(0.5rem, env(safe-area-inset-top, 0px))"
                   >
                     <button
@@ -10033,7 +10050,16 @@
                     >
                       <ChevronLeft class="h-5 w-5" />
                     </button>
-                    <div class="flex flex-wrap items-center gap-1">
+                    <!-- On a phone the actions stay on one row: a second row
+                         held only the star, under the others. -->
+                    <div
+                      class={[
+                        'flex items-center gap-1',
+                        isMobile
+                          ? 'fe-reader-toolbar-actions min-w-0 flex-1 flex-nowrap'
+                          : 'flex-wrap',
+                      ]}
+                    >
                       {@render quickActions(true)}
                       {#if canNotSpam}
                         <button
@@ -10121,18 +10147,22 @@
                       {#if !readerTopBar}
                         {@render quickActions(false)}
                       {/if}
-                      <!-- (always here, as in Gmail: Print is also in the "…" menu) -->
-                      <button
-                        class="fe-reader-action fe-print-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground"
-                        type="button"
-                        aria-label="Print"
-                        data-tooltip="Print"
-                        data-tooltip-position="bottom"
-                        data-testid="reader-print"
-                        onclick={() => void printOpenMessage()}
-                      >
-                        <Printer class="h-4 w-4" />
-                      </button>
+                      <!-- As in Gmail, Print is here and in the "…" menu. On a
+                           phone it is only in the menu, at the bottom: it is
+                           seldom used there and the row has no room. -->
+                      {#if !isMobile}
+                        <button
+                          class="fe-reader-action fe-print-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground"
+                          type="button"
+                          aria-label="Print"
+                          data-tooltip="Print"
+                          data-tooltip-position="bottom"
+                          data-testid="reader-print"
+                          onclick={() => void printOpenMessage()}
+                        >
+                          <Printer class="h-4 w-4" />
+                        </button>
+                      {/if}
                       <div class="relative" data-action-menu>
                         <button
                           class="fe-reader-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground"
@@ -10339,18 +10369,9 @@
                                 <span>View original</span>
                               </button>
                             {/if}
-                            <button
-                              type="button"
-                              class="fe-print-action w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                              data-testid="reader-menu-print"
-                              onclick={() => {
-                                actionMenuOpen = false;
-                                void printOpenMessage();
-                              }}
-                            >
-                              <Printer class="h-4 w-4" />
-                              <span>Print</span>
-                            </button>
+                            {#if !actionMenuMobile}
+                              {@render menuPrint()}
+                            {/if}
                             <div class="my-1 h-px bg-border"></div>
                             <div class="relative" bind:this={readerMoveBtnEl}>
                               <button
@@ -10465,6 +10486,10 @@
                                 </div>
                               {/if}
                             </div>
+                            {#if actionMenuMobile}
+                              <div class="my-1 h-px bg-border"></div>
+                              {@render menuPrint()}
+                            {/if}
                           </div>
                         {/if}
                       </div>
@@ -12049,6 +12074,26 @@
     margin-right: -10px;
     padding-left: 10px;
     padding-right: 10px;
+  }
+
+  /* On a phone, 44px buttons with 20px icons crowded the row and pushed the
+     last one (often the star) onto a second row. They are a little smaller
+     here, and on a narrow phone they give up some width before they wrap. */
+  .fe-reader-toolbar-phone {
+    gap: 0.25rem;
+  }
+  .fe-reader-toolbar-phone .fe-reader-action {
+    height: 2.5rem;
+    width: 2.5rem;
+    min-width: 1.75rem;
+    flex: 0 1 2.5rem;
+  }
+  .fe-reader-toolbar-phone .fe-reader-action :global(svg) {
+    height: 1.125rem;
+    width: 1.125rem;
+  }
+  .fe-reader-toolbar-actions {
+    gap: 0.125rem;
   }
 
   /* The container's top padding sits ABOVE where the toolbar sticks (top:0

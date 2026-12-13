@@ -187,7 +187,21 @@ export interface SieveDialect {
    * would otherwise be told to file into a folder it does not have.
    */
   folderPath?: (path: string) => string;
+  /**
+   * The server lacks the "mailbox" extension (RFC 5490), so `fileinto` goes
+   * without `:create`. A server refuses a whole script that asks for an
+   * extension it does not have; plain `fileinto` works on all of them.
+   */
+  noCreate?: boolean;
 }
+
+/**
+ * A rule's name as a comment line. A line break in it would end the comment
+ * and make the rest of the name Sieve code that runs.
+ */
+const commentText = (name: string | undefined): string =>
+  // eslint-disable-next-line no-control-regex
+  (name || '').replace(/[\u0000-\u001F\u007F\u0085\u2028\u2029]+/g, ' ').trim() || 'Untitled rule';
 
 function actionLines(actions: FilterActions, dialect: SieveDialect = {}): string[] {
   const lines: string[] = [];
@@ -221,7 +235,7 @@ function actionLines(actions: FilterActions, dialect: SieveDialect = {}): string
   // the whole script at delivery time.
   if (actions.fileinto) {
     const folder = dialect.folderPath?.(actions.fileinto) || actions.fileinto;
-    lines.push(`  fileinto :create ${quoted(folder)};`);
+    lines.push(`  fileinto${dialect.noCreate ? '' : ' :create'} ${quoted(folder)};`);
   }
 
   if (actions.stop) lines.push('  stop;');
@@ -260,7 +274,7 @@ export function rulesToSieve(rules: FilterRule[], dialect: SieveDialect = {}): s
 
   for (const rule of usable) {
     if (!rule.enabled) {
-      lines.push(`# ${rule.name || 'Untitled rule'} (disabled)`, '');
+      lines.push(`# ${commentText(rule.name)} (disabled)`, '');
       continue;
     }
     const tests = rule.conditions
@@ -271,7 +285,7 @@ export function rulesToSieve(rules: FilterRule[], dialect: SieveDialect = {}): s
     const body = actionLines(rule.actions, dialect);
     if (!body.length) continue;
 
-    lines.push(`# ${rule.name || 'Untitled rule'}`);
+    lines.push(`# ${commentText(rule.name)}`);
     if (tests.length === 1) {
       lines.push(`if ${tests[0]} {`);
     } else {

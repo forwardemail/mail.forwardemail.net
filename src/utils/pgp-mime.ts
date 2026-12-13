@@ -41,6 +41,12 @@ export interface OuterHeaders {
 const CRLF = '\r\n';
 /** RFC 5322 section 2.1.1: a line should stay within 78 characters. */
 const LINE_LIMIT = 78;
+/**
+ * The longest run without a space a header value keeps as it is. A line must
+ * stay within 998 characters (RFC 5322 section 2.1.1), and this leaves room
+ * for the header's name in front.
+ */
+const LONGEST_WORD = 900;
 
 let boundarySeq = 0;
 
@@ -78,14 +84,20 @@ function safeParamValue(value: string): string {
 /**
  * The filename parameter of Content-Disposition. A name that is not plain
  * ASCII is written the RFC 2231 way, so no header line carries raw UTF-8.
+ * Encoded, a long name in Japanese or Chinese runs past the 998 characters a
+ * line may hold, so it is cut into numbered pieces (RFC 2231 section 3), one
+ * a line, never inside a %XX.
  */
-function filenameParam(filename: string): string {
-  if (/^[\x20-\x7E]*$/.test(filename)) return `filename="${filename}"`;
+function filenameParams(filename: string): string[] {
+  if (/^[\x20-\x7E]*$/.test(filename)) return [`filename="${filename}"`];
   const encoded = encodeURIComponent(filename).replace(
     /['()*]/g,
     (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-  return `filename*=UTF-8''${encoded}`;
+  const whole = `filename*=UTF-8''${encoded}`;
+  if (whole.length <= LINE_LIMIT - 2) return [whole];
+  const pieces = encoded.match(/(?:%[0-9A-F]{2}|[^%]){1,18}/g) || [];
+  return pieces.map((piece, i) => `filename*${i}*=${i ? '' : "UTF-8''"}${piece}`);
 }
 
 /**
@@ -97,7 +109,12 @@ function filenameParam(filename: string): string {
 export function encodeHeaderValue(value: string): string {
   const str = stripHeaderControls(value);
   if (!str) return '';
-  if (/^[\x20-\x7E]*$/.test(str)) return str;
+  // Plain ASCII is left as it is, unless one run of it without a space (a
+  // long link pasted as the subject) is too long for any line: a header is
+  // only wrapped at a space, and an encoded-word can be cut anywhere.
+  if (/^[\x20-\x7E]*$/.test(str) && str.split(' ').every((word) => word.length <= LONGEST_WORD)) {
+    return str;
+  }
   // An encoded-word may be 75 characters at most (RFC 2047 section 2), so a
   // long value is a run of short ones with a space between, which a reader
   // joins back together. 42 bytes is 56 base64 characters: with the wrapping
@@ -175,7 +192,15 @@ export function addressLine(name: string, addresses: string[]): string {
 /** A header with parameters: on one line when it fits, else one parameter a line. */
 function paramLine(value: string, params: string[]): string {
   const oneLine = [value, ...params].join('; ');
-  return oneLine.length <= LINE_LIMIT ? oneLine : [value, ...params].join(`;${CRLF} `);
+  if (oneLine.length <= LINE_LIMIT) return oneLine;
+  // A name made of encoded-words is wrapped at the spaces between them, which
+  // a reader drops again. A plain name is kept on its line unless it could not
+  // otherwise be sent.
+  const fold = (part: string) =>
+    part.length > LONGEST_WORD || (part.length > LINE_LIMIT && part.includes('=?UTF-8?B?'))
+      ? foldAtSpaces(part)
+      : part;
+  return [value, ...params].map(fold).join(`;${CRLF} `);
 }
 
 /** Encode an address list, leaving the addr-spec alone and encoding display names. */
@@ -267,7 +292,7 @@ export function buildInnerMime(parts: MessageParts): string {
       paramLine(`Content-Type: ${type}`, [`name="${encodeHeaderValue(filename)}"`]),
       'Content-Transfer-Encoding: base64',
       cid ? `Content-ID: <${cid}>` : null,
-      paramLine(`Content-Disposition: ${cid ? 'inline' : 'attachment'}`, [filenameParam(filename)]),
+      paramLine(`Content-Disposition: ${cid ? 'inline' : 'attachment'}`, filenameParams(filename)),
       '',
       wrapBase64(att.content || ''),
     ]

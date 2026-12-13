@@ -5,6 +5,8 @@
  * thread with the Sent copy in Thunderbird or any other IMAP client.
  */
 
+import { asciiDomain } from './pgp-mime';
+
 const randomPart = (): string => {
   const cryptoApi = globalThis.crypto;
   if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID();
@@ -19,7 +21,10 @@ const randomPart = (): string => {
  */
 export const createMessageId = (fromAddress: string | null | undefined): string => {
   const match = String(fromAddress ?? '').match(/@([^\s>@]+)>?\s*$/);
-  const domain = match?.[1]?.toLowerCase() || 'forwardemail.net';
+  // A Message-ID is ASCII only (RFC 5322 section 3.6.4), so a domain such as
+  // "bücher.example" goes in its "xn--" form.
+  const ascii = match ? asciiDomain(`x@${match[1].toLowerCase()}`).slice(2) : '';
+  const domain = /^[a-z0-9.-]+$/.test(ascii) ? ascii : 'forwardemail.net';
   return `<${randomPart()}@${domain}>`;
 };
 

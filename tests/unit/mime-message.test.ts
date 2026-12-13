@@ -326,3 +326,52 @@ describe('an attachment with a long name', () => {
     expect(parsed.attachments.map((a) => a.filename)).toEqual([filename]);
   });
 });
+
+describe('lines a server must take', () => {
+  const longest = (raw: Uint8Array) =>
+    Math.max(
+      ...text(raw)
+        .split('\r\n')
+        .map((l) => l.length),
+    );
+
+  it('a long name in Japanese is cut into numbered pieces and reads back whole', async () => {
+    // About 130 characters, which macOS allows: over 1,100 once percent-encoded.
+    const filename = `${'第三四半期の地域別売上報告書と来年度の予算計画についての資料'.repeat(4)}最終版.pdf`;
+    const built = buildMimeMessage({
+      ...base,
+      attachments: [{ filename, contentType: 'application/pdf', content: 'JVBERi0xLjQK' }],
+    });
+    expect(longest(built.raw)).toBeLessThanOrEqual(78);
+    expect(text(built.raw)).toContain(" filename*0*=UTF-8''%E7%AC%AC");
+    expect(text(built.raw)).toContain(' filename*1*=%');
+    const parsed = await parse(built.raw);
+    expect(parsed.attachments.map((a) => a.filename)).toEqual([filename]);
+  });
+
+  it('a subject that is one long link is encoded so it can be wrapped', async () => {
+    const subject = `https://tracker.example.com/reports/${'a1b2c3d4e5'.repeat(110)}`;
+    const built = buildMimeMessage({ ...base, subject });
+    expect(longest(built.raw)).toBeLessThanOrEqual(78);
+    expect((await parse(built.raw)).subject).toBe(subject);
+  });
+
+  it('a short subject in plain ASCII is left as it is', () => {
+    const built = buildMimeMessage({ ...base, subject: 'Minutes from Tuesday' });
+    expect(headerBlock(built.raw)).toContain('\r\nSubject: Minutes from Tuesday\r\n');
+  });
+});
+
+describe('the Message-ID', () => {
+  it('goes out in ASCII when the one handed in has a domain with accents', async () => {
+    const built = buildMimeMessage({
+      ...base,
+      from: 'Bücherei <info@bücher.example>',
+      messageId: '<5f1c9a2e-77b0-4c1e-9d0a-3b2f6c8e1a44@bücher.example>',
+    });
+    expect(isAscii(headerBlock(built.raw))).toBe(true);
+    expect((await parse(built.raw)).messageId).toBe(
+      '<5f1c9a2e-77b0-4c1e-9d0a-3b2f6c8e1a44@xn--bcher-kva.example>',
+    );
+  });
+});
