@@ -595,6 +595,20 @@ if (isTauriDesktop) {
   };
 }
 
+// Hidden-window timing, for choosing the backgroundThrottling setting. Off
+// unless the debug_background_timing flag is set; see background-timing.ts.
+if (isTauriDesktop) {
+  import('./utils/background-timing')
+    .then(({ startBackgroundTiming }) =>
+      startBackgroundTiming((line) => {
+        import('./utils/tauri-bridge.js')
+          .then(({ writeLogLine }) => writeLogLine(line, 'background-timing'))
+          .catch(() => {});
+      }),
+    )
+    .catch(() => {});
+}
+
 // The iOS app reloads the page when iOS ends its web content process (usually
 // for memory; see SceneDelegate.swift), then reports it here: say why the page
 // blinked, and leave a line in the diagnostics log.

@@ -14,6 +14,7 @@ export function getBuildInfo(): Promise<Record<string, string> | null>;
 
 export function readRecentLogs(maxBytes?: number): Promise<string>;
 export function getLogPath(): Promise<string>;
+export function writeLogLine(message: string, location?: string): Promise<void>;
 export function clearLogs(): Promise<void>;
 
 export function setBadgeCount(count: number): Promise<void>;

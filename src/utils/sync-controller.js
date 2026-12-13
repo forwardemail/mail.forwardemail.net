@@ -13,6 +13,7 @@ import { getPendingDeleteIds, getPendingFlagMutations, mailboxStore } from '../s
 import { Local } from './storage.js';
 import { nextBackfillDecision } from '../workers/sync-pure.ts';
 import { NEW_MAIL_BODY_LIMIT, mergeNewMailIds, warmsNewMail } from './new-mail-bodies.ts';
+import { recordSyncTask } from './background-timing.ts';
 
 let searchPortConnected = false;
 
@@ -79,9 +80,12 @@ const knownFolders = () => {
   }
   return folders;
 };
+// When each task was queued, for the background timing diagnostic
+const queuedAt = new WeakMap();
 const pushTask = (task) => {
   const key = buildQueueKey(task);
   if (queuedKeys.has(key)) return false;
+  queuedAt.set(task, Date.now());
   queue.push(task);
   queuedKeys.add(key);
   return true;
@@ -89,6 +93,7 @@ const pushTask = (task) => {
 const unshiftTask = (task) => {
   const key = buildQueueKey(task);
   if (queuedKeys.has(key)) return false;
+  queuedAt.set(task, Date.now());
   queue.unshift(task);
   queuedKeys.add(key);
   return true;
@@ -335,6 +340,7 @@ async function pump() {
   }
 
   inFlight = { ...task, account: taskAccount };
+  const startedAt = Date.now();
   try {
     await runTask(task);
   } catch (err) {
@@ -344,6 +350,11 @@ async function pump() {
     }
   } finally {
     inFlight = null;
+    recordSyncTask({
+      type: task.type,
+      waitMs: startedAt - (queuedAt.get(task) ?? startedAt),
+      runMs: Date.now() - startedAt,
+    });
   }
   // The account changed while the task ran. The old queue was dropped by the
   // switch, and whatever is queued now belongs to the new account; its pump
