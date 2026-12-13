@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { TestProject } from 'vitest/node';
@@ -14,6 +14,21 @@ const READY_MARKER = /tauri-webdriver running on port/i;
 
 const REPORTS_DIR = path.resolve('./reports');
 fs.mkdirSync(REPORTS_DIR, { recursive: true });
+
+// On Windows the driver runs under cmd.exe (shell: true), so kill() ends only
+// the shell and tauri-webdriver.exe keeps port 4444. scripts/run-ci.mjs then
+// could not start a driver for its second run ("Could not listen to address:
+// 127.0.0.1:4444"), and a spec that failed once failed the job.
+function stopDriver(driver: ChildProcess): Promise<void> {
+  if (driver.exitCode !== null) return Promise.resolve();
+  if (process.platform !== 'win32' || !driver.pid) {
+    if (!driver.killed) driver.kill('SIGTERM');
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    execFile('taskkill', ['/F', '/T', '/PID', String(driver.pid)], () => resolve());
+  });
+}
 
 export default async function globalSetup(project: TestProject) {
   // Started first: the app inherits FE_E2E_TRUST_CA through tauri-webdriver.
@@ -78,7 +93,7 @@ export default async function globalSetup(project: TestProject) {
   try {
     await ready;
   } catch (err) {
-    if (driver.exitCode === null && !driver.killed) driver.kill('SIGTERM');
+    await stopDriver(driver);
     stdoutLog.end();
     stderrLog.end();
     await testServers.stop();
@@ -86,7 +101,7 @@ export default async function globalSetup(project: TestProject) {
   }
 
   return async () => {
-    if (driver.exitCode === null && !driver.killed) driver.kill('SIGTERM');
+    await stopDriver(driver);
     stdoutLog.end();
     stderrLog.end();
     await testServers.stop();
