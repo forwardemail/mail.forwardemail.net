@@ -625,3 +625,52 @@ describe('moving a recurring series', () => {
     expect(lines(result, 'EXDATE')).toEqual(['EXDATE;TZID=Europe/Berlin:20261117T100000']);
   });
 });
+
+describe('a repeating task edited from a later week', () => {
+  // A weekly chore as Thunderbird stores it: half an hour from 18:00.
+  const task = text([
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VTODO',
+    'UID:bins-out',
+    'DTSTAMP:20260820T090000Z',
+    'DTSTART:20260901T160000Z',
+    'DUE:20260901T163000Z',
+    'RRULE:FREQ=WEEKLY;BYDAY=TU',
+    'SUMMARY:Bins out',
+    'END:VTODO',
+    'END:VCALENDAR',
+  ]);
+  // The task form has one time, so it writes the due time as the start
+  const form = (summary: string, at: string) =>
+    text([
+      'BEGIN:VCALENDAR',
+      'BEGIN:VTODO',
+      'UID:bins-out',
+      'DTSTAMP:20261006T060000Z',
+      `DTSTART:${at}`,
+      `DUE:${at}`,
+      `SUMMARY:${summary}`,
+      'END:VTODO',
+      'END:VCALENDAR',
+    ]);
+  const line = (ical: string, name: string) =>
+    ical.split('\r\n').find((l) => l.startsWith(`${name}:`));
+
+  it('keeps the series start and its half hour when only the title changed', () => {
+    const out = mergeEditedIcal(task, form('Bins and recycling out', '20260929T160000Z'), {
+      opened: form('Bins out', '20260929T160000Z'),
+    });
+    expect(line(out, 'SUMMARY')).toBe('SUMMARY:Bins and recycling out');
+    expect(line(out, 'DTSTART')).toBe('DTSTART:20260901T160000Z');
+    expect(line(out, 'DUE')).toBe('DUE:20260901T163000Z');
+  });
+
+  it('moves both by the hour the time was moved', () => {
+    const out = mergeEditedIcal(task, form('Bins out', '20260929T170000Z'), {
+      opened: form('Bins out', '20260929T160000Z'),
+    });
+    expect(line(out, 'DTSTART')).toBe('DTSTART:20260901T170000Z');
+    expect(line(out, 'DUE')).toBe('DUE:20260901T173000Z');
+  });
+});

@@ -412,15 +412,27 @@ export function mergeEditedIcal(stored: string, edited: string, options: MergeOp
       };
       const lengthBefore = lengthOf(into);
       const endEdited = whenOfLine(result.get('DTEND') ?? result.get('DUE'));
-      const lengthAfter = endEdited ? endEdited.wall - now.wall : null;
-      // The end keeps the length the form gave the occurrence.
+      const newStartWall = whenOfLine(startLine)!.wall;
       for (const name of ['DTEND', 'DUE']) {
         const endNow = decided.has(name) ? result.get(name) : null;
         const end = whenOfLine(endNow);
         if (!endNow || !end) continue;
-        const at = inForm(whenOfLine(startLine)!.wall + (end.wall - now.wall), end);
+        // Like the start, the end moves by what the user did to it. A form
+        // that cannot show the stored length (a task has one time, so its
+        // due time is its start) then leaves that length alone.
+        const endShown = openedMain ? whenOfLine(props(openedMain, name)[0]) : null;
+        const endStored = whenOfLine(props(into, name)[0]);
+        const moved =
+          endShown && endStored ? wallIn(endStored, endShown) + (end.wall - endShown.wall) : null;
+        // Without that, or where it would end before it starts, the end
+        // keeps the length the form gave the occurrence.
+        const wall =
+          moved !== null && moved >= newStartWall ? moved : newStartWall + (end.wall - now.wall);
+        const at = inForm(wall, end);
         result.set(name, sameOr(props(into, name)[0], `${name}${at.params}:${at.value}`));
       }
+      const endAfter = whenOfLine(result.get('DTEND') ?? result.get('DUE'));
+      const lengthAfter = endAfter ? endAfter.wall - newStartWall : null;
       if (delta !== 0 || !sameForm(was, now)) {
         into.items = into.items.map((item) =>
           typeof item === 'string' && (nameOf(item) === 'EXDATE' || nameOf(item) === 'RDATE')
