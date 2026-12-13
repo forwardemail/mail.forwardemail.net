@@ -1385,6 +1385,9 @@
       ($filterByLabel && $filterByLabel.length),
     ),
   );
+  // Layout preview with the list filling the window: the search sits in the
+  // middle of the title row instead of in a full-width band of its own.
+  const searchInTitleRow = $derived(nativeShell && isProductivityLayout && listToolbarVisible);
   const selectedFolderUnread = $derived(
     Number((visibleFolders || []).find((f) => f.path === $selectedFolder)?.count) || 0,
   );
@@ -7143,6 +7146,33 @@
   </button>
 {/snippet}
 
+{#snippet bandEnd()}
+  {#if $syncProgress.active || $indexProgress.active}
+    <span
+      class="fe-band-status"
+      role="status"
+      aria-label={$syncProgress.active ? 'Syncing' : 'Indexing'}
+      data-tooltip={$syncProgress.active ? 'Syncing' : 'Indexing'}
+      data-tooltip-position="bottom"
+    >
+      <span class="h-3 w-3 animate-spin rounded-full border-2 border-border border-t-primary"
+      ></span>
+    </span>
+  {/if}
+  {#if !$sidebarOpen}
+    <button
+      class="fe-band-button"
+      type="button"
+      aria-label="Compose"
+      data-tooltip="Compose"
+      data-tooltip-position="bottom"
+      onclick={handleMobileCompose}
+    >
+      <Pencil class="h-4 w-4" />
+    </button>
+  {/if}
+{/snippet}
+
 {#snippet searchField()}
   <div class="fe-search-field relative flex-1 md:max-w-[420px]" class:hidden={isMobile}>
     <Search class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -7954,37 +7984,19 @@
               <!-- Layout preview: the list's own header band replaces the top
                    bar. Sidebar toggle, search, and compose while the sidebar
                    (and its Compose button) is closed. -->
-              <div class="fe-list-band" data-testid="list-band" data-tauri-drag-region={dragRegion}>
-                {#if !listToolbarVisible}
-                  {@render sidebarToggle()}
-                {/if}
-                {@render searchField()}
-                {#if $syncProgress.active || $indexProgress.active}
-                  <span
-                    class="fe-band-status"
-                    role="status"
-                    aria-label={$syncProgress.active ? 'Syncing' : 'Indexing'}
-                    data-tooltip={$syncProgress.active ? 'Syncing' : 'Indexing'}
-                    data-tooltip-position="bottom"
-                  >
-                    <span
-                      class="h-3 w-3 animate-spin rounded-full border-2 border-border border-t-primary"
-                    ></span>
-                  </span>
-                {/if}
-                {#if !$sidebarOpen}
-                  <button
-                    class="fe-band-button"
-                    type="button"
-                    aria-label="Compose"
-                    data-tooltip="Compose"
-                    data-tooltip-position="bottom"
-                    onclick={handleMobileCompose}
-                  >
-                    <Pencil class="h-4 w-4" />
-                  </button>
-                {/if}
-              </div>
+              {#if !searchInTitleRow}
+                <div
+                  class="fe-list-band"
+                  data-testid="list-band"
+                  data-tauri-drag-region={dragRegion}
+                >
+                  {#if !listToolbarVisible}
+                    {@render sidebarToggle()}
+                  {/if}
+                  {@render searchField()}
+                  {@render bandEnd()}
+                </div>
+              {/if}
               {@render accountCards()}
             {/if}
             <!-- The toolbar goes away only once the list has settled as empty
@@ -8299,6 +8311,12 @@
                     </span>
                   {/if}
                 </span>
+                {#if searchInTitleRow}
+                  <div class="fe-list-search" data-testid="list-title-search">
+                    {@render searchField()}
+                    {@render bandEnd()}
+                  </div>
+                {/if}
               </div>
             {/if}
 
