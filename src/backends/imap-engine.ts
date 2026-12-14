@@ -143,7 +143,17 @@ export async function mailCommand<T>(
       const stale = kind === 'handle';
       // An access token lasts about an hour. The server refuses an old one
       // the next time the connection is made: get a new one and sign in again.
-      const expired = kind === 'auth' && imapSettingsFor(account)?.auth === 'xoauth2';
+      const imap = kind === 'auth' ? imapSettingsFor(account) : null;
+      const expired = kind === 'auth' && imap?.auth === 'xoauth2';
+      // The password worked when the account was opened, and the server
+      // refused it on a later sign-in (it was changed elsewhere). The engine
+      // keeps that refusal; remember it here too, so the mailbox asks for the
+      // new password and nothing asks the engine with this handle again.
+      if (kind === 'auth' && imap && !expired) {
+        if (handles.get(key) === pending) handles.delete(key);
+        noteRefusal(key, imap, (err as MailEngineError).message);
+        throw err;
+      }
       if ((!stale && !expired) || attempt > 0) throw err;
       if (expired) forgetAccessToken(account);
       if (handles.get(key) === pending) handles.delete(key);

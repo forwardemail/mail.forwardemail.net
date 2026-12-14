@@ -51,18 +51,44 @@ const LOOKUPS_PER_MINUTE: usize = 10;
 /// A message larger than this is not appended from the webview in one call.
 const MAX_APPEND_BYTES: usize = 64 * 1024 * 1024;
 
+/// When a connection last answered, on both clocks. `Instant` does not
+/// count time the computer spent asleep (on macOS it stops), so a connection
+/// used just before a night's sleep looked seconds old in the morning and was
+/// not checked before use. The wall clock does count it, but can be set back;
+/// the larger of the two is the time that passed.
+#[derive(Clone, Copy)]
+struct LastUsed {
+    instant: Instant,
+    wall: SystemTime,
+}
+
+impl LastUsed {
+    fn now() -> Self {
+        Self {
+            instant: Instant::now(),
+            wall: SystemTime::now(),
+        }
+    }
+
+    fn elapsed(&self, instant_now: Instant, wall_now: SystemTime) -> Duration {
+        let awake = instant_now.saturating_duration_since(self.instant);
+        let wall = wall_now.duration_since(self.wall).unwrap_or_default();
+        awake.max(wall)
+    }
+}
+
 /// One IMAP connection of an account, and when it last answered.
 struct Connection {
     /// None after a dropped connection; the next command signs in again.
     slot: Mutex<Option<Session>>,
-    used: StdMutex<Instant>,
+    used: StdMutex<LastUsed>,
 }
 
 impl Connection {
     fn new(session: Option<Session>) -> Self {
         Self {
             slot: Mutex::new(session),
-            used: StdMutex::new(Instant::now()),
+            used: StdMutex::new(LastUsed::now()),
         }
     }
 
@@ -70,11 +96,43 @@ impl Connection {
         self.used
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .elapsed()
+            .elapsed(Instant::now(), SystemTime::now())
     }
 
     fn touch(&self) {
-        *self.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        *self.used.lock().unwrap_or_else(|e| e.into_inner()) = LastUsed::now();
+    }
+}
+
+/// The server refused an account's password. Until the account is opened
+/// again (with a new password, or because the user asked to try again),
+/// nothing signs in with it: every failed sign-in counts against the account
+/// on the server, and the app asks for mail from many places on its own, so
+/// trying again on each of them got accounts locked or the address blocked.
+#[derive(Default)]
+pub(super) struct Refusal(StdMutex<Option<MailError>>);
+
+impl Refusal {
+    pub(super) fn get(&self) -> Option<MailError> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Run a sign-in, unless the password was refused before. A refusal is
+    /// kept; any other failure (the network, a busy server) is not.
+    pub(super) async fn sign_in<T>(
+        &self,
+        attempt: impl std::future::Future<Output = Result<T, MailError>>,
+    ) -> Result<T, MailError> {
+        if let Some(refused) = self.get() {
+            return Err(refused);
+        }
+        let result = attempt.await;
+        if let Err(err) = &result {
+            if err.kind == "auth" {
+                *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(err.clone());
+            }
+        }
+        result
     }
 }
 
@@ -100,6 +158,8 @@ struct Account {
     counter: imap::ChangeCounter,
     /// The task parked on the inbox (watch.rs), once the app asks for one.
     watcher: StdMutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    /// Shared with the watcher, which signs in on its own connection.
+    refused: Arc<Refusal>,
 }
 
 impl Account {
@@ -348,7 +408,12 @@ macro_rules! with_session {
                 }
             }
             if guard.is_none() {
-                *guard = Some(imap::login(&$account.settings).await?);
+                *guard = Some(
+                    $account
+                        .refused
+                        .sign_in(imap::login(&$account.settings))
+                        .await?,
+                );
             }
             let $session = guard.as_mut().expect("session was just set");
             match $body.await {
@@ -595,7 +660,11 @@ pub async fn mail_open(
     imap: ImapSettings,
 ) -> Result<String, MailError> {
     main_only(&window)?;
-    if let Some(handle) = handle_with(&*state.accounts.lock().await, |open| open.settings == imap) {
+    // An entry whose password was refused is not handed out again: opening
+    // the account is how the user tries again, and that signs in afresh.
+    if let Some(handle) = handle_with(&*state.accounts.lock().await, |open| {
+        open.settings == imap && open.refused.get().is_none()
+    }) {
         return Ok(handle);
     }
     let session = state.sign_in(imap::login(&imap)).await?;
@@ -614,6 +683,7 @@ pub async fn mail_open(
                 downloads: Connection::new(None),
                 counter: imap::ChangeCounter::default(),
                 watcher: StdMutex::new(None),
+                refused: Arc::new(Refusal::default()),
             }),
         );
         (handle, replaced)
@@ -650,10 +720,17 @@ pub async fn mail_watch(
 ) -> Result<(), MailError> {
     main_only(&window)?;
     let account = state.account(&handle).await?;
+    // The app asks again on every sync. After a refused password each ask
+    // started a watcher that signed in once more, so the password was tried
+    // on every sync until the account was locked.
+    if let Some(refused) = account.refused.get() {
+        return Err(refused);
+    }
     let mut watcher = account.watcher.lock().unwrap_or_else(|e| e.into_inner());
-    // A watcher that stopped (the server refused the password, or has no
-    // IDLE) leaves its finished task here. Asking again starts a new one, so
-    // the app can turn watching back on without a restart.
+    // A watcher that stopped (the server has no IDLE, or the account was
+    // opened again after a refusal) leaves its finished task here. Asking
+    // again starts a new one, so the app can turn watching back on without a
+    // restart.
     if watcher
         .as_ref()
         .is_none_or(|task| task.inner().is_finished())
@@ -662,6 +739,7 @@ pub async fn mail_watch(
             app,
             handle,
             account.settings.clone(),
+            account.refused.clone(),
             false,
         )));
     }
@@ -708,6 +786,7 @@ pub async fn mail_reconnect(
                 app.clone(),
                 handle,
                 account.settings.clone(),
+                account.refused.clone(),
                 true,
             )));
         }
@@ -1581,6 +1660,61 @@ mod tests {
         assert_eq!(state.note_send().unwrap_err().kind, "rate");
         // Sign-ins are counted on their own.
         assert!(state.note_sign_in().is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_refused_password_is_not_tried_again() {
+        let refusal = Refusal::default();
+        let tries = AtomicU64::new(0);
+        let attempt = || async {
+            tries.fetch_add(1, Ordering::Relaxed);
+            Err::<(), _>(MailError::new("auth", "AUTHENTICATIONFAILED"))
+        };
+        assert_eq!(refusal.sign_in(attempt()).await.unwrap_err().kind, "auth");
+        // The inbox watcher, the timer, prefetching: none of them reach the server.
+        for _ in 0..5 {
+            let again = refusal.sign_in(attempt()).await.unwrap_err();
+            assert_eq!(again.kind, "auth");
+            assert_eq!(again.message, "AUTHENTICATIONFAILED");
+        }
+        assert_eq!(tries.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn a_network_failure_is_tried_again() {
+        let refusal = Refusal::default();
+        let lost = refusal
+            .sign_in(async { Err::<(), _>(MailError::new("network", "unreachable")) })
+            .await;
+        assert_eq!(lost.unwrap_err().kind, "network");
+        // Nor is a server that is only refusing for now.
+        let busy = refusal
+            .sign_in(async { Err::<(), _>(MailError::new("busy", "UNAVAILABLE")) })
+            .await;
+        assert_eq!(busy.unwrap_err().kind, "busy");
+        assert!(refusal
+            .sign_in(async { Ok::<_, MailError>(()) })
+            .await
+            .is_ok());
+        assert!(refusal.get().is_none());
+    }
+
+    #[test]
+    fn time_asleep_counts_as_idle() {
+        let used = LastUsed::now();
+        // Awake for 5 seconds, asleep for 8 hours: Instant saw only the 5.
+        let awake = used.instant + Duration::from_secs(5);
+        let wall = used.wall + Duration::from_secs(8 * 60 * 60);
+        assert_eq!(used.elapsed(awake, wall), Duration::from_secs(8 * 60 * 60));
+        assert!(used.elapsed(awake, wall) > CHECK_AFTER_IDLE);
+    }
+
+    #[test]
+    fn a_clock_set_back_does_not_hide_idle_time() {
+        let used = LastUsed::now();
+        let awake = used.instant + Duration::from_secs(120);
+        let wall = used.wall - Duration::from_secs(60 * 60);
+        assert_eq!(used.elapsed(awake, wall), Duration::from_secs(120));
     }
 
     #[test]

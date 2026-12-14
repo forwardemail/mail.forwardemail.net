@@ -227,10 +227,12 @@ pub(super) async fn still_there(session: &mut Session) -> bool {
     )
 }
 
-/// How long an upload may take: the usual limit plus time for the bytes at
-/// 64 KB/s (about 0.5 Mbit/s), so a large Sent copy on a slow uplink is not
-/// cut off half way.
-fn upload_timeout(bytes: usize) -> Duration {
+/// How long moving a message either way may take: the usual limit plus time
+/// for the bytes at 64 KB/s (about 0.5 Mbit/s), so a large Sent copy on a
+/// slow uplink, or a large message on a slow connection, is not cut off half
+/// way. A download cut off at the usual limit was tried again from the start
+/// on a new connection, and cut off again, so it could never finish.
+pub(super) fn transfer_timeout(bytes: usize) -> Duration {
     COMMAND_TIMEOUT + Duration::from_secs((bytes / (64 * 1024)) as u64)
 }
 
@@ -1501,8 +1503,39 @@ pub async fn raw(
     uid: u32,
 ) -> Result<Option<Vec<u8>>, MailError> {
     select(session, folder).await?;
+    let Some(size) = message_size(session, uid).await? else {
+        return Ok(None);
+    };
+    raw_selected(session, uid, size).await
+}
+
+/// The size of a message in the folder that is open, so its download is given
+/// time for its bytes. None when the message is gone; 0 when the server did
+/// not say.
+pub(super) async fn message_size(
+    session: &mut Session,
+    uid: u32,
+) -> Result<Option<u32>, MailError> {
     let fetches = timed(
         COMMAND_TIMEOUT,
+        "reading the message",
+        command::fetch(session, &format!("UID FETCH {uid} (UID RFC822.SIZE)")),
+    )
+    .await?;
+    Ok(fetches
+        .iter()
+        .find(|f| f.uid() == Some(uid))
+        .map(|f| f.size().unwrap_or(0)))
+}
+
+/// The whole of a message of `size` bytes in the folder that is open.
+pub(super) async fn raw_selected(
+    session: &mut Session,
+    uid: u32,
+    size: u32,
+) -> Result<Option<Vec<u8>>, MailError> {
+    let fetches = timed(
+        transfer_timeout(size as usize),
         "downloading the message",
         command::fetch(session, &format!("UID FETCH {uid} (UID BODY.PEEK[])")),
     )
@@ -1995,7 +2028,7 @@ pub async fn append(
         message.len()
     );
     timed(
-        upload_timeout(message.len()),
+        transfer_timeout(message.len()),
         "saving the message",
         append_literal(session, &line, message),
     )
@@ -2119,10 +2152,10 @@ mod tests {
     }
 
     #[test]
-    fn a_large_upload_gets_time_for_its_bytes() {
-        assert_eq!(upload_timeout(0), COMMAND_TIMEOUT);
+    fn a_large_transfer_gets_time_for_its_bytes() {
+        assert_eq!(transfer_timeout(0), COMMAND_TIMEOUT);
         assert_eq!(
-            upload_timeout(20 * 1024 * 1024),
+            transfer_timeout(20 * 1024 * 1024),
             COMMAND_TIMEOUT + Duration::from_secs(320)
         );
     }

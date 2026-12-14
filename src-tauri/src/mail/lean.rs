@@ -315,11 +315,15 @@ pub async fn lean_or_whole(
         _ => None,
     };
     let large = fetch.size().is_some_and(|size| size > WHOLE_UP_TO);
+    let size = fetch.size().unwrap_or(0);
     let (Some(root), Some(wanted)) = (root, wanted) else {
         if large {
             return Ok(Some(Read::Whole));
         }
-        return Ok(imap::raw(session, folder, uid).await?.map(Read::Bytes));
+        drop(fetches);
+        return Ok(imap::raw_selected(session, uid, size)
+            .await?
+            .map(Read::Bytes));
     };
     drop(fetches);
 
@@ -331,8 +335,10 @@ pub async fn lean_or_whole(
         }
     }
     let query = format!("({})", items.join(" "));
+    // The text of a message is fetched whatever its size, so this can be
+    // most of a large message.
     let fetches = imap::timed(
-        FETCH_TIMEOUT,
+        FETCH_TIMEOUT.max(imap::transfer_timeout(size as usize)),
         "downloading the message",
         command::fetch(session, &format!("UID FETCH {uid} {query}")),
     )
@@ -384,8 +390,13 @@ pub async fn part(
         .collect::<Vec<_>>()
         .join(".");
     imap::select(session, folder).await?;
+    // The message's size, as a bound on the part's: an attachment can be
+    // nearly all of it.
+    let Some(size) = imap::message_size(session, uid).await? else {
+        return Ok(None);
+    };
     let fetches = imap::timed(
-        FETCH_TIMEOUT,
+        FETCH_TIMEOUT.max(imap::transfer_timeout(size as usize)),
         "downloading the attachment",
         command::fetch(
             session,

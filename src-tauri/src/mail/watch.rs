@@ -6,6 +6,7 @@
 //! inbox changed; the window then reads the folder through the usual
 //! commands, so nothing a server sends here reaches the app as data.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_imap::imap_proto::Response;
@@ -16,6 +17,7 @@ use tauri::{AppHandle, Emitter};
 use super::command;
 use super::error::MailError;
 use super::imap::{self, ImapSettings};
+use super::Refusal;
 
 /// How long to stay parked before asking again. Servers drop an idle
 /// connection after about half an hour, and a connection that died while the
@@ -184,10 +186,11 @@ async fn watch(
     app: &AppHandle,
     handle: &str,
     settings: &ImapSettings,
+    refused: &Refusal,
     was_connected: &mut bool,
     retry: &mut Duration,
 ) -> Result<End, MailError> {
-    let mut session = imap::login(settings).await?;
+    let mut session = refused.sign_in(imap::login(settings)).await?;
     if !imap::has_capability(&mut session, "IDLE").await? {
         let _ = tokio::time::timeout(Duration::from_secs(5), session.logout()).await;
         return Ok(End::Unsupported);
@@ -221,15 +224,31 @@ async fn watch(
 /// `catch_up` says the app may have missed changes (it is restarting the
 /// watcher after the computer woke or the network changed), so the first
 /// successful look at the inbox is announced as a change.
-pub async fn run(app: AppHandle, handle: String, settings: ImapSettings, catch_up: bool) {
+pub async fn run(
+    app: AppHandle,
+    handle: String,
+    settings: ImapSettings,
+    refused: Arc<Refusal>,
+    catch_up: bool,
+) {
     let mut was_connected = catch_up;
     let mut retry = FIRST_RETRY;
     loop {
-        match watch(&app, &handle, &settings, &mut was_connected, &mut retry).await {
+        match watch(
+            &app,
+            &handle,
+            &settings,
+            &refused,
+            &mut was_connected,
+            &mut retry,
+        )
+        .await
+        {
             Ok(End::Unsupported) => return std::future::pending().await,
             // Trying a refused password again and again gets accounts locked.
-            // The task ends, so the app can start watching again once the
-            // user has given the password again.
+            // The refusal is kept on the account (so mail_watch does not start
+            // another watcher) and the task ends; the app starts watching
+            // again once the user has given the password again.
             Err(err) if err.kind == "auth" => return,
             Err(_) => {}
         }

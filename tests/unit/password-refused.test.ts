@@ -93,6 +93,29 @@ describe('a refused password', () => {
     });
   });
 
+  it('is remembered when it stops working after the account was opened', async () => {
+    clearPasswordRefusal(ADA);
+    let changedElsewhere = false;
+    setMailEngineForTests(async (cmd, args = {}) => {
+      calls.push({ cmd, args });
+      if (cmd === 'mail_open') return 'mail-1';
+      // Changed on the provider's website: the engine's next sign-in, after
+      // the connection dropped, is refused.
+      if (changedElsewhere) {
+        throw new MailEngineError('auth', 'AUTHENTICATIONFAILED Invalid credentials');
+      }
+      return [];
+    });
+    await expect(mailCommand(ADA, 'imap_folders')).resolves.toEqual([]);
+    changedElsewhere = true;
+    for (let i = 0; i < 5; i += 1) {
+      await expect(mailCommand(ADA, 'imap_folders')).rejects.toMatchObject({ kind: 'auth' });
+    }
+    expect(only('imap_folders')).toHaveLength(2);
+    expect(only('mail_open')).toHaveLength(1);
+    expect(get(passwordRefused)[ADA]?.host).toBe('mail.own.example');
+  });
+
   it('gets one more try when the user asks for it', async () => {
     await mailCommand(ADA, 'imap_folders').catch(() => {});
     clearPasswordRefusal(ADA);
