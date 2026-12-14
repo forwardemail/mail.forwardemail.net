@@ -184,7 +184,7 @@ jobs:
         with:
           run_install: false
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION || '26' }}
           package-manager-cache: false
@@ -461,7 +461,7 @@ jobs:
 
       - name: Setup Node
         if: steps.sums.outputs.generated == 'true'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
           package-manager-cache: false
@@ -680,7 +680,7 @@ jobs:
           run_install: false
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # Wrangler 4.87+ requires Node 22+ (see "Deploy Worker" step
           # below). Keep aligned with deploy.yml's NODE_VERSION env.
