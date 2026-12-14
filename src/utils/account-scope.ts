@@ -72,6 +72,18 @@ export function activeAccount(): string {
 }
 
 /**
+ * The account a message belongs to, for reading it from its server. A read
+ * that took the account on screen instead, once the user had switched, asked
+ * the other account's server for this message: a custom server's message id
+ * and folder went to Forward Email, or another mailbox's message with the
+ * same UID came back. A message without one is the account on screen's.
+ */
+export function accountOfMessage(message?: { account?: string | null } | null): string {
+  const own = typeof message?.account === 'string' ? message.account.trim() : '';
+  return own || activeAccount();
+}
+
+/**
  * True when `account` is the account on screen.
  *
  * `treatUnknownAsActive` exists for one legitimate case: a transport that

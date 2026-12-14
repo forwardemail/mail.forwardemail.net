@@ -47,6 +47,7 @@ import type { Message, Attachment, PerfTracer, PgpKey, PgpSignatureCheck } from 
 import { messages } from './messageStore';
 import { writable } from 'svelte/store';
 import { warn } from '../utils/logger.ts';
+import { accountOfMessage } from '../utils/account-scope';
 import {
   extractPgpArmor,
   isPgpEncrypted,
@@ -1023,7 +1024,7 @@ export const mailService = {
       return;
     }
 
-    const account = Local.get('email') || 'default';
+    const account = accountOfMessage(message);
     const folder = message.folder_path || message.folder;
     const messageId = getMessageApiId(message);
     if (!messageId) {
@@ -1311,10 +1312,11 @@ export const mailService = {
         tracer.stage('network_start', {
           reason: workerResult?.pgpLocked ? 'pgp_locked' : 'worker_miss',
         });
-        const detailRes = await requireMailBackend(Local.get('email') || 'default').requestMessage(
-          messageId,
-          { folder: folder || '', raw: true, signal: compositeSignal },
-        );
+        const detailRes = await requireMailBackend(account).requestMessage(messageId, {
+          folder: folder || '',
+          raw: true,
+          signal: compositeSignal,
+        });
         tracer.stage('network_end');
         return { source: 'main', detailRes, workerResult };
       })();
@@ -1708,15 +1710,16 @@ export const mailService = {
     metaOnly?: boolean;
     signal?: AbortSignal;
   }): Promise<void> {
-    const account = Local.get('email') || 'default';
+    const account = accountOfMessage(message);
     const messageId = getMessageApiId(message);
     if (!messageId) return;
     try {
       abortIfNeeded(signal);
-      const detailRes = await requireMailBackend(Local.get('email') || 'default').requestMessage(
-        messageId,
-        { folder: folder || '', raw: false, signal },
-      );
+      const detailRes = await requireMailBackend(account).requestMessage(messageId, {
+        folder: folder || '',
+        raw: false,
+        signal,
+      });
       const result = ((detailRes as { Result?: unknown })?.Result || detailRes) as Record<
         string,
         unknown
@@ -1830,7 +1833,7 @@ export const mailService = {
 
     const folder = message.folder_path || message.folder;
     const messageId = getMessageApiId(message);
-    const account = Local.get('email') || 'default';
+    const account = accountOfMessage(message);
 
     // A message can carry two attachments with the same filename, so the blob
     // cache key also names the part: its part id or content id when it has
@@ -1925,10 +1928,10 @@ export const mailService = {
 
     // Fall back to API call if not found in cache
     try {
-      const detailRes = await requireMailBackend(Local.get('email') || 'default').requestMessage(
-        messageId,
-        { folder: folder || '', raw: false },
-      );
+      const detailRes = await requireMailBackend(account).requestMessage(messageId, {
+        folder: folder || '',
+        raw: false,
+      });
       const result = ((detailRes as { Result?: unknown })?.Result || detailRes) as Record<
         string,
         unknown

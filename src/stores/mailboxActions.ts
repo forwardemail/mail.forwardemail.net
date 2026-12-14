@@ -96,6 +96,7 @@ import { DRAWER_MAX_WIDTH, getLayoutWidth } from '../utils/viewport-guard';
 import { sidebarOpen, filterByLabel } from './viewStore';
 import { isMemoryConstrained } from '../utils/memory-profile';
 import { isRecoveryBoot } from '../utils/boot-history';
+import { accountOfMessage } from '../utils/account-scope';
 
 /**
  * Additional mailbox actions that were in MailboxView
@@ -928,7 +929,7 @@ export const getForwardAttachments = async (msg) => {
   const clearNotice = showDelayedNotice('Preparing forward…');
 
   try {
-    const result = await fetchMessageDetail(msgId, folder);
+    const result = await fetchMessageDetail(msg, msgId, folder);
     const list = detailAttachmentList(result);
     const forwardable = mapDetailAttachments(list);
 
@@ -983,11 +984,11 @@ const showDelayedNotice = (message, delayMs = 600) => {
  * Fetch the full parsed message from the server. Same call the reader makes;
  * the caller decides what to keep out of it.
  */
-const fetchMessageDetail = async (msgId, folder) => {
-  const detailRes = await requireMailBackend(Local.get('email') || 'default').requestMessage(
-    msgId,
-    { folder: folder || '', raw: false },
-  );
+const fetchMessageDetail = async (msg: { account?: string | null }, msgId, folder) => {
+  const detailRes = await requireMailBackend(accountOfMessage(msg)).requestMessage(msgId, {
+    folder: folder || '',
+    raw: false,
+  });
   return detailRes?.Result || detailRes;
 };
 
@@ -1067,7 +1068,7 @@ export const openServerDraft = async (msg) => {
   if (needsDetail) {
     const clearNotice = showDelayedNotice('Opening draft…');
     try {
-      detail = await fetchMessageDetail(apiId, folder);
+      detail = await fetchMessageDetail(msg, apiId, folder);
       if (!html) {
         // The cache path stores already sanitized HTML; this one is fresh from
         // the server, so run it through the same sanitizer the reader uses.
@@ -2927,7 +2928,7 @@ const fetchRawOriginal = async (msg) => {
   if (!apiId) return null;
   const folder = msg?.folder_path || msg?.folder || msg?.path || '';
   try {
-    const res = await requireMailBackend(Local.get('email') || 'default').requestMessage(apiId, {
+    const res = await requireMailBackend(accountOfMessage(msg)).requestMessage(apiId, {
       folder: folder || '',
       raw: true,
       responseAs: 'text',
@@ -3094,7 +3095,7 @@ export const downloadOriginal = async (msg) => {
   let eml: string | Uint8Array = decryptedRaw || raw;
   // Saved byte for byte where the server allows it, so a message in an
   // 8-bit charset other than UTF-8 is not damaged by a round trip as text.
-  const backend = requireMailBackend(Local.get('email') || 'default');
+  const backend = requireMailBackend(accountOfMessage(target));
   const apiId = getMessageApiId(target);
   if (!decryptedRaw && apiId && typeof backend.sourceBytes === 'function') {
     eml = await backend.sourceBytes(apiId).catch(() => eml);

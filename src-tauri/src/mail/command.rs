@@ -104,6 +104,24 @@ pub(super) async fn run(session: &mut Session, command: &str) -> Result<Answer, 
 /// What the server said about one message.
 pub(super) struct Fetched(Line);
 
+#[cfg(test)]
+impl Fetched {
+    /// A FETCH line as a server sends it, read the way a session reads one,
+    /// for the tests.
+    pub async fn from_line(line: &[u8]) -> Self {
+        use tokio::io::AsyncWriteExt;
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        server.write_all(line).await.unwrap();
+        let mut client = async_imap::Client::new(client);
+        let data = client
+            .read_response()
+            .await
+            .expect("a line")
+            .expect("not the end of the stream");
+        Fetched(Line(UnsolicitedResponse::Other(data)))
+    }
+}
+
 impl Fetched {
     fn attributes(&self) -> &[AttributeValue<'_>] {
         match self.0.parsed() {

@@ -865,7 +865,9 @@ function scheduleSenderReconcile({ id, mailbox, messageId, account }) {
         // Deliberately NOT lightweight: resolving the sender is the entire
         // point of this request, and lightweight responses may omit From
         // (see api-capabilities). Ten messages is a cheap enough full fetch.
-        const res = await requireMailBackend(Local.get('email') || 'default').requestMessageList({
+        // The account checked above: the awaits since then leave time for a switch.
+        if (!isActiveAccount(account)) return;
+        const res = await requireMailBackend(account).requestMessageList({
           folder: mailbox,
           page: 1,
           limit: 10,

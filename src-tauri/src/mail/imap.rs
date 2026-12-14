@@ -777,8 +777,15 @@ const ROW_QUERY: &str = "(UID FLAGS RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER.FI
 /// out, whether this app marked it on a server that cannot remove one
 /// message alone, or another mail app did and has not tidied up yet. Other
 /// mail apps hide these too.
+///
+/// None too for a line without the headers. A server may slip news about
+/// another message into its answer, such as `* 7 FETCH (UID 42 FLAGS
+/// (\Seen))` when another mail app marks it read. That became a row with no
+/// sender and no subject, listed twice when 42 was on the page as well, and
+/// the one row asked for when it came first.
 fn row_from(fetch: &Fetched) -> Option<Row> {
     let uid = fetch.uid()?;
+    let header = fetch.header()?;
     if fetch.is_deleted() {
         return None;
     }
@@ -787,7 +794,7 @@ fn row_from(fetch: &Fetched) -> Option<Row> {
         flags: fetch.flags(),
         size: fetch.size(),
         internal_date: fetch.internal_date(),
-        header: base64::engine::general_purpose::STANDARD.encode(fetch.header().unwrap_or(&[])),
+        header: base64::engine::general_purpose::STANDARD.encode(header),
     })
 }
 
@@ -2149,6 +2156,33 @@ mod tests {
         assert!(!validity_matches(Some(8), 7));
         // Nothing to compare with: the server never said.
         assert!(validity_matches(None, 7));
+    }
+
+    #[tokio::test]
+    async fn news_about_a_message_in_an_answer_is_not_a_row() {
+        let answer = [
+            Fetched::from_line(
+                b"* 7 FETCH (UID 42 FLAGS (\\Seen) MODSEQ (91))\r\n",
+            )
+            .await,
+            Fetched::from_line(
+                b"* 7 FETCH (UID 42 FLAGS () RFC822.SIZE 120 BODY[HEADER.FIELDS (SUBJECT)] {19}\r\nSubject: Lunch?\r\n\r\n)\r\n",
+            )
+            .await,
+            Fetched::from_line(
+                b"* 8 FETCH (UID 43 FLAGS () RFC822.SIZE 80 BODY[HEADER.FIELDS (SUBJECT)] {18}\r\nSubject: Hello\r\n\r\n)\r\n",
+            )
+            .await,
+        ];
+        let rows: Vec<Row> = answer.iter().filter_map(row_from).collect();
+        assert_eq!(rows.iter().map(|r| r.uid).collect::<Vec<_>>(), [42, 43]);
+        let header = base64::engine::general_purpose::STANDARD
+            .decode(&rows[0].header)
+            .unwrap();
+        assert_eq!(header, b"Subject: Lunch?\r\n\r\n");
+        // The one row asked for, with the news first.
+        assert_eq!(answer.iter().find_map(row_from).unwrap().uid, 42);
+        assert_eq!(answer.iter().find_map(row_from).unwrap().size, Some(120));
     }
 
     #[test]
