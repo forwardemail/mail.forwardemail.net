@@ -1126,7 +1126,10 @@
     const tzParam = useTzid ? `;TZID=${escape(timezone as string)}` : '';
     let dtstartLine: string;
     let dtendLine: string;
+    // DTSTART's date or wall-clock time as written, for the rule's weekday.
+    let startLiteral: string | undefined;
     if (allDay && event.startValue && event.endValue) {
+      startLiteral = event.startValue;
       // RFC 5545 §3.8.2.4/§3.8.2.2: all-day events use date-only values and an
       // *exclusive* DTEND (the day after the last day). No TZID/VTIMEZONE.
       dtstartLine = `DTSTART;VALUE=DATE:${event.startValue}`;
@@ -1144,6 +1147,7 @@
         : formatICalDate(end);
       dtstartLine = `DTSTART${tzParam}:${dtstart}`;
       dtendLine = `DTEND${tzParam}:${dtend}`;
+      if (useTzid) startLiteral = dtstart;
     }
     const eventUid = uid || `${Date.now()}@forwardemail.net`;
     const lines = [
@@ -1173,9 +1177,13 @@
     // '' for mode==='none' and the rawRrule verbatim for mode==='custom'
     // so unrecognized rules round-trip unchanged.
     if (recurrence && recurrence.mode !== 'none') {
+      // An event kept in UTC ends, and falls on its weekday, in UTC, not
+      // in the zone of the device it was saved on.
+      const ruleZone = useTzid ? (timezone as string) : !allDay && timezone === 'UTC' ? 'UTC' : '';
       const rruleLine = buildRrule(recurrence, start ? new Date(start) : null, {
         allDay,
-        timezone: useTzid ? (timezone as string) : undefined,
+        timezone: ruleZone || undefined,
+        startValue: startLiteral,
       });
       if (rruleLine) lines.push(rruleLine);
     }

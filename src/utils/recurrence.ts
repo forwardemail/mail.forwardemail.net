@@ -216,6 +216,40 @@ function parseIcalDate(line: string | undefined): Date | null {
   return new Date(year, month, day, hour, min, sec);
 }
 
+/** An instant as the wall-clock in `tzid`, written into the UTC fields of a Date. */
+function wallIn(tzid: string, at: Date): Date | null {
+  const offset = zoneOffsetMinutes(tzid, at);
+  return offset === null ? null : new Date(at.getTime() + offset * 60000);
+}
+
+/** A wall-clock in the UTC fields of a Date, as an iCalendar value without a zone. */
+const icsWall = (wall: Date) => wall.toISOString().replace(/[-:]/g, '').slice(0, 15);
+
+/**
+ * An EXDATE or RDATE line of a series in `tzid`, with its values as that
+ * zone's wall-clock and no zone of its own. A value without a zone is taken
+ * as already in the series' zone, which is what the servers that write them
+ * mean.
+ */
+function floatingIn(tzid: string, line: string): string {
+  const colon = line.indexOf(':');
+  if (colon === -1 || /;VALUE=PERIOD/i.test(line.slice(0, colon))) return line;
+  const head = line.slice(0, colon).replace(/;TZID=("[^"]*"|[^;:]+)/i, '');
+  const lineZone = tzidOf(line);
+  const values = getPropValue(line)
+    .split(',')
+    .map((raw) => {
+      const value = raw.trim();
+      const m = value.match(/^(\d{8}T\d{6})(Z?)$/);
+      if (!m) return value;
+      if (!m[2] && (!lineZone || lineZone === tzid)) return m[1];
+      const at = parseIcalDate(`X${lineZone && !m[2] ? `;TZID=${lineZone}` : ''}:${value}`);
+      const wall = at && wallIn(tzid, at);
+      return wall ? icsWall(wall) : m[1];
+    });
+  return `${head}:${values.join(',')}`;
+}
+
 /**
  * rrule.js ignores `DTSTART;VALUE=DATE` and then uses parse-time as its
  * recurrence anchor. Imported all-day series consequently materialize on the
@@ -408,12 +442,37 @@ export function expandRecurringMaster(
   // Build the rule set text for rrule.js. It accepts a multi-line string
   // with DTSTART, RRULE, RDATE, EXDATE — same format the backend uses at
   // calendar-events.js:282-306.
-  const ruleLines = [
-    toRruleDtstartLine(dtstartLine!),
-    rruleLine,
-    ...findAllProps(master.lines, 'EXDATE'),
-    ...findAllProps(master.lines, 'RDATE'),
-  ].filter(Boolean) as string[];
+  // A series kept in a zone goes to rrule.js as that zone's wall-clock with
+  // no zone, and each occurrence is placed in the zone afterwards. Given the
+  // TZID, rrule.js converts every date it steps through with
+  // toLocaleString, which made a calendar of a few hundred such series take
+  // seconds to draw, on every change.
+  const startForm = detectIcsDateFormat(dtstartLine);
+  const zone =
+    startForm.zone === 'tzid' &&
+    startForm.tzid &&
+    zoneOffsetMinutes(startForm.tzid, dtstart) !== null
+      ? startForm.tzid
+      : '';
+  const ruleLines = (
+    zone
+      ? [
+          `DTSTART:${getPropValue(dtstartLine)}`,
+          rruleLine.replace(/UNTIL=(\d{8}T\d{6})Z/i, (whole, value) => {
+            const at = parseIcalDate(`X:${value}Z`);
+            const wall = at && wallIn(zone, at);
+            return wall ? `UNTIL=${icsWall(wall)}` : whole;
+          }),
+          ...findAllProps(master.lines, 'EXDATE').map((line) => floatingIn(zone, line)),
+          ...findAllProps(master.lines, 'RDATE').map((line) => floatingIn(zone, line)),
+        ]
+      : [
+          toRruleDtstartLine(dtstartLine!),
+          rruleLine,
+          ...findAllProps(master.lines, 'EXDATE'),
+          ...findAllProps(master.lines, 'RDATE'),
+        ]
+  ).filter(Boolean) as string[];
 
   let rruleSet;
   try {
@@ -435,48 +494,60 @@ export function expandRecurringMaster(
     return [];
   }
 
-  // rrule.js reads and returns a zoned or floating series as this device's
+  // rrule.js reads and returns a floating series as this device's
   // wall-clock written into the UTC fields of a Date (see the top of the
-  // file). The window goes in that way and the occurrences come back out
-  // of it; a series in UTC, or of whole days (made UTC above), needs neither.
-  const startForm = detectIcsDateFormat(dtstartLine);
-  const wallClock = startForm.zone === 'tzid' || startForm.zone === 'floating';
-  const toRrule = (d: Date) =>
-    wallClock
-      ? new Date(
-          Date.UTC(
-            d.getFullYear(),
-            d.getMonth(),
-            d.getDate(),
-            d.getHours(),
-            d.getMinutes(),
-            d.getSeconds(),
-          ),
-        )
-      : d;
+  // file), and a series in a zone (made floating above) as that zone's. The
+  // window goes in that way and the occurrences come back out of it; a
+  // series in UTC, or of whole days (made UTC above), needs neither. The
+  // zone's window is a day wider on each side, as its offset is not known
+  // until the dates are, and the occurrences outside are dropped after.
+  const wallClock = !zone && (startForm.zone === 'tzid' || startForm.zone === 'floating');
+  const DAY = 86_400_000;
+  const toRrule = (d: Date, widen: number) =>
+    zone
+      ? new Date((wallIn(zone, d) ?? d).getTime() + widen * DAY)
+      : wallClock
+        ? new Date(
+            Date.UTC(
+              d.getFullYear(),
+              d.getMonth(),
+              d.getDate(),
+              d.getHours(),
+              d.getMinutes(),
+              d.getSeconds(),
+            ),
+          )
+        : d;
   const fromRrule = (d: Date) =>
-    wallClock
-      ? new Date(
-          d.getUTCFullYear(),
-          d.getUTCMonth(),
-          d.getUTCDate(),
-          d.getUTCHours(),
-          d.getUTCMinutes(),
-          d.getUTCSeconds(),
-        )
-      : d;
+    zone
+      ? (zonedInstant(zone, d.getTime()) ?? d)
+      : wallClock
+        ? new Date(
+            d.getUTCFullYear(),
+            d.getUTCMonth(),
+            d.getUTCDate(),
+            d.getUTCHours(),
+            d.getUTCMinutes(),
+            d.getUTCSeconds(),
+          )
+        : d;
 
   // Window expansion — never run the rule unbounded.
   let occurrences: Date[] = [];
   try {
     occurrences = rruleSet
       .between(
-        toRrule(windowStart),
-        toRrule(windowEnd),
+        toRrule(windowStart, -1),
+        toRrule(windowEnd, 1),
         true,
         (_date, index) => index < MAX_INSTANCES_PER_SERIES,
       )
       .map(fromRrule);
+    if (zone) {
+      const from = windowStart.getTime();
+      const to = windowEnd.getTime();
+      occurrences = occurrences.filter((d) => d.getTime() >= from && d.getTime() <= to);
+    }
   } catch (err) {
     debug('rrulestr.between failed', err);
     return [];
@@ -723,8 +794,42 @@ export function jsDayToRfcWeekday(date: Date): string {
 export interface RruleContext {
   /** DTSTART is a plain date. */
   allDay?: boolean;
-  /** DTSTART carries this TZID. Without one (and not all-day) it is UTC. */
+  /**
+   * The zone the series lives in: DTSTART's TZID, or 'UTC' for an event kept
+   * in UTC. Without one (and not all-day) the start was entered on this
+   * device and is written as UTC.
+   */
   timezone?: string;
+  /**
+   * DTSTART's value as written (20261214 or 20261214T230000), when it is a
+   * plain date or a wall-clock time in `timezone`. Its date is the day the
+   * series starts on where it lives.
+   */
+  startValue?: string;
+}
+
+/**
+ * The weekday a series starts on, where it lives. The device's own zone
+ * gave the wrong day near midnight: Monday 23:00 in Los Angeles is Tuesday
+ * in UTC, so a weekly rule made on a UTC device said BYDAY=TU and the series
+ * repeated on Tuesdays.
+ */
+function startWeekday(dtstart: Date, ctx: RruleContext): string {
+  const literal = ctx.startValue?.match(/^(\d{4})(\d{2})(\d{2})/);
+  if (literal && (ctx.allDay || ctx.timezone)) {
+    return WEEKDAY_TOKENS[
+      new Date(Date.UTC(+literal[1], +literal[2] - 1, +literal[3])).getUTCDay()
+    ];
+  }
+  if (ctx.timezone) {
+    const offset = zoneOffsetMinutes(ctx.timezone, dtstart);
+    if (offset !== null) {
+      return WEEKDAY_TOKENS[new Date(dtstart.getTime() + offset * 60000).getUTCDay()];
+    }
+  }
+  // An all-day start without its date is this device's midnight; a timed one
+  // entered on this device is written in UTC, and its rule is read in UTC.
+  return ctx.allDay ? jsDayToRfcWeekday(dtstart) : WEEKDAY_TOKENS[dtstart.getUTCDay()];
 }
 
 /**
@@ -811,7 +916,7 @@ export function buildRrule(
     if (byday.length > 0) {
       parts.push(`BYDAY=${byday.join(',')}`);
     } else if (dtstart) {
-      parts.push(`BYDAY=${jsDayToRfcWeekday(dtstart)}`);
+      parts.push(`BYDAY=${startWeekday(dtstart, ctx)}`);
     }
   }
 

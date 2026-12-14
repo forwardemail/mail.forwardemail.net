@@ -75,16 +75,16 @@ export function buildLocalDateTime(dateStr: string, time24: string): string {
 }
 
 /**
- * UTC offset in minutes (positive east of UTC) of an IANA zone at an instant.
- * Returns null when the runtime cannot resolve the zone. Callers must not
- * treat that as zero: a silent zero here sent the typed wall-clock to the
- * server as a UTC instant, which showed up hours off on every device.
+ * One formatter per zone. Making an Intl.DateTimeFormat costs far more than
+ * using one, and a calendar of series kept in a zone asks for offsets
+ * thousands of times each time it is drawn. A zone the runtime does not know
+ * throws here, as it did when the formatter was made on each call.
  */
-export function zoneOffsetMinutes(tzid: string, at: Date): number | null {
-  if (!tzid) return null;
-  if (tzid === 'UTC') return 0;
-  try {
-    const dtf = new Intl.DateTimeFormat('en-US', {
+const zoneFormatters = new Map<string, Intl.DateTimeFormat>();
+function zoneFormatter(tzid: string): Intl.DateTimeFormat {
+  let dtf = zoneFormatters.get(tzid);
+  if (!dtf) {
+    dtf = new Intl.DateTimeFormat('en-US', {
       timeZone: tzid,
       hourCycle: 'h23',
       year: 'numeric',
@@ -94,6 +94,22 @@ export function zoneOffsetMinutes(tzid: string, at: Date): number | null {
       minute: '2-digit',
       second: '2-digit',
     });
+    zoneFormatters.set(tzid, dtf);
+  }
+  return dtf;
+}
+
+/**
+ * UTC offset in minutes (positive east of UTC) of an IANA zone at an instant.
+ * Returns null when the runtime cannot resolve the zone. Callers must not
+ * treat that as zero: a silent zero here sent the typed wall-clock to the
+ * server as a UTC instant, which showed up hours off on every device.
+ */
+export function zoneOffsetMinutes(tzid: string, at: Date): number | null {
+  if (!tzid) return null;
+  if (tzid === 'UTC') return 0;
+  try {
+    const dtf = zoneFormatter(tzid);
     const m: Record<string, string> = {};
     for (const part of dtf.formatToParts(at)) m[part.type] = part.value;
     const asUtc = Date.UTC(
