@@ -15,6 +15,7 @@
     canTurnOffNotifications,
     getNotificationPermissionState,
     requestNotificationPermission,
+    shareNotificationPreview,
     showTestNotification,
     turnOffNotifications,
   } from '../../utils/notification-manager.js';
@@ -116,13 +117,19 @@
     ),
   ];
 
+  // Saved here, and passed on to what draws push alerts with no page open.
+  const save = (next: NotificationRules) => {
+    rules = saveNotificationRules(next);
+    shareNotificationPreview();
+  };
+
   const setQuiet = (change: Partial<NotificationRules['quietHours']>) => {
-    rules = saveNotificationRules({ ...rules, quietHours: { ...rules.quietHours, ...change } });
+    save({ ...rules, quietHours: { ...rules.quietHours, ...change } });
   };
 
   const setAccountAlerts = (account: string, on: boolean) => {
     const muted = rules.mutedAccounts.filter((a) => a !== account);
-    rules = saveNotificationRules({ ...rules, mutedAccounts: on ? muted : [...muted, account] });
+    save({ ...rules, mutedAccounts: on ? muted : [...muted, account] });
   };
 
   const description = $derived.by(() => {
@@ -203,8 +210,9 @@
         />
       </div>
     {/if}
-    <p class="text-sm text-muted-foreground">
-      During quiet hours new mail arrives without a notification.
+    <p class="text-sm text-muted-foreground" data-testid="quiet-hours-note">
+      During quiet hours new mail arrives without a notification while the app is open. With it
+      closed, your browser shows the alert without sound, and phones and Macs still alert as usual.
     </p>
 
     {#if accounts.length > 1}

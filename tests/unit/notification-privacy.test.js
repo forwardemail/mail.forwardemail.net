@@ -204,6 +204,26 @@ describe('new mail notifications follow the setting and the lock', () => {
       locked: 'sender',
       lockEnabled: true,
       lockedNow: true,
+      rules: {
+        mutedAccounts: [],
+        quietHours: { enabled: false, from: '22:00', to: '07:00' },
+      },
     });
+  });
+
+  it('tells the service worker the quiet hours and muted accounts', async () => {
+    store.set(
+      'notification_rules',
+      JSON.stringify({
+        mutedAccounts: ['Ada@Example.com'],
+        quietHours: { enabled: true, from: '21:30', to: '06:45' },
+      }),
+    );
+    window.dispatchEvent(new CustomEvent('fe:lock-state-changed'));
+    expect(shared.at(-1).rules).toEqual({
+      mutedAccounts: ['ada@example.com'],
+      quietHours: { enabled: true, from: '21:30', to: '06:45' },
+    });
+    store.delete('notification_rules');
   });
 });

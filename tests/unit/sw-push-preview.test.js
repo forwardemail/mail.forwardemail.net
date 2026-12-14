@@ -34,6 +34,8 @@ function loadServiceWorker(windows = []) {
   };
   vm.runInNewContext(source, {
     self,
+    // This realm's Date, so a faked clock reaches the worker
+    Date,
     caches,
     Response,
     URL,
@@ -132,5 +134,75 @@ describe('service worker push preview', () => {
     await share(sw, { unlocked: 'none', locked: 'none', lockEnabled: false, lockedNow: false });
     await push(sw, event);
     expect(shown(sw)).toEqual({ title: 'Calendar updated', body: '' });
+  });
+});
+
+describe('service worker push in quiet hours and for muted accounts', () => {
+  const at = (hour) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 14, hour, 30));
+  };
+  const rulesOf = (rules) => ({
+    unlocked: 'sender_subject',
+    locked: 'none',
+    lockEnabled: false,
+    lockedNow: false,
+    rules,
+  });
+  const options = (sw) => sw.self.registration.showNotification.mock.calls.at(-1)[1];
+  const quiet = { mutedAccounts: [], quietHours: { enabled: true, from: '22:00', to: '07:00' } };
+
+  it('shows new mail without sound during quiet hours, and with it after', async () => {
+    at(23);
+    const sw = loadServiceWorker([appWindow]);
+    await share(sw, rulesOf(quiet));
+    await push(sw);
+    expect(options(sw).silent).toBe(true);
+    at(7);
+    await push(sw);
+    expect(options(sw).silent).toBeUndefined();
+    vi.useRealTimers();
+  });
+
+  it('shows new mail for a muted account without sound', async () => {
+    at(12);
+    const sw = loadServiceWorker([appWindow]);
+    await sw.dispatch('message', {
+      source: appWindow,
+      data: {
+        type: 'push-accounts',
+        accounts: { 'alias-1': 'Ada@Example.com', 'alias-2': 'ben@example.com' },
+      },
+    });
+    await share(
+      sw,
+      rulesOf({
+        ...quiet,
+        mutedAccounts: ['ada@example.com'],
+        quietHours: { ...quiet.quietHours, enabled: false },
+      }),
+    );
+    await push(sw, { ...mailPush, alias_id: 'alias-1' });
+    expect(options(sw).silent).toBe(true);
+    await push(sw, { ...mailPush, alias_id: 'alias-2' });
+    expect(options(sw).silent).toBeUndefined();
+    vi.useRealTimers();
+  });
+
+  it('leaves calendar alerts alone', async () => {
+    at(23);
+    const sw = loadServiceWorker([appWindow]);
+    await share(sw, rulesOf(quiet));
+    await push(sw, { event: 'calendarEventCreated', title: 'Event added', body: 'Standup' });
+    expect(options(sw).silent).toBeUndefined();
+    vi.useRealTimers();
+  });
+
+  it('alerts as usual before the page has shared any rules', async () => {
+    at(23);
+    const sw = loadServiceWorker();
+    await push(sw);
+    expect(options(sw).silent).toBeUndefined();
+    vi.useRealTimers();
   });
 });

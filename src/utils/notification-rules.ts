@@ -6,9 +6,10 @@ import { Local } from './storage';
  * counts still move; only the notification and the in-app toast are held
  * back.
  *
- * These rules cover the alerts this app draws. An alert the operating
- * system draws from a push (phones, and the web when the tab is closed)
- * is outside the app's reach.
+ * These rules cover the alerts this app draws. The service worker applies
+ * them to Web Push too, but must still show each alert, so there it comes
+ * without sound. An alert the operating system draws from APNs or FCM is
+ * outside the app's reach until the server holds it back.
  */
 
 export interface QuietHours {

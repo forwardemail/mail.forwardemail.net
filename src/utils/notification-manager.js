@@ -47,7 +47,7 @@ import { openNotificationTarget } from './notification-open.ts';
 import { isLockEnabled, isVaultLocked } from './crypto-store.js';
 import { SETTINGS_REGISTRY } from '../stores/settingsRegistry.ts';
 import { sharePushPreviewWithServiceWorker } from './web-push.js';
-import { newMailMayAlert } from './notification-rules.ts';
+import { loadNotificationRules, newMailMayAlert } from './notification-rules.ts';
 
 // ── What a new-mail alert may show ─────────────────────────────────────────
 // Settings > Privacy & Security, one level for while App Lock has the app
@@ -91,7 +91,8 @@ export function newMailWording(displayName, subject, snippet, level = notificati
 
 /**
  * The browser's service worker draws Web Push alerts with no page to ask, so
- * it is told the levels and the lock state whenever either changes.
+ * it is told the levels, the lock state, the quiet hours and the muted
+ * accounts whenever any of them changes.
  */
 export function shareNotificationPreview() {
   sharePushPreviewWithServiceWorker({
@@ -99,6 +100,7 @@ export function shareNotificationPreview() {
     locked: savedPreview('notification_preview_locked'),
     lockEnabled: isLockEnabled(),
     lockedNow: isVaultLocked(),
+    rules: loadNotificationRules(),
   });
 }
 

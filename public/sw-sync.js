@@ -1070,6 +1070,40 @@
   const PREVIEW_LEVELS = ['full', 'sender_subject', 'sender', 'none'];
   const previewLevel = (value, fallback) => (PREVIEW_LEVELS.includes(value) ? value : fallback);
 
+  const HH_MM = /^([01]\d|2[0-3]):([0-5]\d)$/;
+  // Quiet hours and muted accounts (Settings > Notifications), as the page
+  // keeps them in notification-rules.ts.
+  const cleanRules = (rules) => {
+    const quiet = rules && typeof rules.quietHours === 'object' ? rules.quietHours : {};
+    return {
+      mutedAccounts: Array.isArray(rules?.mutedAccounts)
+        ? rules.mutedAccounts
+            .filter((a) => typeof a === 'string' && a.includes('@'))
+            .map((a) => a.trim().toLowerCase().slice(0, 320))
+            .slice(0, 64)
+        : [],
+      quietHours: {
+        enabled: quiet?.enabled === true,
+        from: HH_MM.test(quiet?.from) ? quiet.from : '22:00',
+        to: HH_MM.test(quiet?.to) ? quiet.to : '07:00',
+      },
+    };
+  };
+
+  // The same reading of quiet hours as inQuietHours in notification-rules.ts.
+  const inQuietHours = (quiet, at = new Date()) => {
+    if (!quiet.enabled) return false;
+    const minutes = (time) => {
+      const [, h, m] = HH_MM.exec(time) || [];
+      return Number(h) * 60 + Number(m);
+    };
+    const from = minutes(quiet.from);
+    const to = minutes(quiet.to);
+    if (from === to) return false;
+    const now = at.getHours() * 60 + at.getMinutes();
+    return from < to ? now >= from && now < to : now >= from || now < to;
+  };
+
   const savePushPreview = async (preview, clientId) => {
     try {
       const clean = {
@@ -1079,6 +1113,7 @@
         lockedNow: preview?.lockedNow === true,
         // The window that reported the state; see currentPreviewLevel.
         clientId: typeof clientId === 'string' ? clientId : '',
+        rules: cleanRules(preview?.rules),
       };
       const cache = await caches.open(PUSH_META_CACHE);
       await cache.put(
@@ -1090,18 +1125,20 @@
     }
   };
 
-  // The level for a push arriving now. With App Lock on, "unlocked" is only
-  // believed while the window that said so is still open: a closed window's
-  // last word says nothing about a new one, which starts at the lock screen.
-  const currentPreviewLevel = async () => {
-    let saved = {};
+  const readPushPreview = async () => {
     try {
       const cache = await caches.open(PUSH_META_CACHE);
       const response = await cache.match(PUSH_PREVIEW_KEY);
-      saved = response ? await response.json() : {};
+      return response ? await response.json() : {};
     } catch {
-      saved = {};
+      return {};
     }
+  };
+
+  // The level for a push arriving now. With App Lock on, "unlocked" is only
+  // believed while the window that said so is still open: a closed window's
+  // last word says nothing about a new one, which starts at the lock screen.
+  const currentPreviewLevel = async (saved) => {
     const unlocked = previewLevel(saved.unlocked, 'sender_subject');
     const locked = previewLevel(saved.locked, 'none');
     if (!saved.lockEnabled) return unlocked;
@@ -1179,9 +1216,20 @@
         // mail the server sends the sender as the title and the subject (then
         // any preview) as the body. Calendar and contact alerts keep their
         // text unless the level is "none".
-        const level = await currentPreviewLevel();
+        const saved = await readPushPreview();
+        const level = await currentPreviewLevel(saved);
         const event = pushText(data.event);
-        if (/^calendar/i.test(event) || /^(?:contact|addressBook)/i.test(event)) {
+        const newMail = !/^calendar/i.test(event) && !/^(?:contact|addressBook)/i.test(event);
+        // New mail for a muted account, or during quiet hours. A browser must
+        // show something for each push (WebKit, and Chromium and Firefox in
+        // the end, take the subscription away otherwise), so the alert is
+        // shown without sound or vibration instead of not at all.
+        const rules = cleanRules(saved.rules);
+        const hushed =
+          newMail &&
+          ((account && rules.mutedAccounts.includes(account.toLowerCase())) ||
+            inQuietHours(rules.quietHours));
+        if (!newMail) {
           if (level === 'none') {
             title = /^calendar/i.test(event) ? 'Calendar updated' : 'Contacts updated';
             body = '';
@@ -1201,6 +1249,7 @@
         }
         await self.registration.showNotification(title, {
           body,
+          ...(hushed ? { silent: true } : {}),
           icon: '/icons/icon-192.png',
           // one notification per message, even if the push is retried
           tag: id ? `push-${id}` : undefined,
