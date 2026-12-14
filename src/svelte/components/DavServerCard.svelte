@@ -26,6 +26,7 @@
   import { imapSettingsFor, type ImapSettings } from '../../backends/imap-account';
   import {
     cleanDavServer,
+    mailCertFor,
     saveDavServer,
     storedDavServerFor,
     type DavKind,
@@ -105,6 +106,13 @@
   let lookupNote = $state('');
   let found = $state<DavFound | null>(null);
   let alsoOther = $state(false);
+  // A certificate the user chose to trust for this server (see net.rs).
+  let trustedCert = $state('');
+  // A certificate the engine refused, with its fingerprint to compare.
+  let refusedCert = $state('');
+
+  // A certificate trusted for incoming mail on the same host serves here too.
+  const certFor = (address: string) => trustedCert || mailCertFor(address, incoming) || '';
 
   // The saved password is never put back into the field. Leaving it empty
   // keeps it, or for a new server uses the incoming mail password, which is
@@ -124,6 +132,8 @@
     lookupNote = '';
     found = null;
     alsoOther = false;
+    trustedCert = saved?.trustedCert ?? '';
+    refusedCert = '';
   };
 
   const readSaved = (shown: string) => {
@@ -158,6 +168,7 @@
       url,
       username: username.trim() || account,
       password: password || fallbackPassword,
+      trustedCert: certFor(url),
     });
 
   const domain = () => account.split('@').pop() || account;
@@ -188,6 +199,7 @@
   };
 
   const check = async () => {
+    refusedCert = '';
     const server = formServer();
     if (!server) {
       error = 'Enter the server address, username and password.';
@@ -204,8 +216,16 @@
       return result;
     } catch (err) {
       error = davErrorText(err, kind);
+      const e = err as { kind?: string; fingerprint?: string };
+      refusedCert = e?.kind === 'cert' && e.fingerprint ? e.fingerprint : '';
       return null;
     }
+  };
+
+  /** The user compared the fingerprint: test again trusting that certificate. */
+  const trustRefused = async () => {
+    trustedCert = refusedCert;
+    await test();
   };
 
   const test = async () => {
@@ -243,6 +263,10 @@
         // Empty keeps the saved password, or for a new server follows the
         // incoming mail password.
         ...(password ? { password } : saved?.password ? { password: saved.password } : {}),
+        // Kept only when trusted here: one trusted for incoming mail on the
+        // same host is followed from there, so trusting a new one there
+        // reaches this server too.
+        ...(trustedCert ? { trustedCert } : {}),
       };
       await forget(kind);
       if (both) await forget(other);
@@ -379,6 +403,26 @@
       </div>
       {#if error}
         <p class="text-sm text-destructive" role="alert">{error}</p>
+        {#if refusedCert}
+          <div class="space-y-2 text-sm" data-testid={`dav-${kind}-cert-problem`}>
+            <p class="text-muted-foreground">
+              Only trust it if this fingerprint matches the one the server shows. The app will then
+              accept this certificate, and no other, for this server.
+            </p>
+            <code class="block break-all rounded bg-muted p-2 font-mono text-xs">
+              SHA-256 {refusedCert}
+            </code>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy !== ''}
+              onclick={trustRefused}
+            >
+              Trust this certificate
+            </Button>
+          </div>
+        {/if}
       {:else if found}
         <p class="text-sm text-muted-foreground" role="status">
           The server accepted the sign-in and has {t.things} for this account.

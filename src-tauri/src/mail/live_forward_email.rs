@@ -70,6 +70,7 @@ fn dav_settings(url: &str) -> DavSettings {
         username: email(),
         password: password(),
         auth: DavAuth::Password,
+        trusted_cert: None,
         allow_local: false,
     }
 }
@@ -156,13 +157,10 @@ fn signs_in_to_smtp_without_sending() {
 #[ignore = "signs in to Forward Email; run with pnpm test:forward-email"]
 fn finds_the_calendars_on_caldav() {
     run(async {
-        let account = dav::discover(
-            &dav_settings(CALDAV),
-            dav::system_connect(),
-            Some(Kind::Calendar),
-        )
-        .await
-        .unwrap_or_else(|e| fail("CalDAV discovery", e));
+        let settings = dav_settings(CALDAV);
+        let account = dav::discover(&settings, dav::connect_for(&settings), Some(Kind::Calendar))
+            .await
+            .unwrap_or_else(|e| fail("CalDAV discovery", e));
         assert!(account.found().calendars, "no calendar home");
         let calendars = account
             .collections(Kind::Calendar)
@@ -176,13 +174,10 @@ fn finds_the_calendars_on_caldav() {
 #[ignore = "signs in to Forward Email; run with pnpm test:forward-email"]
 fn finds_the_address_books_on_carddav() {
     run(async {
-        let account = dav::discover(
-            &dav_settings(CARDDAV),
-            dav::system_connect(),
-            Some(Kind::Contacts),
-        )
-        .await
-        .unwrap_or_else(|e| fail("CardDAV discovery", e));
+        let settings = dav_settings(CARDDAV);
+        let account = dav::discover(&settings, dav::connect_for(&settings), Some(Kind::Contacts))
+            .await
+            .unwrap_or_else(|e| fail("CardDAV discovery", e));
         assert!(account.found().contacts, "no address book home");
         let books = account
             .collections(Kind::Contacts)

@@ -64,6 +64,7 @@ const engineSettings = (server: DavServer) => ({
   url: server.url,
   username: server.username,
   password: server.password,
+  ...(server.trustedCert ? { trustedCert: server.trustedCert } : {}),
 });
 
 /**

@@ -40,6 +40,7 @@ fn settings(user: &str, password: &str) -> DavSettings {
         username: user.to_string(),
         password: password.to_string(),
         auth: DavAuth::Password,
+        trusted_cert: None,
         allow_local: true,
     }
 }

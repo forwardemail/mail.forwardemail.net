@@ -1327,7 +1327,7 @@ pub async fn dav_test(
 ) -> Result<dav::Found, MailError> {
     main_only(&window)?;
     Ok(state
-        .sign_in(dav::discover(&dav, dav::system_connect(), None))
+        .sign_in(dav::discover(&dav, dav::connect_for(&dav), None))
         .await?
         .found())
 }
@@ -1361,7 +1361,7 @@ pub async fn dav_open(
         }
     }
     let account = state
-        .sign_in(dav::discover(&dav, dav::system_connect(), Some(kind)))
+        .sign_in(dav::discover(&dav, dav::connect_for(&dav), Some(kind)))
         .await?;
     let found = account.found();
     let mut davs = state.davs.lock().await;

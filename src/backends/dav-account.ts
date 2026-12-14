@@ -17,6 +17,7 @@
 import { Accounts } from '../utils/storage';
 import { normalizeAccount } from '../utils/account-scope';
 import { notifyCapabilitiesChanged } from './capabilities';
+import { cleanFingerprint } from './imap-account';
 
 export type DavKind = 'calendar' | 'contacts';
 
@@ -26,6 +27,11 @@ export interface DavServer {
   url: string;
   username: string;
   password: string;
+  /**
+   * The SHA-256 fingerprint of a certificate the user chose to trust for the
+   * host `url` names, when the system does not trust it (a home server).
+   */
+  trustedCert?: string;
 }
 
 /** What is kept on the account record. */
@@ -34,6 +40,33 @@ export interface StoredDavServer {
   username: string;
   /** Missing: use the incoming mail password. */
   password?: string;
+  /** Missing: the one trusted for incoming mail, when it is the same host. */
+  trustedCert?: string;
+}
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * The certificate trusted for incoming mail, when the calendar or contacts
+ * server is on the same host. A home server most often has one certificate
+ * for both, and the user already compared its fingerprint once.
+ */
+export function mailCertFor(
+  url: string,
+  imap: { host?: unknown; trustedCert?: unknown } | null | undefined,
+): string | undefined {
+  const host = hostOf(url);
+  const mailHost = String(imap?.host ?? '')
+    .trim()
+    .toLowerCase();
+  if (!host || host !== mailHost) return undefined;
+  return cleanFingerprint(imap?.trustedCert) ?? undefined;
 }
 
 const FIELD: Record<DavKind, 'caldav' | 'carddav'> = { calendar: 'caldav', contacts: 'carddav' };
@@ -54,7 +87,8 @@ export function cleanDavServer(input: unknown): DavServer | null {
   const username = String(raw.username ?? '').trim();
   const password = typeof raw.password === 'string' ? raw.password : '';
   if (!url || !username || !password) return null;
-  return { url, username, password };
+  const trustedCert = cleanFingerprint(raw.trustedCert);
+  return { url, username, password, ...(trustedCert ? { trustedCert } : {}) };
 }
 
 function cleanStored(input: unknown): StoredDavServer | null {
@@ -62,17 +96,19 @@ function cleanStored(input: unknown): StoredDavServer | null {
   const url = cleanUrl(raw.url);
   const username = String(raw.username ?? '').trim();
   if (!url || !username) return null;
+  const trustedCert = cleanFingerprint(raw.trustedCert);
   return {
     url,
     username,
     ...(typeof raw.password === 'string' && raw.password ? { password: raw.password } : {}),
+    ...(trustedCert ? { trustedCert } : {}),
   };
 }
 
 type AccountRecord = {
   email?: string;
   kind?: unknown;
-  imap?: { password?: unknown };
+  imap?: { password?: unknown; host?: unknown; trustedCert?: unknown };
   caldav?: unknown;
   carddav?: unknown;
   /** Before the two were split: one server with what it was found to have. */
@@ -120,7 +156,11 @@ export function davServerFor(account: string | null | undefined, kind: DavKind):
   const stored = storedOn(record, kind);
   if (!stored) return null;
   const mailPassword = typeof record.imap?.password === 'string' ? record.imap.password : '';
-  return cleanDavServer({ ...stored, password: stored.password || mailPassword });
+  return cleanDavServer({
+    ...stored,
+    password: stored.password || mailPassword,
+    trustedCert: stored.trustedCert || mailCertFor(stored.url, record.imap),
+  });
 }
 
 /**

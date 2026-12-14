@@ -212,6 +212,72 @@ describe('the password', () => {
   });
 });
 
+describe('a certificate the user trusted', () => {
+  // As `openssl x509 -fingerprint -sha256` prints it, and as typed bare.
+  const MAIL_CERT = Array(32).fill('3F').join(':');
+  const OWN_CERT_BARE = 'a1'.repeat(32);
+  const OWN_CERT = Array(32).fill('A1').join(':');
+  const homeServer = { ...imap, host: 'mail.home.example', trustedCert: MAIL_CERT };
+  const openedWith = (kind: string) =>
+    engine.calls.find((c) => c.cmd === 'dav_open' && c.args.kind === kind)?.args.dav as
+      Record<string, unknown> | undefined;
+
+  it('for incoming mail is used for a calendar server on the same host', async () => {
+    h.accounts = [
+      {
+        email: ADA,
+        kind: 'imap',
+        imap: { ...homeServer, password: 'mail-pw' },
+        caldav: { url: 'https://MAIL.home.example:5232/', username: ADA },
+      },
+    ];
+    await calendarBackendFor(ADA)!.listCalendars();
+    expect(openedWith('calendar')?.trustedCert).toBe(MAIL_CERT);
+  });
+
+  it('for incoming mail is not sent to a server on another host', async () => {
+    h.accounts = [
+      {
+        email: ADA,
+        kind: 'imap',
+        imap: { ...homeServer, password: 'mail-pw' },
+        carddav: { url: 'https://dav.home.example', username: ADA },
+      },
+    ];
+    await contactsBackendFor(ADA)!.listContacts();
+    expect(openedWith('contacts')).toBeDefined();
+    expect(openedWith('contacts')).not.toHaveProperty('trustedCert');
+  });
+
+  it('for the server itself is saved written the usual way, and used in place of the mail one', async () => {
+    h.accounts = [{ email: ADA, kind: 'imap', imap: { ...homeServer, password: 'mail-pw' } }];
+    expect(
+      saveDavServer(ADA, 'calendar', {
+        url: 'https://mail.home.example',
+        username: ADA,
+        trustedCert: OWN_CERT_BARE,
+      }),
+    ).toBe(true);
+    expect(h.accounts[0].caldav).toEqual({
+      url: 'https://mail.home.example',
+      username: ADA,
+      trustedCert: OWN_CERT,
+    });
+    await calendarBackendFor(ADA)!.listCalendars();
+    expect(openedWith('calendar')?.trustedCert).toBe(OWN_CERT);
+  });
+
+  it('is dropped when it is not a SHA-256 fingerprint', () => {
+    signIn();
+    saveDavServer(ADA, 'calendar', {
+      url: 'https://cal.example.org',
+      username: ADA,
+      trustedCert: 'not a fingerprint',
+    });
+    expect(h.accounts[0].caldav).toEqual({ url: 'https://cal.example.org', username: ADA });
+  });
+});
+
 describe('saving', () => {
   it('refuses an address that is not https and leaves the record alone', () => {
     signIn();

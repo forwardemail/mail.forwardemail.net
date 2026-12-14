@@ -194,6 +194,23 @@ describe('calendar and contacts on Forward Email hosts', () => {
     });
   });
 
+  it('trust the certificate trusted for incoming mail only on the same host', async () => {
+    const print = Array(32).fill('5C').join(':');
+    h.accounts = [
+      {
+        email: KIM,
+        kind: 'imap',
+        imap: { ...imap, host: 'caldav.forwardemail.net', trustedCert: print },
+      },
+    ];
+    await finishAccountSetup(KIM);
+    const sent = (url: string) =>
+      only('dav_test').find((c) => (c.args.dav as { url: string }).url === url)?.args.dav;
+    expect(sent('https://caldav.forwardemail.net')).toMatchObject({ trustedCert: print });
+    expect(sent('https://carddav.forwardemail.net')).toBeDefined();
+    expect(sent('https://carddav.forwardemail.net')).not.toHaveProperty('trustedCert');
+  });
+
   it('are left off, saying why, when the server refuses the password', async () => {
     engine = (cmd, args) => {
       if (cmd === 'dav_test') throw new MailEngineError('auth', 'Unauthorized');

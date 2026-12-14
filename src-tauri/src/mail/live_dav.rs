@@ -37,6 +37,7 @@ fn settings(url: &str, password: &str) -> DavSettings {
         username: USER.to_string(),
         password: password.to_string(),
         auth: DavAuth::Password,
+        trusted_cert: None,
         allow_local: true,
     }
 }
@@ -416,5 +417,41 @@ fn nothing_outside_the_account_can_be_reached() {
         }
         let err = account.collections(Kind::Contacts).await.unwrap_err();
         assert_eq!(err.kind, "unsupported");
+    });
+}
+
+#[test]
+#[ignore = "needs the test server: pnpm test:mail-engine"]
+fn a_self_signed_server_can_be_trusted_by_its_fingerprint_there_and_nowhere_else() {
+    run(async {
+        reset().await;
+        // The test server's certificate is not one this computer trusts.
+        let plain = settings(&host(), PASSWORD);
+        let Err(refused) = dav::discover(&plain, dav::connect_for(&plain), None).await else {
+            panic!("an untrusted certificate is refused");
+        };
+        assert_eq!(refused.kind, "cert", "{}", refused.message);
+        let print = refused
+            .fingerprint
+            .clone()
+            .expect("the refusal names the certificate");
+
+        let trusted = DavSettings {
+            trusted_cert: Some(print.clone()),
+            ..settings(&host(), PASSWORD)
+        };
+        let account = dav::discover(&trusted, dav::connect_for(&trusted), None)
+            .await
+            .expect("trusted by its fingerprint, it signs in");
+        assert_eq!(account.found().calendar_home.as_deref(), Some(HOME));
+
+        // The same certificate on another name for the server is not trusted:
+        // the fingerprint was given for the address entered.
+        let connect = dav::connect_for(&trusted);
+        let Err(elsewhere) = connect("localhost".into(), port("MAIL_TEST_DAV_PORT"), true).await
+        else {
+            panic!("trusted only where it was given");
+        };
+        assert_eq!(elsewhere.kind, "cert");
     });
 }

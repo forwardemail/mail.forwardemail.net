@@ -30,7 +30,7 @@ import {
   type SmtpSettings,
 } from './smtp-account';
 import { testSmtpSettings } from './smtp-engine';
-import { saveDavServer, storedDavServerFor, type DavKind } from './dav-account';
+import { mailCertFor, saveDavServer, storedDavServerFor, type DavKind } from './dav-account';
 import { findDavServers, testDavServer } from './dav-engine';
 import { davErrorText } from './dav-errors';
 import { imapSignInErrorText } from './imap-errors';
@@ -222,10 +222,12 @@ export async function turnOnDavServer(
   progressSet(account, kind, { state: 'checking', host });
   let saveUrl = url;
   try {
+    const trustedCert = mailCertFor(url, imap);
     const found = await testDavServer({
       url,
       username: imap.username,
       password: imap.password,
+      ...(trustedCert ? { trustedCert } : {}),
     });
     if (found.url) saveUrl = found.url;
     if (!found[kind === 'calendar' ? 'calendars' : 'contacts']) {

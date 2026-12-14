@@ -56,9 +56,24 @@ pub type Connect = Arc<
         + Sync,
 >;
 
-pub fn system_connect() -> Connect {
-    Arc::new(|host, port, allow_local| {
-        Box::pin(async move { net::connect_tls(&host, port, allow_local, None).await })
+/// The system's check, and for the server the settings start at (that host
+/// and port, and no other), the certificate the user chose to trust there:
+/// a self-signed one on a home server, as for mail (net::upgrade).
+pub fn connect_for(settings: &DavSettings) -> Connect {
+    let trusted = settings
+        .trusted_cert
+        .as_ref()
+        .filter(|print| !print.trim().is_empty())
+        .and_then(|print| {
+            let origin = Origin::of(&settings.start().ok()?).ok()?;
+            Some((origin.host, origin.port, print.clone()))
+        });
+    Arc::new(move |host, port, allow_local| {
+        let pinned = trusted
+            .as_ref()
+            .filter(|(at, on, _)| at.eq_ignore_ascii_case(&host) && *on == port)
+            .map(|(_, _, print)| print.clone());
+        Box::pin(async move { net::connect_tls(&host, port, allow_local, pinned.as_deref()).await })
     })
 }
 
@@ -82,6 +97,10 @@ pub struct DavSettings {
     pub password: String,
     #[serde(default)]
     pub auth: DavAuth,
+    /// The SHA-256 fingerprint of a certificate the user chose to trust for
+    /// the server `url` names, when the system does not trust it.
+    #[serde(default)]
+    pub trusted_cert: Option<String>,
     /// Set only by the engine's own tests. The page cannot set it: a server
     /// on the local network is allowed through local_hosts.rs instead.
     #[serde(skip_deserializing)]
@@ -1485,6 +1504,7 @@ mod tests {
             username: "u".into(),
             password: "p".into(),
             auth: DavAuth::Password,
+            trusted_cert: None,
             allow_local: false,
         }
     }
@@ -1686,7 +1706,7 @@ mod tests {
                 port: 443,
             }),
             allow_local: false,
-            connect: system_connect(),
+            connect: connect_for(&settings("dav.example.com")),
             pool: Pool::default(),
             calendars: Some(Home {
                 origin: Origin {
