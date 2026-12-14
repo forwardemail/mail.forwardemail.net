@@ -674,3 +674,136 @@ describe('a repeating task edited from a later week', () => {
     expect(line(out, 'DUE')).toBe('DUE:20260901T173000Z');
   });
 });
+
+describe('a task that does not repeat', () => {
+  // The task form has one date and time, written as both start and due
+  const form = (summary: string, at: string) =>
+    text([
+      'BEGIN:VCALENDAR',
+      'BEGIN:VTODO',
+      'UID:quarterly-report',
+      'DTSTAMP:20261213T090000Z',
+      `DTSTART;TZID=Europe/Berlin:${at}`,
+      `DUE;TZID=Europe/Berlin:${at}`,
+      `SUMMARY:${summary}`,
+      'END:VTODO',
+      'END:VCALENDAR',
+    ]);
+  const line = (ical: string, name: string) =>
+    ical.split('\r\n').find((l) => l.startsWith(`${name}:`) || l.startsWith(`${name};`));
+
+  // Started Monday morning, due Friday afternoon
+  const report = text([
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VTODO',
+    'UID:quarterly-report',
+    'DTSTAMP:20261201T090000Z',
+    'DTSTART;TZID=Europe/Berlin:20261214T090000',
+    'DUE;TZID=Europe/Berlin:20261218T170000',
+    'SUMMARY:Quarterly report',
+    'END:VTODO',
+    'END:VCALENDAR',
+  ]);
+
+  it('keeps its due date when only the title changed', () => {
+    const out = mergeEditedIcal(report, form('Q4 report', '20261214T090000'), {
+      opened: form('Quarterly report', '20261214T090000'),
+    });
+    expect(line(out, 'SUMMARY')).toBe('SUMMARY:Q4 report');
+    expect(line(out, 'DTSTART')).toBe('DTSTART;TZID=Europe/Berlin:20261214T090000');
+    expect(line(out, 'DUE')).toBe('DUE;TZID=Europe/Berlin:20261218T170000');
+  });
+
+  it('moved a day later, is due a day later', () => {
+    const out = mergeEditedIcal(report, form('Quarterly report', '20261215T090000'), {
+      opened: form('Quarterly report', '20261214T090000'),
+    });
+    expect(line(out, 'DTSTART')).toBe('DTSTART;TZID=Europe/Berlin:20261215T090000');
+    expect(line(out, 'DUE')).toBe('DUE;TZID=Europe/Berlin:20261219T170000');
+  });
+
+  // Apple Reminders: a due day, no time and no start
+  const reminder = text([
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VTODO',
+    'UID:quarterly-report',
+    'DTSTAMP:20261201T090000Z',
+    'DUE;VALUE=DATE:20261215',
+    'SUMMARY:Quarterly report',
+    'END:VTODO',
+    'END:VCALENDAR',
+  ]);
+
+  it('a due day without a time stays one, and gets no start', () => {
+    const out = mergeEditedIcal(reminder, form('Q4 report', '20261215T000000'), {
+      opened: form('Quarterly report', '20261215T000000'),
+    });
+    expect(line(out, 'DUE')).toBe('DUE;VALUE=DATE:20261215');
+    expect(line(out, 'DTSTART')).toBeUndefined();
+  });
+
+  it('a due day moved in the form moves as a day', () => {
+    const out = mergeEditedIcal(reminder, form('Quarterly report', '20261217T000000'), {
+      opened: form('Quarterly report', '20261215T000000'),
+    });
+    expect(line(out, 'DUE')).toBe('DUE;VALUE=DATE:20261217');
+  });
+});
+
+describe('a series kept in UTC, renamed on a device in another zone', () => {
+  // A feed that writes every time in UTC; the form shows it in Denver time
+  const stored = text([
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:standup',
+    'DTSTAMP:20261101T090000Z',
+    'DTSTART:20260105T150000Z',
+    'DTEND:20260105T153000Z',
+    'RRULE:FREQ=WEEKLY;BYDAY=MO',
+    'SEQUENCE:2',
+    'SUMMARY:Standup',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ]);
+  const form = (summary: string, from: string, to: string) =>
+    text([
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'UID:standup',
+      'DTSTAMP:20261214T090000Z',
+      `DTSTART;TZID=America/Denver:${from}`,
+      `DTEND;TZID=America/Denver:${to}`,
+      'RRULE:FREQ=WEEKLY;BYDAY=MO',
+      `SUMMARY:${summary}`,
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ]);
+  const line = (ical: string, name: string) =>
+    ical.split('\r\n').find((l) => l.startsWith(`${name}:`) || l.startsWith(`${name};`));
+
+  it('keeps its times in UTC and its sequence', () => {
+    // 14 December, 08:00 in Denver, is this week's 15:00Z
+    const out = mergeEditedIcal(
+      stored,
+      form('Daily standup', '20261214T080000', '20261214T083000'),
+      {
+        opened: form('Standup', '20261214T080000', '20261214T083000'),
+      },
+    );
+    expect(line(out, 'SUMMARY')).toBe('SUMMARY:Daily standup');
+    expect(line(out, 'DTSTART')).toBe('DTSTART:20260105T150000Z');
+    expect(line(out, 'DTEND')).toBe('DTEND:20260105T153000Z');
+    expect(line(out, 'SEQUENCE')).toBe('SEQUENCE:2');
+  });
+
+  it('a new time still moves it', () => {
+    const out = mergeEditedIcal(stored, form('Standup', '20261214T090000', '20261214T093000'), {
+      opened: form('Standup', '20261214T080000', '20261214T083000'),
+    });
+    expect(line(out, 'DTSTART')).not.toBe('DTSTART:20260105T150000Z');
+    expect(line(out, 'SEQUENCE')).toBe('SEQUENCE:3');
+  });
+});

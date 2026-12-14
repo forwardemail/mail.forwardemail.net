@@ -398,7 +398,27 @@ export function mergeEditedIcal(stored: string, edited: string, options: MergeOp
     const shown = whenOfLine(openedMain ? props(openedMain, 'DTSTART')[0] : storedStart);
     const now = whenOfLine(startNow);
     const was = whenOfLine(storedStart);
-    if (shown && now && was) {
+    // Nothing about when it happens was touched (only a title, a place, a
+    // note): the stored times stay exactly as they are. Written in the form's
+    // zone, a series kept in UTC became one in this device's zone, whose
+    // occurrences across a change to or from summer time land an hour off,
+    // and the sequence said it had moved.
+    const sameWhen = (a: When | null, b: When | null) =>
+      a === b || Boolean(a && b && sameForm(a, b) && a.wall === b.wall);
+    const untouched =
+      openedMain &&
+      sameWhen(whenOfLine(props(openedMain, 'DTSTART')[0]), whenOfLine(startNow)) &&
+      ['DTEND', 'DUE'].every((name) =>
+        sameWhen(
+          whenOfLine(props(openedMain, name)[0]),
+          whenOfLine(decided.has(name) ? result.get(name) : null),
+        ),
+      );
+    if (untouched) {
+      for (const name of ['DTSTART', 'DTEND', 'DUE']) {
+        if (decided.has(name)) result.set(name, props(into, name)[0] ?? null);
+      }
+    } else if (shown && now && was) {
       const delta = now.wall - shown.wall;
       const start = inForm(wallIn(was, shown) + delta, now);
       const startLine = sameOr(storedStart, `DTSTART${start.params}:${start.value}`);
@@ -467,6 +487,36 @@ export function mergeEditedIcal(stored: string, edited: string, options: MergeOp
           });
         }
       }
+    }
+  }
+
+  // A task that does not repeat. The task form has one date and time, which
+  // it writes as both the start and the due time, so the stored dates move by
+  // what the user did to that one value and otherwise stay. Taken as they
+  // came, a task due Friday became due at its Monday start, a task with only
+  // a due date got a start, and a due date without a time got one.
+  if (!narrow && !recurring && from.name === 'VTODO' && options.opened) {
+    const openedCal = parse(options.opened);
+    const openedMain = openedCal ? children(openedCal, 'VTODO')[0] : undefined;
+    const shown = whenOfLine(openedMain ? props(openedMain, 'DTSTART')[0] : undefined);
+    const now = whenOfLine(result.get('DTSTART'));
+    const storedStart = props(into, 'DTSTART')[0];
+    const storedDue = props(into, 'DUE')[0];
+    // (no date now: the user took it away, and the form's answer stands)
+    if (shown && now && (storedStart || storedDue)) {
+      const delta = now.wall - shown.wall;
+      // A stored date without a time stays one while the form has no time
+      const noTime = now.wall % 86_400_000 === 0;
+      const moved = (line: string, name: string) => {
+        const w = whenOfLine(line);
+        if (!w) return line;
+        const at = inForm(wallIn(w, shown) + delta, w.date && noTime ? w : now);
+        return sameOr(line, `${name}${at.params}:${at.value}`);
+      };
+      if (storedStart) result.set('DTSTART', moved(storedStart, 'DTSTART'));
+      // The form showed the due date as the task's date
+      else result.set('DTSTART', null);
+      if (storedDue) result.set('DUE', moved(storedDue, 'DUE'));
     }
   }
 

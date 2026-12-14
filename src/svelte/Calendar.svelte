@@ -429,7 +429,7 @@
 
   // The edit form as it opened, to tell what the user changed from what
   // the occurrence they opened already said (see updateEvent).
-  let editEventOpened: typeof editEvent | null = null;
+  let editEventOpened: typeof editEvent | null = $state.raw(null);
   let editEvent = $state({
     id: '',
     calendarId: '',
@@ -2883,6 +2883,25 @@
   // rule alone still works: editing one occurrence (an override), deleting
   // one (an EXDATE), deleting it and the rest (an UNTIL), or the series.
   const isCustomRecurrence = $derived(editEvent.recurrence?.mode === 'custom');
+  // Such a rule is written back as it came, though, so a whole-series edit
+  // that leaves the date and time alone (a new title, place or note) is safe.
+  // Moving the series would need the rule moved with it.
+  const customSeriesUnmoved = $derived.by(() => {
+    const opened = editEventOpened;
+    if (!isCustomRecurrence || !opened || opened.id !== editEvent.id) return false;
+    const fields = [
+      'date',
+      'endDate',
+      'startTime',
+      'startMeridiem',
+      'endTime',
+      'endMeridiem',
+      'allDay',
+      'timezone',
+    ] as const;
+    return fields.every((name) => opened[name] === editEvent[name]);
+  });
+  const seriesSaveBlocked = $derived(isCustomRecurrence && !customSeriesUnmoved);
   const editRecurrenceText = $derived.by(() => {
     if (!editEventModal || !isEditingRecurringEvent) return '';
     const masterId = String(editEvent.id || '').split('::')[0];
@@ -2941,7 +2960,7 @@
       return;
     }
     if (!isEditingRecurringEvent) {
-      if (action === 'save' && isCustomRecurrence) return;
+      if (action === 'save' && seriesSaveBlocked) return;
       if (action === 'save') updateEvent();
       else showDeleteConfirm = true;
       return;
@@ -3144,9 +3163,15 @@
       };
     }
 
+    // A repeating event's End date field is when the series ends (UNTIL),
+    // not when an occurrence ends: each occurrence is one day long here, and
+    // the merge keeps a longer stored length.
+    const recurringSingleDay =
+      !!form.recurrence && form.recurrence.mode !== 'none' && form.recurrence.mode !== 'custom';
+
     if (form.allDay) {
       const startDateStr = form.date;
-      const endDateStr = form.endDate || form.date;
+      const endDateStr = recurringSingleDay ? form.date : form.endDate || form.date;
       // Plain 'YYYY-MM-DD' comparison — lexicographic order is chronological.
       if (endDateStr < startDateStr)
         return { ok: false, error: 'End date must be on or after start date.' };
@@ -3176,10 +3201,7 @@
     if (!date || !startTime || !endTime || !startMeridiem || !endMeridiem) {
       return { ok: false, error: 'Start and end times are required.' };
     }
-    // Belt and suspenders: simple recurring events are single-day per occurrence
-    // even if an End date was somehow set (that input means UNTIL for them).
-    const recurringSingleDay =
-      !!form.recurrence && form.recurrence.mode !== 'none' && form.recurrence.mode !== 'custom';
+    // Simple recurring events are single-day per occurrence (see above)
     const endDateForEvent = recurringSingleDay ? date : endDate || date;
     const range = ensureEndAfterStart(
       date,
@@ -4084,8 +4106,20 @@
     const opened = editEventOpened && editEventOpened.id === id ? editEventOpened : null;
     const ruleUnchanged =
       opened && JSON.stringify(opened.recurrence) === JSON.stringify(editEvent.recurrence);
+    const left = parseRrule({ ical: tail });
+    // A changed rule keeps what is left of the count, unless the count is
+    // what the user changed.
+    const countKept =
+      editEvent.recurrence.ends === 'after' &&
+      opened?.recurrence.ends === 'after' &&
+      opened.recurrence.count === editEvent.recurrence.count &&
+      left.ends === 'after';
     const recurrence = shiftWeekdays(
-      ruleUnchanged ? parseRrule({ ical: tail }) : editEvent.recurrence,
+      ruleUnchanged
+        ? left
+        : countKept
+          ? { ...editEvent.recurrence, count: left.count }
+          : editEvent.recurrence,
       opened?.date || editEvent.date,
       editEvent.date,
     );
@@ -4123,14 +4157,36 @@
     const previousRaw = (ctx.master.raw as Record<string, unknown> | undefined) || {};
     const headRaw = { ...previousRaw, ical: head };
     const tempId = `temp-${uid}`;
-    const restEntry = {
-      ...ctx.master,
-      id: tempId,
-      uid,
+    // The new series as the list holds one, from what it now says. Taken
+    // from the old series, it showed the old description, place and people
+    // until the next fetch, and an edit made meanwhile wrote them back.
+    const restEntry = mapCalendarEvents(
+      [
+        {
+          ...previousRaw,
+          id: tempId,
+          uid,
+          calendar_id: calendarId,
+          ical: rest,
+          summary: editEvent.title.trim(),
+          title: editEvent.title.trim(),
+          description: editEvent.description || '',
+          location: editEvent.location || '',
+          url: editEvent.url || '',
+          timezone: editEvent.timezone || getDefaultTimezone(),
+          attendees: editEvent.attendees || '',
+          notify: Number(editEvent.notify) || 0,
+          reminder: Number(editEvent.notify) || 0,
+          start: values.startISO,
+          end: values.endISO,
+          start_date: values.startISO,
+          end_date: values.endISO,
+          dtstart: values.startISO,
+          dtend: values.endISO,
+        },
+      ],
       calendarId,
-      title: editEvent.title.trim(),
-      raw: { ...previousRaw, id: tempId, ical: rest },
-    };
+    )[0] as Record<string, unknown>;
     const token = ++pendingMutationToken;
     pendingEventMutations.set(ctx.masterId, { token, patch: { raw: headRaw } });
     pendingEventMutations.set(tempId, { token, patch: restEntry, insert: true, icalUid: uid });
@@ -4195,7 +4251,7 @@
     pendingEventMutations.delete(ctx.masterId);
     pendingEventMutations.delete(tempId);
     allEvents = swapCreatedEvent(allEvents, tempId, realId, {
-      ...restEntry.raw,
+      ...(restEntry.raw as Record<string, unknown>),
       ...(created ? JSON.parse(JSON.stringify(created)) : {}),
       ical: rest,
     });
@@ -4380,7 +4436,7 @@
     if (action === 'save') {
       if (choice === 'this') return saveOccurrenceOverride();
       if (choice === 'all') {
-        if (isCustomRecurrence) return;
+        if (seriesSaveBlocked) return;
         recurrenceEditPrompt = { open: false, action: null };
         return updateEvent();
       }
@@ -5417,8 +5473,9 @@
             </div>
             <div class="mt-1">
               {#if isCustomRecurrence}
-                This repeat rule can't be changed here yet. You can still edit or delete this event,
-                or delete it and the events after it.
+                This repeat rule can't be changed here. You can still edit or delete this event,
+                delete it and the events after it, or change the title, place or notes of the whole
+                series as long as its date and time stay the same.
               {:else}
                 Saving asks whether to change only this occurrence or every event in the series.
               {/if}
@@ -5902,14 +5959,14 @@
             {/if}
             <Button
               onclick={() => promptRecurrenceEdit('save')}
-              disabled={isCustomRecurrence && !isEditingRecurringEvent}
+              disabled={seriesSaveBlocked && !isEditingRecurringEvent}
             >
               Update
             </Button>
           {:else}
             <Button
               onclick={() => promptRecurrenceEdit('save')}
-              disabled={isCustomRecurrence && !isEditingRecurringEvent}
+              disabled={seriesSaveBlocked && !isEditingRecurringEvent}
             >
               Update
             </Button>
@@ -5977,13 +6034,16 @@
             </Tooltip.Content>
           </Tooltip.Root>
         {/if}
-        {#if recurrenceEditPrompt.action === 'save' && isCustomRecurrence}
+        {#if recurrenceEditPrompt.action === 'save' && seriesSaveBlocked}
           <Tooltip.Root>
             <Tooltip.Trigger class="w-full">
               <Button disabled class="w-full">All events in the series</Button>
             </Tooltip.Trigger>
             <Tooltip.Content>
-              <p>This repeat rule can only be changed in the app that created it.</p>
+              <p>
+                This repeat rule comes from another app. The whole series can get a new title, place
+                or notes here, but moving it has to be done in that app.
+              </p>
             </Tooltip.Content>
           </Tooltip.Root>
         {:else}

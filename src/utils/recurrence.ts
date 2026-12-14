@@ -681,6 +681,10 @@ export interface RecurrenceSpec {
   until: string; // ISO date when ends === 'on' (date-only "YYYY-MM-DD")
   count: number; // when ends === 'after'
   rawRrule: string; // present when mode === 'custom' — preserve verbatim
+  // The rule's week start as it was read (Google writes WKST=SU). It decides
+  // which weeks an every-other-week rule with several days lands on, so it is
+  // written back as it came.
+  wkst?: string;
 }
 
 export const DEFAULT_RECURRENCE: RecurrenceSpec = {
@@ -694,6 +698,8 @@ export const DEFAULT_RECURRENCE: RecurrenceSpec = {
 };
 
 const WEEKDAY_TOKENS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
+
+const SUPPORTED_PARTS = new Set(['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'BYDAY', 'WKST']);
 
 /**
  * Map a JS Date's day-of-week to the RFC 5545 weekday token used in
@@ -809,6 +815,10 @@ export function buildRrule(
     }
   }
 
+  if (spec.wkst && WEEKDAY_TOKENS.includes(spec.wkst as (typeof WEEKDAY_TOKENS)[number])) {
+    parts.push(`WKST=${spec.wkst}`);
+  }
+
   if (spec.ends === 'after' && spec.count > 0) {
     parts.push(`COUNT=${Math.floor(spec.count)}`);
   } else if (spec.ends === 'on' && spec.until) {
@@ -868,15 +878,13 @@ export function parseRrule(event: Record<string, unknown> | undefined): Recurren
   }
 
   const freq = params.get('FREQ');
+  // Only what the form can show and write back. Anything else (a weekday
+  // filter on a daily or monthly rule, such as "the second Tuesday", a month
+  // or day of the month, RSCALE) is kept as it is: built again from the form
+  // it would lose that part and repeat on other days.
   const supportedShape =
-    !params.has('BYSETPOS') &&
-    !params.has('BYYEARDAY') &&
-    !params.has('BYWEEKNO') &&
-    !params.has('BYMONTH') &&
-    !params.has('BYHOUR') &&
-    !params.has('BYMINUTE') &&
-    !params.has('BYSECOND') &&
-    !params.has('BYMONTHDAY');
+    [...params.keys()].every((key) => SUPPORTED_PARTS.has(key)) &&
+    (!params.has('BYDAY') || freq === 'WEEKLY');
 
   if (!supportedShape) {
     spec.mode = 'custom';
@@ -900,6 +908,9 @@ export function parseRrule(event: Record<string, unknown> | undefined): Recurren
       spec.mode = 'custom';
       return spec;
   }
+
+  const wkst = (params.get('WKST') || '').toUpperCase();
+  if (wkst) spec.wkst = wkst;
 
   const interval = Number(params.get('INTERVAL') || '1');
   spec.interval = Number.isFinite(interval) && interval >= 1 ? Math.floor(interval) : 1;
@@ -1206,9 +1217,14 @@ export function startSeriesAt(masterIcal: string, occurrence: Date, uid: string)
   }
 
   const lines = [...loc.lines];
+  // Lines of the series itself: an alarm inside it has a UID of its own
+  let nested = 0;
   for (let i = loc.masterStart + 1; i < loc.masterEnd; i++) {
     const line = lines[i];
     const name = line.slice(0, line.search(/[;:]/)).toUpperCase();
+    if (name === 'BEGIN') nested += 1;
+    else if (name === 'END') nested -= 1;
+    if (nested > 0 || name === 'END') continue;
     if (i === rruleIdx) lines[i] = rrule;
     else if (name === 'UID') lines[i] = `UID:${uid}`;
     else if (name === 'DTSTART') {
@@ -1239,10 +1255,13 @@ export function startSeriesAt(masterIcal: string, occurrence: Date, uid: string)
     if (upper === 'BEGIN:VEVENT' && i !== loc.masterStart) {
       buf = [line];
       keep = true;
+      nested = 0;
       continue;
     }
     if (buf) {
-      if (/^UID[;:]/i.test(line)) buf.push(`UID:${uid}`);
+      if (/^BEGIN:/i.test(line)) nested += 1;
+      else if (/^END:/i.test(line) && upper !== 'END:VEVENT') nested -= 1;
+      if (nested === 0 && /^UID[;:]/i.test(line)) buf.push(`UID:${uid}`);
       else buf.push(line);
       if (/^RECURRENCE-ID[;:]/i.test(line)) {
         const rid = parseIcalDate(line);
@@ -1297,6 +1316,19 @@ export function endMasterBefore(masterIcal: string, occurrence: Date): string | 
     .filter((p) => p && !/^(UNTIL|COUNT)=/i.test(p));
   const lines = [...loc.lines];
   lines[rruleIdx] = `RRULE:${[...parts, `UNTIL=${until}`].join(';')}`;
+  // UNTIL does not end extra dates (RDATE): those from the occurrence on go
+  // too, or they would still show, and twice after a split.
+  for (let i = loc.masterStart + 1; i < loc.masterEnd; i++) {
+    if (!/^RDATE[;:]/i.test(lines[i])) continue;
+    const head = lines[i].slice(0, lines[i].indexOf(':'));
+    const kept = getPropValue(lines[i])
+      .split(',')
+      .filter((v) => {
+        const at = parseIcalDate(`${head}:${v.trim()}`);
+        return !at || at.getTime() < occurrence.getTime();
+      });
+    lines[i] = kept.length ? `${head}:${kept.join(',')}` : '';
+  }
 
   // Drop overrides for occurrences the series no longer has
   const out: string[] = [];
@@ -1304,6 +1336,7 @@ export function endMasterBefore(masterIcal: string, occurrence: Date): string | 
   let dropBuf = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    if (line === '') continue;
     const upper = line.toUpperCase();
     if (upper === 'BEGIN:VEVENT' && i !== loc.masterStart) {
       buf = [line];
@@ -1412,7 +1445,9 @@ export function addOverrideToMaster(
   if (payload.summary) overrideLines.push(`SUMMARY:${escapeIcsText(payload.summary)}`);
   if (payload.description) overrideLines.push(`DESCRIPTION:${escapeIcsText(payload.description)}`);
   if (payload.location) overrideLines.push(`LOCATION:${escapeIcsText(payload.location)}`);
-  if (payload.url) overrideLines.push(`URL:${escapeIcsText(payload.url)}`);
+  // URL is a URI, not TEXT (RFC 5545 3.8.4.6): a comma in it is not escaped,
+  // and it is read back as written. Only line breaks are taken out.
+  if (payload.url) overrideLines.push(`URL:${payload.url.replace(/[\r\n]+/g, '')}`);
   if (payload.reminderMinutes && payload.reminderMinutes > 0) {
     overrideLines.push(
       'BEGIN:VALARM',

@@ -17,9 +17,13 @@
   let input: HTMLInputElement | null = $state(null);
   let typing: ReturnType<typeof setTimeout> | null = null;
 
-  // Each Ctrl+F puts the cursor in the box and selects what is there.
+  // Each Ctrl+F puts the cursor in the box and selects what is there. Only
+  // whether the bar is open is read here: reading $findState itself would run
+  // this again on every new query or count, selecting the text being typed so
+  // the next letter replaced it.
+  const isOpen = $derived($findState.open);
   $effect(() => {
-    if (!$findFocusRequests || !$findState.open) return;
+    if (!$findFocusRequests || !isOpen) return;
     void tick().then(() => {
       input?.focus();
       input?.select();

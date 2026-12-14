@@ -158,9 +158,12 @@ test.describe('a series with a custom repeat rule', () => {
     expect(ical).toContain('EXDATE:20261003T150000Z');
   });
 
-  test('one occurrence can be edited, but not the whole series', async ({ page }) => {
+  test('one occurrence can be edited, but the series not moved', async ({ page }) => {
     const dialog = await openQuarterlyOccurrence(page);
     await dialog.getByRole('textbox').first().fill('Quarterly review, offsite');
+    // Moving the series would need its rule moved too
+    await dialog.locator('input[type="time"]').nth(0).fill('16:00');
+    await dialog.locator('input[type="time"]').nth(1).fill('17:00');
     await dialog.getByRole('button', { name: 'Update' }).click();
     // The tooltip trigger wraps the button, so the button itself is the last match
     await expect(
@@ -176,6 +179,21 @@ test.describe('a series with a custom repeat rule', () => {
     expect(ical).toContain('SUMMARY:Quarterly review\\, offsite');
     // The calendar shows the edit on that date
     await expect(page.getByText('Quarterly review, offsite', { exact: true })).toBeVisible();
+  });
+
+  test('the whole series can be renamed, and keeps its rule', async ({ page }) => {
+    const dialog = await openQuarterlyOccurrence(page);
+    await dialog.getByRole('textbox').first().fill('Quarterly business review');
+    await dialog.getByRole('button', { name: 'Update' }).click();
+    const put = page.waitForRequest(
+      (r) => r.method() === 'PUT' && r.url().includes('/v1/calendar-events/quarterly'),
+    );
+    await page.getByRole('button', { name: 'All events in the series' }).click();
+    const ical = (await put).postDataJSON().ical;
+    expect(ical).toContain('SUMMARY:Quarterly business review');
+    expect(ical).toContain('RRULE:FREQ=MONTHLY;BYMONTH=1,4,7,10;BYDAY=1SA\r\n');
+    expect(ical).toContain('DTSTART:20260103T150000Z');
+    expect(ical).not.toContain('RECURRENCE-ID');
   });
 
   test('an occurrence and the ones after it can be deleted', async ({ page }) => {
@@ -344,7 +362,7 @@ test.describe('editing a whole weekly series from a later week', () => {
 
   // The week the dialog opens on is the first one shown: 29 September, the
   // fourth week held (15 September was skipped).
-  async function saveFollowingAt11(page) {
+  async function saveFollowingAt11(page, extra = async () => {}) {
     await page.clock.install({ time: new Date('2026-10-06T06:00:00.000Z') });
     await setupAuthenticatedSession(page);
     await mockApi(page, {
@@ -370,6 +388,7 @@ test.describe('editing a whole weekly series from a later week', () => {
     const times = dialog.locator('input[type="time"]');
     await times.nth(0).fill('11:00');
     await times.nth(1).fill('11:45');
+    await extra(dialog);
     await dialog.getByRole('button', { name: 'Update' }).click();
   }
 
@@ -416,6 +435,23 @@ test.describe('editing a whole weekly series from a later week', () => {
     // The new series repeated the old one's weeks: it is taken away again
     await removed;
     await expect(page.getByText('Server error')).toBeVisible();
+  });
+
+  test('"This and following" shows the new series as edited at once', async ({ page }) => {
+    await saveFollowingAt11(page, async (dialog) => {
+      await dialog.locator('textarea').first().fill('Agenda in the team doc');
+    });
+    const post = page.waitForRequest(
+      (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/v1/calendar-events',
+    );
+    await page.getByRole('button', { name: 'This and following events' }).click();
+    expect((await post).postDataJSON().ical).toContain('DESCRIPTION:Agenda in the team doc');
+    await expect(page.getByText('Events updated')).toBeVisible();
+    // A later week of the new series opens with the new text, not the old
+    await page.getByText('Platform sync', { exact: true }).first().click();
+    const again = page.getByRole('dialog');
+    await expect(again.locator('input[type="date"]').first()).toHaveValue('2026-09-29');
+    await expect(again.locator('textarea').first()).toHaveValue('Agenda in the team doc');
   });
 
   test('a move to Wednesday makes it a Wednesday series', async ({ page }) => {
@@ -489,5 +525,59 @@ test.describe('editing a whole weekly task series from a later week', () => {
     expect(ical).toContain('DTSTART;TZID=Europe/Berlin:20260901T180000');
     expect(ical).toContain('DUE;TZID=Europe/Berlin:20260901T183000');
     expect(ical).toContain('RRULE:FREQ=WEEKLY;BYDAY=TU');
+  });
+});
+
+test.describe('a repeating all-day event', () => {
+  // Every day of a conference week, all day
+  const conference = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:conference',
+    'DTSTAMP:20261101T090000Z',
+    'DTSTART;VALUE=DATE:20261207',
+    'DTEND;VALUE=DATE:20261208',
+    'RRULE:FREQ=DAILY;UNTIL=20261211',
+    'SUMMARY:Conference',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  test('a new end date for the series leaves each day one day long', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-12-09T12:00:00.000Z') });
+    await setupAuthenticatedSession(page);
+    await mockApi(page, {
+      calendars,
+      events: [
+        {
+          id: 'conference',
+          uid: 'conference',
+          calendar_id: 'calendar',
+          summary: 'Conference',
+          start_date: '2026-12-07T00:00:00.000Z',
+          end_date: '2026-12-08T00:00:00.000Z',
+          ical: conference,
+        },
+      ],
+    });
+    await page.goto('/calendar');
+    await expect(page.getByTestId('calendar-ready')).toBeVisible({ timeout: 10_000 });
+    await page.getByText('Conference', { exact: true }).first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: 'Edit event' })).toBeVisible();
+    // For a repeating event the second date is when the series ends
+    const ends = dialog.locator('input[type="date"]').nth(1);
+    await expect(ends).toHaveValue('2026-12-11');
+    await ends.fill('2026-12-13');
+    await dialog.getByRole('button', { name: 'Update' }).click();
+    const put = page.waitForRequest(
+      (r) => r.method() === 'PUT' && r.url().includes('/v1/calendar-events/conference'),
+    );
+    await page.getByRole('button', { name: 'All events in the series' }).click();
+    const ical = (await put).postDataJSON().ical;
+    expect(ical).toContain('RRULE:FREQ=DAILY;UNTIL=20261213');
+    expect(ical).toContain('DTSTART;VALUE=DATE:20261207');
+    expect(ical).toContain('DTEND;VALUE=DATE:20261208');
   });
 });
