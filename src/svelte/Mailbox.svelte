@@ -10147,22 +10147,8 @@
                       {#if !readerTopBar}
                         {@render quickActions(false)}
                       {/if}
-                      <!-- As in Gmail, Print is here and in the "…" menu. On a
-                           phone it is only in the menu, at the bottom: it is
-                           seldom used there and the row has no room. -->
-                      {#if !isMobile}
-                        <button
-                          class="fe-reader-action fe-print-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground"
-                          type="button"
-                          aria-label="Print"
-                          data-tooltip="Print"
-                          data-tooltip-position="bottom"
-                          data-testid="reader-print"
-                          onclick={() => void printOpenMessage()}
-                        >
-                          <Printer class="h-4 w-4" />
-                        </button>
-                      {/if}
+                      <!-- Print is only in the "…" menu (and Ctrl+P): it is
+                           seldom used and the row is kept for daily actions. -->
                       <div class="relative" data-action-menu>
                         <button
                           class="fe-reader-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground"
