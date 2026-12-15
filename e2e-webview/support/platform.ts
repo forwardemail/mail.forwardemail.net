@@ -38,12 +38,14 @@ export function resolveAppBinary(): string {
   );
 }
 
-// Runners whose web engine cannot isolate the email frame (WebKitGTK on
-// Ubuntu 22.04, WebKit on macOS 15), so the app correctly offers only the
-// Forward Email sign-in there (Login.svelte, frame-isolation-probe.ts). CI
-// names the runner in E2E_RUNNER. Run locally, every engine is expected to
-// offer custom servers, so a machine that cannot will fail loudly.
-const ONE_STEP_SIGN_IN_RUNNERS = ['linux-22', 'macos-x64', 'macos-arm64'];
+// Runners whose web engine cannot isolate the email frame, so the app offers
+// only the Forward Email sign-in there (Login.svelte, frame-isolation-probe.ts).
+// CI names the runner in E2E_RUNNER. This used to list linux-22, macos-x64 and
+// macos-arm64, but their probe only failed because the CSP refused the frame
+// script from an opaque origin (fixed in 29e613b0). Every CI engine now passes
+// the probe, so the list is empty. Add a runner back only if its engine really
+// cannot run the opaque frame.
+const ONE_STEP_SIGN_IN_RUNNERS: string[] = [];
 
 /** Whether this runner's app should offer custom servers at sign-in. */
 export function offersCustomServers(): boolean {
