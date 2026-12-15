@@ -209,6 +209,14 @@
     // Skip if already attempted recovery for this message
     if (recoveryAttempted.has(currentMsgId)) return;
 
+    // An opaque frame is left alone. The app cannot look inside it, so only
+    // its runtime can say it rendered, and a rebuild would load the same
+    // document in the same sandbox. On Windows it also did harm: WebView2
+    // starts a separate process for an opaque frame, and on a cold start
+    // that took longer than this check waits. The rebuild threw the frame
+    // away mid-start, and the new one never reported in.
+    if (!sameOriginFrame) return;
+
     // If postMessage height reporting failed but content is actually there,
     // measure directly (works when srcdoc iframe is same-origin-ish, e.g. in
     // WRY/Tauri where postMessage targetOrigin may be silently rejected).

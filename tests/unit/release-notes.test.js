@@ -70,6 +70,32 @@ describe('notesFromCommit', () => {
     ).toHaveLength(1);
   });
 
+  it('reads a Release-note wrapped over several lines, up to the next trailer', () => {
+    const body = [
+      '  A weekly rule now takes its day from the event zone.',
+      '',
+      '  Release-note: Weekly events created late in the day no longer repeat on the wrong',
+      '  weekday, and calendars with many repeating events load faster.',
+      '  Release-note(ios): Faster calendar on iPhone',
+      '  Co-Authored-By: Someone <someone@example.com>',
+    ].join('\n');
+    expect(notesFromCommit({ subject: 'fix(calendar): weekly day', body })).toEqual([
+      {
+        section: 'fixes',
+        text: 'Weekly events created late in the day no longer repeat on the wrong weekday, and calendars with many repeating events load faster',
+        platforms: [],
+      },
+      { section: 'fixes', text: 'Faster calendar on iPhone', platforms: ['ios'] },
+    ]);
+  });
+
+  it('stops a wrapped note at a blank line', () => {
+    const body = 'Release-note: Print moved to the menu\n\nMore detail that is not a note.';
+    expect(notesFromCommit({ subject: 'fix: print', body })[0].text).toBe(
+      'Print moved to the menu',
+    );
+  });
+
   it('hides a commit marked Release-note: none', () => {
     expect(
       notesFromCommit({ subject: 'fix: typo in log line', body: 'Release-note: none' }),

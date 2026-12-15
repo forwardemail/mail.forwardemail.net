@@ -245,6 +245,41 @@ describe('<EmailIframe /> sandbox', () => {
     expect(frame()).not.toBe(first);
   });
 
+  // A demo-length body: the recovery check skips very short ones
+  const longBody = `<p>${'Quarterly numbers attached, see the summary below. '.repeat(4)}</p>`;
+  const pastRecoveryCheck = () => new Promise((r) => setTimeout(r, 650));
+
+  // The runtime of an opaque frame can take longer than the check waits
+  // (WebView2 starts a process for it). Rebuilding threw that frame away and
+  // the new one never reported in.
+  it('waits for a slow opaque frame instead of rebuilding it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(EmailIframe, { props: { html: longBody, messageId: 'slow-opaque' } });
+    const first = frame();
+    await pastRecoveryCheck();
+    expect(frame()).toBe(first);
+    expect(first.isConnected).toBe(true);
+
+    postFromIframe({ type: 'ready', payload: { token: currentToken() } });
+    await waitFor(() => expect(first.getAttribute('data-frame-ready')).toBe('true'));
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.stringContaining('forcing recreation'),
+      expect.anything(),
+    );
+    warn.mockRestore();
+  });
+
+  it('still rebuilds a same-origin frame that shows nothing', async () => {
+    probe.supported = false;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(EmailIframe, { props: { html: longBody, messageId: 'blank-same-origin' } });
+    const first = frame();
+    await pastRecoveryCheck();
+    await waitFor(() => expect(frame()).not.toBe(first));
+    expect(frame().getAttribute('data-frame-isolation')).toBe('same-origin');
+    warn.mockRestore();
+  });
+
   it('still reports ready over postMessage', async () => {
     render(EmailIframe, { props: { html: '<p>hi</p>', messageId: 'sb2' } });
     const iframe = document.querySelector('iframe.fe-email-iframe') as HTMLIFrameElement;

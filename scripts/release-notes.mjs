@@ -80,6 +80,30 @@ const HEADINGS = { features: 'New', fixes: 'Fixes' };
 
 const SUBJECT_RE = /^(\w+)(?:\(([^)]*)\))?(!)?:\s*(.+)$/;
 const TRAILER_RE = /^release-note(?:\(([^)]*)\))?:\s*(.*)$/i;
+// Any trailer, such as Co-Authored-By: or Signed-off-by:, ends a wrapped note.
+const ANY_TRAILER_RE = /^[a-z0-9-]+(?:\([^)]*\))?:\s/i;
+
+/**
+ * Release-note trailers with their wrapped lines joined: a long note goes on
+ * over the following lines until a blank line or the next trailer.
+ */
+const releaseNoteTrailers = (body) => {
+  const found = [];
+  let current = null;
+  for (const raw of String(body).split('\n')) {
+    const line = raw.trim();
+    const match = TRAILER_RE.exec(line);
+    if (match) {
+      current = [match[0], match[1], match[2]];
+      found.push(current);
+    } else if (current && line && !ANY_TRAILER_RE.test(line)) {
+      current[2] = `${current[2]} ${line}`;
+    } else {
+      current = null;
+    }
+  }
+  return found;
+};
 
 const parsePlatforms = (list) =>
   [
@@ -113,10 +137,7 @@ export const notesFromCommit = ({ subject, body = '' }) => {
   const type = match?.[1]?.toLowerCase();
   const section = type === 'feat' ? 'features' : 'fixes';
 
-  const trailers = String(body)
-    .split('\n')
-    .map((line) => TRAILER_RE.exec(line.trim()))
-    .filter(Boolean);
+  const trailers = releaseNoteTrailers(body);
   if (trailers.length > 0) {
     return trailers
       .filter(([, , text]) => text.trim() && !/^none\.?$/i.test(text.trim()))
