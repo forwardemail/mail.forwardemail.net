@@ -7544,6 +7544,7 @@
               accounts={$accounts}
               current={$currentAccount}
               unread={accountRailUnread}
+              currentName={$profileNameStore}
               currentPhoto={$profileImageStore}
               {dragRegion}
               onSwitch={(email) => {

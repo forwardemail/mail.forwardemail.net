@@ -56,24 +56,30 @@ describe('cachedInboxUnread', () => {
 });
 
 describe('accountInitials', () => {
-  it('takes a letter from each word of the local part', () => {
+  it('uses the profile name when the account has one, as the Profile page does', () => {
+    expect(accountInitials('shaun@forwardemail.net', 'Shaun Warman')).toBe('SW');
+    expect(accountInitials('team@acme.test', '  Support  ')).toBe('SU');
+  });
+
+  it('never takes a letter from the domain', () => {
+    // "SF" for shaun@forwardemail.net read as someone else's initials
+    expect(accountInitials('shaun@forwardemail.net')).toBe('SH');
+    expect(accountInitials('team@acme.test')).toBe('TE');
+  });
+
+  it('takes a letter from each word of a dotted or dashed address', () => {
     expect(accountInitials('alex.kim@example.com')).toBe('AK');
     expect(accountInitials('jo_ann-lee@example.com')).toBe('JA');
   });
 
-  it('takes the second letter from the domain for a one-word local part', () => {
-    // Both start with "te"; the rail must tell them apart
-    expect(accountInitials('test@example.com')).toBe('TE');
-    expect(accountInitials('team@acme.test')).toBe('TA');
-  });
-
   it('skips punctuation and keeps non-Latin letters', () => {
-    expect(accountInitials('_x@y.com')).toBe('XY');
-    expect(accountInitials('émile@örnek.org')).toBe('ÉÖ');
+    expect(accountInitials('_xy@example.com')).toBe('XY');
+    expect(accountInitials('émile@example.org')).toBe('ÉM');
   });
 
   it('never returns an empty avatar', () => {
     expect(accountInitials('')).toBe('?');
+    expect(accountInitials('x@example.com')).toBe('X');
   });
 });
 

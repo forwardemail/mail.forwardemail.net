@@ -8,6 +8,7 @@
  * can lag a little behind the server, which is fine for a badge.
  */
 import { db } from './db';
+import { getProfileInitials } from '../svelte/mailbox/utils/avatar-helpers.js';
 
 type FolderRow = Record<string, unknown> & { path?: string };
 
@@ -51,19 +52,23 @@ export async function cachedInboxUnread(emails: string[]): Promise<Record<string
 }
 
 /**
- * Two letters for an address: "alex.kim@x.com" -> "AK", "team@acme.test" ->
- * "TA". A one-word local part takes its second letter from the domain, so
- * test@example.com and team@acme.test are told apart on the rail.
+ * Two letters for an account. Its profile name when it has one, read the way
+ * the Profile page reads it ("Alex Kim" -> "AK"). Otherwise the address before
+ * the @: a letter from each of its first two words ("alex.kim@" -> "AK"), or
+ * its first two letters ("shaun@" -> "SH"). The domain never contributes: on
+ * a one-word address it read as someone's surname.
  */
-export function accountInitials(email: string): string {
-  const [local = '', domain = ''] = (email || '').split('@');
-  const letter = (text: string) => text.match(/[\p{L}\p{N}]/u)?.[0] ?? '';
-  const parts = local.split(/[._+-]+/).filter(Boolean);
-  const letters =
+export function accountInitials(email: string, profileName = ''): string {
+  const fromName = getProfileInitials(profileName);
+  if (fromName) return fromName;
+  const local = (email || '').split('@')[0] || '';
+  const letters = local.match(/[\p{L}\p{N}]/gu) ?? [];
+  const parts = local.split(/[._+-]+/).filter((part) => /[\p{L}\p{N}]/u.test(part));
+  const initials =
     parts.length >= 2
-      ? `${letter(parts[0])}${letter(parts[1])}`
-      : `${letter(local)}${letter(domain) || letter(local.slice(1))}`;
-  return letters.toUpperCase() || '?';
+      ? `${parts[0].match(/[\p{L}\p{N}]/u)![0]}${parts[1].match(/[\p{L}\p{N}]/u)![0]}`
+      : letters.slice(0, 2).join('');
+  return initials.toUpperCase() || '?';
 }
 
 // Saturated enough for white initials to pass 4.5:1 on each.

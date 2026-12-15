@@ -17,12 +17,14 @@
   import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
   import { accountColor, accountInitials } from '../../utils/account-unread';
   import { imapSettingsFor } from '../../backends/imap-account';
+  import { Local } from '../../utils/storage';
 
   interface Props {
     accounts: { email: string }[];
     current: string;
     unread: Record<string, number>;
-    /** The current account's profile picture, when it has one. */
+    /** The current account's profile name and picture, live from Profile. */
+    currentName?: string;
     currentPhoto?: string;
     /** '' when the macOS traffic lights sit over the top of the rail. */
     dragRegion?: string;
@@ -37,6 +39,7 @@
     accounts,
     current,
     unread,
+    currentName = '',
     currentPhoto = '',
     dragRegion = undefined,
     onSwitch,
@@ -47,6 +50,18 @@
   }: Props = $props();
 
   let menu: { email: string; top: number; left: number } | null = $state(null);
+
+  // Every account keeps its own profile name and picture (settingsStore
+  // profile_name_<email>, profile_image_<email>). The current account's come
+  // in as props so an edit on the Profile page shows here at once.
+  function profileOf(email: string): { name: string; photo: string } {
+    if (email === current) return { name: currentName, photo: currentPhoto };
+    const key = email.toLowerCase();
+    return {
+      name: Local.get(`profile_name_${key}`) || '',
+      photo: Local.get(`profile_image_${key}`) || '',
+    };
+  }
 
   function badge(count: number): string {
     return count > 99 ? '99+' : String(count);
@@ -100,6 +115,7 @@
   {#each accounts as account (account.email)}
     {@const isCurrent = account.email === current}
     {@const count = unread[account.email] || 0}
+    {@const profile = profileOf(account.email)}
     <div class="fe-account-rail-item" data-current={isCurrent ? 'true' : undefined}>
       <button
         type="button"
@@ -115,10 +131,10 @@
         onclick={(e) => handleClick(account.email, e)}
         oncontextmenu={(e) => handleContextMenu(account.email, e)}
       >
-        {#if isCurrent && currentPhoto}
-          <img src={currentPhoto} alt="" />
+        {#if profile.photo}
+          <img src={profile.photo} alt="" />
         {:else}
-          {accountInitials(account.email)}
+          {accountInitials(account.email, profile.name)}
         {/if}
       </button>
       {#if count > 0}

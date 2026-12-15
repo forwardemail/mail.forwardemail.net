@@ -306,6 +306,7 @@ test.describe('Layout preview — account rail', () => {
             { email: 'personal@example.org', aliasAuth: 'personal@example.org:mock-password' },
           ]),
         );
+        localStorage.setItem('webmail_profile_name_team@acme.test', 'Acme Support');
       } catch {
         // sandboxed email frame
       }
@@ -320,8 +321,10 @@ test.describe('Layout preview — account rail', () => {
     await expect(avatars.nth(0)).toHaveAttribute('data-account', 'test@example.com');
     await expect(avatars.nth(0)).toHaveAttribute('aria-current', 'true');
     await expect(avatars.nth(1)).not.toHaveAttribute('aria-current', 'true');
-    // Told apart even though both addresses start with "te"
-    expect(await avatars.nth(0).innerText()).not.toBe(await avatars.nth(1).innerText());
+    // An account's profile name gives its initials; without one they come
+    // from the address before the @, never from its domain
+    await expect(avatars.nth(1)).toHaveText('AS');
+    await expect(avatars.nth(2)).toHaveText('PE');
 
     // At the window's left edge, with + under the last account
     expect(Math.round((await rail.boundingBox()).x)).toBe(0);
