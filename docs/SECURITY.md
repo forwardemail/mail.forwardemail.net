@@ -115,7 +115,7 @@ For Tauri builds, the `strip-csp-meta-for-tauri` plugin in `vite.config.js` remo
 | Directive                 | Web (`index.html`)                                                                      | Tauri                                           |
 | ------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | `default-src`             | `'self'`                                                                                | `'self' tauri: asset:`                          |
-| `script-src`              | `'self' 'unsafe-inline' 'wasm-unsafe-eval'`                                             | `'self' 'unsafe-inline' 'wasm-unsafe-eval'`     |
+| `script-src`              | `'self' 'unsafe-inline' 'wasm-unsafe-eval'`                                             | the same, plus the email frame's script by URL  |
 | `style-src`               | `'self' 'unsafe-inline'`                                                                | `'self' 'unsafe-inline'`                        |
 | `img-src`                 | `'self' data: blob: https:`                                                             | `'self' data: blob: https: http: tauri: asset:` |
 | `connect-src`             | `'self' https://api.forwardemail.net wss://api.forwardemail.net https://api.github.com` | the same three hosts, plus Tauri's IPC origins  |
@@ -128,6 +128,7 @@ Notes on these policies:
 
 - `'unsafe-inline'` in `script-src` is there for the small boot scripts in `index.html`. In Tauri, the runtime injects a nonce for its IPC bootstrap, and a nonce disables `'unsafe-inline'` for every script without one. That is why the email runtime is an external file rather than inline.
 - `'wasm-unsafe-eval'` is for libsodium and Argon2.
+- The Tauri `script-src` also names `tauri://localhost/email-iframe.js`. The email frame has an opaque origin and inherits this policy, and in WebKit `'self'` matches nothing from an opaque origin, so the frame's one script has to be named by URL to load there.
 - There is no `frame-ancestors`. A meta CSP cannot set it, and it is not set in the Tauri policy.
 - When adding a new origin, update `index.html`, `compose.html` and `tauri.conf.json` together. The web build will work while Tauri rejects the origin, or the other way round.
 - Sandboxed `srcdoc` frames inherit the parent's policy and add their own. The stricter rule wins.
