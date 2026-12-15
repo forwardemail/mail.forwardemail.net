@@ -191,7 +191,10 @@
   import { titlebarOverlay } from '../utils/titlebar';
   import { layoutPreviewEnabled } from '../stores/layoutPreview';
   import { undoActionToCarry } from '../utils/undo-move';
-  import SectionSwitcher from './components/SectionSwitcher.svelte';
+  import { imapSettingsFor } from '../backends/imap-account';
+  import AccountRail from './components/AccountRail.svelte';
+  import AppRail from './components/AppRail.svelte';
+  import { cachedInboxUnread } from '../utils/account-unread';
   import PanelLeft from '@lucide/svelte/icons/panel-left';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Search from '@lucide/svelte/icons/search';
@@ -1701,6 +1704,49 @@
     refreshLockUi();
     globalThis.addEventListener('fe:lock-state-changed', refreshLockUi);
     return () => globalThis.removeEventListener('fe:lock-state-changed', refreshLockUi);
+  });
+
+  // Layout preview: inbox unread per account, for the badges on the account
+  // rail. The account on screen counts from its live folder list; the others
+  // from their cached folder rows, read again when the list of accounts or
+  // the current one changes, when the window gets focus, and every minute.
+  let otherAccountUnread: Record<string, number> = $state({});
+  const currentInboxUnread = $derived.by(() => {
+    const inbox = ($folders || []).find(
+      (f: { path?: string }) => f.path?.toUpperCase?.() === 'INBOX',
+    ) as { count?: number } | undefined;
+    return typeof inbox?.count === 'number' ? inbox.count : 0;
+  });
+  const accountRailUnread = $derived(
+    $currentAccount
+      ? { ...otherAccountUnread, [$currentAccount]: currentInboxUnread }
+      : otherAccountUnread,
+  );
+  $effect(() => {
+    if (!nativeShell) return;
+    const others = ($accounts || [])
+      .map((a: { email?: string }) => a?.email || '')
+      .filter((email: string) => email && email !== $currentAccount);
+    if (!others.length) {
+      otherAccountUnread = {};
+      return;
+    }
+    let cancelled = false;
+    const refresh = () => {
+      cachedInboxUnread(others)
+        .then((counts) => {
+          if (!cancelled) otherAccountUnread = counts;
+        })
+        .catch(() => {});
+    };
+    refresh();
+    const timer = setInterval(refresh, 60_000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
   });
   // Profile loading moved to onMount subscription
 
@@ -7484,9 +7530,34 @@
           class:mobile-reader={$mobileReader}
           class:fe-layout-productivity={isProductivityLayout}
           class:fe-vertical-resizable={isVerticalDesktop}
+          class:fe-shell-rails={nativeShell}
+          class:fe-shell-account-rail={nativeShell && $sidebarOpen}
           style={shellStyle}
           data-testid="mailbox-shell"
         >
+          <!-- Layout preview: the account rail sits at the left edge of
+               the shell and the app rail at the right. Both are absolutely
+               positioned in the room the shell leaves for them, so the
+               grid of sidebar, list and reader is unchanged. -->
+          {#if nativeShell && $sidebarOpen}
+            <AccountRail
+              accounts={$accounts}
+              current={$currentAccount}
+              unread={accountRailUnread}
+              currentPhoto={$profileImageStore}
+              {dragRegion}
+              onSwitch={(email) => {
+                const account = ($accounts || []).find(
+                  (a: { email?: string }) => a?.email === email,
+                );
+                if (account) mailboxView?.switchAccount?.(account);
+              }}
+              onAdd={() => mailboxView?.addAccount?.()}
+              onSignOut={() => mailboxView?.signOut?.()}
+              onProfile={() => navigate('/mailbox/profile')}
+              onSettings={() => navigate('/mailbox/settings')}
+            />
+          {/if}
           <aside
             class="fe-folders"
             class:fe-folders-open={$sidebarOpen}
@@ -7510,6 +7581,16 @@
               </Button>
             </div>
 
+            {#if nativeShell}
+              <!-- Layout preview: accounts are on the rail to the left, so
+                   the sidebar only says which one is on screen. -->
+              <div class="fe-sidebar-account" data-testid="sidebar-account">
+                <span class="truncate">{$currentAccount}</span>
+                <small>
+                  {imapSettingsFor($currentAccount) ? 'Custom server' : 'Forward Email'}
+                </small>
+              </div>
+            {/if}
             <div class="relative mb-2 mt-2" data-fe-account>
               <Button
                 variant="outline"
@@ -7936,12 +8017,6 @@
                 </div>
               {/if}
             </div>
-
-            {#if nativeShell}
-              <!-- Layout preview: one switcher for the app's sections, in
-                   place of the top bar icons and the links under More. -->
-              <SectionSwitcher current="mail" {navigate} />
-            {/if}
 
             {#if $storageTotal > 0}
               <!-- App Store and Google Play builds show the meter without the billing link. -->
@@ -11398,6 +11473,15 @@
                 </div>
               {/if}
             </section>
+          {/if}
+          {#if nativeShell}
+            <AppRail
+              {navigate}
+              {isDarkMode}
+              onToggleTheme={toggleTheme}
+              lockVisible={lockUiVisible}
+              {dragRegion}
+            />
           {/if}
         </div>
         <LabelModal

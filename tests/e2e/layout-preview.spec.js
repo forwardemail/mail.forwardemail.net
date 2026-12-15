@@ -101,9 +101,15 @@ test.describe('Layout preview — on', () => {
     expect(search.width).toBeLessThan(row.width * 0.75);
   });
 
-  test('the sidebar switcher reaches the other sections', async ({ page }) => {
-    const switcher = page.getByRole('navigation', { name: 'Sections' });
+  test('the app rail at the right reaches the other sections', async ({ page }) => {
+    const rail = page.getByTestId('app-rail');
+    const switcher = rail.getByRole('navigation', { name: 'Sections' });
     await expect(switcher.getByLabel('Mail')).toHaveAttribute('aria-current', 'page');
+
+    // At the right edge of the window, past the reader
+    const box = await rail.boundingBox();
+    const viewport = page.viewportSize();
+    expect(Math.round(box.x + box.width)).toBe(viewport.width);
 
     await switcher.getByLabel('Calendar').click();
     await expect(page).toHaveURL(/\/calendar/);
@@ -126,43 +132,30 @@ test.describe('Layout preview — on', () => {
     await expect(page.getByTestId('message-list-pane')).toBeVisible();
   });
 
-  test('the theme switch moves into the account menu, which opens upward from the foot', async ({
-    page,
-  }) => {
-    const account = page.locator('[data-fe-account]');
-    await account.getByRole('button').first().click();
-
-    const themeItem = page.getByTestId('account-menu-theme');
-    await expect(themeItem).toBeVisible();
-    // The account sits at the bottom of the sidebar. A menu opening downward
-    // from there would be cut off by the window edge.
-    await expect(themeItem).toBeInViewport({ ratio: 1 });
+  test('the theme switch sits at the foot of the app rail', async ({ page }) => {
+    const theme = page.getByTestId('app-rail-theme');
+    await expect(theme).toBeInViewport({ ratio: 1 });
 
     const wasDark = await page.evaluate(() => document.documentElement.classList.contains('dark'));
-    await themeItem.click();
+    await theme.click();
     await expect
       .poll(() => page.evaluate(() => document.documentElement.classList.contains('dark')))
       .toBe(!wasDark);
   });
 
-  test('the sidebar foot holds only the switcher and the account', async ({ page }) => {
+  test('the sidebar has no foot: accounts and sections moved to the rails', async ({ page }) => {
     const sidebar = page.getByTestId('mailbox-sidebar');
     await expect(sidebar.getByTestId('sidebar-storage')).toBeHidden();
     await expect(sidebar.getByRole('button', { name: 'More' })).toBeHidden();
-    await expect(
-      page.getByRole('navigation', { name: 'Sections' }).getByLabel('Profile'),
-    ).toHaveCount(0);
+    await expect(sidebar.getByRole('navigation', { name: 'Sections' })).toHaveCount(0);
+    await expect(sidebar.locator('[data-fe-account]')).toBeHidden();
+    await expect(sidebar.getByTestId('sidebar-account')).toContainText('test@example.com');
 
-    // What left the foot is still reachable: New folder is the + on the
-    // folder list's heading, Profile is in the account menu.
+    // New folder is the + on the folder list's heading.
     const newFolder = sidebar.getByTestId('sidebar-new-folder');
     await expect(newFolder).toBeVisible();
     const firstFolder = sidebar.getByTestId('folder-item').first();
     expect((await newFolder.boundingBox()).y).toBeLessThan((await firstFolder.boundingBox()).y);
-
-    await page.locator('[data-fe-account]').getByRole('button').first().click();
-    await page.getByTestId('account-menu-profile').click();
-    await expect(page).toHaveURL(/\/mailbox\/profile/);
   });
 
   test('the sidebar lists labels under the folders and can create one', async ({ page }) => {
@@ -297,5 +290,82 @@ test.describe('Layout preview — on', () => {
     await expect(page.getByTestId('list-sidebar-toggle')).toHaveCount(0);
     await expect(page.getByLabel('Toggle sidebar')).toBeVisible();
     await expect(page.getByPlaceholder('Search mail')).toHaveCount(1);
+  });
+});
+
+test.describe('Layout preview — account rail', () => {
+  test.beforeEach(async ({ page }) => {
+    await enablePreview(page);
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem(
+          'webmail_accounts',
+          JSON.stringify([
+            { email: 'test@example.com', aliasAuth: 'test@example.com:mock-password' },
+            { email: 'team@acme.test', aliasAuth: 'team@acme.test:mock-password' },
+            { email: 'personal@example.org', aliasAuth: 'personal@example.org:mock-password' },
+          ]),
+        );
+      } catch {
+        // sandboxed email frame
+      }
+    });
+    await navigateToMailbox(page);
+  });
+
+  test('lists every account, marks the current one, and ends with +', async ({ page }) => {
+    const rail = page.getByTestId('account-rail');
+    const avatars = rail.getByTestId('account-rail-avatar');
+    await expect(avatars).toHaveCount(3);
+    await expect(avatars.nth(0)).toHaveAttribute('data-account', 'test@example.com');
+    await expect(avatars.nth(0)).toHaveAttribute('aria-current', 'true');
+    await expect(avatars.nth(1)).not.toHaveAttribute('aria-current', 'true');
+    // Told apart even though both addresses start with "te"
+    expect(await avatars.nth(0).innerText()).not.toBe(await avatars.nth(1).innerText());
+
+    // At the window's left edge, with + under the last account
+    expect(Math.round((await rail.boundingBox()).x)).toBe(0);
+    const add = rail.getByTestId('account-rail-add');
+    expect((await add.boundingBox()).y).toBeGreaterThan((await avatars.nth(2).boundingBox()).y);
+
+    await add.click();
+    await expect(page).toHaveURL(/add_account=true/);
+  });
+
+  test('the current account opens its menu, with Profile and Sign out', async ({ page }) => {
+    await page.getByTestId('account-rail-avatar').first().click();
+    const menu = page.getByTestId('account-rail-menu');
+    await expect(menu).toBeVisible();
+    await expect(menu).toContainText('test@example.com');
+    await expect(menu.getByTestId('account-rail-sign-out')).toBeVisible();
+
+    // Escape closes it without doing anything
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+
+    await page.getByTestId('account-rail-avatar').first().click();
+    await menu.getByRole('menuitem', { name: 'Profile' }).click();
+    await expect(page).toHaveURL(/\/mailbox\/profile/);
+  });
+
+  test('another account offers only to switch, since sign out acts on the current one', async ({
+    page,
+  }) => {
+    await page.getByTestId('account-rail-avatar').nth(1).click({ button: 'right' });
+    const menu = page.getByTestId('account-rail-menu');
+    await expect(menu).toContainText('team@acme.test');
+    await expect(menu.getByRole('menuitem')).toHaveCount(1);
+    await expect(menu.getByTestId('account-rail-sign-out')).toHaveCount(0);
+  });
+
+  test('closing the sidebar closes the account rail with it; the app rail stays', async ({
+    page,
+  }) => {
+    await page.getByTestId('list-sidebar-toggle').click();
+    await expect(page.getByTestId('account-rail')).toHaveCount(0);
+    await expect(page.getByTestId('app-rail')).toBeVisible();
+
+    await page.getByTestId('list-sidebar-toggle').click();
+    await expect(page.getByTestId('account-rail')).toBeVisible();
   });
 });

@@ -1,0 +1,60 @@
+<script lang="ts">
+  /**
+   * Layout preview: the column at the far right of the mailbox. The app's
+   * sections at the top (SectionSwitcher, vertical), and the theme and Lock
+   * at the bottom, where the account menu used to hold them.
+   */
+  import Lock from '@lucide/svelte/icons/lock';
+  import Moon from '@lucide/svelte/icons/moon';
+  import Sun from '@lucide/svelte/icons/sun';
+  import SectionSwitcher from './SectionSwitcher.svelte';
+
+  interface Props {
+    navigate: (path: string) => void;
+    isDarkMode: boolean;
+    onToggleTheme: () => void;
+    /** Lock is offered only once App Lock is set up. */
+    lockVisible: boolean;
+    /** '' when the window is dragged by the top of the rail (macOS overlay title bar). */
+    dragRegion?: string;
+  }
+
+  let {
+    navigate,
+    isDarkMode,
+    onToggleTheme,
+    lockVisible,
+    dragRegion = undefined,
+  }: Props = $props();
+</script>
+
+<aside class="fe-app-rail" data-testid="app-rail" data-tauri-drag-region={dragRegion}>
+  <SectionSwitcher current="mail" {navigate} vertical />
+  <div class="fe-app-rail-foot">
+    <button
+      type="button"
+      aria-label={isDarkMode ? 'Light mode' : 'Dark mode'}
+      data-tooltip={isDarkMode ? 'Light mode' : 'Dark mode'}
+      data-tooltip-position="left"
+      data-testid="app-rail-theme"
+      onclick={onToggleTheme}
+    >
+      {#if isDarkMode}
+        <Sun class="h-4.5 w-4.5" />
+      {:else}
+        <Moon class="h-4.5 w-4.5" />
+      {/if}
+    </button>
+    {#if lockVisible}
+      <button
+        type="button"
+        aria-label="Lock app"
+        data-tooltip="Lock app"
+        data-tooltip-position="left"
+        onclick={() => window.dispatchEvent(new CustomEvent('fe:lock-app'))}
+      >
+        <Lock class="h-4.5 w-4.5" />
+      </button>
+    {/if}
+  </div>
+</aside>

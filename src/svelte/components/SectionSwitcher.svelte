@@ -2,8 +2,8 @@
   /**
    * Layout preview: one control for moving between the app's sections.
    *
-   * It sits at the foot of the mailbox sidebar and in the header of every
-   * other page, so Calendar, Contacts and Settings are one click from each
+   * It is the app rail at the right of the mailbox (vertical) and sits in
+   * the header of every other page, so Calendar, Contacts and Settings are one click from each
    * other instead of a trip back through the mailbox. Profile is not a
    * section here: it is reached from the account menu, and its own page
    * shows the switcher with nothing selected. Renders nothing unless
@@ -23,9 +23,11 @@
     navigate?: (path: string) => void;
     /** Header placement: fixed-width buttons, hidden where the page is a phone layout. */
     inHeader?: boolean;
+    /** A column, for the app rail at the right of the mailbox. */
+    vertical?: boolean;
   }
 
-  let { current, navigate = () => {}, inHeader = false }: Props = $props();
+  let { current, navigate = () => {}, inHeader = false, vertical = false }: Props = $props();
 
   const sections: { id: Section; label: string; path: string; icon: typeof MailIcon }[] = [
     { id: 'mail', label: 'Mail', path: '/mailbox', icon: MailIcon },
@@ -37,7 +39,12 @@
 </script>
 
 {#if $layoutPreviewEnabled}
-  <nav class="fe-app-switcher" class:fe-app-switcher-header={inHeader} aria-label="Sections">
+  <nav
+    class="fe-app-switcher"
+    class:fe-app-switcher-header={inHeader}
+    class:fe-app-switcher-vertical={vertical}
+    aria-label="Sections"
+  >
     {#each sections as section (section.id)}
       {@const Icon = section.icon}
       <button
@@ -45,7 +52,7 @@
         aria-label={section.label}
         aria-current={section.id === current ? 'page' : undefined}
         data-tooltip={section.label}
-        data-tooltip-position={inHeader ? 'bottom' : 'top'}
+        data-tooltip-position={vertical ? 'left' : inHeader ? 'bottom' : 'top'}
         onclick={() => {
           if (section.id !== current) navigate(section.path);
         }}

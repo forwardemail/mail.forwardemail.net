@@ -1,0 +1,190 @@
+<script lang="ts">
+  /**
+   * Layout preview: the signed-in accounts as a column of avatars at the far
+   * left of the mailbox, with + to add one under the last. It shares the
+   * sidebar's surface and closes with it, so the two read as one panel.
+   *
+   * A click on another account switches to it. A click on the current one,
+   * or a right-click on any, opens its menu: Profile, Settings and Sign out
+   * for the current account, Switch for the others. Sign out only ever acts
+   * on the current account (mailboxActions.signOut), so the others offer no
+   * sign out of their own.
+   */
+  import LogOut from '@lucide/svelte/icons/log-out';
+  import Plus from '@lucide/svelte/icons/plus';
+  import SettingsIcon from '@lucide/svelte/icons/settings';
+  import User from '@lucide/svelte/icons/user';
+  import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
+  import { accountColor, accountInitials } from '../../utils/account-unread';
+  import { imapSettingsFor } from '../../backends/imap-account';
+
+  interface Props {
+    accounts: { email: string }[];
+    current: string;
+    unread: Record<string, number>;
+    /** The current account's profile picture, when it has one. */
+    currentPhoto?: string;
+    /** '' when the macOS traffic lights sit over the top of the rail. */
+    dragRegion?: string;
+    onSwitch: (email: string) => void;
+    onAdd: () => void;
+    onSignOut: () => void;
+    onProfile: () => void;
+    onSettings: () => void;
+  }
+
+  let {
+    accounts,
+    current,
+    unread,
+    currentPhoto = '',
+    dragRegion = undefined,
+    onSwitch,
+    onAdd,
+    onSignOut,
+    onProfile,
+    onSettings,
+  }: Props = $props();
+
+  let menu: { email: string; top: number; left: number } | null = $state(null);
+
+  function badge(count: number): string {
+    return count > 99 ? '99+' : String(count);
+  }
+
+  function describe(email: string): string {
+    const parts = [email];
+    const count = unread[email] || 0;
+    if (count > 0) parts.push(`${count} unread`);
+    if (imapSettingsFor(email)) parts.push('Custom server');
+    return parts.join(' · ');
+  }
+
+  function openMenu(email: string, anchor: HTMLElement) {
+    const rect = anchor.getBoundingClientRect();
+    menu = { email, top: rect.top, left: rect.right + 8 };
+  }
+
+  function closeMenu() {
+    menu = null;
+  }
+
+  function choose(action: () => void) {
+    closeMenu();
+    action();
+  }
+
+  function handleClick(email: string, event: MouseEvent) {
+    // macOS sends Control-click as contextmenu and then a click.
+    if (event.ctrlKey) return;
+    if (email === current) openMenu(email, event.currentTarget as HTMLElement);
+    else onSwitch(email);
+  }
+
+  function handleContextMenu(email: string, event: MouseEvent) {
+    event.preventDefault();
+    openMenu(email, event.currentTarget as HTMLElement);
+  }
+</script>
+
+<svelte:window
+  onkeydown={(e) => {
+    if (menu && e.key === 'Escape') closeMenu();
+  }}
+/>
+
+<nav class="fe-account-rail" aria-label="Accounts" data-testid="account-rail">
+  {#if dragRegion !== undefined}
+    <div class="fe-account-rail-strip" data-tauri-drag-region></div>
+  {/if}
+  {#each accounts as account (account.email)}
+    {@const isCurrent = account.email === current}
+    {@const count = unread[account.email] || 0}
+    <div class="fe-account-rail-item" data-current={isCurrent ? 'true' : undefined}>
+      <button
+        type="button"
+        class="fe-account-avatar"
+        style={`background:${accountColor(account.email)}`}
+        aria-label={describe(account.email)}
+        aria-current={isCurrent ? 'true' : undefined}
+        aria-haspopup={isCurrent ? 'menu' : undefined}
+        data-tooltip={describe(account.email)}
+        data-tooltip-position="right"
+        data-testid="account-rail-avatar"
+        data-account={account.email}
+        onclick={(e) => handleClick(account.email, e)}
+        oncontextmenu={(e) => handleContextMenu(account.email, e)}
+      >
+        {#if isCurrent && currentPhoto}
+          <img src={currentPhoto} alt="" />
+        {:else}
+          {accountInitials(account.email)}
+        {/if}
+      </button>
+      {#if count > 0}
+        <span class="fe-account-badge" aria-hidden="true">{badge(count)}</span>
+      {/if}
+    </div>
+  {/each}
+  <button
+    type="button"
+    class="fe-account-add"
+    aria-label="Add account"
+    data-tooltip="Add account"
+    data-tooltip-position="right"
+    data-testid="account-rail-add"
+    onclick={onAdd}
+  >
+    <Plus class="h-4.5 w-4.5" />
+  </button>
+</nav>
+
+{#if menu}
+  <div
+    class="fixed inset-0 z-40"
+    role="presentation"
+    onclick={closeMenu}
+    oncontextmenu={(e) => {
+      e.preventDefault();
+      closeMenu();
+    }}
+  ></div>
+  <div
+    class="fe-account-rail-menu"
+    role="menu"
+    aria-label={menu.email}
+    style={`top:${menu.top}px;left:${menu.left}px`}
+    data-testid="account-rail-menu"
+  >
+    <div class="fe-account-rail-menu-head">
+      <span class="truncate">{menu.email}</span>
+      <small>{imapSettingsFor(menu.email) ? 'Custom server' : 'Forward Email'}</small>
+    </div>
+    {#if menu.email === current}
+      <button type="button" role="menuitem" onclick={() => choose(onProfile)}>
+        <User class="h-4 w-4" />
+        <span>Profile</span>
+      </button>
+      <button type="button" role="menuitem" onclick={() => choose(onSettings)}>
+        <SettingsIcon class="h-4 w-4" />
+        <span>Account settings</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        class="fe-account-rail-menu-danger"
+        data-testid="account-rail-sign-out"
+        onclick={() => choose(onSignOut)}
+      >
+        <LogOut class="h-4 w-4" />
+        <span>Sign out</span>
+      </button>
+    {:else}
+      {@const email = menu.email}
+      <button type="button" role="menuitem" onclick={() => choose(() => onSwitch(email))}>
+        <ArrowRightLeft class="h-4 w-4" />
+        <span>Switch to this account</span>
+      </button>
+    {/if}
+  </div>
+{/if}
