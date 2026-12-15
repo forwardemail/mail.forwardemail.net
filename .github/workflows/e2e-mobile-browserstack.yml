@@ -230,16 +230,16 @@ jobs:
         env:
           BS_USER: ${{ secrets.BROWSERSTACK_USERNAME }}
           BS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
-          CERT: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
-          CERT_PW: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          CERT: ${{ secrets.IOS_CERTIFICATE_BASE64 || secrets.APPLE_CERTIFICATE }}
+          CERT_PW: ${{ secrets.IOS_CERTIFICATE_PASSWORD || secrets.APPLE_CERTIFICATE_PASSWORD }}
           PROFILE: ${{ secrets.IOS_ADHOC_PROVISIONING_PROFILE_BASE64 }}
           TEAM: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           missing=""
           [ -z "$BS_USER" ] && missing="$missing BROWSERSTACK_USERNAME"
           [ -z "$BS_KEY" ]  && missing="$missing BROWSERSTACK_ACCESS_KEY"
-          [ -z "$CERT" ]    && missing="$missing IOS_CERTIFICATE_BASE64"
-          [ -z "$CERT_PW" ] && missing="$missing IOS_CERTIFICATE_PASSWORD"
+          [ -z "$CERT" ]    && missing="$missing IOS_CERTIFICATE_BASE64(or APPLE_CERTIFICATE)"
+          [ -z "$CERT_PW" ] && missing="$missing IOS_CERTIFICATE_PASSWORD(or APPLE_CERTIFICATE_PASSWORD)"
           [ -z "$PROFILE" ] && missing="$missing IOS_ADHOC_PROVISIONING_PROFILE_BASE64"
           [ -z "$TEAM" ]    && missing="$missing APPLE_TEAM_ID"
           if [ -n "$missing" ]; then
@@ -272,14 +272,15 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The distribution cert signs ad hoc builds too. The profile is a
-      # separate Ad Hoc profile, never the App Store one. Both live in the
-      # browserstack environment, not the release one.
+      # The distribution cert signs ad hoc builds too, and it is the same
+      # repository secret release-mobile.yml uses (with the same fallback
+      # names). The profile is a separate Ad Hoc profile, never the App Store
+      # one, and lives in the browserstack environment.
       - name: Import iOS distribution certificate
         uses: apple-actions/import-codesign-certs@288b8ec97b82c66b6f2a6baaf7acc8dfbcbe331c # v7.2.0
         with:
-          p12-file-base64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
-          p12-password: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          p12-file-base64: ${{ secrets.IOS_CERTIFICATE_BASE64 || secrets.APPLE_CERTIFICATE }}
+          p12-password: ${{ secrets.IOS_CERTIFICATE_PASSWORD || secrets.APPLE_CERTIFICATE_PASSWORD }}
 
       - name: Install ad hoc provisioning profile
         env:

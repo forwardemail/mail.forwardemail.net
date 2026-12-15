@@ -91,5 +91,5 @@ Neither the simulator `.app` nor the App Store IPA works.
 CI setup: a `browserstack` GitHub environment, limited to the default branch and
 with no required reviewers, holding `BROWSERSTACK_USERNAME` and
 `BROWSERSTACK_ACCESS_KEY`. iOS also needs `IOS_CERTIFICATE_BASE64`,
-`IOS_CERTIFICATE_PASSWORD`, `APPLE_TEAM_ID` and
+`IOS_CERTIFICATE_PASSWORD` (repository secrets shared with the release workflow; `APPLE_CERTIFICATE` and `APPLE_CERTIFICATE_PASSWORD` also work), `APPLE_TEAM_ID` and
 `IOS_ADHOC_PROVISIONING_PROFILE_BASE64` (an Ad Hoc profile, not the App Store one).
