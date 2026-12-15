@@ -1,3 +1,5 @@
+import { browserstackCapabilities, onRealDevice } from './remote.js';
+
 const TAURI_BUNDLE_ID = 'net.forwardemail.mail';
 
 /**
@@ -15,6 +17,20 @@ export function e2ePlatform(): 'android' | 'ios' {
  * IOS_APP_PATH) after the Tauri mobile build step.
  */
 export function mobileCapabilities(): WebdriverIO.Capabilities {
+  if (onRealDevice()) {
+    // BrowserStack real devices: the app is an uploaded bs:// id and the device
+    // is picked by name, so none of the local simulator or emulator settings
+    // (udid, isHeadless, WDA build timeouts, local paths) apply.
+    const platform = e2ePlatform();
+    return {
+      platformName: platform === 'ios' ? 'iOS' : 'Android',
+      'appium:automationName': platform === 'ios' ? 'XCUITest' : 'UiAutomator2',
+      'appium:autoWebview': false,
+      'appium:newCommandTimeout': 240,
+      ...(platform === 'android' ? { 'appium:autoGrantPermissions': true } : {}),
+      ...browserstackCapabilities(platform),
+    } as WebdriverIO.Capabilities;
+  }
   if (e2ePlatform() === 'ios') {
     const app = process.env.IOS_APP_PATH;
     if (!app) throw new Error('IOS_APP_PATH env var is required (path to the simulator .app).');

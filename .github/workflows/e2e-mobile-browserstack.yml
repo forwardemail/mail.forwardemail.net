@@ -1,0 +1,413 @@
+name: E2E Mobile (BrowserStack real devices)
+
+# Real-device companion to e2e-mobile-android.yml and e2e-mobile-ios.yml.
+# Same Vitest + webdriverio + Appium suite (e2e-mobile/), pointed at
+# BrowserStack App Automate with E2E_REMOTE=browserstack.
+#
+# Why: the CI Android emulator is software-GL, so the Android smoke there is
+# native-only and a blank WebView still passes. Real devices have a GPU, so the
+# full in-WebView assertions run on Android too (see e2e-mobile/README.md).
+#
+# Not a release gate yet. Promote it once it has been green for a few weeks.
+
+on:
+  schedule:
+    - cron: '30 7 * * *' # Android, nightly, after the emulator and simulator runs
+    - cron: '0 8 * * 1' # iOS, Mondays (macOS minutes + signing)
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Which platform to run
+        type: choice
+        options: [android, ios, both]
+        default: android
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-mobile-browserstack-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '26'
+
+jobs:
+  # Android
+  android-build:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '30 7 * * *') ||
+      (github.event_name == 'workflow_dispatch' && inputs.platform != 'ios')
+    runs-on: ubuntu-22.04
+    name: Build + upload Android APK (debug, arm64)
+    timeout-minutes: 60
+    # Holds BROWSERSTACK_USERNAME and BROWSERSTACK_ACCESS_KEY. Restrict it to
+    # the default branch, with no required reviewers, or the nightly waits forever.
+    environment: browserstack
+    outputs:
+      app_url: ${{ steps.upload.outputs.app_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Linux dependencies
+        run: |
+          for i in 1 2 3; do
+            if sudo apt-get update; then break; fi
+            sleep $((i*5))
+          done
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libssl-dev patchelf
+
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Real devices are arm64. The emulator workflow's x86_64 APK won't install.
+      - name: Install Rust toolchain (Android arm64)
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri -> target
+          shared-key: e2e-android-arm64
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.0.12077973"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install root dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Initialize Android project
+        run: pnpm tauri android init
+
+      # Debug builds always include WebView debugging, which the WebView
+      # context switch needs. Never point this job at a release APK.
+      - name: Build Google-free Android APK (debug, arm64)
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
+          ANDROID_PUSH_PROVIDER: unified-push
+          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
+        run: pnpm tauri:android:build --apk --debug --target aarch64
+
+      - name: Upload APK to BrowserStack
+        id: upload
+        env:
+          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BROWSERSTACK_USERNAME" ] || [ -z "$BROWSERSTACK_ACCESS_KEY" ]; then
+            echo "::error::BROWSERSTACK_USERNAME / BROWSERSTACK_ACCESS_KEY are not set in the browserstack environment"
+            exit 1
+          fi
+          APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -path '*universal*' | head -n1)"
+          [ -n "$APK" ] || APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n1)"
+          [ -n "$APK" ] || { echo "::error::No APK found"; exit 1; }
+          echo "Uploading $APK ($(du -h "$APK" | cut -f1))"
+          RESP="$(curl -sS --fail-with-body -u "$BROWSERSTACK_USERNAME:$BROWSERSTACK_ACCESS_KEY" \
+            -X POST https://api-cloud.browserstack.com/app-automate/upload \
+            -F "file=@$APK" \
+            --form-string "custom_id=fe-android-e2e")"
+          APP_URL="$(echo "$RESP" | jq -r '.app_url // empty')"
+          [[ "$APP_URL" == bs://* ]] || { echo "::error::Upload failed: $RESP"; exit 1; }
+          echo "app_url=$APP_URL" >> "$GITHUB_OUTPUT"
+
+  android-devices:
+    needs: android-build
+    runs-on: ubuntu-22.04
+    name: Android · ${{ matrix.device }} (${{ matrix.os }})
+    timeout-minutes: 30
+    environment: browserstack
+    strategy:
+      fail-fast: false
+      # Match the BrowserStack plan's parallel session limit.
+      max-parallel: 2
+      matrix:
+        # Spread across vendors, WebView versions and RAM. Check names against
+        # GET https://api-cloud.browserstack.com/app-automate/devices.json
+        include:
+          - { device: 'Google Pixel 8', os: '14.0' }
+          - { device: 'Samsung Galaxy S23', os: '13.0' }
+          - { device: 'Samsung Galaxy A52', os: '11.0' } # low RAM: the OOM case from the emulator notes
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install e2e-mobile dependencies
+        working-directory: e2e-mobile
+        run: pnpm install --frozen-lockfile
+
+      - name: Run smoke on BrowserStack
+        id: bs-test
+        continue-on-error: true
+        working-directory: e2e-mobile
+        env:
+          E2E_PLATFORM: android
+          E2E_REMOTE: browserstack
+          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+          BROWSERSTACK_APP_URL: ${{ needs.android-build.outputs.app_url }}
+          BS_DEVICE: ${{ matrix.device }}
+          BS_OS_VERSION: ${{ matrix.os }}
+          BS_BUILD_NAME: android · ${{ github.ref_name }} · run ${{ github.run_number }}
+        run: pnpm test
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bs-android-reports-${{ strategy.job-index }}
+          path: e2e-mobile/reports/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload failure screenshots
+        if: ${{ steps.bs-test.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bs-android-screenshots-${{ strategy.job-index }}
+          path: e2e-mobile/screenshots/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # Same pattern as the emulator workflow: continue-on-error lets the
+      # artifacts upload, and this step keeps a failing run red.
+      - name: Fail job if E2E failed
+        if: ${{ steps.bs-test.outcome == 'failure' }}
+        run: |
+          echo "::error::BrowserStack Android E2E failed on ${{ matrix.device }}. See the reports, screenshots and the BrowserStack session (video, device logs)."
+          exit 1
+
+  # iOS
+  # Real devices need a device-signed IPA (ad hoc or development). The simulator
+  # .app from e2e-mobile-ios.yml won't install, and BrowserStack cannot re-sign
+  # the App Store IPA from release-mobile.yml. This job builds its own.
+  ios-build:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '0 8 * * 1') ||
+      (github.event_name == 'workflow_dispatch' && inputs.platform != 'android')
+    runs-on: macos-15
+    name: Build + upload iOS IPA (ad hoc, inspectable)
+    timeout-minutes: 90
+    environment: browserstack
+    outputs:
+      app_url: ${{ steps.upload.outputs.app_url }}
+    steps:
+      # Fail early with a readable message instead of a cryptic signing error
+      # 20 minutes into the build.
+      - name: Check secrets
+        env:
+          BS_USER: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+          CERT: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          CERT_PW: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          PROFILE: ${{ secrets.IOS_ADHOC_PROVISIONING_PROFILE_BASE64 }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=""
+          [ -z "$BS_USER" ] && missing="$missing BROWSERSTACK_USERNAME"
+          [ -z "$BS_KEY" ]  && missing="$missing BROWSERSTACK_ACCESS_KEY"
+          [ -z "$CERT" ]    && missing="$missing IOS_CERTIFICATE_BASE64"
+          [ -z "$CERT_PW" ] && missing="$missing IOS_CERTIFICATE_PASSWORD"
+          [ -z "$PROFILE" ] && missing="$missing IOS_ADHOC_PROVISIONING_PROFILE_BASE64"
+          [ -z "$TEAM" ]    && missing="$missing APPLE_TEAM_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing secrets in the browserstack environment:$missing"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select latest Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
+      - name: Install Rust toolchain (iOS device)
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          targets: aarch64-apple-ios
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The distribution cert signs ad hoc builds too. The profile is a
+      # separate Ad Hoc profile, never the App Store one. Both live in the
+      # browserstack environment, not the release one.
+      - name: Import iOS distribution certificate
+        uses: apple-actions/import-codesign-certs@288b8ec97b82c66b6f2a6baaf7acc8dfbcbe331c # v7.2.0
+        with:
+          p12-file-base64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          p12-password: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+
+      - name: Install ad hoc provisioning profile
+        env:
+          PROFILE_B64: ${{ secrets.IOS_ADHOC_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          echo "$PROFILE_B64" | base64 --decode > /tmp/profile.mobileprovision
+          [ -s /tmp/profile.mobileprovision ] || { echo "::error::Provisioning profile failed to decode"; exit 1; }
+          UUID=$(security cms -D -i /tmp/profile.mobileprovision | plutil -extract UUID raw -)
+          NAME=$(security cms -D -i /tmp/profile.mobileprovision | plutil -extract Name raw -)
+          cp /tmp/profile.mobileprovision "$HOME/Library/MobileDevice/Provisioning Profiles/${UUID}.mobileprovision"
+          echo "IOS_PROFILE_UUID=$UUID" >> "$GITHUB_ENV"
+          echo "IOS_PROFILE_NAME=$NAME" >> "$GITHUB_ENV"
+          echo "Installed provisioning profile: $NAME ($UUID)"
+
+      - name: Install CocoaPods
+        run: command -v pod >/dev/null || brew install cocoapods
+
+      - name: Initialize iOS project
+        run: pnpm tauri ios init --ci
+
+      - name: Configure generated iOS project
+        run: bash scripts/configure-ios-project.sh
+
+      - name: Inject iOS signing (ad hoc)
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_EXPORT_METHOD: release-testing
+          IOS_SIGNING_IDENTITY: ${{ vars.IOS_SIGNING_IDENTITY || 'Apple Distribution' }}
+        run: |
+          node scripts/sync-version.cjs
+          node scripts/inject-ios-signing.cjs
+
+      # WEB_INSPECTOR=true adds the devtools feature so WKWebView is
+      # inspectable, which the WEBVIEW_ context needs. Fine here because this
+      # IPA never goes to App Review.
+      - name: Build iOS (ad hoc, inspectable)
+        env:
+          APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          IPHONEOS_DEPLOYMENT_TARGET: '16.0'
+          WEB_INSPECTOR: 'true'
+        run: pnpm tauri ios build --ci --target aarch64 --export-method release-testing $(node scripts/web-inspector-args.cjs)
+
+      - name: Upload IPA to BrowserStack
+        id: upload
+        env:
+          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          IPA="$(find src-tauri/gen/apple/build -name '*.ipa' -type f | head -n1)"
+          [ -n "$IPA" ] || { echo "::error::No IPA found"; exit 1; }
+          echo "Uploading $IPA ($(du -h "$IPA" | cut -f1))"
+          RESP="$(curl -sS --fail-with-body -u "$BROWSERSTACK_USERNAME:$BROWSERSTACK_ACCESS_KEY" \
+            -X POST https://api-cloud.browserstack.com/app-automate/upload \
+            -F "file=@$IPA" \
+            --form-string "custom_id=fe-ios-e2e")"
+          APP_URL="$(echo "$RESP" | jq -r '.app_url // empty')"
+          [[ "$APP_URL" == bs://* ]] || { echo "::error::Upload failed: $RESP"; exit 1; }
+          echo "app_url=$APP_URL" >> "$GITHUB_OUTPUT"
+
+  ios-devices:
+    needs: ios-build
+    runs-on: ubuntu-22.04 # the device is remote, so no Mac is needed to drive it
+    name: iOS · ${{ matrix.device }} (${{ matrix.os }})
+    timeout-minutes: 30
+    environment: browserstack
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { device: 'iPhone 15', os: '17' }
+          - { device: 'iPhone 13', os: '16' } # matches IPHONEOS_DEPLOYMENT_TARGET 16.0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install e2e-mobile dependencies
+        working-directory: e2e-mobile
+        run: pnpm install --frozen-lockfile
+
+      - name: Run smoke on BrowserStack
+        id: bs-test
+        continue-on-error: true
+        working-directory: e2e-mobile
+        env:
+          E2E_PLATFORM: ios
+          E2E_REMOTE: browserstack
+          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+          BROWSERSTACK_APP_URL: ${{ needs.ios-build.outputs.app_url }}
+          BS_DEVICE: ${{ matrix.device }}
+          BS_OS_VERSION: ${{ matrix.os }}
+          BS_BUILD_NAME: ios · ${{ github.ref_name }} · run ${{ github.run_number }}
+        run: pnpm test
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bs-ios-reports-${{ strategy.job-index }}
+          path: e2e-mobile/reports/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload failure screenshots
+        if: ${{ steps.bs-test.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bs-ios-screenshots-${{ strategy.job-index }}
+          path: e2e-mobile/screenshots/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Fail job if E2E failed
+        if: ${{ steps.bs-test.outcome == 'failure' }}
+        run: |
+          echo "::error::BrowserStack iOS E2E failed on ${{ matrix.device }}. See the reports, screenshots and the BrowserStack session."
+          exit 1

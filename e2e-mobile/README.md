@@ -50,8 +50,46 @@ The spec splits by platform because only one of the two CI environments can surv
 - **iOS** (the simulator has a real GPU): the spec switches into the WKWebView context (`switchToTauriWebview`) and runs the full in-WebView assertions: the Tauri bridge is up (`__TAURI_INTERNALS__` is defined) and the frontend rendered a non-empty title. The switch uses **polling, not a fixed sleep**, since the WebView context can take 10–30s to appear after `NATIVE_APP`.
 - **Android** (the CI emulator runs software GL): switching into the WebView context via chromedriver reliably takes the emulator offline in a WebView GPU-rasterization storm. So the Android path is **native-only**: it never attaches chromedriver and never inspects the DOM. It asserts (a) a WebView context carrying the app bundle id appeared, proving the app process launched and its WebView came up, and (b) a WebView node exists in the native view hierarchy.
 
-**Caveat: what the Android smoke does NOT prove.** Because it never reads the DOM, it only guarantees launch and the native shell, not that the web app rendered. A blank-white WebView would still pass. This is the deliberate, emulator-safe bar chosen for 1.0 (release gating is the desktop pipeline, not this nightly job). Proving the Android web app renders needs a real-GPU device cloud (Firebase Test Lab / BrowserStack); tracked separately.
+**Caveat: what the Android smoke does NOT prove.** Because it never reads the DOM, it only guarantees launch and the native shell, not that the web app rendered. A blank-white WebView would still pass. This is the deliberate, emulator-safe bar chosen for 1.0 (release gating is the desktop pipeline, not this nightly job). Proving the Android web app renders needs a real GPU, so the BrowserStack real-device run (below) does the full in-WebView assertions on Android.
 
 ## CI
 
 `.github/workflows/e2e-mobile-android.yml` runs nightly at 06:00 UTC plus `workflow_dispatch`. Single matrix row: API 34, `google_apis`, `x86_64`, Pixel 6 profile. Test step uses `continue-on-error: true` (informational). The desktop release pipeline handles release blocking.
+
+## Real devices (BrowserStack App Automate)
+
+The same suite runs on BrowserStack real devices when `E2E_REMOTE=browserstack`
+(see `.github/workflows/e2e-mobile-browserstack.yml`: Android nightly, iOS on
+Mondays, or on demand). Real devices have a GPU, so Android runs the full
+in-WebView assertions there instead of the native-only emulator checks. Each
+session is marked passed or failed in the BrowserStack dashboard, which also
+keeps its video and device logs.
+
+Run it locally against an app you already uploaded:
+
+```bash
+cd e2e-mobile
+E2E_PLATFORM=android E2E_REMOTE=browserstack \
+BROWSERSTACK_USERNAME=… BROWSERSTACK_ACCESS_KEY=… \
+BROWSERSTACK_APP_URL=bs://… BS_DEVICE="Google Pixel 8" BS_OS_VERSION=14.0 \
+pnpm test
+```
+
+| Variable                     | Meaning                                                       |
+| ---------------------------- | ------------------------------------------------------------- |
+| `E2E_REMOTE`                 | `local` (default, Appium on 127.0.0.1:4723) or `browserstack` |
+| `BROWSERSTACK_APP_URL`       | `bs://…` id from `POST /app-automate/upload`                  |
+| `BS_DEVICE`, `BS_OS_VERSION` | device and OS version as BrowserStack names them              |
+| `BS_BUILD_NAME`              | groups sessions in the BrowserStack dashboard                 |
+| `BS_APPIUM_VERSION`          | optional Appium server version on BrowserStack                |
+| `BS_VIDEO`                   | `false` turns off session video                               |
+
+Builds: Android needs an **arm64** debug APK (`--target aarch64`). iOS needs a
+**device-signed** IPA (ad hoc or development) built with `WEB_INSPECTOR=true`.
+Neither the simulator `.app` nor the App Store IPA works.
+
+CI setup: a `browserstack` GitHub environment, limited to the default branch and
+with no required reviewers, holding `BROWSERSTACK_USERNAME` and
+`BROWSERSTACK_ACCESS_KEY`. iOS also needs `IOS_CERTIFICATE_BASE64`,
+`IOS_CERTIFICATE_PASSWORD`, `APPLE_TEAM_ID` and
+`IOS_ADHOC_PROVISIONING_PROFILE_BASE64` (an Ad Hoc profile, not the App Store one).
