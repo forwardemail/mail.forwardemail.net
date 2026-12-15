@@ -1,0 +1,7 @@
+# Keep every default rule and only add the allowlist below.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Throwaway TLS keys for the localhost test mail servers"
+paths = ['''^e2e-webview/fixtures/tls/[a-z]+\.key$''']

@@ -69,3 +69,31 @@ test('renders an imported legacy all-day recurrence without hiding appointments 
   await expect(page.getByText('Annual memory', { exact: true })).toBeVisible();
   await expect(page.getByText('Dentist appointment', { exact: true })).toBeVisible();
 });
+
+test.describe('west of UTC', () => {
+  // Each day of an all-day series is held as midnight UTC. Read in this
+  // zone, that is the evening before, and every occurrence showed a day
+  // early.
+  test.use({ timezoneId: 'America/Los_Angeles' });
+
+  test('a repeating all-day event shows on its own day', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-08-12T19:00:00.000Z') });
+    await setupAuthenticatedSession(page);
+    await mockApi(page, { calendars, events });
+    await page.goto('/calendar');
+    await expect(page.getByTestId('calendar-ready')).toBeVisible({ timeout: 10_000 });
+
+    const memory = page.getByText('Annual memory', { exact: true }).first();
+    await expect(memory).toBeVisible();
+    const day = await memory.evaluate((el) => {
+      const cell = el.closest('[data-date]');
+      return cell ? cell.getAttribute('data-date') : null;
+    });
+    expect(day).toBe('2026-08-10');
+
+    // And the dialog opens on that day, not on the day the series began
+    await memory.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.locator('input[type="date"]').first()).toHaveValue('2026-08-10');
+  });
+});

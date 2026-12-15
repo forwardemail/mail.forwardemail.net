@@ -2,6 +2,8 @@ import './polyfills';
 import * as mailboxActions from './stores/mailboxActions';
 import { createStarfield } from './utils/starfield';
 import { Local, Accounts, reconcileOrphanedAccountData } from './utils/storage';
+import { imapSettingsFor } from './backends/imap-account';
+import { preconnectApi } from './utils/api-preconnect';
 import { keyboardShortcuts, TAB_SHORTCUTS } from './utils/keyboard-shortcuts';
 import { i18n } from './utils/i18n';
 import { createToastHost } from './svelte/toastsHost';
@@ -94,6 +96,12 @@ import {
   startPendingSendController,
   syncPendingSends,
 } from './utils/pending-send-controller';
+import { capabilitiesFor } from './backends/capabilities';
+import { closeAllMailAccounts } from './backends/imap-engine';
+import { closeAllSmtpAccounts } from './backends/smtp-engine';
+import { closeAllDavAccounts } from './backends/dav-engine';
+import { sentNeedsReadingAgain } from './backends/smtp-send';
+import { forgetAllAccessTokens } from './backends/oauth';
 import { repliedMessageToArchive, type RepliedMessageTarget } from './utils/answered-flag';
 import { isActiveAccount } from './utils/account-scope';
 import { initMutationQueue, processMutationQueue } from './utils/mutation-queue';
@@ -150,6 +158,9 @@ import {
   loading,
   messageLoading,
 } from './stores/messageStore';
+import { canFindInMessage, openFind } from './utils/find-in-message';
+import { undoLastMove } from './utils/undo-move';
+import { resetReaderZoom, stepReaderZoom, zoomLabel } from './utils/reader-zoom';
 import {
   threadingEnabled,
   sidebarOpen,
@@ -275,7 +286,13 @@ const PROTECTED_ROUTES = new Set(['mailbox', 'settings', 'profile', 'calendar', 
 // API key. Recognising fewer credential shapes here than the API layer does
 // stranded such an account on the login screen right after a successful pair.
 const hasReadableCredentials = () =>
-  Boolean(Local.get('authToken') || Local.get('alias_auth') || Local.get('api_key'));
+  Boolean(
+    Local.get('authToken') ||
+    Local.get('alias_auth') ||
+    Local.get('api_key') ||
+    // An account on a custom IMAP server signs in with its server settings.
+    imapSettingsFor(Local.get('email')),
+  );
 
 // A locked vault cannot answer "is this session signed in?", and treating that
 // silence as a no is what made an app-locked phone look signed out after it
@@ -450,8 +467,13 @@ const toasts = toastsRoot
     };
 
 globalThis.addEventListener('outbox-sent', (event) => {
-  const subject = event?.detail?.subject;
+  const detail = (event as CustomEvent)?.detail || {};
+  const subject = detail.subject;
   toasts.show(`Message sent${subject ? `: ${subject}` : ''}`, 'success');
+  // A custom IMAP server does not say that the Sent copy arrived.
+  if (sentNeedsReadingAgain(detail, Local.get('email'))) {
+    void refreshSentFolderAfterSend();
+  }
 });
 
 const undoSendToasts = new Map<string, number>();
@@ -505,6 +527,12 @@ globalThis.addEventListener('mailbox-mutation-permanently-failed', (event) => {
   mailboxStore.actions.revertFailedMutation(event.detail);
 });
 
+// A queued move reached an IMAP server, which gave the message a new id.
+globalThis.addEventListener('mailbox-ids-remapped', (event) => {
+  const detail = (event as CustomEvent).detail || {};
+  void mailboxStore.actions.applyIdRemap?.(detail.account, detail.remap);
+});
+
 // Decides whether an auth failure is real or just the vault being locked.
 // Shared by the failure handlers and the mobile resume gate so both agree on
 // when the app can authenticate at all.
@@ -512,6 +540,16 @@ const authRecoveryPolicy = createAuthRecoveryPolicy({
   isLockEnabled,
   isVaultConfigured,
   isUnlocked,
+});
+
+// App Lock seals the saved passwords. The mail engine keeps its own copy of
+// each custom server's password, and connections signed in with it, so those
+// go too. Unlocking signs in again the first time an account is used.
+globalThis.addEventListener('fe:vault-locked', () => {
+  void closeAllMailAccounts();
+  void closeAllSmtpAccounts();
+  void closeAllDavAccounts();
+  forgetAllAccessTokens();
 });
 
 // Manual lock button — dispatched from Mailbox.svelte sidebar
@@ -555,6 +593,20 @@ if (isTauriDesktop) {
         // Never let a failed heartbeat surface; silence is the signal.
       });
   };
+}
+
+// Hidden-window timing, for choosing the backgroundThrottling setting. Off
+// unless the debug_background_timing flag is set; see background-timing.ts.
+if (isTauriDesktop) {
+  import('./utils/background-timing')
+    .then(({ startBackgroundTiming }) =>
+      startBackgroundTiming((line) => {
+        import('./utils/tauri-bridge.js')
+          .then(({ writeLogLine }) => writeLogLine(line, 'background-timing'))
+          .catch(() => {});
+      }),
+    )
+    .catch(() => {});
 }
 
 // The iOS app reloads the page when iOS ends its web content process (usually
@@ -1110,10 +1162,15 @@ if (composeRoot) {
         toasts,
         mailboxView: composeMailboxView,
         onAddAccount: () => mailboxActions.addAccount(),
+        onSetUpSending: () =>
+          (viewModel as unknown as { navigate: (path: string) => void }).navigate(
+            '/mailbox/settings#server',
+          ),
         onSent(rawResult?: unknown) {
           const result = (rawResult || {}) as {
             archive?: boolean;
             queued?: boolean;
+            sendNow?: boolean;
             sentCopy?: unknown;
           } & UndoSendResult;
           // Undo-send owns its own archive + eventual Sent refresh (deferred
@@ -1122,6 +1179,8 @@ if (composeRoot) {
             handleUndoSend(result);
             return;
           }
+          // Queued for an account's own outgoing server: send it now.
+          if (result?.sendNow) void processOutbox();
           if (result?.archive) {
             archiveRepliedMessage(result).catch((error) => {
               console.error('[Compose] Failed to archive after send:', error);
@@ -1328,6 +1387,28 @@ viewModel.navigate = (path, options) => {
     history.replaceState({ route: 'login' }, '', '/');
     routeStore.set('login');
     return;
+  }
+
+  // An account on a custom IMAP server has Calendar and Contacts only when a
+  // server for them is saved. Their links stay in place so the features can
+  // be found; opening one before then goes to the Servers part of Settings,
+  // where it is set up, and says why.
+  if (targetRoute === 'calendar' || targetRoute === 'contacts') {
+    const offered = capabilitiesFor(Local.get('email'));
+    if (targetRoute === 'calendar' ? !offered.calendar : !offered.contacts) {
+      const what = targetRoute === 'calendar' ? 'Calendar' : 'Contacts';
+      toasts?.show?.(
+        `${what} needs your provider's ${
+          targetRoute === 'calendar' ? 'calendar (CalDAV)' : 'contacts (CardDAV)'
+        } server. Set it up here, under Servers.`,
+        'info',
+      );
+      (viewModel as unknown as { navigate: (path: string, opts?: unknown) => void }).navigate(
+        '/mailbox/settings#server',
+        options,
+      );
+      return;
+    }
   }
 
   const useReplace = options?.replace === true;
@@ -1546,11 +1627,25 @@ if (isTauriDesktop) {
       mailboxActions.addAccount();
     });
 
+    // "Set up sending" in a compose window: open the server settings here.
+    listen('compose:open-server-settings', async () => {
+      try {
+        const { getCurrentWindow } = await import('@tauri-apps/api/window');
+        await getCurrentWindow().setFocus();
+      } catch {
+        // Focus is a nicety; Settings still opens.
+      }
+      (viewModel as unknown as { navigate: (path: string) => void }).navigate(
+        '/mailbox/settings#server',
+      );
+    });
+
     listen('compose:sent', async (event) => {
       const result = event.payload as
         | {
             archive?: boolean;
             queued?: boolean;
+            sendNow?: boolean;
             draftId?: string;
             serverDraftId?: string;
             sourceMessageId?: string;
@@ -1581,6 +1676,10 @@ if (isTauriDesktop) {
         handleUndoSend(result);
         return;
       }
+
+      // Queued for an account's own outgoing server. The compose window may
+      // not use the mail engine, so the send happens here.
+      if (result?.sendNow) void processOutbox();
 
       // Show the send/queued/scheduled toast HERE, in the main window. The
       // native compose window suppresses it on purpose: that window closes
@@ -1617,23 +1716,13 @@ if (isTauriDesktop) {
 
       if (idsToDelete.size > 0) {
         try {
-          const { Remote } = await import('./utils/remote');
+          const { requireMailBackend } = await import('./backends');
           const { db } = await import('./utils/db');
-          const { getAuthHeaderForAccount } = await import('./utils/auth');
           const account = ownerAccount;
-          const authHeader = getAuthHeaderForAccount(account) || undefined;
           for (const id of idsToDelete) {
             // Server delete (404 = already gone)
             try {
-              await Remote.request(
-                'MessageDelete',
-                {},
-                {
-                  method: 'DELETE',
-                  pathOverride: `/v1/messages/${encodeURIComponent(id)}?permanent=1`,
-                  authHeader,
-                },
-              );
+              await requireMailBackend(account).deleteMessage(id, { permanent: true });
             } catch (error) {
               const status = (error as { status?: number })?.status;
               if (status !== 404) {
@@ -2065,9 +2154,29 @@ function initKeyboardShortcuts() {
     mailboxApi?.focusSearch?.();
   });
 
+  // Size of the message being read. The toast says where it landed, since
+  // with no message open nothing else on screen changes.
+  const zoomTo = (zoom: number) => toasts?.show?.(`Message text ${zoomLabel(zoom)}`, 'info', 1500);
+  keyboardShortcuts.on('zoom-in', () => {
+    if (currentRoute() === 'mailbox') zoomTo(stepReaderZoom(1));
+  });
+  keyboardShortcuts.on('zoom-out', () => {
+    if (currentRoute() === 'mailbox') zoomTo(stepReaderZoom(-1));
+  });
+  keyboardShortcuts.on('zoom-reset', () => {
+    if (currentRoute() === 'mailbox') zoomTo(resetReaderZoom());
+  });
+
+  keyboardShortcuts.on('undo-move', () => {
+    if (currentRoute() !== 'mailbox') return;
+    void undoLastMove();
+  });
+
+  // With a message open, finds text in it; otherwise searches the mailbox.
   keyboardShortcuts.on('find-in-message', () => {
     if (currentRoute() !== 'mailbox') return;
-    mailboxApi?.focusSearch?.();
+    if (canFindInMessage()) openFind();
+    else mailboxApi?.focusSearch?.();
   });
 
   keyboardShortcuts.on('quick-filter-advanced', () => {
@@ -2288,6 +2397,8 @@ async function showLockScreen(): Promise<void> {
         // point left to run this. Without it the app sits unlocked with
         // dead sockets and a queue that has not drained.
         try {
+          // Skipped at launch while the accounts could not be read.
+          preconnectApi();
           processMutationQueue();
           syncPushForActiveAccount();
           globalThis.dispatchEvent(new CustomEvent('fe:force-reconnect'));
@@ -2368,6 +2479,9 @@ async function bootstrap() {
   // mailbox (updateShortcutState), so the sign-in page is unaffected.
   initKeyboardShortcuts();
 
+  // Only when a Forward Email account (or the sign-in page) will use the API.
+  preconnectApi();
+
   // A web notification opened in a new window carries its target in the URL.
   // Read it before anything below rewrites the URL (the sign-in and App Lock
   // redirects replace it whole); it is only queued, and opens once ready.
@@ -2436,6 +2550,7 @@ async function bootstrap() {
   try {
     applyTheme(getEffectiveSettingValue('theme'));
     applyDensity(getEffectiveSettingValue('list_density'));
+    threadingEnabled.set(getEffectiveSettingValue('conversation_view') !== false);
     layoutPreviewEnabled.subscribe(applyLayoutPreview);
   } catch (error) {
     console.warn('[bootstrap] Early theme/density apply failed:', error);

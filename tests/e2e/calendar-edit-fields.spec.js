@@ -158,9 +158,12 @@ test.describe('a series with a custom repeat rule', () => {
     expect(ical).toContain('EXDATE:20261003T150000Z');
   });
 
-  test('one occurrence can be edited, but not the whole series', async ({ page }) => {
+  test('one occurrence can be edited, but the series not moved', async ({ page }) => {
     const dialog = await openQuarterlyOccurrence(page);
     await dialog.getByRole('textbox').first().fill('Quarterly review, offsite');
+    // Moving the series would need its rule moved too
+    await dialog.locator('input[type="time"]').nth(0).fill('16:00');
+    await dialog.locator('input[type="time"]').nth(1).fill('17:00');
     await dialog.getByRole('button', { name: 'Update' }).click();
     // The tooltip trigger wraps the button, so the button itself is the last match
     await expect(
@@ -176,6 +179,21 @@ test.describe('a series with a custom repeat rule', () => {
     expect(ical).toContain('SUMMARY:Quarterly review\\, offsite');
     // The calendar shows the edit on that date
     await expect(page.getByText('Quarterly review, offsite', { exact: true })).toBeVisible();
+  });
+
+  test('the whole series can be renamed, and keeps its rule', async ({ page }) => {
+    const dialog = await openQuarterlyOccurrence(page);
+    await dialog.getByRole('textbox').first().fill('Quarterly business review');
+    await dialog.getByRole('button', { name: 'Update' }).click();
+    const put = page.waitForRequest(
+      (r) => r.method() === 'PUT' && r.url().includes('/v1/calendar-events/quarterly'),
+    );
+    await page.getByRole('button', { name: 'All events in the series' }).click();
+    const ical = (await put).postDataJSON().ical;
+    expect(ical).toContain('SUMMARY:Quarterly business review');
+    expect(ical).toContain('RRULE:FREQ=MONTHLY;BYMONTH=1,4,7,10;BYDAY=1SA\r\n');
+    expect(ical).toContain('DTSTART:20260103T150000Z');
+    expect(ical).not.toContain('RECURRENCE-ID');
   });
 
   test('an occurrence and the ones after it can be deleted', async ({ page }) => {
@@ -248,4 +266,318 @@ test('a series still shows far from today', async ({ page }) => {
   await expect(page.getByText('May 2026')).toBeVisible();
   // The May grid runs from Monday April 27 to Sunday June 7: six Mondays
   await expect(standup).toHaveCount(6);
+});
+
+test.describe('editing a whole weekly series from a later week', () => {
+  // The browser runs in the series' zone, as most people editing their own
+  // meetings do, so the form shows the times the server holds.
+  test.use({ timezoneId: 'Europe/Berlin' });
+
+  const weeklyIcal = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Mozilla.org/NONSGML Mozilla Calendar V1.1//EN',
+    'BEGIN:VTIMEZONE',
+    'TZID:Europe/Berlin',
+    'BEGIN:DAYLIGHT',
+    'TZOFFSETFROM:+0100',
+    'TZOFFSETTO:+0200',
+    'TZNAME:CEST',
+    'DTSTART:19700329T020000',
+    'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU',
+    'END:DAYLIGHT',
+    'BEGIN:STANDARD',
+    'TZOFFSETFROM:+0200',
+    'TZOFFSETTO:+0100',
+    'TZNAME:CET',
+    'DTSTART:19701025T030000',
+    'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU',
+    'END:STANDARD',
+    'END:VTIMEZONE',
+    'BEGIN:VEVENT',
+    'UID:platform-sync',
+    'DTSTAMP:20260820T090000Z',
+    'DTSTART;TZID=Europe/Berlin:20260901T100000',
+    'DTEND;TZID=Europe/Berlin:20260901T104500',
+    'RRULE:FREQ=WEEKLY;BYDAY=TU',
+    'EXDATE;TZID=Europe/Berlin:20260915T100000',
+    'SEQUENCE:1',
+    'SUMMARY:Platform sync',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  async function saveSeriesFromOctober(page, change) {
+    await page.clock.install({ time: new Date('2026-10-06T06:00:00.000Z') });
+    await setupAuthenticatedSession(page);
+    await mockApi(page, {
+      calendars,
+      events: [
+        {
+          id: 'platform-sync',
+          uid: 'platform-sync',
+          calendar_id: 'calendar',
+          summary: 'Platform sync',
+          start_date: '2026-09-01T08:00:00.000Z',
+          end_date: '2026-09-01T08:45:00.000Z',
+          ical: weeklyIcal,
+        },
+      ],
+    });
+    await page.goto('/calendar');
+    await expect(page.getByTestId('calendar-ready')).toBeVisible({ timeout: 10_000 });
+    // This week's occurrence, five weeks after the series began
+    await page.getByText('Platform sync', { exact: true }).first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: 'Edit event' })).toBeVisible();
+    await change(dialog);
+    await dialog.getByRole('button', { name: 'Update' }).click();
+    const put = page.waitForRequest(
+      (r) => r.method() === 'PUT' && r.url().includes('/v1/calendar-events/platform-sync'),
+    );
+    await page.getByRole('button', { name: 'All events in the series' }).click();
+    return (await put).postDataJSON().ical;
+  }
+
+  test('a new title keeps the series start and the skipped week', async ({ page }) => {
+    const ical = await saveSeriesFromOctober(page, (dialog) =>
+      dialog.getByRole('textbox').first().fill('Platform weekly'),
+    );
+    expect(ical).toContain('SUMMARY:Platform weekly');
+    // Not moved to 6 October: the September weeks stay
+    expect(ical).toContain('DTSTART;TZID=Europe/Berlin:20260901T100000');
+    expect(ical).toContain('EXDATE;TZID=Europe/Berlin:20260915T100000');
+  });
+
+  test('a new time moves the series and the skipped week with it', async ({ page }) => {
+    const ical = await saveSeriesFromOctober(page, async (dialog) => {
+      const times = dialog.locator('input[type="time"]');
+      await times.nth(0).fill('11:00');
+      await times.nth(1).fill('11:45');
+    });
+    expect(ical).toContain('DTSTART;TZID=Europe/Berlin:20260901T110000');
+    expect(ical).toContain('DTEND;TZID=Europe/Berlin:20260901T114500');
+    expect(ical).toContain('EXDATE;TZID=Europe/Berlin:20260915T110000');
+  });
+
+  // The week the dialog opens on is the first one shown: 29 September, the
+  // fourth week held (15 September was skipped).
+  async function saveFollowingAt11(page, extra = async () => {}) {
+    await page.clock.install({ time: new Date('2026-10-06T06:00:00.000Z') });
+    await setupAuthenticatedSession(page);
+    await mockApi(page, {
+      calendars,
+      events: [
+        {
+          id: 'platform-sync',
+          uid: 'platform-sync',
+          calendar_id: 'calendar',
+          summary: 'Platform sync',
+          start_date: '2026-09-01T08:00:00.000Z',
+          end_date: '2026-09-01T08:45:00.000Z',
+          ical: weeklyIcal,
+        },
+      ],
+    });
+    await page.goto('/calendar');
+    await expect(page.getByTestId('calendar-ready')).toBeVisible({ timeout: 10_000 });
+    await page.getByText('Platform sync', { exact: true }).first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: 'Edit event' })).toBeVisible();
+    await expect(dialog.locator('input[type="date"]').first()).toHaveValue('2026-09-29');
+    const times = dialog.locator('input[type="time"]');
+    await times.nth(0).fill('11:00');
+    await times.nth(1).fill('11:45');
+    await extra(dialog);
+    await dialog.getByRole('button', { name: 'Update' }).click();
+  }
+
+  test('"This and following" ends the series there and starts the rest anew', async ({ page }) => {
+    await saveFollowingAt11(page);
+    const post = page.waitForRequest(
+      (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/v1/calendar-events',
+    );
+    const put = page.waitForRequest(
+      (r) => r.method() === 'PUT' && r.url().includes('/v1/calendar-events/platform-sync'),
+    );
+    await page.getByRole('button', { name: 'This and following events' }).click();
+
+    const rest = (await post).postDataJSON().ical;
+    expect(rest).toContain('DTSTART;TZID=Europe/Berlin:20260929T110000');
+    expect(rest).toContain('DTEND;TZID=Europe/Berlin:20260929T114500');
+    expect(rest).toContain('RRULE:FREQ=WEEKLY;BYDAY=TU');
+    expect(rest).not.toMatch(/^UID:platform-sync\r?$/m);
+    // The skipped week is before it, in the first half
+    expect(rest).not.toContain('EXDATE');
+
+    const first = (await put).postDataJSON().ical;
+    // 29 September 10:00 in Berlin is 08:00 UTC: the first half stops a second before
+    expect(first).toContain('RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20260929T075959Z');
+    expect(first).toContain('DTSTART;TZID=Europe/Berlin:20260901T100000');
+    expect(first).toContain('EXDATE;TZID=Europe/Berlin:20260915T100000');
+    await expect(page.getByText('Events updated')).toBeVisible();
+  });
+
+  test('"This and following" leaves nothing behind when the series cannot be shortened', async ({
+    page,
+  }) => {
+    await saveFollowingAt11(page);
+    // (after the mock API's routes, so it comes before them)
+    await page.route('**/v1/calendar-events/platform-sync', (route) =>
+      route.request().method() === 'PUT'
+        ? route.fulfill({ status: 500, body: '{"message":"Server error"}' })
+        : route.fallback(),
+    );
+    const removed = page.waitForRequest(
+      (r) => r.method() === 'DELETE' && r.url().includes('/v1/calendar-events/evt-'),
+    );
+    await page.getByRole('button', { name: 'This and following events' }).click();
+    // The new series repeated the old one's weeks: it is taken away again
+    await removed;
+    await expect(page.getByText('Server error')).toBeVisible();
+  });
+
+  test('"This and following" shows the new series as edited at once', async ({ page }) => {
+    await saveFollowingAt11(page, async (dialog) => {
+      await dialog.locator('textarea').first().fill('Agenda in the team doc');
+    });
+    const post = page.waitForRequest(
+      (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/v1/calendar-events',
+    );
+    await page.getByRole('button', { name: 'This and following events' }).click();
+    expect((await post).postDataJSON().ical).toContain('DESCRIPTION:Agenda in the team doc');
+    await expect(page.getByText('Events updated')).toBeVisible();
+    // A later week of the new series opens with the new text, not the old
+    await page.getByText('Platform sync', { exact: true }).first().click();
+    const again = page.getByRole('dialog');
+    await expect(again.locator('input[type="date"]').first()).toHaveValue('2026-09-29');
+    await expect(again.locator('textarea').first()).toHaveValue('Agenda in the team doc');
+  });
+
+  test('a move to Wednesday makes it a Wednesday series', async ({ page }) => {
+    // One day later than the Tuesday that was opened
+    const ical = await saveSeriesFromOctober(page, async (dialog) => {
+      const date = dialog.locator('input[type="date"]').first();
+      const opened = await date.inputValue();
+      const next = new Date(Date.parse(`${opened}T00:00:00Z`) + 86400000);
+      await date.fill(next.toISOString().slice(0, 10));
+    });
+    expect(ical).toContain('DTSTART;TZID=Europe/Berlin:20260902T100000');
+    // Not one Wednesday and then Tuesdays again
+    expect(ical).toContain('RRULE:FREQ=WEEKLY;BYDAY=WE');
+    expect(ical).toContain('EXDATE;TZID=Europe/Berlin:20260916T100000');
+  });
+});
+
+test.describe('editing a whole weekly task series from a later week', () => {
+  test.use({ timezoneId: 'Europe/Berlin' });
+
+  // A weekly chore as Thunderbird stores a repeating task
+  const taskIcal = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Mozilla.org/NONSGML Mozilla Calendar V1.1//EN',
+    'BEGIN:VTODO',
+    'UID:bins-out',
+    'DTSTAMP:20260820T090000Z',
+    'DTSTART;TZID=Europe/Berlin:20260901T180000',
+    'DUE;TZID=Europe/Berlin:20260901T183000',
+    'RRULE:FREQ=WEEKLY;BYDAY=TU',
+    'STATUS:NEEDS-ACTION',
+    'SUMMARY:Bins out',
+    'END:VTODO',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  test('a new title keeps the series start', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-10-06T06:00:00.000Z') });
+    await setupAuthenticatedSession(page);
+    await mockApi(page, {
+      calendars,
+      events: [
+        {
+          id: 'bins-out',
+          uid: 'bins-out',
+          calendar_id: 'calendar',
+          summary: 'Bins out',
+          component_type: 'VTODO',
+          start_date: '2026-09-01T16:00:00.000Z',
+          end_date: '2026-09-01T16:30:00.000Z',
+          ical: taskIcal,
+        },
+      ],
+    });
+    await page.goto('/calendar');
+    await expect(page.getByTestId('calendar-ready')).toBeVisible({ timeout: 10_000 });
+    // This week's occurrence, five weeks after the series began
+    await page.getByText('Bins out', { exact: true }).first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: /Edit (task|event)/ })).toBeVisible();
+    await dialog.getByRole('textbox').first().fill('Bins and recycling out');
+    await dialog.getByRole('button', { name: 'Update' }).click();
+    const put = page.waitForRequest(
+      (r) => r.method() === 'PUT' && r.url().includes('/v1/calendar-events/bins-out'),
+    );
+    await page.getByRole('button', { name: 'All events in the series' }).click();
+    const ical = (await put).postDataJSON().ical;
+    expect(ical).toContain('SUMMARY:Bins and recycling out');
+    // Not moved to 6 October: the September weeks stay
+    expect(ical).toContain('DTSTART;TZID=Europe/Berlin:20260901T180000');
+    expect(ical).toContain('DUE;TZID=Europe/Berlin:20260901T183000');
+    expect(ical).toContain('RRULE:FREQ=WEEKLY;BYDAY=TU');
+  });
+});
+
+test.describe('a repeating all-day event', () => {
+  // Every day of a conference week, all day
+  const conference = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:conference',
+    'DTSTAMP:20261101T090000Z',
+    'DTSTART;VALUE=DATE:20261207',
+    'DTEND;VALUE=DATE:20261208',
+    'RRULE:FREQ=DAILY;UNTIL=20261211',
+    'SUMMARY:Conference',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  test('a new end date for the series leaves each day one day long', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-12-09T12:00:00.000Z') });
+    await setupAuthenticatedSession(page);
+    await mockApi(page, {
+      calendars,
+      events: [
+        {
+          id: 'conference',
+          uid: 'conference',
+          calendar_id: 'calendar',
+          summary: 'Conference',
+          start_date: '2026-12-07T00:00:00.000Z',
+          end_date: '2026-12-08T00:00:00.000Z',
+          ical: conference,
+        },
+      ],
+    });
+    await page.goto('/calendar');
+    await expect(page.getByTestId('calendar-ready')).toBeVisible({ timeout: 10_000 });
+    await page.getByText('Conference', { exact: true }).first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: 'Edit event' })).toBeVisible();
+    // For a repeating event the second date is when the series ends
+    const ends = dialog.locator('input[type="date"]').nth(1);
+    await expect(ends).toHaveValue('2026-12-11');
+    await ends.fill('2026-12-13');
+    await dialog.getByRole('button', { name: 'Update' }).click();
+    const put = page.waitForRequest(
+      (r) => r.method() === 'PUT' && r.url().includes('/v1/calendar-events/conference'),
+    );
+    await page.getByRole('button', { name: 'All events in the series' }).click();
+    const ical = (await put).postDataJSON().ical;
+    expect(ical).toContain('RRULE:FREQ=DAILY;UNTIL=20261213');
+    expect(ical).toContain('DTSTART;VALUE=DATE:20261207');
+    expect(ical).toContain('DTEND;VALUE=DATE:20261208');
+  });
 });

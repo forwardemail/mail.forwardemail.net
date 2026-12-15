@@ -20,7 +20,7 @@
   import { sanitizeQuotedHtml } from '../utils/sanitize.js';
   import { i18n } from '../utils/i18n';
   import { Local } from '../utils/storage';
-  import { Remote } from '../utils/remote';
+  import { calendarBackendFor, type CalendarBackend } from '../backends/calendar';
   import { isDemoBlockedError } from '../utils/demo-mode';
   import { db } from '../utils/db';
   import { isValidEmail, normalizeEmail, recipientsToList } from '../utils/address';
@@ -49,6 +49,8 @@
     describeRecurrenceSpec,
     addExdateToMaster,
     endMasterBefore,
+    shiftWeekdays,
+    startSeriesAt,
     addOverrideToMaster,
     DEFAULT_RECURRENCE,
     type RecurrenceSpec,
@@ -62,6 +64,7 @@
     type TasksSortKey,
   } from '../stores/settingsStore';
   import { currentAccount } from '../stores/mailboxActions';
+  import { attendeesOfIcal, mergeEditedIcal, withoutMethod } from '../utils/ical-merge';
   import {
     applyPendingEventMutations as overlayPendingEventMutations,
     icalUid,
@@ -186,9 +189,6 @@
   let viewportWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1024);
 
   const MOBILE_BREAKPOINT = 768;
-  const MAX_PAGINATION_PAGES = 10_000;
-  const CALENDARS_PAGE_SIZE = 50;
-  const CALENDAR_EVENTS_PAGE_SIZE = 500;
   const getCalendarId = (cal: unknown) =>
     (cal as Record<string, unknown>)?.id ||
     (cal as Record<string, unknown>)?.calendar_id ||
@@ -223,51 +223,30 @@
   const getAllEventsCacheKey = (accountKey: string) => `calendar_events_${accountKey}_all`;
   const getCalendarPrefsKey = (accountKey: string) => `calendar_prefs_${accountKey}`;
 
-  const getCalendarsList = (response: unknown): unknown[] => {
-    if (Array.isArray(response)) return response;
-    return (
-      (response as { Result?: unknown[]; calendars?: unknown[] })?.Result ||
-      (response as { calendars?: unknown[] })?.calendars ||
-      []
-    );
+  /**
+   * Where this account's calendars are: the Forward Email API, or the
+   * account's own CalDAV server (src/backends/calendar.ts). The Calendar tab
+   * is only offered when there is one (capabilities.calendar).
+   */
+  const calendarBackend = (): CalendarBackend => {
+    const backend = calendarBackendFor(getAccountKey());
+    if (!backend) throw new Error('This account has no calendar');
+    return backend;
   };
 
-  const getCalendarEventsList = (response: unknown): unknown[] => {
-    if (Array.isArray(response)) return response;
-    return (
-      (response as { Result?: unknown[]; events?: unknown[] })?.Result ||
-      (response as { events?: unknown[] })?.events ||
-      []
-    );
+  const loadCalendarsList = async (requestId: number): Promise<unknown[] | null> => {
+    const isCurrent = () => requestId === loadRequestId;
+    const list = await calendarBackend().listCalendars({ isCurrent });
+    return isCurrent() ? list : null;
   };
 
-  const loadPaginatedCalendarResource = async (
+  const loadEventsList = async (
     requestId: number,
-    endpoint: 'Calendars' | 'CalendarEvents',
-    params: Record<string, unknown>,
-    pageSize: number,
-    getList: (response: unknown) => unknown[],
+    calendarId: string | null,
   ): Promise<unknown[] | null> => {
-    const items: unknown[] = [];
-
-    for (let page = 1; page < MAX_PAGINATION_PAGES; page += 1) {
-      const response = await Remote.request(endpoint, {
-        ...params,
-        page,
-        limit: pageSize,
-      });
-
-      if (requestId !== loadRequestId) return null;
-
-      const batch = getList(response);
-      items.push(...batch);
-
-      if (batch.length < pageSize) {
-        break;
-      }
-    }
-
-    return items;
+    const isCurrent = () => requestId === loadRequestId;
+    const list = await calendarBackend().listEvents(calendarId, { isCurrent });
+    return isCurrent() ? list : null;
   };
 
   // Map Apple CalDAV internal constants to user-friendly display names
@@ -448,6 +427,9 @@
     _editingRawDescription: false,
   });
 
+  // The edit form as it opened, to tell what the user changed from what
+  // the occurrence they opened already said (see updateEvent).
+  let editEventOpened: typeof editEvent | null = $state.raw(null);
   let editEvent = $state({
     id: '',
     calendarId: '',
@@ -1144,7 +1126,10 @@
     const tzParam = useTzid ? `;TZID=${escape(timezone as string)}` : '';
     let dtstartLine: string;
     let dtendLine: string;
+    // DTSTART's date or wall-clock time as written, for the rule's weekday.
+    let startLiteral: string | undefined;
     if (allDay && event.startValue && event.endValue) {
+      startLiteral = event.startValue;
       // RFC 5545 §3.8.2.4/§3.8.2.2: all-day events use date-only values and an
       // *exclusive* DTEND (the day after the last day). No TZID/VTIMEZONE.
       dtstartLine = `DTSTART;VALUE=DATE:${event.startValue}`;
@@ -1162,6 +1147,7 @@
         : formatICalDate(end);
       dtstartLine = `DTSTART${tzParam}:${dtstart}`;
       dtendLine = `DTEND${tzParam}:${dtend}`;
+      if (useTzid) startLiteral = dtstart;
     }
     const eventUid = uid || `${Date.now()}@forwardemail.net`;
     const lines = [
@@ -1191,7 +1177,14 @@
     // '' for mode==='none' and the rawRrule verbatim for mode==='custom'
     // so unrecognized rules round-trip unchanged.
     if (recurrence && recurrence.mode !== 'none') {
-      const rruleLine = buildRrule(recurrence, start ? new Date(start) : null);
+      // An event kept in UTC ends, and falls on its weekday, in UTC, not
+      // in the zone of the device it was saved on.
+      const ruleZone = useTzid ? (timezone as string) : !allDay && timezone === 'UTC' ? 'UTC' : '';
+      const rruleLine = buildRrule(recurrence, start ? new Date(start) : null, {
+        allDay,
+        timezone: ruleZone || undefined,
+        startValue: startLiteral,
+      });
       if (rruleLine) lines.push(rruleLine);
     }
     if (organizer) lines.push(`ORGANIZER;CN=${escape(organizer)}:mailto:${organizer}`);
@@ -1355,34 +1348,47 @@
     return negative ? total : 0;
   };
 
+  // The file is the event as the server holds it, so a repeating event keeps
+  // its rule and its changed or skipped days, and an all-day one stays all
+  // day. One occurrence exports its whole series. Only an event with nothing
+  // stored is written out again from what the list knows.
   const exportEventAsICS = (event: Record<string, unknown> | undefined) => {
     if (!event) return;
-    const icalContent = isTaskEvent(event)
-      ? generateICalTodo({
-          summary: event.title as string,
-          description: (event.description as string) || '',
-          location: (event.location as string) || '',
-          url: (event.url as string) || '',
-          timezone: (event.timezone as string) || getDefaultTimezone(),
-          start: event.start as string,
-          due: (event.end as string) || (event.start as string),
-          uid: event.id as string,
-          status: (event.status as string) || '',
-          completedAt: (event.completedAt as string) || '',
-          percentComplete: Number(event.percentComplete) || 0,
-        })
-      : generateICalEvent({
-          summary: event.title as string,
-          description: (event.description as string) || '',
-          location: (event.location as string) || '',
-          url: (event.url as string) || '',
-          timezone: (event.timezone as string) || getDefaultTimezone(),
-          attendees: (event.attendees as string) || '',
-          start: event.start as string,
-          end: event.end as string,
-          uid: event.id as string,
-          reminder: Number(event.notify) || 0,
-        });
+    const seriesId = String(event.id || '').split('::')[0];
+    const series = (allEvents || []).find(
+      (ev) =>
+        String((ev as Record<string, unknown>).id || (ev as Record<string, unknown>).uid || '') ===
+        seriesId,
+    ) as Record<string, unknown> | undefined;
+    const stored = storedIcalOf(series) || storedIcalOf(event);
+    const icalContent = stored
+      ? withoutMethod(stored)
+      : isTaskEvent(event)
+        ? generateICalTodo({
+            summary: event.title as string,
+            description: (event.description as string) || '',
+            location: (event.location as string) || '',
+            url: (event.url as string) || '',
+            timezone: (event.timezone as string) || getDefaultTimezone(),
+            start: event.start as string,
+            due: (event.end as string) || (event.start as string),
+            uid: event.id as string,
+            status: (event.status as string) || '',
+            completedAt: (event.completedAt as string) || '',
+            percentComplete: Number(event.percentComplete) || 0,
+          })
+        : generateICalEvent({
+            summary: event.title as string,
+            description: (event.description as string) || '',
+            location: (event.location as string) || '',
+            url: (event.url as string) || '',
+            timezone: (event.timezone as string) || getDefaultTimezone(),
+            attendees: (event.attendees as string) || '',
+            start: event.start as string,
+            end: event.end as string,
+            uid: event.id as string,
+            reminder: Number(event.notify) || 0,
+          });
     const filename = ((event.title as string) || 'event').replace(/[^a-z0-9]/gi, '_');
     downloadFile(icalContent, `${filename}.ics`, 'text/calendar;charset=utf-8');
     toasts?.show?.(isTaskEvent(event) ? 'Task exported' : 'Event exported', 'success');
@@ -1595,23 +1601,18 @@
 
         if (existing) {
           try {
-            const payload = {
-              id: (existing as Record<string, unknown>).id,
-              calendar_id: calendarId,
-              ical: icalPayload,
-            };
-            await Remote.request('CalendarEventUpdate', payload, {
-              method: 'PUT',
-              pathOverride: `/v1/calendar-events/${(existing as Record<string, unknown>).id}`,
-            });
+            await calendarBackend().updateEvent(
+              String((existing as Record<string, unknown>).id),
+              String(calendarId),
+              icalPayload,
+            );
             updated++;
           } catch (err) {
             console.error('Failed to update event:', err);
           }
         } else {
           try {
-            const payload = { calendar_id: calendarId, ical: icalPayload };
-            await Remote.request('CalendarEventCreate', payload, { method: 'POST' });
+            await calendarBackend().createEvent(String(calendarId), icalPayload);
             imported++;
           } catch (err) {
             console.error('Failed to create event:', err);
@@ -1707,8 +1708,19 @@
 
   const getCalendarById = (id: string) => calendars.find((c) => getCalendarId(c) === id);
 
-  const resolveActiveCalendarId = () =>
-    activeCalendarId || selectedCalendarIds[0] || getCalendarId(calendars[0]) || '';
+  // A calendar the server lets this account read and not change: one
+  // someone shared to look at, or a subscribed one (CalDAV accounts).
+  const isReadOnlyCalendar = (cal: unknown) =>
+    (cal as Record<string, unknown> | null)?.read_only === true;
+
+  // Where a new event goes. Not a calendar that cannot take one, while
+  // there is another that can.
+  const resolveActiveCalendarId = () => {
+    const wanted = activeCalendarId || selectedCalendarIds[0] || getCalendarId(calendars[0]) || '';
+    if (!isReadOnlyCalendar(getCalendarById(wanted))) return wanted;
+    const writable = calendars.find((cal) => !isReadOnlyCalendar(cal));
+    return (writable && getCalendarId(writable)) || wanted;
+  };
 
   const activeCalendar = () => getCalendarById(resolveActiveCalendarId());
 
@@ -2025,7 +2037,13 @@
         location: e.location || '',
         url: e.url || '',
         timezone: e.timezone || getDefaultTimezone(),
-        attendees: e.attendees || '',
+        // A server that only hands over the iCalendar text (CalDAV) has the
+        // attendees in it. Without them the form would open with none.
+        attendees:
+          e.attendees ||
+          (typeof e.ical === 'string' && /^ATTENDEE/im.test(e.ical)
+            ? attendeesOfIcal(e.ical).join(', ')
+            : ''),
         notify: e.notify || e.reminder || 0,
         componentType,
         allDay: allDayInfo.allDay,
@@ -2044,13 +2062,7 @@
     attempt = 1,
   ): Promise<void> => {
     try {
-      const list = await loadPaginatedCalendarResource(
-        requestId,
-        'CalendarEvents',
-        {},
-        CALENDAR_EVENTS_PAGE_SIZE,
-        getCalendarEventsList,
-      );
+      const list = await loadEventsList(requestId, null);
       if (!list || requestId !== loadRequestId) return;
       const mapped = applyPendingEventMutations(mapCalendarEvents(list));
       allEvents = mapped;
@@ -2088,13 +2100,7 @@
       return;
     }
     try {
-      const list = await loadPaginatedCalendarResource(
-        requestId,
-        'CalendarEvents',
-        { calendar_id: calendarId },
-        CALENDAR_EVENTS_PAGE_SIZE,
-        getCalendarEventsList,
-      );
+      const list = await loadEventsList(requestId, calendarId);
       if (!list || requestId !== loadRequestId) return;
       const mapped = applyPendingEventMutations(mapCalendarEvents(list, calendarId));
       allEvents = mapped;
@@ -2190,7 +2196,7 @@
     if (!name) return;
     savingCalendar = true;
     try {
-      const createdResponse = await Remote.request('CalendarCreate', {
+      const createdResponse = await calendarBackend().createCalendar({
         name,
         color: newCalendarColor,
       });
@@ -2262,14 +2268,7 @@
     persistCalendarPrefs(getAccountKey(), selectedCalendarIds).catch(() => {});
 
     try {
-      await Remote.request(
-        'CalendarDelete',
-        {},
-        {
-          method: 'DELETE',
-          pathOverride: `/v1/calendars/${encodeURIComponent(removedCalendarId)}`,
-        },
-      );
+      await calendarBackend().deleteCalendar(removedCalendarId);
       // Reconcile with the server in the background.
       fetchCalendars().catch(() => {});
     } catch (err: unknown) {
@@ -2317,13 +2316,7 @@
     }
 
     try {
-      const list = await loadPaginatedCalendarResource(
-        requestId,
-        'Calendars',
-        {},
-        CALENDARS_PAGE_SIZE,
-        getCalendarsList,
-      );
+      const list = await loadCalendarsList(requestId);
       if (!list || requestId !== loadRequestId) return;
       const finalList = Array.isArray(list) ? (list as unknown[]) : [];
       calendars = finalList;
@@ -2442,11 +2435,10 @@
   // a midnight→next-midnight timed block that visually spanned two days.
   const formatRangeForScheduleX = (e: Record<string, unknown>) => {
     if (e.allDay === true) {
-      const isRecurringInstance = Boolean(e.recurrenceOccurrence);
-      // Prefer the literal calendar dates parsed from the ICS (no tz day-shift).
-      // Recurring instances carry the master's dates, so derive per-occurrence.
-      let startDate = isRecurringInstance ? '' : String(e.allDayStart || '');
-      let endDate = isRecurringInstance ? '' : String(e.allDayEnd || '');
+      // The literal calendar dates parsed from the ICS (no tz day-shift). An
+      // occurrence of a series carries its own (see expandRecurringEvents).
+      let startDate = String(e.allDayStart || '');
+      let endDate = String(e.allDayEnd || '');
       if (!startDate) {
         const sd = toDate((e.start || e.startDate || e.start_time) as string);
         if (sd && !isNaN(sd.getTime())) startDate = localDateOf(sd);
@@ -2899,6 +2891,25 @@
   // rule alone still works: editing one occurrence (an override), deleting
   // one (an EXDATE), deleting it and the rest (an UNTIL), or the series.
   const isCustomRecurrence = $derived(editEvent.recurrence?.mode === 'custom');
+  // Such a rule is written back as it came, though, so a whole-series edit
+  // that leaves the date and time alone (a new title, place or note) is safe.
+  // Moving the series would need the rule moved with it.
+  const customSeriesUnmoved = $derived.by(() => {
+    const opened = editEventOpened;
+    if (!isCustomRecurrence || !opened || opened.id !== editEvent.id) return false;
+    const fields = [
+      'date',
+      'endDate',
+      'startTime',
+      'startMeridiem',
+      'endTime',
+      'endMeridiem',
+      'allDay',
+      'timezone',
+    ] as const;
+    return fields.every((name) => opened[name] === editEvent[name]);
+  });
+  const seriesSaveBlocked = $derived(isCustomRecurrence && !customSeriesUnmoved);
   const editRecurrenceText = $derived.by(() => {
     if (!editEventModal || !isEditingRecurringEvent) return '';
     const masterId = String(editEvent.id || '').split('::')[0];
@@ -2944,10 +2955,8 @@
 
   // When the user clicks Save or Delete on an expanded recurring
   // instance, surface the 3-button choice (this / this and following /
-  // all). "This and following" is wired but disabled — it requires two
-  // atomic PUTs (truncate master + create new series). See
-  // addExdateToMaster / addOverrideToMaster in utils/recurrence.ts for
-  // the supporting ICS mutation helpers.
+  // all). See addExdateToMaster, addOverrideToMaster, endMasterBefore and
+  // startSeriesAt in utils/recurrence.ts for the ICS changes behind each.
   let recurrenceEditPrompt = $state<{
     open: boolean;
     action: 'save' | 'delete' | null;
@@ -2959,7 +2968,7 @@
       return;
     }
     if (!isEditingRecurringEvent) {
-      if (action === 'save' && isCustomRecurrence) return;
+      if (action === 'save' && seriesSaveBlocked) return;
       if (action === 'save') updateEvent();
       else showDeleteConfirm = true;
       return;
@@ -3162,9 +3171,15 @@
       };
     }
 
+    // A repeating event's End date field is when the series ends (UNTIL),
+    // not when an occurrence ends: each occurrence is one day long here, and
+    // the merge keeps a longer stored length.
+    const recurringSingleDay =
+      !!form.recurrence && form.recurrence.mode !== 'none' && form.recurrence.mode !== 'custom';
+
     if (form.allDay) {
       const startDateStr = form.date;
-      const endDateStr = form.endDate || form.date;
+      const endDateStr = recurringSingleDay ? form.date : form.endDate || form.date;
       // Plain 'YYYY-MM-DD' comparison — lexicographic order is chronological.
       if (endDateStr < startDateStr)
         return { ok: false, error: 'End date must be on or after start date.' };
@@ -3194,10 +3209,7 @@
     if (!date || !startTime || !endTime || !startMeridiem || !endMeridiem) {
       return { ok: false, error: 'Start and end times are required.' };
     }
-    // Belt and suspenders: simple recurring events are single-day per occurrence
-    // even if an End date was somehow set (that input means UNTIL for them).
-    const recurringSingleDay =
-      !!form.recurrence && form.recurrence.mode !== 'none' && form.recurrence.mode !== 'custom';
+    // Simple recurring events are single-day per occurrence (see above)
     const endDateForEvent = recurringSingleDay ? date : endDate || date;
     const range = ensureEndAfterStart(
       date,
@@ -3353,9 +3365,10 @@
     const payload = { calendar_id: resolvedCalendarId, ical: icalData };
     let created: Record<string, unknown>;
     try {
-      created = (await Remote.request('CalendarEventCreate', payload, {
-        method: 'POST',
-      })) as Record<string, unknown>;
+      created = (await calendarBackend().createEvent(payload.calendar_id, payload.ical)) as Record<
+        string,
+        unknown
+      >;
     } catch (err) {
       if (pendingEventMutations.get(tempId)?.token !== token) {
         // The account changed while the request was out (resetCalendarState
@@ -3532,8 +3545,52 @@
       fullEvent.timezone ||
       fullEvent.attendees
     );
+    editEventOpened = $state.snapshot(editEvent) as typeof editEvent;
     editEventModal = true;
     showDeleteConfirm = false;
+  };
+
+  // The iCalendar text the server holds for an item, as last read or written.
+  const storedIcalOf = (item: Record<string, unknown> | undefined): string => {
+    const raw = item?.raw as Record<string, unknown> | undefined;
+    if (typeof raw?.ical === 'string') return raw.ical;
+    return typeof item?.ical === 'string' ? item.ical : '';
+  };
+
+  /** What the edit form would have written for event `id` had nothing been changed. */
+  const openedEventIcal = (id: string): string | undefined => {
+    const opened = editEventOpened;
+    if (!opened || opened.id !== id) return undefined;
+    const values = computeEventDateValues(opened);
+    if (!values.ok) return undefined;
+    try {
+      // A task the same way updateEvent writes one, so the only difference
+      // the merge sees is what the user changed.
+      if (opened.componentType === 'VTODO') {
+        return generateICalTodo({
+          summary: opened.title,
+          timezone: opened.timezone || getDefaultTimezone(),
+          start: values.values.startISO,
+          due: values.values.endISO,
+          startValue: values.values.startValue,
+          dueValue: values.values.endValue,
+          uid: id.includes('::') ? id.split('::')[0] : id,
+        });
+      }
+      return generateICalEvent({
+        summary: opened.title,
+        timezone: opened.timezone || getDefaultTimezone(),
+        start: values.values.startISO,
+        end: values.values.endISO,
+        uid: id.includes('::') ? id.split('::')[0] : id,
+        recurrence: opened.recurrence,
+        allDay: opened.allDay,
+        startValue: values.values.startValue,
+        endValue: values.values.endValue,
+      });
+    } catch {
+      return undefined;
+    }
   };
 
   const updateEvent = async () => {
@@ -3594,7 +3651,7 @@
             due: endISO,
             startValue: icalStartValue,
             dueValue: icalEndValue,
-            uid: id,
+            uid: id.includes('::') ? id.split('::')[0] : id,
             status: status || 'NEEDS-ACTION',
             completedAt: completedAt || '',
             percentComplete: Number(percentComplete) || 0,
@@ -3614,7 +3671,12 @@
             // UID and PUT path target the actual stored event.
             uid: id.includes('::') ? id.split('::')[0] : id,
             reminder: Number(notify) || 0,
-            recurrence: editEvent.recurrence,
+            // A weekly series moved to another day of the week repeats on
+            // that day, not on the one it was moved from.
+            recurrence:
+              editEventOpened && editEventOpened.id === id
+                ? shiftWeekdays(editEvent.recurrence, editEventOpened.date, editEvent.date)
+                : editEvent.recurrence,
             allDay: editEvent.allDay,
             startValue: icalStartValue,
             endValue: icalEndValue,
@@ -3625,9 +3687,32 @@
     }
     const persistId = id.includes('::') ? id.split('::')[0] : id;
 
+    // The form holds some of an event. The rest (its UID, the organizer,
+    // each attendee's answer, exception dates, edited occurrences, what
+    // another app added) is in the stored text, so the edit is written into
+    // that and not sent in place of it.
+    const storedEvent =
+      previousEvent ||
+      (allEvents.find(
+        (ev) =>
+          ((ev as Record<string, unknown>).id || (ev as Record<string, unknown>).uid) === persistId,
+      ) as Record<string, unknown> | undefined);
+    const storedIcal = storedIcalOf(storedEvent);
+    if (storedIcal) {
+      icalData = mergeEditedIcal(storedIcal, icalData, {
+        attendeesBefore: parseAttendeeList((storedEvent?.attendees as string) || ''),
+        // The form opened on one occurrence, with its date. For a series the
+        // change is what the user did to that, not that occurrence's date.
+        opened: openedEventIcal(id),
+      });
+    }
+
     // Apply the edit locally and close the modal right away. The PUT runs
     // below and restores the previous version if it fails.
     const patch = {
+      ...(storedIcal
+        ? { raw: { ...((storedEvent?.raw as Record<string, unknown>) || {}), ical: icalData } }
+        : {}),
       title,
       start: startISO,
       end: endISO,
@@ -3667,11 +3752,7 @@
 
     try {
       await serializeEventWrite(persistId, () =>
-        Remote.request(
-          'CalendarEventUpdate',
-          { id: persistId, calendar_id: calendarId, ical: icalData },
-          { method: 'PUT', pathOverride: `/v1/calendar-events/${persistId}` },
-        ),
+        calendarBackend().updateEvent(persistId, calendarId, icalData),
       );
       if (pendingEventMutations.get(id)?.token === token) {
         pendingEventMutations.delete(id);
@@ -3795,14 +3876,31 @@
       return;
     }
 
+    // Ticking a task off changes its status and nothing else: its alarms,
+    // its recurrence and the rest of the stored text stay as they are.
+    const storedIcal = storedIcalOf(task);
+    if (storedIcal) {
+      icalData = mergeEditedIcal(storedIcal, icalData, {
+        only: ['STATUS', 'PERCENT-COMPLETE', 'COMPLETED'],
+      });
+    }
+
     // Apply the change locally first so the checkbox responds instantly.
     // The server write runs below and rolls this back if it fails.
     const previous = {
       status: (task.status as string) || '',
       completedAt: (task.completedAt as string) || '',
       percentComplete: Number(task.percentComplete || 0),
+      ...(storedIcal ? { raw: task.raw } : {}),
     };
-    const patch = { status, completedAt, percentComplete };
+    const patch = {
+      status,
+      completedAt,
+      percentComplete,
+      ...(storedIcal
+        ? { raw: { ...((task.raw as Record<string, unknown>) || {}), ical: icalData } }
+        : {}),
+    };
     const token = ++pendingMutationToken;
     pendingEventMutations.set(taskId, { token, patch });
     allEvents = allEvents.map((ev) =>
@@ -3812,7 +3910,7 @@
     );
     applySelectedEvents();
     if (editEvent.id === taskId) {
-      editEvent = { ...editEvent, ...patch };
+      editEvent = { ...editEvent, status, completedAt, percentComplete };
     }
     persistEventsCache(calendarId);
     setError('');
@@ -3820,11 +3918,7 @@
 
     try {
       await serializeEventWrite(taskId, () =>
-        Remote.request(
-          'CalendarEventUpdate',
-          { id: taskId, calendar_id: calendarId, ical: icalData },
-          { method: 'PUT', pathOverride: `/v1/calendar-events/${taskId}` },
-        ),
+        calendarBackend().updateEvent(taskId, calendarId, icalData),
       );
       if (pendingEventMutations.get(taskId)?.token === token) {
         pendingEventMutations.delete(taskId);
@@ -3841,7 +3935,12 @@
         );
         applySelectedEvents();
         if (editEvent.id === taskId) {
-          editEvent = { ...editEvent, ...previous };
+          editEvent = {
+            ...editEvent,
+            status: previous.status,
+            completedAt: previous.completedAt,
+            percentComplete: previous.percentComplete,
+          };
         }
         persistEventsCache(calendarId);
       }
@@ -3885,11 +3984,7 @@
 
     try {
       await serializeEventWrite(persistId, () =>
-        Remote.request(
-          'CalendarEventDelete',
-          { calendar_id: calendarId },
-          { method: 'DELETE', pathOverride: `/v1/calendar-events/${persistId}` },
-        ),
+        calendarBackend().deleteEvent(persistId, calendarId),
       );
       if (pendingEventMutations.get(persistId)?.token === token) {
         pendingEventMutations.delete(persistId);
@@ -3977,6 +4072,203 @@
     await rewriteMaster(ctx, newIcal, 'Events deleted', 'Unable to delete events.');
   };
 
+  // "This and following events": the series ends before this occurrence and
+  // the rest becomes a series of its own (a new UID), with the edit written
+  // into it as into a whole series. The new series is created first and the
+  // old one shortened after, so a failure in between never loses the
+  // occurrences that follow: the new one is removed again.
+  const saveOccurrenceAndFollowing = async () => {
+    const ctx = resolveRecurrenceContext();
+    if (!ctx) {
+      setError('Could not resolve recurring event context.');
+      return;
+    }
+    const id = String(editEvent.id || '');
+    const head = endMasterBefore(ctx.masterIcal, ctx.occurrence);
+    if (!head) {
+      // The first occurrence: this and the following ones are all of them
+      recurrenceEditPrompt = { open: false, action: null };
+      return updateEvent();
+    }
+    if (!editEvent.title?.trim()) {
+      setError('Title is required.');
+      return;
+    }
+    const dateResult = computeEventDateValues(editEvent);
+    if (!dateResult.ok) {
+      setError(dateResult.error);
+      return;
+    }
+    const values = dateResult.values;
+    const uid =
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? `${crypto.randomUUID()}@forwardemail.net`
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}@forwardemail.net`;
+    const tail = startSeriesAt(ctx.masterIcal, ctx.occurrence, uid);
+    if (!tail) {
+      setError('Unable to update events.');
+      return;
+    }
+    // The rule as the rest of the series has it (what is left of a COUNT),
+    // unless the user changed it in the form.
+    const opened = editEventOpened && editEventOpened.id === id ? editEventOpened : null;
+    const ruleUnchanged =
+      opened && JSON.stringify(opened.recurrence) === JSON.stringify(editEvent.recurrence);
+    const left = parseRrule({ ical: tail });
+    // A changed rule keeps what is left of the count, unless the count is
+    // what the user changed.
+    const countKept =
+      editEvent.recurrence.ends === 'after' &&
+      opened?.recurrence.ends === 'after' &&
+      opened.recurrence.count === editEvent.recurrence.count &&
+      left.ends === 'after';
+    const recurrence = shiftWeekdays(
+      ruleUnchanged
+        ? left
+        : countKept
+          ? { ...editEvent.recurrence, count: left.count }
+          : editEvent.recurrence,
+      opened?.date || editEvent.date,
+      editEvent.date,
+    );
+    let rest: string;
+    try {
+      rest = mergeEditedIcal(
+        tail,
+        generateICalEvent({
+          summary: editEvent.title.trim(),
+          description: editEvent.description || '',
+          location: editEvent.location || '',
+          url: editEvent.url || '',
+          timezone: editEvent.timezone || getDefaultTimezone(),
+          attendees: editEvent.attendees || '',
+          start: values.startISO,
+          end: values.endISO,
+          uid,
+          reminder: Number(editEvent.notify) || 0,
+          recurrence,
+          allDay: editEvent.allDay,
+          startValue: values.startValue,
+          endValue: values.endValue,
+        }),
+        {
+          attendeesBefore: parseAttendeeList((ctx.master.attendees as string) || ''),
+          opened: openedEventIcal(id),
+        },
+      );
+    } catch (err) {
+      setError((err as Error)?.message || 'Unable to update events.');
+      return;
+    }
+
+    const calendarId = editEvent.calendarId || ctx.calendarId;
+    const previousRaw = (ctx.master.raw as Record<string, unknown> | undefined) || {};
+    const headRaw = { ...previousRaw, ical: head };
+    const tempId = `temp-${uid}`;
+    // The new series as the list holds one, from what it now says. Taken
+    // from the old series, it showed the old description, place and people
+    // until the next fetch, and an edit made meanwhile wrote them back.
+    const restEntry = mapCalendarEvents(
+      [
+        {
+          ...previousRaw,
+          id: tempId,
+          uid,
+          calendar_id: calendarId,
+          ical: rest,
+          summary: editEvent.title.trim(),
+          title: editEvent.title.trim(),
+          description: editEvent.description || '',
+          location: editEvent.location || '',
+          url: editEvent.url || '',
+          timezone: editEvent.timezone || getDefaultTimezone(),
+          attendees: editEvent.attendees || '',
+          notify: Number(editEvent.notify) || 0,
+          reminder: Number(editEvent.notify) || 0,
+          start: values.startISO,
+          end: values.endISO,
+          start_date: values.startISO,
+          end_date: values.endISO,
+          dtstart: values.startISO,
+          dtend: values.endISO,
+        },
+      ],
+      calendarId,
+    )[0] as Record<string, unknown>;
+    const token = ++pendingMutationToken;
+    pendingEventMutations.set(ctx.masterId, { token, patch: { raw: headRaw } });
+    pendingEventMutations.set(tempId, { token, patch: restEntry, insert: true, icalUid: uid });
+    const showBefore = () => {
+      pendingEventMutations.delete(ctx.masterId);
+      pendingEventMutations.delete(tempId);
+      allEvents = (allEvents || [])
+        .filter((ev) => (ev as Record<string, unknown>).id !== tempId)
+        .map((ev) => {
+          const e = ev as Record<string, unknown>;
+          return String(e.id || e.uid || '') === ctx.masterId ? { ...e, raw: previousRaw } : ev;
+        });
+      applySelectedEvents();
+      persistEventsCache(ctx.calendarId);
+    };
+    allEvents = [
+      ...(allEvents || []).map((ev) => {
+        const e = ev as Record<string, unknown>;
+        return String(e.id || e.uid || '') === ctx.masterId ? { ...e, raw: headRaw } : ev;
+      }),
+      restEntry,
+    ];
+    applySelectedEvents();
+    setError('');
+    editEventModal = false;
+    recurrenceEditPrompt = { open: false, action: null };
+    persistEventsCache(ctx.calendarId);
+
+    let created: Record<string, unknown>;
+    try {
+      created = (await calendarBackend().createEvent(calendarId, rest)) as Record<string, unknown>;
+    } catch (err) {
+      if (pendingEventMutations.get(tempId)?.token === token) showBefore();
+      if (!isDemoBlockedError(err)) {
+        setError((err as Error)?.message || 'Unable to update events.');
+      }
+      return;
+    }
+    // (the event itself, or wrapped as a list answer is)
+    if (created?.Result && typeof created.Result === 'object') {
+      created = created.Result as Record<string, unknown>;
+    }
+    const realId = String(created?.id || created?.uid || created?.event_id || tempId);
+    try {
+      await serializeEventWrite(ctx.masterId, () =>
+        calendarBackend().updateEvent(ctx.masterId, ctx.calendarId, head),
+      );
+    } catch (err) {
+      // The old series is as it was, so the new one would repeat its
+      // occurrences: take it away again.
+      await calendarBackend()
+        .deleteEvent(realId, calendarId)
+        .catch((cleanupErr) => console.warn('[Calendar] could not remove the split', cleanupErr));
+      if (pendingEventMutations.get(tempId)?.token === token) showBefore();
+      if (!isDemoBlockedError(err)) {
+        setError((err as Error)?.message || 'Unable to update events.');
+      }
+      return;
+    }
+    // The account changed while the requests were out
+    if (pendingEventMutations.get(tempId)?.token !== token) return;
+    pendingEventMutations.delete(ctx.masterId);
+    pendingEventMutations.delete(tempId);
+    allEvents = swapCreatedEvent(allEvents, tempId, realId, {
+      ...(restEntry.raw as Record<string, unknown>),
+      ...(created ? JSON.parse(JSON.stringify(created)) : {}),
+      ical: rest,
+    });
+    applySelectedEvents();
+    persistEventsCache(ctx.calendarId);
+    if (calendarId !== ctx.calendarId) persistEventsCache(calendarId);
+    setSuccess('Events updated');
+  };
+
   // Replace the master in allEvents with the updated ICS so re-expansion
   // sees the change, and close the dialogs right away. The server write
   // uses the same PUT as updateEvent and rolls back if it fails.
@@ -4005,11 +4297,7 @@
 
     try {
       await serializeEventWrite(ctx.masterId, () =>
-        Remote.request(
-          'CalendarEventUpdate',
-          { id: ctx.masterId, calendar_id: ctx.calendarId, ical: newIcal },
-          { method: 'PUT', pathOverride: `/v1/calendar-events/${ctx.masterId}` },
-        ),
+        calendarBackend().updateEvent(ctx.masterId, ctx.calendarId, newIcal),
       );
       if (pendingEventMutations.get(ctx.masterId)?.token === token) {
         pendingEventMutations.delete(ctx.masterId);
@@ -4051,29 +4339,62 @@
       setError('Title is required.');
       return;
     }
-    if (
-      !editEvent.date ||
-      !editEvent.startTime ||
-      !editEvent.endTime ||
-      !editEvent.startMeridiem ||
-      !editEvent.endMeridiem
-    ) {
-      setError('Date and times are required.');
-      return;
+    // A day of an all-day series stays whole days, as long as it was (the End
+    // date input is the series' end here, not this day's).
+    let wholeDays: { start: string; end: string } | undefined;
+    if (editEvent.allDay) {
+      if (!editEvent.date) {
+        setError('Date is required.');
+        return;
+      }
+      const span = (() => {
+        const opened = editEventOpened;
+        if (!opened?.allDay || !opened.date) return 0;
+        const raw = (findCalendarItemById(String(editEvent.id || '')) || {}) as Record<
+          string,
+          unknown
+        >;
+        const first = String(raw.allDayStart || opened.date);
+        const last = String(raw.allDayEnd || first);
+        const days = Math.round((Date.parse(last) - Date.parse(first)) / 86400000);
+        return Number.isFinite(days) && days > 0 ? days : 0;
+      })();
+      const [y, m, d] = editEvent.date.split('-').map(Number);
+      const lastDay = new Date(Date.UTC(y, m - 1, d + span)).toISOString().slice(0, 10);
+      const range = buildAllDayRange(editEvent.date, lastDay);
+      if (!range) {
+        setError('Invalid date.');
+        return;
+      }
+      wholeDays = { start: range.dtstart, end: range.dtend };
     }
-    const range = ensureEndAfterStart(
-      editEvent.date,
-      editEvent.startTime,
-      editEvent.startMeridiem,
-      editEvent.endTime,
-      editEvent.endMeridiem,
-      // Per-instance overrides are single-day; ignore the End date input
-      // (which represents UNTIL for the master, not this occurrence).
-      editEvent.date,
-    );
-    if (!range) {
-      setError('End time must be after start time.');
-      return;
+    // Otherwise the day keeps or gets times.
+    let times: { start: Date; end: Date } | null = null;
+    if (!wholeDays) {
+      if (
+        !editEvent.date ||
+        !editEvent.startTime ||
+        !editEvent.endTime ||
+        !editEvent.startMeridiem ||
+        !editEvent.endMeridiem
+      ) {
+        setError('Date and times are required.');
+        return;
+      }
+      times = ensureEndAfterStart(
+        editEvent.date,
+        editEvent.startTime,
+        editEvent.startMeridiem,
+        editEvent.endTime,
+        editEvent.endMeridiem,
+        // Per-instance overrides are single-day; ignore the End date input
+        // (which represents UNTIL for the master, not this occurrence).
+        editEvent.date,
+      );
+      if (!times) {
+        setError('End time must be after start time.');
+        return;
+      }
     }
     try {
       const newIcal = addOverrideToMaster(ctx.masterIcal, ctx.occurrence, {
@@ -4081,15 +4402,12 @@
         description: editEvent.description || '',
         location: editEvent.location || '',
         url: editEvent.url || '',
-        start: range.start,
-        end: range.end,
+        start: times?.start ?? ctx.occurrence,
+        end: times?.end ?? ctx.occurrence,
+        allDay: wholeDays,
         reminderMinutes: Number(editEvent.notify) || 0,
       });
-      await Remote.request(
-        'CalendarEventUpdate',
-        { id: ctx.masterId, calendar_id: ctx.calendarId, ical: newIcal },
-        { method: 'PUT', pathOverride: `/v1/calendar-events/${ctx.masterId}` },
-      );
+      await calendarBackend().updateEvent(ctx.masterId, ctx.calendarId, newIcal);
       // The server has the override now, so close both dialogs before the
       // local re-expansion below. Anything that throws past this point must
       // not leave a stale dialog over a change that already went through.
@@ -4117,14 +4435,16 @@
   const applyRecurrenceChoice = (choice: 'this' | 'following' | 'all') => {
     const action = recurrenceEditPrompt.action;
     if (choice === 'following') {
-      // Saving "this and following" is not implemented yet.
       if (action === 'delete') return deleteOccurrenceAndFollowing();
+      if (action === 'save' && !isCustomRecurrence && editEvent.componentType !== 'VTODO') {
+        return saveOccurrenceAndFollowing();
+      }
       return;
     }
     if (action === 'save') {
       if (choice === 'this') return saveOccurrenceOverride();
       if (choice === 'all') {
-        if (isCustomRecurrence) return;
+        if (seriesSaveBlocked) return;
         recurrenceEditPrompt = { open: false, action: null };
         return updateEvent();
       }
@@ -4703,7 +5023,9 @@
                 {#each calendars as cal}
                   {@const calId = getCalendarId(cal)}
                   {#if calId}
-                    <Select.Item value={calId as string}>{getCalendarLabel(cal)}</Select.Item>
+                    <Select.Item value={calId as string} disabled={isReadOnlyCalendar(cal)}>
+                      {getCalendarLabel(cal)}{isReadOnlyCalendar(cal) ? ' (read-only)' : ''}
+                    </Select.Item>
                   {/if}
                 {/each}
               </Select.Content>
@@ -5159,8 +5481,9 @@
             </div>
             <div class="mt-1">
               {#if isCustomRecurrence}
-                This repeat rule can't be changed here yet. You can still edit or delete this event,
-                or delete it and the events after it.
+                This repeat rule can't be changed here. You can still edit or delete this event,
+                delete it and the events after it, or change the title, place or notes of the whole
+                series as long as its date and time stay the same.
               {:else}
                 Saving asks whether to change only this occurrence or every event in the series.
               {/if}
@@ -5188,7 +5511,9 @@
                 {#each calendars as cal}
                   {@const calId = getCalendarId(cal)}
                   {#if calId}
-                    <Select.Item value={calId as string}>{getCalendarLabel(cal)}</Select.Item>
+                    <Select.Item value={calId as string} disabled={isReadOnlyCalendar(cal)}>
+                      {getCalendarLabel(cal)}{isReadOnlyCalendar(cal) ? ' (read-only)' : ''}
+                    </Select.Item>
                   {/if}
                 {/each}
               </Select.Content>
@@ -5642,14 +5967,14 @@
             {/if}
             <Button
               onclick={() => promptRecurrenceEdit('save')}
-              disabled={isCustomRecurrence && !isEditingRecurringEvent}
+              disabled={seriesSaveBlocked && !isEditingRecurringEvent}
             >
               Update
             </Button>
           {:else}
             <Button
               onclick={() => promptRecurrenceEdit('save')}
-              disabled={isCustomRecurrence && !isEditingRecurringEvent}
+              disabled={seriesSaveBlocked && !isEditingRecurringEvent}
             >
               Update
             </Button>
@@ -5699,7 +6024,7 @@
         <Button variant="outline" onclick={() => applyRecurrenceChoice('this')}>
           {recurrenceEditPrompt.action === 'delete' ? 'Only this event' : 'This event'}
         </Button>
-        {#if recurrenceEditPrompt.action === 'delete'}
+        {#if recurrenceEditPrompt.action === 'delete' || (!isCustomRecurrence && editEvent.componentType !== 'VTODO')}
           <Button variant="outline" onclick={() => applyRecurrenceChoice('following')}>
             This and following events
           </Button>
@@ -5709,17 +6034,24 @@
               <Button variant="outline" disabled class="w-full">This and following events</Button>
             </Tooltip.Trigger>
             <Tooltip.Content>
-              <p>Coming soon: splits the series at this occurrence.</p>
+              <p>
+                {isCustomRecurrence
+                  ? 'This repeat rule can only be changed in the app that created it.'
+                  : 'A task is changed one occurrence or the whole series at a time.'}
+              </p>
             </Tooltip.Content>
           </Tooltip.Root>
         {/if}
-        {#if recurrenceEditPrompt.action === 'save' && isCustomRecurrence}
+        {#if recurrenceEditPrompt.action === 'save' && seriesSaveBlocked}
           <Tooltip.Root>
             <Tooltip.Trigger class="w-full">
               <Button disabled class="w-full">All events in the series</Button>
             </Tooltip.Trigger>
             <Tooltip.Content>
-              <p>This repeat rule can only be changed in the app that created it.</p>
+              <p>
+                This repeat rule comes from another app. The whole series can get a new title, place
+                or notes here, but moving it has to be done in that app.
+              </p>
             </Tooltip.Content>
           </Tooltip.Root>
         {:else}

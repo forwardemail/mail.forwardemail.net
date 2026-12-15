@@ -14,16 +14,19 @@
  * Caveats:
  *   - Window-bounded: callers must supply a [windowStart, windowEnd]
  *     range. We never expand an unbounded RRULE for all eternity.
- *   - rrule.js handles DST transitions for floating-time RRULEs but
- *     events with TZID parameters need their VTIMEZONE to be in the ICS
- *     (which iCloud and Google Calendar both include). The backend's
- *     prepare-ics.js ensures VTIMEZONE is present.
+ *   - rrule.js gives each occurrence of a zoned or floating series back
+ *     with its UTC fields set to the wall-clock on this device (10:00 in
+ *     Berlin comes back as 10:00Z in Berlin and 04:00Z in New York).
+ *     expandRecurringMaster turns those into real instants; a series in
+ *     UTC or of whole days comes back as it is. Zone names are resolved
+ *     with the runtime's own zone data (Intl), not the VTIMEZONE.
  *   - "This and following" series splits aren't implemented here.
  *   - Set `localStorage['debug:recurrence'] = '1'` to log expansion
  *     timing and override merging.
  */
 
 import { rrulestr, type RRule, type RRuleSet } from 'rrule';
+import { zoneOffsetMinutes } from './ical-datetime';
 
 const debug = (...args: unknown[]) => {
   try {
@@ -59,6 +62,11 @@ export interface ExpandedInstance {
   start: Date;
   end: Date;
   isOverride: boolean;
+  /**
+   * Whole days, with `start` and `end` at UTC midnight (`end` exclusive).
+   * Their calendar dates are the UTC ones, whatever zone the device is in.
+   */
+  allDay: boolean;
   // What an edited occurrence says about itself. An override is a whole
   // event of its own, so a property it leaves out is empty, not inherited.
   overrideFields?: { title?: string; description: string; location: string; url: string };
@@ -154,12 +162,29 @@ function ownProps(lines: string[]): string[] {
   return out;
 }
 
+/** The zone a TZID parameter names, or '' when the line has none. */
+function tzidOf(line: string): string {
+  const colon = line.indexOf(':');
+  const head = colon === -1 ? line : line.slice(0, colon);
+  const match = /;TZID=("[^"]*"|[^;:]+)/i.exec(head);
+  return match ? match[1].replace(/^"|"$/g, '') : '';
+}
+
+/**
+ * The instant a wall-clock in `tzid` names, or null when the runtime does
+ * not know the zone. Worked out twice so a time near a change to or from
+ * summer time settles.
+ */
+function zonedInstant(tzid: string, wall: number): Date | null {
+  const first = zoneOffsetMinutes(tzid, new Date(wall));
+  if (first === null) return null;
+  const second = zoneOffsetMinutes(tzid, new Date(wall - first * 60000)) ?? first;
+  return new Date(wall - second * 60000);
+}
+
 // Parse a CalDAV date or datetime value (local floating, UTC, or
-// TZID-anchored) into a JS Date. We treat TZID-anchored times as if
-// they were in the local timezone for display purposes — full TZID
-// resolution would require ical.js's VTIMEZONE parser. The underlying
-// ICS preserves the original, so most events round-trip correctly even
-// without full TZID resolution.
+// TZID-anchored) into a JS Date. A TZID time is read in that zone; a zone
+// the runtime does not know is read as this device's, as a floating time is.
 function parseIcalDate(line: string | undefined): Date | null {
   if (!line) return null;
   const value = getPropValue(line);
@@ -175,12 +200,54 @@ function parseIcalDate(line: string | undefined): Date | null {
   const year = Number(yy);
   const month = Number(mm) - 1;
   const day = Number(dd);
-  if (hh === undefined) return new Date(year, month, day);
+  // A whole day is UTC midnight here, as the series' days are once expanded
+  // (see toRruleDtstartLine). Read as this device's midnight, an edited day
+  // of an all-day series matched no day of it outside UTC and was dropped.
+  if (hh === undefined) return new Date(Date.UTC(year, month, day));
   const hour = Number(hh);
   const min = Number(mi);
   const sec = Number(ss);
   if (z === 'Z') return new Date(Date.UTC(year, month, day, hour, min, sec));
+  const tzid = tzidOf(line);
+  if (tzid) {
+    const zoned = zonedInstant(tzid, Date.UTC(year, month, day, hour, min, sec));
+    if (zoned) return zoned;
+  }
   return new Date(year, month, day, hour, min, sec);
+}
+
+/** An instant as the wall-clock in `tzid`, written into the UTC fields of a Date. */
+function wallIn(tzid: string, at: Date): Date | null {
+  const offset = zoneOffsetMinutes(tzid, at);
+  return offset === null ? null : new Date(at.getTime() + offset * 60000);
+}
+
+/** A wall-clock in the UTC fields of a Date, as an iCalendar value without a zone. */
+const icsWall = (wall: Date) => wall.toISOString().replace(/[-:]/g, '').slice(0, 15);
+
+/**
+ * An EXDATE or RDATE line of a series in `tzid`, with its values as that
+ * zone's wall-clock and no zone of its own. A value without a zone is taken
+ * as already in the series' zone, which is what the servers that write them
+ * mean.
+ */
+function floatingIn(tzid: string, line: string): string {
+  const colon = line.indexOf(':');
+  if (colon === -1 || /;VALUE=PERIOD/i.test(line.slice(0, colon))) return line;
+  const head = line.slice(0, colon).replace(/;TZID=("[^"]*"|[^;:]+)/i, '');
+  const lineZone = tzidOf(line);
+  const values = getPropValue(line)
+    .split(',')
+    .map((raw) => {
+      const value = raw.trim();
+      const m = value.match(/^(\d{8}T\d{6})(Z?)$/);
+      if (!m) return value;
+      if (!m[2] && (!lineZone || lineZone === tzid)) return m[1];
+      const at = parseIcalDate(`X${lineZone && !m[2] ? `;TZID=${lineZone}` : ''}:${value}`);
+      const wall = at && wallIn(tzid, at);
+      return wall ? icsWall(wall) : m[1];
+    });
+  return `${head}:${values.join(',')}`;
 }
 
 /**
@@ -193,18 +260,17 @@ function parseIcalDate(line: string | undefined): Date | null {
 function toRruleDtstartLine(line: string): string {
   const value = getPropValue(line);
   if (!/^\d{8}$/.test(value)) return line;
-  const date = parseIcalDate(line);
-  if (!date) return line;
-  return `DTSTART:${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}T000000Z`;
+  return `DTSTART:${value}T000000Z`;
 }
 
 function parseExdates(lines: string[]): Date[] {
   const out: Date[] = [];
   for (const line of findAllProps(lines, 'EXDATE')) {
-    // EXDATE may have multiple comma-separated values.
+    // EXDATE may have multiple comma-separated values, all in the line's zone.
     const value = getPropValue(line);
+    const tzid = tzidOf(line);
     for (const v of value.split(',')) {
-      const d = parseIcalDate(`X:${v.trim()}`);
+      const d = parseIcalDate(`X${tzid ? `;TZID=${tzid}` : ''}:${v.trim()}`);
       if (d) out.push(d);
     }
   }
@@ -376,12 +442,37 @@ export function expandRecurringMaster(
   // Build the rule set text for rrule.js. It accepts a multi-line string
   // with DTSTART, RRULE, RDATE, EXDATE — same format the backend uses at
   // calendar-events.js:282-306.
-  const ruleLines = [
-    toRruleDtstartLine(dtstartLine!),
-    rruleLine,
-    ...findAllProps(master.lines, 'EXDATE'),
-    ...findAllProps(master.lines, 'RDATE'),
-  ].filter(Boolean) as string[];
+  // A series kept in a zone goes to rrule.js as that zone's wall-clock with
+  // no zone, and each occurrence is placed in the zone afterwards. Given the
+  // TZID, rrule.js converts every date it steps through with
+  // toLocaleString, which made a calendar of a few hundred such series take
+  // seconds to draw, on every change.
+  const startForm = detectIcsDateFormat(dtstartLine);
+  const zone =
+    startForm.zone === 'tzid' &&
+    startForm.tzid &&
+    zoneOffsetMinutes(startForm.tzid, dtstart) !== null
+      ? startForm.tzid
+      : '';
+  const ruleLines = (
+    zone
+      ? [
+          `DTSTART:${getPropValue(dtstartLine)}`,
+          rruleLine.replace(/UNTIL=(\d{8}T\d{6})Z/i, (whole, value) => {
+            const at = parseIcalDate(`X:${value}Z`);
+            const wall = at && wallIn(zone, at);
+            return wall ? `UNTIL=${icsWall(wall)}` : whole;
+          }),
+          ...findAllProps(master.lines, 'EXDATE').map((line) => floatingIn(zone, line)),
+          ...findAllProps(master.lines, 'RDATE').map((line) => floatingIn(zone, line)),
+        ]
+      : [
+          toRruleDtstartLine(dtstartLine!),
+          rruleLine,
+          ...findAllProps(master.lines, 'EXDATE'),
+          ...findAllProps(master.lines, 'RDATE'),
+        ]
+  ).filter(Boolean) as string[];
 
   let rruleSet;
   try {
@@ -403,15 +494,60 @@ export function expandRecurringMaster(
     return [];
   }
 
+  // rrule.js reads and returns a floating series as this device's
+  // wall-clock written into the UTC fields of a Date (see the top of the
+  // file), and a series in a zone (made floating above) as that zone's. The
+  // window goes in that way and the occurrences come back out of it; a
+  // series in UTC, or of whole days (made UTC above), needs neither. The
+  // zone's window is a day wider on each side, as its offset is not known
+  // until the dates are, and the occurrences outside are dropped after.
+  const wallClock = !zone && (startForm.zone === 'tzid' || startForm.zone === 'floating');
+  const DAY = 86_400_000;
+  const toRrule = (d: Date, widen: number) =>
+    zone
+      ? new Date((wallIn(zone, d) ?? d).getTime() + widen * DAY)
+      : wallClock
+        ? new Date(
+            Date.UTC(
+              d.getFullYear(),
+              d.getMonth(),
+              d.getDate(),
+              d.getHours(),
+              d.getMinutes(),
+              d.getSeconds(),
+            ),
+          )
+        : d;
+  const fromRrule = (d: Date) =>
+    zone
+      ? (zonedInstant(zone, d.getTime()) ?? d)
+      : wallClock
+        ? new Date(
+            d.getUTCFullYear(),
+            d.getUTCMonth(),
+            d.getUTCDate(),
+            d.getUTCHours(),
+            d.getUTCMinutes(),
+            d.getUTCSeconds(),
+          )
+        : d;
+
   // Window expansion — never run the rule unbounded.
   let occurrences: Date[] = [];
   try {
-    occurrences = rruleSet.between(
-      windowStart,
-      windowEnd,
-      true,
-      (_date, index) => index < MAX_INSTANCES_PER_SERIES,
-    );
+    occurrences = rruleSet
+      .between(
+        toRrule(windowStart, -1),
+        toRrule(windowEnd, 1),
+        true,
+        (_date, index) => index < MAX_INSTANCES_PER_SERIES,
+      )
+      .map(fromRrule);
+    if (zone) {
+      const from = windowStart.getTime();
+      const to = windowEnd.getTime();
+      occurrences = occurrences.filter((d) => d.getTime() >= from && d.getTime() <= to);
+    }
   } catch (err) {
     debug('rrulestr.between failed', err);
     return [];
@@ -432,12 +568,14 @@ export function expandRecurringMaster(
     if (ridDate) overrideMap.set(ridDate.getTime(), ov);
   }
 
+  const allDay = detectIcsDateFormat(dtstartLine).zone === 'date-only';
   const out: ExpandedInstance[] = [];
   for (const occurrence of occurrences) {
     const ovKey = occurrence.getTime();
     const override = overrideMap.get(ovKey);
     if (override) {
-      const ovStart = parseIcalDate(findProp(override.lines, 'DTSTART')) || occurrence;
+      const ovStartLine = findProp(override.lines, 'DTSTART');
+      const ovStart = parseIcalDate(ovStartLine) || occurrence;
       const ovEnd =
         parseIcalDate(findProp(override.lines, 'DTEND')) ||
         parseIcalDate(findProp(override.lines, 'DUE')) ||
@@ -451,6 +589,8 @@ export function expandRecurringMaster(
         start: ovStart,
         end: ovEnd,
         isOverride: true,
+        // An edited day of an all-day series may have been given times
+        allDay: ovStartLine ? detectIcsDateFormat(ovStartLine).zone === 'date-only' : allDay,
         overrideFields: {
           title: text('SUMMARY') || undefined,
           description: text('DESCRIPTION'),
@@ -469,6 +609,7 @@ export function expandRecurringMaster(
       start,
       end,
       isOverride: false,
+      allDay,
     });
   }
   debug(
@@ -542,6 +683,21 @@ export function expandRecurringEvents<T extends Record<string, unknown>>(
         recurrenceMasterId: inst.masterUid,
         recurrenceOccurrence: inst.occurrence.toISOString(),
         recurrenceIsOverride: inst.isOverride,
+        // Each day of an all-day series by its own dates (the last one
+        // inclusive, as the calendar takes them). Read from the instant in
+        // this device's zone, a day at UTC midnight is the evening before
+        // anywhere west of UTC.
+        ...(inst.allDay
+          ? {
+              allDay: true,
+              allDayStart: utcDateOf(inst.start),
+              allDayEnd: utcDateOf(
+                new Date(Math.max(inst.start.getTime(), inst.end.getTime() - 86400000)),
+              ),
+            }
+          : ev.allDay
+            ? { allDay: false, allDayStart: '', allDayEnd: '' }
+            : {}),
       } as unknown as T);
       expandedCount++;
     }
@@ -596,6 +752,10 @@ export interface RecurrenceSpec {
   until: string; // ISO date when ends === 'on' (date-only "YYYY-MM-DD")
   count: number; // when ends === 'after'
   rawRrule: string; // present when mode === 'custom' — preserve verbatim
+  // The rule's week start as it was read (Google writes WKST=SU). It decides
+  // which weeks an every-other-week rule with several days lands on, so it is
+  // written back as it came.
+  wkst?: string;
 }
 
 export const DEFAULT_RECURRENCE: RecurrenceSpec = {
@@ -609,6 +769,8 @@ export const DEFAULT_RECURRENCE: RecurrenceSpec = {
 };
 
 const WEEKDAY_TOKENS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
+
+const SUPPORTED_PARTS = new Set(['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'BYDAY', 'WKST']);
 
 /**
  * Map a JS Date's day-of-week to the RFC 5545 weekday token used in
@@ -628,7 +790,100 @@ export function jsDayToRfcWeekday(date: Date): string {
  *   user hasn't manually selected weekdays (RFC requires DTSTART's
  *   weekday to be in BYDAY for FREQ=WEEKLY).
  */
-export function buildRrule(spec: RecurrenceSpec, dtstart: Date | null): string {
+/** How the series' start is written, which decides how its end date is. */
+export interface RruleContext {
+  /** DTSTART is a plain date. */
+  allDay?: boolean;
+  /**
+   * The zone the series lives in: DTSTART's TZID, or 'UTC' for an event kept
+   * in UTC. Without one (and not all-day) the start was entered on this
+   * device and is written as UTC.
+   */
+  timezone?: string;
+  /**
+   * DTSTART's value as written (20261214 or 20261214T230000), when it is a
+   * plain date or a wall-clock time in `timezone`. Its date is the day the
+   * series starts on where it lives.
+   */
+  startValue?: string;
+}
+
+/**
+ * The weekday a series starts on, where it lives. The device's own zone
+ * gave the wrong day near midnight: Monday 23:00 in Los Angeles is Tuesday
+ * in UTC, so a weekly rule made on a UTC device said BYDAY=TU and the series
+ * repeated on Tuesdays.
+ */
+function startWeekday(dtstart: Date, ctx: RruleContext): string {
+  const literal = ctx.startValue?.match(/^(\d{4})(\d{2})(\d{2})/);
+  if (literal && (ctx.allDay || ctx.timezone)) {
+    return WEEKDAY_TOKENS[
+      new Date(Date.UTC(+literal[1], +literal[2] - 1, +literal[3])).getUTCDay()
+    ];
+  }
+  if (ctx.timezone) {
+    const offset = zoneOffsetMinutes(ctx.timezone, dtstart);
+    if (offset !== null) {
+      return WEEKDAY_TOKENS[new Date(dtstart.getTime() + offset * 60000).getUTCDay()];
+    }
+  }
+  // An all-day start without its date is this device's midnight; a timed one
+  // entered on this device is written in UTC, and its rule is read in UTC.
+  return ctx.allDay ? jsDayToRfcWeekday(dtstart) : WEEKDAY_TOKENS[dtstart.getUTCDay()];
+}
+
+/**
+ * UNTIL for an "ends on" date. It has the form RFC 5545 3.3.10 asks for given
+ * DTSTART: a plain date for an all-day series, else UTC. As UTC it is the last
+ * second of that date where the series lives, so the last occurrence is kept
+ * in any zone. (23:59:59 UTC, as written before, ends a series in Honolulu
+ * before its evening occurrence on that date.)
+ */
+function untilFor(ymd: string, ctx: RruleContext): string {
+  const m = ymd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  if (ctx.allDay) return `${m[1]}${m[2]}${m[3]}`;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]) - 1, Number(m[3])];
+  if (ctx.timezone) {
+    const wall = Date.UTC(y, mo, d, 23, 59, 59);
+    // The offset at the result, not at the wall-clock time read as UTC: the
+    // two differ on the day the clocks change.
+    const first = zoneOffsetMinutes(ctx.timezone, new Date(wall));
+    if (first !== null) {
+      const guess = wall - first * 60000;
+      const offset = zoneOffsetMinutes(ctx.timezone, new Date(guess)) ?? first;
+      return formatIcsDateUtc(new Date(wall - offset * 60000));
+    }
+  }
+  return formatIcsDateUtc(new Date(y, mo, d, 23, 59, 59));
+}
+
+/**
+ * The "ends on" date an UNTIL stands for, where the series lives. The
+ * inverse of untilFor.
+ */
+function untilDate(raw: string, dtstartLine: string | undefined): string {
+  const m = raw.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z?))?$/);
+  if (!m) return '';
+  const literal = `${m[1]}-${m[2]}-${m[3]}`;
+  // A plain date, a floating time, or 23:59:59 UTC (what this app wrote for
+  // every series before, meaning the date as written) is the date it says.
+  if (!m[4] || !m[7] || `${m[4]}${m[5]}${m[6]}` === '235959') return literal;
+  const at = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), +m[4], +m[5], +m[6]));
+  const fmt = detectIcsDateFormat(dtstartLine);
+  const offset = fmt.zone === 'tzid' && fmt.tzid ? zoneOffsetMinutes(fmt.tzid, at) : null;
+  const local =
+    offset !== null
+      ? new Date(at.getTime() + offset * 60000)
+      : new Date(Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()));
+  return `${local.getUTCFullYear()}-${pad2(local.getUTCMonth() + 1)}-${pad2(local.getUTCDate())}`;
+}
+
+export function buildRrule(
+  spec: RecurrenceSpec,
+  dtstart: Date | null,
+  ctx: RruleContext = {},
+): string {
   if (spec.mode === 'none') return '';
   if (spec.mode === 'custom') return spec.rawRrule || '';
 
@@ -661,22 +916,45 @@ export function buildRrule(spec: RecurrenceSpec, dtstart: Date | null): string {
     if (byday.length > 0) {
       parts.push(`BYDAY=${byday.join(',')}`);
     } else if (dtstart) {
-      parts.push(`BYDAY=${jsDayToRfcWeekday(dtstart)}`);
+      parts.push(`BYDAY=${startWeekday(dtstart, ctx)}`);
     }
+  }
+
+  if (spec.wkst && WEEKDAY_TOKENS.includes(spec.wkst as (typeof WEEKDAY_TOKENS)[number])) {
+    parts.push(`WKST=${spec.wkst}`);
   }
 
   if (spec.ends === 'after' && spec.count > 0) {
     parts.push(`COUNT=${Math.floor(spec.count)}`);
   } else if (spec.ends === 'on' && spec.until) {
-    // UNTIL must be in UTC for timed events ("Z" suffix). For floating
-    // times we emit at end-of-day UTC to make the rule inclusive of the
-    // user-picked date in any local timezone — small over-shoot but
-    // never under-shoots.
-    const ymd = spec.until.replace(/-/g, '');
-    parts.push(`UNTIL=${ymd}T235959Z`);
+    const until = untilFor(spec.until, ctx);
+    if (until) parts.push(`UNTIL=${until}`);
   }
 
   return `RRULE:${parts.join(';')}`;
+}
+
+/**
+ * The weekdays of a weekly rule after the series was moved from one date
+ * (YYYY-MM-DD) to another: each moves by as many days as the series did, so
+ * "Mondays and Wednesdays" moved a day later is "Tuesdays and Thursdays".
+ * Left as they were, a series moved from a Tuesday to a Wednesday had one
+ * Wednesday and then Tuesdays again.
+ */
+export function shiftWeekdays(spec: RecurrenceSpec, from: string, to: string): RecurrenceSpec {
+  if (spec.mode !== 'weekly' || !spec.byday?.length || !from || !to || from === to) return spec;
+  const days = Math.round(
+    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000,
+  );
+  if (!Number.isFinite(days) || days % 7 === 0) return spec;
+  const byday = spec.byday.map((token) => {
+    const at = WEEKDAY_TOKENS.indexOf(token as (typeof WEEKDAY_TOKENS)[number]);
+    return at === -1 ? token : WEEKDAY_TOKENS[(((at + days) % 7) + 7) % 7];
+  });
+  // In week order, as the rule is usually written
+  const order = (t: string) =>
+    (WEEKDAY_TOKENS.indexOf(t as (typeof WEEKDAY_TOKENS)[number]) + 6) % 7;
+  return { ...spec, byday: [...new Set(byday)].sort((a, b) => order(a) - order(b)) };
 }
 
 /**
@@ -705,15 +983,13 @@ export function parseRrule(event: Record<string, unknown> | undefined): Recurren
   }
 
   const freq = params.get('FREQ');
+  // Only what the form can show and write back. Anything else (a weekday
+  // filter on a daily or monthly rule, such as "the second Tuesday", a month
+  // or day of the month, RSCALE) is kept as it is: built again from the form
+  // it would lose that part and repeat on other days.
   const supportedShape =
-    !params.has('BYSETPOS') &&
-    !params.has('BYYEARDAY') &&
-    !params.has('BYWEEKNO') &&
-    !params.has('BYMONTH') &&
-    !params.has('BYHOUR') &&
-    !params.has('BYMINUTE') &&
-    !params.has('BYSECOND') &&
-    !params.has('BYMONTHDAY');
+    [...params.keys()].every((key) => SUPPORTED_PARTS.has(key)) &&
+    (!params.has('BYDAY') || freq === 'WEEKLY');
 
   if (!supportedShape) {
     spec.mode = 'custom';
@@ -738,6 +1014,9 @@ export function parseRrule(event: Record<string, unknown> | undefined): Recurren
       return spec;
   }
 
+  const wkst = (params.get('WKST') || '').toUpperCase();
+  if (wkst) spec.wkst = wkst;
+
   const interval = Number(params.get('INTERVAL') || '1');
   spec.interval = Number.isFinite(interval) && interval >= 1 ? Math.floor(interval) : 1;
 
@@ -761,10 +1040,7 @@ export function parseRrule(event: Record<string, unknown> | undefined): Recurren
     spec.count = Math.max(1, Number(params.get('COUNT')) || 1);
   } else if (params.has('UNTIL')) {
     spec.ends = 'on';
-    // UNTIL is YYYYMMDD or YYYYMMDDTHHMMSSZ — peel the date.
-    const raw = params.get('UNTIL') || '';
-    const m = raw.match(/^(\d{4})(\d{2})(\d{2})/);
-    spec.until = m ? `${m[1]}-${m[2]}-${m[3]}` : '';
+    spec.until = untilDate(params.get('UNTIL') || '', findProp(master.lines, 'DTSTART'));
   }
 
   return spec;
@@ -834,9 +1110,9 @@ export function describeRecurrenceSpec(spec: RecurrenceSpec, dtstart: Date | nul
 // (edit one occurrence). They preserve everything else byte-for-byte so
 // non-touched lines, VTIMEZONE blocks, and existing overrides round-trip.
 //
-// "This and following" for deletes ends the series before the occurrence
-// (endMasterBefore). Saving "this and following" (truncate the master and
-// start a new series) is not implemented.
+// "This and following" ends the series before the occurrence
+// (endMasterBefore); a save also starts the rest as a new series
+// (startSeriesAt).
 
 interface IcsDateFormat {
   zone: 'utc' | 'floating' | 'tzid' | 'date-only';
@@ -853,10 +1129,15 @@ function detectIcsDateFormat(line: string | undefined): IcsDateFormat {
   const semi = line.indexOf(';');
   if (semi !== -1 && semi < colon) {
     const params = line.slice(semi + 1, colon);
-    const tzMatch = params.match(/TZID=([^;]+)/i);
-    if (tzMatch) return { zone: 'tzid', tzid: tzMatch[1] };
+    const tzMatch = params.match(/TZID=("[^"]*"|[^;]+)/i);
+    if (tzMatch) return { zone: 'tzid', tzid: tzMatch[1].replace(/^"|"$/g, '') };
   }
   return { zone: 'floating' };
+}
+
+/** YYYY-MM-DD of an instant by its UTC fields. */
+function utcDateOf(d: Date): string {
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
 }
 
 function pad2(n: number): string {
@@ -894,14 +1175,28 @@ function formatOccurrenceForReference(occurrence: Date, referenceLine: string | 
       return formatIcsDateUtc(occurrence);
     case 'date-only':
       return formatIcsDateOnly(occurrence);
+    case 'tzid': {
+      // The wall-clock in the series' zone, whatever zone this device is in.
+      const offset = fmt.tzid ? zoneOffsetMinutes(fmt.tzid, occurrence) : null;
+      if (offset !== null) {
+        return formatIcsDateUtc(new Date(occurrence.getTime() + offset * 60000)).slice(0, -1);
+      }
+      return formatIcsDateFloating(occurrence);
+    }
     case 'floating':
-    case 'tzid':
-      // For TZID, full conversion would need the tz database. Best-effort
-      // floating format works when JS local TZ matches the master's TZID
-      // (true for all events created in webmail). Cross-zone TZID overrides
-      // are a known limitation.
       return formatIcsDateFloating(occurrence);
   }
+}
+
+/**
+ * The parameters a date in the master's form needs: its TZID, or VALUE=DATE
+ * for a plain date (RFC 5545 3.2.20: without it the value must be a
+ * date-time, and a strict server refuses it).
+ */
+function dateParams(fmt: IcsDateFormat): string {
+  if (fmt.zone === 'tzid' && fmt.tzid) return `;TZID=${fmt.tzid}`;
+  if (fmt.zone === 'date-only') return ';VALUE=DATE';
+  return '';
 }
 
 interface MasterLocations {
@@ -971,11 +1266,120 @@ export function addExdateToMaster(masterIcal: string, occurrence: Date): string 
 
   const fmt = detectIcsDateFormat(loc.dtstartLine);
   const value = formatOccurrenceForReference(occurrence, loc.dtstartLine);
-  const exdateLine =
-    fmt.zone === 'tzid' && fmt.tzid ? `EXDATE;TZID=${fmt.tzid}:${value}` : `EXDATE:${value}`;
+  const exdateLine = `EXDATE${dateParams(fmt)}:${value}`;
 
   const out = [...loc.lines];
   out.splice(loc.masterEnd, 0, exdateLine);
+  return out.join('\r\n') + '\r\n';
+}
+
+/**
+ * The rest of a series from the given occurrence on, as a series of its own
+ * under a new UID, for "Edit this and following events" (RFC 5545 has no
+ * way to change part of a series; Thunderbird and Apple Calendar split it
+ * the same way). It starts at the occurrence, keeps the rule, and has the
+ * exception dates and edited occurrences from that date on. A COUNT becomes
+ * what was left of it. The other half is endMasterBefore.
+ *
+ * Returns null when there is no series to read or nothing is left of it.
+ */
+export function startSeriesAt(masterIcal: string, occurrence: Date, uid: string): string | null {
+  const loc = locateMaster(masterIcal);
+  if (!loc || !loc.dtstartLine) return null;
+  const dtstart = parseIcalDate(loc.dtstartLine);
+  if (!dtstart) return null;
+  const inMaster = (i: number) => i > loc.masterStart && i < loc.masterEnd;
+  const rruleIdx = loc.lines.findIndex((l, i) => inMaster(i) && /^RRULE:/i.test(l));
+  if (rruleIdx === -1) return null;
+
+  const valueAt = (line: string, value: string) => `${line.slice(0, line.indexOf(':'))}:${value}`;
+  const keepFrom = (line: string, value: string) => {
+    const at = parseIcalDate(valueAt(line, value));
+    return !at || at.getTime() >= occurrence.getTime();
+  };
+
+  let rrule = loc.lines[rruleIdx];
+  const count = rrule.match(/(?:^RRULE:|;)COUNT=(\d+)/i);
+  if (count) {
+    // Occurrences the rule made before this one, skipped ones included:
+    // COUNT counts them too (RFC 5545 3.8.5.3).
+    const before = expandRecurringMaster(
+      [
+        'BEGIN:VCALENDAR',
+        'BEGIN:VEVENT',
+        'UID:count',
+        loc.dtstartLine,
+        rrule,
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n'),
+      dtstart,
+      new Date(occurrence.getTime() - 1),
+    ).filter((o) => o.occurrence.getTime() < occurrence.getTime()).length;
+    const left = Number(count[1]) - before;
+    if (left <= 0) return null;
+    rrule = rrule.replace(/COUNT=\d+/i, `COUNT=${left}`);
+  }
+
+  const lines = [...loc.lines];
+  // Lines of the series itself: an alarm inside it has a UID of its own
+  let nested = 0;
+  for (let i = loc.masterStart + 1; i < loc.masterEnd; i++) {
+    const line = lines[i];
+    const name = line.slice(0, line.search(/[;:]/)).toUpperCase();
+    if (name === 'BEGIN') nested += 1;
+    else if (name === 'END') nested -= 1;
+    if (nested > 0 || name === 'END') continue;
+    if (i === rruleIdx) lines[i] = rrule;
+    else if (name === 'UID') lines[i] = `UID:${uid}`;
+    else if (name === 'DTSTART') {
+      lines[i] = valueAt(line, formatOccurrenceForReference(occurrence, line));
+    } else if (name === 'DTEND' || name === 'DUE') {
+      const end = parseIcalDate(line);
+      if (end) {
+        const at = new Date(occurrence.getTime() + (end.getTime() - dtstart.getTime()));
+        lines[i] = valueAt(line, formatOccurrenceForReference(at, line));
+      }
+    } else if (name === 'EXDATE' || name === 'RDATE') {
+      const kept = getPropValue(line)
+        .split(',')
+        .filter((v) => keepFrom(line, v.trim()));
+      lines[i] = kept.length ? valueAt(line, kept.join(',')) : '';
+    }
+  }
+
+  // Edited occurrences: the ones from this date on come along, under the
+  // new UID. Everything outside the events (VTIMEZONE...) stays.
+  const out: string[] = [];
+  let buf: string[] | null = null;
+  let keep = true;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line === '') continue;
+    const upper = line.toUpperCase();
+    if (upper === 'BEGIN:VEVENT' && i !== loc.masterStart) {
+      buf = [line];
+      keep = true;
+      nested = 0;
+      continue;
+    }
+    if (buf) {
+      if (/^BEGIN:/i.test(line)) nested += 1;
+      else if (/^END:/i.test(line) && upper !== 'END:VEVENT') nested -= 1;
+      if (nested === 0 && /^UID[;:]/i.test(line)) buf.push(`UID:${uid}`);
+      else buf.push(line);
+      if (/^RECURRENCE-ID[;:]/i.test(line)) {
+        const rid = parseIcalDate(line);
+        if (rid && rid.getTime() < occurrence.getTime()) keep = false;
+      }
+      if (upper === 'END:VEVENT') {
+        if (keep) out.push(...buf);
+        buf = null;
+      }
+      continue;
+    }
+    out.push(line);
+  }
   return out.join('\r\n') + '\r\n';
 }
 
@@ -1017,6 +1421,19 @@ export function endMasterBefore(masterIcal: string, occurrence: Date): string | 
     .filter((p) => p && !/^(UNTIL|COUNT)=/i.test(p));
   const lines = [...loc.lines];
   lines[rruleIdx] = `RRULE:${[...parts, `UNTIL=${until}`].join(';')}`;
+  // UNTIL does not end extra dates (RDATE): those from the occurrence on go
+  // too, or they would still show, and twice after a split.
+  for (let i = loc.masterStart + 1; i < loc.masterEnd; i++) {
+    if (!/^RDATE[;:]/i.test(lines[i])) continue;
+    const head = lines[i].slice(0, lines[i].indexOf(':'));
+    const kept = getPropValue(lines[i])
+      .split(',')
+      .filter((v) => {
+        const at = parseIcalDate(`${head}:${v.trim()}`);
+        return !at || at.getTime() < occurrence.getTime();
+      });
+    lines[i] = kept.length ? `${head}:${kept.join(',')}` : '';
+  }
 
   // Drop overrides for occurrences the series no longer has
   const out: string[] = [];
@@ -1024,6 +1441,7 @@ export function endMasterBefore(masterIcal: string, occurrence: Date): string | 
   let dropBuf = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    if (line === '') continue;
     const upper = line.toUpperCase();
     if (upper === 'BEGIN:VEVENT' && i !== loc.masterStart) {
       buf = [line];
@@ -1055,6 +1473,11 @@ export interface OverridePayload {
   start: Date;
   end: Date;
   reminderMinutes?: number;
+  /**
+   * The occurrence is now whole days: YYYYMMDD, the end the day after the
+   * last (exclusive, as DTEND is). `start` and `end` are then not used.
+   */
+  allDay?: { start: string; end: string };
 }
 
 function escapeIcsText(val: string): string {
@@ -1094,23 +1517,26 @@ export function addOverrideToMaster(
 
   const ridValue = formatOccurrenceForReference(occurrence, loc.dtstartLine);
   const fmt = detectIcsDateFormat(loc.dtstartLine);
-  const ridLine =
-    fmt.zone === 'tzid' && fmt.tzid
-      ? `RECURRENCE-ID;TZID=${fmt.tzid}:${ridValue}`
-      : `RECURRENCE-ID:${ridValue}`;
+  // RECURRENCE-ID names the occurrence the way the master's DTSTART does.
+  const ridLine = `RECURRENCE-ID${dateParams(fmt)}:${ridValue}`;
 
-  // Format DTSTART/DTEND in the same zone as the master so the override
-  // round-trips correctly through every CalDAV client.
-  const dtstartValue = formatOccurrenceForReference(payload.start, loc.dtstartLine);
-  const dtendValue = formatOccurrenceForReference(payload.end, loc.dtstartLine);
-  const dtstartOut =
-    fmt.zone === 'tzid' && fmt.tzid
-      ? `DTSTART;TZID=${fmt.tzid}:${dtstartValue}`
-      : `DTSTART:${dtstartValue}`;
-  const dtendOut =
-    fmt.zone === 'tzid' && fmt.tzid
-      ? `DTEND;TZID=${fmt.tzid}:${dtendValue}`
-      : `DTEND:${dtendValue}`;
+  // DTSTART/DTEND in the same zone as the master, so the override round-trips
+  // through every CalDAV client. An occurrence made all-day is whole days;
+  // one given times in an all-day series is in UTC, since a plain date would
+  // lose the time.
+  let dtstartOut: string;
+  let dtendOut: string;
+  if (payload.allDay) {
+    dtstartOut = `DTSTART;VALUE=DATE:${payload.allDay.start}`;
+    dtendOut = `DTEND;VALUE=DATE:${payload.allDay.end}`;
+  } else if (fmt.zone === 'date-only') {
+    dtstartOut = `DTSTART:${formatIcsDateUtc(payload.start)}`;
+    dtendOut = `DTEND:${formatIcsDateUtc(payload.end)}`;
+  } else {
+    const params = dateParams(fmt);
+    dtstartOut = `DTSTART${params}:${formatOccurrenceForReference(payload.start, loc.dtstartLine)}`;
+    dtendOut = `DTEND${params}:${formatOccurrenceForReference(payload.end, loc.dtstartLine)}`;
+  }
 
   const dtstamp = formatIcsDateUtc(new Date());
   const overrideLines: string[] = [
@@ -1124,7 +1550,9 @@ export function addOverrideToMaster(
   if (payload.summary) overrideLines.push(`SUMMARY:${escapeIcsText(payload.summary)}`);
   if (payload.description) overrideLines.push(`DESCRIPTION:${escapeIcsText(payload.description)}`);
   if (payload.location) overrideLines.push(`LOCATION:${escapeIcsText(payload.location)}`);
-  if (payload.url) overrideLines.push(`URL:${escapeIcsText(payload.url)}`);
+  // URL is a URI, not TEXT (RFC 5545 3.8.4.6): a comma in it is not escaped,
+  // and it is read back as written. Only line breaks are taken out.
+  if (payload.url) overrideLines.push(`URL:${payload.url.replace(/[\r\n]+/g, '')}`);
   if (payload.reminderMinutes && payload.reminderMinutes > 0) {
     overrideLines.push(
       'BEGIN:VALARM',

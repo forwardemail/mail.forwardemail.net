@@ -305,6 +305,15 @@
           settings, then reload this page.
         </Alert.Description>
       </Alert.Root>
+    {:else if $filtersBlocked === 'nosieve'}
+      <Alert.Root data-testid="filters-no-sieve">
+        <AlertCircle class="h-4 w-4" />
+        <Alert.Description>
+          This mail server has no filter service this app can reach. Filters are kept on the server
+          with ManageSieve, on port 4190 of the incoming mail server, and this one did not answer
+          there.
+        </Alert.Description>
+      </Alert.Root>
     {:else if $filtersBlocked === 'catchall'}
       <Alert.Root>
         <AlertCircle class="h-4 w-4" />

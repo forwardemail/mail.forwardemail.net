@@ -8,11 +8,12 @@
   import { isTauriDesktop } from '../utils/platform.js';
   import { showNativeContactMenu } from '../utils/native-context-menu';
   import { adjacentContact, listArrowStep, opensContactMenu } from '../utils/contact-list-nav';
-  import { Remote } from '../utils/remote';
+  import { contactsBackendFor, type ContactsBackend } from '../backends/contacts';
   import { isDemoBlockedError } from '../utils/demo-mode';
   import { Local } from '../utils/storage';
   import { isValidEmail } from '../utils/address';
   import { generateVCard, newVCardUid } from '../utils/vcard-generate';
+  import { parseVCard, type ParsedVCard } from '../utils/vcard-parse';
   import {
     removeContactFromCache,
     upsertContactInCache,
@@ -84,6 +85,8 @@
     uid?: string;
     /** Original vCard content from the server — used for round-trip-safe saves. */
     _originalContent?: string;
+    /** In an address book the server lets this account read but not change. */
+    readOnly?: boolean;
   }
 
   interface Props {
@@ -151,8 +154,18 @@
   let vcardImportInput = $state<HTMLInputElement | undefined>(undefined);
   let lastAccount = Local.get('email') || '';
   let loadRequestId = 0;
-  const CONTACTS_PAGE_SIZE = 500;
   const activeEmail = $derived($currentAccount || Local.get('email') || '');
+
+  /**
+   * Where this account's contacts are: the Forward Email API, or the account's
+   * own CardDAV server (src/backends/contacts.ts). The Contacts tab is only
+   * offered when there is one (capabilities.contacts).
+   */
+  const contactsBackend = (): ContactsBackend => {
+    const backend = contactsBackendFor(activeEmail || Local.get('email') || '');
+    if (!backend) throw new Error('This account has no contacts');
+    return backend;
+  };
   const totalContacts = $derived(contacts.length);
   const filteredContacts = $derived(filtered.length);
   const hasSearchQuery = $derived((query || '').trim().length > 0);
@@ -292,89 +305,6 @@
     return colors[hash % colors.length];
   };
 
-  interface ParsedVCard {
-    name?: string;
-    emails: string[];
-    phones: string[];
-    notes?: string;
-    company?: string;
-    jobTitle?: string;
-    website?: string;
-    birthday?: string;
-    timezone?: string;
-    photo?: string;
-    address?: string;
-  }
-
-  const parseVCard = (content: string): ParsedVCard => {
-    if (!content) return { emails: [], phones: [] };
-    const parsed: ParsedVCard = { emails: [], phones: [] };
-    const rawLines = content.split(/\r?\n/);
-    const lines: string[] = [];
-    for (const line of rawLines) {
-      if (!line) continue;
-      if (/^[ \t]/.test(line) && lines.length) {
-        lines[lines.length - 1] += line.trimStart();
-      } else {
-        lines.push(line);
-      }
-    }
-    const unescapeText = (value: string): string =>
-      value.replace(/\\n/gi, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\');
-
-    for (const line of lines) {
-      const colonIndex = line.indexOf(':');
-      if (colonIndex === -1) continue;
-      const keyPart = line.slice(0, colonIndex);
-      const value = unescapeText(line.slice(colonIndex + 1));
-      // Strip vCard property group prefixes (e.g. "item1.TEL" → "TEL").
-      // iOS/macOS Contacts generates grouped properties like item1.TEL, item2.EMAIL, etc.
-      const rawKey = keyPart.split(';')[0].toUpperCase();
-      const key = rawKey.includes('.') ? rawKey.split('.').pop()! : rawKey;
-
-      if (key === 'FN' && !parsed.name) {
-        parsed.name = value;
-      } else if (key === 'N' && !parsed.name) {
-        const [last, first, additional, prefix, suffix] = value.split(';');
-        const parts = [prefix, first, additional, last, suffix].filter(Boolean);
-        if (parts.length) parsed.name = parts.join(' ').replace(/\s+/g, ' ').trim();
-      } else if (key === 'EMAIL') {
-        if (value) parsed.emails.push(value);
-      } else if (key === 'TEL') {
-        // Handle VALUE=uri format: "tel:+15551234567" → "+15551234567"
-        const phone = value.replace(/^tel:/i, '');
-        if (phone) parsed.phones.push(phone);
-      } else if (key === 'NOTE') {
-        parsed.notes = value;
-      } else if (key === 'ORG') {
-        parsed.company = value;
-      } else if (key === 'TITLE') {
-        parsed.jobTitle = value;
-      } else if (key === 'URL') {
-        parsed.website = value;
-      } else if (key === 'BDAY') {
-        if (value.length === 8) {
-          parsed.birthday = `${value.substring(0, 4)}-${value.substring(4, 6)}-${value.substring(6, 8)}`;
-        } else {
-          parsed.birthday = value;
-        }
-      } else if (key === 'TZ') {
-        parsed.timezone = value;
-      } else if (key === 'PHOTO') {
-        const typeMatch = keyPart.match(/TYPE=([^;:]+)/i);
-        const photoType = typeMatch ? typeMatch[1].toLowerCase() : 'png';
-        if (value) {
-          parsed.photo = value.startsWith('data:')
-            ? value
-            : `data:image/${photoType};base64,${value}`;
-        }
-      } else if (key === 'ADR') {
-        parsed.address = value;
-      }
-    }
-    return parsed;
-  };
-
   /**
    * Extract all distinct EMAIL values from an API response and its original
    * vCard. The structured API values are preferred, but the vCard fallback
@@ -471,16 +401,10 @@
           const payload = { content: vcardContent };
 
           if (existing) {
-            await Remote.request('ContactsUpdate', payload, {
-              method: 'PUT',
-              pathOverride: `/v1/contacts/${encodeURIComponent(existing.id || '')}`,
-            });
+            await contactsBackend().updateContact(existing.id || '', payload);
             updated++;
           } else {
-            await Remote.request('ContactsCreate', payload, {
-              method: 'POST',
-              pathOverride: '/v1/contacts',
-            });
+            await contactsBackend().createContact(payload);
             imported++;
           }
         } catch {
@@ -611,35 +535,10 @@
     navigate?.('/mailbox#search=' + encodeURIComponent(contact?.email || ''));
   };
 
-  const getContactsList = (response: unknown): unknown[] => {
-    if (Array.isArray(response)) return response;
-    return (
-      (response as { Result?: unknown[]; contacts?: unknown[] })?.Result ||
-      (response as { contacts?: unknown[] })?.contacts ||
-      []
-    );
-  };
-
   const loadAllContacts = async (requestId: number) => {
-    const allContacts: Record<string, unknown>[] = [];
-
-    for (let page = 1; page < 10_000; page += 1) {
-      const response = await Remote.request('Contacts', {
-        page,
-        limit: CONTACTS_PAGE_SIZE,
-      });
-
-      if (requestId !== loadRequestId) return null;
-
-      const pageContacts = getContactsList(response) as Record<string, unknown>[];
-      allContacts.push(...pageContacts);
-
-      if (pageContacts.length < CONTACTS_PAGE_SIZE) {
-        break;
-      }
-    }
-
-    return allContacts;
+    const isCurrent = () => requestId === loadRequestId;
+    const list = await contactsBackend().listContacts({ isCurrent });
+    return isCurrent() ? (list as Record<string, unknown>[] | null) : null;
   };
 
   const load = async () => {
@@ -675,6 +574,7 @@
           raw: c,
           uid: (c.uid as string) || undefined,
           _originalContent: (c.content as string) || '',
+          readOnly: c.read_only === true,
         };
       });
       contacts = mapped;
@@ -778,10 +678,10 @@
       };
       if (draft.id) {
         const id = draft.id;
-        const updated = (await Remote.request('ContactsUpdate', payload, {
-          method: 'PUT',
-          pathOverride: `/v1/contacts/${encodeURIComponent(id)}`,
-        })) as Record<string, unknown>;
+        const updated = (await contactsBackend().updateContact(id, payload)) as Record<
+          string,
+          unknown
+        >;
         const vcardData = parseVCard(updated?.content as string);
         const emails = getContactEmails(updated, vcardData);
         contacts = contacts.map((c) =>
@@ -812,14 +712,10 @@
         draft = selectedContact ? { ...selectedContact } : null;
         toasts?.show?.('Contact updated', 'success');
       } else {
-        const created = (await Remote.request(
-          'ContactsCreate',
-          { ...payload, uid: contactData.uid },
-          {
-            method: 'POST',
-            pathOverride: '/v1/contacts',
-          },
-        )) as Record<string, unknown>;
+        const created = (await contactsBackend().createContact({
+          ...payload,
+          uid: contactData.uid,
+        })) as Record<string, unknown>;
         const vcardData = parseVCard(created?.content as string);
         const emails = getContactEmails(created, vcardData);
         const mapped: Contact = {
@@ -907,10 +803,10 @@
       };
       if (modalMode === 'edit' && modalContact.id) {
         const id = modalContact.id;
-        const updated = (await Remote.request('ContactsUpdate', payload, {
-          method: 'PUT',
-          pathOverride: `/v1/contacts/${encodeURIComponent(id)}`,
-        })) as Record<string, unknown>;
+        const updated = (await contactsBackend().updateContact(id, payload)) as Record<
+          string,
+          unknown
+        >;
         const vcardData = parseVCard(updated?.content as string);
         const emails = getContactEmails(updated, vcardData);
         contacts = contacts.map((c) =>
@@ -942,14 +838,10 @@
         draft = selectedContact ? { ...selectedContact } : null;
         toasts?.show?.('Contact updated', 'success');
       } else {
-        const created = (await Remote.request(
-          'ContactsCreate',
-          { ...payload, uid: contactData.uid },
-          {
-            method: 'POST',
-            pathOverride: '/v1/contacts',
-          },
-        )) as Record<string, unknown>;
+        const created = (await contactsBackend().createContact({
+          ...payload,
+          uid: contactData.uid,
+        })) as Record<string, unknown>;
         const vcardData = parseVCard(created?.content as string);
         const emails = getContactEmails(created, vcardData);
         const mapped: Contact = {
@@ -1032,11 +924,7 @@
     cancelDelete();
 
     try {
-      await Remote.request(
-        'ContactsDelete',
-        {},
-        { method: 'DELETE', pathOverride: `/v1/contacts/${encodeURIComponent(targetId)}` },
-      );
+      await contactsBackend().deleteContact(targetId);
     } catch (err) {
       const httpStatus =
         (err as { status?: number })?.status || (err as { statusCode?: number })?.statusCode;
@@ -1439,7 +1327,8 @@
           <button
             type="button"
             role="menuitem"
-            class="flex w-full items-center px-2 py-1.5 text-sm text-destructive hover:bg-accent"
+            class="flex w-full items-center px-2 py-1.5 text-sm text-destructive hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
+            disabled={menuContact.readOnly}
             onclick={() => runContactMenuAction(openDeleteConfirm)}
           >
             <Trash2 class="mr-2 h-4 w-4" />
@@ -1560,6 +1449,7 @@
                 <DropdownMenu.Separator />
                 <DropdownMenu.Item
                   class="text-destructive"
+                  disabled={selectedContact?.readOnly}
                   onclick={() => openDeleteConfirm(selectedContact)}
                 >
                   <Trash2 class="mr-2 h-4 w-4" />
@@ -1571,100 +1461,110 @@
 
           <!-- Contact Form -->
           <Card.Root>
-            <Card.Content class="space-y-4 pt-6">
-              <div class="space-y-2">
-                <Label for="contact-name">Name</Label>
-                <Input id="contact-name" type="text" bind:value={draft.name} />
-              </div>
-              <div class="space-y-2">
-                <Label for="contact-email">Email</Label>
-                <Input id="contact-email" type="email" bind:value={draft.email} />
-              </div>
-              <div class="space-y-2">
-                <Label for="contact-phone">Phone</Label>
-                <Input id="contact-phone" type="tel" bind:value={draft.phone} />
-              </div>
-              <div class="space-y-2">
-                <Label for="contact-notes">Notes</Label>
-                <Textarea id="contact-notes" rows={4} bind:value={draft.notes} />
-              </div>
-
-              {#if draft.photo}
-                <Button variant="ghost" size="sm" onclick={removePhoto}>Remove photo</Button>
+            <Card.Content class="pt-6">
+              {#if selectedContact?.readOnly}
+                <p class="mb-4 text-sm text-muted-foreground" data-testid="contact-read-only">
+                  This contact is in an address book you can read but not change.
+                </p>
               {/if}
+              <fieldset
+                class="m-0 min-w-0 space-y-4 border-0 p-0"
+                disabled={selectedContact?.readOnly}
+              >
+                <div class="space-y-2">
+                  <Label for="contact-name">Name</Label>
+                  <Input id="contact-name" type="text" bind:value={draft.name} />
+                </div>
+                <div class="space-y-2">
+                  <Label for="contact-email">Email</Label>
+                  <Input id="contact-email" type="email" bind:value={draft.email} />
+                </div>
+                <div class="space-y-2">
+                  <Label for="contact-phone">Phone</Label>
+                  <Input id="contact-phone" type="tel" bind:value={draft.phone} />
+                </div>
+                <div class="space-y-2">
+                  <Label for="contact-notes">Notes</Label>
+                  <Textarea id="contact-notes" rows={4} bind:value={draft.notes} />
+                </div>
 
-              <input
-                id="contact-photo-upload"
-                type="file"
-                accept="image/*"
-                onchange={handlePhotoSelect}
-                class="hidden"
-              />
-
-              <!-- Optional Fields -->
-              <div class="border-t border-border pt-4">
-                <button
-                  type="button"
-                  class="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
-                  onclick={() => (optionalFieldsExpanded = !optionalFieldsExpanded)}
-                >
-                  {#if optionalFieldsExpanded}
-                    <ChevronDown class="h-4 w-4" />
-                  {:else}
-                    <ChevronRight class="h-4 w-4" />
-                  {/if}
-                  <span>Additional info</span>
-                  {#if !optionalFieldsExpanded && (draft.company || draft.jobTitle || draft.timezone || draft.website || draft.birthday || draft.address)}
-                    <span class="text-fg-link">*</span>
-                  {/if}
-                </button>
-
-                {#if optionalFieldsExpanded}
-                  <div class="mt-4 space-y-4">
-                    <div class="space-y-2">
-                      <Label for="contact-company">Company</Label>
-                      <Input id="contact-company" type="text" bind:value={draft.company} />
-                    </div>
-                    <div class="space-y-2">
-                      <Label for="contact-job">Job Title</Label>
-                      <Input id="contact-job" type="text" bind:value={draft.jobTitle} />
-                    </div>
-                    <div class="space-y-2">
-                      <Label for="contact-timezone">Time Zone</Label>
-                      <Input
-                        id="contact-timezone"
-                        type="text"
-                        placeholder="e.g., America/Chicago"
-                        bind:value={draft.timezone}
-                      />
-                    </div>
-                    <div class="space-y-2">
-                      <Label for="contact-website">Website</Label>
-                      <Input
-                        id="contact-website"
-                        type="url"
-                        placeholder="https://"
-                        bind:value={draft.website}
-                      />
-                    </div>
-                    <div class="space-y-2">
-                      <Label for="contact-birthday">Birthday</Label>
-                      <Input id="contact-birthday" type="date" bind:value={draft.birthday} />
-                    </div>
-                    <div class="space-y-2">
-                      <Label for="contact-address">Address</Label>
-                      <Input
-                        id="contact-address"
-                        type="text"
-                        placeholder="Street, City, State, ZIP"
-                        bind:value={draft.address}
-                      />
-                    </div>
-                  </div>
+                {#if draft.photo}
+                  <Button variant="ghost" size="sm" onclick={removePhoto}>Remove photo</Button>
                 {/if}
-              </div>
+
+                <input
+                  id="contact-photo-upload"
+                  type="file"
+                  accept="image/*"
+                  onchange={handlePhotoSelect}
+                  class="hidden"
+                />
+
+                <!-- Optional Fields -->
+                <div class="border-t border-border pt-4">
+                  <button
+                    type="button"
+                    class="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
+                    onclick={() => (optionalFieldsExpanded = !optionalFieldsExpanded)}
+                  >
+                    {#if optionalFieldsExpanded}
+                      <ChevronDown class="h-4 w-4" />
+                    {:else}
+                      <ChevronRight class="h-4 w-4" />
+                    {/if}
+                    <span>Additional info</span>
+                    {#if !optionalFieldsExpanded && (draft.company || draft.jobTitle || draft.timezone || draft.website || draft.birthday || draft.address)}
+                      <span class="text-fg-link">*</span>
+                    {/if}
+                  </button>
+
+                  {#if optionalFieldsExpanded}
+                    <div class="mt-4 space-y-4">
+                      <div class="space-y-2">
+                        <Label for="contact-company">Company</Label>
+                        <Input id="contact-company" type="text" bind:value={draft.company} />
+                      </div>
+                      <div class="space-y-2">
+                        <Label for="contact-job">Job Title</Label>
+                        <Input id="contact-job" type="text" bind:value={draft.jobTitle} />
+                      </div>
+                      <div class="space-y-2">
+                        <Label for="contact-timezone">Time Zone</Label>
+                        <Input
+                          id="contact-timezone"
+                          type="text"
+                          placeholder="e.g., America/Chicago"
+                          bind:value={draft.timezone}
+                        />
+                      </div>
+                      <div class="space-y-2">
+                        <Label for="contact-website">Website</Label>
+                        <Input
+                          id="contact-website"
+                          type="url"
+                          placeholder="https://"
+                          bind:value={draft.website}
+                        />
+                      </div>
+                      <div class="space-y-2">
+                        <Label for="contact-birthday">Birthday</Label>
+                        <Input id="contact-birthday" type="date" bind:value={draft.birthday} />
+                      </div>
+                      <div class="space-y-2">
+                        <Label for="contact-address">Address</Label>
+                        <Input
+                          id="contact-address"
+                          type="text"
+                          placeholder="Street, City, State, ZIP"
+                          bind:value={draft.address}
+                        />
+                      </div>
+                    </div>
+                  {/if}
+                </div>
+              </fieldset>
             </Card.Content>
-            {#if hasChanges}
+            {#if hasChanges && !selectedContact?.readOnly}
               <Card.Footer class="flex justify-end gap-2">
                 <Button variant="ghost" onclick={cancelEditInline}>Cancel</Button>
                 <Button onclick={saveInline}>Save</Button>

@@ -41,21 +41,72 @@ describe('email frame isolation', () => {
     await rows[0].click();
   }
 
+  // What reached the page from email frames, and what the app warned about,
+  // so a failure on a CI runner says whether the runtime never spoke, spoke
+  // and was turned away, or had its frame rebuilt under it.
+  async function recordFrameTraffic(): Promise<void> {
+    await browser.execute(() => {
+      const w = window as unknown as { __feFrameLog?: string[] };
+      const log: string[] = (w.__feFrameLog = []);
+      const start = performance.now();
+      const at = () => `${Math.round(performance.now() - start)}ms`;
+      window.addEventListener(
+        'message',
+        (event) => {
+          const data = event.data as { type?: string; payload?: { token?: string } } | null;
+          if (!data || typeof data !== 'object' || !data.type) return;
+          const frames = Array.from(document.querySelectorAll('iframe.fe-email-iframe'));
+          const from = frames.findIndex(
+            (f) => (f as HTMLIFrameElement).contentWindow === event.source,
+          );
+          log.push(
+            `${at()} ${data.type} token=${data.payload?.token ?? '-'} origin=${event.origin || '(empty)'} frame=${from}`,
+          );
+        },
+        true,
+      );
+      const warn = console.warn.bind(console);
+      console.warn = (...args: unknown[]) => {
+        log.push(`${at()} warn ${args.map(String).join(' ').slice(0, 200)}`);
+        warn(...args);
+      };
+    });
+  }
+
+  async function frameReport(): Promise<string> {
+    return browser
+      .execute(() => {
+        const frames = Array.from(document.querySelectorAll('iframe.fe-email-iframe'));
+        const shown = frames.map((f) => {
+          const doc = f.getAttribute('srcdoc') || '';
+          const token = doc.match(/data-fe-token="([^"]*)"/)?.[1] ?? '-';
+          return `isolation=${f.getAttribute('data-frame-isolation')} ready=${f.getAttribute('data-frame-ready')} token=${token} height=${Math.round(f.getBoundingClientRect().height)}`;
+        });
+        const log = (window as unknown as { __feFrameLog?: string[] }).__feFrameLog || [];
+        return `frames: ${shown.join(' | ') || 'none'}\nheard: ${log.join('\n  ') || 'nothing'}`;
+      })
+      .catch((error: Error) => `the page did not answer: ${error.message}`);
+  }
+
   it('renders the email in a frame whose runtime reports in, isolated where the engine allows', async () => {
+    await recordFrameTraffic();
     await openFirstMessage();
 
-    await browser.waitUntil(
-      async () =>
-        browser.execute(() =>
-          Array.from(document.querySelectorAll('iframe.fe-email-iframe')).some(
-            (f) => f.getAttribute('data-frame-ready') === 'true',
+    try {
+      await browser.waitUntil(
+        async () =>
+          browser.execute(() =>
+            Array.from(document.querySelectorAll('iframe.fe-email-iframe')).some(
+              (f) => f.getAttribute('data-frame-ready') === 'true',
+            ),
           ),
-        ),
-      {
-        timeout: 15_000,
-        timeoutMsg: 'the email frame runtime never posted ready to the app',
-      },
-    );
+        { timeout: 15_000 },
+      );
+    } catch {
+      throw new Error(
+        `the email frame runtime never posted ready to the app\n${await frameReport()}`,
+      );
+    }
 
     const frame = await browser.execute(() => {
       const f = Array.from(document.querySelectorAll('iframe.fe-email-iframe')).find(

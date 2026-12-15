@@ -43,14 +43,16 @@ test.describe('Layout preview — on', () => {
   test('search lives in the list header, and there is only one search field', async ({ page }) => {
     await expect(page.locator('html')).toHaveAttribute('data-layout-preview', '');
 
-    const band = page.getByTestId('list-band');
-    await expect(band).toBeVisible();
+    // The list fills the window by default, and the search sits in its title row
+    const header = page.getByTestId('list-title-search');
+    await expect(header).toBeVisible();
+    await expect(page.getByTestId('list-band')).toHaveCount(0);
 
     // One search field in the document, not a hidden copy left in the top bar:
     // both would bind the same input ref and Ctrl+K could focus the wrong one.
     const search = page.getByPlaceholder('Search mail');
     await expect(search).toHaveCount(1);
-    await expect(band.getByPlaceholder('Search mail')).toBeVisible();
+    await expect(header.getByPlaceholder('Search mail')).toBeVisible();
 
     await page.keyboard.press('ControlOrMeta+k');
     await expect(search).toBeFocused();
@@ -72,12 +74,31 @@ test.describe('Layout preview — on', () => {
 
     await toggle.click();
     await expect(sidebar).not.toBeInViewport();
-    // Compose went away with the sidebar, so the band has to offer it.
-    await expect(page.getByTestId('list-band').getByLabel('Compose')).toBeVisible();
+    // Compose went away with the sidebar, so the list header has to offer it.
+    await expect(page.getByTestId('list-title-search').getByLabel('Compose')).toBeVisible();
 
     await toggle.click();
     await expect(sidebar).toBeInViewport();
-    await expect(page.getByTestId('list-band').getByLabel('Compose')).toHaveCount(0);
+    await expect(page.getByTestId('list-title-search').getByLabel('Compose')).toHaveCount(0);
+  });
+
+  test('with the list filling the window, search sits between the title and the list actions', async ({
+    page,
+  }) => {
+    const toolbar = page.locator('.fe-list-toolbar');
+    const title = await toolbar.getByTestId('list-title').boundingBox();
+    const search = await toolbar.getByTestId('list-title-search').boundingBox();
+    const actions = await toolbar.locator('.fe-list-actions').boundingBox();
+    const row = await toolbar.boundingBox();
+    expect(title && search && actions && row).toBeTruthy();
+    // One row: title, then search, then actions
+    expect(title.x + title.width).toBeLessThanOrEqual(search.x + 1);
+    expect(search.x + search.width).toBeLessThanOrEqual(actions.x + 1);
+    expect(Math.abs(search.y + search.height / 2 - (title.y + title.height / 2))).toBeLessThan(4);
+    // ...in the middle of the row, not across it
+    const middle = search.x + search.width / 2;
+    expect(Math.abs(middle - (row.x + row.width / 2))).toBeLessThan(24);
+    expect(search.width).toBeLessThan(row.width * 0.75);
   });
 
   test('the sidebar switcher reaches the other sections', async ({ page }) => {
@@ -163,6 +184,16 @@ test.describe('Layout preview — on', () => {
     await expect(labels.locator('button')).toHaveCount(0);
     await sidebar.getByTestId('sidebar-new-label').click();
     await expect(page.getByRole('dialog')).toBeVisible();
+  });
+
+  test('beside the reader, search keeps a band of its own above the list', async ({ page }) => {
+    // The list is narrower there, too narrow for a search in its title row.
+    await page.evaluate(() => localStorage.setItem('webmail_layout_mode', 'classic'));
+    await page.reload();
+    const band = page.getByTestId('list-band');
+    await expect(band.getByPlaceholder('Search mail')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('list-title-search')).toHaveCount(0);
+    await expect(page.getByPlaceholder('Search mail')).toHaveCount(1);
   });
 
   test('the reader band keeps three actions and leaves the rest to the menu', async ({ page }) => {

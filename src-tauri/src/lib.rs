@@ -13,6 +13,8 @@ mod diagnostics;
 mod global_shortcut;
 #[cfg(desktop)]
 mod gpg;
+#[cfg(desktop)]
+mod mail;
 mod redaction;
 mod renderer_watchdog;
 
@@ -425,6 +427,50 @@ async fn set_shell_background(app: tauri::AppHandle, dark: bool) -> Result<(), S
     #[cfg(not(target_os = "ios"))]
     let _ = (app, dark);
     Ok(())
+}
+
+/// The launch argument a start at login passes, so the app comes up in the
+/// tray without a window in the user's way.
+#[cfg(desktop)]
+const START_HIDDEN_ARG: &str = "--minimized";
+
+/// Whether this launch should stay in the tray: only a start at login asks.
+#[cfg(desktop)]
+fn starts_hidden<I: IntoIterator<Item = String>>(args: I) -> bool {
+    args.into_iter().skip(1).any(|arg| arg == START_HIDDEN_ARG)
+}
+
+/// Whether the app is set to start when the user signs in to the computer.
+#[cfg(desktop)]
+#[tauri::command]
+fn get_start_at_login(app: tauri::AppHandle) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+/// Turns starting at sign-in on or off, and answers with what is now set.
+#[cfg(desktop)]
+#[tauri::command]
+fn set_start_at_login(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    enabled: bool,
+) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    if window.label() != "main" {
+        return Err("Only the main window can change this".to_string());
+    }
+    let launcher = app.autolaunch();
+    // Turning off what is already off is an error to some systems.
+    let already = launcher.is_enabled().unwrap_or(!enabled);
+    if already != enabled {
+        if enabled {
+            launcher.enable().map_err(|e| e.to_string())?;
+        } else {
+            launcher.disable().map_err(|e| e.to_string())?;
+        }
+    }
+    launcher.is_enabled().map_err(|e| e.to_string())
 }
 
 /// Shows or hides the main window (for tray icon toggle).
@@ -1269,7 +1315,11 @@ pub fn run() {
                     },
                 );
             }))
-            .plugin(tauri_plugin_global_shortcut::Builder::new().build());
+            .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                Some(vec![START_HIDDEN_ARG]),
+            ));
 
         // tauri-plugin-window-state persists window size/position across
         // launches. Under the webdriver feature this causes problems on
@@ -1424,6 +1474,10 @@ pub fn run() {
             #[cfg(desktop)]
             toggle_window_visibility,
             #[cfg(desktop)]
+            get_start_at_login,
+            #[cfg(desktop)]
+            set_start_at_login,
+            #[cfg(desktop)]
             open_url_in_browser,
             #[cfg(target_os = "macos")]
             macos_disable_close_animation,
@@ -1437,6 +1491,118 @@ pub fn run() {
             global_shortcut::get_global_shortcut,
             #[cfg(desktop)]
             global_shortcut::set_global_shortcut,
+            #[cfg(desktop)]
+            mail::mail_enabled,
+            #[cfg(desktop)]
+            mail::mail_autoconfig,
+            #[cfg(desktop)]
+            mail::mail_route,
+            #[cfg(desktop)]
+            mail::dav_autoconfig,
+            #[cfg(desktop)]
+            mail::mail_test,
+            #[cfg(desktop)]
+            mail::mail_open,
+            #[cfg(desktop)]
+            mail::mail_close,
+            #[cfg(desktop)]
+            mail::imap_folders,
+            #[cfg(desktop)]
+            mail::imap_status,
+            #[cfg(desktop)]
+            mail::imap_all_uids,
+            #[cfg(desktop)]
+            mail::imap_rows,
+            #[cfg(desktop)]
+            mail::imap_rows_for,
+            #[cfg(desktop)]
+            mail::imap_search,
+            #[cfg(desktop)]
+            mail::mail_watch,
+            #[cfg(desktop)]
+            mail::mail_reconnect,
+            #[cfg(desktop)]
+            mail::mail_diagnose,
+            #[cfg(desktop)]
+            mail::mail_allow_local,
+            #[cfg(desktop)]
+            mail::mail_forget_local,
+            #[cfg(desktop)]
+            mail::dav_use_moved,
+            #[cfg(desktop)]
+            mail::oauth_providers,
+            #[cfg(desktop)]
+            mail::oauth_sign_in,
+            #[cfg(desktop)]
+            mail::oauth_refresh,
+            #[cfg(desktop)]
+            mail::imap_row,
+            #[cfg(desktop)]
+            mail::imap_raw,
+            #[cfg(desktop)]
+            mail::imap_message,
+            #[cfg(desktop)]
+            mail::imap_part,
+            #[cfg(desktop)]
+            mail::imap_storage,
+            #[cfg(desktop)]
+            mail::imap_changes,
+            #[cfg(desktop)]
+            mail::imap_delete,
+            #[cfg(desktop)]
+            mail::imap_store_many,
+            #[cfg(desktop)]
+            mail::imap_move_many,
+            #[cfg(desktop)]
+            mail::imap_delete_many,
+            #[cfg(desktop)]
+            mail::imap_append,
+            #[cfg(desktop)]
+            mail::imap_create_folder,
+            #[cfg(desktop)]
+            mail::imap_rename_folder,
+            #[cfg(desktop)]
+            mail::imap_delete_folder,
+            #[cfg(desktop)]
+            mail::smtp_test,
+            #[cfg(desktop)]
+            mail::smtp_open,
+            #[cfg(desktop)]
+            mail::smtp_close,
+            #[cfg(desktop)]
+            mail::smtp_send,
+            #[cfg(desktop)]
+            mail::sieve_list,
+            #[cfg(desktop)]
+            mail::sieve_read,
+            #[cfg(desktop)]
+            mail::sieve_save,
+            #[cfg(desktop)]
+            mail::sieve_delete,
+            #[cfg(desktop)]
+            mail::dav_test,
+            #[cfg(desktop)]
+            mail::dav_open,
+            #[cfg(desktop)]
+            mail::dav_close,
+            #[cfg(desktop)]
+            mail::dav_collections,
+            #[cfg(desktop)]
+            mail::dav_changes,
+            #[cfg(desktop)]
+            mail::dav_get,
+            #[cfg(desktop)]
+            mail::dav_put,
+            #[cfg(desktop)]
+            mail::dav_delete,
+            #[cfg(desktop)]
+            mail::dav_delete_collection,
+            #[cfg(desktop)]
+            mail::dav_create_calendar,
+            #[cfg(desktop)]
+            mail::dav_create_address_book,
+            #[cfg(desktop)]
+            mail::dav_set_property,
             renderer_watchdog::renderer_heartbeat,
             renderer_watchdog::renderer_watchdog_status,
             #[cfg(target_os = "macos")]
@@ -1452,6 +1618,7 @@ pub fn run() {
             // Set up native menu bar and tray icon on desktop
             #[cfg(desktop)]
             {
+                app.manage(mail::MailState::default());
                 let menu = setup_menu(app)?;
                 app.set_menu(menu)?;
 
@@ -1505,6 +1672,13 @@ pub fn run() {
 
                 setup_tray(app)?;
 
+                // Started at login: stay in the tray until asked for.
+                if starts_hidden(std::env::args()) {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.hide();
+                    }
+                }
+
                 // List Forward Email as a mail client in Windows Default apps
                 // from the first launch (per user, no prompt), the way an
                 // installer would. Choosing it as the default stays with the
@@ -1540,6 +1714,8 @@ pub fn run() {
                 // Whether the user agreed to let the app use GnuPG, before
                 // the page can ask for anything
                 gpg::load_consent(app.handle());
+                // The servers on the local network the user allowed, likewise
+                mail::load_local_hosts(app.handle());
             }
 
             // Forward Android back button to the frontend
@@ -1698,6 +1874,34 @@ pub fn run() {
             }
             _ => {}
         });
+}
+
+#[cfg(all(test, desktop))]
+mod start_hidden_tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn only_a_start_at_login_stays_in_the_tray() {
+        assert!(starts_hidden(args(&["forward-email", "--minimized"])));
+        assert!(starts_hidden(args(&[
+            "forward-email",
+            "mailto:a@b.example",
+            "--minimized"
+        ])));
+        assert!(!starts_hidden(args(&["forward-email"])));
+        assert!(!starts_hidden(args(&[
+            "forward-email",
+            "mailto:a@b.example"
+        ])));
+        // The program's own path is not an argument, whatever it is called.
+        assert!(!starts_hidden(args(&["--minimized"])));
+        // Nothing but the exact flag.
+        assert!(!starts_hidden(args(&["forward-email", "--minimized=1"])));
+    }
 }
 
 #[cfg(test)]

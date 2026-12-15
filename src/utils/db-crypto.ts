@@ -118,6 +118,8 @@ export const SENSITIVE_META_KEY_PREFIXES = [
   'saved_search_',
   'calendars_',
   'calendar_events_',
+  // Events and cards from a CalDAV or CardDAV server (src/backends/dav-sync.ts).
+  'dav_sync_',
 ];
 
 let aesKey: CryptoKey | null = null;

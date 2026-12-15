@@ -210,6 +210,19 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
     valueType: 'string',
     defaultValue: 'compact',
   },
+  // Whether the list groups a message with its replies. Off shows every
+  // message on a row of its own.
+  conversation_view: {
+    id: 'conversation_view',
+    portable: true,
+    label: 'Conversation View',
+    scope: SETTING_SCOPES.DEVICE,
+    localKey: 'conversation_view',
+    valueType: 'boolean',
+    defaultValue: true,
+    localParse: (raw) => parseBoolean(raw, true),
+    localSerialize: (value) => serializeBoolean(Boolean(value)),
+  },
   compose_plain_default: {
     id: 'compose_plain_default',
     portable: true,

@@ -13,6 +13,16 @@ const mocks = vi.hoisted(() => ({
   archiveMessage: vi.fn(async () => ({ success: true })),
   deleteMessage: vi.fn(async () => ({ success: true })),
   closeTab: vi.fn(),
+  buildReplyPrefill: vi.fn((_msg: unknown, _options?: { replyAll?: boolean }) => ({
+    subject: 'Re: Hello',
+    from: 'me@example.com',
+    to: ['alice@example.org'],
+    cc: [],
+    inReplyTo: '<original@example.org>',
+    references: '<root@example.org> <original@example.org>',
+    replyToMessageId: 'm1',
+    replyToMessageFolder: 'INBOX',
+  })),
   loadMessageDetail: vi.fn(async () => undefined),
   demo: false,
   settings: {} as Record<string, unknown>,
@@ -29,6 +39,8 @@ vi.mock('../../src/stores/mailboxActions', () => ({
   deleteMessage: mocks.deleteMessage,
   getForwardAttachments: vi.fn(async () => []),
   verifySignedMessage: vi.fn(async () => null),
+  buildReplyPrefill: mocks.buildReplyPrefill,
+  pickOwnAddress: vi.fn(() => 'me@example.com'),
   buildReplyQuotedBody: vi.fn(() => ''),
   buildForwardQuotedBody: vi.fn(() => ''),
   addReplyPrefix: vi.fn((s: string) => s),
@@ -200,32 +212,54 @@ describe('MessageTab sender checks', () => {
     });
   });
 
-  it('replies from the first recipient when To is a list', async () => {
+  // The tab leaves addressing and threading to the builder the mailbox uses
+  // (buildReplyPrefill, tested with real messages in mailbox-actions.test.ts).
+  // Building its own, it replied with the server's id as In-Reply-To and
+  // sent a reply-all to the To list without the sender.
+  it('opens a reply addressed and threaded by the shared builder', async () => {
     const { openComposeWindow } = await import('../../src/utils/compose-window');
+    vi.mocked(openComposeWindow).mockClear();
+    mocks.buildReplyPrefill.mockClear();
     const { container } = renderTab(
       makeMessage({ is_unread: false, to: 'me@example.com, Bob <bob@example.org>' }),
     );
     await fireEvent.click(findIconButton(container, 'lucide-reply'));
-    expect(vi.mocked(openComposeWindow)).toHaveBeenCalledWith(
-      expect.objectContaining({
-        prefill: expect.objectContaining({ from: 'me@example.com' }),
-      }),
+    expect(mocks.buildReplyPrefill).toHaveBeenCalledWith(
+      expect.objectContaining({ to: 'me@example.com, Bob <bob@example.org>' }),
+      { replyAll: false },
     );
+    expect(vi.mocked(openComposeWindow)).toHaveBeenCalledWith({
+      action: 'reply',
+      prefill: expect.objectContaining({
+        from: 'me@example.com',
+        to: ['alice@example.org'],
+        inReplyTo: '<original@example.org>',
+        references: '<root@example.org> <original@example.org>',
+      }),
+    });
   });
-});
 
-describe('MessageTab reply sender with a comma in a name', () => {
-  it('replies from the first recipient whose name holds a comma', async () => {
+  it('forwards from the address the mailbox would pick, not the first recipient', async () => {
     const { openComposeWindow } = await import('../../src/utils/compose-window');
     vi.mocked(openComposeWindow).mockClear();
     const { container } = renderTab(
-      makeMessage({ is_unread: false, to: 'Doe, John <me@example.com>, Bob <bob@example.org>' }),
+      makeMessage({ is_unread: false, to: 'Bob <bob@example.org>, me@example.com' }),
     );
-    await fireEvent.click(findIconButton(container, 'lucide-reply'));
-    expect(vi.mocked(openComposeWindow)).toHaveBeenCalledWith(
-      expect.objectContaining({
-        prefill: expect.objectContaining({ from: 'me@example.com' }),
-      }),
+    await fireEvent.click(findIconButton(container, 'lucide-forward'));
+    await waitFor(() =>
+      expect(vi.mocked(openComposeWindow)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'forward',
+          prefill: expect.objectContaining({ from: 'me@example.com' }),
+        }),
+      ),
     );
+  });
+
+  it('asks the builder for a reply to everyone from the reply-all button', async () => {
+    mocks.buildReplyPrefill.mockClear();
+    const { container } = renderTab(makeMessage({ is_unread: false }));
+    await fireEvent.click(findIconButton(container, 'lucide-reply-all'));
+    expect(mocks.buildReplyPrefill).toHaveBeenCalledWith(expect.anything(), { replyAll: true });
   });
 });

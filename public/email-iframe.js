@@ -381,9 +381,11 @@
   //
   // The parent says which key presses it handles; for those the browser's own
   // action is prevented here (Ctrl+P, Ctrl+F, F5), as it is when the press
-  // lands in the app's document.
+  // lands in the app's document. Some of them are the field's own in a field
+  // (Ctrl+Z undoes typing there), and those are left to the field.
   (function () {
     var handled = [];
+    var notInFields = [];
     var READING_KEYS = [
       'Tab',
       'Enter',
@@ -402,11 +404,15 @@
       if (e.source !== parent) return;
       var data = e.data;
       if (!data || data.type !== 'shortcuts' || !Array.isArray(data.keys)) return;
-      handled = data.keys
-        .filter(function (key) {
-          return typeof key === 'string';
-        })
-        .slice(0, 500);
+      var strings = function (list) {
+        return (Array.isArray(list) ? list : [])
+          .filter(function (key) {
+            return typeof key === 'string';
+          })
+          .slice(0, 500);
+      };
+      handled = strings(data.keys);
+      notInFields = strings(data.notInFields);
     });
 
     function isField(target) {
@@ -430,6 +436,7 @@
       if (e.isComposing || e.keyCode === 229) return;
       var modified = e.ctrlKey || e.metaKey || e.altKey;
       if (!modified && (isField(e.target) || READING_KEYS.indexOf(e.key) !== -1)) return;
+      if (isField(e.target) && notInFields.indexOf(comboOf(e)) !== -1) return;
       if (e.type === 'keydown' && handled.indexOf(comboOf(e)) !== -1) e.preventDefault();
       parent.postMessage(
         {
@@ -545,5 +552,110 @@
       },
       { passive: true },
     );
+  })();
+
+  // Find in message. The parent sends the text to look for and which match
+  // is the current one; every match is wrapped in a <mark> and the answer
+  // says how many there are and where the current one sits, so the parent
+  // can scroll to it (the frame is as tall as the email and never scrolls
+  // by itself). An empty query takes the marks out again.
+  (function () {
+    var MAX_MATCHES = 2000;
+    var SKIPPED = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1 };
+    var query = '';
+    var marks = [];
+    var styled = false;
+
+    // A rule, not inline styles: the runtime strips inline colours.
+    function addStyle() {
+      if (styled) return;
+      styled = true;
+      var style = document.createElement('style');
+      style.textContent =
+        'mark[data-fe-find]{background:#ffe066 !important;color:#111 !important;padding:0 !important;}' +
+        'mark[data-fe-find="current"]{background:#ff9632 !important;}';
+      (document.head || document.documentElement).appendChild(style);
+    }
+
+    function shown(el) {
+      for (var node = el; node && node.nodeType === 1; node = node.parentNode) {
+        if (node.hidden || getComputedStyle(node).display === 'none') return false;
+      }
+      return true;
+    }
+
+    function clear() {
+      var parents = [];
+      marks.forEach(function (mark) {
+        var parentNode = mark.parentNode;
+        if (!parentNode) return;
+        parentNode.replaceChild(document.createTextNode(mark.textContent || ''), mark);
+        if (parents.indexOf(parentNode) === -1) parents.push(parentNode);
+      });
+      parents.forEach(function (parentNode) {
+        parentNode.normalize();
+      });
+      marks = [];
+    }
+
+    function build(text) {
+      clear();
+      query = text;
+      if (!text || !document.body) return;
+      var needle = text.toLowerCase();
+      var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+      var found = [];
+      var node;
+      while ((node = walker.nextNode())) {
+        var holder = node.parentNode;
+        if (!holder || SKIPPED[holder.nodeName]) continue;
+        var value = node.nodeValue || '';
+        var lower = value.toLowerCase();
+        // A few letters change length when lowered, and the positions would
+        // then point at the wrong text.
+        if (lower.length !== value.length || lower.indexOf(needle) === -1) continue;
+        if (!shown(holder)) continue;
+        found.push(node);
+      }
+      addStyle();
+      for (var i = 0; i < found.length && marks.length < MAX_MATCHES; i++) {
+        var rest = found[i];
+        for (;;) {
+          var at = (rest.nodeValue || '').toLowerCase().indexOf(needle);
+          if (at === -1 || marks.length >= MAX_MATCHES) break;
+          var hit = rest.splitText(at);
+          rest = hit.splitText(needle.length);
+          var mark = document.createElement('mark');
+          mark.setAttribute('data-fe-find', '');
+          hit.parentNode.replaceChild(mark, hit);
+          mark.appendChild(hit);
+          marks.push(mark);
+        }
+      }
+    }
+
+    window.addEventListener('message', function (e) {
+      if (e.source !== parent) return;
+      var data = e.data;
+      if (!data || data.type !== 'find') return;
+      var text = typeof data.query === 'string' ? data.query.slice(0, 200) : '';
+      if (text !== query) build(text);
+      var current = typeof data.current === 'number' ? data.current : -1;
+      var top = null;
+      marks.forEach(function (mark, index) {
+        mark.setAttribute('data-fe-find', index === current ? 'current' : '');
+        if (index === current) {
+          var box = mark.getBoundingClientRect();
+          top = box.top + box.height / 2;
+        }
+      });
+      parent.postMessage(
+        {
+          type: 'find-result',
+          payload: { token: TOKEN, query: text, count: marks.length, current: current, top: top },
+        },
+        TARGET_ORIGIN,
+      );
+    });
   })();
 })();

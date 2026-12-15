@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { newBrowser, closeBrowser } from '../support/browser.js';
-import { resolveAppBinary } from '../support/platform.js';
+import { offersCustomServers, resolveAppBinary } from '../support/platform.js';
 import { openApp } from '../support/app.js';
 import { clearStorage, currentPath } from '../support/state.js';
+import { signInForm } from '../support/sign-in.js';
 
 describe('login', () => {
   let browser: WebdriverIO.Browser;
@@ -37,12 +38,22 @@ describe('login', () => {
     expect(await tryDemo.isExisting()).toBe(true);
   });
 
-  it('has email and password inputs visible', async () => {
+  it('asks for the address, and the password when this engine allows only Forward Email', async () => {
+    const kind = await signInForm(browser);
     const email = await browser.$('input[type="email"]');
-    const password = await browser.$('input[type="password"]');
     await email.waitForDisplayed({ timeout: 10_000 });
     expect(await email.isDisplayed()).toBe(true);
-    expect(await password.isDisplayed()).toBe(true);
+
+    const password = await browser.$('input[type="password"]');
+    if (offersCustomServers()) {
+      // Two steps: where the address belongs is found before any password is
+      // asked for, so the password only goes there.
+      expect(kind).toBe('two-step');
+      expect(await password.isExisting()).toBe(false);
+    } else {
+      expect(kind).toBe('one-step');
+      expect(await password.isDisplayed()).toBe(true);
+    }
   });
 
   it('does not auto-navigate to /mailbox without a session', async () => {

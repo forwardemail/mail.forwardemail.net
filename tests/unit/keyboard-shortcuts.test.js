@@ -81,6 +81,15 @@ describe('keyboard shortcuts', () => {
     expect(combos).not.toContain('ctrl+enter');
   });
 
+  it('lists apart the key presses a text field keeps for itself', () => {
+    // An email frame leaves these to a field of the email: Ctrl+Z there undoes
+    // the typing, not the last move.
+    manager.on('undo-move', () => {});
+    manager.on('print', () => {});
+    expect(manager.getEventCombos()).toEqual(expect.arrayContaining(['ctrl+z', 'ctrl+p']));
+    expect(manager.getEventCombos({ notInFieldsOnly: true })).toEqual(['ctrl+z']);
+  });
+
   it('runs a shortcut for a key press dispatched from an element, as the email frame relays one', () => {
     const help = vi.fn();
     manager.on('help', help);
@@ -151,5 +160,115 @@ describe('keyboard shortcuts', () => {
     expect(labels['mark-junk']).toBe('Move to Spam');
     expect(labels['mark-not-junk']).toBe('Not spam');
     expect(Object.values(labels).filter((label) => /junk/i.test(label))).toEqual([]);
+  });
+});
+
+// Ctrl+Z puts a deleted message back, but in a text field it has to stay the
+// field's own undo: the shortcut must not swallow the press there.
+describe('undo shortcut and text fields', () => {
+  let manager;
+  beforeEach(async () => {
+    localStorage.clear();
+    manager = await loadManager();
+  });
+  afterEach(() => manager.destroy());
+
+  const ctrlZ = (target) => {
+    const event = new KeyboardEvent('keydown', {
+      key: 'z',
+      keyCode: 90,
+      which: 90,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(event);
+    return event;
+  };
+
+  it('undoes the last move from the message list', () => {
+    const undo = vi.fn();
+    manager.on('undo-move', undo);
+    const event = ctrlZ(document.body);
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('leaves the press to an input, a textarea and the message editor', () => {
+    const undo = vi.fn();
+    manager.on('undo-move', undo);
+    const input = document.createElement('input');
+    const area = document.createElement('textarea');
+    const editor = document.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    document.body.append(input, area, editor);
+    for (const field of [input, area, editor]) {
+      expect(ctrlZ(field).defaultPrevented).toBe(false);
+    }
+    expect(undo).not.toHaveBeenCalled();
+    input.remove();
+    area.remove();
+    editor.remove();
+  });
+});
+
+describe('message text size shortcuts', () => {
+  let manager;
+  let desktop = true;
+  beforeEach(() => {
+    localStorage.clear();
+    vi.doMock('../../src/utils/platform.js', () => ({ isTauriDesktop: desktop }));
+  });
+  afterEach(() => {
+    manager.destroy();
+    vi.doUnmock('../../src/utils/platform.js');
+  });
+
+  // (pressed and let go, as a person does) Returns whether the browser's
+  // own handling of the key, its page zoom, was cancelled.
+  const send = (key, keyCode) => {
+    let cancelled = false;
+    for (const type of ['keydown', 'keyup']) {
+      const event = new KeyboardEvent(type, {
+        key,
+        keyCode,
+        which: keyCode,
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.body.dispatchEvent(event);
+      if (type === 'keydown') cancelled = event.defaultPrevented;
+    }
+    return cancelled;
+  };
+
+  const listen = () => {
+    const calls = [];
+    for (const action of ['zoom-in', 'zoom-out', 'zoom-reset']) {
+      manager.on(action, () => calls.push(action));
+    }
+    return calls;
+  };
+
+  it('runs larger, smaller and normal size from Ctrl with =, - and 0 in the desktop app', async () => {
+    desktop = true;
+    manager = await loadManager();
+    const calls = listen();
+    expect(send('=', 187)).toBe(true);
+    send('-', 189);
+    send('0', 48);
+    expect(calls).toEqual(['zoom-in', 'zoom-out', 'zoom-reset']);
+  });
+
+  it('leaves the keys to the browser, which zooms the page, everywhere else', async () => {
+    desktop = false;
+    manager = await loadManager();
+    const calls = listen();
+    expect(send('=', 187)).toBe(false);
+    expect(send('-', 189)).toBe(false);
+    expect(send('0', 48)).toBe(false);
+    expect(calls).toEqual([]);
+    expect(manager.getShortcutsList().map((s) => s.action)).not.toContain('zoom-in');
   });
 });

@@ -634,6 +634,47 @@ html[data-layout-preview] .fe-list-band .fe-search-suggestions {
     order: 2;
     gap: 0;
   }
+
+  /* The list filling the window: title left, search in the middle, list
+   * actions right. Title and actions share what is left over equally, so the
+   * search stays centred. When the row runs short the search gives way first;
+   * the actions never shrink below their buttons. */
+  html[data-layout-preview] .fe-list-toolbar > .fe-list-search {
+    order: 2;
+    flex: 0 1 560px;
+    min-width: 160px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* Enough of the folder name and its count to read before the search narrows */
+  html[data-layout-preview] .fe-list-toolbar:has(> .fe-list-search) > .fe-list-title {
+    min-width: 8rem;
+  }
+
+  html[data-layout-preview] .fe-list-toolbar:has(> .fe-list-search) > .fe-list-actions {
+    order: 3;
+    flex: 1 1 0;
+    min-width: max-content;
+    justify-content: flex-end;
+  }
+
+  html[data-layout-preview] .fe-list-search > .fe-search-field {
+    max-width: none;
+  }
+
+  html[data-layout-preview] .fe-list-search [data-slot='input'] {
+    height: 32px;
+    border-color: transparent;
+    background: var(--lp-field);
+    box-shadow: none;
+    font-size: var(--text-base);
+  }
+
+  html[data-layout-preview] .fe-list-search .fe-search-suggestions {
+    border-radius: var(--lp-radius-row);
+  }
 }
 
 /* ============================================

@@ -75,6 +75,8 @@ const ALLOWED_COMMANDS = new Set([
   'set_badge_count',
   'set_shell_background',
   'toggle_window_visibility',
+  'get_start_at_login',
+  'set_start_at_login',
   'open_url_in_browser',
   'is_default_mailto_handler',
   'set_default_mailto_handler',
@@ -86,6 +88,8 @@ const ALLOWED_COMMANDS = new Set([
   'renderer_watchdog_status',
   'get_global_shortcut',
   'set_global_shortcut',
+  // Writes a line to the app's log file (tauri-plugin-log)
+  'plugin:log|log',
 ]);
 
 export async function invoke(cmd, args) {
@@ -118,6 +122,13 @@ export async function emit(eventName, payload) {
   if (typeof eventName !== 'string') return;
   await ensureTauriApi();
   return _emit(eventName, payload);
+}
+
+/**
+ * Write a line to the app's log file, as the plugin's Info level.
+ */
+export async function writeLogLine(message, location = 'webview') {
+  return invoke('plugin:log|log', { level: 3, message: String(message), location });
 }
 
 /**

@@ -1,0 +1,334 @@
+//! Servers on this computer or the local network that the user allowed.
+//!
+//! The mail commands refuse addresses on this machine or the local network
+//! (net.rs), so a hostile page that reached them could not use the app to
+//! probe the user's network. A server the user runs there, such as Dovecot
+//! on a home server or Proton Mail Bridge on 127.0.0.1, is allowed by name
+//! and port once the user agrees in a native dialog. Only that port: allowing
+//! Bridge on 127.0.0.1:1143 must not open every other service on the
+//! computer to the page. The list lives here and in a file next to the app's
+//! other settings; nothing the page sends can add to it without that dialog.
+
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, RwLock};
+use std::time::{Duration, Instant};
+
+use tauri::{AppHandle, Manager};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+const FILE: &str = "local-mail-servers.json";
+/// After "Don't Allow", the same host is not asked about again for this
+/// long, so a page cannot keep the dialog coming back.
+const DECLINED_FOR: Duration = Duration::from_secs(120);
+/// The dialog is only shown for a server the engine refused this recently,
+/// so the page cannot put up a dialog for an address nothing tried to reach.
+const REFUSED_FOR: Duration = Duration::from_secs(120);
+
+/// One allowed server: a host in the form `normalize` gives, and a port.
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+pub struct Server {
+    pub host: String,
+    pub port: u16,
+}
+
+impl Server {
+    pub fn new(host: &str, port: u16) -> Self {
+        Self {
+            host: normalize(host),
+            port,
+        }
+    }
+}
+
+impl fmt::Display for Server {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.host.contains(':') {
+            write!(f, "[{}]:{}", self.host, self.port)
+        } else {
+            write!(f, "{}:{}", self.host, self.port)
+        }
+    }
+}
+
+fn approved() -> &'static RwLock<HashSet<Server>> {
+    static APPROVED: OnceLock<RwLock<HashSet<Server>>> = OnceLock::new();
+    APPROVED.get_or_init(|| RwLock::new(HashSet::new()))
+}
+
+/// Hosts allowed on every port. Only the webview end-to-end tests fill this,
+/// in a debug build, because their test servers take whatever ports are free.
+fn any_port() -> &'static RwLock<HashSet<String>> {
+    static ANY_PORT: OnceLock<RwLock<HashSet<String>>> = OnceLock::new();
+    ANY_PORT.get_or_init(|| RwLock::new(HashSet::new()))
+}
+
+fn declined() -> &'static std::sync::Mutex<HashMap<Server, Instant>> {
+    static DECLINED: OnceLock<std::sync::Mutex<HashMap<Server, Instant>>> = OnceLock::new();
+    DECLINED.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+fn refused() -> &'static std::sync::Mutex<HashMap<Server, Instant>> {
+    static REFUSED: OnceLock<std::sync::Mutex<HashMap<Server, Instant>>> = OnceLock::new();
+    REFUSED.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+/// Called by net.rs when it refuses a local server, so the user can then be
+/// asked about that one.
+pub fn note_refused(host: &str, port: u16) {
+    let mut refused = refused().lock().unwrap_or_else(|e| e.into_inner());
+    refused.retain(|_, at| at.elapsed() < REFUSED_FOR);
+    refused.insert(Server::new(host, port), Instant::now());
+}
+
+fn was_refused(server: &Server) -> bool {
+    refused()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(server)
+        .is_some_and(|at| at.elapsed() < REFUSED_FOR)
+}
+
+/// One dialog at a time.
+fn asking() -> &'static tokio::sync::Mutex<()> {
+    static ASKING: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    ASKING.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+/// The form a host is kept in: lower case, without a trailing dot or the
+/// brackets around an IPv6 address.
+pub fn normalize(host: &str) -> String {
+    let host = host.trim().trim_end_matches('.');
+    let host = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host);
+    host.to_ascii_lowercase()
+}
+
+pub fn is_approved(host: &str, port: u16) -> bool {
+    let server = Server::new(host, port);
+    approved()
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&server)
+        || any_port()
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&server.host)
+}
+
+fn path(app: &AppHandle) -> Option<PathBuf> {
+    match app.path().app_config_dir() {
+        Ok(dir) => Some(dir.join(FILE)),
+        Err(err) => {
+            log::warn!("local mail servers file unavailable: {err}");
+            None
+        }
+    }
+}
+
+/// Entries that are not a valid host and port are dropped, which includes
+/// the bare host names an earlier build saved: those servers are asked
+/// about again, once, with their port.
+fn read(path: &Path) -> HashSet<Server> {
+    let Some(list) = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<serde_json::Value>>(&text).ok())
+    else {
+        return HashSet::new();
+    };
+    list.into_iter()
+        .filter_map(|entry| serde_json::from_value::<Server>(entry).ok())
+        .map(|s| Server::new(&s.host, s.port))
+        .filter(|s| s.port != 0 && super::net::valid_host(&s.host))
+        .collect()
+}
+
+fn write(path: &Path, servers: &HashSet<Server>) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut list: Vec<&Server> = servers.iter().collect();
+    list.sort();
+    let text = serde_json::to_string_pretty(&list).map_err(std::io::Error::other)?;
+    std::fs::write(path, text)
+}
+
+fn save(app: &AppHandle) {
+    let Some(path) = path(app) else { return };
+    let servers = approved().read().unwrap_or_else(|e| e.into_inner()).clone();
+    // Not saved means asked again after a restart, which is the safe side
+    if let Err(err) = write(&path, &servers) {
+        log::warn!("could not save local mail servers: {err}");
+    }
+}
+
+/// Read the saved list at startup, before the page can ask for anything.
+pub fn load(app: &AppHandle) {
+    let servers = path(app).map(|p| read(&p)).unwrap_or_default();
+    *approved().write().unwrap_or_else(|e| e.into_inner()) = servers;
+    // The webview end-to-end tests run their mail servers on this machine and
+    // cannot click the native dialog. Only a debug build reads this, and it
+    // is never saved.
+    #[cfg(debug_assertions)]
+    if let Ok(list) = std::env::var("FE_E2E_LOCAL_MAIL_HOSTS") {
+        *any_port().write().unwrap_or_else(|e| e.into_inner()) = list
+            .split(',')
+            .map(normalize)
+            .filter(|h| super::net::valid_host(h))
+            .collect();
+    }
+}
+
+/// Ask the user whether the app may connect to `host` on `port`, on this
+/// computer or the local network. Returns whether it may.
+pub async fn ask(app: &AppHandle, host: &str, port: u16) -> bool {
+    let server = Server::new(host, port);
+    if is_approved(&server.host, port) {
+        return true;
+    }
+    let _one_at_a_time = asking().lock().await;
+    // Answered while this call waited for the dialog before it
+    if is_approved(&server.host, port) {
+        return true;
+    }
+    if !was_refused(&server) {
+        log::warn!("[local] not asking about a server nothing tried to reach");
+        return false;
+    }
+    {
+        let mut declined = declined().lock().unwrap_or_else(|e| e.into_inner());
+        declined.retain(|_, at| at.elapsed() < DECLINED_FOR);
+        if declined.contains_key(&server) {
+            return false;
+        }
+    }
+    let dialog = app
+        .dialog()
+        .message(format!(
+            "\u{201c}{server}\u{201d} is on this computer or your local network.\n\n\
+             Forward Email does not connect to servers there unless you allow it, \
+             so a web page cannot use the app to reach devices on your network.\n\n\
+             Only allow this if you set up a mail, calendar or contacts server at \
+             this address and port. Other services there stay blocked."
+        ))
+        .title("Connect to a server on your network?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Allow".into(),
+            "Don't Allow".into(),
+        ));
+    // The dialog waits for the user; keep that off the async workers.
+    let agreed = tokio::task::spawn_blocking(move || dialog.blocking_show())
+        .await
+        .unwrap_or(false);
+    if !agreed {
+        declined()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(server, Instant::now());
+        return false;
+    }
+    approved()
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(server);
+    save(app);
+    true
+}
+
+/// Stop allowing `host` on `port`. Needs no dialog: it only takes access away.
+pub fn forget(app: &AppHandle, host: &str, port: u16) {
+    let removed = approved()
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&Server::new(host, port));
+    if removed {
+        save(app);
+    }
+}
+
+/// Allow a server without the dialog, for tests elsewhere in the engine.
+#[cfg(test)]
+pub fn approve_for_tests(host: &str, port: u16) {
+    approved()
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(Server::new(host, port));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosts_are_kept_in_one_form() {
+        assert_eq!(normalize("Mail.Home.Arpa."), "mail.home.arpa");
+        assert_eq!(normalize(" 127.0.0.1 "), "127.0.0.1");
+        assert_eq!(normalize("[::1]"), "::1");
+    }
+
+    #[test]
+    fn the_saved_list_is_read_back_and_bad_entries_are_dropped() {
+        let dir = std::env::temp_dir().join(format!("fe-local-hosts-{}", std::process::id()));
+        let path = dir.join(FILE);
+        let servers: HashSet<Server> = [
+            Server::new("nas.home.arpa", 993),
+            Server::new("127.0.0.1", 1143),
+            Server::new("::1", 5232),
+        ]
+        .into();
+        write(&path, &servers).unwrap();
+        assert_eq!(read(&path), servers);
+
+        std::fs::write(
+            &path,
+            r#"[{"host":"NAS.home.arpa","port":993},
+                {"host":"bad host!","port":993},
+                {"host":"nas.home.arpa","port":0},
+                {"host":"nas.home.arpa"},
+                "127.0.0.1"]"#,
+        )
+        .unwrap();
+        // The bare name is what an earlier build saved: asked about again.
+        assert_eq!(
+            read(&path),
+            HashSet::from([Server::new("nas.home.arpa", 993)])
+        );
+
+        std::fs::write(&path, "not json").unwrap();
+        assert!(read(&path).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn allowing_a_server_allows_only_its_port() {
+        // (a host no other test allows, since the list is shared)
+        approve_for_tests("bridge.home.arpa", 1143);
+        assert!(is_approved("Bridge.Home.Arpa.", 1143));
+        assert!(!is_approved("bridge.home.arpa", 6379));
+        assert!(!is_approved("bridge.home.arpa", 1025));
+    }
+
+    #[test]
+    fn only_a_server_just_refused_can_be_asked_about() {
+        let asked = Server::new("printer.home.arpa", 9100);
+        assert!(!was_refused(&asked));
+        note_refused("Printer.Home.Arpa", 9100);
+        assert!(was_refused(&asked));
+        assert!(!was_refused(&Server::new("printer.home.arpa", 80)));
+    }
+
+    #[test]
+    fn a_server_is_named_with_its_port_in_the_dialog() {
+        assert_eq!(
+            Server::new("NAS.home.arpa", 993).to_string(),
+            "nas.home.arpa:993"
+        );
+        assert_eq!(Server::new("[::1]", 1143).to_string(), "[::1]:1143");
+    }
+}

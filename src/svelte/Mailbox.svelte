@@ -12,6 +12,7 @@
   import { searchStore } from '../stores/searchStore';
   import { getPendingDeleteIds, getPendingFlagMutations } from '../stores/mailboxStore';
   import { Remote } from '../utils/remote';
+  import { requireMailBackend } from '../backends';
   import { isDemoBlockedError, isDemoMode, showDemoBlockedToast } from '../utils/demo-mode';
   import { evaluateEdgeSwipe, isEdgeSwipeStart } from '../utils/mobile-edge-swipe';
   import { db } from '../utils/db';
@@ -37,7 +38,10 @@
   import { linkToOpen } from '../utils/tracking-params';
   import PgpBadges from './components/PgpBadges.svelte';
   import SenderWarningBanner from './components/SenderWarningBanner.svelte';
+  import AccountSetupCard from './components/AccountSetupCard.svelte';
+  import PasswordRefusedCard from './components/PasswordRefusedCard.svelte';
   import UnsubscribeButton from './components/UnsubscribeButton.svelte';
+  import FindBar from './components/FindBar.svelte';
   import { blockSender } from '../stores/filtersStore';
   import { isPgpSignedNodemailer } from '../utils/pgp-signed-parts';
   import UserX from '@lucide/svelte/icons/user-x';
@@ -97,6 +101,8 @@
     deleteOutboxItem,
     cancelScheduledEmail,
     getOutboxStats,
+    retryOutboxItem,
+    UNCONFIRMED_SEND_MESSAGE,
   } from '../utils/outbox-service';
   import {
     syncProgress,
@@ -184,6 +190,7 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import { titlebarOverlay } from '../utils/titlebar';
   import { layoutPreviewEnabled } from '../stores/layoutPreview';
+  import { undoActionToCarry } from '../utils/undo-move';
   import SectionSwitcher from './components/SectionSwitcher.svelte';
   import PanelLeft from '@lucide/svelte/icons/panel-left';
   import Pencil from '@lucide/svelte/icons/pencil';
@@ -263,6 +270,7 @@
     openMessageTab,
   } from '../stores/tabStore';
   import { isTauriDesktop } from '../utils/platform.js';
+  import { capabilitiesFor, capabilitiesVersion } from '../backends/capabilities';
   import {
     messageMatchesHint,
     takeNotificationMessageHint,
@@ -649,8 +657,19 @@
   );
   // Derived IDs for active-message highlighting — using $derived ensures
   // Svelte 5 re-evaluates {#each} item classes when the selection changes.
-  const activeConvId = $derived($selectedConversation?.id ?? null);
   const activeMsgId = $derived($selectedMessage?.id ?? null);
+  // A message the store opened by itself (the first one in a folder just
+  // opened) comes with no conversation, so the row holding it is the open one.
+  const activeConvId = $derived.by(() => {
+    if ($selectedConversation?.id) return $selectedConversation.id;
+    if (!activeMsgId) return null;
+    const holds = (list: unknown) => Array.isArray(list) && list.some((m) => m?.id === activeMsgId);
+    const conv = ($filteredConversations || []).find(
+      (c: { messages?: unknown; previewMessages?: unknown }) =>
+        holds(c?.messages) || holds(c?.previewMessages),
+    );
+    return conv?.id ?? null;
+  });
   // The checked rows as a Set. Each row reads its own state from it once
   // ({@const} in the row), so checking a message re-renders that row only;
   // before, every row scanned the whole selection several times per change.
@@ -780,6 +799,16 @@
   let hasNextPage = chooseStore(source.state?.hasNextPage, mailboxView?.hasNextPage, false);
   let accounts = storeToStore(mailboxView?.accounts, []);
   let currentAccount = storeToStore(mailboxView?.currentAccount, '');
+  // What this account's server offers. An account on a custom IMAP server has
+  // mail only, so the links to Contacts, Calendar and Tasks are left out.
+  // Read again when a server is saved for the account (capabilitiesVersion).
+  const accountCapabilities = $derived.by(() => {
+    void $capabilitiesVersion;
+    return capabilitiesFor($currentAccount || Local.get('email'));
+  });
+  // The storage meter links to Forward Email billing, except in store builds
+  // and for an account whose storage is on its own mail server.
+  const noBillingLink = $derived(hidePurchaseLinks || !accountCapabilities.storagePlan);
   let accountMenuOpen = storeToStore(mailboxView?.accountMenuOpen, false);
   let sidebarOpen = chooseWritableStore(source.state?.sidebarOpen, mailboxView?.sidebarOpen, true);
   let mobileReader = storeToStore(mailboxView?.mobileReader, false);
@@ -1331,6 +1360,15 @@
   // Only above the drawer breakpoint: below it the sidebar is an overlay and
   // the top bar is the only way to open it.
   const nativeShell = $derived(layoutPreview && viewportWidth > DRAWER_MAX_WIDTH);
+  // A large folder's first sync, shown at the foot of the sidebar until done.
+  const firstSyncShown = $derived(
+    $syncProgress.active && $syncProgress.stage === 'backfill' && $syncProgress.total > 0,
+  );
+  const firstSyncPercent = $derived(
+    firstSyncShown
+      ? Math.min(100, Math.floor(($syncProgress.current / $syncProgress.total) * 100))
+      : 0,
+  );
   // True once macOS has given the window an overlay title bar. The pane
   // headers are then what the window is dragged by.
   const dragRegion = $derived(nativeShell && $titlebarOverlay ? '' : undefined);
@@ -1348,6 +1386,9 @@
       ($filterByLabel && $filterByLabel.length),
     ),
   );
+  // Layout preview with the list filling the window: the search sits in the
+  // middle of the title row instead of in a full-width band of its own.
+  const searchInTitleRow = $derived(nativeShell && isProductivityLayout && listToolbarVisible);
   const selectedFolderUnread = $derived(
     Number((visibleFolders || []).find((f) => f.path === $selectedFolder)?.count) || 0,
   );
@@ -1839,9 +1880,16 @@
   ];
   const getSortLabel = (value) =>
     sortOptions.find((opt) => opt.value === value)?.label || 'Newest first';
-  const buildFilterLabel = (unreadOnly, attachmentsOnly, labelFilters, labelMapData) => {
+  const buildFilterLabel = (
+    unreadOnly,
+    attachmentsOnly,
+    labelFilters,
+    labelMapData,
+    starred = false,
+  ) => {
     const parts = [];
     if (unreadOnly) parts.push('Unread');
+    if (starred) parts.push('Starred');
     if (attachmentsOnly) parts.push('Attachments');
     if (labelFilters && labelFilters.length > 0) {
       labelFilters.forEach((labelId) => {
@@ -1854,7 +1902,7 @@
     return parts.join(' + ');
   };
   const filterLabel = $derived(
-    buildFilterLabel($unreadOnly, $hasAttachmentsOnly, $filterByLabel, labelMap),
+    buildFilterLabel($unreadOnly, $hasAttachmentsOnly, $filterByLabel, labelMap, $starredOnly),
   );
   const pickLabelColor = () => {
     const color = pickLabelColorFromPalette(labelPaletteIndex, labelPalette);
@@ -2095,6 +2143,10 @@
 
     // Performance: Prevent reload if same message already selected
     if (lastSelectedMessageId === lastMessage?.id && $selectedMessage?.id === lastMessage?.id) {
+      // A message the store opened by itself on a folder switch has no
+      // conversation yet. The click selects it, so the row's actions and the
+      // thread work, without loading the email again.
+      if ($selectedConversation?.id !== conv?.id) updateSelectedConversation(conv);
       // Already selected - skip reload but still handle UI state
       if (isProductivityLayout || isClassicMobileViewport()) {
         // Selected behind the closed reader (a search) and only now shown
@@ -2545,7 +2597,10 @@
       }
       if (selectedMessages.length) clearSelection();
       await archiveMessages(targets, { reload: false });
-      showToast(targets.length > 1 ? `Archived ${targets.length} messages` : 'Archived', 'success');
+      showMoveToast(
+        targets.length > 1 ? `Archived ${targets.length} messages` : 'Archived',
+        'success',
+      );
     } catch (err) {
       console.warn('archiveSelected failed', err);
       showMutationError(err, 'Failed to archive');
@@ -2600,13 +2655,20 @@
     // Reuse the standard move and delete flows so selection advance and
     // demo-mode preflight behave exactly like a normal move or delete.
     if (spamFolderPath && !shouldDeleteReportedSpam()) {
-      await moveReaderTo(spamFolderPath, {
-        successToast: `Reported to ${address} and moved to ${spamFolderName}`,
-      });
+      await moveReaderTo(spamFolderPath, { successToast: spamReportedText(address, false) });
       return;
     }
     await deleteSelected();
-    showToast(`Reported to ${address} and deleted`, 'success');
+    showMoveToast(spamReportedText(address, true), 'success');
+  };
+
+  // With no report address (a custom mail server, unless one is set) the
+  // message is only moved or deleted, and the toast must not claim more.
+  const spamReportedText = (address, deleted) => {
+    const outcome = deleted ? 'deleted' : `moved to ${spamFolderName}`;
+    return address
+      ? `Reported to ${address} and ${outcome}`
+      : `${outcome.charAt(0).toUpperCase()}${outcome.slice(1)}`;
   };
 
   // Archive, Report spam and Delete in the reader's toolbar move it on to the
@@ -2898,14 +2960,10 @@
       const account = Local.get('email') || '';
       const openById = async () => {
         try {
-          const res = await Remote.request(
-            'Message',
-            {},
-            {
-              method: 'GET',
-              pathOverride: `/v1/messages/${encodeURIComponent(messageId)}?folder=${encodeURIComponent(folder)}&raw=false`,
-            },
-          );
+          const res = await requireMailBackend(account || 'default').requestMessage(messageId, {
+            folder: folder,
+            raw: false,
+          });
           const raw = res?.Result || res;
           if (!raw || typeof raw !== 'object' || !isActive) return;
           // Still the same account and nothing else was opened meanwhile.
@@ -3321,9 +3379,13 @@
     };
   });
 
+  // Kept as a setting so the list comes back the same way next launch.
   const toggleThreading = () => {
-    const current = get(threadingEnabled);
-    threadingEnabled.set(!current);
+    const next = !get(threadingEnabled);
+    threadingEnabled.set(next);
+    void setSettingValue('conversation_view', next).catch((err) =>
+      console.warn('[Mailbox] Could not save the conversation view choice:', err),
+    );
   };
   const selectAllVisible = (list = []) => {
     if (!selectionMode) {
@@ -3753,7 +3815,7 @@
           resetAfterRemoval();
           try {
             const result = await archiving;
-            if (!result?.blocked) showToast('Archived', 'success');
+            if (!result?.blocked) showMoveToast('Archived', 'success');
           } catch (err) {
             showMutationError(err, 'Failed to archive');
           }
@@ -4008,9 +4070,9 @@
       }
 
       if (totalMessageCount === 1) {
-        showToast(`Moved to ${folder.name}`, 'success');
+        showMoveToast(`Moved to ${folder.name}`, 'success');
       } else {
-        showToast(`Moved ${totalMessageCount} message(s) to ${folder.name}`, 'success');
+        showMoveToast(`Moved ${totalMessageCount} message(s) to ${folder.name}`, 'success');
       }
     } catch (err) {
       console.error('Failed to move message:', err);
@@ -4243,7 +4305,12 @@
     });
   };
 
-  const showToast = (msg, type = 'info') => mailboxView?.toasts?.show?.(msg, type);
+  const showToast = (msg, type = 'info', options?: Record<string, unknown>) =>
+    mailboxView?.toasts?.show?.(msg, type, options);
+  // A confirmation of a move, archive or delete. Only one toast shows at a
+  // time, so it carries the Undo button the move's own toast offered.
+  const showMoveToast = (msg: string, type = 'success') =>
+    showToast(msg, type, { duration: 5000, action: undoActionToCarry() });
   const showMutationError = (error: unknown, message: string) => {
     if (!isDemoBlockedError(error)) showToast(message, 'error');
   };
@@ -4603,7 +4670,7 @@
         void reloadMessages();
 
         if (success > 0) {
-          showToast(`Archived ${success} conversation${success === 1 ? '' : 's'}`, 'success');
+          showMoveToast(`Archived ${success} conversation${success === 1 ? '' : 's'}`, 'success');
         }
         if (failed > 0) {
           showToast(`Failed to archive ${failed} message${failed === 1 ? '' : 's'}`, 'error');
@@ -4636,6 +4703,32 @@
     } catch (err) {
       showMutationError(err, 'Failed to archive messages');
     }
+  };
+
+  // Send a message the outbox gave up on. One whose answer never came may
+  // already have gone out, so that one is asked about first.
+  const retryFailedOutboxItem = (item) => {
+    if (!item?.id) return;
+    const send = async () => {
+      try {
+        const result = await retryOutboxItem(item.id);
+        await loadOutboxItems();
+        selectedOutboxItem = outboxItems.find((entry) => entry.id === item.id) || null;
+        if (result?.success === false && result.error) showToast(result.error, 'error');
+      } catch (err) {
+        console.error('[Mailbox] Failed to retry outbox item:', err);
+        showToast('Could not send the message again', 'error');
+      }
+    };
+    if (item.lastError === UNCONFIRMED_SEND_MESSAGE) {
+      showConfirmDialog(
+        'Send again?',
+        'The server may already have sent this message. Check Sent first: sending again could deliver it twice.',
+        send,
+      );
+      return;
+    }
+    void send();
   };
 
   const showConfirmDialog = (title, message, action, danger = false) => {
@@ -4750,7 +4843,7 @@
         void reloadMessages();
 
         if (success > 0) {
-          showToast(`Moved ${success} conversation${success === 1 ? '' : 's'}`, 'success');
+          showMoveToast(`Moved ${success} conversation${success === 1 ? '' : 's'}`, 'success');
         }
         if (failed > 0) {
           showToast(`Failed to move ${failed} message${failed === 1 ? '' : 's'}`, 'error');
@@ -4818,7 +4911,7 @@
         moveResult = await mailboxView.bulkMoveTo(path);
       }
       if (moveResult?.success !== false) {
-        showToast(successToast, 'success');
+        showMoveToast(successToast, 'success');
         if (fallback && !advanceFirst) {
           if ($threadingEnabled) selectConversation(fallback);
           else selectMessage(fallback);
@@ -4895,18 +4988,10 @@
       await supersedeQueuedMutations({ account, messageIds: [apiId], type: 'toggleRead' }).catch(
         () => [],
       );
-      await Remote.request(
-        'MessageUpdate',
-        flagChangeBody(
-          updated.flags,
-          updated.is_unread ? { remove: ['\\Seen'] } : { add: ['\\Seen'] },
-        ),
-        {
-          method: 'PUT',
-          pathOverride: `/v1/messages/${encodeURIComponent(apiId)}`,
-          authHeader: getAuthHeaderForAccount(account) || undefined,
-        },
-      );
+      await requireMailBackend(account).changeFlags(apiId, {
+        flags: Array.isArray(updated.flags) ? updated.flags : [],
+        ...(updated.is_unread ? { remove: ['\\Seen'] } : { add: ['\\Seen'] }),
+      });
     } catch (err) {
       // A message the server no longer has needs no count kept for it
       const gone = err?.status === 404 || /not (found|exist)/i.test(err?.message || '');
@@ -5292,7 +5377,7 @@
     // with the server in the background.
     const result = await deleteMessages(targets);
     if (result?.blocked) return;
-    if (result) showToast('Deleted', 'success');
+    if (result) showMoveToast('Deleted', 'success');
   };
 
   // Reports each message, then moves them to Spam (or deletes them, as the
@@ -5306,7 +5391,7 @@
     const self = normalizeEmail(Local.get('email') || '');
     const toMove: Message[] = [];
     let reported = 0;
-    let address = '';
+    let address: string | null = '';
     let error: unknown = null;
     for (const msg of targets) {
       if (self && normalizeEmail(msg.from || '') === self) {
@@ -5331,24 +5416,24 @@
     const what = reported === 1 ? '' : `${reported} messages `;
     const failed = targets.length - toMove.length;
     const unreported = failed ? `. ${failed} could not be reported` : '';
+    // With no report address (a custom mail server, unless one is set) the
+    // messages are only moved or deleted, and the toast must not claim more.
+    const done = (outcome: string) =>
+      address
+        ? `Reported ${what}to ${address} and ${outcome}${unreported}`
+        : `${what}${outcome}${unreported}`.replace(/^./, (c) => c.toUpperCase());
     if (spamFolderPath && !shouldDeleteReportedSpam()) {
       const moved = await moveTargets(toMove, spamFolderPath);
       if (moved?.blocked) return;
       clearSelection();
       // (as bulkMoveTo does; one message's move reconciles with the server)
       if (toMove.length > 1) void reloadMessages();
-      showToast(
-        `Reported ${what}to ${address} and moved to ${spamFolderName}${unreported}`,
-        failed ? 'warning' : 'success',
-      );
+      showMoveToast(done(`moved to ${spamFolderName}`), failed ? 'warning' : 'success');
       return;
     }
     const deleted = await deleteMessages(toMove);
     if (deleted?.blocked) return;
-    showToast(
-      `Reported ${what}to ${address} and deleted${unreported}`,
-      failed ? 'warning' : 'success',
-    );
+    showMoveToast(done('deleted'), failed ? 'warning' : 'success');
   };
 
   const contextReportSpam = async () => {
@@ -7031,6 +7116,30 @@
 
 <!-- Layout preview: the sidebar toggle. It leads the list's title row, or the
      search band when the list is empty and has no title row. -->
+<!-- An account's own notices: a refused password, and the setup checklist
+     for a custom server. Above the whole window in the classic layout. In the
+     layout preview the top strip belongs to the window's own buttons (the
+     macOS traffic lights sit over it), so they go at the top of the message
+     list instead. -->
+{#snippet accountCards()}
+  {#if $currentAccount}
+    <PasswordRefusedCard
+      account={$currentAccount}
+      onSignedIn={() => {
+        // Folders first: loading them starts the inbox watcher again on
+        // the new connection.
+        void Promise.resolve(mailboxStore?.actions?.loadFolders?.())
+          .catch(() => {})
+          .then(() => reloadMessages());
+      }}
+    />
+    <AccountSetupCard
+      account={$currentAccount}
+      onOpenSettings={() => navigate('/mailbox/settings#server')}
+    />
+  {/if}
+{/snippet}
+
 {#snippet sidebarToggle()}
   <button
     class="fe-band-button"
@@ -7044,6 +7153,33 @@
   >
     <PanelLeft class="h-4 w-4" />
   </button>
+{/snippet}
+
+{#snippet bandEnd()}
+  {#if $syncProgress.active || $indexProgress.active}
+    <span
+      class="fe-band-status"
+      role="status"
+      aria-label={$syncProgress.active ? 'Syncing' : 'Indexing'}
+      data-tooltip={$syncProgress.active ? 'Syncing' : 'Indexing'}
+      data-tooltip-position="bottom"
+    >
+      <span class="h-3 w-3 animate-spin rounded-full border-2 border-border border-t-primary"
+      ></span>
+    </span>
+  {/if}
+  {#if !$sidebarOpen}
+    <button
+      class="fe-band-button"
+      type="button"
+      aria-label="Compose"
+      data-tooltip="Compose"
+      data-tooltip-position="bottom"
+      onclick={handleMobileCompose}
+    >
+      <Pencil class="h-4 w-4" />
+    </button>
+  {/if}
 {/snippet}
 
 {#snippet searchField()}
@@ -7130,6 +7266,9 @@
           </button>
         </div>
       {/if}
+      {#if $currentAccount && !nativeShell}
+        {@render accountCards()}
+      {/if}
       <div
         class="flex items-center gap-3 px-4 py-2 bg-muted/50 dark:bg-background"
         class:hidden={nativeShell}
@@ -7208,9 +7347,9 @@
                 <button
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
-                  data-tooltip="Contacts"
+                  data-tooltip={accountCapabilities.contacts ? 'Contacts' : 'Contacts (not set up)'}
                   data-tooltip-position="bottom"
-                  aria-label="Contacts"
+                  aria-label={accountCapabilities.contacts ? 'Contacts' : 'Contacts, not set up'}
                   onclick={() => navigate('/contacts')}
                 >
                   <BookUser class="h-4.5 w-4.5" />
@@ -7218,9 +7357,9 @@
                 <button
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
-                  data-tooltip="Calendar"
+                  data-tooltip={accountCapabilities.calendar ? 'Calendar' : 'Calendar (not set up)'}
                   data-tooltip-position="bottom"
-                  aria-label="Calendar"
+                  aria-label={accountCapabilities.calendar ? 'Calendar' : 'Calendar, not set up'}
                   onclick={() => navigate('/calendar')}
                 >
                   <CalendarIcon class="h-4.5 w-4.5" />
@@ -7228,9 +7367,9 @@
                 <button
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
-                  data-tooltip="Tasks"
+                  data-tooltip={accountCapabilities.calendar ? 'Tasks' : 'Tasks (not set up)'}
                   data-tooltip-position="bottom"
-                  aria-label="Tasks"
+                  aria-label={accountCapabilities.calendar ? 'Tasks' : 'Tasks, not set up'}
                   onclick={() => navigate('/calendar#tasks')}
                 >
                   <ListTodo class="h-4.5 w-4.5" />
@@ -7311,6 +7450,7 @@
         </div>
       </div>
 
+      <FindBar />
       {#if isTauriDesktop}
         <TabBar />
       {/if}
@@ -7670,8 +7810,44 @@
               {/if}
             </div>
 
+            {#if firstSyncShown}
+              <!-- A large folder's first sync takes a while; until it is done,
+                   older mail is not in the list or in search. -->
+              <div
+                class="mx-3 mb-2 mt-auto rounded-md border border-border bg-muted/40 px-3 py-2 text-xs"
+                role="status"
+                aria-live="polite"
+                data-testid="first-sync"
+              >
+                <div class="flex items-center gap-2 font-medium text-foreground">
+                  <span
+                    class="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-border border-t-primary"
+                    aria-hidden="true"
+                  ></span>
+                  <span class="truncate">Syncing {$syncProgress.folder}</span>
+                  <span class="ml-auto tabular-nums text-muted-foreground">
+                    {firstSyncPercent}%
+                  </span>
+                </div>
+                <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-border" aria-hidden="true">
+                  <div
+                    class="h-full rounded-full bg-primary transition-[width] duration-500"
+                    style={`width: ${firstSyncPercent}%`}
+                  ></div>
+                </div>
+                <p class="mt-1.5 tabular-nums text-muted-foreground">
+                  {$syncProgress.current.toLocaleString()} of {$syncProgress.total.toLocaleString()}
+                  messages
+                </p>
+                <p class="text-muted-foreground">Search covers the mail synced so far.</p>
+              </div>
+            {/if}
             <!-- Collapsible sidebar bottom -->
-            <div class="mt-auto p-3 border-t border-border" data-fe-sidebar-more>
+            <div
+              class="p-3 border-t border-border"
+              class:mt-auto={!firstSyncShown}
+              data-fe-sidebar-more
+            >
               <button
                 type="button"
                 class="flex items-center justify-between gap-2 w-full px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
@@ -7770,12 +7946,12 @@
             {#if $storageTotal > 0}
               <!-- App Store and Google Play builds show the meter without the billing link. -->
               <svelte:element
-                this={hidePurchaseLinks ? 'div' : 'a'}
-                href={hidePurchaseLinks ? undefined : 'https://forwardemail.net/my-account/billing'}
-                target={hidePurchaseLinks ? undefined : '_blank'}
-                rel={hidePurchaseLinks ? undefined : 'noopener noreferrer'}
-                class={`block px-3 pb-3 mx-2 mb-2 ${hidePurchaseLinks ? '' : 'hover:bg-accent/50 transition-colors'}`}
-                title={hidePurchaseLinks ? undefined : 'Manage billing and storage'}
+                this={noBillingLink ? 'div' : 'a'}
+                href={noBillingLink ? undefined : 'https://forwardemail.net/my-account/billing'}
+                target={noBillingLink ? undefined : '_blank'}
+                rel={noBillingLink ? undefined : 'noopener noreferrer'}
+                class={`block px-3 pb-3 mx-2 mb-2 ${noBillingLink ? '' : 'hover:bg-accent/50 transition-colors'}`}
+                title={noBillingLink ? undefined : 'Manage billing and storage'}
                 data-testid="sidebar-storage"
               >
                 <div class="flex items-center justify-between text-xs text-muted-foreground mb-1">
@@ -7817,37 +7993,20 @@
               <!-- Layout preview: the list's own header band replaces the top
                    bar. Sidebar toggle, search, and compose while the sidebar
                    (and its Compose button) is closed. -->
-              <div class="fe-list-band" data-testid="list-band" data-tauri-drag-region={dragRegion}>
-                {#if !listToolbarVisible}
-                  {@render sidebarToggle()}
-                {/if}
-                {@render searchField()}
-                {#if $syncProgress.active || $indexProgress.active}
-                  <span
-                    class="fe-band-status"
-                    role="status"
-                    aria-label={$syncProgress.active ? 'Syncing' : 'Indexing'}
-                    data-tooltip={$syncProgress.active ? 'Syncing' : 'Indexing'}
-                    data-tooltip-position="bottom"
-                  >
-                    <span
-                      class="h-3 w-3 animate-spin rounded-full border-2 border-border border-t-primary"
-                    ></span>
-                  </span>
-                {/if}
-                {#if !$sidebarOpen}
-                  <button
-                    class="fe-band-button"
-                    type="button"
-                    aria-label="Compose"
-                    data-tooltip="Compose"
-                    data-tooltip-position="bottom"
-                    onclick={handleMobileCompose}
-                  >
-                    <Pencil class="h-4 w-4" />
-                  </button>
-                {/if}
-              </div>
+              {#if !searchInTitleRow}
+                <div
+                  class="fe-list-band"
+                  data-testid="list-band"
+                  data-tauri-drag-region={dragRegion}
+                >
+                  {#if !listToolbarVisible}
+                    {@render sidebarToggle()}
+                  {/if}
+                  {@render searchField()}
+                  {@render bandEnd()}
+                </div>
+              {/if}
+              {@render accountCards()}
             {/if}
             <!-- The toolbar goes away only once the list has settled as empty
                  (showEmptyState). Tied to the list's length, it vanished for
@@ -8074,6 +8233,16 @@
                           <span>With attachments</span>
                           {#if $hasAttachmentsOnly}<Check class="ml-auto h-4 w-4 shrink-0" />{/if}
                         </button>
+                        <button
+                          type="button"
+                          data-testid="filter-starred"
+                          class={`flex items-center w-full px-3 py-2 text-sm transition-colors ${$starredOnly ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'}`}
+                          aria-pressed={$starredOnly}
+                          onclick={() => starredOnly.set(!$starredOnly)}
+                        >
+                          <span>Starred</span>
+                          {#if $starredOnly}<Check class="ml-auto h-4 w-4 shrink-0" />{/if}
+                        </button>
                         {#if availableLabelsFromStore && availableLabelsFromStore.length > 0}
                           <div class="my-1 h-px bg-border"></div>
                           <div
@@ -8103,6 +8272,17 @@
                             {/if}
                           {/each}
                         {/if}
+                        <div class="my-1 h-px bg-border"></div>
+                        <button
+                          type="button"
+                          data-testid="toggle-conversations"
+                          class="flex items-center w-full px-3 py-2 text-sm transition-colors hover:bg-accent"
+                          aria-pressed={$threadingEnabled}
+                          onclick={toggleThreading}
+                        >
+                          <span>Group as conversations</span>
+                          {#if $threadingEnabled}<Check class="ml-auto h-4 w-4 shrink-0" />{/if}
+                        </button>
                         <div class="my-1 h-px bg-border"></div>
                         <button
                           type="button"
@@ -8140,6 +8320,12 @@
                     </span>
                   {/if}
                 </span>
+                {#if searchInTitleRow}
+                  <div class="fe-list-search" data-testid="list-title-search">
+                    {@render searchField()}
+                    {@render bandEnd()}
+                  </div>
+                {/if}
               </div>
             {/if}
 
@@ -9618,7 +9804,17 @@
                   <div
                     class="flex items-center gap-3 p-3 bg-destructive/10 border border-destructive/20 text-sm text-destructive mx-4 mt-4"
                   >
-                    <small>Error: {selectedOutboxItem.lastError}</small>
+                    <small class="min-w-0 flex-1">Error: {selectedOutboxItem.lastError}</small>
+                    {#if selectedOutboxItem.status === 'failed'}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        data-testid="outbox-retry"
+                        onclick={() => retryFailedOutboxItem(selectedOutboxItem)}
+                      >
+                        Try again
+                      </Button>
+                    {/if}
                   </div>
                 {/if}
                 <!-- (contain: paint keeps what the message draws inside this box) -->
@@ -9647,6 +9843,20 @@
               {:else if $selectedMessage}
                 <!-- Quick actions (Settings > Appearance > Layout > Customize message view):
                      the top bar in Full Screen, the header row in Classic. -->
+                {#snippet menuPrint()}
+                  <button
+                    type="button"
+                    class="fe-print-action w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                    data-testid="reader-menu-print"
+                    onclick={() => {
+                      actionMenuOpen = false;
+                      void printOpenMessage();
+                    }}
+                  >
+                    <Printer class="h-4 w-4" />
+                    <span>Print</span>
+                  </button>
+                {/snippet}
                 {#snippet quickActions(big: boolean)}
                   {@const btn = big
                     ? 'fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent'
@@ -9824,7 +10034,10 @@
                        tooltips and Move menu, which hang below the bar. The
                        bar goes on top while the pointer or focus is in it. -->
                   <div
-                    class="fe-reader-toolbar sticky top-0 z-20 hover:z-30 focus-within:z-30 bg-[var(--color-panel)] flex items-center gap-2 p-2 border-b border-border"
+                    class={[
+                      'fe-reader-toolbar sticky top-0 z-20 hover:z-30 focus-within:z-30 bg-[var(--color-panel)] flex items-center gap-2 p-2 border-b border-border',
+                      isMobile && 'fe-reader-toolbar-phone',
+                    ]}
                     style="padding-top: max(0.5rem, env(safe-area-inset-top, 0px))"
                   >
                     <button
@@ -9837,7 +10050,16 @@
                     >
                       <ChevronLeft class="h-5 w-5" />
                     </button>
-                    <div class="flex flex-wrap items-center gap-1">
+                    <!-- On a phone the actions stay on one row: a second row
+                         held only the star, under the others. -->
+                    <div
+                      class={[
+                        'flex items-center gap-1',
+                        isMobile
+                          ? 'fe-reader-toolbar-actions min-w-0 flex-1 flex-nowrap'
+                          : 'flex-wrap',
+                      ]}
+                    >
                       {@render quickActions(true)}
                       {#if canNotSpam}
                         <button
@@ -9925,18 +10147,8 @@
                       {#if !readerTopBar}
                         {@render quickActions(false)}
                       {/if}
-                      <!-- (always here, as in Gmail: Print is also in the "…" menu) -->
-                      <button
-                        class="fe-reader-action fe-print-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground"
-                        type="button"
-                        aria-label="Print"
-                        data-tooltip="Print"
-                        data-tooltip-position="bottom"
-                        data-testid="reader-print"
-                        onclick={() => void printOpenMessage()}
-                      >
-                        <Printer class="h-4 w-4" />
-                      </button>
+                      <!-- Print is only in the "…" menu (and Ctrl+P): it is
+                           seldom used and the row is kept for daily actions. -->
                       <div class="relative" data-action-menu>
                         <button
                           class="fe-reader-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground"
@@ -10143,18 +10355,9 @@
                                 <span>View original</span>
                               </button>
                             {/if}
-                            <button
-                              type="button"
-                              class="fe-print-action w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                              data-testid="reader-menu-print"
-                              onclick={() => {
-                                actionMenuOpen = false;
-                                void printOpenMessage();
-                              }}
-                            >
-                              <Printer class="h-4 w-4" />
-                              <span>Print</span>
-                            </button>
+                            {#if !actionMenuMobile}
+                              {@render menuPrint()}
+                            {/if}
                             <div class="my-1 h-px bg-border"></div>
                             <div class="relative" bind:this={readerMoveBtnEl}>
                               <button
@@ -10269,6 +10472,10 @@
                                 </div>
                               {/if}
                             </div>
+                            {#if actionMenuMobile}
+                              <div class="my-1 h-px bg-border"></div>
+                              {@render menuPrint()}
+                            {/if}
                           </div>
                         {/if}
                       </div>
@@ -11093,6 +11300,7 @@
                         <div class="mb-4" class:invisible={!$messageBody}>
                           <CalendarInviteCard
                             invite={parsedInvite}
+                            calendar={accountCapabilities.calendar}
                             sender={normalizeEmail(
                               extractAddressList($selectedMessage, 'from')[0] || '',
                             )}
@@ -11852,6 +12060,26 @@
     margin-right: -10px;
     padding-left: 10px;
     padding-right: 10px;
+  }
+
+  /* On a phone, 44px buttons with 20px icons crowded the row and pushed the
+     last one (often the star) onto a second row. They are a little smaller
+     here, and on a narrow phone they give up some width before they wrap. */
+  .fe-reader-toolbar-phone {
+    gap: 0.25rem;
+  }
+  .fe-reader-toolbar-phone .fe-reader-action {
+    height: 2.5rem;
+    width: 2.5rem;
+    min-width: 1.75rem;
+    flex: 0 1 2.5rem;
+  }
+  .fe-reader-toolbar-phone .fe-reader-action :global(svg) {
+    height: 1.125rem;
+    width: 1.125rem;
+  }
+  .fe-reader-toolbar-actions {
+    gap: 0.125rem;
   }
 
   /* The container's top padding sits ABOVE where the toolbar sticks (top:0

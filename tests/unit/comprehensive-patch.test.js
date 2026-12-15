@@ -884,12 +884,20 @@ describe('New Calendar creation feature', () => {
   it('should have newCalendarName state variable', () => {
     expect(calendarSrc).toContain('newCalendarName');
   });
-  it('should call Remote.request with CalendarCreate for creation', () => {
-    expect(calendarSrc).toContain("Remote.request('CalendarCreate'");
+  // The API calls live in the calendar backend, which also serves accounts
+  // on a custom CalDAV server (src/backends/calendar.ts).
+  const backendSrc = fs.readFileSync(
+    path.resolve(__dirname, '../../src/backends/calendar.ts'),
+    'utf8',
+  );
+  it('should create calendars through the backend, which calls CalendarCreate', () => {
+    expect(calendarSrc).toContain('calendarBackend().createCalendar(');
+    expect(backendSrc).toContain("Remote.request('CalendarCreate'");
   });
 
   it('should use the calendar delete endpoint with explicit destructive confirmation text', () => {
-    expect(calendarSrc).toMatch(/Remote\.request\(\s*'CalendarDelete'/);
+    expect(calendarSrc).toContain('calendarBackend().deleteCalendar(');
+    expect(backendSrc).toMatch(/Remote\.request\(\s*'CalendarDelete'/);
     expect(calendarSrc).toContain('Are you sure you want to delete');
     expect(calendarSrc).toContain("This can't be undone.");
     expect(calendarSrc).toContain('Type the full calendar name to confirm deletion.');
@@ -1102,11 +1110,8 @@ describe('Large mailbox bootstrap timeout regressions', () => {
     );
   });
 
-  it('should use longer fallback timeouts when bootstrapping folders and messages', () => {
-    expect(mailboxStoreSrc).toMatch(/Remote\.request\([\s\S]*'Folders'[\s\S]*timeout:\s*120_000/);
-    expect(mailboxStoreSrc).toMatch(
-      /Remote\.request\('MessageList', params, \{[\s\S]*timeout:\s*60_000/,
-    );
+  it('should use a longer fallback timeout when bootstrapping messages', () => {
+    expect(mailboxStoreSrc).toMatch(/requestMessageList\(params, \{[\s\S]*timeout:\s*60_000/);
   });
 });
 

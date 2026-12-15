@@ -24,12 +24,20 @@
   import { htmlToPlainText } from '../../utils/sanitize.js';
   import { isTauriDesktop, isTauriMobile } from '../../utils/platform.js';
   import {
+    emailFrameMustBeOpaque,
     knownOpaqueFrameSupport,
     probeOpaqueFrameSupport,
   } from '../../utils/frame-isolation-probe';
   import { describeLinkTarget, type LinkPreview } from '../../utils/link-preview';
   import { keyboardShortcuts } from '../../utils/keyboard-shortcuts';
   import { portal } from '../../utils/portal';
+  import { readerZoom } from '../../utils/reader-zoom';
+  import {
+    findState,
+    registerFindFrame,
+    reportFindCount,
+    type FindFrame,
+  } from '../../utils/find-in-message';
 
   interface Props {
     html: string;
@@ -74,6 +82,7 @@
   // untrusted email data.
   const showLinkPreview = isTauriDesktop;
   let linkPreview: LinkPreview | null = $state(null);
+  let unregisterFind: (() => void) | null = null;
 
   // Track which messages we've already attempted recovery for (prevents loops)
   const recoveryAttempted = new Set<string>();
@@ -96,10 +105,16 @@
   // - plainText: recreate to re-measure height for the new rendering mode
   // Whether the email document can have an opaque origin here. Web: yes.
   // Tauri mobile: not yet (see the comment on the iframe). Tauri desktop:
-  // what the once-per-session probe found; null while it runs, when the frame
-  // is opaque and is rebuilt if the engine turns out not to support that.
+  // always, when an account has given the mail engine its credentials
+  // (emailFrameMustBeOpaque); otherwise what the once-per-session probe
+  // found, null while it runs, when the frame is opaque and is rebuilt if
+  // the engine turns out not to support that.
   let opaqueSupported = $state<boolean | null>(
-    isTauriMobile ? false : isTauriDesktop ? knownOpaqueFrameSupport() : true,
+    isTauriMobile
+      ? false
+      : isTauriDesktop
+        ? emailFrameMustBeOpaque() || knownOpaqueFrameSupport()
+        : true,
   );
   const sameOriginFrame = $derived(opaqueSupported === false);
   const contentSignature = $derived(
@@ -150,6 +165,9 @@
   // painted height while the content keeps its unscaled layout height.
   function measureIframeHeight(): number {
     if (!iframeRef) return 0;
+    // An opaque frame has no document the app can read, and WebKit logs a
+    // sandbox violation for every attempt. Its height comes by message.
+    if (!sameOriginFrame) return 0;
     try {
       const doc = iframeRef.contentDocument;
       if (!doc) return 0;
@@ -190,6 +208,14 @@
 
     // Skip if already attempted recovery for this message
     if (recoveryAttempted.has(currentMsgId)) return;
+
+    // An opaque frame is left alone. The app cannot look inside it, so only
+    // its runtime can say it rendered, and a rebuild would load the same
+    // document in the same sandbox. On Windows it also did harm: WebView2
+    // starts a separate process for an opaque frame, and on a cold start
+    // that took longer than this check waits. The rebuild threw the frame
+    // away mid-start, and the new one never reported in.
+    if (!sameOriginFrame) return;
 
     // If postMessage height reporting failed but content is actually there,
     // measure directly (works when srcdoc iframe is same-origin-ish, e.g. in
@@ -309,6 +335,7 @@
       'ready',
       'swipe',
       'key',
+      'find-result',
     ];
     if (!validTypes.includes(data.type)) {
       return;
@@ -329,9 +356,19 @@
         readyToken = frameDoc.token;
         // The key presses the app handles, for the runtime's keyboard relay.
         iframeRef?.contentWindow?.postMessage(
-          { type: 'shortcuts', keys: keyboardShortcuts.getEventCombos() },
+          {
+            type: 'shortcuts',
+            keys: keyboardShortcuts.getEventCombos(),
+            // Typing keys in a field of the email (Ctrl+Z undoes the typing)
+            notInFields: keyboardShortcuts.getEventCombos({ notInFieldsOnly: true }),
+          },
           '*',
         );
+        // A document loaded while the find bar is open has no marks yet.
+        if ($findState.open && $findState.query) {
+          reportFindCount(findFrame, $findState.query, 0);
+          findFrame.send($findState.query, -1);
+        }
         // Iframe has initialized - cancel recovery since it's working
         if (recoveryTimeoutId) {
           clearTimeout(recoveryTimeoutId);
@@ -398,7 +435,47 @@
       case 'key':
         relayKey(data.payload);
         break;
+
+      case 'find-result':
+        if (typeof data.payload?.query === 'string' && Number.isInteger(data.payload.count)) {
+          reportFindCount(findFrame, data.payload.query, Math.max(0, data.payload.count));
+          if (typeof data.payload.top === 'number') scrollToMatch(data.payload.top);
+        }
+        break;
     }
+  }
+
+  // Find in message (utils/find-in-message.ts). The frame is as tall as the
+  // email, so it is the reader around it that scrolls to a match.
+  const findFrame: FindFrame = {
+    element: () => iframeRef,
+    send: (query, current) =>
+      iframeRef?.contentWindow?.postMessage({ type: 'find', query, current }, '*'),
+  };
+
+  function scrollToMatch(top: number) {
+    if (!iframeRef) return;
+    let scroller: HTMLElement | null = iframeRef.parentElement;
+    while (scroller) {
+      const overflowY = getComputedStyle(scroller).overflowY;
+      if (
+        (overflowY === 'auto' || overflowY === 'scroll') &&
+        scroller.scrollHeight > scroller.clientHeight
+      ) {
+        break;
+      }
+      scroller = scroller.parentElement;
+    }
+    // The frame reports page pixels; on screen they are scaled by the zoom.
+    const matchY = iframeRef.getBoundingClientRect().top + top * $readerZoom;
+    if (!scroller) {
+      window.scrollBy({ top: matchY - window.innerHeight / 2 });
+      return;
+    }
+    const box = scroller.getBoundingClientRect();
+    // Left alone when the match is already comfortably in view.
+    if (matchY > box.top + 60 && matchY < box.bottom - 60) return;
+    scroller.scrollBy({ top: matchY - (box.top + box.height / 2) });
   }
 
   // A key pressed while the email has the focus (after a click in it),
@@ -487,7 +564,7 @@
   let attachedDoc: Document | null = null;
 
   const attachIframeTouchListeners = () => {
-    if (!iframeRef) return;
+    if (!iframeRef || !sameOriginFrame) return;
     try {
       const doc = iframeRef.contentDocument;
       if (!doc || doc === attachedDoc) return;
@@ -516,6 +593,7 @@
       });
     }
     window.addEventListener('message', handleMessage);
+    unregisterFind = registerFindFrame(findFrame);
 
     // Set initial dark mode state
     isDarkMode = detectDarkMode();
@@ -540,6 +618,7 @@
     mounted = false;
     linkPreview = null;
     window.removeEventListener('message', handleMessage);
+    unregisterFind?.();
     themeObserver?.disconnect();
     stopHeightPolling();
 
@@ -561,7 +640,12 @@
 </script>
 
 {#key contentSignature}
-  <div class="fe-email-iframe-container" style="height: {iframeHeight}px;">
+  <!-- zoom scales the email as a browser's zoom does: the frame gets a
+       narrower page to lay out, and its height in page pixels scales with it. -->
+  <div
+    class="fe-email-iframe-container"
+    style="height: {iframeHeight}px;{$readerZoom === 1 ? '' : ` zoom: ${$readerZoom};`}"
+  >
     <!-- The email document gets an opaque origin wherever the engine runs the
          frame runtime that way (frame-isolation-probe.ts). With
          allow-same-origin next to allow-scripts, a script that got past the

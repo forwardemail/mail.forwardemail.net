@@ -17,8 +17,10 @@ vi.mock('../../src/utils/platform.js', () => ({
 const probe = vi.hoisted(() => ({
   supported: true as boolean | null,
   answer: Promise.resolve(true),
+  mustBeOpaque: false,
 }));
 vi.mock('../../src/utils/frame-isolation-probe', () => ({
+  emailFrameMustBeOpaque: () => probe.mustBeOpaque,
   knownOpaqueFrameSupport: () => probe.supported,
   probeOpaqueFrameSupport: () => probe.answer,
 }));
@@ -31,6 +33,7 @@ afterEach(() => {
   platform.mobile = false;
   probe.supported = true;
   probe.answer = Promise.resolve(true);
+  probe.mustBeOpaque = false;
 });
 
 /** Post a message the way the sandboxed runtime would, from this iframe's window. */
@@ -212,6 +215,18 @@ describe('<EmailIframe /> sandbox', () => {
     expect(iframe.getAttribute('data-frame-isolation')).toBe('same-origin');
   });
 
+  // A probe that ran out of time on a busy start says no for the whole page
+  // load. With a custom server's password in the mail engine, script in a
+  // same-origin frame could have used it.
+  it('stays opaque, whatever the probe said, when the mail engine holds a password', () => {
+    probe.supported = false;
+    probe.mustBeOpaque = true;
+    render(EmailIframe, { props: { html: '<p>hi</p>', messageId: 'sb5' } });
+    const iframe = document.querySelector('iframe.fe-email-iframe') as HTMLIFrameElement;
+    expect(iframe.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(iframe.getAttribute('data-frame-isolation')).toBe('opaque');
+  });
+
   it('rebuilds the frame with allow-same-origin when the probe says no', async () => {
     let answer: (supported: boolean) => void = () => {};
     probe.supported = null;
@@ -228,6 +243,41 @@ describe('<EmailIframe /> sandbox', () => {
     expect(frame().getAttribute('sandbox')).toBe('allow-scripts allow-same-origin');
     // A new frame: a sandbox change only applies to a document loaded after it
     expect(frame()).not.toBe(first);
+  });
+
+  // A demo-length body: the recovery check skips very short ones
+  const longBody = `<p>${'Quarterly numbers attached, see the summary below. '.repeat(4)}</p>`;
+  const pastRecoveryCheck = () => new Promise((r) => setTimeout(r, 650));
+
+  // The runtime of an opaque frame can take longer than the check waits
+  // (WebView2 starts a process for it). Rebuilding threw that frame away and
+  // the new one never reported in.
+  it('waits for a slow opaque frame instead of rebuilding it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(EmailIframe, { props: { html: longBody, messageId: 'slow-opaque' } });
+    const first = frame();
+    await pastRecoveryCheck();
+    expect(frame()).toBe(first);
+    expect(first.isConnected).toBe(true);
+
+    postFromIframe({ type: 'ready', payload: { token: currentToken() } });
+    await waitFor(() => expect(first.getAttribute('data-frame-ready')).toBe('true'));
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.stringContaining('forcing recreation'),
+      expect.anything(),
+    );
+    warn.mockRestore();
+  });
+
+  it('still rebuilds a same-origin frame that shows nothing', async () => {
+    probe.supported = false;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(EmailIframe, { props: { html: longBody, messageId: 'blank-same-origin' } });
+    const first = frame();
+    await pastRecoveryCheck();
+    await waitFor(() => expect(frame()).not.toBe(first));
+    expect(frame().getAttribute('data-frame-isolation')).toBe('same-origin');
+    warn.mockRestore();
   });
 
   it('still reports ready over postMessage', async () => {

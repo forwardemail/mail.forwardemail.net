@@ -6,6 +6,7 @@
  */
 
 import hotkeys from 'hotkeys-js';
+import { isTauriDesktop } from './platform.js';
 
 const STORAGE_KEY = 'keyboard_shortcuts';
 
@@ -58,10 +59,24 @@ const DEFAULT_SHORTCUTS = {
   e: { action: 'archive', label: 'Archive message' },
   delete: { action: 'delete', label: 'Delete message' },
   'shift+delete': { action: 'delete-permanent', label: 'Delete bypassing Trash' },
+  // Ctrl+Z in a text field undoes typing, so this one stays out of them.
+  'ctrl+z': {
+    action: 'undo-move',
+    label: 'Undo the last delete, archive or move',
+    notInFields: true,
+  },
 
   // Search & Filter
   'ctrl+k': { action: 'quick-filter', label: 'Quick Filter / folder search' },
-  'ctrl+f': { action: 'find-in-message', label: 'Find text in current message' },
+  // Desktop app only: in a browser these keys zoom the page, which people
+  // rely on and the app must not take from them.
+  'ctrl+=': { action: 'zoom-in', label: 'Larger message text', desktopOnly: true },
+  'ctrl+-': { action: 'zoom-out', label: 'Smaller message text', desktopOnly: true },
+  'ctrl+0': { action: 'zoom-reset', label: 'Message text at normal size', desktopOnly: true },
+  'ctrl+f': {
+    action: 'find-in-message',
+    label: 'Find text in the open message (searches the mailbox when none is open)',
+  },
   'ctrl+shift+k': { action: 'quick-filter-advanced', label: 'Quick-filter messages in folder' },
 
   // Other useful
@@ -246,6 +261,17 @@ class KeyboardShortcutManager {
     return parts.join(' ');
   }
 
+  /** Whether the element is somewhere text is typed. */
+  isTextField(target) {
+    const tagName = (target?.tagName || '').toLowerCase();
+    return (
+      tagName === 'input' ||
+      tagName === 'textarea' ||
+      Boolean(target?.isContentEditable) ||
+      target?.getAttribute?.('contenteditable') === 'true'
+    );
+  }
+
   /**
    * Check if an element should ignore keyboard shortcuts
    */
@@ -274,11 +300,14 @@ class KeyboardShortcutManager {
 
     Object.entries(this.shortcuts).forEach(([combo, shortcut]) => {
       if (shortcut.sequence) return; // handled by sequence listener
+      if (!this.offeredHere(shortcut)) return;
       const normalizedCombo = this.normalizeShortcut(combo);
       const handler = (event) => {
         if (!this.enabled || this.captureInProgress) return;
         if (this.shouldIgnoreEvent(event)) return;
         if (shortcut.context && shortcut.context !== this.context) return;
+        // Left to the text field, which has its own meaning for the key.
+        if (shortcut.notInFields && this.isTextField(event.target)) return;
         // One key press, one action: two names hotkeys-js gives the same key
         // (Delete is "delete" and "del") each ran it, so a press of Delete
         // moved two messages to the Trash.
@@ -402,6 +431,11 @@ class KeyboardShortcutManager {
     return /^f\d{1,2}$/.test(parts[parts.length - 1]);
   }
 
+  /** False for a desktop-only shortcut outside the desktop app. */
+  offeredHere(shortcut) {
+    return !shortcut?.desktopOnly || Boolean(isTauriDesktop);
+  }
+
   /**
    * Get all shortcuts as a list (for help dialog)
    */
@@ -410,6 +444,7 @@ class KeyboardShortcutManager {
 
     for (const [key, shortcut] of Object.entries(this.shortcuts)) {
       if (this.isMac && this.isFunctionKeyCombo(key)) continue;
+      if (!this.offeredHere(shortcut)) continue;
       list.push({
         key: this.formatKey(key),
         originalKey: key,
@@ -553,12 +588,14 @@ class KeyboardShortcutManager {
    * prevents the browser's own action for these while it relays them here, as
    * the handlers do for a press in this document.
    */
-  getEventCombos() {
+  getEventCombos({ notInFieldsOnly = false } = {}) {
     const eventKeys = { esc: 'escape', space: ' ', del: 'delete', return: 'enter' };
     const combos = new Set();
     for (const [combo, shortcut] of Object.entries(this.shortcuts)) {
       // (a shortcut nothing listens for prevents nothing here either)
       if (shortcut.sequence || !this.handlers.has(shortcut.action)) continue;
+      if (notInFieldsOnly && !shortcut.notInFields) continue;
+      if (!this.offeredHere(shortcut)) continue;
       const parts = this.normalizeShortcut(combo).split('+');
       const key = parts.pop();
       const shift = parts.includes('shift');

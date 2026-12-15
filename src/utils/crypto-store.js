@@ -464,6 +464,13 @@ function lock() {
   }
   // Drop the engine's key so sensitive writes fail closed while locked.
   notifyDbCryptoBridge();
+  // The mail engine holds the passwords of accounts on custom servers, and
+  // open connections signed in with them. Whoever owns it lets go of both.
+  try {
+    globalThis.dispatchEvent?.(new CustomEvent('fe:vault-locked'));
+  } catch {
+    // No window (a worker, a test).
+  }
 }
 
 /**
@@ -471,6 +478,11 @@ function lock() {
  */
 function isUnlocked() {
   return _dek !== null && _enabled;
+}
+
+/** Whether the key that reveals App Lock values is in memory. */
+function hasDataKey() {
+  return _dek !== null;
 }
 
 /**
@@ -1266,6 +1278,7 @@ export {
   copyPlainCredentialsToSession,
   protectLocalValue,
   revealLocalValue,
+  hasDataKey,
 
   // Session continuity + DB engine key material
   restoreSessionDek,

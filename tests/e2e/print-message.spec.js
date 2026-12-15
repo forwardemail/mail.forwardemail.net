@@ -65,14 +65,17 @@ async function popupFrom(page, click) {
   return popup;
 }
 
-test('the printer in the reader opens the message on a page of its own, and the print dialog', async ({
+test('Print in the message menu opens the message on a page of its own, and the print dialog', async ({
   page,
   context,
 }, testInfo) => {
   const prints = await recordPrints(context);
   await openMessage(page, testInfo, 'Welcome to Webmail', RICH_BODY);
 
-  const popup = await popupFrom(page, () => page.getByTestId('reader-print').click());
+  // Print is in the "…" menu only, not a button of its own in the reader row.
+  await expect(page.locator('.fe-reader-actions button[aria-label="Print"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Message actions' }).click();
+  const popup = await popupFrom(page, () => page.getByTestId('reader-menu-print').click());
 
   await expect(popup).toHaveTitle('Welcome to Webmail');
   await expect.poll(() => prints).toEqual(['Welcome to Webmail']);
@@ -102,10 +105,7 @@ test('the printer in the reader opens the message on a page of its own, and the 
   expect(await popup.locator('script').count()).toBe(0);
 });
 
-test('Print is in the message menu too, with the message attachments listed', async ({
-  page,
-  context,
-}, testInfo) => {
+test('Print lists the message attachments', async ({ page, context }, testInfo) => {
   const prints = await recordPrints(context);
   await openMessage(page, testInfo, 'Your calendar invite');
 
@@ -143,7 +143,8 @@ test('where no tab can be opened, it prints from a frame in the page and removes
   });
   await openMessage(page, testInfo, 'Welcome to Webmail');
 
-  await page.getByTestId('reader-print').click();
+  await page.getByRole('button', { name: 'Message actions' }).click();
+  await page.getByTestId('reader-menu-print').click();
   await expect.poll(() => prints).toEqual(['Welcome to Webmail']);
   const frame = page.frames().find((f) => f !== page.mainFrame() && f.url() !== 'about:srcdoc');
   expect(await frame?.locator('.fe-print-subject').textContent()).toBe('Welcome to Webmail');

@@ -372,6 +372,7 @@ vi.mock('../../src/utils/db', () => {
 
 import {
   computeReplyTargets,
+  buildReplyPrefill,
   pickOwnAddress,
   toggleRead,
   toggleStar,
@@ -417,6 +418,39 @@ beforeEach(() => {
   mailboxStore.state.folders.set([]);
   mailboxStore.state.selectedMessage.set(null);
   currentAccount.set('user@example.com');
+});
+
+describe('another address the account sends from', () => {
+  // user@example.com is on a custom server and also answers to sales@.
+  beforeEach(() => {
+    hoisted.localStore.set(
+      'identities_user@example.com',
+      JSON.stringify([{ email: 'sales@example.com', name: 'Example Sales' }]),
+    );
+  });
+
+  it('is what a reply goes out from, when the mail was sent to it', () => {
+    const msg = { from: ['client@else.test'], to: ['Sales <SALES@example.com>'] };
+    expect(pickOwnAddress(msg)).toBe('sales@example.com');
+  });
+
+  it('is not written to on a reply to all', () => {
+    const msg = {
+      from: ['client@else.test'],
+      to: ['sales@example.com', 'partner@else.test'],
+      cc: ['user@example.com'],
+    };
+    expect(computeReplyTargets(msg, { replyAll: true })).toMatchObject({
+      to: ['client@else.test', 'partner@else.test'],
+      cc: [],
+    });
+  });
+
+  it('is not taken for an own address once it is removed', () => {
+    hoisted.localStore.delete('identities_user@example.com');
+    const msg = { from: ['client@else.test'], to: ['sales@example.com'] };
+    expect(pickOwnAddress(msg)).toBe('user@example.com');
+  });
 });
 
 describe('pickOwnAddress (reply and forward From)', () => {
@@ -1475,6 +1509,76 @@ describe('replyTo attribution', () => {
     const quoted = composeRef.updateReplyBody.mock.calls[0][0];
     expect(quoted).toContain('jane@guests.example');
     expect(quoted).not.toContain('user@example.com wrote:');
+  });
+});
+
+// What the desktop message tab hands to its compose window. It used to build
+// this itself: In-Reply-To could be the id the server keeps the message
+// under, there was no References, and reply-all went to the To list alone.
+describe('buildReplyPrefill', () => {
+  const thread = {
+    id: '6718f0c2a1b2c3d4e5f60718',
+    folder: 'INBOX',
+    subject: 'Q3 numbers',
+    date: '2026-10-20T09:30:00Z',
+    header_message_id: 'CAF3k9=abc@mail.acme.example',
+    references: '<root@acme.example> <second@acme.example>',
+    from: 'Jane Lee <jane@acme.example>',
+    to: 'user@example.com, Sam Roy <sam@acme.example>',
+    cc: 'finance@acme.example',
+  };
+
+  // The rest of this file stubs the References parser out; here the real one
+  // is what is being relied on.
+  beforeEach(async () => {
+    const real = await vi.importActual<typeof import('../../src/utils/threading')>(
+      '../../src/utils/threading',
+    );
+    const stubbed = await import('../../src/utils/threading');
+    vi.mocked(stubbed.parseReferences).mockImplementation(real.parseReferences);
+  });
+  afterEach(async () => {
+    const stubbed = await import('../../src/utils/threading');
+    vi.mocked(stubbed.parseReferences).mockImplementation(() => []);
+  });
+
+  it('threads on the Message-ID of the message, in angle brackets', () => {
+    const prefill = buildReplyPrefill(thread);
+    expect(prefill.inReplyTo).toBe('<CAF3k9=abc@mail.acme.example>');
+    expect(prefill.references).toBe(
+      '<root@acme.example> <second@acme.example> <CAF3k9=abc@mail.acme.example>',
+    );
+  });
+
+  it('never offers the id the server keeps the message under as a Message-ID', () => {
+    const prefill = buildReplyPrefill({ ...thread, header_message_id: undefined });
+    expect(prefill.inReplyTo).toBe('');
+    expect(prefill.references).toBe('<root@acme.example> <second@acme.example>');
+    // The id is still how the app finds the message to mark it answered.
+    expect(prefill.replyToMessageId).toBe('6718f0c2a1b2c3d4e5f60718');
+    expect(prefill.replyToMessageFolder).toBe('INBOX');
+  });
+
+  it('answers only the sender on a plain reply', () => {
+    const prefill = buildReplyPrefill(thread);
+    expect(prefill.to).toEqual(['Jane Lee <jane@acme.example>']);
+    expect(prefill.cc).toEqual([]);
+    expect(prefill.from).toBe('user@example.com');
+    expect(prefill.subject).toBe('Re: Q3 numbers');
+  });
+
+  it('on reply-all keeps the sender and everyone else, and leaves the user out', () => {
+    const prefill = buildReplyPrefill(thread, { replyAll: true });
+    expect(prefill.to).toContain('Jane Lee <jane@acme.example>');
+    const everyone = [...prefill.to, ...prefill.cc].join(', ');
+    expect(everyone).toContain('sam@acme.example');
+    expect(everyone).toContain('finance@acme.example');
+    expect(everyone).not.toContain('user@example.com');
+  });
+
+  it('answers the Reply-To address when the message names one', () => {
+    const prefill = buildReplyPrefill({ ...thread, reply_to: 'desk@acme.example' });
+    expect(prefill.to).toEqual(['desk@acme.example']);
   });
 });
 

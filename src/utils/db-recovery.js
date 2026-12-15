@@ -249,6 +249,7 @@ const META_SKIP_PREFIXES = [
   'contacts_',
   'calendars_',
   'calendar_events_',
+  'dav_sync_',
   '__db_worker_probe__',
 ];
 

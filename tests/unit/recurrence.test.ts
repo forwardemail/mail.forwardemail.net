@@ -15,6 +15,7 @@ import {
   expandRecurringMaster,
   expandRecurringEvents,
   getRecurrenceText,
+  shiftWeekdays,
   DEFAULT_RECURRENCE,
   type RecurrenceSpec,
 } from '../../src/utils/recurrence';
@@ -81,9 +82,12 @@ describe('buildRrule', () => {
     expect(buildRrule(spec({ mode: 'daily', ends: 'after', count: 5 }), null)).toBe(
       'RRULE:FREQ=DAILY;COUNT=5',
     );
-    expect(buildRrule(spec({ mode: 'daily', ends: 'on', until: '2026-12-31' }), null)).toBe(
-      'RRULE:FREQ=DAILY;UNTIL=20261231T235959Z',
-    );
+    // (a series in UTC: the end of that date there)
+    expect(
+      buildRrule(spec({ mode: 'daily', ends: 'on', until: '2026-12-31' }), null, {
+        timezone: 'UTC',
+      }),
+    ).toBe('RRULE:FREQ=DAILY;UNTIL=20261231T235959Z');
   });
 });
 
@@ -297,5 +301,35 @@ describe('legacy all-day recurrence expansion (VALUE=DATE anchor)', () => {
     expect(events).toHaveLength(3);
     const first = events[0] as Record<string, unknown>;
     expect(first.start).toBe('2026-06-01T09:00:00.000Z');
+  });
+});
+
+describe('shiftWeekdays', () => {
+  const weekly = (byday: string[]) => spec({ mode: 'weekly', byday });
+
+  it('moves a Tuesday series to Wednesday', () => {
+    expect(shiftWeekdays(weekly(['TU']), '2026-10-06', '2026-10-07').byday).toEqual(['WE']);
+  });
+
+  it('moves each day of a several-day series by as much, across the weekend', () => {
+    // Monday, Wednesday, Friday two days later: Wednesday, Friday, Sunday
+    expect(shiftWeekdays(weekly(['MO', 'WE', 'FR']), '2026-10-05', '2026-10-07').byday).toEqual([
+      'WE',
+      'FR',
+      'SU',
+    ]);
+    // Back a day from Monday is Sunday
+    expect(shiftWeekdays(weekly(['MO']), '2026-10-05', '2026-10-04').byday).toEqual(['SU']);
+  });
+
+  it('leaves the rule alone for a move by whole weeks, or no move', () => {
+    const rule = weekly(['TU', 'TH']);
+    expect(shiftWeekdays(rule, '2026-10-06', '2026-10-20')).toBe(rule);
+    expect(shiftWeekdays(rule, '2026-10-06', '2026-10-06')).toBe(rule);
+  });
+
+  it('leaves other kinds of rule alone', () => {
+    const monthly = spec({ mode: 'monthly' });
+    expect(shiftWeekdays(monthly, '2026-10-06', '2026-10-07')).toBe(monthly);
   });
 });

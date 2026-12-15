@@ -46,23 +46,15 @@ async function discardDrafts(record: PendingSendRecord): Promise<void> {
   }
   if (!ids.size) return;
 
-  const [{ Remote }, { db }, { getAuthHeaderForAccount }] = await Promise.all([
-    import('./remote'),
+  const [{ requireMailBackend }, { db }] = await Promise.all([
+    import('../backends'),
     import('./db'),
-    import('./auth'),
   ]);
-  const authHeader = getAuthHeaderForAccount(account) || undefined;
   for (const id of ids) {
     try {
-      await Remote.request(
-        'MessageDelete',
-        {},
-        {
-          method: 'DELETE',
-          pathOverride: `/v1/messages/${encodeURIComponent(id)}?permanent=1`,
-          authHeader,
-        },
-      );
+      // The draft lives on the account's own server. For a custom IMAP
+      // account that is not Forward Email, so the API must not be asked.
+      await requireMailBackend(account).deleteMessage(id, { permanent: true });
     } catch (error) {
       const status = (error as { status?: number })?.status;
       if (status !== 404) {

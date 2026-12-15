@@ -1,0 +1,314 @@
+<script lang="ts">
+  /**
+   * Every server an account on a custom IMAP server uses, in one list:
+   * incoming mail, sending, calendar and contacts. Each row says where it
+   * stands (from account-setup.ts, the same as the card above the message
+   * list) and opens its own form in place.
+   *
+   * "Look up servers" runs the same search as after sign-in for whatever is
+   * not set up yet.
+   */
+  import { get } from 'svelte/store';
+  import { Button } from '$lib/components/ui/button';
+  import * as Card from '$lib/components/ui/card';
+  import OutgoingServerCard from './OutgoingServerCard.svelte';
+  import DavServerCard from './DavServerCard.svelte';
+  import ConnectionCheck from './ConnectionCheck.svelte';
+  import type { ImapSettings } from '../../backends/imap-account';
+  import { smtpSettingsFor } from '../../backends/smtp-account';
+  import { capabilitiesVersion } from '../../backends/capabilities';
+  import { findMailSettings, type SuggestedServer } from '../../backends/autoconfig';
+  import { mailText, orList } from '../../backends/mail-text';
+  import {
+    finishAccountSetup,
+    setupFor,
+    setupProgress,
+    turnOnDavServer,
+    type SetupKind,
+    type SetupState,
+  } from '../../backends/account-setup';
+
+  interface Props {
+    account: string;
+    incoming: ImapSettings;
+    onToast?: (message: string, type?: string) => void;
+  }
+
+  const { account, incoming, onToast }: Props = $props();
+
+  type Row = 'incoming' | SetupKind;
+
+  const ROWS: Record<SetupKind, { label: string; protocol: string }> = {
+    smtp: { label: 'Sending', protocol: 'SMTP' },
+    calendar: { label: 'Calendar', protocol: 'CalDAV' },
+    contacts: { label: 'Contacts', protocol: 'CardDAV' },
+  };
+  const KINDS: SetupKind[] = ['smtp', 'calendar', 'contacts'];
+
+  let open = $state<Row | null>(null);
+  let busy = $state<'' | 'lookup' | SetupKind>('');
+  let lookupNote = $state('');
+
+  // Opening another account's settings closes what was open.
+  $effect(() => {
+    void account;
+    open = null;
+    lookupNote = '';
+  });
+
+  const setup = $derived.by(() => {
+    void $capabilitiesVersion;
+    return setupFor(account, $setupProgress);
+  });
+
+  const missing = $derived(KINDS.filter((k) => setup[k].state !== 'done'));
+
+  // The servers the connection check looks at: incoming, and sending once
+  // it is set up. Calendar and contacts are web servers, checked when saved.
+  const checkTargets = $derived.by(() => {
+    void $capabilitiesVersion;
+    void setup;
+    const outgoing = smtpSettingsFor(account);
+    return [
+      { label: mailText('diagnose.incoming'), protocol: 'imap' as const, settings: incoming },
+      ...(outgoing
+        ? [{ label: mailText('diagnose.sending'), protocol: 'smtp' as const, settings: outgoing }]
+        : []),
+    ];
+  });
+
+  const statusText = (item: SetupState): string => {
+    switch (item.state) {
+      case 'done':
+        return mailText('servers.status.done');
+      case 'checking':
+        return item.host
+          ? mailText('servers.status.checking', { host: item.host })
+          : mailText('servers.status.looking');
+      case 'found':
+        return mailText('servers.status.found');
+      case 'failed':
+        return item.message;
+      default:
+        return mailText('servers.status.missing');
+    }
+  };
+
+  const hostText = (item: SetupState): string => {
+    if (item.state === 'done') return item.host;
+    if (item.state === 'found') return hostOf(item.url);
+    if (item.state === 'failed') return item.host;
+    return '';
+  };
+
+  const hostOf = (url: string) => {
+    try {
+      return new URL(url).host;
+    } catch {
+      return url;
+    }
+  };
+
+  const suggestedUrl = (kind: SetupKind): string | undefined => {
+    const item = setup[kind];
+    if (item.state === 'found') return item.url;
+    if (item.state === 'failed') return `https://${item.host}`;
+    return undefined;
+  };
+
+  const toggle = (row: Row) => {
+    open = open === row ? null : row;
+  };
+
+  const turnOn = async (kind: SetupKind) => {
+    const item = setup[kind];
+    if (kind === 'smtp' || item.state !== 'found' || busy) return;
+    busy = kind;
+    try {
+      if (await turnOnDavServer(account, kind, item.url)) {
+        onToast?.(`${ROWS[kind].label} is now available for this account.`, 'success');
+      }
+    } finally {
+      busy = '';
+    }
+  };
+
+  const lookUp = async () => {
+    if (busy) return;
+    busy = 'lookup';
+    lookupNote = '';
+    try {
+      // An outgoing server only comes with the mail settings, so those are
+      // asked for when sending is not set up.
+      let suggestedSmtp: SuggestedServer | undefined;
+      if (!smtpSettingsFor(account)) {
+        const found = await findMailSettings(account).catch(() => null);
+        suggestedSmtp = found?.smtp ?? undefined;
+      }
+      await finishAccountSetup(account, { suggestedSmtp, showCard: false });
+      const after = setupFor(account, get(setupProgress));
+      const left = KINDS.filter((k) => after[k].state === 'missing');
+      lookupNote = left.length
+        ? mailText('servers.nothingPublished', {
+            count: left.length,
+            what: orList(left.map((k) => mailText(`servers.kinds.${k}`))),
+          })
+        : '';
+    } finally {
+      busy = '';
+    }
+  };
+</script>
+
+<Card.Root data-testid="servers">
+  <Card.Header>
+    <Card.Title>Servers</Card.Title>
+    <Card.Description>
+      Where {account} reads and sends mail, and keeps its calendars and contacts. Kept on this device
+      only, protected by App Lock; nothing about them goes to Forward Email.
+    </Card.Description>
+  </Card.Header>
+  <Card.Content class="divide-y divide-border p-0">
+    <section data-testid="servers-incoming">
+      <div class="flex items-center gap-3 px-6 py-3">
+        <div class="w-28 shrink-0">
+          <p class="text-sm font-medium">Incoming mail</p>
+          <p class="text-xs text-muted-foreground">IMAP</p>
+        </div>
+        <div class="min-w-0 flex-1">
+          <p class="truncate font-mono text-sm">{incoming.host}:{incoming.port}</p>
+          <p class="truncate text-xs text-muted-foreground">Signed in as {incoming.username}</p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={`${open === 'incoming' ? 'Close' : 'Details for'} incoming mail server`}
+          aria-expanded={open === 'incoming'}
+          aria-controls="servers-incoming-details"
+          onclick={() => toggle('incoming')}
+        >
+          {open === 'incoming' ? 'Close' : 'Details'}
+        </Button>
+      </div>
+      {#if open === 'incoming'}
+        <div class="space-y-3 px-6 pb-4" id="servers-incoming-details">
+          <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+            <dt class="text-muted-foreground">Server</dt>
+            <dd class="break-all">{incoming.host}</dd>
+            <dt class="text-muted-foreground">Port</dt>
+            <dd>{incoming.port}</dd>
+            <dt class="text-muted-foreground">Security</dt>
+            <dd>{incoming.security === 'starttls' ? 'STARTTLS' : 'SSL/TLS'}</dd>
+            <dt class="text-muted-foreground">Username</dt>
+            <dd class="break-all">{incoming.username}</dd>
+            <dt class="text-muted-foreground">Sign-in</dt>
+            <dd>{incoming.auth === 'xoauth2' ? "The provider's sign-in page" : 'Password'}</dd>
+            {#if incoming.trustedCert}
+              <dt class="text-muted-foreground">Certificate</dt>
+              <dd class="break-all font-mono text-xs" data-testid="servers-incoming-cert">
+                Trusted by you: SHA-256 {incoming.trustedCert}
+              </dd>
+            {/if}
+          </dl>
+          <p class="text-sm text-muted-foreground">
+            When the password changes, the mailbox asks for the new one; you do not need to sign
+            out. To use another server or username, sign out of this account under General and sign
+            in again. Settings and labels for this account are kept on this device. Filters are kept
+            on the server, where it offers them.
+          </p>
+        </div>
+      {/if}
+    </section>
+
+    {#each KINDS as kind (kind)}
+      {@const item = setup[kind]}
+      <section data-testid={`servers-${kind}`}>
+        <div class="flex items-center gap-3 px-6 py-3">
+          <div class="w-28 shrink-0">
+            <p class="text-sm font-medium">{ROWS[kind].label}</p>
+            <p class="text-xs text-muted-foreground">{ROWS[kind].protocol}</p>
+          </div>
+          <div class="min-w-0 flex-1">
+            {#if hostText(item)}
+              <p class="truncate font-mono text-sm">{hostText(item)}</p>
+            {/if}
+            <p
+              class={`text-xs ${item.state === 'failed' ? 'text-destructive' : item.state === 'done' ? 'text-state-success' : 'text-muted-foreground'}`}
+              data-testid={`servers-${kind}-status`}
+            >
+              {statusText(item)}
+            </p>
+          </div>
+          {#if item.state === 'found' && open !== kind}
+            <Button
+              size="sm"
+              aria-label={`Turn on ${ROWS[kind].label.toLowerCase()} at ${hostText(item)}`}
+              disabled={busy !== ''}
+              onclick={() => turnOn(kind)}
+            >
+              {busy === kind ? 'Turning on…' : 'Turn on'}
+            </Button>
+          {/if}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={item.state === 'checking' || busy === kind}
+            aria-label={`${
+              open === kind
+                ? 'Close'
+                : item.state === 'done'
+                  ? 'Change'
+                  : item.state === 'failed'
+                    ? 'Fix'
+                    : 'Set up'
+            } ${ROWS[kind].label.toLowerCase()} server`}
+            aria-expanded={open === kind}
+            aria-controls={`servers-${kind}-details`}
+            onclick={() => toggle(kind)}
+          >
+            {open === kind
+              ? 'Close'
+              : item.state === 'done'
+                ? 'Change'
+                : item.state === 'failed'
+                  ? 'Fix'
+                  : 'Set up'}
+          </Button>
+        </div>
+        {#if open === kind}
+          <div class="px-6 pb-4" id={`servers-${kind}-details`}>
+            {#if kind === 'smtp'}
+              <OutgoingServerCard {account} {onToast} bare onDone={() => (open = null)} />
+            {:else}
+              <DavServerCard
+                {account}
+                {kind}
+                {onToast}
+                bare
+                suggestedUrl={suggestedUrl(kind)}
+                onDone={() => (open = null)}
+              />
+            {/if}
+          </div>
+        {/if}
+      </section>
+    {/each}
+
+    <section class="space-y-2 px-6 py-3" data-testid="servers-check">
+      <p class="text-sm font-medium">{mailText('diagnose.title')}</p>
+      <ConnectionCheck targets={checkTargets} {onToast} />
+    </section>
+
+    {#if missing.length}
+      <div class="flex flex-wrap items-center gap-3 px-6 py-3">
+        <Button variant="outline" size="sm" disabled={busy !== ''} onclick={lookUp}>
+          {busy === 'lookup' ? 'Looking up…' : 'Look up servers'}
+        </Button>
+        <p class="min-w-0 flex-1 text-xs text-muted-foreground" role="status">
+          {lookupNote ||
+            "Asks your domain's DNS records and settings file, and Thunderbird's public directory, which is sent your domain only."}
+        </p>
+      </div>
+    {/if}
+  </Card.Content>
+</Card.Root>

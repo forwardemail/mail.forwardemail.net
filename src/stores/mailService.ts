@@ -1,4 +1,5 @@
-import { Remote } from '../utils/remote.js';
+import { getMailBackend, requireMailBackend } from '../backends';
+import { ImapBackend } from '../backends/imap';
 import Dexie from 'dexie';
 import { db } from '../utils/db.js';
 import { filterDownloadableAttachments } from '../utils/attachment-flags';
@@ -46,6 +47,7 @@ import type { Message, Attachment, PerfTracer, PgpKey, PgpSignatureCheck } from 
 import { messages } from './messageStore';
 import { writable } from 'svelte/store';
 import { warn } from '../utils/logger.ts';
+import { accountOfMessage } from '../utils/account-scope';
 import {
   extractPgpArmor,
   isPgpEncrypted,
@@ -1022,7 +1024,7 @@ export const mailService = {
       return;
     }
 
-    const account = Local.get('email') || 'default';
+    const account = accountOfMessage(message);
     const folder = message.folder_path || message.folder;
     const messageId = getMessageApiId(message);
     if (!messageId) {
@@ -1310,15 +1312,11 @@ export const mailService = {
         tracer.stage('network_start', {
           reason: workerResult?.pgpLocked ? 'pgp_locked' : 'worker_miss',
         });
-        const detailRes = await Remote.request(
-          'Message',
-          {},
-          {
-            method: 'GET',
-            pathOverride: `/v1/messages/${encodeURIComponent(messageId)}?folder=${encodeURIComponent(folder || '')}&raw=true`,
-            signal: compositeSignal,
-          },
-        );
+        const detailRes = await requireMailBackend(account).requestMessage(messageId, {
+          folder: folder || '',
+          raw: true,
+          signal: compositeSignal,
+        });
         tracer.stage('network_end');
         return { source: 'main', detailRes, workerResult };
       })();
@@ -1712,20 +1710,16 @@ export const mailService = {
     metaOnly?: boolean;
     signal?: AbortSignal;
   }): Promise<void> {
-    const account = Local.get('email') || 'default';
+    const account = accountOfMessage(message);
     const messageId = getMessageApiId(message);
     if (!messageId) return;
     try {
       abortIfNeeded(signal);
-      const detailRes = await Remote.request(
-        'Message',
-        {},
-        {
-          method: 'GET',
-          pathOverride: `/v1/messages/${encodeURIComponent(messageId)}?folder=${encodeURIComponent(folder || '')}&raw=false`,
-          signal,
-        },
-      );
+      const detailRes = await requireMailBackend(account).requestMessage(messageId, {
+        folder: folder || '',
+        raw: false,
+        signal,
+      });
       const result = ((detailRes as { Result?: unknown })?.Result || detailRes) as Record<
         string,
         unknown
@@ -1839,7 +1833,7 @@ export const mailService = {
 
     const folder = message.folder_path || message.folder;
     const messageId = getMessageApiId(message);
-    const account = Local.get('email') || 'default';
+    const account = accountOfMessage(message);
 
     // A message can carry two attachments with the same filename, so the blob
     // cache key also names the part: its part id or content id when it has
@@ -1913,16 +1907,31 @@ export const mailService = {
       // Reading the cached content failed, fall through to API call
     }
 
+    // An attachment the mail engine left on the server when it fetched a
+    // large message (see leanPartOf): fetch that one part.
+    try {
+      const backend = getMailBackend(account);
+      const section = cachedHit?.match?.partId;
+      const encoding = cachedHit?.match?.partEncoding;
+      if (
+        backend instanceof ImapBackend &&
+        typeof section === 'string' &&
+        typeof encoding === 'string'
+      ) {
+        const bytes = await backend.getPart(messageId, section, encoding);
+        triggerDownloadBytes(bytes, filename, contentType);
+        return;
+      }
+    } catch {
+      // The part could not be fetched on its own; the whole message is next.
+    }
+
     // Fall back to API call if not found in cache
     try {
-      const detailRes = await Remote.request(
-        'Message',
-        {},
-        {
-          method: 'GET',
-          pathOverride: `/v1/messages/${encodeURIComponent(messageId)}?folder=${encodeURIComponent(folder || '')}&raw=false`,
-        },
-      );
+      const detailRes = await requireMailBackend(account).requestMessage(messageId, {
+        folder: folder || '',
+        raw: false,
+      });
       const result = ((detailRes as { Result?: unknown })?.Result || detailRes) as Record<
         string,
         unknown
