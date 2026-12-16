@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { isMobileProject, setupAuthenticatedMailbox } from '../fixtures/mailbox-helpers.js';
+import {
+  isMobileProject,
+  setupAuthenticatedMailbox,
+  turnOffLayoutPreview,
+} from '../fixtures/mailbox-helpers.js';
 import {
   buildMessage,
   installMailServer,
@@ -71,6 +75,7 @@ test.describe('Message view quick actions', () => {
   test('by default Classic shows Reply, Archive, Delete, Mark read, Move and Star', async ({
     page,
   }) => {
+    await turnOffLayoutPreview(page);
     await openMailbox(page, 'Message 0001');
     await openRow(page, 'Quarterly report');
     for (const id of DEFAULTS) await expect(headerButton(page, id)).toBeVisible();
@@ -82,6 +87,7 @@ test.describe('Message view quick actions', () => {
   test('chosen in Settings, Archive and Report spam appear and Archive archives the message', async ({
     page,
   }) => {
+    await turnOffLayoutPreview(page);
     await page.goto('/');
     await page.goto('/mailbox/settings#appearance');
     // Collapsed under Layout until opened
@@ -119,6 +125,7 @@ test.describe('Message view quick actions', () => {
   });
 
   test('Move to in the header moves the open message to the folder picked', async ({ page }) => {
+    await turnOffLayoutPreview(page);
     await useHeaderActions(page, ['move']);
     await openMailbox(page, 'Message 0001');
     await openRow(page, 'Team lunch');
@@ -228,6 +235,7 @@ test.describe('Message view quick actions', () => {
   // With every button chosen, a narrow Classic reader left the subject a
   // column one word wide beside them, the folder badge over its first word.
   test('in a narrow Classic reader the buttons take a row above the subject', async ({ page }) => {
+    await turnOffLayoutPreview(page);
     await page.setViewportSize({ width: 1000, height: 800 });
     await useHeaderActions(page, [
       'reply',

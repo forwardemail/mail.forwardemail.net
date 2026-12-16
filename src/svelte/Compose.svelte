@@ -162,6 +162,7 @@
   import * as Alert from '$lib/components/ui/alert';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
   import * as Tooltip from '$lib/components/ui/tooltip';
+  import { withFixedShortcut } from '../stores/shortcutTooltips';
   import * as Select from '$lib/components/ui/select';
   import { Separator } from '$lib/components/ui/separator';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
@@ -4661,7 +4662,7 @@
                   <Bold class="h-4 w-4" />
                 </Button>
               </Tooltip.Trigger>
-              <Tooltip.Content><p>Bold</p></Tooltip.Content>
+              <Tooltip.Content><p>{$withFixedShortcut('Bold', 'ctrl+b')}</p></Tooltip.Content>
             </Tooltip.Root>
             <Tooltip.Root>
               <Tooltip.Trigger>
@@ -4675,7 +4676,7 @@
                   <Italic class="h-4 w-4" />
                 </Button>
               </Tooltip.Trigger>
-              <Tooltip.Content><p>Italic</p></Tooltip.Content>
+              <Tooltip.Content><p>{$withFixedShortcut('Italic', 'ctrl+i')}</p></Tooltip.Content>
             </Tooltip.Root>
             <Tooltip.Root>
               <Tooltip.Trigger>
@@ -4689,7 +4690,7 @@
                   <UnderlineIcon class="h-4 w-4" />
                 </Button>
               </Tooltip.Trigger>
-              <Tooltip.Content><p>Underline</p></Tooltip.Content>
+              <Tooltip.Content><p>{$withFixedShortcut('Underline', 'ctrl+u')}</p></Tooltip.Content>
             </Tooltip.Root>
             <Tooltip.Root>
               <Tooltip.Trigger>
@@ -4812,7 +4813,9 @@
                       <AlignLeft class="h-4 w-4" />
                     </Button>
                   </Tooltip.Trigger>
-                  <Tooltip.Content><p>Align left</p></Tooltip.Content>
+                  <Tooltip.Content>
+                    <p>{$withFixedShortcut('Align left', 'ctrl+shift+l')}</p>
+                  </Tooltip.Content>
                 </Tooltip.Root>
                 <Tooltip.Root>
                   <Tooltip.Trigger>
@@ -4826,7 +4829,9 @@
                       <AlignCenter class="h-4 w-4" />
                     </Button>
                   </Tooltip.Trigger>
-                  <Tooltip.Content><p>Align center</p></Tooltip.Content>
+                  <Tooltip.Content>
+                    <p>{$withFixedShortcut('Align center', 'ctrl+shift+e')}</p>
+                  </Tooltip.Content>
                 </Tooltip.Root>
                 <Tooltip.Root>
                   <Tooltip.Trigger>
@@ -4840,7 +4845,9 @@
                       <AlignRight class="h-4 w-4" />
                     </Button>
                   </Tooltip.Trigger>
-                  <Tooltip.Content><p>Align right</p></Tooltip.Content>
+                  <Tooltip.Content>
+                    <p>{$withFixedShortcut('Align right', 'ctrl+shift+r')}</p>
+                  </Tooltip.Content>
                 </Tooltip.Root>
                 <Separator orientation="vertical" class="h-6 mx-1" />
                 <Tooltip.Root>
@@ -4855,7 +4862,9 @@
                       <List class="h-4 w-4" />
                     </Button>
                   </Tooltip.Trigger>
-                  <Tooltip.Content><p>Bullet list</p></Tooltip.Content>
+                  <Tooltip.Content>
+                    <p>{$withFixedShortcut('Bullet list', 'ctrl+shift+8')}</p>
+                  </Tooltip.Content>
                 </Tooltip.Root>
                 <Tooltip.Root>
                   <Tooltip.Trigger>
@@ -4869,7 +4878,9 @@
                       <ListOrdered class="h-4 w-4" />
                     </Button>
                   </Tooltip.Trigger>
-                  <Tooltip.Content><p>Numbered list</p></Tooltip.Content>
+                  <Tooltip.Content>
+                    <p>{$withFixedShortcut('Numbered list', 'ctrl+shift+7')}</p>
+                  </Tooltip.Content>
                 </Tooltip.Root>
                 <Tooltip.Root>
                   <Tooltip.Trigger>
@@ -4897,7 +4908,7 @@
                       <Code class="h-4 w-4" />
                     </Button>
                   </Tooltip.Trigger>
-                  <Tooltip.Content><p>Code</p></Tooltip.Content>
+                  <Tooltip.Content><p>{$withFixedShortcut('Code', 'ctrl+e')}</p></Tooltip.Content>
                 </Tooltip.Root>
               </div>
             {/if}

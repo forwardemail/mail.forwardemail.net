@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { isMobileProject, setupAuthenticatedMailbox } from '../fixtures/mailbox-helpers.js';
+import {
+  isMobileProject,
+  setupAuthenticatedMailbox,
+  turnOffLayoutPreview,
+} from '../fixtures/mailbox-helpers.js';
 import {
   buildMessage,
   installMailServer,
@@ -131,6 +135,7 @@ test.describe('Mailbox menus and layout', () => {
   test('the line under the top bar runs unbroken across the list and reader divider', async ({
     page,
   }) => {
+    await turnOffLayoutPreview(page);
     await useLayout(page, 'classic');
     await openMailbox(page, 'Message 0001');
     const list = await page.locator('.fe-messages').boundingBox();

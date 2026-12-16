@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { getSettingDefinition, parseLocalValue } from '../../src/stores/settingsRegistry';
@@ -9,11 +9,33 @@ describe('layout_preview setting', () => {
     localStorage.clear();
   });
 
-  it('is off until someone turns it on', () => {
+  it('is on until someone turns it off (web and desktop)', () => {
     const def = getSettingDefinition('layout_preview');
     expect(def?.scope).toBe('device');
-    expect(parseLocalValue(def, null)).toBe(false);
+    expect(parseLocalValue(def, null)).toBe(true);
+    expect(getEffectiveSettingValue('layout_preview')).toBe(true);
+  });
+
+  it('keeps an explicit off, so people who turned it off are not switched back', () => {
+    localStorage.setItem('webmail_layout_preview', 'false');
     expect(getEffectiveSettingValue('layout_preview')).toBe(false);
+  });
+
+  it('stays off in the phone apps, which hide the switch and have their own layout', async () => {
+    vi.resetModules();
+    vi.doMock('../../src/utils/platform.js', async (importOriginal) => ({
+      ...(await importOriginal<Record<string, unknown>>()),
+      isTauriMobile: true,
+    }));
+    try {
+      const registry = await import('../../src/stores/settingsRegistry');
+      expect(registry.parseLocalValue(registry.getSettingDefinition('layout_preview'), null)).toBe(
+        false,
+      );
+    } finally {
+      vi.doUnmock('../../src/utils/platform.js');
+      vi.resetModules();
+    }
   });
 
   it('stays on this device: a paired phone must not inherit a desktop experiment', () => {

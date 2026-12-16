@@ -957,7 +957,7 @@ html[data-layout-preview] .fe-list-band .fe-search-suggestions {
   }
 
   /* Rows that carry an avatar get the roomier card rhythm. */
-  html[data-layout-preview] [data-testid='message-row']:has(> .fe-row-avatar) {
+  html[data-layout-preview] [data-testid='message-row']:has(> .fe-row-avatar:not([hidden])) {
     align-items: flex-start;
     gap: 11px;
     padding: 11px 10px;
@@ -1001,6 +1001,12 @@ html[data-layout-preview] .fe-row-avatar {
   height: 32px;
   margin-top: 1px;
   font-size: var(--text-sm);
+}
+
+/* In selection mode the checkbox takes the avatar's place. The avatar stays in
+ * the DOM (see Mailbox.svelte), so the display above must yield to [hidden]. */
+html[data-layout-preview] .fe-row-avatar[hidden] {
+  display: none;
 }
 
 html[data-layout-preview] .fe-msg-row.msg-active .fe-row-avatar {

@@ -4,6 +4,7 @@ import {
   navigateToMailbox,
   isMobileProject,
   openComposeFromSidebar,
+  turnOffLayoutPreview,
 } from '../fixtures/mailbox-helpers.js';
 
 // Compose From menu: lists the accounts signed in on this device, and sending
@@ -78,6 +79,7 @@ test('sending from another account uses its credentials', async ({ page }) => {
 });
 
 test('From follows an account switch made after the page loaded', async ({ page }) => {
+  await turnOffLayoutPreview(page);
   // Compose stays mounted across account switches, which do not reload the
   // page. The From line used to keep showing the account that was active when
   // it first rendered, and picking the new account in the menu changed nothing.
@@ -133,6 +135,7 @@ async function writeMessage(page, subject) {
 test('a message being written keeps its sender, and its draft, across an account switch', async ({
   page,
 }) => {
+  await turnOffLayoutPreview(page);
   const requests = await recordRequests(page);
   await openComposeFromSidebar(page);
   const fromRow = page.getByTestId('compose-from');

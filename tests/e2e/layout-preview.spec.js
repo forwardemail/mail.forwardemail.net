@@ -6,7 +6,8 @@ import {
 } from '../fixtures/mailbox-helpers.js';
 
 // Settings > Appearance > Layout preview: the desktop look that drops the top
-// bar and moves its contents into the panes. Off by default.
+// bar and moves its contents into the panes. On by default on the web and the
+// desktop apps.
 
 const enablePreview = (page) =>
   page.addInitScript(() => {
@@ -22,8 +23,25 @@ test.beforeEach(async ({ page }, testInfo) => {
   await setupAuthenticatedMailbox(page);
 });
 
+test.describe('Layout preview — default', () => {
+  test('a new user gets the desktop look without opting in', async ({ page }) => {
+    await navigateToMailbox(page);
+
+    await expect(page.locator('html')).toHaveAttribute('data-layout-preview', '');
+    const row = page.locator('[data-testid="message-row"]:visible').first();
+    await expect(row.locator('.fe-row-avatar')).toHaveText(/^\s*\S{1,2}\s*$/);
+  });
+});
+
 test.describe('Layout preview — off', () => {
-  test('the classic top bar is what a user gets by default', async ({ page }) => {
+  test('turning it off restores the classic top bar', async ({ page }) => {
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem('webmail_layout_preview', 'false');
+      } catch {
+        // sandboxed email frame
+      }
+    });
     await navigateToMailbox(page);
 
     await expect(page.locator('html')).not.toHaveAttribute('data-layout-preview', /.*/);

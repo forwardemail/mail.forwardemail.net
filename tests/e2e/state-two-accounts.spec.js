@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { turnOffLayoutPreview } from '../fixtures/mailbox-helpers.js';
 import { mockApi } from './mockApi.js';
 import {
   buildMessage,
@@ -37,6 +38,7 @@ test.describe('Two accounts in one tab', () => {
   test.skip(({ isMobile }) => isMobile, 'Uses the desktop sidebar account menu');
 
   test('signing out of one account leaves the other signed in and working', async ({ page }) => {
+    await turnOffLayoutPreview(page);
     test.setTimeout(60_000);
     await mockApi(page);
     await installMockSocket(page);

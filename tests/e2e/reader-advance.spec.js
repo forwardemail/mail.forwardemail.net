@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { isMobileProject, setupAuthenticatedMailbox } from '../fixtures/mailbox-helpers.js';
+import {
+  isMobileProject,
+  setupAuthenticatedMailbox,
+  turnOffLayoutPreview,
+} from '../fixtures/mailbox-helpers.js';
 import {
   buildMessage,
   installMailServer,
@@ -103,6 +107,7 @@ test.describe('After archive, delete or move', () => {
   });
 
   test('"Go back to the message list" also applies to Delete and Move', async ({ page }) => {
+    await turnOffLayoutPreview(page);
     await setLocal(page, 'layout_mode', 'classic');
     await setLocal(page, 'reader_advance', 'list');
     await openMailbox(page, 'Message 0001');

@@ -143,6 +143,9 @@ class KeyboardShortcutManager {
     this.captureHandler = null;
     this.captureInProgress = false;
     this.sequenceListener = null;
+    // Told whenever the set of shortcuts changes (rebound, reset or added),
+    // so tooltips that name a key can follow.
+    this.changeListeners = new Set();
 
     this.configureFilter();
     this.loadCustomShortcuts();
@@ -297,6 +300,7 @@ class KeyboardShortcutManager {
    */
   bindShortcuts() {
     this.unbindShortcuts();
+    this.changeListeners?.forEach((listener) => listener());
 
     Object.entries(this.shortcuts).forEach(([combo, shortcut]) => {
       if (shortcut.sequence) return; // handled by sequence listener
@@ -492,6 +496,69 @@ class KeyboardShortcutManager {
       .replace(/\barrowdown\b/g, '↓');
 
     return formatted;
+  }
+
+  /**
+   * Run `listener` whenever shortcuts are rebound, reset or added. Returns a
+   * function that stops it.
+   */
+  onChange(listener) {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
+  /**
+   * The key that runs `action` here, for a tooltip, or '' when it has none.
+   * The first one bound wins, so an action with several keys shows its main
+   * one. Sequences, keys this platform does not offer and, on a Mac,
+   * function keys (see isFunctionKeyCombo) are passed over.
+   */
+  keyFor(action) {
+    for (const [combo, shortcut] of Object.entries(this.shortcuts)) {
+      if (shortcut.action !== action || shortcut.sequence) continue;
+      if (!this.offeredHere(shortcut)) continue;
+      if (this.isMac && this.isFunctionKeyCombo(combo)) continue;
+      return this.formatKeyCompact(combo);
+    }
+    return '';
+  }
+
+  /**
+   * A key combination as menus write it: "Ctrl+Shift+U" and "R" elsewhere,
+   * "⌘⇧U" on a Mac. Shorter than formatKey, which the shortcuts list uses.
+   */
+  formatKeyCompact(combo) {
+    if (!combo) return '';
+    const normalized = String(combo).toLowerCase();
+    if (normalized === 'shift+/') return '?';
+    const parts = normalized.split('+');
+    // "ctrl++" style combos never occur, but a trailing "+" means the plus key.
+    const key = parts.pop() || '+';
+    const mac = this.isMac;
+    const modifierNames = mac
+      ? { ctrl: '⌘', command: '⌘', cmd: '⌘', meta: '⌘', shift: '⇧', alt: '⌥', option: '⌥' }
+      : { ctrl: 'Ctrl', command: 'Ctrl', cmd: 'Ctrl', meta: 'Win', shift: 'Shift', alt: 'Alt' };
+    const keyNames = {
+      arrowleft: '←',
+      arrowright: '→',
+      arrowup: '↑',
+      arrowdown: '↓',
+      enter: mac ? '↩' : 'Enter',
+      escape: 'Esc',
+      esc: 'Esc',
+      delete: mac ? '⌫' : 'Delete',
+      del: mac ? '⌫' : 'Delete',
+      backspace: mac ? '⌫' : 'Backspace',
+      space: 'Space',
+      tab: 'Tab',
+    };
+    const keyName = keyNames[key] || key.toUpperCase();
+    const modifiers = parts.map((part) => modifierNames[part] || part);
+    if (!mac) return [...modifiers, keyName].join('+');
+    // Mac menus write modifiers in the order ⌥⇧⌘ whatever order they were typed.
+    const macOrder = ['⌥', '⇧', '⌘'];
+    modifiers.sort((a, b) => macOrder.indexOf(a) - macOrder.indexOf(b));
+    return [...modifiers, keyName].join('');
   }
 
   /**

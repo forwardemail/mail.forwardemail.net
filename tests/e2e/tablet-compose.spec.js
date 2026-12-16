@@ -3,6 +3,7 @@ import {
   isMobileProject,
   navigateToMailbox,
   setupAuthenticatedMailbox,
+  turnOffLayoutPreview,
 } from '../fixtures/mailbox-helpers.js';
 
 // On a tablet the composer opened as the desktop's 560px panel in a corner,
@@ -69,6 +70,7 @@ test.describe('larger tablet in portrait', () => {
   test.use(touchTablet(834, 1194));
 
   test('Compose in the header opens a full-screen composer', async ({ page }) => {
+    await turnOffLayoutPreview(page);
     await expect(page.getByTestId('compose-button')).toBeHidden();
     await page.getByTestId('header-compose-button').tap();
 

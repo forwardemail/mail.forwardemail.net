@@ -190,6 +190,7 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import { titlebarOverlay } from '../utils/titlebar';
   import { layoutPreviewEnabled } from '../stores/layoutPreview';
+  import { withShortcut } from '../stores/shortcutTooltips';
   import { undoActionToCarry } from '../utils/undo-move';
   import { imapSettingsFor } from '../backends/imap-account';
   import AccountRail from './components/AccountRail.svelte';
@@ -7219,7 +7220,7 @@
       class="fe-band-button"
       type="button"
       aria-label="Compose"
-      data-tooltip="Compose"
+      data-tooltip={$withShortcut('Compose', 'new-message')}
       data-tooltip-position="bottom"
       onclick={handleMobileCompose}
     >
@@ -7235,7 +7236,7 @@
       type="search"
       class="pl-9 pr-8 h-9 bg-background"
       placeholder="Search mail"
-      title="Search mail (Ctrl+K)"
+      title={$withShortcut('Search mail', 'quick-filter')}
       value={$query}
       bind:ref={searchInputEl}
       onfocus={showSuggestions}
@@ -7379,7 +7380,7 @@
               <button
                 class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                 type="button"
-                data-tooltip="Compose"
+                data-tooltip={$withShortcut('Compose', 'new-message')}
                 data-tooltip-position="bottom"
                 aria-label="Compose"
                 data-testid="header-compose-button"
@@ -8135,7 +8136,7 @@
                   <button
                     class="fe-list-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                     type="button"
-                    data-tooltip="Refresh (F5)"
+                    data-tooltip={$withShortcut('Refresh', 'refresh')}
                     data-tooltip-position="bottom"
                     aria-label="Refresh"
                     onclick={handleRefreshClick}
@@ -8451,7 +8452,7 @@
                     class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                     type="button"
                     aria-label="Archive selected"
-                    data-tooltip="Archive selected"
+                    data-tooltip={$withShortcut('Archive selected', 'archive')}
                     data-tooltip-position="bottom"
                     onclick={bulkArchive}
                   >
@@ -8474,7 +8475,7 @@
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
                   aria-label="Delete selected"
-                  data-tooltip="Delete selected"
+                  data-tooltip={$withShortcut('Delete selected', 'delete')}
                   data-tooltip-position="bottom"
                   onclick={bulkDelete}
                 >
@@ -8487,7 +8488,7 @@
                     class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                     type="button"
                     aria-label="Mark selected as read"
-                    data-tooltip="Mark selected as read"
+                    data-tooltip={$withShortcut('Mark selected as read', 'toggle-read')}
                     data-tooltip-position="bottom"
                     onclick={bulkMarkAsRead}
                   >
@@ -8497,7 +8498,7 @@
                     class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                     type="button"
                     aria-label="Mark selected as unread"
-                    data-tooltip="Mark selected as unread"
+                    data-tooltip={$withShortcut('Mark selected as unread', 'toggle-read')}
                     data-tooltip-position="bottom"
                     onclick={bulkMarkAsUnread}
                   >
@@ -8964,8 +8965,14 @@
                                 <CheckSquare class={isChecked ? 'h-5 w-5' : 'hidden h-5 w-5'} />
                                 <Square class={isChecked ? 'hidden h-5 w-5' : 'h-5 w-5'} />
                               </button>
-                              {#if layoutPreview && rowCardView && !selectionMode}
-                                <span class="fe-row-avatar" aria-hidden="true">
+                              <!-- Hidden, not removed, in selection mode: removing it
+                                   would rebuild part of every row on each toggle. -->
+                              {#if layoutPreview && rowCardView}
+                                <span
+                                  class="fe-row-avatar"
+                                  aria-hidden="true"
+                                  hidden={selectionMode}
+                                >
                                   {getInitials(getConversationFromDisplay(conv))}
                                 </span>
                               {/if}
@@ -9232,8 +9239,8 @@
                               <CheckSquare class={isChecked ? 'h-5 w-5' : 'hidden h-5 w-5'} />
                               <Square class={isChecked ? 'hidden h-5 w-5' : 'h-5 w-5'} />
                             </button>
-                            {#if layoutPreview && rowCardView && !selectionMode}
-                              <span class="fe-row-avatar" aria-hidden="true">
+                            {#if layoutPreview && rowCardView}
+                              <span class="fe-row-avatar" aria-hidden="true" hidden={selectionMode}>
                                 {getInitials(getMessageFromName(msg))}
                               </span>
                             {/if}
@@ -9945,7 +9952,9 @@
                         type="button"
                         data-testid="reader-header-reply"
                         aria-label={isDefaultReplyAll() ? 'Reply All' : 'Reply'}
-                        data-tooltip={isDefaultReplyAll() ? 'Reply All (R)' : 'Reply (R)'}
+                        data-tooltip={isDefaultReplyAll()
+                          ? $withShortcut('Reply All', 'reply-all')
+                          : $withShortcut('Reply', 'reply')}
                         data-tooltip-position="bottom"
                         onclick={() =>
                           isDefaultReplyAll()
@@ -9966,7 +9975,7 @@
                         class={btn}
                         type="button"
                         aria-label="Reply all"
-                        data-tooltip="Reply all"
+                        data-tooltip={$withShortcut('Reply all', 'reply-all')}
                         data-tooltip-position="bottom"
                         data-testid="reader-header-replyAll"
                         onclick={() => mailboxView?.replyAll?.($selectedMessage)}
@@ -9978,7 +9987,7 @@
                         class={btn}
                         type="button"
                         aria-label="Forward"
-                        data-tooltip="Forward"
+                        data-tooltip={$withShortcut('Forward', 'forward')}
                         data-tooltip-position="bottom"
                         data-testid="reader-header-forward"
                         onclick={() => mailboxView?.forwardMessage?.($selectedMessage)}
@@ -9990,7 +9999,7 @@
                         class={btn}
                         type="button"
                         aria-label="Archive"
-                        data-tooltip="Archive"
+                        data-tooltip={$withShortcut('Archive', 'archive')}
                         data-tooltip-position="bottom"
                         data-testid="reader-header-archive"
                         onclick={archiveFromReader}
@@ -10014,7 +10023,10 @@
                         class={btn}
                         type="button"
                         aria-label={readerIsTrashFolder ? 'Delete permanently' : 'Delete'}
-                        data-tooltip={readerIsTrashFolder ? 'Delete permanently' : 'Delete'}
+                        data-tooltip={$withShortcut(
+                          readerIsTrashFolder ? 'Delete permanently' : 'Delete',
+                          'delete',
+                        )}
                         data-tooltip-position="bottom"
                         data-testid="reader-header-delete"
                         onclick={deleteFromReader}
@@ -10026,7 +10038,10 @@
                         class={btn}
                         type="button"
                         aria-label={$selectedMessage?.is_unread ? 'Mark read' : 'Mark unread'}
-                        data-tooltip={$selectedMessage?.is_unread ? 'Mark read' : 'Mark unread'}
+                        data-tooltip={$withShortcut(
+                          $selectedMessage?.is_unread ? 'Mark read' : 'Mark unread',
+                          'toggle-read',
+                        )}
                         data-tooltip-position="bottom"
                         data-testid="reader-header-toggleRead"
                         onclick={() => toggleReadMessage($selectedMessage)}
@@ -10090,7 +10105,10 @@
                         class={btn}
                         type="button"
                         aria-label={isMessageStarred($selectedMessage) ? 'Unstar' : 'Star'}
-                        data-tooltip={isMessageStarred($selectedMessage) ? 'Unstar' : 'Star'}
+                        data-tooltip={$withShortcut(
+                          isMessageStarred($selectedMessage) ? 'Unstar' : 'Star',
+                          'star',
+                        )}
                         data-tooltip-position="bottom"
                         data-testid="reader-header-star"
                         onclick={() => toggleStarMessage($selectedMessage)}
@@ -10142,7 +10160,7 @@
                           class="fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                           type="button"
                           aria-label="Not spam"
-                          data-tooltip="Not spam"
+                          data-tooltip={$withShortcut('Not spam', 'mark-not-junk')}
                           data-tooltip-position="bottom"
                           onclick={markNotSpam}
                         >

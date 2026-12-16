@@ -10,6 +10,7 @@ import {
   setupAuthenticatedMailbox,
   navigateToMailbox,
   isMobileProject,
+  turnOffLayoutPreview,
 } from '../fixtures/mailbox-helpers.js';
 
 const BILLING_URL = 'https://forwardemail.net/my-account/billing';
@@ -96,6 +97,7 @@ for (const app of APPS) {
     });
 
     test(`settings ${app.store ? 'leave out' : 'show'} Increase storage`, async ({ page }) => {
+      await turnOffLayoutPreview(page);
       await openAs(page, app);
       await setupAuthenticatedMailbox(page);
       await withStorageQuota(page);
@@ -111,6 +113,7 @@ for (const app of APPS) {
     test(`a nearly full mailbox ${app.store ? 'asks to free up space' : 'suggests upgrading'}`, async ({
       page,
     }) => {
+      await turnOffLayoutPreview(page);
       await openAs(page, app);
       await setupAuthenticatedMailbox(page);
       await withStorageQuota(page, 10_200_547_328); // 95%

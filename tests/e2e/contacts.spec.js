@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { turnOffLayoutPreview } from '../fixtures/mailbox-helpers.js';
 import { mockApi } from './mockApi.js';
 import { setupAuthenticatedSession } from '../fixtures/calendar-helpers.js';
 import { navigateToContacts, searchContacts, selectContact } from '../fixtures/contacts-helpers.js';
@@ -22,6 +23,7 @@ test.describe('Contacts Page Navigation', () => {
   });
 
   test('should show contacts header with actions', async ({ page }) => {
+    await turnOffLayoutPreview(page);
     await navigateToContacts(page);
     await expect(page.getByText('Contacts', { exact: true }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: /New contact/i })).toBeVisible();

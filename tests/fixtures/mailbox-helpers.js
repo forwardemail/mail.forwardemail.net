@@ -153,6 +153,27 @@ export async function navigateToMailbox(page) {
 }
 
 /**
+ * Run the test with Settings > Appearance > Layout preview turned
+ * off. The preview is the default on desktop and web, so tests that check the
+ * top bar, its buttons or the quick actions of the pre-preview reader pin it.
+ * Call it before the page loads; if a page is already open it is reloaded so
+ * the setting takes effect.
+ */
+export async function turnOffLayoutPreview(page) {
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('webmail_layout_preview', 'false');
+    } catch {
+      // sandboxed email frame
+    }
+  });
+  if (page.url() !== 'about:blank') {
+    await page.reload();
+    await waitForAppBoot(page);
+  }
+}
+
+/**
  * Check if we're in mobile viewport.
  */
 export function isMobileProject(testInfo) {

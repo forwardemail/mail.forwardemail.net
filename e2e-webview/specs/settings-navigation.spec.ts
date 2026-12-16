@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { newBrowser, closeBrowser } from '../support/browser.js';
 import { resolveAppBinary } from '../support/platform.js';
 import { openApp } from '../support/app.js';
-import { clearStorage, currentPath } from '../support/state.js';
+import { clearStorage, currentPath, turnOffLayoutPreview } from '../support/state.js';
 import { activateDemo } from '../support/demo.js';
 
 describe('settings navigation', () => {
@@ -24,6 +24,7 @@ describe('settings navigation', () => {
   beforeEach(async () => {
     await openApp(browser);
     await clearStorage(browser);
+    await turnOffLayoutPreview(browser);
     await openApp(browser);
     await activateDemo(browser);
   });

@@ -12,7 +12,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, inject } from 'v
 import { newBrowser, closeBrowser } from '../support/browser.js';
 import { offersCustomServers, resolveAppBinary } from '../support/platform.js';
 import { openApp, relaunchApp } from '../support/app.js';
-import { clearStorage, currentPath } from '../support/state.js';
+import { clearStorage, currentPath, turnOffLayoutPreview } from '../support/state.js';
 import { nativeClick } from '../support/interact.js';
 import { signInForm } from '../support/sign-in.js';
 
@@ -205,6 +205,7 @@ describe.skipIf(!offersCustomServers())('an account on a custom IMAP server', ()
     await resetServers();
     await openApp(browser);
     await clearStorage(browser);
+    await turnOffLayoutPreview(browser);
     await relaunchApp(browser);
     await openApp(browser);
   });

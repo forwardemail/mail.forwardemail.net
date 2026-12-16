@@ -1,4 +1,5 @@
 import { isMemoryConstrained } from '../utils/memory-profile';
+import { isTauriMobile } from '../utils/platform.js';
 import { DEFAULT_READER_ADVANCE, normalizeReaderAdvance } from '../utils/reader-advance';
 import {
   DEFAULT_READER_HEADER_ACTIONS,
@@ -257,18 +258,32 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
     localParse: (raw) => parseBoolean(raw, false),
     localSerialize: (value) => serializeBoolean(Boolean(value)),
   },
-  // The desktop look under review: flush panes, rounded controls, sender
-  // avatars, a unified toolbar. Off by default and never synced to another
-  // device, so the classic layout stays exactly as it was until someone opts
-  // in on this machine.
+  // Settings > Keyboard shortcuts: name the key in a button's tooltip,
+  // "Archive (E)". On by default, so every button that has a key says which.
+  tooltip_shortcuts: {
+    id: 'tooltip_shortcuts',
+    portable: true,
+    label: 'Show Keyboard Shortcuts in Tooltips',
+    scope: SETTING_SCOPES.DEVICE,
+    localKey: 'tooltip_shortcuts',
+    valueType: 'boolean',
+    defaultValue: true,
+    localParse: (raw) => parseBoolean(raw, true),
+    localSerialize: (value) => serializeBoolean(Boolean(value)),
+  },
+  // The desktop look: flush panes, rounded controls, sender avatars, account
+  // and app rails, no top bar. On by default on the web and the desktop apps.
+  // The phone apps have their own layout and hide the switch, so they keep it
+  // off. Never synced to another device, and turning it off restores the
+  // classic layout exactly.
   layout_preview: {
     id: 'layout_preview',
     label: 'Layout Preview',
     scope: SETTING_SCOPES.DEVICE,
     localKey: 'layout_preview',
     valueType: 'boolean',
-    defaultValue: false,
-    localParse: (raw) => parseBoolean(raw, false),
+    defaultValue: !isTauriMobile,
+    localParse: (raw) => parseBoolean(raw, !isTauriMobile),
     localSerialize: (value) => serializeBoolean(Boolean(value)),
   },
   default_reply_all: {

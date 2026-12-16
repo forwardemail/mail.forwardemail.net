@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { turnOffLayoutPreview } from '../fixtures/mailbox-helpers.js';
 import { mockApi } from './mockApi.js';
 import { setupAuthenticatedSession } from '../fixtures/calendar-helpers.js';
 import { navigateToContacts } from '../fixtures/contacts-helpers.js';
@@ -70,6 +71,7 @@ test.describe('Contact list menu and keyboard', () => {
   });
 
   test('the arrow keys do nothing to contacts once another page is showing', async ({ page }) => {
+    await turnOffLayoutPreview(page);
     await row(page, 'Alice Johnson').click();
     // Leave for the mailbox, then Settings, which has no arrow keys of its
     // own; Contacts stays mounted, hidden.

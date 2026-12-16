@@ -242,6 +242,7 @@
   let composePlainDefault = $state(false);
   let attachmentReminderEnabled = $state(false);
   let layoutPreviewEnabled = $state(false);
+  let tooltipShortcutsEnabled = $state(true);
   let defaultReplyAll = $state(false);
   let sendAndArchiveDefault = $state(false);
   let signatureEnabled = $state(false);
@@ -927,6 +928,9 @@
     layoutPreviewEnabled = Boolean(
       getEffectiveSettingValue('layout_preview', { account: currentAcct }),
     );
+    tooltipShortcutsEnabled = Boolean(
+      getEffectiveSettingValue('tooltip_shortcuts', { account: currentAcct }),
+    );
     composePlainDefault = Boolean(
       getEffectiveSettingValue('compose_plain_default', { account: currentAcct }),
     );
@@ -1409,6 +1413,22 @@
       toasts?.show?.('Theme updated', 'success');
     } catch (err) {
       showMutationError(err, 'Failed to save theme');
+    }
+  };
+
+  const saveTooltipShortcuts = async () => {
+    try {
+      await setSettingValue('tooltip_shortcuts', tooltipShortcutsEnabled, {
+        account: getAccountId(),
+      });
+      toasts?.show?.(
+        tooltipShortcutsEnabled
+          ? 'Tooltips show keyboard shortcuts'
+          : 'Tooltips no longer show keyboard shortcuts',
+        'success',
+      );
+    } catch (err) {
+      showMutationError(err, 'Failed to save tooltip setting');
     }
   };
 
@@ -2940,12 +2960,12 @@
                   onCheckedChange={saveLayoutPreview}
                   data-testid="layout-preview-toggle"
                 />
-                <span>Try the new desktop look</span>
+                <span>Use the new desktop look</span>
               </label>
               <p class="text-sm text-muted-foreground">
-                Rounded controls, sender avatars and a single toolbar in place of the top bar. Still
-                being worked on. Applies to this device only, and turning it off restores the
-                current layout exactly.
+                Rounded controls, sender avatars, account and app rails, and a single toolbar in
+                place of the top bar. Applies to this device only. Turn it off to go back to the
+                classic layout.
               </p>
             </Card.Content>
           </Card.Root>
@@ -4186,7 +4206,15 @@
             </div>
             <Button variant="outline" size="sm" onclick={resetShortcuts}>Reset to defaults</Button>
           </Card.Header>
-          <Card.Content>
+          <Card.Content class="space-y-4">
+            <label class="flex items-center gap-3">
+              <Checkbox
+                bind:checked={tooltipShortcutsEnabled}
+                onCheckedChange={saveTooltipShortcuts}
+                data-testid="tooltip-shortcuts-toggle"
+              />
+              <span>Show keyboard shortcuts in tooltips</span>
+            </label>
             <div class="max-h-[600px] overflow-y-auto border border-border">
               <div
                 class="sticky top-0 grid grid-cols-[1fr_auto] gap-4 border-b border-border bg-muted p-3 font-semibold"

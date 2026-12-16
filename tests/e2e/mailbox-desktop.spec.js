@@ -11,6 +11,7 @@ import {
   selectRowCheckbox,
   openComposeFromSidebar,
   composeAndSend,
+  turnOffLayoutPreview,
 } from '../fixtures/mailbox-helpers.js';
 
 // All tests in this file are desktop-only
@@ -298,12 +299,14 @@ test.describe('Desktop — Sidebar Navigation', () => {
   });
 
   test('sidebar toggle collapses sidebar', async ({ page }) => {
+    await turnOffLayoutPreview(page);
     await page.getByLabel('Toggle sidebar').click();
     await page.waitForTimeout(300);
     // Sidebar state should change
   });
 
   test('sidebar shows account info', async ({ page }) => {
+    await turnOffLayoutPreview(page);
     // The account email or a button with the email should be visible in sidebar
     const accountBtn = page.locator('button', { hasText: 'test@example.com' });
     await expect(accountBtn.first()).toBeVisible();
@@ -314,11 +317,13 @@ test.describe('Desktop — Sidebar Navigation', () => {
 
 test.describe('Desktop — Theme', () => {
   test('theme toggle button is visible', async ({ page }) => {
+    await turnOffLayoutPreview(page);
     const themeBtn = page.getByLabel(/dark mode|light mode/i).first();
     await expect(themeBtn).toBeVisible();
   });
 
   test('clicking theme toggle changes mode', async ({ page }) => {
+    await turnOffLayoutPreview(page);
     const themeBtn = page.getByLabel(/dark mode|light mode/i).first();
     const labelBefore = await themeBtn.getAttribute('aria-label');
     await themeBtn.click();
@@ -333,24 +338,28 @@ test.describe('Desktop — Theme', () => {
 
 test.describe('Desktop — Navigation', () => {
   test('settings button navigates to settings', async ({ page }) => {
+    await turnOffLayoutPreview(page);
     const settingsBtn = page.getByLabel('Settings').first();
     await settingsBtn.click();
     await page.waitForTimeout(500);
   });
 
   test('contacts button navigates to contacts', async ({ page }) => {
+    await turnOffLayoutPreview(page);
     const contactsBtn = page.getByLabel('Contacts').first();
     await contactsBtn.click();
     await page.waitForTimeout(500);
   });
 
   test('calendar button navigates to calendar', async ({ page }) => {
+    await turnOffLayoutPreview(page);
     const calendarBtn = page.getByLabel('Calendar').first();
     await calendarBtn.click();
     await page.waitForTimeout(500);
   });
 
   test('profile button is visible', async ({ page }) => {
+    await turnOffLayoutPreview(page);
     await expect(page.getByLabel('Profile')).toBeVisible();
   });
 });
