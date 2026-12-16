@@ -40,10 +40,21 @@ describe('checkDevices', () => {
     ]);
   });
 
-  it('names what the same maker offers for a device BrowserStack does not have', () => {
+  it('suggests the same maker, nearest OS version first, for a device BrowserStack lacks', () => {
+    // Samsungs BrowserStack offered on 2026-12-16 (it has no A-series).
+    const samsungs = [
+      ['Samsung Galaxy M32', '11.0'],
+      ['Samsung Galaxy S20', '10.0'],
+      ['Samsung Galaxy S21', '11.0'],
+      ['Samsung Galaxy S21', '12.0'],
+      ['Samsung Galaxy S22', '12.0'],
+      ['Samsung Galaxy S24', '16.0'],
+      ['Samsung Galaxy Tab S12 Plus', '17.0'],
+      ['Motorola Moto G71 5G', '11.0'],
+    ].map(([device, version]) => ({ os: 'android', os_version: version, device }));
     const { invalid } = checkDevices(
       [{ device: 'Samsung Galaxy A52', os: '11.0' }],
-      offered,
+      samsungs,
       'android',
     );
     expect(invalid).toEqual([
@@ -51,9 +62,11 @@ describe('checkDevices', () => {
         device: 'Samsung Galaxy A52',
         os: '11.0',
         suggestions: [
-          'Samsung Galaxy A51 (12.0)',
-          'Samsung Galaxy A54 (13.0)',
-          'Samsung Galaxy S23 (13.0)',
+          'Samsung Galaxy M32 (11.0)',
+          'Samsung Galaxy S21 (11.0)',
+          'Samsung Galaxy S20 (10.0)',
+          'Samsung Galaxy S21 (12.0)',
+          'Samsung Galaxy S22 (12.0)',
         ],
       },
     ]);

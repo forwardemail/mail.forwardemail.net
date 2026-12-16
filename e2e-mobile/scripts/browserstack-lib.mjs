@@ -10,7 +10,8 @@ const lower = (s) => String(s ?? '').toLowerCase();
 /**
  * Check the matrix against GET /app-automate/devices.json.
  * Returns { valid, invalid }, where each invalid entry carries up to five
- * suggestions: same platform, sharing the device's first word (its maker).
+ * suggestions on the same platform: the same device on another OS version,
+ * else the same maker (the device's first word), nearest OS version first.
  */
 export function checkDevices(wanted, available, platform) {
   const offered = (available || []).filter((d) => lower(d.os) === lower(platform));
@@ -24,15 +25,27 @@ export function checkDevices(wanted, available, platform) {
       valid.push({ device: entry.device, os: String(entry.os) });
       continue;
     }
-    const sameName = offered.filter((d) => lower(d.device) === lower(entry.device));
+    // Closest first: the same device on another version, then the same
+    // maker, each nearest in OS version (what a device stands in for).
     const maker = lower(entry.device).split(/\s+/)[0];
-    const pool = sameName.length
-      ? sameName
-      : offered.filter((d) => lower(d.device).split(/\s+/)[0] === maker);
-    const suggestions = pool
-      .map((d) => `${d.device} (${d.os_version})`)
-      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
-      .slice(0, 5);
+    const version = parseFloat(entry.os);
+    const rank = (d) => [
+      lower(d.device) === lower(entry.device) ? 0 : 1,
+      lower(d.device).split(/\s+/)[0] === maker ? 0 : 1,
+      Number.isFinite(version) ? Math.abs((parseFloat(d.os_version) || 99) - version) : 0,
+    ];
+    const suggestions = offered
+      .map((d) => ({ d, r: rank(d) }))
+      .filter(({ r }) => r[0] === 0 || r[1] === 0)
+      .sort(
+        (a, b) =>
+          a.r[0] - b.r[0] ||
+          a.r[1] - b.r[1] ||
+          a.r[2] - b.r[2] ||
+          a.d.device.localeCompare(b.d.device, 'en', { numeric: true }),
+      )
+      .slice(0, 5)
+      .map(({ d }) => `${d.device} (${d.os_version})`);
     invalid.push({ device: entry.device, os: String(entry.os), suggestions });
   }
   return { valid, invalid };
