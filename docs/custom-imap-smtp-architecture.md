@@ -758,7 +758,7 @@ sequenceDiagram
         L->>R: mail_test(imap)
         L->>L: signInWithImap() saves account { kind: 'imap' }
     else unknown
-        L->>U: choose Forward Email or another provider
+        L->>U: no password asked: try again, or enter a server by hand
     end
 ```
 
@@ -769,12 +769,35 @@ so a password only ever goes to where it belongs. Trying the Forward Email
 API first and falling back would send a Gmail or iCloud password to Forward
 Email.
 
-`mail_route` (`autoconfig::route`) asks only the computer's own name resolver
-for the domain's MX record. A `forwardemail.net` exchanger is Forward Email;
-any other is "other"; no answer (offline, no MX) is "unknown", and the form
-then shows both kinds of account to choose from. No settings file or
-directory is asked, so a Forward Email user's domain goes nowhere else. It is
-counted with the lookups (ten a minute).
+The rule has no exception: a password is sent to Forward Email only for an
+address whose route is "forwardemail". It is enforced in one place,
+`assertOnForwardEmail` in `src/utils/alias-sign-in.ts`, which every Forward
+Email sign-in passes (the form on every platform, and the account QR codes).
+There is no way to pick Forward Email for an address that is elsewhere.
+
+`findMailRoute` (`src/backends/autoconfig.ts`) asks, stopping at the first
+that says Forward Email:
+
+1. Nothing, for an address at a provider known by its domain (Gmail, Outlook,
+   iCloud and the rest of `providers.ts`): it is "other".
+2. The engine, where there is one. `mail_route` (`autoconfig::route`) asks
+   only the computer's own name resolver for the domain's MX record. A
+   `forwardemail.net` exchanger is Forward Email; any other is "other". It
+   is counted with the lookups (ten a minute).
+3. Forward Email's API, `GET /v1/mail-route?domain=<domain>`, with the domain
+   and nothing else (no address, no credentials). It looks up the domain's MX
+   and TXT records together, live, and says "forwardemail" when the most
+   preferred exchanger is Forward Email's or the domain carries the
+   verification record of a paid domain there (some put another provider's
+   filter in front, so their exchanger is not Forward Email's). Where
+   there is no engine (a browser without the extension, the terminal client,
+   an app on a system too old for it) it is the only one asked.
+
+When nothing can say (offline, the API not reachable), the route is
+"unknown": no password is asked for or sent. The form says to try again, and
+offers the server fields to fill in by hand for another provider. No settings
+file or directory is asked for a Forward Email domain, so it goes nowhere
+else.
 
 - **forwardemail:** the alias password sign-in through the API, as before. A
   **Use other server settings** link switches to a custom server for someone

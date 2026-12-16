@@ -80,8 +80,15 @@ let landed: string[];
 let api: Array<{ authHeader?: string }>;
 let oauthAvailable: string[];
 let form: ReturnType<typeof mount> | null = null;
+// Forward Email's own answer to "is this domain yours?" (GET /v1/mail-route):
+// the domains it says yes to, whether it answers at all, and what it was asked.
+let ours: string[];
+let apiUp: boolean;
+let asked: string[];
 
 const settle = async () => {
+  // (a turn of the timers too: asking the API about a domain takes one)
+  await new Promise((resolve) => setTimeout(resolve, 0));
   for (let i = 0; i < 8; i += 1) await tick();
   flushSync();
 };
@@ -149,6 +156,20 @@ beforeEach(() => {
     calls.push({ cmd, args });
     return engine(cmd, args);
   });
+  ours = [];
+  apiUp = true;
+  asked = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname !== '/v1/mail-route') throw new Error(`unexpected request to ${url}`);
+      asked.push(url.search);
+      if (!apiUp) throw new TypeError('Failed to fetch');
+      const route = ours.includes(url.searchParams.get('domain') || '') ? 'forwardemail' : 'other';
+      return new Response(JSON.stringify({ route }), { status: 200 });
+    }),
+  );
   vi.spyOn(Remote, 'request').mockImplementation(async (_action, _params, options) => {
     api.push(options as { authHeader?: string });
     return [] as never;
@@ -160,6 +181,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   setMailEngineForTests(null);
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('before the app knows which sign-in it offers', () => {
@@ -538,53 +560,89 @@ describe('a server name taken apart', () => {
   });
 });
 
+// A password goes to Forward Email only for an address known to be on
+// Forward Email. Where that cannot be found out, none is asked for.
 describe('an address that could not be checked', () => {
   beforeEach(() => {
     engine = (cmd, args) => (cmd === 'mail_route' ? 'unknown' : world(cmd, args));
+    apiUp = false;
   });
 
-  it('lets the user choose, and a Forward Email choice signs in through the API', async () => {
+  it('asks for no password, and says to try again', async () => {
     await continueAs(KIM);
-    expect(byTestId('route-unknown')).not.toBeNull();
-    expect(document.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toMatch(
-      /Forward Email/,
+    expect(passwordField()).toBeNull();
+    expect(document.getElementById('login-error')?.textContent).toMatch(
+      /Could not check where this address is hosted/,
     );
-    type(passwordField()!, 'generated-password');
+    expect(document.querySelector('[role="radio"]')).toBeNull();
+    expect(api).toEqual([]);
+
+    // the same address again, once the lookup answers
+    engine = world;
     await submit();
-    expect(api).toHaveLength(1);
-    expect(commands()).toEqual(['mail_route']);
+    expect(byTestId('imap-settings')).not.toBeNull();
+    expect(document.getElementById('login-error')).toBeNull();
   });
 
-  it('opens the server fields when the user chooses another provider', async () => {
+  it('still lets another provider be set up by hand', async () => {
     await continueAs(KIM);
-    button('Other email provider').click();
+    (byTestId('custom-imap-toggle') as HTMLButtonElement).click();
     await settle();
     expect(commands()).toEqual(['mail_route', 'mail_autoconfig']);
     expect((document.getElementById('imap-host') as HTMLInputElement).value).toBe(
       'mail.smallshop.example',
     );
+    type(passwordField()!, 'the-other-password');
+    await submit();
+    expect(api).toEqual([]);
   });
-});
 
-// A Forward Email domain behind another provider's spam filter has that
-// filter as its mail exchanger. Its owner could not reach Forward Email
-// sign-in at all, only the other server's form.
-describe('a Forward Email address whose mail exchanger is another provider', () => {
-  it('can still choose Forward Email, and the password goes only to the API', async () => {
+  it('signs in to Forward Email when Forward Email says the domain is its own', async () => {
+    apiUp = true;
+    ours = ['smallshop.example'];
     await continueAs(KIM);
-    expect(byTestId('route-other')).not.toBeNull();
-    expect(document.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toMatch(
-      /Other email provider/,
-    );
-
-    button('Forward Email').click();
-    await settle();
     expect(byTestId('imap-settings')).toBeNull();
     type(passwordField()!, 'generated-password');
     await submit();
     expect(api).toHaveLength(1);
-    expect(commands()).toEqual(['mail_route', 'mail_autoconfig']);
     expect(landed).toEqual(['/mailbox']);
+  });
+});
+
+// A Forward Email domain behind another provider's spam filter has that
+// filter as its mail exchanger. Forward Email knows the domain as its own,
+// and is asked with the domain alone.
+describe('a Forward Email address whose mail exchanger is another provider', () => {
+  it('signs in to Forward Email, which was asked about the domain and nothing else', async () => {
+    ours = ['smallshop.example'];
+    await continueAs(KIM);
+    expect(asked).toEqual(['?domain=smallshop.example']);
+    expect(byTestId('imap-settings')).toBeNull();
+    expect(document.querySelector('[role="radio"]')).toBeNull();
+
+    type(passwordField()!, 'generated-password');
+    await submit();
+    expect(api).toHaveLength(1);
+    expect(commands()).toEqual(['mail_route']);
+    expect(landed).toEqual(['/mailbox']);
+  });
+
+  it('has no way to send the password to Forward Email when the domain is not its own', async () => {
+    await continueAs(KIM);
+    expect(asked).toEqual(['?domain=smallshop.example']);
+    expect(byTestId('imap-settings')).not.toBeNull();
+    expect(document.querySelector('[role="radio"]')).toBeNull();
+    expect(button('Forward Email')).toBeUndefined();
+    type(passwordField()!, 'the-other-password');
+    await submit();
+    expect(api).toEqual([]);
+  });
+
+  it('asks nobody about an address at a provider known by its domain', async () => {
+    await continueAs('someone@gmail.com');
+    expect(asked).toEqual([]);
+    expect(commands()).not.toContain('mail_route');
+    expect(byTestId('imap-settings')).not.toBeNull();
   });
 });
 
@@ -596,13 +654,18 @@ describe('when the address cannot be looked up just now', () => {
     };
   });
 
-  it('asks which account it is instead of stopping at the address', async () => {
+  it('goes by what Forward Email says about the domain', async () => {
     await continueAs(KIM);
-    expect(byTestId('route-unknown')).not.toBeNull();
-    type(passwordField()!, 'generated-password');
-    await submit();
-    expect(api).toHaveLength(1);
-    expect(commands()).toEqual(['mail_route']);
+    expect(asked).toEqual(['?domain=smallshop.example']);
+    expect(byTestId('imap-settings')).not.toBeNull();
+    expect(api).toEqual([]);
+  });
+
+  it('asks for no password when Forward Email cannot be asked either', async () => {
+    apiUp = false;
+    await continueAs(KIM);
+    expect(passwordField()).toBeNull();
+    expect(api).toEqual([]);
   });
 });
 

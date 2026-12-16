@@ -131,7 +131,21 @@ export async function installAccountServers(page, accounts) {
   return servers;
 }
 
+// Before a password is sent, the app asks the API whether the address's
+// domain is on Forward Email (GET /v1/mail-route). The accounts of these
+// tests are.
+export const routeMailRoute = (page) =>
+  page.route('**/v1/mail-route**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: JSON.stringify({ route: 'forwardemail' }),
+    }),
+  );
+
 async function routeApi(page, handle, isOffline) {
+  await routeMailRoute(page);
   await page.route('**/v1/folders**', handle);
   await page.route('**/v1/messages**', handle);
   // The service worker sends queued changes itself when the tab is gone or

@@ -1127,6 +1127,9 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
           sent.push(JSON.parse(body));
           return res.end(JSON.stringify({ id: 'email-1', status: 'queued' }));
         }
+        // (asked before the password is sent: this address is on Forward Email)
+        if (pathname === '/v1/mail-route')
+          return res.end(JSON.stringify({ route: 'forwardemail' }));
         if (pathname === '/v1/folders') return res.end(JSON.stringify(folders));
         if (pathname === '/v1/account') return res.end(JSON.stringify({ email: 'me@example.com' }));
         res.end(req.method === 'GET' ? '[]' : JSON.stringify({ id: 'saved-1' }));
@@ -1280,6 +1283,8 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
       const { pathname } = new URL(req.url, 'http://localhost');
       asked.push(pathname);
       res.setHeader('Content-Type', 'application/json');
+      // (asked before the password is sent: this address is on Forward Email)
+      if (pathname === '/v1/mail-route') return res.end(JSON.stringify({ route: 'forwardemail' }));
       if (pathname === '/v1/folders') return res.end(JSON.stringify(folders));
       if (pathname === '/v1/account') return res.end(JSON.stringify({ email: 'me@example.com' }));
       if (pathname === '/v1/messages') return res.end(JSON.stringify([item]));

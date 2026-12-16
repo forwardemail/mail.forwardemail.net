@@ -615,7 +615,8 @@ try {
     await tab.keyboard.press('Enter');
     // Where the address is hosted cannot be looked up from a test machine,
     // or it is and it is not Forward Email: either way, another provider.
-    const other = tab.getByText('Other email provider', { exact: true });
+    // (where the address is could not be found out: its server is entered by hand)
+    const other = tab.getByText("Enter another provider's server settings", { exact: true });
     const host = tab.locator('#imap-host');
     await other.or(host).first().waitFor({ timeout: 30_000 });
     if (!(await host.count())) await other.click();

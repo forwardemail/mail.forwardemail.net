@@ -11,7 +11,12 @@
   import ScanPairingCode from './components/ScanPairingCode.svelte';
   import { isTauri, isTauriMobile, isTauriDesktop } from '../utils/platform.js';
   import { shouldHidePurchaseLinks } from '../utils/store-policy.js';
-  import { signInWithAliasPassword, signInWithImap, signInWithOAuth } from '../utils/alias-sign-in';
+  import {
+    NotOnForwardEmailError,
+    signInWithAliasPassword,
+    signInWithImap,
+    signInWithOAuth,
+  } from '../utils/alias-sign-in';
   import { listOAuthProviders, OAUTH_SERVERS, type OAuthProvider } from '../backends/oauth';
   import {
     opaqueFrameSupportConfirmed,
@@ -139,9 +144,9 @@
   // password belongs to that provider, and the form says how to get there.
   let otherProvider = $state<string | null>(null);
   // (the note about it goes once the address is changed)
+  let otherAddress = '';
   $effect(() => {
-    if (providerForAddress((email || '').trim())?.label !== untrack(() => otherProvider))
-      otherProvider = null;
+    if ((email || '').trim() !== otherAddress && untrack(() => otherProvider)) otherProvider = null;
   });
   let setupCard = $state<HTMLElement | null>(null);
   let setupChecking = $state(false);
@@ -306,11 +311,13 @@
     }
   };
 
-  const chooseForwardEmail = () => {
-    customServer = false;
-    submitError = '';
-    submitErrorAdditional = '';
-    certProblem = null;
+  let routeUnknown = $state(false);
+  /** After a lookup that found nothing out: the server fields, to fill in by hand. */
+  const enterServerByHand = async () => {
+    routeUnknown = false;
+    route = 'other';
+    step = 'password';
+    await chooseOther((email || '').trim());
   };
 
   /** Step one: find where the address's mail is handled, then ask for the password. */
@@ -321,6 +328,7 @@
       return;
     }
     routeBusy = true;
+    routeUnknown = false;
     submitError = '';
     submitErrorAdditional = '';
     let found: MailRoute;
@@ -334,6 +342,15 @@
       routeBusy = false;
     }
     resetServer();
+    // Where it is could not be found out, so no password is asked for: it
+    // could only go to Forward Email on a guess. The address can be tried
+    // again, or another provider's server entered by hand.
+    if (found === 'unknown') {
+      routeUnknown = true;
+      submitError =
+        'Could not check where this address is hosted. Check your connection and try again.';
+      return;
+    }
     route = found;
     step = 'password';
     if (found === 'other') {
@@ -349,6 +366,7 @@
   const backToAddress = async (focus = true) => {
     step = 'address';
     route = null;
+    routeUnknown = false;
     customServer = false;
     password = '';
     submitError = '';
@@ -617,6 +635,26 @@
     }
   };
 
+  /**
+   * The address is at another provider: its password is cleared and nothing
+   * is sent. A browser says how to sign in to it here; where that cannot be
+   * done, the form says so.
+   */
+  const refuseOther = async (label: string, address: string) => {
+    password = '';
+    submitError = '';
+    submitErrorAdditional = '';
+    if (engineSetup === 'ready') {
+      submitError = `${label} is not on Forward Email, so your password was not sent.`;
+      return;
+    }
+    otherProvider = label;
+    otherAddress = address;
+    await tick();
+    setupCard?.scrollIntoView?.({ block: 'nearest' });
+    setupCard?.focus?.();
+  };
+
   const handleSubmit = async (event?: Event) => {
     event?.preventDefault?.();
     if (submitRequest || routeBusy || checkingSignIn) return;
@@ -634,20 +672,14 @@
 
     const trimmedEmail = (email || '').trim();
 
-    // In a browser that cannot reach other providers yet, an address at one
-    // goes nowhere: Forward Email's sign-in could only refuse it, after
-    // being sent a password that is not for it.
+    // A password for another provider is never sent to Forward Email. An
+    // address at a provider known by its domain is stopped here, without a
+    // request; any other is checked by signInWithAliasPassword.
     otherProvider = null;
-    if (!customServer && engineSetup !== 'ready') {
+    if (!customServer) {
       const known = providerForAddress(trimmedEmail);
       if (known) {
-        otherProvider = known.label;
-        password = '';
-        submitError = '';
-        submitErrorAdditional = '';
-        await tick();
-        setupCard?.scrollIntoView?.({ block: 'nearest' });
-        setupCard?.focus?.();
+        await refuseOther(known.label, trimmedEmail);
         return;
       }
     }
@@ -675,6 +707,12 @@
 
       onSuccess?.('/mailbox');
     } catch (error) {
+      // Not a failed sign-in: nothing was sent.
+      if (error instanceof NotOnForwardEmailError) {
+        if (error.kind === 'other') await refuseOther(error.domain, trimmedEmail);
+        else submitError = error.message;
+        return;
+      }
       loginAttempts++;
       if (loginAttempts >= MAX_LOGIN_ATTEMPTS) {
         loginLockoutUntil = Date.now() + LOGIN_LOCKOUT_MS;
@@ -745,46 +783,7 @@
     </Card.Header>
 
     <Card.Content>
-      {#if twoStep && step === 'password' && (route === 'unknown' || route === 'other')}
-        <!-- Also for "other": a Forward Email domain can have another
-             provider's filter as its mail exchanger, and its owner must
-             still be able to sign in to Forward Email. -->
-        {#if route === 'unknown'}
-          <p class="mb-2 text-center text-xs text-muted-foreground" data-testid="route-unknown">
-            Could not tell where this address's email is handled. Choose your account:
-          </p>
-        {:else}
-          <p class="mb-2 text-center text-xs text-muted-foreground" data-testid="route-other">
-            This address's email looks to be handled by another provider. If it is a Forward Email
-            account, choose Forward Email:
-          </p>
-        {/if}
-        <div
-          role="radiogroup"
-          aria-label="Which account"
-          class="mb-4 grid grid-cols-2 gap-1 rounded-md bg-muted p-1 text-sm"
-          data-testid="account-kind"
-        >
-          {#each [{ custom: false, label: 'Forward Email' }, { custom: true, label: 'Other email provider' }] as choice (choice.label)}
-            <button
-              type="button"
-              role="radio"
-              aria-checked={customServer === choice.custom}
-              data-testid={choice.custom ? 'custom-imap-toggle' : 'forward-email-toggle'}
-              class="rounded px-2 py-1.5 font-medium {customServer === choice.custom
-                ? 'bg-background shadow-sm'
-                : 'text-muted-foreground'}"
-              onclick={() => {
-                if (customServer === choice.custom) return;
-                if (choice.custom) void chooseOther((email || '').trim());
-                else chooseForwardEmail();
-              }}
-            >
-              {choice.label}
-            </button>
-          {/each}
-        </div>
-      {:else if isTauriDesktop && engineEnabled && customServerAllowed === false}
+      {#if isTauriDesktop && engineEnabled && customServerAllowed === false}
         <p class="mb-4 text-center text-xs text-muted-foreground">
           Other email providers need macOS 26 or later, Windows 10 or later, or Linux with WebKitGTK
           from Ubuntu 24.04 or later.
@@ -974,6 +973,11 @@
                   domain's website is asked for the same file, without your address.
                 </li>
                 <li>
+                  If those records do not show Forward Email, Forward Email is asked whether your
+                  domain is one of its own. It gets your domain only, never your address or
+                  password.
+                </li>
+                <li>
                   If that finds nothing, Thunderbird's public directory is asked. It gets your
                   domain only, never your address.
                 </li>
@@ -1141,6 +1145,17 @@
               {/if}
             </Alert.Description>
           </Alert.Root>
+        {/if}
+        {#if routeUnknown && twoStep && step === 'address'}
+          <Button
+            type="button"
+            variant="outline"
+            class="w-full"
+            data-testid="custom-imap-toggle"
+            onclick={enterServerByHand}
+          >
+            Enter another provider's server settings
+          </Button>
         {/if}
       </form>
 

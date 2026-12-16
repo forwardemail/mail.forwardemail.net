@@ -10,7 +10,9 @@
  * signs in.
  */
 
-import { invokeEngine } from './engine-bridge';
+import { config } from '../config';
+import { invokeEngine, mailEngineEnabled, onMailEngineReset } from './engine-bridge';
+import { providerForAddress } from './providers';
 import { mailText } from './mail-text';
 import { OAUTH_SERVERS, type OAuthProvider } from './oauth';
 import type { MailSecurity } from './imap-account';
@@ -79,16 +81,78 @@ export async function findMailSettings(email: string): Promise<MailSuggestion | 
 }
 
 /**
- * Where an address's mail is handled, from its domain's mail exchanger
- * alone (mail_route): Forward Email, somewhere else, or not known (offline,
- * or the domain has no mail exchanger). Only the computer's own name
- * resolver is asked. Rejects like findMailSettings.
+ * Where an address's mail is handled: Forward Email, somewhere else, or not
+ * known (offline, or nothing answered). Every password goes by this, so one
+ * for another provider is never sent to Forward Email
+ * (assertOnForwardEmail in utils/alias-sign-in.ts).
+ *
+ * Asked, in order, stopping at the first that says Forward Email:
+ * 1. nothing, for an address at a provider known by its domain (Gmail,
+ *    Outlook, iCloud and the rest of providers.ts)
+ * 2. the engine, where there is one: the domain's mail exchanger, from the
+ *    computer's own name resolver (mail_route)
+ * 3. Forward Email's API, with the domain and nothing else. It also knows a
+ *    domain of its own whose exchanger is another provider's filter, and it
+ *    is the only one to ask where there is no engine (a browser without the
+ *    extension, the terminal client).
  */
 export type MailRoute = 'forwardemail' | 'other' | 'unknown';
 
+const asRoute = (answer: unknown): MailRoute =>
+  answer === 'forwardemail' || answer === 'other' ? answer : 'unknown';
+
+// An answer is kept for a few minutes, so the form's first step and the
+// sign-in that follows ask once. "Not known" is never kept.
+const ROUTE_KEPT_MS = 5 * 60_000;
+const routes = new Map<string, { route: MailRoute; at: number }>();
+onMailEngineReset(() => routes.clear());
+
+async function askForwardEmail(domain: string): Promise<MailRoute> {
+  try {
+    const response = await fetch(
+      `${config.apiBase}/v1/mail-route?domain=${encodeURIComponent(domain)}`,
+      // (no cookies or stored sign-in go with it, nothing follows a redirect
+      // to another host, and no cache answers in the API's place)
+      {
+        credentials: 'omit',
+        redirect: 'error',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    if (!response.ok) return 'unknown';
+    return asRoute(((await response.json()) as { route?: unknown } | null)?.route);
+  } catch {
+    return 'unknown';
+  }
+}
+
 export async function findMailRoute(email: string): Promise<MailRoute> {
-  const answer = await invokeEngine<unknown>('mail_route', { email: String(email || '').trim() });
-  return answer === 'forwardemail' || answer === 'other' ? answer : 'unknown';
+  const address = String(email || '').trim();
+  const domain = address.slice(address.lastIndexOf('@') + 1).toLowerCase();
+  if (!domain || !address.includes('@')) return 'unknown';
+
+  const kept = routes.get(domain);
+  if (kept && Date.now() - kept.at < ROUTE_KEPT_MS) return kept.route;
+
+  let route: MailRoute = 'unknown';
+  if (providerForAddress(address)) {
+    route = 'other';
+  } else {
+    if (await mailEngineEnabled()) {
+      try {
+        route = asRoute(await invokeEngine<unknown>('mail_route', { email: address }));
+      } catch {
+        // too many lookups in a minute, or no answer: the API is still asked
+      }
+    }
+    if (route !== 'forwardemail') {
+      const second = await askForwardEmail(domain);
+      if (second === 'forwardemail' || route === 'unknown') route = second;
+    }
+  }
+  if (route !== 'unknown') routes.set(domain, { route, at: Date.now() });
+  return route;
 }
 
 /** One line for the form saying where a suggestion came from. */

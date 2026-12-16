@@ -12,6 +12,7 @@ import {
   type OAuthProvider,
 } from '../backends/oauth';
 import { resetMailBackend } from '../backends';
+import { findMailRoute } from '../backends/autoconfig';
 
 const LOGIN_FOLDERS_TIMEOUT_MS = 120_000;
 
@@ -37,6 +38,37 @@ export const withAsciiDomain = (email: string): string => {
 };
 
 /**
+ * A password that was not sent, because its address is not on Forward Email
+ * ("other") or because where it is could not be found out ("unknown").
+ */
+export class NotOnForwardEmailError extends Error {
+  kind: 'other' | 'unknown';
+  domain: string;
+  constructor(kind: 'other' | 'unknown', domain: string) {
+    super(
+      kind === 'other'
+        ? `${domain} is not on Forward Email, so your password was not sent.`
+        : `Could not check where ${domain} is hosted, so your password was not sent. Check your connection and try again.`,
+    );
+    this.name = 'NotOnForwardEmailError';
+    this.kind = kind;
+    this.domain = domain;
+  }
+}
+
+/**
+ * Throws unless the address's mail is on Forward Email. Every password on
+ * its way to Forward Email passes this first (signInWithAliasPassword), so
+ * one for Gmail or any other provider never leaves for our servers,
+ * whichever form or code it was typed into.
+ */
+export async function assertOnForwardEmail(email: string): Promise<void> {
+  const domain = email.slice(email.lastIndexOf('@') + 1).toLowerCase();
+  const route = await findMailRoute(email);
+  if (route !== 'forwardemail') throw new NotOnForwardEmailError(route, domain);
+}
+
+/**
  * Verify an alias email and password against the API, then store them as the
  * active account. Shared by the sign-in form and the account setup QR codes so
  * both go through one credential check and one storage path. Throws the
@@ -48,6 +80,7 @@ export async function signInWithAliasPassword(
   { staySignedIn }: { staySignedIn: boolean },
 ): Promise<void> {
   const email = withAsciiDomain(typedEmail);
+  await assertOnForwardEmail(email);
   // Bound to the account being signed in, so a wrong password or a sign-in
   // rate limit is not taken as the signed-in account's session ending or as
   // the backend struggling.

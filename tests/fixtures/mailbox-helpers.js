@@ -37,6 +37,15 @@ export async function setupAuthenticatedMailbox(page) {
     const path = url.pathname;
     const method = route.request().method();
 
+    // Asked before a password is sent: the test account is on Forward Email
+    if (path === '/v1/mail-route') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ route: 'forwardemail' }),
+      });
+    }
+
     // Folders
     if (path.includes('/v1/folders') || path.includes('/Folders')) {
       return route.fulfill({

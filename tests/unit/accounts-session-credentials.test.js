@@ -67,6 +67,13 @@ const restartBrowser = () => {
 
 const localValues = () => [...localMap.values()].join('\n');
 
+// (the API, asked whether a domain is its own before a password is sent,
+// says yes)
+vi.stubGlobal(
+  'fetch',
+  vi.fn(async () => new Response(JSON.stringify({ route: 'forwardemail' }), { status: 200 })),
+);
+
 beforeEach(() => {
   localMap.clear();
   sessionMap = new Map();

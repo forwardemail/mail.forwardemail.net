@@ -123,7 +123,8 @@ async function enterServer(
 ) {
   expect(await signInForm(browser)).toBe('two-step');
   // Step one: the address. Its .test domain has no mail exchanger, so the
-  // app cannot tell where it is handled and offers both kinds of account.
+  // app cannot tell where it is handled: no password is asked for, and the
+  // server is entered by hand.
   await fill(browser, 'input[autocomplete="username"]', ADDRESS);
   await submit(browser);
   await click(browser, '[data-testid="custom-imap-toggle"]');

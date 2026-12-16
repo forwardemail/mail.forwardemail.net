@@ -28,7 +28,9 @@ vi.mock('../../src/utils/crypto-store.js', () => ({
 const { Local } = await import('../../src/utils/storage.js');
 const { buildAliasAuthHeader } = await import('../../src/utils/auth.ts');
 const { Remote } = await import('../../src/utils/remote.js');
-const { signInWithAliasPassword } = await import('../../src/utils/alias-sign-in.ts');
+const { NotOnForwardEmailError, signInWithAliasPassword } =
+  await import('../../src/utils/alias-sign-in.ts');
+const { setMailEngineForTests } = await import('../../src/backends/engine-bridge.ts');
 
 const ACTIVE = 'me@example.com:right-password';
 const ACTIVE_HEADER = buildAliasAuthHeader(ACTIVE);
@@ -40,8 +42,16 @@ const json = (status, body, headers = {}) =>
   });
 
 // The signed-in account always works; `otherResponse` answers everyone else.
+// `mailRoute` is what the API says about a domain when asked whether it is
+// its own (GET /v1/mail-route), or null when it cannot be reached.
 let otherResponse;
+let mailRoute;
+const routeRequests = () => fetch.mock.calls.filter(([request]) => typeof request === 'string');
+const passwordRequests = () => fetch.mock.calls.filter(([request]) => typeof request !== 'string');
 beforeEach(() => {
+  mailRoute = 'forwardemail';
+  // (also forgets the answers kept from the test before)
+  setMailEngineForTests(null);
   localStorage.clear();
   sessionStorage.clear();
   Local.set('email', 'me@example.com');
@@ -49,11 +59,17 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (request) =>
-      request.headers.get('authorization') === ACTIVE_HEADER
+    vi.fn(async (request) => {
+      if (typeof request === 'string') {
+        if (!request.startsWith('https://api.example.com/v1/mail-route?domain='))
+          throw new Error(`unexpected request to ${request}`);
+        if (mailRoute === null) throw new TypeError('Failed to fetch');
+        return json(200, { route: mailRoute });
+      }
+      return request.headers.get('authorization') === ACTIVE_HEADER
         ? json(200, [{ path: 'INBOX' }])
-        : otherResponse(),
-    ),
+        : otherResponse();
+    }),
   );
 });
 
@@ -131,5 +147,64 @@ describe('signing in with an address at an internationalized domain', () => {
     await signInWithAliasPassword('zoë@example.com', 'secret', { staySignedIn: true });
 
     expect(sentCredential()).toBe('zoë@example.com:secret');
+  });
+});
+
+// No password for another provider is ever sent to Forward Email: where an
+// address's mail is handled is found out first, from its domain alone.
+describe('a password for an address that is not on Forward Email', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    otherResponse = () => json(200, [{ path: 'INBOX' }]);
+  });
+
+  it('is not sent when the domain is at another provider', async () => {
+    mailRoute = 'other';
+    const error = await signInWithAliasPassword('kim@smallshop.example', 'secret', {
+      staySignedIn: true,
+    }).catch((e) => e);
+    expect(error).toBeInstanceOf(NotOnForwardEmailError);
+    expect(error).toMatchObject({ kind: 'other', domain: 'smallshop.example' });
+    expect(error.message).toMatch(/not on Forward Email, so your password was not sent/);
+    // the API was asked about the domain, and nothing else went out
+    expect(routeRequests().map(([url]) => url)).toEqual([
+      'https://api.example.com/v1/mail-route?domain=smallshop.example',
+    ]);
+    expect(passwordRequests()).toEqual([]);
+    expect(Local.get('alias_auth')).toBeNull();
+  });
+
+  it('is not sent when where the domain is cannot be found out', async () => {
+    mailRoute = null;
+    const error = await signInWithAliasPassword('kim@smallshop.example', 'secret', {
+      staySignedIn: true,
+    }).catch((e) => e);
+    expect(error).toBeInstanceOf(NotOnForwardEmailError);
+    expect(error.kind).toBe('unknown');
+    expect(passwordRequests()).toEqual([]);
+
+    // and it is asked again, not remembered as unknown
+    mailRoute = 'forwardemail';
+    await signInWithAliasPassword('kim@smallshop.example', 'secret', { staySignedIn: true });
+    expect(passwordRequests()).toHaveLength(1);
+  });
+
+  it('is not sent for Gmail, Outlook or iCloud, and nobody is asked', async () => {
+    for (const address of ['a@gmail.com', 'a@outlook.com', 'a@icloud.com', 'a@GMAIL.com']) {
+      await expect(
+        signInWithAliasPassword(address, 'secret', { staySignedIn: true }),
+      ).rejects.toBeInstanceOf(NotOnForwardEmailError);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('never carries the address or the password in the question', async () => {
+    await signInWithAliasPassword('kim@smallshop.example', 'secret', { staySignedIn: true });
+    const [[url, options]] = routeRequests();
+    expect(url).not.toMatch(/kim|secret/);
+    expect(options.credentials).toBe('omit');
+    expect(options.redirect).toBe('error');
+    expect(options.headers).toBeUndefined();
   });
 });

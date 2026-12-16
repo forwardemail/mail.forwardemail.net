@@ -14,6 +14,8 @@ import { execFile } from 'node:child_process';
 import net from 'node:net';
 import { promisify } from 'node:util';
 
+import { pullImage } from './radicale-test-server.mjs';
+
 const run = promisify(execFile);
 
 // dovecot/dovecot 2.3.21.1 (Pigeonhole 0.5.21.1). Pinned by digest so a new
@@ -74,7 +76,7 @@ export async function startDovecot() {
     '--rm',
     '--publish',
     '127.0.0.1::4190',
-    IMAGE,
+    await pullImage(IMAGE),
   ]);
   const container = stdout.trim();
   const stop = async () => {

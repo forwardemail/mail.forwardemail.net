@@ -94,7 +94,20 @@ swiftc \$flags -module-name app -import-objc-header $APP/ios-inject/TaoWindowCap
   -emit-object -o $WORK/app/scene.o $APP/ios-inject/SceneDelegate.swift
 SWIFT
 chmod +x "$WORK/swift.sh"
-docker run --rm -v "$WORK:$WORK" -v "$ROOT:$ROOT:ro" -v "$REGISTRY:$REGISTRY:ro" -v "$SDK:$SDK:ro" "$SWIFT_IMAGE" "$WORK/swift.sh"
+# Docker Hub at times refuses a CI runner's address ("toomanyrequests"), so
+# the pull is tried three times and then from Google's mirror of Docker Hub.
+# The image is named by digest, so the mirror's copy is the same image.
+swift_image="$SWIFT_IMAGE"
+mirror="mirror.gcr.io/$([[ "$SWIFT_IMAGE" == */* ]] && echo "$SWIFT_IMAGE" || echo "library/$SWIFT_IMAGE")"
+if ! docker image inspect "$swift_image" >/dev/null 2>&1; then
+  for wait in 5 20 0; do
+    docker pull --quiet "$SWIFT_IMAGE" && swift_image="$SWIFT_IMAGE" && break
+    docker pull --quiet "$mirror" && swift_image="$mirror" && break
+    [ "$wait" = 0 ] && { echo "The Swift image could not be pulled" >&2; exit 1; }
+    sleep "$wait"
+  done
+fi
+docker run --rm -v "$WORK:$WORK" -v "$ROOT:$ROOT:ro" -v "$REGISTRY:$REGISTRY:ro" -v "$SDK:$SDK:ro" "$swift_image" "$WORK/swift.sh"
 
 # ── The app: Tauri's own main, the window capture, and the link ────────────
 # Nothing is stripped and only the frameworks the Xcode project links are

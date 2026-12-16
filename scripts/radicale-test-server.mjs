@@ -93,6 +93,39 @@ const MKCALENDAR = `<?xml version="1.0" encoding="utf-8"?>
   <D:set><D:prop><D:displayname>Personal</D:displayname></D:prop></D:set>
 </C:mkcalendar>`;
 
+/**
+ * Have an image on this machine before a container is started from it, and
+ * say what to start it as. Docker Hub at times refuses a CI runner's address
+ * ("toomanyrequests"), which failed the whole job on a pull. So a pull is
+ * tried three times, and then from Google's mirror of Docker Hub. The images
+ * are named by digest, so what the mirror hands over is the same image or
+ * Docker refuses it.
+ */
+export async function pullImage(image, { waits = [5000, 20_000] } = {}) {
+  const have = (name) =>
+    run('docker', ['image', 'inspect', '--format', '{{.Id}}', name]).then(
+      () => true,
+      () => false,
+    );
+  // (an official image, "swift", is "library/swift" on the mirror)
+  const mirror = `mirror.gcr.io/${image.includes('/') ? image : `library/${image}`}`;
+  if (await have(image)) return image;
+  if (await have(mirror)) return mirror;
+  let failure;
+  for (const wait of [...waits, 0]) {
+    for (const name of [image, mirror]) {
+      try {
+        await run('docker', ['pull', '--quiet', name], { timeout: 300_000 });
+        return name;
+      } catch (error) {
+        failure = error;
+      }
+    }
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+  throw failure;
+}
+
 const LIST = `<?xml version="1.0" encoding="utf-8"?>
 <D:propfind xmlns:D="DAV:"><D:prop><D:getetag/></D:prop></D:propfind>`;
 
@@ -254,7 +287,7 @@ export async function startRadicale() {
     `${certDir}:/certs:ro`,
     '--tmpfs',
     '/data:uid=2999,gid=2999',
-    IMAGE,
+    await pullImage(IMAGE),
   ]);
   const container = stdout.trim();
   const stopContainer = async () => {

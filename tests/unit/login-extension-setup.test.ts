@@ -46,8 +46,14 @@ let api: unknown[];
 let form: ReturnType<typeof mount> | null = null;
 let stop: (() => void) | null = null;
 let went: string[];
+// What Forward Email's API says when asked whether a domain is its own
+// (GET /v1/mail-route), and the domains it was asked about.
+let ours: string[];
+let asked: string[];
 
 const settle = async () => {
+  // (a turn of the timers too: asking the API about a domain takes one)
+  await new Promise((resolve) => setTimeout(resolve, 0));
   for (let i = 0; i < 12; i += 1) await tick();
   flushSync();
 };
@@ -106,6 +112,21 @@ beforeEach(() => {
   went = [];
   resetExtensionBridgeForTests();
   resetMailBackendsForTests();
+  ours = ['ourshop.example'];
+  asked = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname !== '/v1/mail-route') throw new Error(`unexpected request to ${url}`);
+      const domain = url.searchParams.get('domain') || '';
+      asked.push(domain);
+      return new Response(
+        JSON.stringify({ route: ours.includes(domain) ? 'forwardemail' : 'other' }),
+        { status: 200 },
+      );
+    }),
+  );
   vi.spyOn(Remote, 'request').mockImplementation(async (...args) => {
     api.push(args);
     throw Object.assign(new Error('Invalid credentials.'), { status: 401 });
@@ -125,6 +146,7 @@ afterEach(() => {
   delete document.documentElement.dataset[MARKER];
   document.body.innerHTML = '';
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('a desktop browser without the extension', () => {
@@ -150,15 +172,27 @@ describe('a desktop browser without the extension', () => {
     expect(document.activeElement).toBe(card());
 
     // the note goes once the address is another one
-    type(emailField(), 'ada@smallshop.example');
+    type(emailField(), 'ada@ourshop.example');
     await settle();
     expect(card().getAttribute('role')).toBeNull();
     expect(text(card())).not.toContain('Gmail addresses');
   });
 
-  it('still signs an address that may be on Forward Email in to Forward Email', async () => {
+  it('keeps the password of any address that is not on Forward Email, whatever its domain', async () => {
     await mountForm();
-    await signIn('ada@smallshop.example');
+    await signIn('kim@smallshop.example');
+    expect(asked).toEqual(['smallshop.example']);
+    expect(api).toEqual([]);
+    expect(passwordField().value).toBe('');
+    expect(card().getAttribute('role')).toBe('alert');
+    expect(text(card())).toContain('smallshop.example addresses need one more step');
+    expect(text(card())).toContain('Nothing was sent');
+  });
+
+  it('signs an address on Forward Email in to Forward Email', async () => {
+    await mountForm();
+    await signIn('ada@ourshop.example');
+    expect(asked).toEqual(['ourshop.example']);
     expect(api).toHaveLength(1);
     // refused: the form also says where another provider's address goes
     expect(text(document.body)).toContain('Is this address with another email provider?');

@@ -67,6 +67,8 @@ export async function mockApi(page, overrides = {}) {
   await page.route('**/v1/labels**', (route) => jsonResponse(route, []));
 
   await page.route('**/v1/folders**', (route) => jsonResponse(route, { Result: folders }));
+  // (asked before a password is sent: the test accounts are on Forward Email)
+  await page.route('**/v1/mail-route**', (route) => jsonResponse(route, { route: 'forwardemail' }));
 
   await page.route('**/v1/messages**', (route) => {
     const url = new URL(route.request().url());
