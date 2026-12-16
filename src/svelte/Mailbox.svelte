@@ -1968,6 +1968,23 @@
     return `${Math.round(mb)} MB`;
   };
 
+  // The new look keeps storage in the account rail's menu, and brings the
+  // sidebar meter back only once the mailbox is nearly full (as Settings warns).
+  const storageUsedPercent = $derived(
+    $storageTotal > 0 ? Math.min(100, Math.round((($storageUsed || 0) / $storageTotal) * 100)) : 0,
+  );
+  const storageNearlyFull = $derived(storageUsedPercent > 90);
+  const accountRailStorage = $derived(
+    $storageTotal > 0
+      ? {
+          used: formatStorage($storageUsed || 0),
+          total: formatStorage($storageTotal),
+          percent: storageUsedPercent,
+          href: noBillingLink ? undefined : 'https://forwardemail.net/my-account/billing',
+        }
+      : undefined,
+  );
+
   const storagePercent = () => {
     let used, total;
     const unsub = storageUsed.subscribe((v) => (used = v || 0));
@@ -2820,19 +2837,18 @@
     await moveReaderTo(inboxFolderPath);
   };
 
+  // The Report spam key (J): the same as the Report spam button, for the
+  // checked messages or else the open one. It sends the report and then moves
+  // (or deletes) as the button does. Mail already in Spam has no Report spam
+  // button, and the key leaves it alone too.
   const markJunkSelected = async () => {
-    if (!spamFolderPath) {
-      showToast('Spam folder not found', 'error');
-      return;
-    }
+    if (listIsSpamOrJunk) return;
     const selectedMessages = getSelectedMessagesFromConversations();
     if (selectedMessages.length) {
-      await bulkMoveTo(spamFolderPath);
+      await reportSpamTargets(selectedMessages);
       return;
     }
-    const msg = getActiveMessage();
-    if (!msg) return;
-    await moveReaderTo(spamFolderPath);
+    await reportSpamFromReader();
   };
 
   onMount(() => {
@@ -7547,6 +7563,7 @@
               unread={accountRailUnread}
               currentName={$profileNameStore}
               currentPhoto={$profileImageStore}
+              storage={accountRailStorage}
               {dragRegion}
               onSwitch={(email) => {
                 const account = ($accounts || []).find(
@@ -8030,6 +8047,7 @@
                 class={`block px-3 pb-3 mx-2 mb-2 ${noBillingLink ? '' : 'hover:bg-accent/50 transition-colors'}`}
                 title={noBillingLink ? undefined : 'Manage billing and storage'}
                 data-testid="sidebar-storage"
+                data-nearly-full={storageNearlyFull ? 'true' : undefined}
               >
                 <div class="flex items-center justify-between text-xs text-muted-foreground mb-1">
                   <small>Storage</small>
@@ -8464,7 +8482,7 @@
                     class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                     type="button"
                     aria-label="Report spam"
-                    data-tooltip="Report spam"
+                    data-tooltip={$withShortcut('Report spam', 'mark-junk')}
                     data-tooltip-position="bottom"
                     onclick={bulkReportSpam}
                   >
@@ -10011,7 +10029,7 @@
                         class={btn}
                         type="button"
                         aria-label="Report spam"
-                        data-tooltip="Report spam"
+                        data-tooltip={$withShortcut('Report spam', 'mark-junk')}
                         data-tooltip-position="bottom"
                         data-testid="reader-header-reportSpam"
                         onclick={reportSpamFromReader}

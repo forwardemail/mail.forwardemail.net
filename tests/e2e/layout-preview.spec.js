@@ -355,6 +355,22 @@ test.describe('Layout preview — account rail', () => {
     await current(2);
   });
 
+  test('the account keys work from Settings too', async ({ page }) => {
+    await page.getByRole('navigation', { name: 'Sections' }).first().getByLabel('Settings').click();
+    await expect(page).toHaveURL(/\/settings/);
+    await page.evaluate(() => document.activeElement?.blur?.());
+    await page.keyboard.press('Control+Alt+3');
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            sessionStorage.getItem('webmail_active_account') ||
+            localStorage.getItem('webmail_active_account'),
+        ),
+      )
+      .toBe('personal@example.org');
+  });
+
   test('lists every account, marks the current one, and ends with +', async ({ page }) => {
     const rail = page.getByTestId('account-rail');
     const avatars = rail.getByTestId('account-rail-avatar');

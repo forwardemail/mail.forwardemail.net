@@ -10,7 +10,6 @@ import {
   setupAuthenticatedMailbox,
   navigateToMailbox,
   isMobileProject,
-  turnOffLayoutPreview,
 } from '../fixtures/mailbox-helpers.js';
 
 const BILLING_URL = 'https://forwardemail.net/my-account/billing';
@@ -55,7 +54,8 @@ async function withStorageQuota(page, storageUsed = 1_073_741_824) {
 async function openSettings(page) {
   // (once the storage figures have loaded)
   await expect(page.getByTestId('sidebar-storage')).toHaveCount(1, { timeout: 10_000 });
-  await page.getByLabel('Settings').first().click();
+  // (the app rail's Settings in the desktop look, the sidebar's otherwise)
+  await page.locator('[aria-label="Settings"]:visible').first().click();
   await expect(page.getByRole('button', { name: 'Delete account' })).toBeVisible({
     timeout: 10_000,
   });
@@ -97,7 +97,6 @@ for (const app of APPS) {
     });
 
     test(`settings ${app.store ? 'leave out' : 'show'} Increase storage`, async ({ page }) => {
-      await turnOffLayoutPreview(page);
       await openAs(page, app);
       await setupAuthenticatedMailbox(page);
       await withStorageQuota(page);
@@ -113,7 +112,6 @@ for (const app of APPS) {
     test(`a nearly full mailbox ${app.store ? 'asks to free up space' : 'suggests upgrading'}`, async ({
       page,
     }) => {
-      await turnOffLayoutPreview(page);
       await openAs(page, app);
       await setupAuthenticatedMailbox(page);
       await withStorageQuota(page, 10_200_547_328); // 95%
@@ -128,6 +126,34 @@ for (const app of APPS) {
         { timeout: 10_000 },
       );
     });
+
+    // The desktop look keeps storage in the current account's menu on the
+    // account rail. The phone apps keep the classic layout, so only the web
+    // app has the rail here.
+    if (!app.store) {
+      test('the account menu shows storage, as a billing link', async ({ page }) => {
+        await setupAuthenticatedMailbox(page);
+        await withStorageQuota(page);
+        await navigateToMailbox(page);
+        await expect(page.getByTestId('sidebar-storage')).toBeHidden();
+
+        await page.getByTestId('account-rail-avatar').first().click();
+        const storage = page.getByTestId('account-rail-storage');
+        await expect(storage).toContainText('1 GB of 10 GB');
+        await expect(storage).toHaveAttribute('href', BILLING_URL);
+        await expect(storage.getByRole('meter')).toHaveAttribute('aria-valuenow', '10');
+      });
+
+      test('a nearly full mailbox brings the storage meter back to the sidebar', async ({
+        page,
+      }) => {
+        await setupAuthenticatedMailbox(page);
+        await withStorageQuota(page, 10_200_547_328); // 95%
+        await navigateToMailbox(page);
+        await expect(page.getByTestId('sidebar-storage')).toBeVisible({ timeout: 10_000 });
+        await expect(page.getByTestId('sidebar-storage')).toContainText('95%');
+      });
+    }
 
     test(`demo welcome message ${app.store ? 'asks to sign in' : 'links to sign-up'}`, async ({
       page,

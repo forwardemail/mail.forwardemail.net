@@ -4,6 +4,7 @@ import {
   navigateToMailbox,
   enterSelectionMode,
   selectRowCheckbox,
+  selectMessageBySubject,
 } from '../fixtures/mailbox-helpers.js';
 
 // The bulk-action bar had Archive, Delete and Move, but no Report spam: a
@@ -47,4 +48,34 @@ test('Report spam in the bulk-action bar reports each selected message and moves
   await expect.poll(() => moves.length).toBe(2);
   expect(moves.sort()).toEqual(['msg-1 → Spam', 'msg-2 → Spam']);
   await expect(page.getByTestId('bulk-actions')).toBeHidden();
+});
+
+// J is the Report spam key: it reports, as the button does, and does not just
+// move the message to Spam unreported.
+test('J reports the checked messages, as the Report spam button does', async ({ page }) => {
+  await page.routeWebSocket(/\/v1\/ws/, () => {});
+  await setupAuthenticatedMailbox(page);
+  const { moves, reports } = recordRequests(page);
+  await navigateToMailbox(page);
+  await selectRows(page, ['Welcome to Webmail', 'Your calendar invite']);
+
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press('j');
+  await expect(page.getByText(/Reported 2 messages to .+ and moved to Spam/)).toBeVisible();
+  await expect.poll(() => reports.length).toBe(2);
+  expect(moves.sort()).toEqual(['msg-1 → Spam', 'msg-2 → Spam']);
+});
+
+test('J reports the open message and moves it to Spam', async ({ page }) => {
+  await page.routeWebSocket(/\/v1\/ws/, () => {});
+  await setupAuthenticatedMailbox(page);
+  const { moves, reports } = recordRequests(page);
+  await navigateToMailbox(page);
+  await selectMessageBySubject(page, 'Welcome to Webmail');
+
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press('j');
+  await expect(page.getByText(/Reported to .+ and moved to Spam/)).toBeVisible();
+  await expect.poll(() => reports.length).toBe(1);
+  expect(moves).toEqual(['msg-1 → Spam']);
 });

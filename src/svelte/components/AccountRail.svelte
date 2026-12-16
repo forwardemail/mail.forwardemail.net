@@ -9,6 +9,9 @@
    * for the current account, Switch for the others. Sign out only ever acts
    * on the current account (mailboxActions.signOut), so the others offer no
    * sign out of their own.
+   *
+   * The current account's menu also shows its storage, which the classic
+   * layout keeps at the foot of the sidebar.
    */
   import LogOut from '@lucide/svelte/icons/log-out';
   import Plus from '@lucide/svelte/icons/plus';
@@ -27,6 +30,11 @@
     /** The current account's profile name and picture, live from Profile. */
     currentName?: string;
     currentPhoto?: string;
+    /**
+     * The current account's storage, when the server reports a quota. href is
+     * the billing page, left out in App Store and Google Play builds.
+     */
+    storage?: { used: string; total: string; percent: number; href?: string };
     /** '' when the macOS traffic lights sit over the top of the rail. */
     dragRegion?: string;
     onSwitch: (email: string) => void;
@@ -42,6 +50,7 @@
     unread,
     currentName = '',
     currentPhoto = '',
+    storage = undefined,
     dragRegion = undefined,
     onSwitch,
     onAdd,
@@ -179,6 +188,33 @@
       <span class="truncate">{menu.email}</span>
       <small>{imapSettingsFor(menu.email) ? 'Custom server' : 'Forward Email'}</small>
     </div>
+    {#if menu.email === current && storage}
+      <svelte:element
+        this={storage.href ? 'a' : 'div'}
+        href={storage.href}
+        target={storage.href ? '_blank' : undefined}
+        rel={storage.href ? 'noopener noreferrer' : undefined}
+        class="fe-account-rail-storage"
+        data-nearly-full={storage.percent > 90 ? 'true' : undefined}
+        data-testid="account-rail-storage"
+        role={storage.href ? 'menuitem' : undefined}
+      >
+        <span class="fe-account-rail-storage-line">
+          <span>Storage</span>
+          <span>{storage.used} of {storage.total}</span>
+        </span>
+        <span
+          class="fe-account-rail-storage-bar"
+          role="meter"
+          aria-label="Storage used"
+          aria-valuenow={storage.percent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <span style={`width:${storage.percent}%`}></span>
+        </span>
+      </svelte:element>
+    {/if}
     {#if menu.email === current}
       <button type="button" role="menuitem" onclick={() => choose(onProfile)}>
         <User class="h-4 w-4" />

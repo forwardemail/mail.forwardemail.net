@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { turnOffLayoutPreview } from '../fixtures/mailbox-helpers.js';
+import {
+  LAYOUTS,
+  expectAccountListed,
+  expectCurrentAccount,
+  signOutCurrentAccount,
+  startAddingAccount,
+  useLayout,
+} from '../fixtures/mailbox-helpers.js';
 import { mockApi } from './mockApi.js';
 import {
   buildMessage,
@@ -32,61 +39,60 @@ async function signInWithForm(page, { email, password }) {
   await page.getByRole('button', { name: 'Sign In' }).click();
 }
 
-const accountButton = (page) => page.getByTestId('mailbox-sidebar').getByRole('button').nth(1);
-
 test.describe('Two accounts in one tab', () => {
   test.skip(({ isMobile }) => isMobile, 'Uses the desktop sidebar account menu');
 
-  test('signing out of one account leaves the other signed in and working', async ({ page }) => {
-    await turnOffLayoutPreview(page);
-    test.setTimeout(60_000);
-    await mockApi(page);
-    await installMockSocket(page);
-    const servers = await installAccountServers(page, {
-      [ALICE.email]: { password: ALICE.password, messages: mailbox('Alice', [2]) },
-      [BOB.email]: { password: BOB.password, messages: mailbox('Bob') },
+  for (const layout of LAYOUTS) {
+    test(`signing out of one account leaves the other signed in and working (${layout})`, async ({
+      page,
+    }) => {
+      await useLayout(page, layout);
+      test.setTimeout(60_000);
+      await mockApi(page);
+      await installMockSocket(page);
+      const servers = await installAccountServers(page, {
+        [ALICE.email]: { password: ALICE.password, messages: mailbox('Alice', [2]) },
+        [BOB.email]: { password: BOB.password, messages: mailbox('Bob') },
+      });
+
+      await page.goto('/');
+      await signInWithForm(page, ALICE);
+      await expect(row(page, 'Alice mail 1')).toBeVisible({ timeout: 15_000 });
+
+      await startAddingAccount(page);
+      await expect(page).toHaveURL(/add_account=true/);
+      await signInWithForm(page, BOB);
+      await expect(row(page, 'Bob mail 1')).toBeVisible({ timeout: 15_000 });
+      await expect(row(page, 'Alice mail 1')).toHaveCount(0);
+      await expectCurrentAccount(page, BOB.email);
+
+      await signOutCurrentAccount(page, BOB.email);
+
+      // Back on Alice's mailbox, not the sign-in screen.
+      await expect(row(page, 'Alice mail 1')).toBeVisible({ timeout: 15_000 });
+      await expect(page).toHaveURL(/\/mailbox/);
+      await expectCurrentAccount(page, ALICE.email);
+      await expect(row(page, 'Bob mail 1')).toHaveCount(0);
+      const signedOutAt = servers[BOB.email].log.length;
+
+      // Alice's account still works: opening her unread message reads it on her
+      // server, with her credentials.
+      await row(page, 'Alice mail 2').click();
+      await expect(page.locator('.fe-reader').getByText('Alice mail 2').first()).toBeVisible();
+      await expect.poll(() => servers[ALICE.email].get('alice-2').flags).toContain('\\Seen');
+      const change = servers[ALICE.email].changesFor('alice-2');
+      expect(change).toHaveLength(1);
+      expect(change[0].auth).toBe(basic(ALICE));
+
+      // And she is still signed in after a reload; Bob is gone from the menu.
+      await page.goto('about:blank');
+      await page.goto('/mailbox#INBOX');
+      await expect(row(page, 'Alice mail 1')).toBeVisible({ timeout: 15_000 });
+      await expectAccountListed(page, ALICE.email);
+      await expectAccountListed(page, BOB.email, false);
+
+      // Nothing was sent as Bob after he signed out.
+      expect(servers[BOB.email].log.slice(signedOutAt)).toEqual([]);
     });
-
-    await page.goto('/');
-    await signInWithForm(page, ALICE);
-    await expect(row(page, 'Alice mail 1')).toBeVisible({ timeout: 15_000 });
-
-    await accountButton(page).click();
-    await page.getByRole('button', { name: 'Add account' }).click();
-    await expect(page).toHaveURL(/add_account=true/);
-    await signInWithForm(page, BOB);
-    await expect(row(page, 'Bob mail 1')).toBeVisible({ timeout: 15_000 });
-    await expect(row(page, 'Alice mail 1')).toHaveCount(0);
-    await expect(accountButton(page)).toHaveText(BOB.email);
-
-    await accountButton(page).click();
-    await page.getByRole('button', { name: `Sign out ${BOB.email}` }).click();
-
-    // Back on Alice's mailbox, not the sign-in screen.
-    await expect(row(page, 'Alice mail 1')).toBeVisible({ timeout: 15_000 });
-    await expect(page).toHaveURL(/\/mailbox/);
-    await expect(accountButton(page)).toHaveText(ALICE.email);
-    await expect(row(page, 'Bob mail 1')).toHaveCount(0);
-    const signedOutAt = servers[BOB.email].log.length;
-
-    // Alice's account still works: opening her unread message reads it on her
-    // server, with her credentials.
-    await row(page, 'Alice mail 2').click();
-    await expect(page.locator('.fe-reader').getByText('Alice mail 2').first()).toBeVisible();
-    await expect.poll(() => servers[ALICE.email].get('alice-2').flags).toContain('\\Seen');
-    const change = servers[ALICE.email].changesFor('alice-2');
-    expect(change).toHaveLength(1);
-    expect(change[0].auth).toBe(basic(ALICE));
-
-    // And she is still signed in after a reload; Bob is gone from the menu.
-    await page.goto('about:blank');
-    await page.goto('/mailbox#INBOX');
-    await expect(row(page, 'Alice mail 1')).toBeVisible({ timeout: 15_000 });
-    await accountButton(page).click();
-    await expect(page.getByRole('button', { name: `Sign out ${ALICE.email}` })).toBeVisible();
-    await expect(page.getByRole('button', { name: BOB.email })).toHaveCount(0);
-
-    // Nothing was sent as Bob after he signed out.
-    expect(servers[BOB.email].log.slice(signedOutAt)).toEqual([]);
-  });
+  }
 });

@@ -309,6 +309,8 @@ let unsubscribeComposeVisibility = null;
 let unsubscribeComposeMinimized = null;
 let unsubscribeComposeCompact = null;
 
+const ACCOUNT_KEY_ROUTES = new Set(['mailbox', 'settings', 'calendar', 'contacts', 'profile']);
+
 const updateShortcutState = (route) => {
   const activeRoute = route || currentRoute();
   const inMailbox = activeRoute === 'mailbox';
@@ -320,6 +322,9 @@ const updateShortcutState = (route) => {
   const composeBlocking = composeOpen && !composeCompact;
 
   keyboardShortcuts.setEnabled(inMailbox && !composeBlocking);
+  // The account keys also work on the pages beside the mailbox, which all
+  // follow an account switch.
+  keyboardShortcuts.setEveryPageEnabled(ACCOUNT_KEY_ROUTES.has(activeRoute) && !composeBlocking);
 
   if (composeOpen) {
     keyboardShortcuts.setContext('compose');
@@ -2202,7 +2207,7 @@ function initKeyboardShortcuts() {
     return list.findIndex((account) => account.email.toLowerCase() === active);
   };
   const switchToAccount = (account: { email: string } | undefined) => {
-    if (!account || currentRoute() !== 'mailbox') return;
+    if (!account || !ACCOUNT_KEY_ROUTES.has(currentRoute())) return;
     Promise.resolve(mailboxActions.switchAccount(account.email)).catch((error) => {
       console.error('[Shortcuts] Account switch failed', error);
     });

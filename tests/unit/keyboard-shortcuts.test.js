@@ -157,7 +157,7 @@ describe('keyboard shortcuts', () => {
     const labels = Object.fromEntries(
       manager.getShortcutsList().map((shortcut) => [shortcut.action, shortcut.label]),
     );
-    expect(labels['mark-junk']).toBe('Move to Spam');
+    expect(labels['mark-junk']).toBe('Report spam');
     expect(labels['mark-not-junk']).toBe('Not spam');
     expect(Object.values(labels).filter((label) => /junk/i.test(label))).toEqual([]);
   });
@@ -323,6 +323,28 @@ describe('account shortcuts', () => {
       'next-account',
       'previous-account',
     ]);
+  });
+
+  // The other shortcuts are off outside the mailbox; the account keys are not.
+  it('still work where the other shortcuts are off, unless they are off too', () => {
+    const switched = vi.fn();
+    const archived = vi.fn();
+    manager.on('account-2', switched);
+    manager.on('archive', archived);
+    manager.setEnabled(false);
+    send('2', 50);
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'e', keyCode: 69, which: 69, bubbles: true }),
+    );
+    document.body.dispatchEvent(
+      new KeyboardEvent('keyup', { key: 'e', keyCode: 69, which: 69, bubbles: true }),
+    );
+    expect(switched).toHaveBeenCalledTimes(1);
+    expect(archived).not.toHaveBeenCalled();
+
+    manager.setEveryPageEnabled(false);
+    send('2', 50);
+    expect(switched).toHaveBeenCalledTimes(1);
   });
 
   // Ctrl+Alt is AltGr on some keyboards, where it types a character.

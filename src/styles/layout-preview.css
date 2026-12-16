@@ -409,7 +409,7 @@ html[data-layout-preview] .fe-folders [data-fe-account] > [data-slot='button']:h
 @media (min-width: 821px) {
   html[data-layout-preview] .fe-folders [data-fe-sidebar-more],
   html[data-layout-preview] .fe-folders [data-fe-nav-dup],
-  html[data-layout-preview] .fe-folders [data-testid='sidebar-storage'] {
+  html[data-layout-preview] .fe-folders [data-testid='sidebar-storage']:not([data-nearly-full]) {
     display: none;
   }
 }
@@ -640,6 +640,51 @@ html[data-layout-preview] .fe-account-rail-menu-head small {
   font-size: var(--text-xs);
   font-weight: 400;
   color: var(--fg-secondary);
+}
+
+/* The current account's storage, under its address. */
+html[data-layout-preview] .fe-account-rail-storage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border-default);
+  border-radius: 6px 6px 0 0;
+  font-size: var(--text-xs);
+  color: var(--fg-secondary);
+}
+
+html[data-layout-preview] a.fe-account-rail-storage:hover {
+  background: var(--lp-hover);
+}
+
+html[data-layout-preview] .fe-account-rail-storage-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+html[data-layout-preview] .fe-account-rail-storage-bar {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border-default);
+}
+
+html[data-layout-preview] .fe-account-rail-storage-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--primary);
+}
+
+html[data-layout-preview]
+  .fe-account-rail-storage[data-nearly-full]
+  .fe-account-rail-storage-bar
+  > span {
+  background: var(--state-danger);
 }
 
 html[data-layout-preview] .fe-account-rail-menu button {
@@ -1201,4 +1246,46 @@ html[data-layout-preview][data-titlebar-overlay] [data-fe-page-header] {
 /* Diagnostics has no header bar: its content starts at the top-left corner. */
 html[data-layout-preview][data-titlebar-overlay] #diagnostics-root {
   padding-top: var(--lp-titlebar-strip);
+}
+
+/* Brought back to the sidebar because the mailbox is nearly full, so it
+ * reads as a warning, as it does in the account menu. */
+html[data-layout-preview] [data-testid='sidebar-storage'][data-nearly-full] .bg-primary {
+  background: var(--state-danger);
+}
+
+/* Compose: the floating and centred windows, their fields, the editor and the
+ * format bar take the same rounding as the rest of the desktop look. A full
+ * screen composer (and the separate compose window) keeps square edges, since
+ * it fills the window. */
+html[data-layout-preview] [data-fe-compose='floating'],
+html[data-layout-preview] [data-fe-compose='centered'] {
+  border-radius: 12px;
+}
+
+html[data-layout-preview] [data-fe-compose] [data-testid='compose-from'],
+html[data-layout-preview] [data-fe-compose] [data-recipient-field] > div:first-child,
+html[data-layout-preview] [data-fe-compose] input[placeholder='Subject'],
+html[data-layout-preview] [data-fe-compose] textarea,
+html[data-layout-preview] [data-fe-compose] .tiptap.ProseMirror,
+html[data-layout-preview] [data-fe-compose] .fe-format-bar [data-slot='select-trigger'] {
+  border-radius: var(--lp-radius-control);
+}
+
+html[data-layout-preview] [data-fe-compose] .fe-format-bar {
+  border-radius: var(--lp-radius-row);
+  box-shadow: none;
+}
+
+html[data-layout-preview] [data-fe-compose] .fe-format-bar [data-slot='button'] {
+  border-radius: 6px;
+}
+
+html[data-layout-preview] [data-fe-compose] .fe-format-bar .h-6.w-6 {
+  border-radius: 4px;
+}
+
+html[data-layout-preview] .contact-suggestions,
+html[data-layout-preview] [data-fe-compose] .fe-send-menu {
+  border-radius: var(--lp-radius-row);
 }

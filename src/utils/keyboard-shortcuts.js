@@ -53,7 +53,8 @@ const DEFAULT_SHORTCUTS = {
   m: { action: 'toggle-read', label: 'Mark message read/unread' },
   'shift+i': { action: 'mark-thread-read', label: 'Mark thread as read' },
   'shift+c': { action: 'mark-folder-read', label: 'Mark all messages read in folder' },
-  j: { action: 'mark-junk', label: 'Move to Spam' },
+  // The same as the Report spam button: report, then move to Spam
+  j: { action: 'mark-junk', label: 'Report spam' },
   'shift+j': { action: 'mark-not-junk', label: 'Not spam' },
   s: { action: 'star', label: 'Add / remove star' },
   e: { action: 'archive', label: 'Archive message' },
@@ -87,18 +88,25 @@ const DEFAULT_SHORTCUTS = {
   ...Object.fromEntries(
     Array.from({ length: 9 }, (_, i) => [
       `ctrl+alt+${i + 1}`,
-      { action: `account-${i + 1}`, label: `Switch to account ${i + 1}`, notInFields: true },
+      {
+        action: `account-${i + 1}`,
+        label: `Switch to account ${i + 1}`,
+        notInFields: true,
+        everyPage: true,
+      },
     ]),
   ),
   'ctrl+alt+arrowdown': {
     action: 'next-account',
     label: 'Switch to the next account',
     notInFields: true,
+    everyPage: true,
   },
   'ctrl+alt+arrowup': {
     action: 'previous-account',
     label: 'Switch to the previous account',
     notInFields: true,
+    everyPage: true,
   },
 
   // Other useful
@@ -158,6 +166,7 @@ class KeyboardShortcutManager {
     this.handlers = new Map();
     this.context = 'default'; // default, list, compose, reader
     this.enabled = true;
+    this.everyPageEnabled = true;
     this.sequenceBuffer = [];
     this.sequenceTimeout = null;
     this.isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
@@ -184,9 +193,18 @@ class KeyboardShortcutManager {
       if (stored) {
         const custom = JSON.parse(stored);
         const shortcuts = {};
+        // A stored shortcut keeps its key, but takes its name from the app, so
+        // a renamed action reads the same for everyone.
+        const defaultLabels = new Map(
+          Object.values(DEFAULT_SHORTCUTS).map((definition) => [
+            definition.action,
+            definition.label,
+          ]),
+        );
         Object.entries(custom || {}).forEach(([combo, definition]) => {
           if (typeof definition?.action !== 'string') return;
-          shortcuts[this.normalizeShortcut(combo)] = definition;
+          const label = defaultLabels.get(definition.action);
+          shortcuts[this.normalizeShortcut(combo)] = label ? { ...definition, label } : definition;
         });
         // What is stored is every shortcut as it was when one was last
         // changed, so a default missing from it was either rebound or added
@@ -244,6 +262,15 @@ class KeyboardShortcutManager {
    */
   setEnabled(enabled) {
     this.enabled = enabled;
+  }
+
+  /**
+   * Whether shortcuts marked everyPage (the account keys) run while the rest
+   * are off: on Settings, Calendar and Contacts, but not at sign-in or while
+   * a message is being written.
+   */
+  setEveryPageEnabled(enabled) {
+    this.everyPageEnabled = enabled;
   }
 
   /**
@@ -329,7 +356,8 @@ class KeyboardShortcutManager {
       if (!this.offeredHere(shortcut)) return;
       const normalizedCombo = this.normalizeShortcut(combo);
       const handler = (event) => {
-        if (!this.enabled || this.captureInProgress) return;
+        if (this.captureInProgress) return;
+        if (!(shortcut.everyPage ? this.everyPageEnabled : this.enabled)) return;
         if (this.shouldIgnoreEvent(event)) return;
         if (shortcut.context && shortcut.context !== this.context) return;
         // Left to the text field, which has its own meaning for the key.

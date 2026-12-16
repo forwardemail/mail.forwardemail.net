@@ -4,7 +4,9 @@ import {
   navigateToMailbox,
   isMobileProject,
   openComposeFromSidebar,
-  turnOffLayoutPreview,
+  LAYOUTS,
+  switchAccount,
+  useLayout,
 } from '../fixtures/mailbox-helpers.js';
 
 // Compose From menu: lists the accounts signed in on this device, and sending
@@ -78,25 +80,25 @@ test('sending from another account uses its credentials', async ({ page }) => {
   );
 });
 
-test('From follows an account switch made after the page loaded', async ({ page }) => {
-  await turnOffLayoutPreview(page);
-  // Compose stays mounted across account switches, which do not reload the
-  // page. The From line used to keep showing the account that was active when
-  // it first rendered, and picking the new account in the menu changed nothing.
-  await openComposeFromSidebar(page);
-  const fromRow = page.getByTestId('compose-from');
-  await expect(fromRow).toContainText('test@example.com');
+for (const layout of LAYOUTS) {
+  test(`From follows an account switch made after the page loaded (${layout})`, async ({
+    page,
+  }) => {
+    await useLayout(page, layout);
+    // Compose stays mounted across account switches, which do not reload the
+    // page. The From line used to keep showing the account that was active when
+    // it first rendered, and picking the new account in the menu changed nothing.
+    await openComposeFromSidebar(page);
+    const fromRow = page.getByTestId('compose-from');
+    await expect(fromRow).toContainText('test@example.com');
 
-  await page.locator('[data-fe-account] > button').first().click();
-  await page.locator('.fe-account-menu').getByRole('button', { name: 'alias@example.com' }).click();
-  await expect(page.locator('[data-fe-account] > button').first()).toContainText(
-    'alias@example.com',
-  );
+    await switchAccount(page, 'alias@example.com');
 
-  await openComposeFromSidebar(page);
-  await expect(fromRow).toContainText('alias@example.com');
-  await expect(fromRow).not.toContainText('test@example.com');
-});
+    await openComposeFromSidebar(page);
+    await expect(fromRow).toContainText('alias@example.com');
+    await expect(fromRow).not.toContainText('test@example.com');
+  });
+}
 
 // Records the sends and the drafts filed on the server, with the credentials
 // each was made with.
@@ -132,49 +134,47 @@ async function writeMessage(page, subject) {
   await page.getByPlaceholder('Subject').first().fill(subject);
 }
 
-test('a message being written keeps its sender, and its draft, across an account switch', async ({
-  page,
-}) => {
-  await turnOffLayoutPreview(page);
-  const requests = await recordRequests(page);
-  await openComposeFromSidebar(page);
-  const fromRow = page.getByTestId('compose-from');
-  await writeMessage(page, 'Started as test');
+for (const layout of LAYOUTS) {
+  test(`a message being written keeps its sender, and its draft, across an account switch (${layout})`, async ({
+    page,
+  }) => {
+    await useLayout(page, layout);
+    const requests = await recordRequests(page);
+    await openComposeFromSidebar(page);
+    const fromRow = page.getByTestId('compose-from');
+    await writeMessage(page, 'Started as test');
 
-  await page.locator('[data-fe-account] > button').first().click();
-  await page.locator('.fe-account-menu').getByRole('button', { name: 'alias@example.com' }).click();
-  await expect(page.locator('[data-fe-account] > button').first()).toContainText(
-    'alias@example.com',
-  );
-  await expect(fromRow).toContainText('test@example.com');
+    await switchAccount(page, 'alias@example.com');
+    await expect(fromRow).toContainText('test@example.com');
 
-  // An autosave after the switch files the draft in the account it was
-  // started in, not the one switched to.
-  await page.getByPlaceholder('Subject').first().fill('Started as test, saved after');
-  await expect
-    .poll(() => requests.find((r) => r.kind === 'draft'), { timeout: 10_000 })
-    .toBeTruthy();
-  expect(requests.find((r) => r.kind === 'draft').auth).toBe(
-    basic('test@example.com:mock-password'),
-  );
+    // An autosave after the switch files the draft in the account it was
+    // started in, not the one switched to.
+    await page.getByPlaceholder('Subject').first().fill('Started as test, saved after');
+    await expect
+      .poll(() => requests.find((r) => r.kind === 'draft'), { timeout: 10_000 })
+      .toBeTruthy();
+    expect(requests.find((r) => r.kind === 'draft').auth).toBe(
+      basic('test@example.com:mock-password'),
+    );
 
-  await page.getByRole('button', { name: 'Send', exact: true }).first().click();
-  await expect.poll(() => requests.find((r) => r.kind === 'send')).toBeTruthy();
-  const send = requests.find((r) => r.kind === 'send');
-  expect(send.auth).toBe(basic('test@example.com:mock-password'));
-  expect(send.body.from).toContain('test@example.com');
+    await page.getByRole('button', { name: 'Send', exact: true }).first().click();
+    await expect.poll(() => requests.find((r) => r.kind === 'send')).toBeTruthy();
+    const send = requests.find((r) => r.kind === 'send');
+    expect(send.auth).toBe(basic('test@example.com:mock-password'));
+    expect(send.body.from).toContain('test@example.com');
 
-  // Its draft is deleted from the account it was filed in.
-  await expect.poll(() => requests.find((r) => r.kind === 'delete-draft')).toBeTruthy();
-  expect(requests.filter((r) => r.kind === 'delete-draft').map((r) => r.auth)).toEqual(
-    expect.arrayContaining([basic('test@example.com:mock-password')]),
-  );
-  expect(
-    requests.some(
-      (r) => r.kind === 'delete-draft' && r.auth === basic('alias@example.com:alias-password'),
-    ),
-  ).toBe(false);
-});
+    // Its draft is deleted from the account it was filed in.
+    await expect.poll(() => requests.find((r) => r.kind === 'delete-draft')).toBeTruthy();
+    expect(requests.filter((r) => r.kind === 'delete-draft').map((r) => r.auth)).toEqual(
+      expect.arrayContaining([basic('test@example.com:mock-password')]),
+    );
+    expect(
+      requests.some(
+        (r) => r.kind === 'delete-draft' && r.auth === basic('alias@example.com:alias-password'),
+      ),
+    ).toBe(false);
+  });
+}
 
 test('a switch that sends no event does not send the message with the new account', async ({
   page,

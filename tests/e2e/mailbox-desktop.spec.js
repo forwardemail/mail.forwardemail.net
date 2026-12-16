@@ -32,6 +32,16 @@ test.describe('Desktop — Compose', () => {
     });
   });
 
+  // The app's shortcuts are off while the full composer is open, so Ctrl+S
+  // did nothing there (and a browser offered to save the page).
+  test('Ctrl+S (Cmd+S on a Mac) saves the draft from the open composer', async ({ page }) => {
+    await openComposeFromSidebar(page);
+    const subject = page.locator('input[placeholder*="Subject"]').first();
+    await subject.fill('Notes for Friday');
+    await subject.press('ControlOrMeta+s');
+    await expect(page.getByText('Draft saved')).toBeVisible();
+  });
+
   test('compose has editor area', async ({ page }) => {
     await openComposeFromSidebar(page);
     // The TipTap contenteditable body must render once compose is open.

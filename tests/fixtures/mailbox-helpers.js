@@ -174,6 +174,88 @@ export async function turnOffLayoutPreview(page) {
 }
 
 /**
+ * The two desktop layouts. The desktop look is the default; the classic
+ * layout is what Settings > Appearance > Layout preview turned off gives.
+ * Account flows run in both, since each has its own account controls: the
+ * account rail at the window's edge, or the menu at the sidebar's foot.
+ */
+export const LAYOUTS = ['desktop look', 'classic layout'];
+
+export async function useLayout(page, layout) {
+  if (layout === 'classic layout') await turnOffLayoutPreview(page);
+}
+
+const inDesktopLook = (page) =>
+  page.evaluate(() => document.documentElement.hasAttribute('data-layout-preview'));
+
+const accountRailAvatar = (page, email) =>
+  page.getByTestId('account-rail').locator(`[data-account="${email}"]`);
+
+// The classic layout's account menu opens from the sidebar's foot.
+const classicAccountButton = (page) => page.locator('[data-fe-account] > button').first();
+
+/** Switch to a signed-in account through the layout's own account controls. */
+export async function switchAccount(page, email) {
+  if (await inDesktopLook(page)) {
+    await accountRailAvatar(page, email).click();
+  } else {
+    await classicAccountButton(page).click();
+    await page.locator('.fe-account-menu').getByRole('button', { name: email }).click();
+  }
+  await expectCurrentAccount(page, email);
+}
+
+/** The account the layout's account controls show as the current one. */
+export async function expectCurrentAccount(page, email, options = {}) {
+  if (await inDesktopLook(page)) {
+    await expect(accountRailAvatar(page, email)).toHaveAttribute('aria-current', 'true', options);
+  } else {
+    await expect(classicAccountButton(page)).toContainText(email, options);
+  }
+}
+
+/**
+ * Whether the layout's account controls offer `email`: an avatar on the rail,
+ * or a line (or Sign out button) in the classic account menu.
+ */
+export async function expectAccountListed(page, email, listed = true) {
+  if (await inDesktopLook(page)) {
+    await expect(accountRailAvatar(page, email)).toHaveCount(listed ? 1 : 0);
+    return;
+  }
+  await classicAccountButton(page).click();
+  const menu = page.locator('.fe-account-menu');
+  await expect(menu).toBeVisible();
+  const entry = menu.getByRole('button', { name: email });
+  if (listed) await expect(entry.first()).toBeVisible();
+  else await expect(entry).toHaveCount(0);
+  // (the open menu lays a backdrop over the page, its own button included)
+  await menu.locator('xpath=preceding-sibling::*[@role="presentation"][1]').click();
+  await expect(menu).toBeHidden();
+}
+
+/** Start adding another account from the layout's account controls. */
+export async function startAddingAccount(page) {
+  if (await inDesktopLook(page)) {
+    await page.getByTestId('account-rail-add').click();
+  } else {
+    await classicAccountButton(page).click();
+    await page.getByRole('button', { name: 'Add account' }).click();
+  }
+}
+
+/** Sign out of the current account, which is `email`. */
+export async function signOutCurrentAccount(page, email) {
+  if (await inDesktopLook(page)) {
+    await accountRailAvatar(page, email).click();
+    await page.getByTestId('account-rail-sign-out').click();
+  } else {
+    await classicAccountButton(page).click();
+    await page.getByRole('button', { name: `Sign out ${email}` }).click();
+  }
+}
+
+/**
  * Check if we're in mobile viewport.
  */
 export function isMobileProject(testInfo) {

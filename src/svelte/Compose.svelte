@@ -162,7 +162,7 @@
   import * as Alert from '$lib/components/ui/alert';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
   import * as Tooltip from '$lib/components/ui/tooltip';
-  import { withFixedShortcut } from '../stores/shortcutTooltips';
+  import { withFixedShortcut, withShortcut } from '../stores/shortcutTooltips';
   import * as Select from '$lib/components/ui/select';
   import { Separator } from '$lib/components/ui/separator';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
@@ -3511,7 +3511,18 @@
   // so the rich editor does not break the line for it first. The composer's
   // own dialogs (schedule, link, attachment reminder) are drawn outside this
   // element and keep their keys.
+  //
+  // Ctrl+S (or its rebound key) saves the draft the same way. The app's own
+  // shortcuts are off while the full composer is open, so without this the
+  // key did nothing there, and in a browser it opened the Save Page dialog.
   const onComposeKeydown = (event: KeyboardEvent) => {
+    if (keyboardShortcuts.matches(event, 'save-draft')) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat || sending) return;
+      void saveCurrentDraft();
+      return;
+    }
     if (!keyboardShortcuts.matches(event, 'send-message')) return;
     event.preventDefault();
     event.stopPropagation();
@@ -3946,6 +3957,13 @@
       aria-modal={!compact && !nativeWindow}
       bind:this={composeRoot}
       data-testid="compose-modal"
+      data-fe-compose={nativeWindow
+        ? 'window'
+        : floating
+          ? 'floating'
+          : centered
+            ? 'centered'
+            : 'full'}
       onkeydowncapture={onComposeKeydown}
       data-attachment-bytes={attachmentBytes}
       ondragenter={onComposeDragEnter}
@@ -4647,7 +4665,7 @@
       >
         {#if !isPlainText}
           <div
-            class="hidden md:flex flex-wrap items-center gap-1 mb-3 p-2 bg-background border border-border shadow-md"
+            class="fe-format-bar hidden md:flex flex-wrap items-center gap-1 mb-3 p-2 bg-background border border-border shadow-md"
             bind:this={formatMenuRef}
           >
             <Tooltip.Root>
@@ -5132,7 +5150,7 @@
                   <Save class="h-4 w-4" />
                 </Button>
               </Tooltip.Trigger>
-              <Tooltip.Content><p>Save draft</p></Tooltip.Content>
+              <Tooltip.Content><p>{$withShortcut('Save draft', 'save-draft')}</p></Tooltip.Content>
             </Tooltip.Root>
           </div>
 
