@@ -71,8 +71,8 @@ curl -u "$BS_USER:$BS_KEY" -X POST https://api-cloud.browserstack.com/app-automa
 BS_PLATFORM=ios BS_APP=bs://... node scripts/browserstack/app-flow.mjs "iPhone 15" "17"
 ```
 
-The release workflow's own `.ipa` (signed, from Xcode) is tested by the
-`E2E Mobile (BrowserStack real devices)` workflow with `e2e-mobile`.
+The `E2E Mobile (BrowserStack real devices)` workflow builds the app the same
+way every night and runs the `e2e-mobile` smoke test on real iPhones.
 
 For the browsers, build the webmail, serve it, and open the tunnel:
 

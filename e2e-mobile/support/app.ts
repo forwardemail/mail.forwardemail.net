@@ -90,6 +90,10 @@ export async function switchToTauriWebview(
     const found = webviews.find((c) => c.includes(TAURI_BUNDLE_ID)) ?? webviews[0];
     if (found) {
       await browser.switchContext(found);
+      // A page script that answers later (executeAsync) gets no time at all
+      // in a real iPhone's web view unless it is given some: every question
+      // to the app timed out "after 1 ms". Android's default is 30 seconds.
+      await browser.setTimeout({ script: 60_000 });
       return found;
     }
     await new Promise((r) => setTimeout(r, 500));

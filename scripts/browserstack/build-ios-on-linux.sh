@@ -21,7 +21,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 APP="$ROOT/src-tauri"
 WORK="${IOS_BUILD_DIR:-$APP/target/ios-linux}"
-SWIFT_IMAGE="${IOS_SWIFT_IMAGE:-swift:5.8.1-jammy}"
+# Everything fetched is pinned: the toolchain image by digest (swift:5.8.1-jammy),
+# the SDK, SwiftRs and Swift's API notes by commit.
+SWIFT_IMAGE="${IOS_SWIFT_IMAGE:-swift@sha256:78606da7da46b8a5a6a33710134e093956da1692960c22704e95c4822ecb771e}"
+SDKS_COMMIT=0222fd5413cf4b9af096f37b4621afa2688572f7
+SWIFT_RS_COMMIT=207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8
+SWIFT_COMMIT=346fb0204cf979700ddae60da1ca978063536d9d # swift-5.8.1-RELEASE
 MIN_IOS=16.0
 TRIPLE="arm64-apple-ios$MIN_IOS"
 mkdir -p "$WORK"/{bin,res/apinotes,cache,swift,app}
@@ -29,15 +34,22 @@ mkdir -p "$WORK"/{bin,res/apinotes,cache,swift,app}
 # ── The SDK, and what the Apple toolchain has that the Linux one lacks ──────
 SDK="${IOS_SDK:-$WORK/sdks/iPhoneOS16.5.sdk}"
 if [ ! -d "$SDK" ]; then
-  git clone --depth 1 --filter=blob:none --no-checkout https://github.com/theos/sdks "$WORK/sdks"
+  git init -q "$WORK/sdks"
+  git -C "$WORK/sdks" remote add origin https://github.com/theos/sdks
   git -C "$WORK/sdks" sparse-checkout init --cone
   git -C "$WORK/sdks" sparse-checkout set iPhoneOS16.5.sdk
-  git -C "$WORK/sdks" checkout -q HEAD
+  git -C "$WORK/sdks" fetch -q --depth 1 --filter=blob:none origin "$SDKS_COMMIT"
+  git -C "$WORK/sdks" checkout -q FETCH_HEAD
 fi
-[ -d "$WORK/swift-rs" ] || git clone -q --depth 1 https://github.com/Brendonovich/swift-rs "$WORK/swift-rs"
+if [ ! -d "$WORK/swift-rs" ]; then
+  git init -q "$WORK/swift-rs"
+  git -C "$WORK/swift-rs" remote add origin https://github.com/Brendonovich/swift-rs
+  git -C "$WORK/swift-rs" fetch -q --depth 1 origin "$SWIFT_RS_COMMIT"
+  git -C "$WORK/swift-rs" checkout -q FETCH_HEAD
+fi
 for notes in Dispatch.apinotes os.apinotes; do
   [ -s "$WORK/res/apinotes/$notes" ] ||
-    curl -sfL -o "$WORK/res/apinotes/$notes" "https://raw.githubusercontent.com/swiftlang/swift/release/5.8/apinotes/$notes"
+    curl -sfL -o "$WORK/res/apinotes/$notes" "https://raw.githubusercontent.com/swiftlang/swift/$SWIFT_COMMIT/apinotes/$notes"
 done
 
 # Build scripts ask xcrun where the SDK is.

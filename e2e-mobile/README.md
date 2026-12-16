@@ -59,8 +59,8 @@ The spec splits by platform because only one of the two CI environments can surv
 ## Real devices (BrowserStack App Automate)
 
 The same suite runs on BrowserStack real devices when `E2E_REMOTE=browserstack`
-(see `.github/workflows/e2e-mobile-browserstack.yml`: Android nightly, iOS on
-Mondays, or on demand). Real devices have a GPU, so Android runs the full
+(see `.github/workflows/e2e-mobile-browserstack.yml`: Android and iOS, nightly
+and on demand). Real devices have a GPU, so Android runs the full
 in-WebView assertions there instead of the native-only emulator checks. Each
 session is marked passed or failed in the BrowserStack dashboard, which also
 keeps its video and device logs.
@@ -84,15 +84,14 @@ pnpm test
 | `BS_APPIUM_VERSION`          | optional Appium server version on BrowserStack                |
 | `BS_VIDEO`                   | `false` turns off session video                               |
 
-Builds: Android needs an **arm64** debug APK (`--target aarch64`). iOS needs a
-**device-signed** IPA (ad hoc or development) built with `WEB_INSPECTOR=true`.
-Neither the simulator `.app` nor the App Store IPA works.
+Builds: Android needs an **arm64** debug APK (`--target aarch64`). iOS needs an
+IPA for a device whose web view can be inspected; neither the simulator `.app`
+nor the App Store IPA works. CI builds it on Linux, see below.
 
 CI setup: a `browserstack` GitHub environment, limited to the default branch and
 with no required reviewers, holding `BROWSERSTACK_USERNAME` and
-`BROWSERSTACK_ACCESS_KEY`. iOS also needs `IOS_CERTIFICATE_BASE64`,
-`IOS_CERTIFICATE_PASSWORD` (repository secrets shared with the release workflow; `APPLE_CERTIFICATE` and `APPLE_CERTIFICATE_PASSWORD` also work), `APPLE_TEAM_ID` and
-`IOS_ADHOC_PROVISIONING_PROFILE_BASE64` (an Ad Hoc profile, not the App Store one).
+`BROWSERSTACK_ACCESS_KEY`. Nothing else: no Mac, certificate or provisioning
+profile.
 
 ### Devices
 
@@ -121,27 +120,20 @@ asks BrowserStack for that session and writes all of the above. The helpers
 in `scripts/browserstack-lib.mjs` are covered by
 `tests/unit/browserstack-lib.test.js`.
 
-### The iOS Ad Hoc provisioning profile
+### The iOS build
 
-1. In the Apple Developer portal (Certificates, Identifiers & Profiles), make
-   sure at least one iPhone is registered under Devices. Apple won't create an
-   Ad Hoc profile without one, and any device of yours will do: BrowserStack
-   re-signs the app for its own devices.
-2. Profiles, then +, then Distribution, then **Ad Hoc**. Choose the App ID
-   `net.forwardemail.mail`.
-3. Choose the **same Apple Distribution certificate** that
-   `IOS_CERTIFICATE_BASE64` (or `APPLE_CERTIFICATE`) holds. A profile made for
-   a different certificate fails at signing.
-4. Select the device(s), give the profile a name (for example "Forward Email
-   Ad Hoc (BrowserStack)"), generate it and download the `.mobileprovision`.
-5. Store it base64-encoded in the `browserstack` environment:
+`scripts/browserstack/build-ios-on-linux.sh` builds the IPA on the same Ubuntu
+runners as the APK: the Rust is cross-compiled for `aarch64-apple-ios`, the
+Swift packages (Tauri's and each plugin's) are compiled by the Linux Swift
+toolchain from its Docker image against an iPhoneOS SDK, and clang and lld
+link the app. The IPA is unsigned; BrowserStack signs what it is given for
+its own devices. It is a debug build, so the web view can be inspected.
 
-   ```bash
-   base64 -i ForwardEmail_AdHoc.mobileprovision | \
-     gh secret set IOS_ADHOC_PROVISIONING_PROFILE_BASE64 --env browserstack \
-       -R forwardemail/mail.forwardemail.net
-   ```
+It is the app's own code, but not the shipping build: no icons, no launch
+storyboard and no entitlements, so push never registers. The Xcode build is
+tested on the simulator (`e2e-mobile-ios.yml`) and built for the App Store by
+`release-mobile.yml`.
 
-The profile expires after a year, along with its certificate if that expires
-first. When it does, the iOS build fails at signing; make a new one the same
-way.
+```bash
+bash scripts/browserstack/build-ios-on-linux.sh   # src-tauri/target/ios-linux/forward-email.ipa
+```

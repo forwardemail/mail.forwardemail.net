@@ -1,6 +1,7 @@
 name: E2E Mobile (BrowserStack real devices)
 
 # Real-device companion to e2e-mobile-android.yml and e2e-mobile-ios.yml.
+# Android and iOS both run every night and on demand.
 # Same Vitest + webdriverio + Appium suite (e2e-mobile/), pointed at
 # BrowserStack App Automate with E2E_REMOTE=browserstack.
 #
@@ -12,15 +13,14 @@ name: E2E Mobile (BrowserStack real devices)
 
 on:
   schedule:
-    - cron: '30 7 * * *' # Android, nightly, after the emulator and simulator runs
-    - cron: '0 8 * * 1' # iOS, Mondays (macOS minutes + signing)
+    - cron: '30 7 * * *' # both, nightly, after the emulator and simulator runs
   workflow_dispatch:
     inputs:
       platform:
         description: Which platform to run
         type: choice
-        options: [android, ios, both]
-        default: android
+        options: [both, android, ios]
+        default: both
 
 permissions:
   contents: read
@@ -35,9 +35,7 @@ env:
 jobs:
   # Android
   android-build:
-    if: >-
-      (github.event_name == 'schedule' && github.event.schedule == '30 7 * * *') ||
-      (github.event_name == 'workflow_dispatch' && inputs.platform != 'ios')
+    if: github.event_name == 'schedule' || inputs.platform != 'ios'
     runs-on: ubuntu-22.04
     name: Build + upload Android APK (debug, arm64)
     timeout-minutes: 60
@@ -232,44 +230,24 @@ jobs:
           exit 1
 
   # iOS
-  # Real devices need a device-signed IPA (ad hoc or development). The simulator
-  # .app from e2e-mobile-ios.yml won't install, and BrowserStack cannot re-sign
-  # the App Store IPA from release-mobile.yml. This job builds its own.
+  # Built on Linux, like the APK: scripts/browserstack/build-ios-on-linux.sh
+  # cross-compiles the Rust, compiles the Swift packages with the Linux Swift
+  # toolchain against an iPhoneOS SDK, and links with clang and lld. The IPA is
+  # unsigned, and BrowserStack signs what it is given for its own devices, so
+  # this job needs no Mac, no certificate and no provisioning profile, and
+  # runs whenever Android does. It is a debug build, so its web view can be
+  # inspected, which the WEBVIEW_ context needs. The Xcode build is covered by
+  # e2e-mobile-ios.yml (simulator) and release-mobile.yml.
   ios-build:
-    if: >-
-      (github.event_name == 'schedule' && github.event.schedule == '0 8 * * 1') ||
-      (github.event_name == 'workflow_dispatch' && inputs.platform != 'android')
-    runs-on: macos-15
-    name: Build + upload iOS IPA (ad hoc, inspectable)
-    timeout-minutes: 90
+    if: github.event_name == 'schedule' || inputs.platform != 'android'
+    runs-on: ubuntu-24.04 # clang and lld 18, which the script is tested with
+    name: Build + upload iOS IPA (debug, built on Linux)
+    timeout-minutes: 60
     environment: browserstack
     outputs:
       app_url: ${{ steps.upload.outputs.app_url }}
       devices: ${{ steps.devices.outputs.devices }}
     steps:
-      # Fail early with a readable message instead of a cryptic signing error
-      # 20 minutes into the build.
-      - name: Check secrets
-        env:
-          BS_USER: ${{ secrets.BROWSERSTACK_USERNAME }}
-          BS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
-          CERT: ${{ secrets.IOS_CERTIFICATE_BASE64 || secrets.APPLE_CERTIFICATE }}
-          CERT_PW: ${{ secrets.IOS_CERTIFICATE_PASSWORD || secrets.APPLE_CERTIFICATE_PASSWORD }}
-          PROFILE: ${{ secrets.IOS_ADHOC_PROVISIONING_PROFILE_BASE64 }}
-          TEAM: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          missing=""
-          [ -z "$BS_USER" ] && missing="$missing BROWSERSTACK_USERNAME"
-          [ -z "$BS_KEY" ]  && missing="$missing BROWSERSTACK_ACCESS_KEY"
-          [ -z "$CERT" ]    && missing="$missing IOS_CERTIFICATE_BASE64(or APPLE_CERTIFICATE)"
-          [ -z "$CERT_PW" ] && missing="$missing IOS_CERTIFICATE_PASSWORD(or APPLE_CERTIFICATE_PASSWORD)"
-          [ -z "$PROFILE" ] && missing="$missing IOS_ADHOC_PROVISIONING_PROFILE_BASE64"
-          [ -z "$TEAM" ]    && missing="$missing APPLE_TEAM_ID"
-          if [ -n "$missing" ]; then
-            echo "::error::Missing secrets in the browserstack environment:$missing"
-            exit 1
-          fi
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -283,14 +261,25 @@ jobs:
           BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
         run: node scripts/browserstack.mjs check-devices ios
 
-      - name: Select latest Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+      - name: Install clang, lld and llvm
+        run: |
+          for i in 1 2 3; do
+            if sudo apt-get update; then break; fi
+            sleep $((i*5))
+          done
+          sudo apt-get install -y clang lld llvm
 
       - name: Install Rust toolchain (iOS device)
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
           targets: aarch64-apple-ios
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri -> target
+          shared-key: e2e-ios-linux
 
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -300,71 +289,29 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - name: Install dependencies
+      - name: Install root dependencies
         run: pnpm install --frozen-lockfile
 
-      # The distribution cert signs ad hoc builds too, and it is the same
-      # repository secret release-mobile.yml uses (with the same fallback
-      # names). The profile is a separate Ad Hoc profile, never the App Store
-      # one, and lives in the browserstack environment.
-      - name: Import iOS distribution certificate
-        uses: apple-actions/import-codesign-certs@288b8ec97b82c66b6f2a6baaf7acc8dfbcbe331c # v7.2.0
-        with:
-          p12-file-base64: ${{ secrets.IOS_CERTIFICATE_BASE64 || secrets.APPLE_CERTIFICATE }}
-          p12-password: ${{ secrets.IOS_CERTIFICATE_PASSWORD || secrets.APPLE_CERTIFICATE_PASSWORD }}
-
-      - name: Install ad hoc provisioning profile
+      # Outside src-tauri/target, so the Rust cache does not keep the SDK.
+      - name: Build iOS IPA (debug, on Linux)
         env:
-          PROFILE_B64: ${{ secrets.IOS_ADHOC_PROVISIONING_PROFILE_BASE64 }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          echo "$PROFILE_B64" | base64 --decode > /tmp/profile.mobileprovision
-          [ -s /tmp/profile.mobileprovision ] || { echo "::error::Provisioning profile failed to decode"; exit 1; }
-          UUID=$(security cms -D -i /tmp/profile.mobileprovision | plutil -extract UUID raw -)
-          NAME=$(security cms -D -i /tmp/profile.mobileprovision | plutil -extract Name raw -)
-          cp /tmp/profile.mobileprovision "$HOME/Library/MobileDevice/Provisioning Profiles/${UUID}.mobileprovision"
-          echo "IOS_PROFILE_UUID=$UUID" >> "$GITHUB_ENV"
-          echo "IOS_PROFILE_NAME=$NAME" >> "$GITHUB_ENV"
-          echo "Installed provisioning profile: $NAME ($UUID)"
-
-      - name: Install CocoaPods
-        run: command -v pod >/dev/null || brew install cocoapods
-
-      - name: Initialize iOS project
-        run: pnpm tauri ios init --ci
-
-      - name: Configure generated iOS project
-        run: bash scripts/configure-ios-project.sh
-
-      - name: Inject iOS signing (ad hoc)
-        env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          IOS_EXPORT_METHOD: release-testing
-          IOS_SIGNING_IDENTITY: ${{ vars.IOS_SIGNING_IDENTITY || 'Apple Distribution' }}
-        run: |
-          node scripts/sync-version.cjs
-          node scripts/inject-ios-signing.cjs
-
-      # WEB_INSPECTOR=true adds the devtools feature so WKWebView is
-      # inspectable, which the WEBVIEW_ context needs. Fine here because this
-      # IPA never goes to App Review.
-      - name: Build iOS (ad hoc, inspectable)
-        env:
-          APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
-          IPHONEOS_DEPLOYMENT_TARGET: '16.0'
-          WEB_INSPECTOR: 'true'
-        run: pnpm tauri ios build --ci --target aarch64 --export-method release-testing $(node scripts/web-inspector-args.cjs)
+          IOS_BUILD_DIR: ${{ runner.temp }}/ios-linux
+          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
+        run: bash scripts/browserstack/build-ios-on-linux.sh
 
       - name: Upload IPA to BrowserStack
         id: upload
         env:
           BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
           BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+          IPA: ${{ runner.temp }}/ios-linux/forward-email.ipa
         run: |
           set -euo pipefail
-          IPA="$(find src-tauri/gen/apple/build -name '*.ipa' -type f | head -n1)"
-          [ -n "$IPA" ] || { echo "::error::No IPA found"; exit 1; }
+          if [ -z "$BROWSERSTACK_USERNAME" ] || [ -z "$BROWSERSTACK_ACCESS_KEY" ]; then
+            echo "::error::BROWSERSTACK_USERNAME / BROWSERSTACK_ACCESS_KEY are not set in the browserstack environment"
+            exit 1
+          fi
+          [ -s "$IPA" ] || { echo "::error::No IPA found"; exit 1; }
           echo "Uploading $IPA ($(du -h "$IPA" | cut -f1))"
           RESP="$(curl -sS --fail-with-body -u "$BROWSERSTACK_USERNAME:$BROWSERSTACK_ACCESS_KEY" \
             -X POST https://api-cloud.browserstack.com/app-automate/upload \
@@ -376,7 +323,7 @@ jobs:
 
   ios-devices:
     needs: ios-build
-    runs-on: ubuntu-22.04 # the device is remote, so no Mac is needed to drive it
+    runs-on: ubuntu-22.04
     name: iOS · ${{ matrix.device }} (${{ matrix.os }})
     timeout-minutes: 30
     environment: browserstack
