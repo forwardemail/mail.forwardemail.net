@@ -9,7 +9,12 @@ import {
   mobileCapabilities,
   e2ePlatform,
 } from '../support/app.js';
-import { appiumConnection, markBrowserstackSession, onRealDevice } from '../support/remote.js';
+import {
+  appiumConnection,
+  markBrowserstackSession,
+  onRealDevice,
+  recordBrowserstackSession,
+} from '../support/remote.js';
 
 const platform = e2ePlatform();
 
@@ -28,17 +33,24 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
   let failed = true;
 
   beforeAll(async () => {
-    browser = await newBrowser({
-      ...appiumConnection(),
-      logLevel: 'warn',
-      // The POST /session that creates the session also compiles WebDriverAgent
-      // on the first iOS run (~4-5 min cold). The default 120s client timeout —
-      // and even 300s — aborts mid-build, so give the HTTP request room to
-      // outlast the whole WDA xcodebuild (must exceed appium:wdaLaunchTimeout).
-      // On BrowserStack it also covers waiting in the device queue.
-      connectionRetryTimeout: 600_000,
-      capabilities: mobileCapabilities(),
-    });
+    try {
+      browser = await newBrowser({
+        ...appiumConnection(),
+        logLevel: 'warn',
+        // The POST /session that creates the session also compiles WebDriverAgent
+        // on the first iOS run (~4-5 min cold). The default 120s client timeout —
+        // and even 300s — aborts mid-build, so give the HTTP request room to
+        // outlast the whole WDA xcodebuild (must exceed appium:wdaLaunchTimeout).
+        // On BrowserStack it also covers waiting in the device queue.
+        connectionRetryTimeout: 600_000,
+        capabilities: mobileCapabilities(),
+      });
+    } catch (err) {
+      // (BrowserStack refused the capabilities, or no device came free)
+      recordBrowserstackSession({ error: err instanceof Error ? err.message : String(err) });
+      throw err;
+    }
+    recordBrowserstackSession({ sessionId: browser.sessionId });
     if (fullWebview) {
       await switchToTauriWebview(browser);
       await waitForFrontendReady(browser);

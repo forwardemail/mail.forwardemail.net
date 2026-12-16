@@ -1,0 +1,15 @@
+{
+  "android": [
+    { "device": "Google Pixel 8", "os": "14.0" },
+    { "device": "Samsung Galaxy S23", "os": "13.0" },
+    {
+      "device": "Samsung Galaxy A52",
+      "os": "11.0",
+      "note": "low RAM: the OOM case from the emulator notes"
+    }
+  ],
+  "ios": [
+    { "device": "iPhone 15", "os": "17" },
+    { "device": "iPhone 13", "os": "16", "note": "matches IPHONEOS_DEPLOYMENT_TARGET 16.0" }
+  ]
+}

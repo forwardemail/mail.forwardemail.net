@@ -46,11 +46,22 @@ jobs:
     environment: browserstack
     outputs:
       app_url: ${{ steps.upload.outputs.app_url }}
+      devices: ${{ steps.devices.outputs.devices }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Seconds, not a 20 minute build, before a device name BrowserStack does
+      # not know fails the run. The list is e2e-mobile/browserstack-devices.json.
+      - name: Check BrowserStack devices
+        id: devices
+        working-directory: e2e-mobile
+        env:
+          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+        run: node scripts/browserstack.mjs check-devices android
 
       - name: Install Linux dependencies
         run: |
@@ -144,12 +155,9 @@ jobs:
       # Match the BrowserStack plan's parallel session limit.
       max-parallel: 2
       matrix:
-        # Spread across vendors, WebView versions and RAM. Check names against
-        # GET https://api-cloud.browserstack.com/app-automate/devices.json
-        include:
-          - { device: 'Google Pixel 8', os: '14.0' }
-          - { device: 'Samsung Galaxy S23', os: '13.0' }
-          - { device: 'Samsung Galaxy A52', os: '11.0' } # low RAM: the OOM case from the emulator notes
+        # From e2e-mobile/browserstack-devices.json, checked against
+        # BrowserStack's device list by the build job.
+        include: ${{ fromJSON(needs.android-build.outputs.devices) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -182,6 +190,20 @@ jobs:
           BS_OS_VERSION: ${{ matrix.os }}
           BS_BUILD_NAME: android · ${{ github.ref_name }} · run ${{ github.run_number }}
         run: pnpm test
+
+      # The run page gets the result, the session link and an annotation per
+      # failed test; a failure also saves the video and logs to the reports.
+      - name: Report BrowserStack result
+        if: always()
+        working-directory: e2e-mobile
+        env:
+          E2E_PLATFORM: android
+          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+          BS_DEVICE: ${{ matrix.device }}
+          BS_OS_VERSION: ${{ matrix.os }}
+          TEST_OUTCOME: ${{ steps.bs-test.outcome }}
+        run: node scripts/browserstack.mjs report
 
       - name: Upload test reports
         if: always()
@@ -223,6 +245,7 @@ jobs:
     environment: browserstack
     outputs:
       app_url: ${{ steps.upload.outputs.app_url }}
+      devices: ${{ steps.devices.outputs.devices }}
     steps:
       # Fail early with a readable message instead of a cryptic signing error
       # 20 minutes into the build.
@@ -251,6 +274,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Check BrowserStack devices
+        id: devices
+        working-directory: e2e-mobile
+        env:
+          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+        run: node scripts/browserstack.mjs check-devices ios
 
       - name: Select latest Xcode
         run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
@@ -353,9 +384,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        include:
-          - { device: 'iPhone 15', os: '17' }
-          - { device: 'iPhone 13', os: '16' } # matches IPHONEOS_DEPLOYMENT_TARGET 16.0
+        include: ${{ fromJSON(needs.ios-build.outputs.devices) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -389,6 +418,20 @@ jobs:
           BS_BUILD_NAME: ios · ${{ github.ref_name }} · run ${{ github.run_number }}
         run: pnpm test
 
+      # The run page gets the result, the session link and an annotation per
+      # failed test; a failure also saves the video and logs to the reports.
+      - name: Report BrowserStack result
+        if: always()
+        working-directory: e2e-mobile
+        env:
+          E2E_PLATFORM: ios
+          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+          BS_DEVICE: ${{ matrix.device }}
+          BS_OS_VERSION: ${{ matrix.os }}
+          TEST_OUTCOME: ${{ steps.bs-test.outcome }}
+        run: node scripts/browserstack.mjs report
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -412,3 +455,28 @@ jobs:
         run: |
           echo "::error::BrowserStack iOS E2E failed on ${{ matrix.device }}. See the reports, screenshots and the BrowserStack session."
           exit 1
+
+  # One table for the whole run, on the run's summary page.
+  summary:
+    needs: [android-devices, ios-devices]
+    if: >-
+      always() &&
+      (needs.android-devices.result != 'skipped' || needs.ios-devices.result != 'skipped')
+    runs-on: ubuntu-22.04
+    name: Summary
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: e2e-mobile/scripts
+
+      - name: Download device reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bs-*-reports-*
+          path: results
+
+      - name: Write the run summary
+        run: node e2e-mobile/scripts/browserstack.mjs summary results

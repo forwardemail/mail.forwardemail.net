@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="5" failures="2" errors="0" time="0.017575041">
+    <testsuite name="specs/a.spec.ts" timestamp="2026-12-16T13:22:18.881Z" hostname="runner" tests="5" failures="2" errors="0" skipped="2" time="0.017575041">
+        <testcase classname="specs/a.spec.ts" name="android app smoke (real device) &gt; runs inside the native WebView" time="0.001937914">
+        </testcase>
+        <testcase classname="specs/a.spec.ts" name="android app smoke (real device) &gt; loads &lt;the&gt; &quot;frontend&quot; &amp; title" time="0.011381087">
+            <failure message="expected &apos;a&apos; to be &apos;b&apos; // Object.is equality" type="AssertionError">
+AssertionError: expected &apos;a&apos; to be &apos;b&apos; // Object.is equality
+
+Expected: &quot;b&quot;
+Received: &quot;a&quot;
+
+ ❯ specs/a.spec.ts:4:60
+            </failure>
+        </testcase>
+        <testcase classname="specs/a.spec.ts" name="android app smoke (real device) &gt; skipped one" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="specs/a.spec.ts" name="setup fails &gt; never runs" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="specs/a.spec.ts" name="setup fails" time="0.000961891">
+            <failure message="[BROWSERSTACK_INVALID_DEVICE] Incorrect device name" type="Error">
+Error: [BROWSERSTACK_INVALID_DEVICE] Incorrect device name
+ ❯ specs/a.spec.ts:8:27
+            </failure>
+        </testcase>
+    </testsuite>
+</testsuites>

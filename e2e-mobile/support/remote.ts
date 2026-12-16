@@ -10,6 +10,9 @@
  * BROWSERSTACK_USERNAME and BROWSERSTACK_ACCESS_KEY and never appear in
  * capabilities, logs or reports.
  */
+import fs from 'node:fs';
+import path from 'node:path';
+
 export type AppiumRemote = 'local' | 'browserstack';
 
 export function appiumRemote(): AppiumRemote {
@@ -92,5 +95,22 @@ export async function markBrowserstackSession(
     await browser.execute(`browserstack_executor: ${JSON.stringify(payload)}`);
   } catch {
     // The session may already be gone.
+  }
+}
+
+/**
+ * Leave the session id (or why no session started) in
+ * reports/browserstack-session.json, where scripts/browserstack.mjs report
+ * reads it to fetch the session's link, video and logs for the run page.
+ * Does nothing on local runs.
+ */
+export function recordBrowserstackSession(info: { sessionId?: string; error?: string }): void {
+  if (!onRealDevice()) return;
+  try {
+    const dir = path.resolve('./reports');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'browserstack-session.json'), JSON.stringify(info));
+  } catch {
+    // The report then says no session was found; the test result stands.
   }
 }

@@ -93,3 +93,55 @@ with no required reviewers, holding `BROWSERSTACK_USERNAME` and
 `BROWSERSTACK_ACCESS_KEY`. iOS also needs `IOS_CERTIFICATE_BASE64`,
 `IOS_CERTIFICATE_PASSWORD` (repository secrets shared with the release workflow; `APPLE_CERTIFICATE` and `APPLE_CERTIFICATE_PASSWORD` also work), `APPLE_TEAM_ID` and
 `IOS_ADHOC_PROVISIONING_PROFILE_BASE64` (an Ad Hoc profile, not the App Store one).
+
+### Devices
+
+The devices are listed in `browserstack-devices.json`. Each build job checks
+the list against BrowserStack's device list (`GET /app-automate/devices.json`)
+before it builds anything. A name BrowserStack does not offer fails the run
+within seconds, and the error names the closest devices it does offer. Names
+and versions must match BrowserStack's exactly (`"14.0"` for Android, `"17"`
+for iOS). A `note` field is for people and is ignored.
+
+### Results on the run page
+
+You don't need to open BrowserStack to see how a run went:
+
+- **Each device job's summary** shows pass or fail, every test with its time,
+  the failures with their errors, and a link to the BrowserStack session (its
+  `public_url`, which opens without a BrowserStack login).
+- **Failed tests are annotated** on the run, one annotation for each.
+- **A failed device keeps its evidence.** Its reports artifact holds the
+  session video, the device log and the Appium log, under `browserstack/`.
+- **The Summary job** puts every device, Android and iOS, in one table.
+
+The spec saves the session id (or why no session started) in
+`reports/browserstack-session.json`. Then `scripts/browserstack.mjs report`
+asks BrowserStack for that session and writes all of the above. The helpers
+in `scripts/browserstack-lib.mjs` are covered by
+`tests/unit/browserstack-lib.test.js`.
+
+### The iOS Ad Hoc provisioning profile
+
+1. In the Apple Developer portal (Certificates, Identifiers & Profiles), make
+   sure at least one iPhone is registered under Devices. Apple won't create an
+   Ad Hoc profile without one, and any device of yours will do: BrowserStack
+   re-signs the app for its own devices.
+2. Profiles, then +, then Distribution, then **Ad Hoc**. Choose the App ID
+   `net.forwardemail.mail`.
+3. Choose the **same Apple Distribution certificate** that
+   `IOS_CERTIFICATE_BASE64` (or `APPLE_CERTIFICATE`) holds. A profile made for
+   a different certificate fails at signing.
+4. Select the device(s), give the profile a name (for example "Forward Email
+   Ad Hoc (BrowserStack)"), generate it and download the `.mobileprovision`.
+5. Store it base64-encoded in the `browserstack` environment:
+
+   ```bash
+   base64 -i ForwardEmail_AdHoc.mobileprovision | \
+     gh secret set IOS_ADHOC_PROVISIONING_PROFILE_BASE64 --env browserstack \
+       -R forwardemail/mail.forwardemail.net
+   ```
+
+The profile expires after a year, along with its certificate if that expires
+first. When it does, the iOS build fails at signing; make a new one the same
+way.
