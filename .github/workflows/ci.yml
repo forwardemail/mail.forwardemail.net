@@ -119,6 +119,9 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Build the browser extension
+        run: pnpm extension:build
+
       - name: Strip source maps
         run: find dist -name '*.map' -delete
 
@@ -270,7 +273,7 @@ jobs:
     if: ${{ !startsWith(github.event.head_commit.message, 'chore(release):') }}
     name: mail engine
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -334,3 +337,13 @@ jobs:
 
       - name: Mail engine tests against a real server
         run: pnpm test:mail-engine
+
+      # The browser extension, end to end: Chromium with the extension, this
+      # crate's program as the engine it starts, the same test servers, and
+      # the built webmail signing in through its own form
+      # (scripts/test-extension.mjs, docs/browser-extension.md).
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Browser extension, end to end
+        run: pnpm test:extension

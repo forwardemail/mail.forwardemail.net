@@ -169,8 +169,15 @@ fn save(app: &AppHandle) {
 
 /// Read the saved list at startup, before the page can ask for anything.
 pub fn load(app: &AppHandle) {
-    let servers = path(app).map(|p| read(&p)).unwrap_or_default();
+    load_from(path(app).as_deref());
+}
+
+/// The same, from the file itself. The browser extension's host has no app
+/// to ask where the file is, and reads the list the desktop app saved.
+pub fn load_from(path: Option<&Path>) {
+    let servers = path.map(read).unwrap_or_default();
     *approved().write().unwrap_or_else(|e| e.into_inner()) = servers;
+    LOADED.store(true, std::sync::atomic::Ordering::Relaxed);
     // The webview end-to-end tests run their mail servers on this machine and
     // cannot click the native dialog. Only a debug build reads this, and it
     // is never saved.
@@ -183,6 +190,40 @@ pub fn load(app: &AppHandle) {
             .collect();
     }
 }
+
+/// The same, unless this process has read the list already. For a look at
+/// the inbox the phone starts with no app running (background.rs): inside a
+/// running app the list is there, and reading the file again could only
+/// lose what the user allowed since.
+#[cfg(any(mobile, test))]
+pub fn load_once_from(path: &Path) {
+    if !LOADED.load(std::sync::atomic::Ordering::Relaxed) {
+        load_from(Some(path));
+    }
+}
+
+static LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Allow a server the engine has just refused, for as long as this process
+/// runs. For the browser extension's host, which has no window to ask in:
+/// the extension asks the user in a window of its own and then says so
+/// (host.rs). As with the dialog, only a server that was really tried can
+/// be allowed, and only on that port.
+#[cfg(desktop)]
+pub fn approve_refused(host: &str, port: u16) -> bool {
+    let server = Server::new(host, port);
+    if port == 0 || !super::net::valid_host(&server.host) || !was_refused(&server) {
+        return false;
+    }
+    approved()
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(server);
+    true
+}
+
+/// The name of the file the allowed servers are saved in.
+pub const FILE_NAME: &str = FILE;
 
 /// Ask the user whether the app may connect to `host` on `port`, on this
 /// computer or the local network. Returns whether it may.

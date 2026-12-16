@@ -15,6 +15,8 @@ export default [
     // process can leave one behind and it should never be linted.
     ignores: [
       'dist/**',
+      'dist-extension/**',
+      'extension/.wxt/**',
       'cli/dist/**',
       'node_modules/**',
       'src-tauri/**',

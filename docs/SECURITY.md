@@ -128,7 +128,7 @@ Notes on these policies:
 
 - `'unsafe-inline'` in `script-src` is there for the small boot scripts in `index.html`. In Tauri, the runtime injects a nonce for its IPC bootstrap, and a nonce disables `'unsafe-inline'` for every script without one. That is why the email runtime is an external file rather than inline.
 - `'wasm-unsafe-eval'` is for libsodium and Argon2.
-- The Tauri `script-src` also names `tauri://localhost/email-iframe.js`. The email frame has an opaque origin and inherits this policy, and in WebKit `'self'` matches nothing from an opaque origin, so the frame's one script has to be named by URL to load there.
+- The Tauri `script-src` also names `tauri://localhost/email-iframe.js`. The email frame has an opaque origin and inherits this policy. From an opaque origin, WebKit (WebKitGTK up to 2.50, Safari 17 to 26) matches `'self'` against nothing when the app is on a custom scheme, so the frame's one script was refused ("Refused to load tauri://localhost/email-iframe.js"), the isolation check failed, and other mail providers were not offered. Named by URL, it loads. Windows and Android run on `http://tauri.localhost` in Chromium, which matches `'self'` there.
 - There is no `frame-ancestors`. A meta CSP cannot set it, and it is not set in the Tauri policy.
 - When adding a new origin, update `index.html`, `compose.html` and `tauri.conf.json` together. The web build will work while Tauri rejects the origin, or the other way round.
 - Sandboxed `srcdoc` frames inherit the parent's policy and add their own. The stricter rule wins.

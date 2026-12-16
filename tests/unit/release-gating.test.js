@@ -113,11 +113,13 @@ describe('release asset upload resilience', () => {
       expect(workflow, `${name} still uploads directly`).not.toContain('uploads.github.com');
       expect(workflow).toContain('uses: ./.github/actions/upload-release-asset');
     }
-    // Snap, APK, AAB, Google-free APK, IPA, checksums and their signature.
+    // Snap, APK, AAB, Google-free APK, IPA, checksums and their signature,
+    // and the browser extension's two archives.
     const uses = [desktopWorkflow, mobileWorkflow, releaseWorkflow]
       .join('\n')
       .match(/uses: \.\/\.github\/actions\/upload-release-asset/g);
-    expect(uses).toHaveLength(7);
+    expect(uses).toHaveLength(9);
+    expect(jobBlock(releaseWorkflow, 'build-extension')).not.toContain('uploads.github.com');
     // The only remaining direct upload is the draft-to-published migration
     // loop, which carries its own retry.
     const migration = jobBlock(releaseWorkflow, 'publish');

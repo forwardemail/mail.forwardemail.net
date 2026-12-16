@@ -41,11 +41,83 @@ export function cleanFingerprint(value: unknown): string | null {
 const isSecurity = (value: unknown): value is MailSecurity =>
   value === 'tls' || value === 'starttls';
 
+/**
+ * A server name as a person may paste it, taken apart.
+ *
+ * Help pages and other mail apps show a server as "imap.example.com:993",
+ * "imaps://imap.example.com/" or "[2001:db8::7]", and the engine takes a bare
+ * name only: anything else was refused as "not a valid server name". The
+ * name is returned bare, with the port when one was written after it and the
+ * security when the address says which ("imaps://", "smtps://").
+ */
+export function tidyServerInput(value: unknown): {
+  host: string;
+  port?: number;
+  security?: MailSecurity;
+} {
+  let text = String(value ?? '').trim();
+  let security: MailSecurity | undefined;
+  const scheme = /^(?:([a-z][a-z0-9+.-]*):)?\/\//i.exec(text);
+  if (scheme) {
+    if (/^(imaps|smtps|submissions)$/i.test(scheme[1] || '')) security = 'tls';
+    text = text.slice(scheme[0].length);
+  }
+  // Up to the path, and without a "user@" in front.
+  text = text.split(/[/?#]/)[0];
+  text = text.slice(text.lastIndexOf('@') + 1).trim();
+  let port: number | undefined;
+  const bracketed = /^\[([^\]]*)\](?::(\d+))?$/.exec(text);
+  // One colon is a port. More are an IPv6 address, which has none here.
+  const named = bracketed ? null : /^([^:]*):(\d+)$/.exec(text);
+  const match = bracketed || named;
+  if (match) {
+    const given = Number(match[2]);
+    if (match[2] === undefined) text = match[1].trim();
+    else if (given >= 1 && given <= 65535) {
+      text = match[1].trim();
+      port = given;
+    }
+    // A number that is no port stays where it was typed, for the engine to
+    // refuse the name: dropping it would hide the mistake.
+  }
+  const host = text.replace(/\.+$/, '');
+  return {
+    host,
+    ...(port ? { port } : {}),
+    ...(security ? { security } : {}),
+  };
+}
+
+/**
+ * The security a well-known mail port is used with, or null for any other
+ * port. Picking SSL/TLS for port 143 or 587, or STARTTLS for 993 or 465,
+ * cannot work: the two ends wait for each other until the time runs out.
+ */
+export function securityForPort(port: unknown): MailSecurity | null {
+  switch (Number(port)) {
+    case 993:
+    case 465:
+      return 'tls';
+    case 143:
+    case 587:
+    case 25:
+    case 2525:
+      return 'starttls';
+    default:
+      return null;
+  }
+}
+
 /** Settings as typed into a form, cleaned up, or null when they cannot be used. */
 export function cleanImapSettings(input: unknown): ImapSettings | null {
   const raw = (input || {}) as Record<string, unknown>;
-  const host = String(raw.host ?? '').trim();
+  // Saved bare, however it was typed: the engine takes nothing else.
+  const typed = tidyServerInput(raw.host);
+  const host = typed.host;
   const port = Number(raw.port);
+  // A port written after the name that is not the one given: the forms move
+  // it to the port field first, so here it is a mistake, not a choice.
+  if (typed.port && typed.port !== port) return null;
   const username = String(raw.username ?? '').trim();
   const password = typeof raw.password === 'string' ? raw.password : '';
   const tokenSignIn = raw.auth === 'xoauth2';

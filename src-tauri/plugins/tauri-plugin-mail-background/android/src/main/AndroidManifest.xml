@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+  <application>
+    <!--
+      Holds a connection to the user's own mail server (IMAP IDLE) so new
+      mail on another provider is announced at once, with nothing sent
+      through Forward Email. Only runs when the user chose "Keep a
+      connection open" in Settings. No listed foreground service type
+      covers this: dataSync is cut off after six hours a day from Android
+      15. Google Play asks for this use to be declared in the Play Console.
+    -->
+    <service
+      android:name="net.forwardemail.mailbackground.WatchService"
+      android:exported="false"
+      android:foregroundServiceType="specialUse">
+      <property
+        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="Keeps a connection to the user's own mail server open (IMAP IDLE) to notify of new mail without a push service" />
+    </service>
+
+    <!-- Starts the service again after a restart or an update of the app. -->
+    <receiver
+      android:name="net.forwardemail.mailbackground.BootReceiver"
+      android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

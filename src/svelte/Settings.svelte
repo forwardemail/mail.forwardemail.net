@@ -166,10 +166,11 @@
   import OutgoingServerCard from './components/OutgoingServerCard.svelte';
   import ServersCard from './components/ServersCard.svelte';
   import { capabilitiesFor, capabilitiesVersion } from '../backends/capabilities';
-  import { imapSettingsFor } from '../backends/imap-account';
+  import { imapSettingsFor, listImapAccounts } from '../backends/imap-account';
   import PushNotificationSettings from './components/PushNotificationSettings.svelte';
   import { hasWebPushKey } from '../utils/web-push.js';
   import NewMailNotificationSettings from './components/NewMailNotificationSettings.svelte';
+  import BackgroundMailSettings from './components/BackgroundMailSettings.svelte';
 
   // App Store and Google Play builds hide billing and sign-up links (store-policy.js).
   const hidePurchaseLinks = shouldHidePurchaseLinks();
@@ -2410,6 +2411,15 @@
   // mean something for a Forward Email account are left out.
   const customServer = $derived(imapSettingsFor($currentAccount || aliasEmail));
   const onCustomServer = $derived(Boolean(customServer));
+  // Any signed-in account on another provider, not only the one on screen:
+  // the phone's background look covers them all. Read again whenever the
+  // account on screen changes: this page is set up before anyone has signed
+  // in, and read once it found nobody and never showed the card.
+  const hasImapAccount = $derived.by(() => {
+    void $currentAccount;
+    void aliasEmail;
+    return onCustomServer || listImapAccounts().length > 0;
+  });
   // Other From addresses only mean something once the account can send.
   const accountSendsThroughOwnServer = $derived.by(() => {
     void $capabilitiesVersion;
@@ -2673,6 +2683,10 @@
               </p>
             </Card.Content>
           </Card.Root>
+
+          {#if isTauriMobile && hasImapAccount}
+            <BackgroundMailSettings {toasts} />
+          {/if}
         </div>
 
         {#if !onCustomServer}

@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   active: 'alice@example.com',
   accounts: [{ email: 'alice@example.com' }, { email: 'bob@example.com' }],
   providers: {},
+  phoneAnnounces: false,
 }));
 
 const { messagesStore, selectedFolderStore } = vi.hoisted(() => {
@@ -83,9 +84,17 @@ vi.mock('../../src/utils/push-notifications.js', () => ({
   canReceiveWebPush: async () => false,
 }));
 
+// Whether the phone itself looks for new mail on other providers while the
+// app is off the screen (backends/mail-background.ts).
+vi.mock('../../src/backends/mail-background', () => ({
+  backgroundAnnounces: () => state.phoneAnnounces,
+  syncBackgroundAccounts: vi.fn(),
+}));
+
 import { notify } from '../../src/utils/notification-bridge.js';
 import { Remote } from '../../src/utils/remote.js';
 import {
+  announceNewMail,
   connectNotifications,
   getBadgeCount,
   requestNotificationPermission,
@@ -311,5 +320,36 @@ describe('background WebSocket mail on iOS when APNs draws the alert', () => {
 
     await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
     expect(notify.mock.calls[0][0].data.account).toBe('bob@example.com');
+  });
+});
+
+describe('new mail on another provider, in a phone app that looks in the background', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    state.active = 'alice@example.com';
+    state.accounts = [{ email: 'alice@example.com' }, { email: 'bob@example.com' }];
+    state.providers = {};
+    await requestNotificationPermission();
+    setNotificationToasts({ show: vi.fn() });
+  });
+
+  afterEach(() => {
+    state.phoneAnnounces = false;
+    setVisible(true);
+  });
+
+  it('leaves the alert to the phone while the app is off the screen', async () => {
+    setVisible(false);
+    state.phoneAnnounces = true;
+    await announceNewMail(delivery('alice@example.com'));
+    await settle();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('draws the alert itself when the phone does not look', async () => {
+    setVisible(false);
+    state.phoneAnnounces = false;
+    await announceNewMail(delivery('alice@example.com'));
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
   });
 });

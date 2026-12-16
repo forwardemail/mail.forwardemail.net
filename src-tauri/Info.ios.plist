@@ -51,6 +51,22 @@
   <key>UIBackgroundModes</key>
   <array>
     <string>remote-notification</string>
+    <!--
+      Background app refresh, for accounts on other mail providers: the
+      system wakes the app now and then to look for new mail
+      (plugins/tauri-plugin-mail-background). Only asked for when the user
+      turned it on in Settings.
+    -->
+    <string>fetch</string>
+  </array>
+
+  <!--
+    The background refresh task above. iOS refuses a task that is not listed
+    here; the name is REFRESH_TASK in MailBackgroundPlugin.swift.
+  -->
+  <key>BGTaskSchedulerPermittedIdentifiers</key>
+  <array>
+    <string>net.forwardemail.mail.background-refresh</string>
   </array>
 
   <!--

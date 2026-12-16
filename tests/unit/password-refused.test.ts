@@ -34,7 +34,10 @@ vi.mock('../../src/utils/storage', () => {
     },
   };
 });
-vi.mock('../../src/utils/platform.js', () => ({ isTauriDesktop: true }));
+vi.mock('../../src/utils/platform.js', () => ({
+  isTauriDesktop: true,
+  isTauriMobile: false,
+}));
 
 import {
   MailEngineError,

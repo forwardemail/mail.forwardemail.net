@@ -125,6 +125,8 @@ export async function startMailServer({ credentials } = {}) {
       'XOAUTH2',
       'CONDSTORE',
       'QUOTA',
+      // The folder list with each folder's counts in one answer.
+      'LIST-STATUS',
     ],
     // 100 MB, in the server's units of 1024 bytes.
     quota: { root: 'User quota', STORAGE: 102400 },

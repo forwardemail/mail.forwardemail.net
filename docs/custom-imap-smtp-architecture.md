@@ -495,8 +495,119 @@ only thing between a hostile email and `invoke`.
 **Rule: custom IMAP/SMTP is offered only where the frame is opaque.** The
 sign-in link and the Outgoing server setting check
 `knownOpaqueFrameSupport()`. On engines that fail the probe they are hidden
-with a one-line explanation. This is why mobile is "later": the mobile frame
-has to be isolated first.
+with a one-line explanation. A phone's frame is isolated from the moment an
+account gives the engine a password (see "Phones").
+
+### Phones
+
+The Android and iOS apps carry the same engine and the same commands
+(`src-tauri/src/lib.rs` registers them on every platform). What differs:
+
+- **The email frame.** A phone keeps the app's origin for the email frame
+  while only Forward Email accounts are signed in, because the app reads
+  swipes from it there. Once an account has given the engine a password,
+  every email frame is opaque (`emailFrameMustBeOpaque`), as on desktop, and
+  swipes across an email come from the frame's own script. Another provider
+  is only offered where the probe finds the webview can run an opaque frame.
+- **Certificates on Android.** The system's certificate check lives in Java
+  and needs a class in the app's Android project. The engine uses Mozilla's
+  list of authorities, built in (`webpki-roots`), which needs nothing from
+  the project. An authority the user added to the phone is not in it; such
+  a server is trusted by its fingerprint, like a self-signed one. iOS uses
+  the system's check, as macOS does.
+- **Name lookups.** Where the system gives no resolver settings to read
+  (Android), the mail exchanger and service records cannot be looked up.
+  The route then reads "unknown" and the form lets the user choose; the
+  provider's settings file and Thunderbird's directory are still asked.
+- **The inbox watch (IDLE) while the app is open.** The engine keeps a
+  connection parked on the inbox, as on desktop, and new mail shows at
+  once. iOS and Android suspend an app in the background within seconds and
+  close its connections, so that connection only lives while the app is
+  open. When the app comes back to the front after ten seconds or more
+  away, the engine starts its connections afresh at once and reads the
+  inbox (`src/backends/engine-wake.ts`).
+- **New mail in the background.** A Forward Email account is told by the
+  server (APNs, FCM, UnifiedPush). Another provider has no server of ours to
+  tell it, and none is put in between: the phone itself looks. Off by
+  default; chosen under Settings, General, "New mail in the background"
+  (`src/backends/mail-background.ts`):
+
+  | Choice                 | Where   | How                                                                                                        | New mail shows                                   |
+  | ---------------------- | ------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+  | Check on a timer       | Android | A WorkManager job, while the phone is online                                                               | Within the time chosen; later while dozing       |
+  | Check on a timer       | iOS     | Background app refresh (`BGAppRefreshTask`)                                                                | When iOS runs it, no sooner than the time chosen |
+  | Keep a connection open | Android | A foreground service keeps the engine parked on each inbox with IMAP IDLE, behind a permanent notification | Within seconds                                   |
+
+  Everything about it is the user's to set, on both systems: a switch for
+  the whole of it, the way of looking (Android), the time between looks on
+  the timer (15 minutes to 4 hours), and what a low battery changes.
+
+  - **A low battery is gone easier on, by default.** A phone that is not
+    charging and is under 20 percent, or in Battery Saver or Low Power Mode
+    at any level, closes the open connection and looks a quarter as often.
+    The user can move the threshold (10 to 50 percent), have it not look at
+    all until the battery is better, or leave the battery out of it. The
+    rule is one function in the engine (`plan` in `background.rs`) that
+    Android and iOS both ask, so the two cannot drift apart.
+  - **Android follows the battery as it changes.** The service hears every
+    change to the level, to charging and to Battery Saver. When the battery
+    turns low it stays, with its connections closed and its notification
+    saying so, and connects again by itself once the battery is better: a
+    service that had ended could not be started again from the background.
+    The job looks meanwhile, and moves itself to the time between looks the
+    battery calls for.
+  - **iOS is asked again at every turn.** Each refresh, and each time the
+    app leaves the screen, the next one is asked for as far off as the
+    battery calls for; a refresh that finds the battery low and the user's
+    choice to be "do not check" ends without looking.
+
+  The looking is the engine's (`src-tauri/src/mail/background.rs`), with no
+  window: it signs in, opens the inbox read-only, and reads the sender and
+  subject of unread mail that arrived since its last look. The first look
+  only notes how far the inbox goes. The platform code around it is
+  `src-tauri/plugins/tauri-plugin-mail-background`.
+
+  - **What is kept on the phone.** A run the system starts has no page to
+    ask, so the accounts' sign-in details are kept outside the page: in a
+    file encrypted with an Android Keystore key, or in the iOS Keychain
+    (readable after the first unlock, this device only). That is outside
+    App Lock, and the settings card says so. Turning the choice off removes
+    them; signing an account out, changing its password or muting its
+    alerts hands the phone the list as it is then.
+  - **What a notification shows** follows Settings, Privacy & Security: the
+    level for a locked app when App Lock is on. Quiet hours and muted
+    accounts apply. Tapping it opens the app.
+  - **One alert a message.** While the app is on screen the page announces
+    new mail and the phone's look only notes how far it read; off screen it
+    is the other way round.
+  - **A refused password is left alone for a day**, or until the app hands
+    over another: every failed sign-in counts against the account on the
+    server.
+  - **Signing out of the last such account turns it off** and removes what
+    the phone kept. An account that signs in through its provider's page is
+    never handed over: it has no password, and the phone apps have no such
+    sign-in.
+  - **iOS cannot do better than this.** No app may keep a connection open
+    in the background. The refresh does not run with Background App Refresh
+    off, in Low Power Mode, or after the user swipes the app away, and the
+    card says when the first of these is the case.
+  - **Android limits.** A phone that is dozing closes even the service's
+    connection unless the user lets the app run without battery limits (the
+    card offers the system's settings page); the mail then shows when the
+    phone next wakes. If the system ends the service and will not let it
+    start from the background, the periodic job looks instead. After a
+    restart of the phone the chosen way starts again by itself.
+
+- **Sign-in through a provider's page** needs the app to keep listening
+  while the browser is in front, which a phone does not allow, and client
+  ids the mobile builds are not given. Phones sign in with a password or an
+  app password.
+- **The browser extension's host** (`mail/host.rs`) is a desktop program
+  and is not built for phones.
+
+The engine is compiled for Android in development (`cargo check --target
+aarch64-linux-android`). It has not yet been run on a phone; the first
+release with it should be tried on a device of each kind before it ships.
 
 ### Command surface
 
@@ -506,7 +617,7 @@ has to be isolated first.
   `mail_enabled` (`mailEngineEnabled` in `src/backends/engine-bridge.ts`),
   which answers yes only to the main window, and offers neither the sign-in
   link nor the Outgoing server card when the answer is no or the command
-  does not exist (mobile, the web).
+  does not exist (a browser without the extension).
 - **Not enforced in Rust: the frame rule.** Whether the email frame is
   isolated is found out by the page (`frame-isolation-probe.ts`). On an
   engine where it is not isolated, script that escaped an email can do
@@ -697,7 +808,10 @@ directory is sent the domain only. The engine
 (`src-tauri/src/mail/autoconfig.rs`) asks these in order and stops at the
 first that answers:
 
-1. The domain's own file, `https://autoconfig.<domain>/mail/config-v1.1.xml`
+1. The domain's own file, at `https://autoconfig.<domain>/mail/config-v1.1.xml`
+   and at `https://<domain>/.well-known/autoconfig/mail/config-v1.1.xml`, the
+   two places Thunderbird looks. The first is sent the address, as
+   Thunderbird sends it; the domain's web site is not.
 2. Thunderbird's directory, `https://autoconfig.thunderbird.net/v1.1/<domain>`
 3. The domain's MX record, to recognise a provider that hosts mail for other
    people's domains. A Forward Email exchanger is answered from a built-in
@@ -712,6 +826,21 @@ from, and for one from DNS asks the user to check the server names.
 Steps 2 and 3 tell Mozilla the mail domain, never the address. Step one of
 the form says so before Continue is pressed.
 
+The requests of one step go out together: both places for the domain's file
+(with the MX lookup, which asks only this computer's resolver), then the
+directory for the domain and for the exchanger's domains, then the four SRV
+names. One after another, ten requests of up to six seconds each could take
+most of a minute on a slow connection. Within a step the preferred place is
+used as soon as it answers, without waiting for the others. A later step
+still waits for the one before it, so a domain that publishes its own file is
+never reported to the directory.
+
+The server fields take a name the way help pages write it. "imap.example.com:993",
+"imaps://imap.example.com/" and "[2001:db8::7]" are reduced to the bare name
+(`tidyServerInput` in `src/backends/imap-account.ts`), a port written after
+the name moves to the port field, and a well-known port sets the security it
+goes with (993 and 465 SSL/TLS; 143, 587, 25 and 2525 STARTTLS).
+
 A suggested server without TLS or STARTTLS is dropped.
 
 ### After sign-in
@@ -725,7 +854,8 @@ account is saved and the inbox opens. `finishAccountSetup`
 - Calendar and Contacts: `dav_autoconfig`. For a domain on Forward Email, its
   CalDAV and CardDAV hosts are tried with the incoming username and password
   and saved without a second copy of the password. An address from SRV
-  records is only offered: DNS is unsigned, so no password goes to it until
+  records (`_caldavs._tcp`, `_carddavs._tcp`, with the path from the text
+  record beside them when there is one, RFC 6764) is only offered: DNS is unsigned, so no password goes to it until
   the user presses "Turn on".
 
 `AccountSetupCard.svelte`, above the message list, shows each part as set up,

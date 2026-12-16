@@ -305,6 +305,60 @@ describe.skipIf(!offersCustomServers())('an account on a custom IMAP server', ()
     await waitForText(browser, '[data-testid="filters-no-sieve"]', /no filter service/, 30_000);
   });
 
+  it('sends over SMTP, and shows the new message in the open inbox by itself (IDLE)', async () => {
+    await signIn(browser);
+    await waitForText(browser, 'body', /Lunch on Thursday\?/, 30_000);
+
+    // Sent by the app's own engine through the outgoing server, which
+    // delivers to this account's inbox. Nothing asks the list to refresh:
+    // the engine is parked on the inbox and hears of it from the server.
+    const subject = `Arrives while open ${Date.now().toString(36)}`;
+    const raw = [
+      `From: Test User <${ADDRESS}>`,
+      `To: ${ADDRESS}`,
+      `Subject: ${subject}`,
+      `Message-ID: <open.${Date.now()}@custom-server.e2e.test>`,
+      `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
+      '',
+      'Sent and received by the desktop app.',
+      '',
+    ].join('\r\n');
+    const sent = await browser.executeAsync(
+      (
+        smtp: Record<string, unknown>,
+        from: string,
+        message: string,
+        done: (answer: { ok: boolean; error?: unknown }) => void,
+      ) => {
+        const { invoke } = (
+          window as unknown as {
+            __TAURI_INTERNALS__: {
+              invoke: (cmd: string, args: Record<string, unknown>) => Promise<unknown>;
+            };
+          }
+        ).__TAURI_INTERNALS__;
+        invoke('smtp_open', { smtp })
+          .then((handle) => invoke('smtp_send', { handle, from, recipients: [from], message }))
+          .then(
+            () => done({ ok: true }),
+            (error) => done({ ok: false, error }),
+          );
+      },
+      {
+        host: HOST,
+        port: servers.smtpPort,
+        security: 'starttls',
+        username: servers.user,
+        password: servers.password,
+      },
+      ADDRESS,
+      Buffer.from(raw, 'utf8').toString('base64'),
+    );
+    expect(sent).toEqual({ ok: true });
+
+    await waitForText(browser, 'body', new RegExp(subject), 30_000);
+  });
+
   it('sets up sending and the calendar from Servers', async () => {
     await signIn(browser);
     await browser.$('[data-testid="account-setup"]').waitForExist({ timeout: 30_000 });

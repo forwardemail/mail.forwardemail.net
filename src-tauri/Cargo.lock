@@ -1590,12 +1590,14 @@ dependencies = [
  "async-imap",
  "base64 0.22.1",
  "core-foundation 0.10.1",
+ "encoding_rs",
  "futures-util",
  "hickory-resolver",
  "http",
  "http-body-util",
  "hyper",
  "hyper-util",
+ "jni 0.21.1",
  "keyring",
  "libdav",
  "log",
@@ -1619,6 +1621,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-haptics",
  "tauri-plugin-log",
+ "tauri-plugin-mail-background",
  "tauri-plugin-mobile-push",
  "tauri-plugin-notification",
  "tauri-plugin-opener",
@@ -1634,6 +1637,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "utf7-imap",
+ "webpki-roots",
  "windows-registry 0.5.3",
 ]
 
@@ -5872,6 +5876,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-mail-background"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+]
+
+[[package]]
 name = "tauri-plugin-mobile-push"
 version = "0.1.4"
 dependencies = [
@@ -7015,6 +7029,15 @@ name = "webpki-root-certs"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "804f18a4ac2676ffb4e8b5b5fa9ae38af06df08162314f96a68d2a363e21a8ca"
+dependencies = [
+ "rustls-pki-types",
+]
+
+[[package]]
+name = "webpki-roots"
+version = "1.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
 dependencies = [
  "rustls-pki-types",
 ]

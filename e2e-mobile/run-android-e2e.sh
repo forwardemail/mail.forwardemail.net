@@ -70,3 +70,20 @@ done
 
 cd e2e-mobile
 pnpm test
+
+# The app the tests installed asks for what looking for new mail in the
+# background needs (src-tauri/plugins/tauri-plugin-mail-background). It comes
+# from the plugin's own manifest, merged in by the build; a build that left it
+# out would turn both background modes into nothing without a word. Read from
+# the package manager, with plain adb.
+PACKAGE_DUMP="$(adb shell dumpsys package net.forwardemail.mail)"
+for wanted in \
+  net.forwardemail.mailbackground.BootReceiver \
+  android.permission.FOREGROUND_SERVICE_SPECIAL_USE \
+  android.permission.RECEIVE_BOOT_COMPLETED; do
+  if ! grep -q "$wanted" <<<"$PACKAGE_DUMP"; then
+    echo "::error::The installed app does not declare $wanted"
+    exit 1
+  fi
+done
+echo "The installed app declares the background mail receiver and permissions."

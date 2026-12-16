@@ -9,16 +9,25 @@
   import Play from '@lucide/svelte/icons/play';
   import QrCodeIcon from '@lucide/svelte/icons/qr-code';
   import ScanPairingCode from './components/ScanPairingCode.svelte';
-  import { isTauriMobile, isTauriDesktop } from '../utils/platform.js';
+  import { isTauri, isTauriMobile, isTauriDesktop } from '../utils/platform.js';
   import { shouldHidePurchaseLinks } from '../utils/store-policy.js';
   import { signInWithAliasPassword, signInWithImap, signInWithOAuth } from '../utils/alias-sign-in';
   import { listOAuthProviders, OAUTH_SERVERS, type OAuthProvider } from '../backends/oauth';
-  import { probeOpaqueFrameSupport } from '../utils/frame-isolation-probe';
+  import {
+    opaqueFrameSupportConfirmed,
+    probeOpaqueFrameSupport,
+  } from '../utils/frame-isolation-probe';
   import { imapSignInErrorText } from '../backends/imap-errors';
+  import { securityForPort, tidyServerInput } from '../backends/imap-account';
   import { mailText } from '../backends/mail-text';
   import { authFailureHint, providerForAddress } from '../backends/providers';
   import { tick } from 'svelte';
-  import { mailEngineEnabled } from '../backends/engine-bridge';
+  import {
+    ENGINE_HELP_URL,
+    mailEngineAvailable,
+    mailEngineEnabled,
+    mailEngineMissingApp,
+  } from '../backends/engine-bridge';
   import { finishAccountSetup } from '../backends/account-setup';
   import {
     findMailRoute,
@@ -71,7 +80,7 @@
   // email frame is isolated from the app: the mail engine can open network
   // connections, so it is not offered where an email could reach it.
   let customServer = $state(false);
-  let customServerAllowed = $state<boolean | null>(isTauriDesktop ? null : false);
+  let customServerAllowed = $state<boolean | null>(mailEngineAvailable() ? null : false);
   let imapHost = $state('');
   let imapPort = $state('993');
   let imapSecurity = $state<'tls' | 'starttls'>('tls');
@@ -116,9 +125,24 @@
   // about it. The note about the operating system is for where it can.
   let engineEnabled = $state(false);
 
-  if (isTauriDesktop) {
+  // In a browser, other providers work through the Forward Email extension
+  // and the app it gets its engine from. Which of the two is missing, so the
+  // form can say what to install. Phones have neither.
+  const DESKTOP_BROWSER =
+    !isTauri &&
+    typeof navigator !== 'undefined' &&
+    !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') &&
+    // (Safari has no such extension: it is the only browser that says
+    // "Safari" without also naming Chrome or Chromium)
+    !/^(?!.*(Chrome|Chromium|Edg)\/).*Safari\//.test(navigator.userAgent || '');
+  let engineMissing = $state<'extension' | 'app' | null>(
+    DESKTOP_BROWSER && !mailEngineAvailable() ? 'extension' : null,
+  );
+
+  if (mailEngineAvailable()) {
     mailEngineEnabled()
       .then(async (enabled) => {
+        if (!enabled && (await mailEngineMissingApp())) engineMissing = 'app';
         engineEnabled = enabled;
         if (!enabled) {
           customServerAllowed = false;
@@ -126,7 +150,11 @@
         }
         const supported = await probeOpaqueFrameSupport();
         customServerAllowed = supported;
-        if (supported) oauthProviders = await listOAuthProviders();
+        // A busy start can make the answer late. Take it when it comes, so
+        // the form does not stay closed until the app is opened again.
+        if (!supported) await opaqueFrameSupportConfirmed();
+        customServerAllowed = true;
+        oauthProviders = await listOAuthProviders();
       })
       .catch(() => {
         customServerAllowed = false;
@@ -180,6 +208,9 @@
       imapHost = found.imap.host;
       imapPort = String(found.imap.port);
       imapSecurity = found.imap.security;
+      // Published settings that pair a well-known port with the other
+      // security are the provider's choice, and kept.
+      securityChosen = (securityForPort(found.imap.port) ?? imapSecurity) !== imapSecurity;
       imapUsername =
         found.imap.username && found.imap.username.toLowerCase() !== address.toLowerCase()
           ? found.imap.username
@@ -207,6 +238,7 @@
     imapHost = '';
     imapPort = '993';
     imapSecurity = 'tls';
+    securityChosen = false;
     imapUsername = '';
     imapTrustedCert = '';
     serverFields = false;
@@ -294,6 +326,9 @@
   };
 
   const signInToCustomServer = async (address: string) => {
+    // Enter pressed in a field submits before the field is left.
+    tidyImapHost();
+    followImapPort();
     if (!imapHost.trim()) {
       serverFields = true;
       submitError = 'Enter your incoming mail server.';
@@ -342,6 +377,32 @@
     if (imapTrustedCert && certProblem === null && !imapHost.trim()) imapTrustedCert = '';
   });
 
+  // A server pasted with its port or as an address ("imap.example.com:993",
+  // "imaps://imap.example.com") is put into the fields it belongs in.
+  const tidyImapHost = () => {
+    const typed = tidyServerInput(imapHost);
+    if (typed.host === imapHost) return;
+    imapHost = typed.host;
+    if (typed.port) imapPort = String(typed.port);
+    const security = typed.security || (typed.port ? securityForPort(typed.port) : null);
+    if (security) {
+      imapSecurity = security;
+      securityChosen = false;
+    }
+  };
+
+  // A well-known port goes with one kind of security, so choosing the port
+  // chooses it too. Any other port leaves the choice alone, and so does a
+  // port typed after the security was picked by hand: a server may use a
+  // well-known port its own way (SSL/TLS on 143, say). Run when the port
+  // field is left, not on each key: "1433" passes through "143" on the way.
+  let securityChosen = false;
+  const followImapPort = () => {
+    if (securityChosen) return;
+    const security = securityForPort(imapPort.trim());
+    if (security) imapSecurity = security;
+  };
+
   const setImapSecurity = (value: string) => {
     const next = value === 'starttls' ? 'starttls' : 'tls';
     // Follow the usual port for the choice unless the user typed their own.
@@ -349,6 +410,7 @@
       imapPort = next === 'tls' ? '993' : '143';
     }
     imapSecurity = next;
+    securityChosen = true;
   };
 
   // Guard to prevent multiple event listener attachments
@@ -670,6 +732,44 @@
           Other email providers need macOS 26 or later, Windows 10 or later, or Linux with WebKitGTK
           from Ubuntu 24.04 or later.
         </p>
+      {:else if isTauriMobile && engineEnabled && customServerAllowed === false}
+        <p class="mb-4 text-center text-xs text-muted-foreground">
+          Other email providers need a newer system version on this device. Update it, or update
+          Android System WebView, and open the app again.
+        </p>
+      {/if}
+
+      {#if engineMissing}
+        <div
+          class="mb-4 rounded-md border border-border p-3 text-center text-xs text-muted-foreground"
+          data-testid="mail-engine-missing"
+        >
+          {#if engineMissing === 'extension'}
+            <p class="font-medium text-foreground">
+              Use Gmail, Outlook, Yahoo or another provider?
+            </p>
+            <p class="mt-1">
+              Add the Forward Email browser extension and install the Forward Email app. Your mail
+              then goes straight from this computer to your provider, never through our servers.
+            </p>
+          {:else}
+            <p class="font-medium text-foreground">Almost there</p>
+            <p class="mt-1">
+              The browser extension is installed. Install the Forward Email app and open it once,
+              then reload this page to sign in with another provider.
+            </p>
+          {/if}
+          <p class="mt-2">
+            <a
+              class="text-fg-link underline-offset-4 hover:underline"
+              href={ENGINE_HELP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {engineMissing === 'extension' ? 'Get the extension and the app' : 'Get the app'}
+            </a>
+          </p>
+        </div>
       {/if}
 
       {#if customServer && oauthProviders.length}
@@ -742,7 +842,8 @@
                 </li>
                 <li>
                   If your email is not on Forward Email, the app looks for its server settings. Your
-                  email provider's own settings file is asked first, with your address.
+                  email provider's own settings file is asked first, with your address. Your
+                  domain's website is asked for the same file, without your address.
                 </li>
                 <li>
                   If that finds nothing, Thunderbird's public directory is asked. It gets your
@@ -790,6 +891,7 @@
                   spellcheck={false}
                   bind:value={imapHost}
                   bind:ref={hostInput}
+                  onblur={tidyImapHost}
                   required
                 />
                 <div class="grid grid-cols-2 gap-2">
@@ -816,6 +918,7 @@
                       inputmode="numeric"
                       autocomplete="off"
                       bind:value={imapPort}
+                      onchange={followImapPort}
                       required
                     />
                   </div>

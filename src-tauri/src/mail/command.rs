@@ -101,6 +101,25 @@ pub(super) async fn run(session: &mut Session, command: &str) -> Result<Answer, 
     }
 }
 
+#[cfg(test)]
+impl Answer {
+    /// A whole answer as a server sends it, the last line included, read
+    /// the way a session reads one, for the tests.
+    pub async fn from_lines(lines: &[u8]) -> Self {
+        use tokio::io::AsyncWriteExt;
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        server.write_all(lines).await.unwrap();
+        drop(server);
+        let mut client = async_imap::Client::new(client);
+        let mut data = Vec::new();
+        while let Some(line) = client.read_response().await.expect("a line") {
+            data.push(Line(UnsolicitedResponse::Other(line)));
+        }
+        let done = data.pop().expect("an answer has a last line");
+        Answer { data, done }
+    }
+}
+
 /// What the server said about one message.
 pub(super) struct Fetched(Line);
 

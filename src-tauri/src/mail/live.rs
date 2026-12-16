@@ -212,7 +212,9 @@ fn signs_in_and_reports_a_wrong_password_as_one() {
 fn lists_folders_with_their_counts_and_roles() {
     run(async {
         let mut session = fresh().await;
-        let folders = imap::folders(&mut session).await.unwrap();
+        let folders = imap::folders(&mut session, &Default::default())
+            .await
+            .unwrap();
         let by_path = |path: &str| {
             folders.iter().find(|f| f.path == path).unwrap_or_else(|| {
                 panic!(
@@ -234,6 +236,52 @@ fn lists_folders_with_their_counts_and_roles() {
         assert_eq!(by_path("Clients/Acme").delimiter.as_deref(), Some("/"));
         // Stored by the server as "Entw&APw-rfe".
         assert!(by_path("Entwürfe").selectable);
+    });
+}
+
+#[test]
+#[ignore = "needs the test mail server: pnpm test:mail-engine"]
+fn the_folder_list_is_the_same_asked_in_one_command_or_folder_by_folder() {
+    run(async {
+        let mut session = fresh().await;
+        assert!(
+            imap::has_capability(&mut session, "LIST-STATUS")
+                .await
+                .unwrap(),
+            "the test server offers the counts with the list"
+        );
+        let at_once = imap::folders(&mut session, &Default::default())
+            .await
+            .unwrap();
+        // As after the one command timed out for this account.
+        let one_by_one = imap::folders(&mut session, &std::sync::atomic::AtomicBool::new(true))
+            .await
+            .unwrap();
+        let shown = |folders: &[imap::Folder]| -> Vec<String> {
+            folders
+                .iter()
+                .map(|f| {
+                    format!(
+                        "{} {:?} {:?} {} {:?} {:?} {:?} {:?}",
+                        f.path,
+                        f.delimiter,
+                        f.special_use,
+                        f.selectable,
+                        f.total,
+                        f.unseen,
+                        f.uid_validity,
+                        f.uid_next
+                    )
+                })
+                .collect()
+        };
+        assert!(at_once.len() > 5);
+        assert_eq!(shown(&at_once), shown(&one_by_one));
+        // Every folder that holds mail has its counts either way.
+        assert!(at_once
+            .iter()
+            .filter(|f| f.selectable)
+            .all(|f| f.total.is_some() && f.uid_validity.is_some()));
     });
 }
 
@@ -987,7 +1035,7 @@ fn creates_renames_and_deletes_folders() {
         imap::create_folder(&mut s, "Projekte/Größe & Maße")
             .await
             .unwrap();
-        let listed = paths(imap::folders(&mut s).await.unwrap());
+        let listed = paths(imap::folders(&mut s, &Default::default()).await.unwrap());
         assert!(
             listed.contains(&"Projekte/Größe & Maße".to_string()),
             "{listed:?}"
@@ -997,7 +1045,7 @@ fn creates_renames_and_deletes_folders() {
         imap::rename_folder(&mut s, "Projekte", "Projects")
             .await
             .unwrap();
-        let listed = paths(imap::folders(&mut s).await.unwrap());
+        let listed = paths(imap::folders(&mut s, &Default::default()).await.unwrap());
         assert!(
             listed.contains(&"Projects/Größe & Maße".to_string()),
             "{listed:?}"
@@ -1011,7 +1059,7 @@ fn creates_renames_and_deletes_folders() {
             .await
             .unwrap();
         imap::delete_folder(&mut s, "Projects").await.unwrap();
-        let listed = paths(imap::folders(&mut s).await.unwrap());
+        let listed = paths(imap::folders(&mut s, &Default::default()).await.unwrap());
         assert!(
             !listed.iter().any(|p| p.starts_with("Projects")),
             "{listed:?}"
@@ -1386,3 +1434,6 @@ mod carddav;
 
 #[path = "live_sieve.rs"]
 mod sieve;
+
+#[path = "live_background.rs"]
+mod background;

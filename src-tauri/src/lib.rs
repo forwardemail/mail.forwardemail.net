@@ -13,7 +13,6 @@ mod diagnostics;
 mod global_shortcut;
 #[cfg(desktop)]
 mod gpg;
-#[cfg(desktop)]
 mod mail;
 mod redaction;
 mod renderer_watchdog;
@@ -1263,6 +1262,18 @@ fn macos_enable_spellcheck_by_default() {
 // library builds without those symbols and every mobile release build fails.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // A browser starting this program for the Forward Email extension gets
+    // the mail engine over its input and output and no window (mail/host.rs).
+    #[cfg(desktop)]
+    {
+        let args: Vec<String> = std::env::args().collect();
+        match mail::host::launch(&args) {
+            mail::host::Launch::Extension => mail::host::serve(),
+            mail::host::Launch::Stranger => std::process::exit(1),
+            mail::host::Launch::App => {}
+        }
+    }
+
     // Leave a breadcrumb before any panic aborts the process — e.g. an objc2
     // none_fail SIGABRT from a nil NSOpenPanel. tauri-plugin-log captures
     // log::error! into the rotating, redacted log file, so a field crash leaves
@@ -1391,6 +1402,17 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_remote_push::init());
     }
 
+    // New mail on other providers while the app is in the background: the
+    // Android job and service, the iOS background refresh (src/mail/background.rs).
+    #[cfg(target_os = "android")]
+    {
+        builder = builder.plugin(tauri_plugin_mail_background::init());
+    }
+    #[cfg(target_os = "ios")]
+    {
+        builder = builder.plugin(tauri_plugin_mail_background::init(mail::background_engine()));
+    }
+
     builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init())
@@ -1491,117 +1513,67 @@ pub fn run() {
             global_shortcut::get_global_shortcut,
             #[cfg(desktop)]
             global_shortcut::set_global_shortcut,
-            #[cfg(desktop)]
             mail::mail_enabled,
-            #[cfg(desktop)]
             mail::mail_autoconfig,
-            #[cfg(desktop)]
             mail::mail_route,
-            #[cfg(desktop)]
             mail::dav_autoconfig,
-            #[cfg(desktop)]
             mail::mail_test,
-            #[cfg(desktop)]
             mail::mail_open,
-            #[cfg(desktop)]
             mail::mail_close,
-            #[cfg(desktop)]
             mail::imap_folders,
-            #[cfg(desktop)]
             mail::imap_status,
-            #[cfg(desktop)]
             mail::imap_all_uids,
-            #[cfg(desktop)]
             mail::imap_rows,
-            #[cfg(desktop)]
             mail::imap_rows_for,
-            #[cfg(desktop)]
             mail::imap_search,
-            #[cfg(desktop)]
             mail::mail_watch,
-            #[cfg(desktop)]
             mail::mail_reconnect,
-            #[cfg(desktop)]
+            #[cfg(mobile)]
+            mail::mail_background_set,
+            #[cfg(mobile)]
+            mail::mail_background_status,
+            #[cfg(target_os = "android")]
+            mail::mail_background_battery,
             mail::mail_diagnose,
-            #[cfg(desktop)]
             mail::mail_allow_local,
-            #[cfg(desktop)]
             mail::mail_forget_local,
-            #[cfg(desktop)]
             mail::dav_use_moved,
-            #[cfg(desktop)]
             mail::oauth_providers,
-            #[cfg(desktop)]
             mail::oauth_sign_in,
-            #[cfg(desktop)]
             mail::oauth_refresh,
-            #[cfg(desktop)]
             mail::imap_row,
-            #[cfg(desktop)]
             mail::imap_raw,
-            #[cfg(desktop)]
             mail::imap_message,
-            #[cfg(desktop)]
             mail::imap_part,
-            #[cfg(desktop)]
             mail::imap_storage,
-            #[cfg(desktop)]
             mail::imap_changes,
-            #[cfg(desktop)]
             mail::imap_delete,
-            #[cfg(desktop)]
             mail::imap_store_many,
-            #[cfg(desktop)]
             mail::imap_move_many,
-            #[cfg(desktop)]
             mail::imap_delete_many,
-            #[cfg(desktop)]
             mail::imap_append,
-            #[cfg(desktop)]
             mail::imap_create_folder,
-            #[cfg(desktop)]
             mail::imap_rename_folder,
-            #[cfg(desktop)]
             mail::imap_delete_folder,
-            #[cfg(desktop)]
             mail::smtp_test,
-            #[cfg(desktop)]
             mail::smtp_open,
-            #[cfg(desktop)]
             mail::smtp_close,
-            #[cfg(desktop)]
             mail::smtp_send,
-            #[cfg(desktop)]
             mail::sieve_list,
-            #[cfg(desktop)]
             mail::sieve_read,
-            #[cfg(desktop)]
             mail::sieve_save,
-            #[cfg(desktop)]
             mail::sieve_delete,
-            #[cfg(desktop)]
             mail::dav_test,
-            #[cfg(desktop)]
             mail::dav_open,
-            #[cfg(desktop)]
             mail::dav_close,
-            #[cfg(desktop)]
             mail::dav_collections,
-            #[cfg(desktop)]
             mail::dav_changes,
-            #[cfg(desktop)]
             mail::dav_get,
-            #[cfg(desktop)]
             mail::dav_put,
-            #[cfg(desktop)]
             mail::dav_delete,
-            #[cfg(desktop)]
             mail::dav_delete_collection,
-            #[cfg(desktop)]
             mail::dav_create_calendar,
-            #[cfg(desktop)]
             mail::dav_create_address_book,
-            #[cfg(desktop)]
             mail::dav_set_property,
             renderer_watchdog::renderer_heartbeat,
             renderer_watchdog::renderer_watchdog_status,
@@ -1616,9 +1588,15 @@ pub fn run() {
         .manage(renderer_watchdog::WatchdogState::default())
         .setup(|app| {
             // Set up native menu bar and tray icon on desktop
+            // The mail engine for accounts on other providers, on every
+            // platform (src/mail).
+            app.manage(mail::MailState::default());
+            // The servers on the local network the user allowed, before the
+            // page can ask for anything (desktop reads them further down).
+            #[cfg(mobile)]
+            mail::load_local_hosts(app.handle());
             #[cfg(desktop)]
             {
-                app.manage(mail::MailState::default());
                 let menu = setup_menu(app)?;
                 app.set_menu(menu)?;
 
@@ -1716,6 +1694,21 @@ pub fn run() {
                 gpg::load_consent(app.handle());
                 // The servers on the local network the user allowed, likewise
                 mail::load_local_hosts(app.handle());
+                // Tell the browsers where the extension's mail engine is:
+                // this program. Off the main thread; it only writes files.
+                std::thread::spawn(|| {
+                    // A Flatpak's files cannot be started by a browser, and
+                    // an AppImage runs from a folder that is gone afterwards.
+                    if std::env::var_os("FLATPAK_ID").is_some() {
+                        return;
+                    }
+                    let program = std::env::var_os("APPIMAGE")
+                        .map(std::path::PathBuf::from)
+                        .or_else(|| std::env::current_exe().ok());
+                    if let Some(program) = program {
+                        mail::host::register(&program);
+                    }
+                });
             }
 
             // Forward Android back button to the frontend

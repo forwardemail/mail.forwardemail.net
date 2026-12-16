@@ -69,6 +69,76 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
     it('loads the frontend with a non-empty title', async () => {
       expect(await browser.getTitle()).toBeTruthy();
     });
+
+    // The mail engine for accounts on other providers is in the phone apps
+    // too (src-tauri/src/mail). It answers the app's main window, and its
+    // own checks run before anything is connected to.
+    it('has the mail engine, which answers and refuses what it should', async () => {
+      const ask = (cmd: string, args: Record<string, unknown>) =>
+        browser.executeAsync(
+          (command: string, given: Record<string, unknown>, done: (answer: unknown) => void) => {
+            const tauri = (
+              window as unknown as {
+                __TAURI_INTERNALS__: {
+                  invoke: (cmd: string, args: Record<string, unknown>) => Promise<unknown>;
+                };
+              }
+            ).__TAURI_INTERNALS__;
+            tauri.invoke(command, given).then(
+              (result) => done({ ok: true, result }),
+              (error) => done({ ok: false, error }),
+            );
+          },
+          cmd,
+          args,
+        ) as Promise<{ ok: boolean; result?: unknown; error?: { kind?: string } }>;
+
+      expect(await ask('mail_enabled', {})).toEqual({ ok: true, result: true });
+      // Not an address: refused before any lookup.
+      const route = await ask('mail_route', { email: 'nobody' });
+      expect(route.ok).toBe(false);
+      expect(route.error?.kind).toBe('input');
+      // A handle the engine never issued.
+      const rows = await ask('imap_rows', {
+        handle: 'mail-0-0',
+        folder: 'INBOX',
+        page: 1,
+        limit: 5,
+      });
+      expect(rows.error?.kind).toBe('handle');
+      // A server on the device itself is refused unless the user allowed it,
+      // whatever the page sends.
+      const local = await ask('mail_test', {
+        imap: {
+          host: '127.0.0.1',
+          port: 9,
+          security: 'tls',
+          username: 'u',
+          password: 'p',
+          allowLocal: true,
+        },
+      });
+      expect(local.error?.kind).toBe('local');
+
+      // Looking for new mail in the background: a timer on both, and an open
+      // connection on Android only. It is off until the user turns it on,
+      // and accounts are checked before anything is stored.
+      const status = await ask('mail_background_status', {});
+      expect(status.ok).toBe(true);
+      const told = status.result as { mode: string; modes: string[] };
+      expect(told.mode).toBe('off');
+      expect(told.modes).toEqual(platform === 'ios' ? ['periodic'] : ['periodic', 'watch']);
+      const unknown = await ask('mail_background_set', {
+        mode: platform === 'ios' ? 'watch' : 'always',
+        config: '{"accounts":[]}',
+      });
+      expect(unknown.error?.kind).toBe('input');
+      const nobody = await ask('mail_background_set', {
+        mode: 'periodic',
+        config: '{"accounts":[{"email":"","imap":{}}]}',
+      });
+      expect(nobody.error?.kind).toBe('input');
+    });
   } else {
     it('launches the app and spins up the Tauri WebView (native-only)', () => {
       // A WebView context carrying the app bundle id proves the app process

@@ -1,0 +1,19 @@
+[package]
+name = "tauri-plugin-mail-background"
+version = "0.1.0"
+description = "Looks for new mail on other providers while the Forward Email app is in the background on Android and iOS"
+authors = ["Forward Email <support@forwardemail.net>"]
+license = "BUSL-1.1"
+edition = "2021"
+rust-version = "1.77.2"
+# Named, as in the other plugins here: see tauri-plugin-unified-push.
+build = "build.rs"
+links = "tauri-plugin-mail-background"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2.10.3", default-features = false }
+
+[build-dependencies]
+tauri-plugin = { version = "2.5.4", features = ["build"] }

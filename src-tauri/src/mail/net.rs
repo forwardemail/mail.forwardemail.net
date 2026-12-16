@@ -40,6 +40,11 @@ fn is_local_v4(ip: Ipv4Addr) -> bool {
         || o[0] == 0
         // carrier-grade NAT, 100.64.0.0/10
         || (o[0] == 100 && (o[1] & 0xc0) == 64)
+        // protocol assignments, 192.0.0.0/24 (RFC 6890): never a mail server
+        || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+        // benchmarking, 198.18.0.0/15 (RFC 2544): routed inside a network,
+        // and what some VPNs and proxies hand out for names they answer
+        || (o[0] == 198 && (o[1] & 0xfe) == 18)
         // reserved, 240.0.0.0/4
         || o[0] >= 240
 }
@@ -67,6 +72,16 @@ fn is_local_v6(ip: Ipv6Addr) -> bool {
             s[2] as u8,
         ));
     }
+    // The old "IPv4-compatible" form, ::a.b.c.d (RFC 4291 2.5.5.1). Some
+    // systems still deliver it to that IPv4 address. :: and ::1 are below.
+    if s[..6].iter().all(|x| *x == 0) && (s[6] != 0 || s[7] > 1) {
+        return is_local_v4(Ipv4Addr::new(
+            (s[6] >> 8) as u8,
+            s[6] as u8,
+            (s[7] >> 8) as u8,
+            s[7] as u8,
+        ));
+    }
     let first = s[0];
     ip.is_loopback()
         || ip.is_unspecified()
@@ -77,6 +92,9 @@ fn is_local_v6(ip: Ipv6Addr) -> bool {
         || (first & 0xffc0) == 0xfe80
         // site local (deprecated, still routed on some networks), fec0::/10
         || (first & 0xffc0) == 0xfec0
+        // NAT64 inside one network, 64:ff9b:1::/48 (RFC 8215): where it
+        // leads is that network's choice
+        || (first == 0x64 && s[1] == 0xff9b && s[2] == 1)
 }
 
 pub fn is_local_address(ip: IpAddr) -> bool {
@@ -249,6 +267,26 @@ fn system_verifier() -> Result<Arc<dyn ServerCertVerifier>, MailError> {
                 .map(|v| v as Arc<dyn ServerCertVerifier>)
                 .map_err(|e| e.to_string());
             }
+            // Android: the system's check lives in Java and has to be
+            // reached through a class added to the app's Android project.
+            // Mozilla's list of authorities, built in, needs nothing from
+            // the project. It does not include an authority the user added
+            // to the phone; such a server is trusted by its fingerprint, as
+            // a self-signed one is.
+            #[cfg(target_os = "android")]
+            {
+                let roots = tokio_rustls::rustls::RootCertStore::from_iter(
+                    webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
+                );
+                tokio_rustls::rustls::client::WebPkiServerVerifier::builder_with_provider(
+                    Arc::new(roots),
+                    crypto_provider(),
+                )
+                .build()
+                .map(|v| v as Arc<dyn ServerCertVerifier>)
+                .map_err(|e| e.to_string())
+            }
+            #[cfg(not(target_os = "android"))]
             rustls_platform_verifier::Verifier::new(crypto_provider())
                 .map(|v| Arc::new(v) as Arc<dyn ServerCertVerifier>)
                 .map_err(|e| e.to_string())
@@ -541,6 +579,12 @@ mod tests {
             "2002:7f00:1::",
             "fec0::1",
             "ff02::fb",
+            "192.0.0.8",
+            "198.18.0.1",
+            "198.19.255.254",
+            "::127.0.0.1",
+            "::10.0.0.5",
+            "64:ff9b:1::a00:1",
         ] {
             assert!(is_local_address(local.parse().unwrap()), "{local}");
         }
@@ -556,6 +600,10 @@ mod tests {
             // NAT64 and 6to4 of a public address are public.
             "64:ff9b::808:808",
             "2002:808:808::1",
+            "::8.8.8.8",
+            "198.17.0.1",
+            "198.20.0.1",
+            "192.0.1.1",
         ] {
             assert!(!is_local_address(public.parse().unwrap()), "{public}");
         }

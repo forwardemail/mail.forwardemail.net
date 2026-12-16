@@ -9,7 +9,10 @@ vi.mock('../../src/utils/storage', () => ({
   Accounts: { getAll: () => accountsMock() },
   Local: { get: () => null },
 }));
-vi.mock('../../src/utils/platform.js', () => ({ isTauriDesktop: false }));
+vi.mock('../../src/utils/platform.js', () => ({
+  isTauriDesktop: false,
+  isTauriMobile: false,
+}));
 
 import { ImapBackend, searchFromQuery } from '../../src/backends/imap';
 import {

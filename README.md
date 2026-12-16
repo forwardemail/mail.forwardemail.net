@@ -306,6 +306,7 @@ All builds are handled by public [GitHub Actions](https://github.com/features/ac
 - **Real-time Updates**: Mailbox updates are pushed instantly via WebSockets.
 - **Cross-Platform Notifications**: Native desktop and mobile push notifications.
 - **Multi-account**: Login with multiple Forward Email accounts, alias auth, and optional API key override.
+- **Any mail provider**: Sign in to an account on any IMAP and SMTP server, in the desktop app or, with the [browser extension](./docs/browser-extension.md), in webmail. Mail goes from your computer straight to your provider.
 - **Mailbox**: Folders, message threading, bulk actions, keyboard shortcuts, attachment handling, PGP decryption.
 - **Compose**: Rich text editor (TipTap), CC/BCC, emoji picker, attachments, draft autosave, offline outbox queue.
 - **Search**: Full-text search with FlexSearch, optional body indexing, saved searches, background indexing.
@@ -372,6 +373,8 @@ For more detail, see the full [Architecture Document](./docs/ARCHITECTURE.md).
 The `docs/` directory holds the architecture documentation:
 
 - [Architecture](./docs/ARCHITECTURE.md): Full architecture document
+- [Custom IMAP and SMTP](docs/custom-imap-smtp-architecture.md): The mail engine for accounts on other providers
+- [Browser extension](docs/browser-extension.md): Other providers in webmail, through the desktop app's mail engine
 - [Vision & Architecture](docs/building-webmail-vision-architecture.md): Design principles and architectural patterns
 - [Worker Architecture](docs/worker-architecture.md): Worker responsibilities and message passing
 - [Cache & Indexing](docs/cache-indexing-architecture.md): Storage layers and data flow
@@ -493,6 +496,9 @@ pnpm test:coverage     # Generate coverage report
 # E2E tests (Playwright)
 pnpm exec playwright install --with-deps  # First-time setup
 pnpm test:e2e          # Run e2e tests
+
+# Browser extension, end to end (Chromium, the app's engine, a test mail server)
+pnpm test:extension
 ```
 
 ## Contributing

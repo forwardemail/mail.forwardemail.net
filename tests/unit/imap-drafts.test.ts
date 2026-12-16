@@ -34,7 +34,10 @@ vi.mock('../../src/utils/storage', () => ({
     ],
   },
 }));
-vi.mock('../../src/utils/platform.js', () => ({ isTauriDesktop: false }));
+vi.mock('../../src/utils/platform.js', () => ({
+  isTauriDesktop: false,
+  isTauriMobile: false,
+}));
 vi.mock('../../src/utils/remote', () => ({
   Remote: { request: (...a: unknown[]) => h.remoteRequest(...a) },
 }));

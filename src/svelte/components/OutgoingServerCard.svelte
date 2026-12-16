@@ -16,9 +16,13 @@
   import { Label } from '$lib/components/ui/label';
   import * as Card from '$lib/components/ui/card';
   import ConfirmRemoveDialog from './ConfirmRemoveDialog.svelte';
-  import { isTauriDesktop } from '../../utils/platform.js';
   import { probeOpaqueFrameSupport } from '../../utils/frame-isolation-probe';
-  import { imapSettingsFor, type MailSecurity } from '../../backends/imap-account';
+  import {
+    imapSettingsFor,
+    securityForPort,
+    tidyServerInput,
+    type MailSecurity,
+  } from '../../backends/imap-account';
   import {
     cleanSmtpSettings,
     saveSmtpSettings,
@@ -27,7 +31,7 @@
   } from '../../backends/smtp-account';
   import { closeSmtpAccount, testSmtpSettings } from '../../backends/smtp-engine';
   import { imapSignInErrorText } from '../../backends/imap-errors';
-  import { mailEngineEnabled } from '../../backends/engine-bridge';
+  import { mailEngineAvailable, mailEngineEnabled } from '../../backends/engine-bridge';
 
   interface Props {
     account: string;
@@ -43,8 +47,9 @@
 
   const { account, onToast, bare = false, onDone }: Props = $props();
 
-  let allowed = $state<boolean | null>(isTauriDesktop ? null : false);
-  if (isTauriDesktop) {
+  // The desktop app, or a browser with the Forward Email extension.
+  let allowed = $state<boolean | null>(mailEngineAvailable() ? null : false);
+  if (mailEngineAvailable()) {
     Promise.all([mailEngineEnabled(), probeOpaqueFrameSupport()])
       .then(([enabled, supported]) => {
         allowed = enabled && supported;
@@ -84,6 +89,9 @@
     host = from?.host ?? guessedHost;
     port = String(from?.port ?? 465);
     security = from?.security ?? 'tls';
+    // Saved settings that pair a well-known port with the other security
+    // were chosen that way, and are kept.
+    securityChosen = (securityForPort(port) ?? security) !== security;
     username = from?.username ?? incoming?.username ?? account;
     password = '';
     trustedCert = from?.trustedCert ?? '';
@@ -114,16 +122,47 @@
     });
   });
 
+  // A server pasted with its port or as an address ("smtp.example.com:587",
+  // "smtps://smtp.example.com") is put into the fields it belongs in.
+  const tidyHost = () => {
+    const typed = tidyServerInput(host);
+    if (typed.host === host) return;
+    host = typed.host;
+    tested = false;
+    if (typed.port) port = String(typed.port);
+    const next = typed.security || (typed.port ? securityForPort(typed.port) : null);
+    if (next) {
+      security = next;
+      securityChosen = false;
+    }
+  };
+
+  // A well-known port goes with one kind of security, so choosing the port
+  // chooses it too. Any other port leaves the choice alone, and so does a
+  // port typed after the security was picked by hand: a server may use a
+  // well-known port its own way (SSL/TLS on 587, say). Run when the port
+  // field is left, not on each key: "5870" passes through "587" on the way.
+  let securityChosen = false;
+  const followPort = () => {
+    if (securityChosen) return;
+    const next = securityForPort(String(port).trim());
+    if (next) security = next;
+  };
+
   const setSecurity = (value: string) => {
     const next: MailSecurity = value === 'starttls' ? 'starttls' : 'tls';
     // Follow the usual port for the choice unless the user typed their own.
     if (port === '465' || port === '587' || !port) port = next === 'tls' ? '465' : '587';
     security = next;
+    securityChosen = true;
     tested = false;
   };
 
-  const formSettings = (): SmtpSettings | null =>
-    cleanSmtpSettings({
+  const formSettings = (): SmtpSettings | null => {
+    // Test or Save pressed with the caret still in a field.
+    tidyHost();
+    followPort();
+    return cleanSmtpSettings({
       host,
       port: Number(port),
       security,
@@ -131,6 +170,7 @@
       password: password || fallbackPassword,
       ...(certFor(host) ? { trustedCert: certFor(host) } : {}),
     });
+  };
 
   const check = async (): Promise<SmtpSettings | null> => {
     const settings = formSettings();
@@ -261,6 +301,7 @@
             tested = false;
             trustedCert = '';
           }}
+          onblur={tidyHost}
         />
       </div>
       <div class="grid grid-cols-2 gap-3">
@@ -284,6 +325,7 @@
             autocomplete="off"
             bind:value={port}
             oninput={() => (tested = false)}
+            onchange={followPort}
           />
         </div>
       </div>

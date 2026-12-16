@@ -294,9 +294,7 @@ impl DavAccount {
         let home = self.home(kind)?;
         let ok = href.starts_with('/')
             && href.starts_with(home.path.as_str())
-            && !href
-                .split('/')
-                .any(|segment| segment == ".." || segment == ".")
+            && !href.split('/').any(leaves_the_folder)
             && !href.contains(['\r', '\n', '?', '#', '\\']);
         if !ok {
             return Err(MailError::input("That item is not in this account"));
@@ -722,6 +720,33 @@ impl DavAccount {
 /// privileges. libdav reads a property's text, and this one has none.
 struct Privileges<'a> {
     href: &'a str,
+}
+
+/// Whether one piece of a path steps out of its folder: "." or "..", also
+/// when written with percent signs ("%2e%2e", "..%2f"), which a server or
+/// the proxy in front of it may read the same way. The piece is read as it
+/// would be after one round of decoding, and a slash or backslash that
+/// decoding brings out splits it again.
+fn leaves_the_folder(segment: &str) -> bool {
+    let bytes = segment.as_bytes();
+    let hex = |byte: Option<&u8>| byte.and_then(|b| (*b as char).to_digit(16));
+    let mut plain: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        match (bytes[at], hex(bytes.get(at + 1)), hex(bytes.get(at + 2))) {
+            (b'%', Some(high), Some(low)) => {
+                plain.push((high * 16 + low) as u8);
+                at += 3;
+            }
+            (byte, _, _) => {
+                plain.push(byte);
+                at += 1;
+            }
+        }
+    }
+    plain
+        .split(|byte| matches!(byte, b'/' | b'\\'))
+        .any(|piece| piece == b"." || piece == b"..")
 }
 
 /// The names of the privileges in a PROPFIND answer. Empty when the server
@@ -1727,12 +1752,34 @@ mod tests {
             "/dav/cal/bob/work/x.ics",
             "/dav/cal/ada/../bob/x.ics",
             "/dav/cal/ada/./x.ics",
+            // The same steps written with percent signs.
+            "/dav/cal/ada/%2e%2e/bob/x.ics",
+            "/dav/cal/ada/%2E./bob/x.ics",
+            "/dav/cal/ada/.%2e/bob/x.ics",
+            "/dav/cal/ada/%2e/x.ics",
+            // A slash or backslash that only appears once decoded.
+            "/dav/cal/ada/..%2fbob/x.ics",
+            "/dav/cal/ada/x%2F..%2Fy.ics",
+            "/dav/cal/ada/%2e%2e%5cbob",
             "dav/cal/ada/x.ics",
             "/dav/cal/ada/x.ics?a=1",
             "/dav/cal/ada/x.ics\r\nX: y",
             "https://evil.example/dav/cal/ada/x.ics",
         ] {
             assert!(a.inside(Kind::Calendar, bad).is_err(), "{bad}");
+        }
+        // A name that only has dots or escapes in it is an ordinary name.
+        for fine in [
+            "/dav/cal/ada/work/a..b.ics",
+            "/dav/cal/ada/work/...ics",
+            "/dav/cal/ada/work/x%20y.ics",
+            "/dav/cal/ada/work/%2e%2e%2e",
+            "/dav/cal/ada/work/100%.ics",
+            "/dav/cal/ada/work/a%2Fb.ics",
+            "/dav/cal/ada/work/%C3%A9t%C3%A9.ics",
+            "/dav/cal/ada/work/été%2.ics",
+        ] {
+            assert!(a.inside(Kind::Calendar, fine).is_ok(), "{fine}");
         }
         // No address book was found, so nothing is inside one.
         assert_eq!(

@@ -66,6 +66,17 @@ export function notificationPreviewLevel() {
 }
 
 /**
+ * The level for an alert drawn while the app is not running at all (the
+ * phone's own background look, backends/mail-background.ts): the one for a
+ * locked app when App Lock is on, since the app locks while it is away.
+ */
+export function backgroundPreviewLevel() {
+  return savedPreview(
+    isLockEnabled() ? 'notification_preview_locked' : 'notification_preview_unlocked',
+  );
+}
+
+/**
  * A folder, calendar or contact alert's text, left out when the level is
  * 'none' (its title already says what kind of change it is).
  */
@@ -95,6 +106,12 @@ export function newMailWording(displayName, subject, snippet, level = notificati
  * accounts whenever any of them changes.
  */
 export function shareNotificationPreview() {
+  // The phone's own background look is told the same (mail-background.ts).
+  if (isTauriMobile) {
+    void import('../backends/mail-background')
+      .then((background) => background.syncBackgroundAccounts())
+      .catch(() => {});
+  }
   sharePushPreviewWithServiceWorker({
     unlocked: savedPreview('notification_preview_unlocked'),
     locked: savedPreview('notification_preview_locked'),
@@ -1262,6 +1279,19 @@ async function _handleNewMessageInner(
         if (provider === 'web-push' && (await push.canReceiveWebPush())) return;
       } catch {
         // Push module unavailable (web build without push) - draw as usual.
+      }
+    }
+
+    // An account on another provider, in a phone app set to look for new
+    // mail in the background: the phone draws the alert itself while the
+    // app is off the screen (backends/mail-background.ts). Drawing here as
+    // well, in the moments the page still runs, shows the same mail twice.
+    if (source === 'imap' && isTauriMobile) {
+      try {
+        const background = await import('../backends/mail-background');
+        if (background.backgroundAnnounces()) return;
+      } catch {
+        // Draw as usual.
       }
     }
 

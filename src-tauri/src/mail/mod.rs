@@ -14,10 +14,15 @@
 //! - no command returns a password
 
 mod autoconfig;
+#[cfg(any(mobile, test))]
+mod background;
 mod command;
 mod dav;
 mod diagnose;
 mod error;
+// The browser extension's host: a program a desktop browser starts.
+#[cfg(desktop)]
+pub mod host;
 mod imap;
 mod lean;
 #[cfg(test)]
@@ -48,6 +53,9 @@ const MAX_ACCOUNTS: usize = 16;
 const SIGN_INS_PER_MINUTE: usize = 12;
 const SENDS_PER_MINUTE: usize = 30;
 const LOOKUPS_PER_MINUTE: usize = 10;
+/// Sign-ins that got no further than a server name that could not be found.
+/// Counted apart from the ones that reached a server: see `MailState::sign_in`.
+const NAMES_NOT_FOUND_PER_MINUTE: usize = 60;
 /// A message larger than this is not appended from the webview in one call.
 const MAX_APPEND_BYTES: usize = 64 * 1024 * 1024;
 
@@ -156,6 +164,9 @@ struct Account {
     downloads: Connection,
     /// Whether the server counts changes to a folder, once that is known.
     counter: imap::ChangeCounter,
+    /// Set when the folder list with its counts in one command timed out,
+    /// so the list is asked for the slower way from then on (imap::folders).
+    plain_list: std::sync::atomic::AtomicBool,
     /// The task parked on the inbox (watch.rs), once the app asks for one.
     watcher: StdMutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     /// Shared with the watcher, which signs in on its own connection.
@@ -222,6 +233,7 @@ pub struct MailState {
     /// so only the settings are kept.
     senders: Mutex<HashMap<String, Arc<smtp::SmtpSettings>>>,
     sign_ins: StdMutex<VecDeque<Instant>>,
+    names_not_found: StdMutex<VecDeque<Instant>>,
     sends: StdMutex<VecDeque<Instant>>,
     lookups: StdMutex<VecDeque<Instant>>,
     counter: AtomicU64,
@@ -289,10 +301,28 @@ impl MailState {
             TOO_MANY_SIGN_INS,
             false,
         )?;
+        limit(
+            &self.names_not_found,
+            NAMES_NOT_FOUND_PER_MINUTE,
+            TOO_MANY_SIGN_INS,
+            false,
+        )?;
         let result = attempt.await;
-        if result.is_err() {
-            let mut recent = self.sign_ins.lock().unwrap_or_else(|e| e.into_inner());
-            recent.push_back(Instant::now());
+        if let Err(err) = &result {
+            // A name that could not be looked up reached no server. It is
+            // what every account answers with while the computer is offline,
+            // and counted with the rest it refused the sign-ins that
+            // followed once the network was back. It has a larger allowance
+            // of its own, so a page still cannot look up names without end.
+            let recent = if err.kind == "dns" {
+                &self.names_not_found
+            } else {
+                &self.sign_ins
+            };
+            recent
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push_back(Instant::now());
         }
         result
     }
@@ -458,15 +488,7 @@ pub async fn mail_autoconfig(
     email: String,
 ) -> Result<Option<autoconfig::Found>, MailError> {
     main_only(&window)?;
-    if autoconfig::split_address(&email).is_none() {
-        return Err(MailError::input("Enter your full email address first"));
-    }
-    allow(
-        &state.lookups,
-        LOOKUPS_PER_MINUTE,
-        "Too many lookups. Wait a minute and try again.",
-    )?;
-    Ok(autoconfig::find(&email, &autoconfig::Live::new()).await)
+    state.mail_autoconfig(email).await
 }
 
 /// Whether an address's mail is handled by Forward Email, going by its
@@ -479,15 +501,7 @@ pub async fn mail_route(
     email: String,
 ) -> Result<autoconfig::Route, MailError> {
     main_only(&window)?;
-    if autoconfig::split_address(&email).is_none() {
-        return Err(MailError::input("Enter your full email address first"));
-    }
-    allow(
-        &state.lookups,
-        LOOKUPS_PER_MINUTE,
-        "Too many lookups. Wait a minute and try again.",
-    )?;
-    Ok(autoconfig::route(&email, &autoconfig::Live::new()).await)
+    state.mail_route(email).await
 }
 
 pub use local_hosts::load as load_local_hosts;
@@ -578,12 +592,7 @@ pub async fn mail_diagnose(
     target: diagnose::Target,
 ) -> Result<diagnose::Report, MailError> {
     main_only(&window)?;
-    allow(
-        &state.lookups,
-        LOOKUPS_PER_MINUTE,
-        "Too many checks. Wait a minute and try again.",
-    )?;
-    Ok(diagnose::check(&target).await)
+    state.mail_diagnose(target).await
 }
 
 /// The providers this build can sign in with through their own sign-in page.
@@ -605,18 +614,13 @@ pub async fn oauth_sign_in(
     use tauri_plugin_opener::OpenerExt;
 
     main_only(&window)?;
-    let provider = oauth::provider(&provider)
-        .ok_or_else(|| MailError::input("That sign-in is not available in this build"))?;
-    state.note_sign_in()?;
-    let _one_at_a_time = state
-        .signing_in
-        .try_lock()
-        .map_err(|_| MailError::new("rate", "A sign-in is already open in your browser"))?;
-    let pending = oauth::begin(provider).await?;
-    app.opener()
-        .open_url(&pending.url, None::<&str>)
-        .map_err(|e| MailError::new("engine", format!("Could not open the browser: {e}")))?;
-    oauth::finish(pending, oauth::SIGN_IN_TIMEOUT).await
+    state
+        .oauth_sign_in(provider, |url| {
+            app.opener()
+                .open_url(url, None::<&str>)
+                .map_err(|e| MailError::new("engine", format!("Could not open the browser: {e}")))
+        })
+        .await
 }
 
 /// Trade a refresh token for a new access token. Rejects with kind "auth"
@@ -629,14 +633,7 @@ pub async fn oauth_refresh(
     refresh_token: String,
 ) -> Result<oauth::Tokens, MailError> {
     main_only(&window)?;
-    let provider = oauth::provider(&provider)
-        .ok_or_else(|| MailError::input("That sign-in is not available in this build"))?;
-    if refresh_token.is_empty() || refresh_token.chars().any(|c| c.is_control()) {
-        return Err(MailError::input("The saved sign-in is not valid"));
-    }
-    state
-        .sign_in(oauth::refresh(&provider, &refresh_token))
-        .await
+    state.oauth_refresh(provider, refresh_token).await
 }
 
 /// Sign in and out again, to check settings before they are saved.
@@ -647,9 +644,7 @@ pub async fn mail_test(
     imap: ImapSettings,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    let mut session = state.sign_in(imap::login(&imap)).await?;
-    let _ = tokio::time::timeout(Duration::from_secs(5), session.logout()).await;
-    Ok(())
+    state.mail_test(imap).await
 }
 
 /// Sign in and keep the connection. Returns the handle the other commands take.
@@ -660,38 +655,7 @@ pub async fn mail_open(
     imap: ImapSettings,
 ) -> Result<String, MailError> {
     main_only(&window)?;
-    // An entry whose password was refused is not handed out again: opening
-    // the account is how the user tries again, and that signs in afresh.
-    if let Some(handle) = handle_with(&*state.accounts.lock().await, |open| {
-        open.settings == imap && open.refused.get().is_none()
-    }) {
-        return Ok(handle);
-    }
-    let session = state.sign_in(imap::login(&imap)).await?;
-    let (handle, replaced) = {
-        let mut accounts = state.accounts.lock().await;
-        let replaced = take_where(&mut accounts, |open| open.settings.same_login(&imap));
-        if accounts.len() >= MAX_ACCOUNTS {
-            return Err(MailError::new("rate", "Too many accounts are connected"));
-        }
-        let handle = state.new_handle();
-        accounts.insert(
-            handle.clone(),
-            Arc::new(Account {
-                settings: imap,
-                session: Connection::new(Some(session)),
-                downloads: Connection::new(None),
-                counter: imap::ChangeCounter::default(),
-                watcher: StdMutex::new(None),
-                refused: Arc::new(Refusal::default()),
-            }),
-        );
-        (handle, replaced)
-    };
-    for account in replaced {
-        close_account(account).await;
-    }
-    Ok(handle)
+    state.mail_open(imap).await
 }
 
 /// Forget an account's connection and its password.
@@ -702,11 +666,7 @@ pub async fn mail_close(
     handle: String,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    let account = state.accounts.lock().await.remove(&handle);
-    if let Some(account) = account {
-        close_account(account).await;
-    }
-    Ok(())
+    state.mail_close(handle).await
 }
 
 /// Start telling the main window when the account's inbox changes (the
@@ -719,31 +679,7 @@ pub async fn mail_watch(
     handle: String,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    // The app asks again on every sync. After a refused password each ask
-    // started a watcher that signed in once more, so the password was tried
-    // on every sync until the account was locked.
-    if let Some(refused) = account.refused.get() {
-        return Err(refused);
-    }
-    let mut watcher = account.watcher.lock().unwrap_or_else(|e| e.into_inner());
-    // A watcher that stopped (the server has no IDLE, or the account was
-    // opened again after a refusal) leaves its finished task here. Asking
-    // again starts a new one, so the app can turn watching back on without a
-    // restart.
-    if watcher
-        .as_ref()
-        .is_none_or(|task| task.inner().is_finished())
-    {
-        *watcher = Some(tauri::async_runtime::spawn(watch::run(
-            app,
-            handle,
-            account.settings.clone(),
-            account.refused.clone(),
-            false,
-        )));
-    }
-    Ok(())
+    state.mail_watch(window_notify(app), handle).await
 }
 
 /// Start every account's connections afresh, after the computer woke or the
@@ -758,44 +694,103 @@ pub async fn mail_reconnect(
     state: State<'_, MailState>,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    let accounts: Vec<(String, Arc<Account>)> = state
-        .accounts
-        .lock()
+    state.mail_reconnect(window_notify(app)).await
+}
+
+/// The ways this phone can look for new mail while the app is in the
+/// background: a periodic look on both, and on Android a connection kept
+/// open by a foreground service.
+#[cfg(mobile)]
+const BACKGROUND_MODES: &[&str] = if cfg!(target_os = "android") {
+    &["off", "periodic", "watch"]
+} else {
+    &["off", "periodic"]
+};
+
+/// Start, change or stop looking for new mail while the app is in the
+/// background (background.rs). `config` is the accounts to look at, as JSON:
+/// they are checked here, and then kept by the platform's own protected
+/// storage, because a run the system starts has no page to ask for them.
+/// "off" forgets them again.
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn mail_background_set(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    mode: String,
+    config: String,
+) -> Result<(), MailError> {
+    use tauri_plugin_mail_background::MailBackgroundExt;
+    main_only(&window)?;
+    if !BACKGROUND_MODES.contains(&mode.as_str()) {
+        return Err(MailError::input(
+            "That way of checking is not available here",
+        ));
+    }
+    let off = mode == "off";
+    if !off {
+        background::Config::parse(&config)?;
+    }
+    // Where the list of local servers the user allowed is (local_hosts.rs).
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    app.mail_background()
+        .configure(&mode, if off { "" } else { &config }, &dir)
         .await
-        .iter()
-        .map(|(handle, account)| (handle.clone(), account.clone()))
-        .collect();
-    for (handle, account) in accounts {
-        for connection in [&account.session, &account.downloads] {
-            if let Ok(mut slot) = connection.slot.try_lock() {
-                // Dropped, not logged out: the socket is probably dead.
-                slot.take();
-            }
-        }
-        let mut watcher = account.watcher.lock().unwrap_or_else(|e| e.into_inner());
-        // A watcher that ended (refused password) stays ended: restarting it
-        // would sign in again with the same password.
-        let running = watcher
-            .as_ref()
-            .is_some_and(|task| !task.inner().is_finished());
-        if running {
-            if let Some(task) = watcher.take() {
-                task.abort();
-            }
-            *watcher = Some(tauri::async_runtime::spawn(watch::run(
-                app.clone(),
-                handle,
-                account.settings.clone(),
-                account.refused.clone(),
-                true,
-            )));
-        }
+        .map_err(|err| MailError::new("engine", err))
+}
+
+/// The mode in use, the modes this phone has, and what the system allows.
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn mail_background_status(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+) -> Result<serde_json::Value, MailError> {
+    use tauri_plugin_mail_background::MailBackgroundExt;
+    main_only(&window)?;
+    app.mail_background()
+        .status()
+        .await
+        .map_err(|err| MailError::new("engine", err))
+}
+
+/// Open the system's battery settings, where the user can let the app keep
+/// its connection while the phone sleeps.
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn mail_background_battery(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+) -> Result<(), MailError> {
+    use tauri_plugin_mail_background::MailBackgroundExt;
+    main_only(&window)?;
+    app.mail_background()
+        .open_battery_settings()
+        .await
+        .map_err(|err| MailError::new("engine", err))
+}
+
+/// The engine's entry points for the iOS background refresh.
+#[cfg(target_os = "ios")]
+pub fn background_engine() -> tauri_plugin_mail_background::Engine {
+    tauri_plugin_mail_background::Engine {
+        check: background::ios::fe_mail_background_check,
+        free: background::ios::fe_mail_background_free,
+        stop: background::ios::fe_mail_background_stop,
+        plan: background::ios::fe_mail_background_plan,
     }
-    // Calendar and contacts connections kept between requests.
-    for entry in state.davs.lock().await.values() {
-        entry.account.close_kept_connections();
-    }
-    Ok(())
+}
+
+/// Tells the main window, the one allowed to use the mail commands.
+fn window_notify(app: tauri::AppHandle) -> watch::Notify {
+    use tauri::Emitter;
+    Arc::new(move |changed| {
+        let _ = app.emit_to("main", watch::CHANGED_EVENT, changed);
+    })
 }
 
 #[tauri::command]
@@ -805,8 +800,7 @@ pub async fn imap_folders(
     handle: String,
 ) -> Result<Vec<imap::Folder>, MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::folders(s))
+    state.imap_folders(handle).await
 }
 
 /// Every UID in a folder (see imap::all_uids).
@@ -818,8 +812,7 @@ pub async fn imap_all_uids(
     folder: String,
 ) -> Result<imap::AllUids, MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::all_uids(s, &folder))
+    state.imap_all_uids(handle, folder).await
 }
 
 /// One folder's counts (see imap::status).
@@ -831,8 +824,7 @@ pub async fn imap_status(
     folder: String,
 ) -> Result<imap::Counts, MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::status(s, &folder))
+    state.imap_status(handle, folder).await
 }
 
 #[tauri::command]
@@ -845,14 +837,7 @@ pub async fn imap_rows(
     limit: u32,
 ) -> Result<imap::Page, MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::rows(
-        s,
-        &folder,
-        page,
-        limit,
-        &account.counter
-    ))
+    state.imap_rows(handle, folder, page, limit).await
 }
 
 /// The rows of the given messages, at most a page of them.
@@ -865,8 +850,7 @@ pub async fn imap_rows_for(
     uids: Vec<u32>,
 ) -> Result<imap::Page, MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::rows_for(s, &folder, &uids))
+    state.imap_rows_for(handle, folder, uids).await
 }
 
 /// The UIDs of the messages in a folder that match, newest first.
@@ -879,8 +863,7 @@ pub async fn imap_search(
     query: imap::SearchQuery,
 ) -> Result<imap::Found, MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::search(s, &folder, &query))
+    state.imap_search(handle, folder, query).await
 }
 
 /// The mailbox's storage limit and use, or nothing when the server sets none.
@@ -891,8 +874,7 @@ pub async fn imap_storage(
     handle: String,
 ) -> Result<Option<imap::Storage>, MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::storage(s))
+    state.imap_storage(handle).await
 }
 
 /// What is new or changed in a folder since the change counter `since`.
@@ -906,13 +888,7 @@ pub async fn imap_changes(
     since: String,
 ) -> Result<Option<imap::Changes>, MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    with_session!(account, |s| imap::changes(
-        s,
-        &folder,
-        &since,
-        &account.counter
-    ))
+    state.imap_changes(handle, folder, since).await
 }
 
 #[tauri::command]
@@ -925,11 +901,7 @@ pub async fn imap_row(
     uid_validity: Option<u32>,
 ) -> Result<Option<imap::Row>, MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    with_session!(account, |s| async {
-        imap::check_validity(s, &folder, uid_validity).await?;
-        imap::row(s, &folder, uid).await
-    })
+    state.imap_row(handle, folder, uid, uid_validity).await
 }
 
 /// The whole message, as bytes. Rejects with kind "missing" when the folder
@@ -944,14 +916,10 @@ pub async fn imap_raw(
     uid_validity: Option<u32>,
 ) -> Result<tauri::ipc::Response, MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    let bytes: Option<Vec<u8>> = with_session!(downloads account, |s| async {
-        imap::check_validity(s, &folder, uid_validity).await?;
-        imap::raw(s, &folder, uid).await
-    })?;
-    bytes
+    state
+        .imap_raw(handle, folder, uid, uid_validity)
+        .await
         .map(tauri::ipc::Response::new)
-        .ok_or_else(|| MailError::new("missing", "The message is no longer on the server"))
 }
 
 /// A message to read. A small one comes whole. A large one comes without its
@@ -967,22 +935,10 @@ pub async fn imap_message(
     uid_validity: Option<u32>,
 ) -> Result<tauri::ipc::Response, MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    let read: Option<lean::Read> = with_session!(account, |s| async {
-        imap::check_validity(s, &folder, uid_validity).await?;
-        lean::lean_or_whole(s, &folder, uid).await
-    })?;
-    let bytes = match read {
-        Some(lean::Read::Bytes(bytes)) => Some(bytes),
-        Some(lean::Read::Whole) => with_session!(downloads account, |s| async {
-            imap::check_validity(s, &folder, uid_validity).await?;
-            imap::raw(s, &folder, uid).await
-        })?,
-        None => None,
-    };
-    bytes
+    state
+        .imap_message(handle, folder, uid, uid_validity)
+        .await
         .map(tauri::ipc::Response::new)
-        .ok_or_else(|| MailError::new("missing", "The message is no longer on the server"))
 }
 
 /// One part of a message, as bytes still in the part's transfer encoding.
@@ -997,14 +953,10 @@ pub async fn imap_part(
     uid_validity: Option<u32>,
 ) -> Result<tauri::ipc::Response, MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    let bytes: Option<Vec<u8>> = with_session!(downloads account, |s| async {
-        imap::check_validity(s, &folder, uid_validity).await?;
-        lean::part(s, &folder, uid, &section).await
-    })?;
-    bytes
+    state
+        .imap_part(handle, folder, uid, section, uid_validity)
+        .await
         .map(tauri::ipc::Response::new)
-        .ok_or_else(|| MailError::new("missing", "The attachment is no longer on the server"))
 }
 
 #[tauri::command]
@@ -1017,11 +969,7 @@ pub async fn imap_delete(
     uid_validity: Option<u32>,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    with_session!(account, |s| async {
-        imap::check_validity(s, &folder, uid_validity).await?;
-        imap::delete_message(s, &folder, uid).await
-    })
+    state.imap_delete(handle, folder, uid, uid_validity).await
 }
 
 /// The same change to the flags of several messages in one folder.
@@ -1039,11 +987,9 @@ pub async fn imap_store_many(
     uid_validity: Option<u32>,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    with_session!(account, |s| async {
-        imap::check_validity(s, &folder, uid_validity).await?;
-        imap::store_many(s, &folder, &uids, &add, &remove).await
-    })
+    state
+        .imap_store_many(handle, folder, uids, add, remove, uid_validity)
+        .await
 }
 
 /// Move several messages out of one folder. Answers with one entry per
@@ -1059,11 +1005,9 @@ pub async fn imap_move_many(
     uid_validity: Option<u32>,
 ) -> Result<Vec<imap::Moved>, MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    with_session!(once account, |s| async {
-        imap::check_validity(s, &folder, uid_validity).await?;
-        imap::move_many(s, &folder, &uids, &destination).await
-    })
+    state
+        .imap_move_many(handle, folder, uids, destination, uid_validity)
+        .await
 }
 
 #[tauri::command]
@@ -1076,11 +1020,9 @@ pub async fn imap_delete_many(
     uid_validity: Option<u32>,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    with_session!(account, |s| async {
-        imap::check_validity(s, &folder, uid_validity).await?;
-        imap::delete_many(s, &folder, &uids).await
-    })
+    state
+        .imap_delete_many(handle, folder, uids, uid_validity)
+        .await
 }
 
 /// Save a message into a folder. `message` is the whole message, base64.
@@ -1095,14 +1037,7 @@ pub async fn imap_append(
     message: String,
 ) -> Result<Option<imap::Located>, MailError> {
     main_only(&window)?;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(message.as_bytes())
-        .map_err(|_| MailError::input("The message could not be read"))?;
-    if bytes.is_empty() || bytes.len() > MAX_APPEND_BYTES {
-        return Err(MailError::input("The message is empty or too large"));
-    }
-    let account = state.account(&handle).await?;
-    with_session!(once account, |s| imap::append(s, &folder, &flags, &bytes))
+    state.imap_append(handle, folder, flags, message).await
 }
 
 #[tauri::command]
@@ -1113,20 +1048,7 @@ pub async fn imap_create_folder(
     path: String,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    // Sent once: tried again after it worked, the server says the folder
-    // exists and a folder that was made is reported as an error. When the
-    // answer was lost, the folder list says whether it was made.
-    match with_session!(once account, |s| imap::create_folder(s, &path)) {
-        Err(err) if err.kind == "unconfirmed" => {
-            if with_session!(account, |s| imap::folder_listed(s, &path))? {
-                Ok(())
-            } else {
-                with_session!(once account, |s| imap::create_folder(s, &path))
-            }
-        }
-        done => done,
-    }
+    state.imap_create_folder(handle, path).await
 }
 
 #[tauri::command]
@@ -1138,22 +1060,7 @@ pub async fn imap_rename_folder(
     to: String,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    // Sent once, as creating a folder is.
-    match with_session!(once account, |s| imap::rename_folder(s, &from, &to)) {
-        Err(err) if err.kind == "unconfirmed" => {
-            let old_there = with_session!(account, |s| imap::folder_listed(s, &from))?;
-            let new_there = with_session!(account, |s| imap::folder_listed(s, &to))?;
-            match (old_there, new_there) {
-                (false, true) => Ok(()),
-                (true, false) => {
-                    with_session!(once account, |s| imap::rename_folder(s, &from, &to))
-                }
-                _ => Err(err),
-            }
-        }
-        done => done,
-    }
+    state.imap_rename_folder(handle, from, to).await
 }
 
 #[tauri::command]
@@ -1164,18 +1071,7 @@ pub async fn imap_delete_folder(
     path: String,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    // Sent once, as creating a folder is.
-    match with_session!(once account, |s| imap::delete_folder(s, &path)) {
-        Err(err) if err.kind == "unconfirmed" => {
-            if with_session!(account, |s| imap::folder_listed(s, &path))? {
-                with_session!(once account, |s| imap::delete_folder(s, &path))
-            } else {
-                Ok(())
-            }
-        }
-        done => done,
-    }
+    state.imap_delete_folder(handle, path).await
 }
 
 /// The filter scripts on the account's server and the Sieve extensions it
@@ -1188,8 +1084,7 @@ pub async fn sieve_list(
     handle: String,
 ) -> Result<sieve::Listing, MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    state.sign_in(sieve::list(&account.settings)).await
+    state.sieve_list(handle).await
 }
 
 #[tauri::command]
@@ -1200,8 +1095,7 @@ pub async fn sieve_read(
     name: String,
 ) -> Result<String, MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    state.sign_in(sieve::read(&account.settings, &name)).await
+    state.sieve_read(handle, name).await
 }
 
 /// Store a filter script and, with `activate`, make it the one that runs.
@@ -1215,10 +1109,7 @@ pub async fn sieve_save(
     activate: bool,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    state
-        .sign_in(sieve::save(&account.settings, &name, &content, activate))
-        .await
+    state.sieve_save(handle, name, content, activate).await
 }
 
 #[tauri::command]
@@ -1229,8 +1120,7 @@ pub async fn sieve_delete(
     name: String,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    let account = state.account(&handle).await?;
-    state.sign_in(sieve::delete(&account.settings, &name)).await
+    state.sieve_delete(handle, name).await
 }
 
 /// Sign in to an outgoing server and out again, to check settings.
@@ -1241,7 +1131,7 @@ pub async fn smtp_test(
     smtp: smtp::SmtpSettings,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    state.sign_in(smtp::test(&smtp)).await
+    state.smtp_test(smtp).await
 }
 
 /// Remember an outgoing server and return the handle `smtp_send` takes. No
@@ -1253,7 +1143,7 @@ pub async fn smtp_open(
     smtp: smtp::SmtpSettings,
 ) -> Result<String, MailError> {
     main_only(&window)?;
-    state.open_sender(smtp).await
+    state.smtp_open(smtp).await
 }
 
 /// Forget an outgoing server and its password.
@@ -1264,8 +1154,7 @@ pub async fn smtp_close(
     handle: String,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    state.senders.lock().await.remove(&handle);
-    Ok(())
+    state.smtp_close(handle).await
 }
 
 /// Send one message. `message` is the whole message, base64. `from` and
@@ -1280,21 +1169,7 @@ pub async fn smtp_send(
     message: String,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    let settings = state
-        .senders
-        .lock()
-        .await
-        .get(&handle)
-        .cloned()
-        .ok_or_else(|| MailError::new("handle", "This account is not connected"))?;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(message.as_bytes())
-        .map_err(|_| MailError::input("The message could not be read"))?;
-    if bytes.is_empty() || bytes.len() > MAX_APPEND_BYTES {
-        return Err(MailError::input("The message is empty or too large"));
-    }
-    state.note_send()?;
-    smtp::send(&settings, &from, &recipients, &bytes).await
+    state.smtp_send(handle, from, recipients, message).await
 }
 
 /// Suggest calendar and contacts server addresses for an address, from DNS
@@ -1306,15 +1181,7 @@ pub async fn dav_autoconfig(
     email: String,
 ) -> Result<Option<autoconfig::DavFound>, MailError> {
     main_only(&window)?;
-    if autoconfig::split_address(&email).is_none() {
-        return Err(MailError::input("Enter your full email address first"));
-    }
-    allow(
-        &state.lookups,
-        LOOKUPS_PER_MINUTE,
-        "Too many lookups. Wait a minute and try again.",
-    )?;
-    Ok(autoconfig::find_dav(&email, &autoconfig::Live::new()).await)
+    state.dav_autoconfig(email).await
 }
 
 /// Sign in to a calendar and contacts server and say what it has, to check
@@ -1326,10 +1193,7 @@ pub async fn dav_test(
     dav: dav::DavSettings,
 ) -> Result<dav::Found, MailError> {
     main_only(&window)?;
-    Ok(state
-        .sign_in(dav::discover(&dav, dav::connect_for(&dav), None))
-        .await?
-        .found())
+    state.dav_test(dav).await
 }
 
 #[derive(serde::Serialize)]
@@ -1352,35 +1216,7 @@ pub async fn dav_open(
     kind: dav::Kind,
 ) -> Result<DavOpened, MailError> {
     main_only(&window)?;
-    {
-        let davs = state.davs.lock().await;
-        let same = |open: &DavEntry| open.kind == kind && open.settings == dav;
-        if let Some(handle) = handle_with(&davs, same) {
-            let found = davs[&handle].account.found();
-            return Ok(DavOpened { handle, found });
-        }
-    }
-    let account = state
-        .sign_in(dav::discover(&dav, dav::connect_for(&dav), Some(kind)))
-        .await?;
-    let found = account.found();
-    let mut davs = state.davs.lock().await;
-    take_where(&mut davs, |open| {
-        open.kind == kind && open.settings.url == dav.url && open.settings.username == dav.username
-    });
-    if davs.len() >= MAX_ACCOUNTS {
-        return Err(MailError::new("rate", "Too many accounts are connected"));
-    }
-    let handle = state.new_handle();
-    davs.insert(
-        handle.clone(),
-        DavEntry {
-            settings: dav,
-            kind,
-            account: Arc::new(account),
-        },
-    );
-    Ok(DavOpened { handle, found })
+    state.dav_open(dav, kind).await
 }
 
 /// Forget a calendar server and its password.
@@ -1391,8 +1227,7 @@ pub async fn dav_close(
     handle: String,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    state.davs.lock().await.remove(&handle);
-    Ok(())
+    state.dav_close(handle).await
 }
 
 #[tauri::command]
@@ -1403,7 +1238,7 @@ pub async fn dav_collections(
     kind: dav::Kind,
 ) -> Result<Vec<dav::Collection>, MailError> {
     main_only(&window)?;
-    state.dav(&handle).await?.collections(kind).await
+    state.dav_collections(handle, kind).await
 }
 
 #[tauri::command]
@@ -1416,11 +1251,7 @@ pub async fn dav_changes(
     token: Option<String>,
 ) -> Result<dav::Changes, MailError> {
     main_only(&window)?;
-    state
-        .dav(&handle)
-        .await?
-        .changes(kind, &href, token.as_deref())
-        .await
+    state.dav_changes(handle, kind, href, token).await
 }
 
 #[tauri::command]
@@ -1433,11 +1264,7 @@ pub async fn dav_get(
     hrefs: Vec<String>,
 ) -> Result<Vec<dav::Fetched>, MailError> {
     main_only(&window)?;
-    state
-        .dav(&handle)
-        .await?
-        .get(kind, &collection, &hrefs)
-        .await
+    state.dav_get(handle, kind, collection, hrefs).await
 }
 
 /// Create (no etag) or replace one event or contact. Returns its new etag
@@ -1453,10 +1280,7 @@ pub async fn dav_put(
     etag: Option<String>,
 ) -> Result<Option<String>, MailError> {
     main_only(&window)?;
-    if data.is_empty() || data.len() > MAX_APPEND_BYTES {
-        return Err(MailError::input("The item is empty or too large"));
-    }
-    state.dav(&handle).await?.put(kind, &href, data, etag).await
+    state.dav_put(handle, kind, href, data, etag).await
 }
 
 #[tauri::command]
@@ -1469,7 +1293,7 @@ pub async fn dav_delete(
     etag: String,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    state.dav(&handle).await?.delete(kind, &href, etag).await
+    state.dav_delete(handle, kind, href, etag).await
 }
 
 #[tauri::command]
@@ -1482,11 +1306,7 @@ pub async fn dav_create_calendar(
     color: Option<String>,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    state
-        .dav(&handle)
-        .await?
-        .create_calendar(&href, &name, color.as_deref())
-        .await
+    state.dav_create_calendar(handle, href, name, color).await
 }
 
 /// Create an address book inside the account's address book home.
@@ -1499,11 +1319,7 @@ pub async fn dav_create_address_book(
     name: String,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    state
-        .dav(&handle)
-        .await?
-        .create_address_book(&href, &name)
-        .await
+    state.dav_create_address_book(handle, href, name).await
 }
 
 /// Delete a whole calendar or address book, with everything in it.
@@ -1516,11 +1332,7 @@ pub async fn dav_delete_collection(
     href: String,
 ) -> Result<(), MailError> {
     main_only(&window)?;
-    state
-        .dav(&handle)
-        .await?
-        .delete_collection(kind, &href)
-        .await
+    state.dav_delete_collection(handle, kind, href).await
 }
 
 /// Rename ("name") or recolour ("color") a calendar or address book.
@@ -1536,10 +1348,742 @@ pub async fn dav_set_property(
 ) -> Result<(), MailError> {
     main_only(&window)?;
     state
-        .dav(&handle)
-        .await?
-        .set_property(kind, &href, &property, value.as_deref())
+        .dav_set_property(handle, kind, href, property, value)
         .await
+}
+
+/// What each command does, apart from who may ask. The desktop app's
+/// commands above and the browser extension's host (host.rs) both end here.
+impl MailState {
+    /// `open` shows the provider's sign-in page to the user.
+    pub(super) async fn oauth_sign_in(
+        &self,
+        provider: String,
+        open: impl FnOnce(&str) -> Result<(), MailError>,
+    ) -> Result<oauth::Tokens, MailError> {
+        let provider = oauth::provider(&provider)
+            .ok_or_else(|| MailError::input("That sign-in is not available in this build"))?;
+        self.note_sign_in()?;
+        let _one_at_a_time = self
+            .signing_in
+            .try_lock()
+            .map_err(|_| MailError::new("rate", "A sign-in is already open in your browser"))?;
+        let pending = oauth::begin(provider).await?;
+        open(&pending.url)?;
+        oauth::finish(pending, oauth::SIGN_IN_TIMEOUT).await
+    }
+
+    pub(super) async fn mail_watch(
+        &self,
+        notify: watch::Notify,
+        handle: String,
+    ) -> Result<(), MailError> {
+        let account = self.account(&handle).await?;
+        // The app asks again on every sync. After a refused password each ask
+        // started a watcher that signed in once more, so the password was tried
+        // on every sync until the account was locked.
+        if let Some(refused) = account.refused.get() {
+            return Err(refused);
+        }
+        let mut watcher = account.watcher.lock().unwrap_or_else(|e| e.into_inner());
+        // A watcher that stopped (the server has no IDLE, or the account was
+        // opened again after a refusal) leaves its finished task here. Asking
+        // again starts a new one, so the app can turn watching back on without a
+        // restart.
+        if watcher
+            .as_ref()
+            .is_none_or(|task| task.inner().is_finished())
+        {
+            *watcher = Some(tauri::async_runtime::spawn(watch::run(
+                notify,
+                handle,
+                account.settings.clone(),
+                account.refused.clone(),
+                false,
+            )));
+        }
+        Ok(())
+    }
+
+    pub(super) async fn mail_reconnect(&self, notify: watch::Notify) -> Result<(), MailError> {
+        let accounts: Vec<(String, Arc<Account>)> = self
+            .accounts
+            .lock()
+            .await
+            .iter()
+            .map(|(handle, account)| (handle.clone(), account.clone()))
+            .collect();
+        for (handle, account) in accounts {
+            for connection in [&account.session, &account.downloads] {
+                if let Ok(mut slot) = connection.slot.try_lock() {
+                    // Dropped, not logged out: the socket is probably dead.
+                    slot.take();
+                }
+            }
+            let mut watcher = account.watcher.lock().unwrap_or_else(|e| e.into_inner());
+            // A watcher that ended (refused password) stays ended: restarting it
+            // would sign in again with the same password.
+            let running = watcher
+                .as_ref()
+                .is_some_and(|task| !task.inner().is_finished());
+            if running {
+                if let Some(task) = watcher.take() {
+                    task.abort();
+                }
+                *watcher = Some(tauri::async_runtime::spawn(watch::run(
+                    notify.clone(),
+                    handle,
+                    account.settings.clone(),
+                    account.refused.clone(),
+                    true,
+                )));
+            }
+        }
+        // Calendar and contacts connections kept between requests.
+        for entry in self.davs.lock().await.values() {
+            entry.account.close_kept_connections();
+        }
+        Ok(())
+    }
+
+    pub(super) async fn mail_autoconfig(
+        &self,
+        email: String,
+    ) -> Result<Option<autoconfig::Found>, MailError> {
+        if autoconfig::split_address(&email).is_none() {
+            return Err(MailError::input("Enter your full email address first"));
+        }
+        allow(
+            &self.lookups,
+            LOOKUPS_PER_MINUTE,
+            "Too many lookups. Wait a minute and try again.",
+        )?;
+        Ok(autoconfig::find(&email, &autoconfig::Live::new()).await)
+    }
+
+    pub(super) async fn mail_route(&self, email: String) -> Result<autoconfig::Route, MailError> {
+        if autoconfig::split_address(&email).is_none() {
+            return Err(MailError::input("Enter your full email address first"));
+        }
+        allow(
+            &self.lookups,
+            LOOKUPS_PER_MINUTE,
+            "Too many lookups. Wait a minute and try again.",
+        )?;
+        Ok(autoconfig::route(&email, &autoconfig::Live::new()).await)
+    }
+
+    pub(super) async fn mail_diagnose(
+        &self,
+        target: diagnose::Target,
+    ) -> Result<diagnose::Report, MailError> {
+        allow(
+            &self.lookups,
+            LOOKUPS_PER_MINUTE,
+            "Too many checks. Wait a minute and try again.",
+        )?;
+        Ok(diagnose::check(&target).await)
+    }
+
+    pub(super) async fn oauth_refresh(
+        &self,
+        provider: String,
+        refresh_token: String,
+    ) -> Result<oauth::Tokens, MailError> {
+        let provider = oauth::provider(&provider)
+            .ok_or_else(|| MailError::input("That sign-in is not available in this build"))?;
+        if refresh_token.is_empty() || refresh_token.chars().any(|c| c.is_control()) {
+            return Err(MailError::input("The saved sign-in is not valid"));
+        }
+        self.sign_in(oauth::refresh(&provider, &refresh_token))
+            .await
+    }
+
+    pub(super) async fn mail_test(&self, imap: ImapSettings) -> Result<(), MailError> {
+        let mut session = self.sign_in(imap::login(&imap)).await?;
+        let _ = tokio::time::timeout(Duration::from_secs(5), session.logout()).await;
+        Ok(())
+    }
+
+    pub(super) async fn mail_open(&self, imap: ImapSettings) -> Result<String, MailError> {
+        // An entry whose password was refused is not handed out again: opening
+        // the account is how the user tries again, and that signs in afresh.
+        if let Some(handle) = handle_with(&*self.accounts.lock().await, |open| {
+            open.settings == imap && open.refused.get().is_none()
+        }) {
+            return Ok(handle);
+        }
+        let session = self.sign_in(imap::login(&imap)).await?;
+        let (handle, replaced) = {
+            let mut accounts = self.accounts.lock().await;
+            let replaced = take_where(&mut accounts, |open| open.settings.same_login(&imap));
+            if accounts.len() >= MAX_ACCOUNTS {
+                return Err(MailError::new("rate", "Too many accounts are connected"));
+            }
+            let handle = self.new_handle();
+            accounts.insert(
+                handle.clone(),
+                Arc::new(Account {
+                    settings: imap,
+                    session: Connection::new(Some(session)),
+                    downloads: Connection::new(None),
+                    counter: imap::ChangeCounter::default(),
+                    plain_list: std::sync::atomic::AtomicBool::new(false),
+                    watcher: StdMutex::new(None),
+                    refused: Arc::new(Refusal::default()),
+                }),
+            );
+            (handle, replaced)
+        };
+        for account in replaced {
+            close_account(account).await;
+        }
+        Ok(handle)
+    }
+
+    pub(super) async fn mail_close(&self, handle: String) -> Result<(), MailError> {
+        let account = self.accounts.lock().await.remove(&handle);
+        if let Some(account) = account {
+            close_account(account).await;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn imap_folders(
+        &self,
+        handle: String,
+    ) -> Result<Vec<imap::Folder>, MailError> {
+        let account = self.account(&handle).await?;
+        with_session!(account, |s| imap::folders(s, &account.plain_list))
+    }
+
+    pub(super) async fn imap_all_uids(
+        &self,
+        handle: String,
+        folder: String,
+    ) -> Result<imap::AllUids, MailError> {
+        let account = self.account(&handle).await?;
+        with_session!(account, |s| imap::all_uids(s, &folder))
+    }
+
+    pub(super) async fn imap_status(
+        &self,
+        handle: String,
+        folder: String,
+    ) -> Result<imap::Counts, MailError> {
+        let account = self.account(&handle).await?;
+        with_session!(account, |s| imap::status(s, &folder))
+    }
+
+    pub(super) async fn imap_rows(
+        &self,
+        handle: String,
+        folder: String,
+        page: u32,
+        limit: u32,
+    ) -> Result<imap::Page, MailError> {
+        let account = self.account(&handle).await?;
+        with_session!(account, |s| imap::rows(
+            s,
+            &folder,
+            page,
+            limit,
+            &account.counter
+        ))
+    }
+
+    pub(super) async fn imap_rows_for(
+        &self,
+        handle: String,
+        folder: String,
+        uids: Vec<u32>,
+    ) -> Result<imap::Page, MailError> {
+        let account = self.account(&handle).await?;
+        with_session!(account, |s| imap::rows_for(s, &folder, &uids))
+    }
+
+    pub(super) async fn imap_search(
+        &self,
+        handle: String,
+        folder: String,
+        query: imap::SearchQuery,
+    ) -> Result<imap::Found, MailError> {
+        let account = self.account(&handle).await?;
+        with_session!(account, |s| imap::search(s, &folder, &query))
+    }
+
+    pub(super) async fn imap_storage(
+        &self,
+        handle: String,
+    ) -> Result<Option<imap::Storage>, MailError> {
+        let account = self.account(&handle).await?;
+        with_session!(account, |s| imap::storage(s))
+    }
+
+    pub(super) async fn imap_changes(
+        &self,
+        handle: String,
+        folder: String,
+        since: String,
+    ) -> Result<Option<imap::Changes>, MailError> {
+        let account = self.account(&handle).await?;
+        with_session!(account, |s| imap::changes(
+            s,
+            &folder,
+            &since,
+            &account.counter
+        ))
+    }
+
+    pub(super) async fn imap_row(
+        &self,
+        handle: String,
+        folder: String,
+        uid: u32,
+        uid_validity: Option<u32>,
+    ) -> Result<Option<imap::Row>, MailError> {
+        let account = self.account(&handle).await?;
+        with_session!(account, |s| async {
+            imap::check_validity(s, &folder, uid_validity).await?;
+            imap::row(s, &folder, uid).await
+        })
+    }
+
+    pub(super) async fn imap_raw(
+        &self,
+        handle: String,
+        folder: String,
+        uid: u32,
+        uid_validity: Option<u32>,
+    ) -> Result<Vec<u8>, MailError> {
+        let account = self.account(&handle).await?;
+        let bytes: Option<Vec<u8>> = with_session!(downloads account, |s| async {
+            imap::check_validity(s, &folder, uid_validity).await?;
+            imap::raw(s, &folder, uid).await
+        })?;
+        bytes.ok_or_else(|| MailError::new("missing", "The message is no longer on the server"))
+    }
+
+    pub(super) async fn imap_message(
+        &self,
+        handle: String,
+        folder: String,
+        uid: u32,
+        uid_validity: Option<u32>,
+    ) -> Result<Vec<u8>, MailError> {
+        let account = self.account(&handle).await?;
+        let read: Option<lean::Read> = with_session!(account, |s| async {
+            imap::check_validity(s, &folder, uid_validity).await?;
+            lean::lean_or_whole(s, &folder, uid).await
+        })?;
+        let bytes = match read {
+            Some(lean::Read::Bytes(bytes)) => Some(bytes),
+            Some(lean::Read::Whole) => with_session!(downloads account, |s| async {
+                imap::check_validity(s, &folder, uid_validity).await?;
+                imap::raw(s, &folder, uid).await
+            })?,
+            None => None,
+        };
+        bytes.ok_or_else(|| MailError::new("missing", "The message is no longer on the server"))
+    }
+
+    pub(super) async fn imap_part(
+        &self,
+        handle: String,
+        folder: String,
+        uid: u32,
+        section: String,
+        uid_validity: Option<u32>,
+    ) -> Result<Vec<u8>, MailError> {
+        let account = self.account(&handle).await?;
+        let bytes: Option<Vec<u8>> = with_session!(downloads account, |s| async {
+            imap::check_validity(s, &folder, uid_validity).await?;
+            lean::part(s, &folder, uid, &section).await
+        })?;
+        bytes.ok_or_else(|| MailError::new("missing", "The attachment is no longer on the server"))
+    }
+
+    pub(super) async fn imap_delete(
+        &self,
+        handle: String,
+        folder: String,
+        uid: u32,
+        uid_validity: Option<u32>,
+    ) -> Result<(), MailError> {
+        let account = self.account(&handle).await?;
+        with_session!(account, |s| async {
+            imap::check_validity(s, &folder, uid_validity).await?;
+            imap::delete_message(s, &folder, uid).await
+        })
+    }
+
+    pub(super) async fn imap_store_many(
+        &self,
+        handle: String,
+        folder: String,
+        uids: Vec<u32>,
+        add: Vec<String>,
+        remove: Vec<String>,
+        uid_validity: Option<u32>,
+    ) -> Result<(), MailError> {
+        let account = self.account(&handle).await?;
+        with_session!(account, |s| async {
+            imap::check_validity(s, &folder, uid_validity).await?;
+            imap::store_many(s, &folder, &uids, &add, &remove).await
+        })
+    }
+
+    pub(super) async fn imap_move_many(
+        &self,
+        handle: String,
+        folder: String,
+        uids: Vec<u32>,
+        destination: String,
+        uid_validity: Option<u32>,
+    ) -> Result<Vec<imap::Moved>, MailError> {
+        let account = self.account(&handle).await?;
+        with_session!(once account, |s| async {
+            imap::check_validity(s, &folder, uid_validity).await?;
+            imap::move_many(s, &folder, &uids, &destination).await
+        })
+    }
+
+    pub(super) async fn imap_delete_many(
+        &self,
+        handle: String,
+        folder: String,
+        uids: Vec<u32>,
+        uid_validity: Option<u32>,
+    ) -> Result<(), MailError> {
+        let account = self.account(&handle).await?;
+        with_session!(account, |s| async {
+            imap::check_validity(s, &folder, uid_validity).await?;
+            imap::delete_many(s, &folder, &uids).await
+        })
+    }
+
+    pub(super) async fn imap_append(
+        &self,
+        handle: String,
+        folder: String,
+        flags: Vec<String>,
+        message: String,
+    ) -> Result<Option<imap::Located>, MailError> {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(message.as_bytes())
+            .map_err(|_| MailError::input("The message could not be read"))?;
+        if bytes.is_empty() || bytes.len() > MAX_APPEND_BYTES {
+            return Err(MailError::input("The message is empty or too large"));
+        }
+        let account = self.account(&handle).await?;
+        with_session!(once account, |s| imap::append(s, &folder, &flags, &bytes))
+    }
+
+    pub(super) async fn imap_create_folder(
+        &self,
+        handle: String,
+        path: String,
+    ) -> Result<(), MailError> {
+        let account = self.account(&handle).await?;
+        // Sent once: tried again after it worked, the server says the folder
+        // exists and a folder that was made is reported as an error. When the
+        // answer was lost, the folder list says whether it was made.
+        match with_session!(once account, |s| imap::create_folder(s, &path)) {
+            Err(err) if err.kind == "unconfirmed" => {
+                if with_session!(account, |s| imap::folder_listed(s, &path))? {
+                    Ok(())
+                } else {
+                    with_session!(once account, |s| imap::create_folder(s, &path))
+                }
+            }
+            done => done,
+        }
+    }
+
+    pub(super) async fn imap_rename_folder(
+        &self,
+        handle: String,
+        from: String,
+        to: String,
+    ) -> Result<(), MailError> {
+        let account = self.account(&handle).await?;
+        // Sent once, as creating a folder is.
+        match with_session!(once account, |s| imap::rename_folder(s, &from, &to)) {
+            Err(err) if err.kind == "unconfirmed" => {
+                let old_there = with_session!(account, |s| imap::folder_listed(s, &from))?;
+                let new_there = with_session!(account, |s| imap::folder_listed(s, &to))?;
+                match (old_there, new_there) {
+                    (false, true) => Ok(()),
+                    (true, false) => {
+                        with_session!(once account, |s| imap::rename_folder(s, &from, &to))
+                    }
+                    _ => Err(err),
+                }
+            }
+            done => done,
+        }
+    }
+
+    pub(super) async fn imap_delete_folder(
+        &self,
+        handle: String,
+        path: String,
+    ) -> Result<(), MailError> {
+        let account = self.account(&handle).await?;
+        // Sent once, as creating a folder is.
+        match with_session!(once account, |s| imap::delete_folder(s, &path)) {
+            Err(err) if err.kind == "unconfirmed" => {
+                if with_session!(account, |s| imap::folder_listed(s, &path))? {
+                    with_session!(once account, |s| imap::delete_folder(s, &path))
+                } else {
+                    Ok(())
+                }
+            }
+            done => done,
+        }
+    }
+
+    pub(super) async fn sieve_list(&self, handle: String) -> Result<sieve::Listing, MailError> {
+        let account = self.account(&handle).await?;
+        self.sign_in(sieve::list(&account.settings)).await
+    }
+
+    pub(super) async fn sieve_read(
+        &self,
+        handle: String,
+        name: String,
+    ) -> Result<String, MailError> {
+        let account = self.account(&handle).await?;
+        self.sign_in(sieve::read(&account.settings, &name)).await
+    }
+
+    pub(super) async fn sieve_save(
+        &self,
+        handle: String,
+        name: String,
+        content: String,
+        activate: bool,
+    ) -> Result<(), MailError> {
+        let account = self.account(&handle).await?;
+        self.sign_in(sieve::save(&account.settings, &name, &content, activate))
+            .await
+    }
+
+    pub(super) async fn sieve_delete(&self, handle: String, name: String) -> Result<(), MailError> {
+        let account = self.account(&handle).await?;
+        self.sign_in(sieve::delete(&account.settings, &name)).await
+    }
+
+    pub(super) async fn smtp_test(&self, smtp: smtp::SmtpSettings) -> Result<(), MailError> {
+        self.sign_in(smtp::test(&smtp)).await
+    }
+
+    pub(super) async fn smtp_open(&self, smtp: smtp::SmtpSettings) -> Result<String, MailError> {
+        self.open_sender(smtp).await
+    }
+
+    pub(super) async fn smtp_close(&self, handle: String) -> Result<(), MailError> {
+        self.senders.lock().await.remove(&handle);
+        Ok(())
+    }
+
+    pub(super) async fn smtp_send(
+        &self,
+        handle: String,
+        from: String,
+        recipients: Vec<String>,
+        message: String,
+    ) -> Result<(), MailError> {
+        let settings = self
+            .senders
+            .lock()
+            .await
+            .get(&handle)
+            .cloned()
+            .ok_or_else(|| MailError::new("handle", "This account is not connected"))?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(message.as_bytes())
+            .map_err(|_| MailError::input("The message could not be read"))?;
+        if bytes.is_empty() || bytes.len() > MAX_APPEND_BYTES {
+            return Err(MailError::input("The message is empty or too large"));
+        }
+        self.note_send()?;
+        smtp::send(&settings, &from, &recipients, &bytes).await
+    }
+
+    pub(super) async fn dav_autoconfig(
+        &self,
+        email: String,
+    ) -> Result<Option<autoconfig::DavFound>, MailError> {
+        if autoconfig::split_address(&email).is_none() {
+            return Err(MailError::input("Enter your full email address first"));
+        }
+        allow(
+            &self.lookups,
+            LOOKUPS_PER_MINUTE,
+            "Too many lookups. Wait a minute and try again.",
+        )?;
+        Ok(autoconfig::find_dav(&email, &autoconfig::Live::new()).await)
+    }
+
+    pub(super) async fn dav_test(&self, dav: dav::DavSettings) -> Result<dav::Found, MailError> {
+        Ok(self
+            .sign_in(dav::discover(&dav, dav::connect_for(&dav), None))
+            .await?
+            .found())
+    }
+
+    pub(super) async fn dav_open(
+        &self,
+        dav: dav::DavSettings,
+        kind: dav::Kind,
+    ) -> Result<DavOpened, MailError> {
+        {
+            let davs = self.davs.lock().await;
+            let same = |open: &DavEntry| open.kind == kind && open.settings == dav;
+            if let Some(handle) = handle_with(&davs, same) {
+                let found = davs[&handle].account.found();
+                return Ok(DavOpened { handle, found });
+            }
+        }
+        let account = self
+            .sign_in(dav::discover(&dav, dav::connect_for(&dav), Some(kind)))
+            .await?;
+        let found = account.found();
+        let mut davs = self.davs.lock().await;
+        take_where(&mut davs, |open| {
+            open.kind == kind
+                && open.settings.url == dav.url
+                && open.settings.username == dav.username
+        });
+        if davs.len() >= MAX_ACCOUNTS {
+            return Err(MailError::new("rate", "Too many accounts are connected"));
+        }
+        let handle = self.new_handle();
+        davs.insert(
+            handle.clone(),
+            DavEntry {
+                settings: dav,
+                kind,
+                account: Arc::new(account),
+            },
+        );
+        Ok(DavOpened { handle, found })
+    }
+
+    pub(super) async fn dav_close(&self, handle: String) -> Result<(), MailError> {
+        self.davs.lock().await.remove(&handle);
+        Ok(())
+    }
+
+    pub(super) async fn dav_collections(
+        &self,
+        handle: String,
+        kind: dav::Kind,
+    ) -> Result<Vec<dav::Collection>, MailError> {
+        self.dav(&handle).await?.collections(kind).await
+    }
+
+    pub(super) async fn dav_changes(
+        &self,
+        handle: String,
+        kind: dav::Kind,
+        href: String,
+        token: Option<String>,
+    ) -> Result<dav::Changes, MailError> {
+        self.dav(&handle)
+            .await?
+            .changes(kind, &href, token.as_deref())
+            .await
+    }
+
+    pub(super) async fn dav_get(
+        &self,
+        handle: String,
+        kind: dav::Kind,
+        collection: String,
+        hrefs: Vec<String>,
+    ) -> Result<Vec<dav::Fetched>, MailError> {
+        self.dav(&handle)
+            .await?
+            .get(kind, &collection, &hrefs)
+            .await
+    }
+
+    pub(super) async fn dav_put(
+        &self,
+        handle: String,
+        kind: dav::Kind,
+        href: String,
+        data: String,
+        etag: Option<String>,
+    ) -> Result<Option<String>, MailError> {
+        if data.is_empty() || data.len() > MAX_APPEND_BYTES {
+            return Err(MailError::input("The item is empty or too large"));
+        }
+        self.dav(&handle).await?.put(kind, &href, data, etag).await
+    }
+
+    pub(super) async fn dav_delete(
+        &self,
+        handle: String,
+        kind: dav::Kind,
+        href: String,
+        etag: String,
+    ) -> Result<(), MailError> {
+        self.dav(&handle).await?.delete(kind, &href, etag).await
+    }
+
+    pub(super) async fn dav_create_calendar(
+        &self,
+        handle: String,
+        href: String,
+        name: String,
+        color: Option<String>,
+    ) -> Result<(), MailError> {
+        self.dav(&handle)
+            .await?
+            .create_calendar(&href, &name, color.as_deref())
+            .await
+    }
+
+    pub(super) async fn dav_create_address_book(
+        &self,
+        handle: String,
+        href: String,
+        name: String,
+    ) -> Result<(), MailError> {
+        self.dav(&handle)
+            .await?
+            .create_address_book(&href, &name)
+            .await
+    }
+
+    pub(super) async fn dav_delete_collection(
+        &self,
+        handle: String,
+        kind: dav::Kind,
+        href: String,
+    ) -> Result<(), MailError> {
+        self.dav(&handle)
+            .await?
+            .delete_collection(kind, &href)
+            .await
+    }
+
+    pub(super) async fn dav_set_property(
+        &self,
+        handle: String,
+        kind: dav::Kind,
+        href: String,
+        property: String,
+        value: Option<String>,
+    ) -> Result<(), MailError> {
+        self.dav(&handle)
+            .await?
+            .set_property(kind, &href, &property, value.as_deref())
+            .await
+    }
 }
 
 #[cfg(test)]
@@ -1634,6 +2178,38 @@ mod tests {
                 .sign_in(async { Err::<(), _>(MailError::new("auth", "no")) })
                 .await;
             assert_eq!(failed.unwrap_err().kind, "auth");
+        }
+        let refused = state.sign_in(async { Ok::<_, MailError>(()) }).await;
+        assert_eq!(refused.unwrap_err().kind, "rate");
+    }
+
+    #[tokio::test]
+    async fn being_offline_does_not_use_up_the_sign_ins() {
+        let state = MailState::default();
+        let offline = || async { Err::<(), _>(MailError::new("dns", "no such name")) };
+        // Every account's first sign-in while the computer is offline.
+        for _ in 0..SIGN_INS_PER_MINUTE * 3 {
+            assert_eq!(state.sign_in(offline()).await.unwrap_err().kind, "dns");
+        }
+        // Back online: the sign-ins go through.
+        assert!(state
+            .sign_in(async { Ok::<_, MailError>(()) })
+            .await
+            .is_ok());
+        // Names cannot be looked up without end either.
+        for _ in SIGN_INS_PER_MINUTE * 3..NAMES_NOT_FOUND_PER_MINUTE {
+            assert_eq!(state.sign_in(offline()).await.unwrap_err().kind, "dns");
+        }
+        assert_eq!(state.sign_in(offline()).await.unwrap_err().kind, "rate");
+    }
+
+    #[tokio::test]
+    async fn a_server_that_was_reached_and_did_not_answer_still_counts() {
+        let state = MailState::default();
+        for _ in 0..SIGN_INS_PER_MINUTE {
+            let _ = state
+                .sign_in(async { Err::<(), _>(MailError::timeout("connecting")) })
+                .await;
         }
         let refused = state.sign_in(async { Ok::<_, MailError>(()) }).await;
         assert_eq!(refused.unwrap_err().kind, "rate");

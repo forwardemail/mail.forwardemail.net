@@ -24,7 +24,10 @@ vi.mock('../../src/utils/storage', () => ({
   Local: { get: vi.fn((key: string) => (key === 'email' ? h.activeEmail : null)) },
   Accounts: { getAll: () => h.accounts },
 }));
-vi.mock('../../src/utils/platform.js', () => ({ isTauriDesktop: false }));
+vi.mock('../../src/utils/platform.js', () => ({
+  isTauriDesktop: false,
+  isTauriMobile: false,
+}));
 vi.mock('../../src/utils/remote', () => ({
   getRequestTimeout: () => 60_000,
   Remote: { request: (...a: unknown[]) => h.remoteRequest(...a) },

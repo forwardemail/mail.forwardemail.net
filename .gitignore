@@ -1,4 +1,7 @@
 dist
+dist-extension
+extension/.wxt
+extension/.output
 node_modules
 coverage
 playwright-report

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Forward Email</title>
+    <meta name="manifest.type" content="action" />
+    <style>
+      body {
+        font:
+          14px/1.45 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: 16px;
+        width: 300px;
+        color: #111;
+        background: #fff;
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0 0 8px;
+      }
+      p {
+        margin: 0 0 10px;
+      }
+      a {
+        color: #1a56db;
+      }
+      .ok {
+        color: #0a7a35;
+      }
+      .missing {
+        color: #a14b00;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          color: #eee;
+          background: #1c1c1e;
+        }
+        a {
+          color: #8ab4ff;
+        }
+        .ok {
+          color: #5fd38a;
+        }
+        .missing {
+          color: #ffb05c;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Forward Email</h1>
+    <p id="status" role="status">Looking for the Forward Email app…</p>
+    <p id="next"></p>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

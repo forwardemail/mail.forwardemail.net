@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   knownOpaqueFrameSupport,
+  opaqueFrameSupportConfirmed,
   probeOpaqueFrameSupport,
   resetFrameIsolationProbeForTests,
 } from '../../src/utils/frame-isolation-probe';
@@ -80,6 +81,29 @@ describe('probeOpaqueFrameSupport', () => {
     expect(sessionStorage.getItem('fe_opaque_frame_support')).toBe('1');
     await expect(probeOpaqueFrameSupport(500)).resolves.toBe(true);
     expect(document.querySelector('iframe[aria-hidden="true"]')).toBeNull();
+  });
+
+  it('tells a screen that was told no when the late ready comes', async () => {
+    vi.useFakeTimers();
+    const result = probeOpaqueFrameSupport(500);
+    const frame = probeFrame();
+    const token = frame.srcdoc.match(/data-fe-token="([^"]+)"/)?.[1] || '';
+    loaded(frame);
+    vi.advanceTimersByTime(600);
+    await expect(result).resolves.toBe(false);
+
+    let told = false;
+    void opaqueFrameSupportConfirmed().then(() => {
+      told = true;
+    });
+    await Promise.resolve();
+    expect(told).toBe(false);
+
+    postReady(frame, token);
+    await Promise.resolve();
+    expect(told).toBe(true);
+    // and at once for whoever asks after that
+    await expect(opaqueFrameSupportConfirmed()).resolves.toBeUndefined();
   });
 
   it('stops waiting for a late ready after a while', async () => {

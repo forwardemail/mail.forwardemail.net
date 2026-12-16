@@ -115,7 +115,7 @@ fn signs_in_to_imap_and_finds_the_usual_folders() {
         let mut session = imap::login(&imap_settings())
             .await
             .unwrap_or_else(|e| fail("IMAP sign-in", e));
-        let folders = imap::folders(&mut session)
+        let folders = imap::folders(&mut session, &Default::default())
             .await
             .unwrap_or_else(|e| fail("listing folders", e));
         assert!(folders.iter().any(|f| f.path == "INBOX"), "no INBOX");

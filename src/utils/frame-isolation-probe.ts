@@ -4,10 +4,16 @@
  * The email body renders in a sandboxed srcdoc iframe. Without
  * allow-same-origin its document has an opaque origin, so script that got past
  * the sanitizer and the frame CSP could not reach the app or its native
- * bridge. Recent engines (WebView2, WebKitGTK on Ubuntu 24.04, WKWebView on
- * macOS 26) run the frame's runtime that way. Older WebKit does not: on macOS
- * 15 and Ubuntu 22.04 the runtime never reports in, so the frame keeps a
- * default height and links in it do nothing.
+ * bridge. WebView2 and current WebKit run the frame's runtime that way.
+ *
+ * The frame inherits the app's policy, and from an opaque origin WebKit
+ * matches 'self' against nothing when the app is on tauri://localhost (or on
+ * a port of its own): the runtime was refused ("Refused to load
+ * tauri://localhost/email-iframe.js"), never reported in, and the frame kept
+ * a default height with dead links. That was WebKitGTK up to 2.50 and Safari
+ * 17 to 26. So tauri.conf.json names the runtime by URL, which they accept.
+ * An engine older than those may still not run it, which is what the probe
+ * is for.
  *
  * So the engine is asked once per session. A hidden opaque-origin frame loads
  * the same runtime the email frame uses and must say it is ready. If it does,
@@ -33,7 +39,7 @@
  * Windows start that sometimes took longer than the time allowed.
  */
 import { buildIframeSrcdoc } from './iframe-srcdoc';
-import { isTauriDesktop, nativePlatform } from './platform.js';
+import { isTauri, nativePlatform } from './platform.js';
 import { imapSettingsFor, signedInEmails } from '../backends/imap-account';
 import { smtpSettingsFor } from '../backends/smtp-account';
 import { davServerFor } from '../backends/dav-account';
@@ -47,6 +53,8 @@ const LOAD_CEILING_MS = 15000;
 
 let pending: Promise<boolean> | null = null;
 let known: boolean | null = null;
+// Callers told no that want to hear a late yes
+let waiting: Array<() => void> = [];
 
 function readSession(): boolean | null {
   try {
@@ -64,6 +72,19 @@ function rememberSupported(): void {
   } catch {
     // the probe just runs again next time
   }
+  for (const tell of waiting.splice(0)) tell();
+}
+
+/**
+ * Resolves once the engine has said yes. For a screen that was told no by a
+ * probe that ran out of time: a late yes is taken (see above), and this is
+ * how that screen hears of it without being opened again.
+ */
+export function opaqueFrameSupportConfirmed(): Promise<void> {
+  return new Promise((resolve) => {
+    if (known === true) resolve();
+    else waiting.push(resolve);
+  });
 }
 
 /** The answer if already known this session, else null. */
@@ -160,9 +181,11 @@ export function probeOpaqueFrameSupport(timeoutMs = PROBE_TIMEOUT_MS): Promise<b
  * send as the user, add a forwarding filter. So those devices never get that
  * frame. Custom servers are only offered where the probe said yes, so an
  * opaque frame works there; a slow start only delays the runtime's ready.
+ * The same on a phone: with such an account its email frames are opaque,
+ * and swipes across an email come from the frame's own script.
  */
 export function emailFrameMustBeOpaque(): boolean {
-  if (!isTauriDesktop) return false;
+  if (!isTauri) return false;
   // (none while the list is sealed by App Lock: no email is shown then)
   return signedInEmails().some((email) =>
     Boolean(
@@ -178,6 +201,7 @@ export function emailFrameMustBeOpaque(): boolean {
 export function resetFrameIsolationProbeForTests(): void {
   pending = null;
   known = null;
+  waiting = [];
   try {
     sessionStorage.removeItem(SESSION_KEY);
   } catch {

@@ -4,7 +4,8 @@
  * OAuth) all go through here.
  */
 
-import { isTauriDesktop } from '../utils/platform.js';
+import { isTauri } from '../utils/platform.js';
+import { extensionPresent, invokeExtension, onExtensionClosed } from './engine-extension';
 
 /**
  * kind: auth, tls, timeout, network, dns, refused, closed, local, rate, server,
@@ -63,32 +64,74 @@ export function onMailEngineReset(reset: () => void): void {
   resetHooks.push(reset);
 }
 
+/**
+ * The engine is in the desktop and phone apps, and in a browser with the
+ * Forward Email extension (engine-extension.ts). A browser without the
+ * extension has none.
+ */
 export const mailEngineAvailable = (): boolean =>
-  Boolean(invokeOverride) || Boolean(isTauriDesktop);
+  Boolean(invokeOverride) || Boolean(isTauri) || extensionPresent();
+
+/** Where the extension and the app it needs are downloaded, and how to set them up. */
+export const ENGINE_HELP_URL =
+  'https://github.com/forwardemail/mail.forwardemail.net/blob/main/docs/browser-extension.md';
+
+/** Whether the engine here is the browser extension's, not the desktop app's. */
+export const mailEngineIsExtension = (): boolean =>
+  !invokeOverride && !isTauri && extensionPresent();
 
 let enabled: Promise<boolean> | null = null;
 onMailEngineReset(() => {
   enabled = null;
 });
+// The extension restarted and its engine forgot every account: the handles
+// kept by the modules that use the engine are dropped, as when a test swaps
+// the engine, and the next command signs in again.
+onExtensionClosed(() => resetHooks.forEach((reset) => reset()));
 
 /**
  * Whether this app has the mail engine and this window may use it. Every
  * desktop build does, in its main window. A build from before custom
  * servers were released refuses every engine command, and where the answer
- * is no, nothing that leads to one is offered.
+ * is no, nothing that leads to one is offered. In a browser the answer is
+ * no when the extension is there and the desktop app it talks to is not
+ * (see `mailEngineMissingApp`).
  */
 export function mailEngineEnabled(): Promise<boolean> {
   if (!mailEngineAvailable()) return Promise.resolve(false);
-  enabled ??= invokeEngine<unknown>('mail_enabled', {}).then(
+  const asking = (enabled ??= invokeEngine<unknown>('mail_enabled', {}).then(
     (answer) => answer === true,
-    () => false,
-  );
-  return enabled;
+    (err) => {
+      // The app the extension talks to was not there this time. It may be
+      // by the next look (the user just installed it), so that is not kept.
+      if (err instanceof MailEngineError && (err.kind === 'nohost' || err.kind === 'extension')) {
+        if (enabled === asking) enabled = null;
+      }
+      return false;
+    },
+  ));
+  return asking;
+}
+
+/**
+ * True in a browser where the extension is installed and the Forward Email
+ * app it gets its engine from is not installed, or was never opened. The
+ * sign-in form then says so instead of offering nothing.
+ */
+export async function mailEngineMissingApp(): Promise<boolean> {
+  if (!mailEngineIsExtension()) return false;
+  try {
+    await invokeEngine<unknown>('mail_enabled', {});
+    return false;
+  } catch (err) {
+    return err instanceof MailEngineError && err.kind === 'nohost';
+  }
 }
 
 export async function invokeEngine<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
   try {
     if (invokeOverride) return (await invokeOverride(cmd, args)) as T;
+    if (!isTauri && extensionPresent()) return (await invokeExtension(cmd, args)) as T;
     const { invoke } = await import('@tauri-apps/api/core');
     return await invoke<T>(cmd, args);
   } catch (err) {

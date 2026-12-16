@@ -25,7 +25,10 @@ vi.mock('../../src/utils/storage', () => ({
       })),
   },
 }));
-vi.mock('../../src/utils/platform.js', () => ({ isTauriDesktop: false }));
+vi.mock('../../src/utils/platform.js', () => ({
+  isTauriDesktop: false,
+  isTauriMobile: false,
+}));
 
 import { setMailEngineForTests } from '../../src/backends/imap-engine';
 import { getMailBackend, resetMailBackendsForTests } from '../../src/backends';

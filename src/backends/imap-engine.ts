@@ -13,6 +13,7 @@ import {
   MailEngineError,
   onMailEngineReset,
 } from './engine-bridge';
+import { syncBackgroundAccounts } from './mail-background';
 import { imapSettingsFor, type ImapSettings } from './imap-account';
 import { forgetAccessToken, withCredentials } from './oauth';
 
@@ -99,6 +100,9 @@ function handleFor(account: string): Promise<string> {
       invokeEngine<string>('mail_open', { imap: settings }),
     );
     handles.set(key, pending);
+    // Signed in, perhaps with a new password: the phone's own background
+    // look is handed the accounts as they are now (mail-background.ts).
+    void pending.then(syncBackgroundAccounts, () => {});
     // A failed sign-in is not kept as the handle, so the next call tries
     // again; a refused password is remembered so that nothing does.
     pending.catch((err) => {
@@ -173,6 +177,9 @@ export async function closeMailAccount(account: string): Promise<void> {
   } catch {
     // Nothing to close.
   }
+  // Signed out or given another password: the phone's background look must
+  // not keep the old one.
+  syncBackgroundAccounts();
 }
 
 /** Sign every account out of the engine. For when the app locks. */

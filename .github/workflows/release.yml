@@ -303,6 +303,78 @@ jobs:
       ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
+  # ── 2d. Build the browser extension ────────────────────────────────────
+  # The extension that gives webmail in a browser the desktop app's mail
+  # engine (extension/, docs/browser-extension.md). One archive per browser
+  # family, attached to the release like every other build.
+  build-extension:
+    needs: [create-release, e2e-webview, ci-gate]
+    if: ${{ !cancelled()
+      && needs.create-release.result == 'success'
+      && needs.e2e-webview.result == 'success'
+      && needs.ci-gate.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: v${{ needs.create-release.outputs.version }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      # No `cache: pnpm`: what is installed here goes into what is published,
+      # and a cache can be written by any job that runs on main.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - name: Build the extension archives
+        env:
+          VERSION: ${{ needs.create-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          pnpm extension:zip
+          for kind in chrome firefox; do
+            archive="dist-extension/forward-email-extension-${VERSION}-${kind}.zip"
+            test -s "$archive"
+            # A released extension runs on the webmail and nowhere else: a
+            # developer's build also runs on localhost, where any program
+            # can serve a page.
+            pages="$(unzip -p "$archive" manifest.json | jq -c '[.content_scripts[].matches[]] | unique')"
+            if [[ "$pages" != '["https://mail.forwardemail.net/*"]' ]]; then
+              echo "::error::${archive} would run on ${pages}"
+              exit 1
+            fi
+            permissions="$(unzip -p "$archive" manifest.json | jq -c '.permissions')"
+            if [[ "$permissions" != '["nativeMessaging"]' ]]; then
+              echo "::error::${archive} asks for ${permissions}"
+              exit 1
+            fi
+          done
+      - name: Resolve release ID (prefer published over draft)
+        id: resolve_release
+        uses: ./.github/actions/resolve-release
+        with:
+          tag: v${{ needs.create-release.outputs.version }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upload the Chromium archive
+        uses: ./.github/actions/upload-release-asset
+        with:
+          release-id: ${{ steps.resolve_release.outputs.release_id }}
+          path: dist-extension/forward-email-extension-${{ needs.create-release.outputs.version }}-chrome.zip
+          content-type: application/zip
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upload the Firefox archive
+        uses: ./.github/actions/upload-release-asset
+        with:
+          release-id: ${{ steps.resolve_release.outputs.release_id }}
+          path: dist-extension/forward-email-extension-${{ needs.create-release.outputs.version }}-firefox.zip
+          content-type: application/zip
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
   # ── 3. Generate checksums (best-effort) ────────────────────────────────
   # Resolves the target release fresh here — build-desktop/build-mobile
   # resolve at upload time with the same "prefer published over draft" logic,
@@ -311,7 +383,7 @@ jobs:
     # build-cli is listed so its assets exist before hashing (the CLI's
     # installers and self-updater verify against SHA256SUMS.txt); like mobile
     # it does not gate the checksums themselves.
-    needs: [create-release, build-desktop, build-mobile, build-cli]
+    needs: [create-release, build-desktop, build-mobile, build-cli, build-extension]
     if: always() && needs.build-desktop.result == 'success'
     runs-on: ubuntu-latest
     # (the signing key of the "Sign checksums" step is a secret of this

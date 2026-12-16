@@ -1,4 +1,6 @@
 dist
+dist-extension
+extension/.wxt
 node_modules
 coverage
 pnpm-lock.yaml

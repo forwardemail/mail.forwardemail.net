@@ -232,10 +232,22 @@ schemes, so no `assetlinks.json` file is needed. `MainActivity` is the only expo
 the FileProvider is not exported. The merged manifest is generated at build time; check it before
 answering Play's Advertising ID question.
 
+For accounts on other mail providers the user can have new mail announced while the app is in the
+background (Settings → General → **New mail in the background**, off by default). That adds
+`FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_SPECIAL_USE` and a `specialUse` foreground service
+(`WatchService`), started only when the user picks **Keep a connection open**. Play asks for a
+foreground service declaration for it in the Play Console (App content → Foreground service
+permissions): the use is holding an IMAP IDLE connection to the user's own mail server so new mail
+is announced without a push service, and the review video should show the setting being turned on
+and the permanent notification. `dataSync` is not used because Android 15 stops such a service
+after six hours a day. The periodic check uses WorkManager, which adds `ACCESS_NETWORK_STATE`.
+
 **iOS:** `NSPhotoLibraryUsageDescription` (image picker), `NSCameraUsageDescription` (QR pairing
 and photos taken from the attach picker), `NSMicrophoneUsageDescription` (sound for videos taken
 from the attach picker), the `PrivacyInfo.xcprivacy` manifest, and the iOS-only `aps-environment`
-entitlement for APNs.
+entitlement for APNs. `UIBackgroundModes` has `remote-notification` and `fetch`, the second for the
+background refresh that looks for new mail on other providers when the user turned it on
+(`BGTaskSchedulerPermittedIdentifiers` lists its one task).
 `NSLocalNetworkUsageDescription` is in development builds only. Custom-scheme deep links do not
 require Associated Domains.
 

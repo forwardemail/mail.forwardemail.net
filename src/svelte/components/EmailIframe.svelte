@@ -104,14 +104,16 @@
   // - themeVersion: recreate on theme change
   // - plainText: recreate to re-measure height for the new rendering mode
   // Whether the email document can have an opaque origin here. Web: yes.
-  // Tauri mobile: not yet (see the comment on the iframe). Tauri desktop:
-  // always, when an account has given the mail engine its credentials
-  // (emailFrameMustBeOpaque); otherwise what the once-per-session probe
-  // found, null while it runs, when the frame is opaque and is rebuilt if
-  // the engine turns out not to support that.
+  // In the apps: always, when an account has given the mail engine its
+  // credentials (emailFrameMustBeOpaque; such an account is only offered
+  // where the probe passed). Otherwise, on a phone the frame keeps the
+  // app's origin as before (see the comment on the iframe), and on desktop
+  // it is what the once-per-session probe found, null while it runs, when
+  // the frame is opaque and is rebuilt if the engine turns out not to
+  // support that.
   let opaqueSupported = $state<boolean | null>(
     isTauriMobile
-      ? false
+      ? emailFrameMustBeOpaque()
       : isTauriDesktop
         ? emailFrameMustBeOpaque() || knownOpaqueFrameSupport()
         : true,

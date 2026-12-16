@@ -4,7 +4,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../src/utils/platform.js', () => ({ isTauriDesktop: true }));
+const platform = vi.hoisted(() => ({ phone: false }));
+vi.mock('../../src/utils/platform.js', () => ({
+  isTauriDesktop: true,
+  get isTauriMobile() {
+    return platform.phone;
+  },
+}));
 
 import { setMailEngineForTests } from '../../src/backends/engine-bridge';
 import { startEngineWakeWatch, stopEngineWakeWatchForTests } from '../../src/backends/engine-wake';
@@ -20,6 +26,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  platform.phone = false;
   stopEngineWakeWatchForTests();
   setMailEngineForTests(null);
   vi.useRealTimers();
@@ -64,5 +71,46 @@ describe('waking the mail engine', () => {
     window.dispatchEvent(new Event('online'));
     await vi.advanceTimersByTimeAsync(0);
     expect(reconnects).toBe(1);
+  });
+});
+
+describe('a phone app coming back to the front', () => {
+  const show = (state: 'hidden' | 'visible') => {
+    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  afterEach(() => show('visible'));
+
+  it('starts the engine afresh at once after time in the background', async () => {
+    platform.phone = true;
+    startEngineWakeWatch();
+    show('hidden');
+    // Suspended: the clock moves on and no timer fires.
+    vi.setSystemTime(Date.now() + 3 * 60_000);
+    show('visible');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reconnects).toBe(1);
+    // The tick that follows sees the same gap and does not ask again.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(reconnects).toBe(1);
+  });
+
+  it('leaves the connections alone after a glance away', async () => {
+    platform.phone = true;
+    startEngineWakeWatch();
+    show('hidden');
+    vi.setSystemTime(Date.now() + 3_000);
+    show('visible');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(reconnects).toBe(0);
+  });
+
+  it('is not how a computer tells: a window out of sight keeps its connections', async () => {
+    startEngineWakeWatch();
+    show('hidden');
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    show('visible');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(reconnects).toBe(0);
   });
 });

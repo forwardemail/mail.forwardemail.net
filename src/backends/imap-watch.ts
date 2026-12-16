@@ -11,6 +11,8 @@
 
 import { isActiveAccount } from '../utils/account-scope';
 import { accountForMailHandle } from './imap-engine';
+import { mailEngineIsExtension } from './engine-bridge';
+import { onExtensionEvent } from './engine-extension';
 import { startEngineWakeWatch } from './engine-wake';
 import { ImapBackend } from './imap';
 import { getMailBackend } from './index';
@@ -238,6 +240,13 @@ export async function handleMailChanged(payload: unknown): Promise<void> {
 }
 
 function listen(): Promise<void> {
+  // In a browser the engine's news comes through the extension.
+  if (!listening && mailEngineIsExtension()) {
+    onExtensionEvent((event, payload) => {
+      if (event === 'mail:changed') void handleMailChanged(payload);
+    });
+    listening = Promise.resolve();
+  }
   if (!listening) {
     listening = import('@tauri-apps/api/event')
       .then(({ listen: on }) =>

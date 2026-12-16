@@ -21,7 +21,6 @@
   import { Checkbox } from '$lib/components/ui/checkbox';
   import * as Card from '$lib/components/ui/card';
   import ConfirmRemoveDialog from './ConfirmRemoveDialog.svelte';
-  import { isTauriDesktop } from '../../utils/platform.js';
   import { probeOpaqueFrameSupport } from '../../utils/frame-isolation-probe';
   import { imapSettingsFor, type ImapSettings } from '../../backends/imap-account';
   import {
@@ -42,7 +41,7 @@
   import { resetContactsBackend } from '../../backends/contacts';
   import { davErrorText } from '../../backends/dav-errors';
   import { capabilitiesVersion } from '../../backends/capabilities';
-  import { mailEngineEnabled } from '../../backends/engine-bridge';
+  import { mailEngineAvailable, mailEngineEnabled } from '../../backends/engine-bridge';
 
   interface Props {
     account: string;
@@ -83,8 +82,9 @@
   const other = $derived<DavKind>(kind === 'calendar' ? 'contacts' : 'calendar');
   const t = $derived(TEXT[kind]);
 
-  let allowed = $state<boolean | null>(isTauriDesktop ? null : false);
-  if (isTauriDesktop) {
+  // The desktop app, or a browser with the Forward Email extension.
+  let allowed = $state<boolean | null>(mailEngineAvailable() ? null : false);
+  if (mailEngineAvailable()) {
     Promise.all([mailEngineEnabled(), probeOpaqueFrameSupport()])
       .then(([enabled, supported]) => {
         allowed = enabled && supported;

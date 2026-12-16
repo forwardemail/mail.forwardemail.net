@@ -12,7 +12,6 @@ use std::time::Duration;
 use async_imap::imap_proto::Response;
 use async_imap::types::UnsolicitedResponse;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
 
 use super::command;
 use super::error::MailError;
@@ -22,15 +21,20 @@ use super::Refusal;
 /// How long to stay parked before asking again. Servers drop an idle
 /// connection after about half an hour, and a connection that died while the
 /// computer slept is only noticed when this runs out.
-const IDLE_FOR: Duration = Duration::from_secs(5 * 60);
-const FIRST_RETRY: Duration = Duration::from_secs(5);
-const LAST_RETRY: Duration = Duration::from_secs(5 * 60);
+pub(super) const IDLE_FOR: Duration = Duration::from_secs(5 * 60);
+pub(super) const FIRST_RETRY: Duration = Duration::from_secs(5);
+pub(super) const LAST_RETRY: Duration = Duration::from_secs(5 * 60);
 
 pub const CHANGED_EVENT: &str = "mail:changed";
 
+/// Where a watcher says that an account's inbox changed: the main window in
+/// the desktop app, the browser extension in its host (host.rs). Given the
+/// account's handle and whether only flags changed.
+pub type Notify = Arc<dyn Fn(Changed<'_>) + Send + Sync>;
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Changed<'a> {
+pub struct Changed<'a> {
     handle: &'a str,
     folder: &'a str,
     /// Only flags changed: nothing arrived and nothing left. Often the
@@ -164,17 +168,12 @@ fn flags_only(all: &[Said]) -> Option<bool> {
     (!heard.is_empty()).then(|| heard.iter().all(|s| *s == Said::Flags))
 }
 
-fn tell(app: &AppHandle, handle: &str, flags_only: bool) {
-    // Only the main window: it is the one allowed to use the mail commands.
-    let _ = app.emit_to(
-        "main",
-        CHANGED_EVENT,
-        Changed {
-            handle,
-            folder: "INBOX",
-            flags_only,
-        },
-    );
+fn tell(notify: &Notify, handle: &str, flags_only: bool) {
+    notify(Changed {
+        handle,
+        folder: "INBOX",
+        flags_only,
+    });
 }
 
 enum End {
@@ -183,7 +182,7 @@ enum End {
 }
 
 async fn watch(
-    app: &AppHandle,
+    notify: &Notify,
     handle: &str,
     settings: &ImapSettings,
     refused: &Refusal,
@@ -200,7 +199,7 @@ async fn watch(
     while session.unsolicited_responses.try_recv().is_ok() {}
     // Back after a dropped connection: whatever arrived meanwhile was missed.
     if *was_connected {
-        tell(app, handle, false);
+        tell(notify, handle, false);
     }
     *was_connected = true;
 
@@ -209,7 +208,7 @@ async fn watch(
         // A full round trip worked, so the next failure starts from a short wait.
         *retry = FIRST_RETRY;
         if let Some(flags_only) = flags_only(&heard) {
-            tell(app, handle, flags_only);
+            tell(notify, handle, flags_only);
         }
     }
 }
@@ -225,7 +224,7 @@ async fn watch(
 /// watcher after the computer woke or the network changed), so the first
 /// successful look at the inbox is announced as a change.
 pub async fn run(
-    app: AppHandle,
+    notify: Notify,
     handle: String,
     settings: ImapSettings,
     refused: Arc<Refusal>,
@@ -235,7 +234,7 @@ pub async fn run(
     let mut retry = FIRST_RETRY;
     loop {
         match watch(
-            &app,
+            &notify,
             &handle,
             &settings,
             &refused,

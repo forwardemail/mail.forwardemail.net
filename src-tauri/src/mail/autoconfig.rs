@@ -2,14 +2,25 @@
 //!
 //! The places asked, in order, stopping at the first that answers:
 //!
-//! 1. the domain's own settings file, `https://autoconfig.<domain>/mail/config-v1.1.xml`
+//! 1. the domain's own settings file, at `https://autoconfig.<domain>/mail/config-v1.1.xml`
+//!    and at `https://<domain>/.well-known/autoconfig/mail/config-v1.1.xml`,
+//!    the two places Thunderbird looks
 //! 2. Thunderbird's public directory, `https://autoconfig.thunderbird.net/v1.1/<domain>`
 //! 3. the domain's MX record, to recognise a provider that hosts mail for
 //!    other people's domains, and then the directory again for that provider
 //! 4. the domain's SRV records (RFC 6186 and RFC 8314)
 //!
 //! Steps 2 and 3 tell Mozilla the mail domain, never the address. The form
-//! says so before the user asks for a lookup.
+//! says so before the user asks for a lookup. The address itself goes only to
+//! `autoconfig.<domain>`, which is there to be asked; the domain's web site
+//! is asked for the file without it.
+//!
+//! The requests of one step go out together, since each may take its whole
+//! time limit on a slow connection or a host that does not answer, and one
+//! after another they added up to most of a minute. Within a step the
+//! preferred place is taken as soon as it answers, without waiting for the
+//! others. A later step still waits for the one before it, so a domain that
+//! publishes its own settings is never reported to the directory.
 //!
 //! What comes back is a suggestion that fills an editable form. Nothing is
 //! connected to and no password is sent until the user signs in. SRV comes
@@ -268,92 +279,159 @@ pub trait Sources {
     async fn exchanger(&self, domain: &str) -> Option<String>;
     /// The preferred target and port of a service record.
     async fn service(&self, name: &str) -> Option<(String, u16)>;
+    /// The text records at a name, each as one string.
+    async fn text(&self, name: &str) -> Vec<String>;
+}
+
+/// Two places asked together, the first preferred: its answer is taken as
+/// soon as it has one, without waiting for the second, and the second's is
+/// used only when the first has none.
+async fn preferred<T>(
+    first: impl std::future::Future<Output = Option<T>>,
+    second: impl std::future::Future<Output = Option<T>>,
+) -> Option<T> {
+    tokio::pin!(first, second);
+    let mut other: Option<Option<T>> = None;
+    loop {
+        tokio::select! {
+            biased;
+            found = &mut first => {
+                return match (found, other) {
+                    (Some(found), _) => Some(found),
+                    (None, Some(other)) => other,
+                    (None, None) => second.await,
+                };
+            }
+            found = &mut second, if other.is_none() => other = Some(found),
+        }
+    }
 }
 
 pub async fn find(email: &str, sources: &impl Sources) -> Option<Found> {
     let email = email.trim();
     let (_, domain) = split_address(email)?;
     let found = |source, (imap, smtp)| Found { source, imap, smtp };
+    let settings = |xml: Option<String>| xml.and_then(|xml| parse(&xml, email));
 
+    // The domain's own file, in the two places it may be. The mail
+    // exchanger is looked up meanwhile: that asks only this computer's name
+    // resolver, and the steps after this one need it. A file that is found
+    // does not wait for the lookup.
     let own_host = format!("autoconfig.{domain}");
-    if net::valid_host(&own_host) {
-        let path = format!("/mail/config-v1.1.xml?emailaddress={}", query_value(email));
-        if let Some(xml) = sources.fetch(&own_host, &path).await {
-            if let Some(servers) = parse(&xml, email) {
-                return Some(found("domain", servers));
+    let own_path = format!("/mail/config-v1.1.xml?emailaddress={}", query_value(email));
+    let own_file = preferred(
+        async {
+            if !net::valid_host(&own_host) {
+                return None;
+            }
+            settings(sources.fetch(&own_host, &own_path).await)
+        },
+        async {
+            settings(
+                sources
+                    .fetch(&domain, "/.well-known/autoconfig/mail/config-v1.1.xml")
+                    .await,
+            )
+        },
+    );
+    let lookup = sources.exchanger(&domain);
+    tokio::pin!(own_file, lookup);
+    let mut looked_up: Option<Option<String>> = None;
+    let own = loop {
+        tokio::select! {
+            biased;
+            file = &mut own_file => break file,
+            exchanger = &mut lookup, if looked_up.is_none() => looked_up = Some(exchanger),
+        }
+    };
+    if let Some(servers) = own {
+        return Some(found("domain", servers));
+    }
+    let exchanger = match looked_up {
+        Some(exchanger) => exchanger,
+        None => lookup.await,
+    };
+
+    // The directory, about the domain and about its provider. A provider
+    // known here needs no directory for its own name.
+    let known = exchanger
+        .as_deref()
+        .and_then(|exchanger| known_provider(exchanger, email));
+    let providers = match (&known, &exchanger) {
+        (None, Some(exchanger)) => provider_domains(exchanger, &domain),
+        _ => Vec::new(),
+    };
+    let directory = |name: Option<&String>| {
+        let path = name.map(|name| format!("/v1.1/{name}"));
+        async move {
+            match path {
+                Some(path) => settings(sources.fetch(DIRECTORY_HOST, &path).await),
+                None => None,
             }
         }
-    }
-
-    if let Some(xml) = sources
-        .fetch(DIRECTORY_HOST, &format!("/v1.1/{domain}"))
-        .await
-    {
-        if let Some(servers) = parse(&xml, email) {
-            return Some(found("directory", servers));
-        }
-    }
-
-    if let Some(exchanger) = sources.exchanger(&domain).await {
-        if let Some(servers) = known_provider(&exchanger, email) {
-            return Some(found("provider", servers));
-        }
-        for provider in provider_domains(&exchanger, &domain) {
-            if let Some(xml) = sources
-                .fetch(DIRECTORY_HOST, &format!("/v1.1/{provider}"))
+    };
+    let listed = preferred(
+        async { directory(Some(&domain)).await.map(|s| ("directory", s)) },
+        async {
+            preferred(directory(providers.first()), directory(providers.get(1)))
                 .await
-            {
-                if let Some(servers) = parse(&xml, email) {
-                    return Some(found("provider", servers));
-                }
-            }
-        }
+                .map(|s| ("provider", s))
+        },
+    )
+    .await;
+    match (listed, known) {
+        (Some(("directory", servers)), _) => return Some(found("directory", servers)),
+        (_, Some(servers)) => return Some(found("provider", servers)),
+        (Some((source, servers)), None) => return Some(found(source, servers)),
+        (None, None) => {}
     }
 
-    let imap = service_server(
-        sources,
-        &domain,
-        email,
-        &[("_imaps", "tls"), ("_imap", "starttls")],
-    )
-    .await;
-    let smtp = service_server(
-        sources,
-        &domain,
-        email,
-        &[("_submissions", "tls"), ("_submission", "starttls")],
-    )
-    .await;
+    let (imap, smtp) = tokio::join!(
+        service_server(
+            sources,
+            &domain,
+            email,
+            &[("_imaps", "tls"), ("_imap", "starttls")],
+        ),
+        service_server(
+            sources,
+            &domain,
+            email,
+            &[("_submissions", "tls"), ("_submission", "starttls")],
+        ),
+    );
     if imap.is_some() || smtp.is_some() {
         return Some(found("dns", (imap, smtp)));
     }
     None
 }
 
+/// The first of `services` the domain offers, asked about together and
+/// taken in the order given.
 async fn service_server(
     sources: &impl Sources,
     domain: &str,
     email: &str,
-    services: &[(&str, &'static str)],
+    services: &[(&str, &'static str); 2],
 ) -> Option<Server> {
-    for (service, security) in services {
-        let Some((target, port)) = sources.service(&format!("{service}._tcp.{domain}.")).await
-        else {
-            continue;
-        };
-        let host = target.trim_end_matches('.').to_ascii_lowercase();
-        // A target of "." says the service is not offered.
-        if host.is_empty() || port == 0 || !net::valid_host(&host) {
-            continue;
+    let ask = |(service, security): (&str, &'static str)| {
+        let name = format!("{service}._tcp.{domain}.");
+        async move {
+            let (target, port) = sources.service(&name).await?;
+            let host = target.trim_end_matches('.').to_ascii_lowercase();
+            // A target of "." says the service is not offered.
+            if host.is_empty() || port == 0 || !net::valid_host(&host) {
+                return None;
+            }
+            Some(Server {
+                host,
+                port,
+                security,
+                username: email.to_string(),
+            })
         }
-        return Some(Server {
-            host,
-            port,
-            security,
-            username: email.to_string(),
-        });
-    }
-    None
+    };
+    preferred(ask(services[0]), ask(services[1])).await
 }
 
 /// Suggested calendar (CalDAV) and contacts (CardDAV) server addresses.
@@ -396,17 +474,41 @@ pub async fn find_dav(email: &str, sources: &impl Sources) -> Option<DavFound> {
 }
 
 async fn dav_service(sources: &impl Sources, name: &str) -> Option<String> {
-    let (target, port) = sources.service(name).await?;
+    // The service record says which host, and a text record beside it may
+    // say where on that host ("path=/dav/", RFC 6764 section 4). Asked for
+    // together: the second is only used with the first.
+    let (service, texts) = tokio::join!(sources.service(name), sources.text(name));
+    let (target, port) = service?;
     let host = target.trim_end_matches('.').to_ascii_lowercase();
     // A target of "." says the service is not offered.
     if host.is_empty() || port == 0 || !net::valid_host(&host) {
         return None;
     }
+    let path = texts
+        .iter()
+        .find_map(|text| dav_path(text))
+        .unwrap_or_default();
     Some(if port == 443 {
-        format!("https://{host}")
+        format!("https://{host}{path}")
     } else {
-        format!("https://{host}:{port}")
+        format!("https://{host}:{port}{path}")
     })
+}
+
+/// The path out of a text record of the form "path=/dav/". Only a plain
+/// path is taken: it becomes part of an address the user is shown and may
+/// send a password to, so nothing that could turn it into another address
+/// (a host, a query, a step up a folder) is let through.
+fn dav_path(text: &str) -> Option<String> {
+    let path = text.trim().strip_prefix("path=")?;
+    let plain = path.starts_with('/')
+        && !path.starts_with("//")
+        && path.len() <= 255
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/-._~%+@".contains(&b))
+        && !path.split('/').any(|piece| piece == ".." || piece == ".");
+    (plain && path != "/").then(|| path.to_string())
 }
 
 fn query_value(value: &str) -> String {
@@ -452,10 +554,223 @@ pub struct Live {
 
 impl Live {
     pub fn new() -> Self {
-        let resolver = hickory_resolver::Resolver::builder_tokio()
-            .and_then(|builder| builder.build())
-            .ok();
+        // Not on iOS: what can be read of its settings there builds a
+        // resolver that answers nothing (see system_dns).
+        let resolver = if cfg!(target_os = "ios") {
+            None
+        } else {
+            hickory_resolver::Resolver::builder_tokio()
+                .and_then(|builder| builder.build())
+                .ok()
+        };
         Self { resolver }
+    }
+
+    /// The records that answer one question, or none.
+    async fn records(
+        &self,
+        name: String,
+        kind: hickory_resolver::proto::rr::RecordType,
+    ) -> Vec<hickory_resolver::proto::rr::Record> {
+        let Some(resolver) = self.resolver.as_ref() else {
+            return system_dns::records(name, kind).await;
+        };
+        match tokio::time::timeout(STEP_TIMEOUT, resolver.lookup(name, kind)).await {
+            Ok(Ok(lookup)) => lookup.answers().to_vec(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// Where the DNS settings cannot be read. iOS keeps them from apps (there is
+/// no resolv.conf, and the store macOS has answers nothing), so no resolver
+/// could be built there and every lookup came back empty: no provider was
+/// found from an address. The system's DNS service is asked instead
+/// (DNSServiceQueryRecord), which follows a VPN or a profile's DNS. Asking
+/// the network's DNS server directly, as res_query does, makes iOS ask the
+/// user to allow devices on the local network.
+mod system_dns {
+    use hickory_resolver::proto::rr::{Record, RecordType};
+
+    /// The answer section of a DNS message.
+    #[cfg(any(target_os = "ios", test))]
+    pub(super) fn answers(raw: &[u8]) -> Vec<Record> {
+        hickory_resolver::proto::op::Message::from_vec(raw)
+            .map(|message| message.answers)
+            .unwrap_or_default()
+    }
+
+    /// A DNS answer message for `name` holding these records' data, which is
+    /// what the system hands over one record at a time.
+    #[cfg(any(target_os = "ios", test))]
+    pub(super) fn message(name: &str, kind: u16, data: &[Vec<u8>]) -> Option<Vec<u8>> {
+        let mut owner = Vec::new();
+        for label in name.split('.').filter(|label| !label.is_empty()) {
+            let length = u8::try_from(label.len()).ok().filter(|n| *n <= 63)?;
+            owner.push(length);
+            owner.extend_from_slice(label.as_bytes());
+        }
+        owner.push(0);
+        let count = u16::try_from(data.len()).ok()?;
+        // id, flags (an answer, recursion wanted and available), no question
+        let mut raw = vec![0, 0, 0x81, 0x80, 0, 0];
+        raw.extend_from_slice(&count.to_be_bytes());
+        raw.extend_from_slice(&[0, 0, 0, 0]);
+        for record in data {
+            raw.extend_from_slice(&owner);
+            raw.extend_from_slice(&kind.to_be_bytes());
+            raw.extend_from_slice(&[0, 1, 0, 0, 0, 0]); // class IN, no time to live
+            raw.extend_from_slice(&u16::try_from(record.len()).ok()?.to_be_bytes());
+            raw.extend_from_slice(record);
+        }
+        Some(raw)
+    }
+
+    #[cfg(target_os = "ios")]
+    pub(super) async fn records(name: String, kind: RecordType) -> Vec<Record> {
+        let kind = u16::from(kind);
+        let question = name.clone();
+        let asked = tokio::task::spawn_blocking(move || service::ask(&question, kind));
+        match asked.await {
+            Ok(Some(data)) => message(&name, kind, &data)
+                .map(|raw| answers(&raw))
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    pub(super) async fn records(_name: String, _kind: RecordType) -> Vec<Record> {
+        Vec::new()
+    }
+
+    #[cfg(target_os = "ios")]
+    mod service {
+        use std::ffi::{c_char, c_int, c_void, CString};
+        use std::time::Instant;
+
+        type Reply = unsafe extern "C" fn(
+            *mut c_void,
+            u32,
+            u32,
+            i32,
+            *const c_char,
+            u16,
+            u16,
+            u16,
+            *const u8,
+            u32,
+            *mut c_void,
+        );
+        #[repr(C)]
+        struct PollFd {
+            fd: c_int,
+            events: i16,
+            revents: i16,
+        }
+        extern "C" {
+            fn DNSServiceQueryRecord(
+                service: *mut *mut c_void,
+                flags: u32,
+                interface: u32,
+                name: *const c_char,
+                kind: u16,
+                class: u16,
+                reply: Reply,
+                context: *mut c_void,
+            ) -> i32;
+            fn DNSServiceRefSockFD(service: *mut c_void) -> c_int;
+            fn DNSServiceProcessResult(service: *mut c_void) -> i32;
+            fn DNSServiceRefDeallocate(service: *mut c_void);
+            fn poll(fds: *mut PollFd, count: u32, milliseconds: c_int) -> c_int;
+        }
+        const MORE_COMING: u32 = 0x1;
+        // Say so when there is no such record instead of waiting for one,
+        // and give up by itself.
+        const RETURN_INTERMEDIATES: u32 = 0x1000;
+        const TIMEOUT: u32 = 0x10000;
+        const INTERNET: u16 = 1;
+        const READABLE: i16 = 0x1;
+
+        struct Heard {
+            data: Vec<Vec<u8>>,
+            done: bool,
+        }
+
+        unsafe extern "C" fn heard(
+            _service: *mut c_void,
+            flags: u32,
+            _interface: u32,
+            error: i32,
+            _name: *const c_char,
+            _kind: u16,
+            _class: u16,
+            length: u16,
+            data: *const u8,
+            _ttl: u32,
+            context: *mut c_void,
+        ) {
+            // SAFETY: the context is the Heard that ask() below owns for as
+            // long as the service is alive, and the data is `length` bytes
+            // for the length of this call.
+            let heard = unsafe { &mut *context.cast::<Heard>() };
+            if error == 0 && !data.is_null() {
+                heard.data.push(
+                    unsafe { std::slice::from_raw_parts(data, usize::from(length)) }.to_vec(),
+                );
+            }
+            if error != 0 || flags & MORE_COMING == 0 {
+                heard.done = true;
+            }
+        }
+
+        /// The data of each record that answers, or None when nothing did.
+        pub(super) fn ask(name: &str, kind: u16) -> Option<Vec<Vec<u8>>> {
+            let name = CString::new(name).ok()?;
+            let mut heard_so_far = Heard {
+                data: Vec::new(),
+                done: false,
+            };
+            let mut service: *mut c_void = std::ptr::null_mut();
+            // SAFETY: the name is a C string, and the context outlives the
+            // service, which is released before this function returns.
+            let started = unsafe {
+                DNSServiceQueryRecord(
+                    &mut service,
+                    TIMEOUT | RETURN_INTERMEDIATES,
+                    0,
+                    name.as_ptr(),
+                    kind,
+                    INTERNET,
+                    heard,
+                    std::ptr::addr_of_mut!(heard_so_far).cast(),
+                )
+            };
+            if started != 0 || service.is_null() {
+                return None;
+            }
+            let until = Instant::now() + super::super::STEP_TIMEOUT;
+            // SAFETY: the service is alive until it is released below.
+            let socket = unsafe { DNSServiceRefSockFD(service) };
+            while !heard_so_far.done && Instant::now() < until {
+                let mut wait = PollFd {
+                    fd: socket,
+                    events: READABLE,
+                    revents: 0,
+                };
+                // SAFETY: one descriptor, ours.
+                let ready = unsafe { poll(&mut wait, 1, 250) };
+                if ready > 0 && unsafe { DNSServiceProcessResult(service) } != 0 {
+                    break;
+                }
+                if ready < 0 {
+                    break;
+                }
+            }
+            // SAFETY: released once, and not used after.
+            unsafe { DNSServiceRefDeallocate(service) };
+            (!heard_so_far.data.is_empty()).then_some(heard_so_far.data)
+        }
     }
 }
 
@@ -472,14 +787,9 @@ impl Sources for Live {
     }
 
     async fn exchanger(&self, domain: &str) -> Option<String> {
-        use hickory_resolver::proto::rr::RData;
-        let resolver = self.resolver.as_ref()?;
-        let lookup = tokio::time::timeout(STEP_TIMEOUT, resolver.mx_lookup(format!("{domain}.")))
+        use hickory_resolver::proto::rr::{RData, RecordType};
+        self.records(format!("{domain}."), RecordType::MX)
             .await
-            .ok()?
-            .ok()?;
-        lookup
-            .answers()
             .iter()
             .filter_map(|record| match &record.data {
                 RData::MX(mx) => Some((mx.preference, mx.exchange.to_ascii())),
@@ -490,14 +800,9 @@ impl Sources for Live {
     }
 
     async fn service(&self, name: &str) -> Option<(String, u16)> {
-        use hickory_resolver::proto::rr::RData;
-        let resolver = self.resolver.as_ref()?;
-        let lookup = tokio::time::timeout(STEP_TIMEOUT, resolver.srv_lookup(name.to_string()))
+        use hickory_resolver::proto::rr::{RData, RecordType};
+        self.records(name.to_string(), RecordType::SRV)
             .await
-            .ok()?
-            .ok()?;
-        lookup
-            .answers()
             .iter()
             .filter_map(|record| match &record.data {
                 RData::SRV(srv) => Some((srv.priority, srv.target.to_ascii(), srv.port)),
@@ -506,6 +811,23 @@ impl Sources for Live {
             .min_by_key(|(priority, _, _)| *priority)
             .map(|(_, target, port)| (target, port))
     }
+
+    async fn text(&self, name: &str) -> Vec<String> {
+        use hickory_resolver::proto::rr::{RData, RecordType};
+        self.records(name.to_string(), RecordType::TXT)
+            .await
+            .iter()
+            .filter_map(|record| match &record.data {
+                RData::TXT(txt) => Some(
+                    txt.txt_data
+                        .iter()
+                        .map(|part| String::from_utf8_lossy(part))
+                        .collect::<String>(),
+                ),
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -513,6 +835,56 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::sync::Mutex;
+
+    // What the system's resolver hands back on iOS is a raw DNS message.
+    #[test]
+    fn the_answers_of_a_raw_dns_message_are_read() {
+        use hickory_resolver::proto::op::{Message, OpCode};
+        use hickory_resolver::proto::rr::{rdata::MX, Name, RData, Record};
+        let name = Name::from_ascii("example.org.").unwrap();
+        let mut message = Message::response(7, OpCode::Query);
+        for (preference, host) in [(20, "backup.example.net."), (10, "mx.example.net.")] {
+            message.add_answer(Record::from_rdata(
+                name.clone(),
+                300,
+                RData::MX(MX::new(preference, Name::from_ascii(host).unwrap())),
+            ));
+        }
+        // Records one at a time, as the system gives them, read the same.
+        let one_by_one = system_dns::message(
+            "example.org.",
+            15,
+            &[
+                [&[0u8, 20][..], b"\x06backup\x07example\x03net\x00"].concat(),
+                [&[0u8, 10][..], b"\x02mx\x07example\x03net\x00"].concat(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            system_dns::answers(&one_by_one).len(),
+            2,
+            "a message made from record data is read"
+        );
+        assert!(system_dns::message(&"a".repeat(64), 15, &[]).is_none());
+        let records = system_dns::answers(&one_by_one);
+        let found: Vec<(u16, String)> = records
+            .iter()
+            .filter_map(|record| match &record.data {
+                RData::MX(mx) => Some((mx.preference, mx.exchange.to_ascii())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                (20, "backup.example.net.".to_string()),
+                (10, "mx.example.net.".to_string())
+            ]
+        );
+        // Not a DNS message, or one cut short: no records, no panic.
+        assert!(system_dns::answers(b"").is_empty());
+        assert!(system_dns::answers(&message.to_vec().unwrap()[..20]).is_empty());
+    }
 
     // Shaped like the entry Thunderbird's directory serves for a large
     // provider: several incoming servers, a POP3 one, and more than one way
@@ -684,6 +1056,7 @@ mod tests {
         files: HashMap<String, String>,
         exchangers: HashMap<String, String>,
         services: HashMap<String, (String, u16)>,
+        texts: HashMap<String, Vec<String>>,
         asked: Mutex<Vec<String>>,
     }
 
@@ -698,6 +1071,13 @@ mod tests {
         }
         fn service(mut self, name: &str, host: &str, port: u16) -> Self {
             self.services.insert(name.into(), (host.into(), port));
+            self
+        }
+        fn text(mut self, name: &str, value: &str) -> Self {
+            self.texts
+                .entry(name.into())
+                .or_default()
+                .push(value.into());
             self
         }
         fn asked(&self) -> Vec<String> {
@@ -718,6 +1098,13 @@ mod tests {
         async fn service(&self, name: &str) -> Option<(String, u16)> {
             self.asked.lock().unwrap().push(format!("SRV {name}"));
             self.services.get(name).cloned()
+        }
+        async fn text(&self, name: &str) -> Vec<String> {
+            self.asked
+                .lock()
+                .unwrap()
+                .push(format!("SRV {name} (text)"));
+            self.texts.get(name).cloned().unwrap_or_default()
         }
     }
 
@@ -742,7 +1129,161 @@ mod tests {
         assert_eq!(found.source, "domain");
         assert_eq!(found.imap.unwrap().host, "imap.smallshop.example");
         assert_eq!(found.smtp.unwrap().port, 465);
-        assert_eq!(script.asked().len(), 1, "{:?}", script.asked());
+        // The domain's own hosts and this computer's name resolver, and
+        // nothing else: not the directory, not the service records.
+        for asked in script.asked() {
+            assert!(
+                asked.starts_with("autoconfig.smallshop.example/")
+                    || asked.starts_with("smallshop.example/")
+                    || asked == "MX smallshop.example",
+                "{asked}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_file_on_the_domains_web_site_is_found_and_not_told_the_address() {
+        let script = Script::default().file(
+            "smallshop.example/.well-known/autoconfig/mail/config-v1.1.xml",
+            &file_for("smallshop.example"),
+        );
+        let found = find("kim@smallshop.example", &script).await.unwrap();
+        assert_eq!(found.source, "domain");
+        assert_eq!(found.imap.unwrap().host, "imap.smallshop.example");
+        for asked in script.asked() {
+            assert!(
+                !asked.starts_with("autoconfig.thunderbird.net"),
+                "the directory was asked: {asked}"
+            );
+            if asked.starts_with("smallshop.example/") {
+                assert!(!asked.contains("kim"), "{asked}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_settings_host_wins_over_the_web_site_and_the_directory_over_a_provider() {
+        let script = Script::default()
+            .file(
+                "autoconfig.smallshop.example/mail/config-v1.1.xml?emailaddress=kim%40smallshop.example",
+                &file_for("first.example"),
+            )
+            .file(
+                "smallshop.example/.well-known/autoconfig/mail/config-v1.1.xml",
+                &file_for("second.example"),
+            );
+        let found = find("kim@smallshop.example", &script).await.unwrap();
+        assert_eq!(found.imap.unwrap().host, "imap.first.example");
+
+        let script = Script::default()
+            .exchanger("smallshop.example", "mx1.bigmail.example.")
+            .file(
+                "autoconfig.thunderbird.net/v1.1/smallshop.example",
+                &file_for("listed.example"),
+            )
+            .file(
+                "autoconfig.thunderbird.net/v1.1/bigmail.example",
+                PROVIDER_FILE,
+            );
+        let found = find("kim@smallshop.example", &script).await.unwrap();
+        assert_eq!(found.source, "directory");
+        assert_eq!(found.imap.unwrap().host, "imap.listed.example");
+    }
+
+    #[tokio::test]
+    async fn a_place_that_answers_is_not_held_up_by_the_ones_asked_with_it() {
+        // The settings host answers at once. The domain's web site and the
+        // name lookup never do, as when a firewall drops the connection.
+        struct Stuck(String);
+        impl Sources for Stuck {
+            async fn fetch(&self, host: &str, _path: &str) -> Option<String> {
+                if host.starts_with("autoconfig.") {
+                    return Some(self.0.clone());
+                }
+                std::future::pending().await
+            }
+            async fn exchanger(&self, _domain: &str) -> Option<String> {
+                std::future::pending().await
+            }
+            async fn service(&self, _name: &str) -> Option<(String, u16)> {
+                std::future::pending().await
+            }
+            async fn text(&self, _name: &str) -> Vec<String> {
+                Vec::new()
+            }
+        }
+        let found = tokio::time::timeout(
+            Duration::from_secs(5),
+            find(
+                "kim@smallshop.example",
+                &Stuck(file_for("smallshop.example")),
+            ),
+        )
+        .await
+        .expect("the file that was found is used without waiting")
+        .unwrap();
+        assert_eq!(found.source, "domain");
+
+        // The same inside the other steps: the directory's answer for the
+        // domain does not wait for the provider's, nor the first service
+        // record for the second.
+        struct Half;
+        impl Sources for Half {
+            async fn fetch(&self, host: &str, path: &str) -> Option<String> {
+                match (host, path) {
+                    (DIRECTORY_HOST, "/v1.1/smallshop.example") => Some(file_for("listed.example")),
+                    (DIRECTORY_HOST, _) => std::future::pending().await,
+                    _ => None,
+                }
+            }
+            async fn exchanger(&self, _domain: &str) -> Option<String> {
+                Some("mx1.bigmail.example.".to_string())
+            }
+            async fn service(&self, _name: &str) -> Option<(String, u16)> {
+                std::future::pending().await
+            }
+            async fn text(&self, _name: &str) -> Vec<String> {
+                Vec::new()
+            }
+        }
+        let found =
+            tokio::time::timeout(Duration::from_secs(5), find("kim@smallshop.example", &Half))
+                .await
+                .expect("the directory's answer is used without waiting")
+                .unwrap();
+        assert_eq!(found.source, "directory");
+        assert_eq!(found.imap.unwrap().host, "imap.listed.example");
+    }
+
+    #[tokio::test]
+    async fn the_requests_of_one_step_do_not_wait_for_each_other() {
+        // Every place takes a moment to say it has nothing: ten of them, in
+        // three steps. One after another that is ten waits; together it is
+        // one wait for each step.
+        const WAIT: Duration = Duration::from_millis(100);
+        struct Slow;
+        impl Sources for Slow {
+            async fn fetch(&self, _host: &str, _path: &str) -> Option<String> {
+                tokio::time::sleep(WAIT).await;
+                None
+            }
+            async fn exchanger(&self, _domain: &str) -> Option<String> {
+                tokio::time::sleep(WAIT).await;
+                Some("mx1.mail.bigmail.example.".to_string())
+            }
+            async fn service(&self, _name: &str) -> Option<(String, u16)> {
+                tokio::time::sleep(WAIT).await;
+                None
+            }
+            async fn text(&self, _name: &str) -> Vec<String> {
+                Vec::new()
+            }
+        }
+        let started = std::time::Instant::now();
+        assert_eq!(find("kim@smallshop.example", &Slow).await, None);
+        let took = started.elapsed();
+        assert!(took >= WAIT * 3, "{took:?}");
+        assert!(took < WAIT * 8, "{took:?}");
     }
 
     #[tokio::test]
@@ -921,6 +1462,53 @@ mod tests {
             "only DNS is asked: {:?}",
             script.asked()
         );
+    }
+
+    #[tokio::test]
+    async fn a_text_record_beside_the_service_record_says_where_on_the_host() {
+        let script = Script::default()
+            .service("_caldavs._tcp.example.org.", "cloud.example.org.", 443)
+            .text("_caldavs._tcp.example.org.", "path=/remote.php/dav/")
+            .service("_carddavs._tcp.example.org.", "cloud.example.org.", 8443)
+            .text("_carddavs._tcp.example.org.", "v=other")
+            .text("_carddavs._tcp.example.org.", " path=/dav/contacts ");
+        let found = find_dav("ada@example.org", &script).await.unwrap();
+        assert_eq!(
+            found.caldav.as_deref(),
+            Some("https://cloud.example.org/remote.php/dav/")
+        );
+        assert_eq!(
+            found.carddav.as_deref(),
+            Some("https://cloud.example.org:8443/dav/contacts")
+        );
+        // A path with no service record names no server.
+        let alone = Script::default().text("_caldavs._tcp.example.org.", "path=/dav/");
+        assert_eq!(find_dav("ada@example.org", &alone).await, None);
+    }
+
+    #[test]
+    fn only_a_plain_path_is_taken_from_a_text_record() {
+        assert_eq!(dav_path("path=/dav/").as_deref(), Some("/dav/"));
+        assert_eq!(
+            dav_path("path=/SOGo/dav/ada%40example.org/").as_deref(),
+            Some("/SOGo/dav/ada%40example.org/")
+        );
+        for bad in [
+            "path=",
+            "path=/",
+            "path=dav/",
+            "path=//evil.example/dav/",
+            "path=/dav/../admin/",
+            "path=/dav/?x=1",
+            "path=/dav/#top",
+            "path=/dav/@evil.example:443/x y",
+            "path=/dav\r\nHost: evil.example",
+            "path=https://evil.example/dav/",
+            "other=/dav/",
+            "",
+        ] {
+            assert_eq!(dav_path(bad), None, "{bad:?}");
+        }
     }
 
     #[tokio::test]

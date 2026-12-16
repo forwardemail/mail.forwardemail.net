@@ -133,7 +133,7 @@ fn optional<T>(result: Result<T, MailError>) -> Result<Option<T>, MailError> {
 
 /// How long one command may take. A large folder list or a big message on a
 /// slow link needs most of this.
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(90);
+pub(super) const COMMAND_TIMEOUT: Duration = Duration::from_secs(90);
 pub(super) const LOGIN_TIMEOUT: Duration = Duration::from_secs(30);
 const STILL_THERE_TIMEOUT: Duration = Duration::from_secs(10);
 /// The server may answer with more than this; a page never asks for more.
@@ -635,17 +635,127 @@ pub struct Folder {
     pub uid_next: Option<u32>,
 }
 
-pub async fn folders(session: &mut Session) -> Result<Vec<Folder>, MailError> {
-    let answer = timed(
-        COMMAND_TIMEOUT,
-        "listing folders",
-        command::run(session, "LIST \"\" \"*\""),
-    )
-    .await?;
+/// The counts the folder list shows, asked for with the list itself.
+const LIST_COUNTS: &str = "(MESSAGES UNSEEN UIDVALIDITY UIDNEXT)";
 
+/// What a STATUS line says about one folder.
+#[derive(Debug, Default, Clone, PartialEq)]
+struct Reported {
+    total: Option<u32>,
+    unseen: Option<u32>,
+    uid_validity: Option<u32>,
+    uid_next: Option<u32>,
+}
+
+/// The STATUS lines of an answer, by folder name as the server wrote it.
+fn reported_counts(answer: &command::Answer) -> std::collections::HashMap<String, Reported> {
+    use async_imap::imap_proto::StatusAttribute;
+    let mut out = std::collections::HashMap::new();
+    for response in &answer.data {
+        let Response::MailboxData(MailboxDatum::Status { mailbox, status }) = response.parsed()
+        else {
+            continue;
+        };
+        let mut counts = Reported::default();
+        for attribute in status {
+            match attribute {
+                StatusAttribute::Messages(n) => counts.total = Some(*n),
+                StatusAttribute::Unseen(n) => counts.unseen = Some(*n),
+                StatusAttribute::UidValidity(n) => counts.uid_validity = Some(*n),
+                StatusAttribute::UidNext(n) => counts.uid_next = Some(*n),
+                _ => {}
+            }
+        }
+        out.insert(unescaped(mailbox), counts);
+    }
+    out
+}
+
+/// The folder list, and each folder's counts.
+///
+/// A server with LIST-STATUS (RFC 5819) gives the counts in the answer to
+/// the list. Without it they are a STATUS for every folder, one after
+/// another: more than a hundred round trips on some accounts, which on a
+/// slow connection was most of a minute before the folders showed.
+///
+/// `plain` is the account's note that the one command did not come back in
+/// time. A server with a great many folders, slow to count them, has the
+/// usual limit for each folder when asked one at a time and only one such
+/// limit for the lot, so after a timeout the account goes back to asking
+/// one at a time (the caller signs in again and calls this once more).
+pub async fn folders(
+    session: &mut Session,
+    plain: &std::sync::atomic::AtomicBool,
+) -> Result<Vec<Folder>, MailError> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let with_counts = if !plain.load(Relaxed) && has_capability(session, "LIST-STATUS").await? {
+        let answer = timed(
+            COMMAND_TIMEOUT,
+            "listing folders",
+            command::run(
+                session,
+                &format!("LIST \"\" \"*\" RETURN (STATUS {LIST_COUNTS})"),
+            ),
+        )
+        .await;
+        if answer.as_ref().is_err_and(|err| err.kind == "timeout") {
+            plain.store(true, Relaxed);
+        }
+        // A server that offers this and then refuses it is asked the old way.
+        optional(answer)?
+    } else {
+        None
+    };
+    let answer = match with_counts {
+        Some(answer) => answer,
+        None => {
+            timed(
+                COMMAND_TIMEOUT,
+                "listing folders",
+                command::run(session, "LIST \"\" \"*\""),
+            )
+            .await?
+        }
+    };
+    let listed = listed_folders(&answer);
+    drop(answer);
+
+    // Counts come from STATUS, which does not change the selected folder. A
+    // folder the server will not report on keeps empty counts.
+    let mut out = Vec::with_capacity(listed.len());
+    for (mut folder, name, counted) in listed {
+        // Left out of the list's own counts, or a server without them: asked
+        // on its own. A server that leaves a folder out says no here too, and
+        // one that forgot it answers.
+        if folder.selectable && !counted {
+            let status = timed(
+                COMMAND_TIMEOUT,
+                "reading a folder",
+                session.status(&name, LIST_COUNTS),
+            )
+            .await;
+            match status {
+                Ok(mailbox) => {
+                    folder.total = Some(mailbox.exists);
+                    folder.unseen = mailbox.unseen;
+                    folder.uid_validity = mailbox.uid_validity;
+                    folder.uid_next = mailbox.uid_next;
+                }
+                Err(err) if err.is_connection() => return Err(err),
+                Err(_) => {}
+            }
+        }
+        out.push(folder);
+    }
+    Ok(out)
+}
+
+/// The folders in the answer to LIST, each with its name as the server
+/// wrote it (to ask the server about it) and whether the answer carried its
+/// counts.
+fn listed_folders(answer: &command::Answer) -> Vec<(Folder, String, bool)> {
+    let reported = reported_counts(answer);
     let mut out = Vec::new();
-    // The names as the server wrote them, to ask it about each one.
-    let mut names: Vec<String> = Vec::new();
     for response in &answer.data {
         let Response::MailboxData(MailboxDatum::List(name)) = response.parsed() else {
             continue;
@@ -669,44 +779,26 @@ pub async fn folders(session: &mut Session) -> Result<Vec<Folder>, MailError> {
             }
         }
         let raw_name = unescaped(&name.name);
-        out.push(Folder {
-            path: decode_name(&raw_name),
-            delimiter: name.delimiter.as_deref().map(str::to_string),
-            special_use,
-            selectable,
-            total: None,
-            unseen: None,
-            uid_validity: None,
-            uid_next: None,
-        });
-        names.push(raw_name);
+        // Counts without the number of messages are not the counts asked for.
+        let counts = reported
+            .get(&raw_name)
+            .filter(|counts| selectable && counts.total.is_some());
+        out.push((
+            Folder {
+                path: decode_name(&raw_name),
+                delimiter: name.delimiter.as_deref().map(str::to_string),
+                special_use,
+                selectable,
+                total: counts.and_then(|c| c.total),
+                unseen: counts.and_then(|c| c.unseen),
+                uid_validity: counts.and_then(|c| c.uid_validity),
+                uid_next: counts.and_then(|c| c.uid_next),
+            },
+            raw_name,
+            counts.is_some(),
+        ));
     }
-    drop(answer);
-
-    // Counts come from STATUS, which does not change the selected folder. A
-    // folder the server will not report on keeps empty counts.
-    for (folder, name) in out.iter_mut().zip(&names) {
-        if !folder.selectable {
-            continue;
-        }
-        let status = timed(
-            COMMAND_TIMEOUT,
-            "reading a folder",
-            session.status(name, "(MESSAGES UNSEEN UIDVALIDITY UIDNEXT)"),
-        )
-        .await;
-        match status {
-            Ok(mailbox) => {
-                folder.total = Some(mailbox.exists);
-                folder.unseen = mailbox.unseen;
-                folder.uid_validity = mailbox.uid_validity;
-                folder.uid_next = mailbox.uid_next;
-            }
-            Err(err) if err.is_connection() => return Err(err),
-            Err(_) => {}
-        }
-    }
-    Ok(out)
+    out
 }
 
 /// One folder's counts, as the folder list carries them.
@@ -726,7 +818,7 @@ pub async fn status(session: &mut Session, folder: &str) -> Result<Counts, MailE
     let mailbox = timed(
         COMMAND_TIMEOUT,
         "reading a folder",
-        session.status(encode_name(folder), "(MESSAGES UNSEEN UIDVALIDITY UIDNEXT)"),
+        session.status(encode_name(folder), LIST_COUNTS),
     )
     .await?;
     Ok(Counts {
@@ -1065,9 +1157,9 @@ pub async fn storage(session: &mut Session) -> Result<Option<Storage>, MailError
 }
 
 /// Open a folder without the right to change it, for watching.
-pub(super) async fn examine(session: &mut Session, folder: &str) -> Result<(), MailError> {
+pub(super) async fn examine(session: &mut Session, folder: &str) -> Result<Opened, MailError> {
     // Read-only, so it is not the folder changes can be sent to.
-    open(session, "EXAMINE", folder, "").await.map(|_| ())
+    open(session, "EXAMINE", folder, "").await
 }
 
 /// Make sure a folder still numbers its messages the way the caller thinks.
@@ -2148,6 +2240,84 @@ mod tests {
         )
         .unwrap();
         assert!(!settings.allow_local);
+    }
+
+    #[tokio::test]
+    async fn a_folder_list_with_counts_needs_no_question_for_each_folder() {
+        let answer = command::Answer::from_lines(
+            b"* LIST (\\HasNoChildren) \"/\" INBOX\r\n\
+              * STATUS INBOX (MESSAGES 17 UNSEEN 2 UIDVALIDITY 9 UIDNEXT 40)\r\n\
+              * LIST (\\HasNoChildren \\Sent) \"/\" \"Sent Mail\"\r\n\
+              * STATUS \"Sent Mail\" (MESSAGES 3 UNSEEN 0 UIDVALIDITY 5 UIDNEXT 4)\r\n\
+              * LIST (\\Noselect \\HasChildren) \"/\" Lists\r\n\
+              * LIST (\\HasNoChildren) \"/\" \"Say \\\"hi\\\"\"\r\n\
+              * STATUS \"Say \\\"hi\\\"\" (MESSAGES 1 UNSEEN 1 UIDVALIDITY 2 UIDNEXT 2)\r\n\
+              * LIST (\\HasNoChildren) \"/\" Shared\r\n\
+              * LIST (\\HasNoChildren) \"/\" Odd\r\n\
+              * STATUS Odd (UIDNEXT 8)\r\n\
+              A1 OK done\r\n",
+        )
+        .await;
+        let folders = listed_folders(&answer);
+        let named = |path: &str| {
+            folders
+                .iter()
+                .find(|(folder, _, _)| folder.path == path)
+                .unwrap_or_else(|| panic!("{path} is listed"))
+        };
+
+        let (inbox, _, counted) = named("INBOX");
+        assert!(counted);
+        assert_eq!(
+            (
+                inbox.total,
+                inbox.unseen,
+                inbox.uid_validity,
+                inbox.uid_next
+            ),
+            (Some(17), Some(2), Some(9), Some(40))
+        );
+
+        let (sent, name, counted) = named("Sent Mail");
+        assert!(counted);
+        assert_eq!(name, "Sent Mail");
+        assert_eq!(sent.special_use, Some("sent"));
+        assert_eq!(sent.total, Some(3));
+
+        // A name with quote marks in it is matched to its own counts.
+        let (quoted, name, counted) = named("Say \"hi\"");
+        assert!(counted);
+        assert_eq!(name, "Say \"hi\"");
+        assert_eq!(quoted.unseen, Some(1));
+
+        // Not a folder that holds mail: no counts, and none to ask for.
+        let (parent, _, counted) = named("Lists");
+        assert!(!parent.selectable && !counted);
+        assert_eq!(parent.total, None);
+
+        // Left out by the server, or answered without the number of
+        // messages: still to be asked about on its own.
+        for path in ["Shared", "Odd"] {
+            let (folder, _, counted) = named(path);
+            assert!(folder.selectable && !counted, "{path}");
+            assert_eq!(folder.total, None, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_plain_folder_list_leaves_every_folder_to_be_asked_about() {
+        let answer = command::Answer::from_lines(
+            b"* LIST (\\HasNoChildren) \"/\" INBOX\r\n\
+              * LIST (\\HasNoChildren \\Trash) \"/\" Trash\r\n\
+              A1 OK done\r\n",
+        )
+        .await;
+        let folders = listed_folders(&answer);
+        assert_eq!(folders.len(), 2);
+        assert!(folders
+            .iter()
+            .all(|(folder, _, counted)| !counted && folder.selectable && folder.total.is_none()));
+        assert_eq!(folders[1].0.special_use, Some("trash"));
     }
 
     #[test]

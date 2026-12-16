@@ -117,6 +117,41 @@ describe('OutgoingServerCard', () => {
     );
   });
 
+  it('takes a server pasted with its port, and tests the bare name with the security that port uses', async () => {
+    h.accounts = [{ email: 'alice@example.org', kind: 'imap', imap: IMAP }];
+    await show('alice@example.org');
+    const type = (id: string, value: string) => {
+      field(id).value = value;
+      field(id).dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    type('smtp-host', 'smtp.mailhost.example:587');
+    field('smtp-host').dispatchEvent(new FocusEvent('blur'));
+    await settle();
+    expect(field('smtp-host').value).toBe('smtp.mailhost.example');
+    expect(field('smtp-port').value).toBe('587');
+    expect((document.getElementById('smtp-security') as HTMLSelectElement).value).toBe('starttls');
+
+    // The other well-known port changes the security with it, once the
+    // field is left: "4650" passes through "465" on the way.
+    const security = () => (document.getElementById('smtp-security') as HTMLSelectElement).value;
+    type('smtp-port', '465');
+    expect(security()).toBe('starttls');
+    field('smtp-port').dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(security()).toBe('tls');
+
+    // Test pressed straight after pasting, before the field is left.
+    type('smtp-host', 'smtps://smtp.mailhost.example:465/');
+    button('Test').click();
+    await settle();
+    expect(calls.filter((c) => c.cmd === 'smtp_test').at(-1)?.args.smtp).toMatchObject({
+      host: 'smtp.mailhost.example',
+      port: 465,
+      security: 'tls',
+    });
+  });
+
   it('saves nothing when the server refuses the sign-in', async () => {
     h.accounts = [{ email: 'alice@example.org', kind: 'imap', imap: IMAP }];
     rejectTest = new MailEngineError('auth', '535 5.7.8 authentication failed');

@@ -23,7 +23,10 @@ vi.mock('../../src/utils/storage', () => ({
     setOAuth: (...a: unknown[]) => h.setOAuth(...a),
   },
 }));
-vi.mock('../../src/utils/platform.js', () => ({ isTauriDesktop: false }));
+vi.mock('../../src/utils/platform.js', () => ({
+  isTauriDesktop: false,
+  isTauriMobile: false,
+}));
 vi.mock('../../src/utils/demo-mode', () => ({
   isDemoMode: () => false,
   cleanupDemoAccount: vi.fn(),

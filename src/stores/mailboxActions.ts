@@ -70,6 +70,7 @@ import {
   type MailBackend,
 } from '../backends';
 import { closeMailAccount } from '../backends/imap-engine';
+import { flushBackgroundAccounts } from '../backends/mail-background';
 import { closeSmtpAccount } from '../backends/smtp-engine';
 import { closeDavAccount } from '../backends/dav-engine';
 import { resetCalendarBackend } from '../backends/calendar';
@@ -2413,6 +2414,14 @@ export const signOut = async () => {
     } catch (err) {
       warn('Failed to remove account cache during sign out', err);
     }
+    // Gone from this device: the phone's own background look is handed the
+    // accounts that are left, so it stops signing in to this one. Waited
+    // for (but not for long), because signing out of the last account
+    // reloads the page.
+    await Promise.race([
+      flushBackgroundAccounts().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 3000)),
+    ]);
   }
 
   // Check if there are other accounts remaining

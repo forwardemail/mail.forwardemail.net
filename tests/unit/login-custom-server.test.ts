@@ -63,6 +63,11 @@ vi.mock('../../src/utils/demo-mode', () => ({
 import Login from '../../src/svelte/Login.svelte';
 import { MailEngineError, setMailEngineForTests } from '../../src/backends/engine-bridge';
 import { resetMailBackendsForTests } from '../../src/backends';
+import {
+  cleanImapSettings,
+  securityForPort,
+  tidyServerInput,
+} from '../../src/backends/imap-account';
 import { Remote } from '../../src/utils/remote';
 
 const KIM = 'kim@smallshop.example';
@@ -363,6 +368,173 @@ describe('an address elsewhere', () => {
     expect(document.getElementById('login-error')?.textContent).toMatch(
       /iCloud Mail needs an app password here/,
     );
+  });
+});
+
+describe('a server typed the way help pages write it', () => {
+  const field = (id: string) => document.getElementById(id) as HTMLInputElement;
+  const security = () => (document.getElementById('imap-security') as HTMLSelectElement).value;
+  const leave = async (input: HTMLInputElement) => {
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.dispatchEvent(new FocusEvent('blur'));
+    await settle();
+  };
+  const choose = async (value: string) => {
+    const select = document.getElementById('imap-security') as HTMLSelectElement;
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+  };
+  const nothingPublished = () => {
+    engine = (cmd, args) => (cmd === 'mail_autoconfig' ? null : world(cmd, args));
+  };
+
+  it('moves a port written after the name into its own field, with the security it goes with', async () => {
+    nothingPublished();
+    await continueAs(KIM);
+    type(field('imap-host'), ' imap.smallshop.example:143 ');
+    await leave(field('imap-host'));
+    expect(field('imap-host').value).toBe('imap.smallshop.example');
+    expect(field('imap-port').value).toBe('143');
+    expect(security()).toBe('starttls');
+  });
+
+  it('reads an address down to the server name', async () => {
+    nothingPublished();
+    await continueAs(KIM);
+    type(field('imap-port'), '143');
+    await leave(field('imap-port'));
+    expect(security()).toBe('starttls');
+    type(field('imap-host'), 'imaps://kim@Mail.smallshop.example:993/INBOX');
+    await leave(field('imap-host'));
+    expect(field('imap-host').value).toBe('Mail.smallshop.example');
+    expect(field('imap-port').value).toBe('993');
+    expect(security()).toBe('tls');
+  });
+
+  it('follows a well-known port with its security once the field is left, and leaves any other port alone', async () => {
+    nothingPublished();
+    await continueAs(KIM);
+    expect(security()).toBe('tls');
+    // "1433" passes through "143" on the way: nothing changes key by key.
+    for (const soFar of ['1', '14', '143', '1433']) type(field('imap-port'), soFar);
+    await leave(field('imap-port'));
+    expect(security()).toBe('tls');
+    type(field('imap-port'), '143');
+    await leave(field('imap-port'));
+    expect(security()).toBe('starttls');
+    type(field('imap-port'), '1143');
+    await leave(field('imap-port'));
+    expect(security()).toBe('starttls');
+    type(field('imap-port'), '993');
+    await leave(field('imap-port'));
+    expect(security()).toBe('tls');
+  });
+
+  it('keeps a security picked by hand, whatever port is typed after it', async () => {
+    nothingPublished();
+    await continueAs(KIM);
+    type(field('imap-port'), '143');
+    await leave(field('imap-port'));
+    expect(security()).toBe('starttls');
+    // A server that takes SSL/TLS on 143: pick it, then put the port back.
+    await choose('tls');
+    expect(field('imap-port').value).toBe('993');
+    type(field('imap-port'), '143');
+    await leave(field('imap-port'));
+    expect(security()).toBe('tls');
+
+    type(passwordField()!, 'correct horse');
+    type(field('imap-host'), 'mail.smallshop.example');
+    await submit();
+    expect(calls.find((c) => c.cmd === 'mail_test')?.args.imap).toMatchObject({
+      port: 143,
+      security: 'tls',
+    });
+  });
+
+  it('keeps published settings that pair a well-known port with the other security', async () => {
+    engine = (cmd, args) =>
+      cmd === 'mail_autoconfig'
+        ? {
+            source: 'domain',
+            imap: { host: 'mail.smallshop.example', port: 143, security: 'tls', username: KIM },
+            smtp: null,
+          }
+        : world(cmd, args);
+    await continueAs(KIM);
+    type(passwordField()!, 'correct horse');
+    await submit();
+    expect(calls.find((c) => c.cmd === 'mail_test')?.args.imap).toMatchObject({
+      port: 143,
+      security: 'tls',
+    });
+  });
+
+  it('signs in to the bare name when Enter is pressed before the field is left', async () => {
+    nothingPublished();
+    await continueAs(KIM);
+    type(passwordField()!, 'correct horse');
+    type(field('imap-host'), 'mail.smallshop.example:143');
+    await submit();
+    const test = calls.find((c) => c.cmd === 'mail_test');
+    expect(test?.args.imap).toMatchObject({
+      host: 'mail.smallshop.example',
+      port: 143,
+      security: 'starttls',
+    });
+    expect(landed).toEqual(['/mailbox']);
+  });
+});
+
+describe('a server name taken apart', () => {
+  it('is returned bare, with the port and security the text gave', () => {
+    for (const [typed, want] of [
+      ['imap.example.com', { host: 'imap.example.com' }],
+      ['  imap.example.com.  ', { host: 'imap.example.com' }],
+      ['imap.example.com:993', { host: 'imap.example.com', port: 993 }],
+      ['imaps://imap.example.com', { host: 'imap.example.com', security: 'tls' }],
+      ['smtps://smtp.example.com:465/', { host: 'smtp.example.com', port: 465, security: 'tls' }],
+      ['imap://imap.example.com:143', { host: 'imap.example.com', port: 143 }],
+      ['https://mail.example.com/webmail?x=1#top', { host: 'mail.example.com' }],
+      ['user@imap.example.com', { host: 'imap.example.com' }],
+      ['[2001:db8::7]', { host: '2001:db8::7' }],
+      ['[2001:db8::7]:993', { host: '2001:db8::7', port: 993 }],
+      // No brackets, so the last group is part of the address, not a port.
+      ['2001:db8::7', { host: '2001:db8::7' }],
+      ['192.0.2.10:1143', { host: '192.0.2.10', port: 1143 }],
+      // Not a port a server can have: left as typed, for the engine to refuse.
+      ['imap.example.com:0', { host: 'imap.example.com:0' }],
+      ['imap.example.com:99999', { host: 'imap.example.com:99999' }],
+      ['//imap.example.com/', { host: 'imap.example.com' }],
+      ['', { host: '' }],
+    ] as const) {
+      expect(tidyServerInput(typed), typed).toEqual(want);
+    }
+    expect(tidyServerInput(undefined)).toEqual({ host: '' });
+  });
+
+  it('knows which security the well-known ports go with', () => {
+    expect([993, 465].map(securityForPort)).toEqual(['tls', 'tls']);
+    expect([143, 587, 25, 2525].map(securityForPort)).toEqual(Array(4).fill('starttls'));
+    expect(['993', ' 587 '].map(securityForPort)).toEqual(['tls', 'starttls']);
+    expect([1143, 0, NaN, '', 'abc', null].map(securityForPort)).toEqual(Array(6).fill(null));
+  });
+
+  it('is what gets saved, however the server was typed', () => {
+    const typed = {
+      host: 'imaps://imap.example.com:993/',
+      port: 993,
+      security: 'tls',
+      username: 'kim',
+      password: 'pw',
+    };
+    expect(cleanImapSettings(typed)?.host).toBe('imap.example.com');
+    expect(cleanImapSettings({ ...typed, host: '[2001:db8::7]' })?.host).toBe('2001:db8::7');
+    expect(cleanImapSettings({ ...typed, host: 'imap://' })).toBeNull();
+    // A port after the name that is not the port given is a mistake.
+    expect(cleanImapSettings({ ...typed, host: 'imap.example.com:1143' })).toBeNull();
+    expect(cleanImapSettings({ ...typed, host: 'imap.example.com:993' })?.port).toBe(993);
   });
 });
 

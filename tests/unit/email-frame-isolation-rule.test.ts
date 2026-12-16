@@ -8,11 +8,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   desktop: true,
+  phone: false,
   accounts: [] as Array<Record<string, unknown>>,
   locked: false,
 }));
 
 vi.mock('../../src/utils/platform.js', () => ({
+  get isTauri() {
+    return h.desktop || h.phone;
+  },
   get isTauriDesktop() {
     return h.desktop;
   },
@@ -40,6 +44,7 @@ const SERVER = {
 
 beforeEach(() => {
   h.desktop = true;
+  h.phone = false;
   h.accounts = [];
   h.locked = false;
 });
@@ -69,10 +74,18 @@ describe('emailFrameMustBeOpaque', () => {
     expect(emailFrameMustBeOpaque()).toBe(true);
   });
 
-  it('is false outside the desktop app, which has no mail engine', () => {
+  it('is false in a browser, where an email frame never has the page origin', () => {
     h.desktop = false;
     h.accounts = [{ email: 'kim@smallshop.example', kind: 'imap', imap: SERVER }];
     expect(emailFrameMustBeOpaque()).toBe(false);
+  });
+
+  it('is true in the phone apps too, which have the mail engine', () => {
+    h.desktop = false;
+    h.phone = true;
+    expect(emailFrameMustBeOpaque()).toBe(false);
+    h.accounts = [{ email: 'kim@smallshop.example', kind: 'imap', imap: SERVER }];
+    expect(emailFrameMustBeOpaque()).toBe(true);
   });
 
   it('is false while the accounts cannot be read, when no email is shown', () => {

@@ -227,6 +227,26 @@ describe('<EmailIframe /> sandbox', () => {
     expect(iframe.getAttribute('data-frame-isolation')).toBe('opaque');
   });
 
+  // A phone keeps the app's origin for the frame (the app reads touches
+  // from it there), until an account gives the mail engine a password.
+  it('on a phone keeps the frame as before with only Forward Email accounts', () => {
+    platform.desktop = false;
+    platform.mobile = true;
+    render(EmailIframe, { props: { html: '<p>hi</p>', messageId: 'sb6' } });
+    const iframe = document.querySelector('iframe.fe-email-iframe') as HTMLIFrameElement;
+    expect(iframe.getAttribute('sandbox')).toBe('allow-scripts allow-same-origin');
+  });
+
+  it('on a phone is opaque once the mail engine holds a password', () => {
+    platform.desktop = false;
+    platform.mobile = true;
+    probe.mustBeOpaque = true;
+    render(EmailIframe, { props: { html: '<p>hi</p>', messageId: 'sb7' } });
+    const iframe = document.querySelector('iframe.fe-email-iframe') as HTMLIFrameElement;
+    expect(iframe.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(iframe.getAttribute('data-frame-isolation')).toBe('opaque');
+  });
+
   it('rebuilds the frame with allow-same-origin when the probe says no', async () => {
     let answer: (supported: boolean) => void = () => {};
     probe.supported = null;

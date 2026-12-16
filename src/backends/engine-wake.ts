@@ -9,9 +9,16 @@
  * browser's "online" event, and a timer that fires late because the
  * computer was asleep. Either one asks the engine to start afresh
  * (`mail_reconnect`, src-tauri/src/mail/mod.rs).
+ *
+ * A phone adds a third: the app coming back to the front. iOS and Android
+ * suspend an app in the background within seconds and close its connections,
+ * so the connection parked on the inbox (IMAP IDLE) only lives while the app
+ * is open. Coming back, the engine starts afresh at once and the inbox is
+ * read, instead of waiting for the next late tick or a command to time out.
  */
 
 import { invokeEngine } from './engine-bridge';
+import { isTauriMobile } from '../utils/platform.js';
 
 /** How often the timer looks at the clock. */
 const TICK_MS = 15_000;
@@ -19,12 +26,20 @@ const TICK_MS = 15_000;
 const ASLEEP_AFTER_MS = 45_000;
 /** Events closer together than this count once: waking often brings "online" too. */
 const QUIET_MS = 5_000;
+/**
+ * On a phone, how long the app must have been out of sight for its
+ * connections to be taken for dead. Shorter than that (a glance at a
+ * notification, the app switcher) they are usually still there.
+ */
+const AWAY_MS = 10_000;
 
 let started = false;
 let lastTick = 0;
 let lastReconnect = 0;
 let timer: ReturnType<typeof setInterval> | null = null;
 let onOnline: (() => void) | null = null;
+let onVisibility: (() => void) | null = null;
+let hiddenAt = 0;
 
 async function reconnect(reason: string): Promise<void> {
   const now = Date.now();
@@ -56,14 +71,31 @@ export function startEngineWakeWatch(): void {
   }, TICK_MS);
   onOnline = () => void reconnect('online');
   window.addEventListener('online', onOnline);
+  if (isTauriMobile && typeof document !== 'undefined') {
+    onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        return;
+      }
+      const away = hiddenAt ? Date.now() - hiddenAt : 0;
+      hiddenAt = 0;
+      // (the tick that follows would see the same gap: it is told the time)
+      lastTick = Date.now();
+      if (away >= AWAY_MS) void reconnect('resume');
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+  }
 }
 
 /** Test seam. */
 export function stopEngineWakeWatchForTests(): void {
   if (timer) clearInterval(timer);
   if (onOnline) window.removeEventListener('online', onOnline);
+  if (onVisibility) document.removeEventListener('visibilitychange', onVisibility);
   timer = null;
   onOnline = null;
+  onVisibility = null;
+  hiddenAt = 0;
   started = false;
   lastTick = 0;
   lastReconnect = 0;

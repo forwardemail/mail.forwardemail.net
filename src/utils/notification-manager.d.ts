@@ -32,6 +32,7 @@ export function initBadgeFromStore(): Promise<void>;
 export function connectNotifications(wsClient: NotificationEventSource): () => void;
 export function connectMultiAccountNotifications(wsManager: NotificationEventSource): () => void;
 export function notificationPreviewLevel(): 'full' | 'sender_subject' | 'sender' | 'none';
+export function backgroundPreviewLevel(): 'full' | 'sender_subject' | 'sender' | 'none';
 export function newMailWording(
   displayName: string,
   subject: string,
