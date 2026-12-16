@@ -108,9 +108,16 @@ body:not(.mailbox-mode)#rl-app {
   justify-content: center;
 }
 
-/* Login shell needs full width for proper centering */
+/* Login shell needs full width for proper centering. The page never scrolls
+ * (body above), so when the form is taller than the window, the shell does:
+ * a short window, the server fields of another provider, or large text left
+ * the Sign In button and everything under it out of reach. Capped at the
+ * window's height, it is still centered by the body when it is shorter. */
 .fe-login-shell {
   width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -177,8 +184,8 @@ body:not(.mailbox-mode) {
   .fe-login-shell {
     width: 100%;
     height: 100%;
+    min-height: 0;
     flex: 1;
-    justify-content: center;
   }
 
   /* Make login card fill full width on mobile */

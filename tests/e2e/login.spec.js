@@ -20,3 +20,22 @@ test('redirects unauthenticated users from mailbox to login', async ({ page }) =
     page.locator('#login-root').getByText('Forward Email', { exact: true }),
   ).toBeVisible();
 });
+
+// The page itself never scrolls, so a form taller than the window (a short
+// window, or the server fields of another provider) has to scroll by itself.
+// The wheel is used because a script can scroll a box the user cannot.
+test('the sign-in form scrolls when the window is shorter than it', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 480 });
+  await page.goto('/');
+  const address = page.getByPlaceholder('you@example.com');
+  await expect(address).toBeInViewport();
+  const last = page.locator('#login-root a').last();
+  await expect(last).not.toBeInViewport();
+
+  await page.mouse.move(550, 240);
+  await page.mouse.wheel(0, 3000);
+  await expect(last).toBeInViewport();
+
+  await page.mouse.wheel(0, -3000);
+  await expect(address).toBeInViewport();
+});

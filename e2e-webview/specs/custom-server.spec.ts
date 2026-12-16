@@ -231,6 +231,32 @@ describe.skipIf(!offersCustomServers())('an account on a custom IMAP server', ()
     );
   });
 
+  it('lets a short window scroll down the server fields to Sign In', async () => {
+    // The form with the server fields is taller than a small window, and
+    // the page itself never scrolls.
+    await browser.setWindowSize(1000, 560);
+    try {
+      await enterServer(browser);
+      const reach = await browser.execute(() => {
+        const shell = document.querySelector('.fe-login-shell') as HTMLElement;
+        const button = document.querySelector('form button[type="submit"]') as HTMLElement;
+        const before = button.getBoundingClientRect().bottom;
+        shell.scrollTop = shell.scrollHeight;
+        return {
+          before: Math.round(before),
+          after: Math.round(button.getBoundingClientRect().bottom),
+          window: window.innerHeight,
+          scrolls: getComputedStyle(shell).overflowY,
+        };
+      });
+      expect(reach.before, 'the form is taller than this window').toBeGreaterThan(reach.window);
+      expect(reach.scrolls).toBe('auto');
+      expect(reach.after).toBeLessThanOrEqual(reach.window);
+    } finally {
+      await browser.setWindowSize(1280, 800);
+    }
+  });
+
   it('says a wrong password was refused, and signs in once it is corrected', async () => {
     await enterServer(browser, { password: 'not-the-password' });
     await submit(browser);

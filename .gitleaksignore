@@ -17,3 +17,5 @@ cf1c384710d6592a8b39bf646d2542b8c076fc6a:tests/fixtures/redaction-cases.json:gen
 c603083ad97ee83a0a43a65568004e90cd39d234:docs/PUSH_NOTIFICATIONS.md:curl-auth-header:312
 # API_TOKEN placeholder in a curl example
 ed4187ef243d631070a76b6b6d5bc62449a33e80:README.md:curl-auth-header:272
+# public key that gives the unpacked browser extension a fixed id (not a secret)
+9f1aed53940745daeb79a65aab7e10efe2462680:extension/wxt.config.ts:generic-api-key:14

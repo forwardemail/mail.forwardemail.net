@@ -12,7 +12,7 @@ const { version } = JSON.parse(readFileSync(new URL('../package.json', import.me
  * learns at build time from FE_EXTENSION_CHROME_IDS.
  */
 const DEV_KEY =
-  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxyyr5o3axNnNMm3GxYCjtFs7q9gASy/rbwXPcUreKqWqo3iQikU1dJZxEBx/pSAUIv336TkDKifw1l0ev/CNNxaj6TwZds2jkwTKK+m+mJTlALCjSr3AqfEG9nzaFwlJTZEmhboC+BtKRzWnZF0dHkVUJ31jGKX7+YOE3lJA8t7Pb+yagJ16YJdzwYJ2h3H+MpDhYnTSbHe9iEwmx17HjQi183uXsRuqHrOB0Xuj5FwCo9hT8DFggWwiLWPfT0cNKB8/1SZLsnQkl8oLXoxv+rYvLevSW1X3FHuwwVU/tO/HRsNfp6MPlk8QUzQu0ebC+Lc9xML8kFMriyU8S5pLkwIDAQAB';
+  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxyyr5o3axNnNMm3GxYCjtFs7q9gASy/rbwXPcUreKqWqo3iQikU1dJZxEBx/pSAUIv336TkDKifw1l0ev/CNNxaj6TwZds2jkwTKK+m+mJTlALCjSr3AqfEG9nzaFwlJTZEmhboC+BtKRzWnZF0dHkVUJ31jGKX7+YOE3lJA8t7Pb+yagJ16YJdzwYJ2h3H+MpDhYnTSbHe9iEwmx17HjQi183uXsRuqHrOB0Xuj5FwCo9hT8DFggWwiLWPfT0cNKB8/1SZLsnQkl8oLXoxv+rYvLevSW1X3FHuwwVU/tO/HRsNfp6MPlk8QUzQu0ebC+Lc9xML8kFMriyU8S5pLkwIDAQAB'; // gitleaks:allow (a public key)
 
 export default defineConfig({
   outDir: '../dist-extension',
