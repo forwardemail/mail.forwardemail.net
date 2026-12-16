@@ -89,7 +89,7 @@
   import { getSyncSettings } from '../utils/sync-settings.js';
   import { parseMailto, mailtoToPrefill } from '../utils/mailto';
   import MailtoPrompt from './components/MailtoPrompt.svelte';
-  import { isTauriMobile, isTouchPrimary } from '../utils/platform.js';
+  import { isTauriMobile, isTouchPrimary, nativePlatform } from '../utils/platform.js';
   import { getLayoutWidth, onLayoutWidthChange } from '../utils/viewport-guard';
   import { openExternalUrl } from '../utils/external-links.js';
   import { thumbnailSrc } from '../utils/attachment-thumbnail';
@@ -2538,6 +2538,13 @@
       (openId && removedIds.has(openId)) ||
       (openConv?.messages?.length && openConv.messages.every((m) => removedIds.has(m.id)));
     if (!isOpenRemoved) return;
+    // A search can select a message behind the closed reader. Removing it
+    // from the list must not open a neighbour or add a history entry.
+    if ((isProductivityLayout || isClassicMobileViewport()) && !get(mobileReader)) {
+      source.state?.selectedMessage?.set?.(null);
+      updateSelectedConversation(null);
+      return;
+    }
     const list = ($threadingEnabled ? $filteredConversations : $filteredMessages) || [];
     const stays = (item) =>
       item?.messages?.length
@@ -2996,6 +3003,7 @@
       // If no messageId, just navigate to folder (clear selection)
       if (!messageId) {
         source.state?.selectedMessage?.set?.(null);
+        updateSelectedConversation(null);
         closeReaderFullscreen({ updateUrl: false }); // URL already correct from popstate/navigation
         // A notification for mail that had no id yet (delivered to temporary
         // storage) names its subject and sender instead.
@@ -3096,6 +3104,7 @@
             mailboxStore?.actions?.selectFolder?.(defaultFolder);
           }
           source.state?.selectedMessage?.set?.(null);
+          updateSelectedConversation(null);
           closeReaderFullscreen({ updateUrl: false }); // popstate already has correct URL
         }
       } finally {
@@ -6655,6 +6664,39 @@
     return () => window.removeEventListener('fe:account-switched', onAccountSwitched);
   });
 
+  const closeMobileOverlay = () => {
+    if (mobileSearchOpen) closeMobileSearch();
+    else if (get(sidebarOpen) && isDrawerViewport()) sidebarOpen.set(false);
+    else if (get(mobileReader)) {
+      if (!readerClosing) closeReaderFullscreen({ clearSelection: true });
+    } else return false;
+    return true;
+  };
+
+  // Android's AppPlugin falls back to finishing the activity when the
+  // WebView has no history. Intercept Back only while the reader is up,
+  // including messages opened directly from notifications.
+  $effect(() => {
+    if (nativePlatform !== 'android' || !isActive || !$mobileReader) return;
+    let disposed = false;
+    const listener = import('@tauri-apps/api/app')
+      .then(({ onBackButtonPress }) =>
+        onBackButtonPress(() => {
+          if (!disposed && onMailboxRoute()) closeMobileOverlay();
+        }),
+      )
+      .catch((error) => {
+        console.warn('[Mailbox] Android Back registration failed:', error);
+        return null;
+      });
+    return () => {
+      disposed = true;
+      void listener
+        .then((handle) => handle?.unregister())
+        .catch((error) => console.warn('[Mailbox] Android Back cleanup failed:', error));
+    };
+  });
+
   onMount(() => {
     // Initialize toasts for error handling in mailboxStore
     if (mailboxStore?.actions?.setToasts && mailboxView?.toasts) {
@@ -6745,21 +6787,7 @@
         // navigation outside the mailbox route so it does not exit the app.
         if (!/^\/mailbox\/?$/.test(globalThis.location.pathname)) return;
 
-        // 0. Close the full-screen search overlay first (it's the topmost screen)
-        if (mobileSearchOpen) {
-          closeMobileSearch();
-          return;
-        }
-        // 1. Close the sidebar if open (it is drawn above the reader)
-        if (get(sidebarOpen) && isDrawerViewport()) {
-          sidebarOpen.set(false);
-          return;
-        }
-        // 2. Close reader if open
-        if (get(mobileReader)) {
-          closeReaderFullscreen({ clearSelection: true });
-          return;
-        }
+        if (closeMobileOverlay()) return;
         // 3. Clear search if active
         if (get(searchActiveStore)) {
           onSearch('');
