@@ -224,6 +224,24 @@ export function hasDeletedFlag(flags: unknown): boolean {
   return Array.isArray(flags) && flags.some((flag) => String(flag).toLowerCase() === '\\deleted');
 }
 
+/**
+ * A message's time in milliseconds, from whichever date field the API sent,
+ * or 0 when there is none. The API's message list carries internal_date and
+ * header_date rather than date, so every path that shows API rows (the inbox
+ * load and server search alike) must read them in this order.
+ */
+export function messageDateMs(raw: Record<string, unknown>): number {
+  const dateVal =
+    (raw.internal_date as string) ||
+    (raw.date as string | number) ||
+    (raw.Date as string | number) ||
+    (raw.header_date as string) ||
+    (raw.created_at as string | number) ||
+    (raw.received_at as string);
+  const parsedDate = dateVal ? new Date(dateVal) : null;
+  return parsedDate && Number.isFinite(parsedDate.getTime()) ? parsedDate.getTime() : 0;
+}
+
 export function normalizeMessageForCache(
   raw: RawMessage = {},
   folder?: string,
@@ -265,15 +283,7 @@ export function normalizeMessageForCache(
   // exactly the "every email arrived at the moment of sync" bug. Keep created_at
   // only as a last resort. Never fall back to Date.now() (dateMs stays 0 when a
   // date is truly absent; the UI must not stamp the sync time).
-  const dateVal =
-    (raw.internal_date as string) ||
-    (raw.date as string | number) ||
-    (raw.Date as string | number) ||
-    (raw.header_date as string) ||
-    (raw.created_at as string | number) ||
-    (raw.received_at as string);
-  const parsedDate = dateVal ? new Date(dateVal) : null;
-  const dateMs = parsedDate && Number.isFinite(parsedDate.getTime()) ? parsedDate.getTime() : 0;
+  const dateMs = messageDateMs(raw);
   const subject = decodeMimeHeader(
     (raw.Subject as string) || (raw.subject as string) || '(No subject)',
   );

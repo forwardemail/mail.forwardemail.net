@@ -186,6 +186,39 @@ describe('Server-side search integration', () => {
       expect(row.to).toContain('Shaun');
     });
 
+    it('dates server hits from internal_date / header_date (regression)', async () => {
+      const { searchStore } = await import('../../src/stores/searchStore');
+
+      // The API's message list carries internal_date and header_date, not
+      // date. Reading only `date` left server hits undated, and since server
+      // hits replace local ones, search rows showed no timestamp.
+      mockRequest.mockResolvedValue([
+        {
+          id: 'internal-1',
+          subject: 'Quarterly report',
+          from: 'a@example.com',
+          folder: 'INBOX',
+          internal_date: '2026-03-01T12:00:00Z',
+        },
+        {
+          id: 'header-1',
+          subject: 'Quarterly report follow-up',
+          from: 'b@example.com',
+          folder: 'INBOX',
+          header_date: '2026-03-02T12:00:00Z',
+        },
+      ]);
+
+      const results = await searchStore.actions.search('quarterly', { folder: 'INBOX' });
+      const internal = results.find((r) => r.id === 'internal-1');
+      const header = results.find((r) => r.id === 'header-1');
+
+      expect(internal.date).toBe(Date.parse('2026-03-01T12:00:00Z'));
+      expect(internal.dateMs).toBe(Date.parse('2026-03-01T12:00:00Z'));
+      expect(header.date).toBe(Date.parse('2026-03-02T12:00:00Z'));
+      expect(header.dateMs).toBe(Date.parse('2026-03-02T12:00:00Z'));
+    });
+
     it('runs the server search in demo mode without caching the hits', async () => {
       // Demo messages are neither indexed nor persisted, so the demo backend
       // (which answers from memory) is the only search source. Demo mode is
