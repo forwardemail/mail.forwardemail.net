@@ -38,6 +38,22 @@ describe('layout_preview setting', () => {
     }
   });
 
+  it('stays off in the terminal client, whose screens are laid out with the classic layout', async () => {
+    vi.resetModules();
+    const flag = globalThis as { __FORWARDEMAIL_TERMINAL__?: boolean };
+    flag.__FORWARDEMAIL_TERMINAL__ = true;
+    try {
+      const { SETTINGS_REGISTRY: registry } = await import('../../src/stores/settingsRegistry');
+      expect(registry.layout_preview.defaultValue).toBe(false);
+      expect(registry.layout_preview.localParse(null)).toBe(false);
+      // still theirs to turn on
+      expect(registry.layout_preview.localParse('true')).toBe(true);
+    } finally {
+      delete flag.__FORWARDEMAIL_TERMINAL__;
+      vi.resetModules();
+    }
+  });
+
   it('stays on this device: a paired phone must not inherit a desktop experiment', () => {
     expect(getSettingDefinition('layout_preview')?.portable).not.toBe(true);
   });

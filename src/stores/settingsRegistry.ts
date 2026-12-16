@@ -274,16 +274,19 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
   // The desktop look: flush panes, rounded controls, sender avatars, account
   // and app rails, no top bar. On by default on the web and the desktop apps.
   // The phone apps have their own layout and hide the switch, so they keep it
-  // off. Never synced to another device, and turning it off restores the
-  // classic layout exactly.
+  // off. So does the terminal client: the look is a visual one (its rails
+  // are icons with no words, which a character grid shows as bare glyphs),
+  // and the terminal's screens were laid out with the classic layout. Never
+  // synced to another device, and turning it off restores the classic layout
+  // exactly.
   layout_preview: {
     id: 'layout_preview',
     label: 'Layout Preview',
     scope: SETTING_SCOPES.DEVICE,
     localKey: 'layout_preview',
     valueType: 'boolean',
-    defaultValue: !isTauriMobile,
-    localParse: (raw) => parseBoolean(raw, !isTauriMobile),
+    defaultValue: !isTauriMobile && !isTerminalClient,
+    localParse: (raw) => parseBoolean(raw, !isTauriMobile && !isTerminalClient),
     localSerialize: (value) => serializeBoolean(Boolean(value)),
   },
   default_reply_all: {
