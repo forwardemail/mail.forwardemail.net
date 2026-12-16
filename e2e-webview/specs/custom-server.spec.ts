@@ -355,7 +355,9 @@ describe.skipIf(!offersCustomServers())('an account on a custom IMAP server', ()
         smtp: Record<string, unknown>,
         from: string,
         message: string,
-        done: (answer: { ok: boolean; error?: unknown }) => void,
+        // (`failure`, not `error`: WebDriver takes a result with an `error`
+        // key for its own command failing, and the reason is lost)
+        done: (answer: { ok: boolean; failure?: unknown }) => void,
       ) => {
         const { invoke } = (
           window as unknown as {
@@ -368,7 +370,7 @@ describe.skipIf(!offersCustomServers())('an account on a custom IMAP server', ()
           .then((handle) => invoke('smtp_send', { handle, from, recipients: [from], message }))
           .then(
             () => done({ ok: true }),
-            (error) => done({ ok: false, error }),
+            (failure) => done({ ok: false, failure }),
           );
       },
       {
