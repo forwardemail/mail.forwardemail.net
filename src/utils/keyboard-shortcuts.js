@@ -79,6 +79,28 @@ const DEFAULT_SHORTCUTS = {
   },
   'ctrl+shift+k': { action: 'quick-filter-advanced', label: 'Quick-filter messages in folder' },
 
+  // Accounts, top to bottom as the account list (and the account rail) shows
+  // them. Ctrl/Cmd+1-9 already switch tabs (the desktop app's, or the
+  // browser's), and Cmd+Shift+3/4/5 are macOS screenshot keys, so these add
+  // Alt (Option). Ctrl+Alt is AltGr on some keyboards, which types a
+  // character, so they leave text fields alone.
+  ...Object.fromEntries(
+    Array.from({ length: 9 }, (_, i) => [
+      `ctrl+alt+${i + 1}`,
+      { action: `account-${i + 1}`, label: `Switch to account ${i + 1}`, notInFields: true },
+    ]),
+  ),
+  'ctrl+alt+arrowdown': {
+    action: 'next-account',
+    label: 'Switch to the next account',
+    notInFields: true,
+  },
+  'ctrl+alt+arrowup': {
+    action: 'previous-account',
+    label: 'Switch to the previous account',
+    notInFields: true,
+  },
+
   // Other useful
   // Bound as shift+/ rather than the literal '?' character: hotkeys-js
   // resolves a bare '?' binding to a fallback char code that never matches
@@ -778,6 +800,7 @@ export function showKeyboardShortcutsHelp() {
     'Receiving & Navigation': [],
     'Managing & Tags': [],
     'Search & Filter': [],
+    Accounts: [],
     Tabs: [],
     Other: [],
   };
@@ -832,6 +855,11 @@ export function showKeyboardShortcutsHelp() {
       shortcut.action.includes('find')
     ) {
       grouped['Search & Filter'].push(shortcut);
+      return;
+    }
+
+    if (shortcut.action.startsWith('account-') || shortcut.action.endsWith('-account')) {
+      grouped['Accounts'].push(shortcut);
       return;
     }
 

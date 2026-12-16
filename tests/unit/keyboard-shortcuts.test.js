@@ -272,3 +272,74 @@ describe('message text size shortcuts', () => {
     expect(manager.getShortcutsList().map((s) => s.action)).not.toContain('zoom-in');
   });
 });
+
+describe('account shortcuts', () => {
+  let manager;
+  // Press and release, with Ctrl and Alt held.
+  const send = (key, keyCode, target = document.body) => {
+    for (const type of ['keydown', 'keyup'])
+      target.dispatchEvent(
+        new KeyboardEvent(type, {
+          key,
+          keyCode,
+          which: keyCode,
+          ctrlKey: true,
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+  };
+
+  beforeEach(async () => {
+    localStorage.clear();
+    manager = await loadManager();
+  });
+
+  afterEach(() => {
+    manager.destroy();
+    document.body.replaceChildren();
+  });
+
+  it('switch to an account by its place, and to the next and previous one', () => {
+    const calls = [];
+    for (const action of [
+      'account-1',
+      'account-2',
+      'account-9',
+      'next-account',
+      'previous-account',
+    ])
+      manager.on(action, () => calls.push(action));
+    send('1', 49);
+    send('2', 50);
+    send('9', 57);
+    send('ArrowDown', 40);
+    send('ArrowUp', 38);
+    expect(calls).toEqual([
+      'account-1',
+      'account-2',
+      'account-9',
+      'next-account',
+      'previous-account',
+    ]);
+  });
+
+  // Ctrl+Alt is AltGr on some keyboards, where it types a character.
+  it('leave a text field to the character it types', () => {
+    const switched = vi.fn();
+    manager.on('account-2', switched);
+    const field = document.createElement('input');
+    document.body.append(field);
+    send('2', 50, field);
+    expect(switched).not.toHaveBeenCalled();
+  });
+
+  it('are listed together in the help', async () => {
+    const { showKeyboardShortcutsHelp } = await import('../../src/utils/keyboard-shortcuts.js');
+    const accounts = showKeyboardShortcutsHelp().Accounts.map((shortcut) => shortcut.action);
+    expect(accounts).toContain('account-1');
+    expect(accounts).toContain('next-account');
+    expect(accounts).toContain('previous-account');
+  });
+});

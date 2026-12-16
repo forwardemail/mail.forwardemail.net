@@ -332,6 +332,29 @@ test.describe('Layout preview — account rail', () => {
     await navigateToMailbox(page);
   });
 
+  test('Ctrl+Alt with a number, Down and Up switch accounts, and the avatars say so', async ({
+    page,
+  }) => {
+    const avatars = page.getByTestId('account-rail').getByTestId('account-rail-avatar');
+    const current = (i) => expect(avatars.nth(i)).toHaveAttribute('aria-current', 'true');
+    await expect(avatars.nth(0)).toHaveAttribute(
+      'data-tooltip',
+      /^test@example\.com .*\((Ctrl\+Alt\+1|⌥⌘1)\)$/,
+    );
+    // (keys go to the page, not to a field that would keep them)
+    await page.evaluate(() => document.activeElement?.blur?.());
+
+    await page.keyboard.press('Control+Alt+2');
+    await current(1);
+    await page.keyboard.press('Control+Alt+ArrowDown');
+    await current(2);
+    // past the last account, round to the first
+    await page.keyboard.press('Control+Alt+ArrowDown');
+    await current(0);
+    await page.keyboard.press('Control+Alt+ArrowUp');
+    await current(2);
+  });
+
   test('lists every account, marks the current one, and ends with +', async ({ page }) => {
     const rail = page.getByTestId('account-rail');
     const avatars = rail.getByTestId('account-rail-avatar');

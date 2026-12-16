@@ -18,6 +18,7 @@
   import { accountColor, accountInitials } from '../../utils/account-unread';
   import { imapSettingsFor } from '../../backends/imap-account';
   import { Local } from '../../utils/storage';
+  import { withShortcut } from '../../stores/shortcutTooltips';
 
   interface Props {
     accounts: { email: string }[];
@@ -112,7 +113,7 @@
   {#if dragRegion !== undefined}
     <div class="fe-account-rail-strip" data-tauri-drag-region></div>
   {/if}
-  {#each accounts as account (account.email)}
+  {#each accounts as account, index (account.email)}
     {@const isCurrent = account.email === current}
     {@const count = unread[account.email] || 0}
     {@const profile = profileOf(account.email)}
@@ -124,7 +125,9 @@
         aria-label={describe(account.email)}
         aria-current={isCurrent ? 'true' : undefined}
         aria-haspopup={isCurrent ? 'menu' : undefined}
-        data-tooltip={describe(account.email)}
+        data-tooltip={index < 9
+          ? $withShortcut(describe(account.email), `account-${index + 1}`)
+          : describe(account.email)}
         data-tooltip-position="right"
         data-testid="account-rail-avatar"
         data-account={account.email}

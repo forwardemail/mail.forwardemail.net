@@ -2189,6 +2189,37 @@ function initKeyboardShortcuts() {
     showShortcutsHelp();
   });
 
+  // Accounts: Ctrl+Alt+1-9 (Option+Command on a Mac) switch to the account in
+  // that place in the list, top to bottom as the account rail shows them;
+  // Ctrl+Alt+Down and Up go to the next and previous one, wrapping round.
+  const signedInAccounts = (): { email: string }[] => {
+    const listed = (get(mailboxActions.accounts) || []) as { email?: string }[];
+    const list: { email?: string }[] = listed.length ? listed : Accounts.getAll();
+    return list.filter((account): account is { email: string } => Boolean(account?.email));
+  };
+  const activeAccountIndex = (list: { email: string }[]) => {
+    const active = (get(mailboxActions.currentAccount) || Accounts.getActive() || '').toLowerCase();
+    return list.findIndex((account) => account.email.toLowerCase() === active);
+  };
+  const switchToAccount = (account: { email: string } | undefined) => {
+    if (!account || currentRoute() !== 'mailbox') return;
+    Promise.resolve(mailboxActions.switchAccount(account.email)).catch((error) => {
+      console.error('[Shortcuts] Account switch failed', error);
+    });
+  };
+  for (let i = 1; i <= 9; i++) {
+    keyboardShortcuts.on(`account-${i}`, () => switchToAccount(signedInAccounts()[i - 1]));
+  }
+  const stepAccount = (step: number) => {
+    const list = signedInAccounts();
+    if (list.length < 2) return;
+    const from = activeAccountIndex(list);
+    const index = from < 0 ? 0 : (from + step + list.length) % list.length;
+    switchToAccount(list[index]);
+  };
+  keyboardShortcuts.on('next-account', () => stepAccount(1));
+  keyboardShortcuts.on('previous-account', () => stepAccount(-1));
+
   // Tab shortcut handlers (desktop only — shortcuts registered at module init, handlers bound here)
   if (isTauriDesktop) {
     keyboardShortcuts.on('new-tab', () => {
