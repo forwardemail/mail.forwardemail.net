@@ -135,6 +135,10 @@ pub fn parse(xml: &str, email: &str) -> Option<(Option<Server>, Option<Server>)>
     let mut smtp = None;
     let mut entry: Option<(bool, Entry)> = None;
     let mut field: Option<Vec<u8>> = None;
+    // The text of the field being read. The reader hands it over in pieces
+    // (text, then each `&amp;`-style reference on its own), so it is put
+    // together here and taken when the field closes.
+    let mut value = String::new();
 
     loop {
         match reader.read_event() {
@@ -156,27 +160,39 @@ pub fn parse(xml: &str, email: &str) -> Option<(Option<Server>, Option<Server>)>
                     ));
                 } else if entry.is_some() {
                     field = Some(name);
+                    value.clear();
                 }
             }
-            Ok(Event::Text(text)) => {
-                if let (Some((_, entry)), Some(field)) = (entry.as_mut(), field.as_deref()) {
-                    let value = text.unescape().map(|v| v.into_owned()).unwrap_or_default();
-                    let slot = match field {
-                        b"hostname" => &mut entry.host,
-                        b"port" => &mut entry.port,
-                        b"socketType" => &mut entry.socket,
-                        b"username" => &mut entry.username,
-                        _ => continue,
-                    };
-                    // Only the first of each: a file may list several ways
-                    // to sign in inside one server entry.
-                    if slot.is_empty() {
-                        *slot = value;
-                    }
+            Ok(Event::Text(text)) if field.is_some() => {
+                value.push_str(&text.decode().unwrap_or_default());
+            }
+            Ok(Event::GeneralRef(reference)) if field.is_some() => {
+                if let Ok(Some(character)) = reference.resolve_char_ref() {
+                    value.push(character);
+                } else if let Some(text) = reference
+                    .decode()
+                    .ok()
+                    .and_then(|name| quick_xml::escape::resolve_predefined_entity(&name))
+                {
+                    value.push_str(text);
                 }
             }
             Ok(Event::End(tag)) => {
                 let name = tag.name().as_ref().to_vec();
+                if let (Some((_, entry)), Some(field)) = (entry.as_mut(), field.as_deref()) {
+                    let slot = match field {
+                        b"hostname" => Some(&mut entry.host),
+                        b"port" => Some(&mut entry.port),
+                        b"socketType" => Some(&mut entry.socket),
+                        b"username" => Some(&mut entry.username),
+                        _ => None,
+                    };
+                    // Only the first of each: a file may list several ways
+                    // to sign in inside one server entry.
+                    if let Some(slot) = slot.filter(|slot| slot.is_empty()) {
+                        *slot = std::mem::take(&mut value);
+                    }
+                }
                 if name == b"incomingServer" || name == b"outgoingServer" {
                     if let Some((incoming, done)) = entry.take() {
                         let server = done.server(email.trim(), local, &domain);
@@ -554,15 +570,14 @@ pub struct Live {
 
 impl Live {
     pub fn new() -> Self {
-        // Not on iOS: what can be read of its settings there builds a
-        // resolver that answers nothing (see system_dns).
-        let resolver = if cfg!(target_os = "ios") {
-            None
-        } else {
-            hickory_resolver::Resolver::builder_tokio()
-                .and_then(|builder| builder.build())
-                .ok()
-        };
+        // Not on iOS: its DNS settings cannot be read (see system_dns), and
+        // the code that reads them elsewhere is not built there.
+        #[cfg(target_os = "ios")]
+        let resolver = None;
+        #[cfg(not(target_os = "ios"))]
+        let resolver = hickory_resolver::Resolver::builder_tokio()
+            .and_then(|builder| builder.build())
+            .ok();
         Self { resolver }
     }
 
@@ -835,6 +850,24 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::sync::Mutex;
+
+    // A field's text arrives in pieces around each `&…;` reference; all of
+    // it is the value, not only the piece before the first reference.
+    #[test]
+    fn a_field_with_character_references_is_read_whole() {
+        let xml = r#"<clientConfig><emailProvider id="example.org">
+            <incomingServer type="imap">
+              <hostname>imap.example.org</hostname><port>993</port>
+              <socketType>SSL</socketType>
+              <username>team&amp;sales&#64;example.org</username>
+            </incomingServer>
+          </emailProvider></clientConfig>"#;
+        let (imap, _) = parse(xml, "someone@example.org").unwrap();
+        let imap = imap.unwrap();
+        assert_eq!(imap.host, "imap.example.org");
+        assert_eq!(imap.port, 993);
+        assert_eq!(imap.username, "team&sales@example.org");
+    }
 
     // What the system's resolver hands back on iOS is a raw DNS message.
     #[test]

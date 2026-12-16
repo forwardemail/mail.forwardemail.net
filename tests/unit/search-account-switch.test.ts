@@ -38,24 +38,28 @@ vi.mock('../../src/utils/db', () => ({
   },
 }));
 vi.mock('../../src/utils/search-service', () => ({
-  SearchService: vi.fn().mockImplementation(() => ({
-    loadFromCache: vi.fn(),
-    getStats: () => ({ count: 0, sizeBytes: 0, includeBody: false, account: 'test' }),
-    searchAllFolders: vi.fn(() => []),
-    search: vi.fn(() => []),
-    upsertEntries: vi.fn(),
-    persist: vi.fn(),
-  })),
-  SavedSearchService: vi.fn().mockImplementation(() => ({
-    getAll: () => Promise.resolve([]),
-    save: vi.fn(),
-    delete: vi.fn(),
-  })),
+  SearchService: vi.fn().mockImplementation(function () {
+    return {
+      loadFromCache: vi.fn(),
+      getStats: () => ({ count: 0, sizeBytes: 0, includeBody: false, account: 'test' }),
+      searchAllFolders: vi.fn(() => []),
+      search: vi.fn(() => []),
+      upsertEntries: vi.fn(),
+      persist: vi.fn(),
+    };
+  }),
+  SavedSearchService: vi.fn().mockImplementation(function () {
+    return {
+      getAll: () => Promise.resolve([]),
+      save: vi.fn(),
+      delete: vi.fn(),
+    };
+  }),
   setSearchDbClient: vi.fn(),
 }));
 vi.mock('../../src/utils/search-mapping', () => ({ mapMessageToDoc: (msg: unknown) => msg }));
 vi.mock('../../src/utils/search-worker-client', () => ({
-  SearchWorkerClient: vi.fn().mockImplementation(() => {
+  SearchWorkerClient: vi.fn().mockImplementation(function () {
     throw new Error('Worker not available in test');
   }),
 }));

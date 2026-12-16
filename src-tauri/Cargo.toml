@@ -87,8 +87,10 @@ base64 = "0.22"
 ring = "0.17"
 # Finding a mail server from an address (src/mail/autoconfig.rs): MX and SRV
 # records through the system's resolver, and the Thunderbird settings format.
-hickory-resolver = { version = "0.26", default-features = false, features = ["tokio", "system-config"] }
-quick-xml = "0.37"
+# iOS is left out of "system-config" (see below): there the system's DNS
+# service answers, and only the record types are used.
+hickory-resolver = { version = "0.26", default-features = false, features = ["tokio"] }
+quick-xml = "0.41"
 # Already in the tree through reqwest. The character sets a sender's name and
 # a subject may be written in, for new-mail notifications (mail/background.rs).
 encoding_rs = "0.8"
@@ -128,6 +130,12 @@ tauri-plugin-mail-background = { path = "plugins/tauri-plugin-mail-background" }
 tauri-plugin-mobile-push = { path = "plugins/tauri-plugin-mobile-push" }
 
 # objc2 drives the UIKit calls that pin the WKWebView inside the safe areas.
+# Reading the system's DNS settings. Not on iOS: the feature brings in the
+# system-configuration crate, whose functions are macOS's and are not in the
+# iOS SDK, so the app did not link there.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+hickory-resolver = { version = "0.26", default-features = false, features = ["system-config"] }
+
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2 = "0.6"
 

@@ -26,7 +26,7 @@ import {
   mailEngineAvailable,
   mailEngineEnabled,
   mailEngineIsExtension,
-  mailEngineMissingApp,
+  mailEngineSetup,
   setMailEngineForTests,
 } from '../../src/backends/engine-bridge';
 
@@ -235,10 +235,17 @@ describe('the extension without the app', () => {
         error: { kind: 'nohost', message: 'Specified native messaging host not found.' },
       }),
     );
-    expect(await mailEngineMissingApp()).toBe(true);
+    expect(await mailEngineSetup()).toBe('app');
     stop?.();
     extension(({ id }) => reply({ id, ok: true, result: true }));
-    expect(await mailEngineMissingApp()).toBe(false);
+    expect(await mailEngineSetup()).toBe('ready');
+    stop?.();
+    // an app from before it had the engine answers, and says no
+    extension(({ id }) => reply({ id, ok: true, result: false }));
+    expect(await mailEngineSetup()).toBe('update');
+    stop?.();
+    extension(({ id }) => reply({ id, ok: false, error: { kind: 'io', message: 'broken' } }));
+    expect(await mailEngineSetup()).toBe('error');
   });
 
   it('is asked again once the app may have been installed', async () => {

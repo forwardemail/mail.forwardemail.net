@@ -11,6 +11,11 @@ import { isTauriDesktop } from './platform.js';
 const STORAGE_KEY = 'keyboard_shortcuts';
 
 // Default keyboard shortcuts (Gmail-inspired set for better UX)
+// The keys before the number that switch to an account, and in the desktop
+// app the ones that switch to one of its message tabs.
+const ACCOUNT_KEYS = isTauriDesktop ? 'ctrl' : 'ctrl+alt';
+const TAB_KEYS = 'ctrl+alt';
+
 const DEFAULT_SHORTCUTS = {
   // Common / Message-level
   'ctrl+n': { action: 'new-message', label: 'New message' },
@@ -81,17 +86,18 @@ const DEFAULT_SHORTCUTS = {
   'ctrl+shift+k': { action: 'quick-filter-advanced', label: 'Quick-filter messages in folder' },
 
   // Accounts, top to bottom as the account list (and the account rail) shows
-  // them. Ctrl/Cmd+1-9 already switch tabs (the desktop app's, or the
-  // browser's), and Cmd+Shift+3/4/5 are macOS screenshot keys, so these add
-  // Alt (Option). Ctrl+Alt is AltGr on some keyboards, which types a
-  // character, so they leave text fields alone.
+  // them. In the desktop app they are Ctrl/Cmd+1-9, as workspaces are in
+  // Slack. In a browser those keys switch the browser's own tabs, and
+  // Cmd+Shift+3/4/5 are macOS screenshot keys, so there they add Alt
+  // (Option). Ctrl+Alt is AltGr on some keyboards, which types a character,
+  // so the keys with Alt leave text fields alone.
   ...Object.fromEntries(
     Array.from({ length: 9 }, (_, i) => [
-      `ctrl+alt+${i + 1}`,
+      `${ACCOUNT_KEYS}+${i + 1}`,
       {
         action: `account-${i + 1}`,
         label: `Switch to account ${i + 1}`,
-        notInFields: true,
+        ...(isTauriDesktop ? {} : { notInFields: true }),
         everyPage: true,
       },
     ]),
@@ -218,6 +224,21 @@ class KeyboardShortcutManager {
           if (keysFor(shortcuts, definition.action) < keysFor(DEFAULT_SHORTCUTS, definition.action))
             shortcuts[combo] = definition;
         });
+        // The desktop app's account and tab keys changed places (accounts
+        // are now Ctrl/Cmd+1-9). Where the stored keys are still the ones
+        // the app gave, they follow; a key the user chose is left alone.
+        if (isTauriDesktop) {
+          for (let n = 1; n <= 9; n += 1) {
+            const tab = shortcuts[`ctrl+${n}`];
+            const account = shortcuts[`ctrl+alt+${n}`];
+            if (account?.action !== `account-${n}` || (tab && tab.action !== `tab-${n}`)) continue;
+            shortcuts[`ctrl+${n}`] = DEFAULT_SHORTCUTS[`ctrl+${n}`];
+            // (the tab takes the other key unless the user gave it one)
+            if (tab || !keysFor(shortcuts, `tab-${n}`))
+              shortcuts[`ctrl+alt+${n}`] = TAB_SHORTCUTS[`ctrl+alt+${n}`];
+            else delete shortcuts[`ctrl+alt+${n}`];
+          }
+        }
         this.shortcuts = shortcuts;
       }
     } catch (error) {
@@ -646,7 +667,8 @@ class KeyboardShortcutManager {
    * Reset shortcuts to defaults
    */
   resetToDefaults() {
-    this.shortcuts = { ...DEFAULT_SHORTCUTS };
+    // (with the desktop app's tab keys, which main.ts adds once at start)
+    this.shortcuts = { ...DEFAULT_SHORTCUTS, ...(isTauriDesktop ? TAB_SHORTCUTS : {}) };
     this.saveCustomShortcuts();
     this.bindShortcuts();
     this.sequenceBuffer = [];
@@ -657,7 +679,14 @@ class KeyboardShortcutManager {
    * Accepts an object in the same format as DEFAULT_SHORTCUTS.
    */
   addShortcuts(shortcuts) {
-    Object.assign(this.shortcuts, shortcuts);
+    // Never over a key that is in use, or for an action that has one: what
+    // was stored (see loadCustomShortcuts) already holds these, as the user
+    // left them.
+    const bound = new Set(Object.values(this.shortcuts).map((definition) => definition.action));
+    Object.entries(shortcuts).forEach(([combo, definition]) => {
+      if (!this.shortcuts[combo] && !bound.has(definition.action))
+        this.shortcuts[combo] = definition;
+    });
     this.bindShortcuts();
   }
 
@@ -802,15 +831,14 @@ class KeyboardShortcutManager {
 export const TAB_SHORTCUTS = {
   'ctrl+t': { action: 'new-tab', label: 'New tab' },
   'ctrl+w': { action: 'close-tab', label: 'Close tab' },
-  'ctrl+1': { action: 'tab-1', label: 'Switch to tab 1' },
-  'ctrl+2': { action: 'tab-2', label: 'Switch to tab 2' },
-  'ctrl+3': { action: 'tab-3', label: 'Switch to tab 3' },
-  'ctrl+4': { action: 'tab-4', label: 'Switch to tab 4' },
-  'ctrl+5': { action: 'tab-5', label: 'Switch to tab 5' },
-  'ctrl+6': { action: 'tab-6', label: 'Switch to tab 6' },
-  'ctrl+7': { action: 'tab-7', label: 'Switch to tab 7' },
-  'ctrl+8': { action: 'tab-8', label: 'Switch to tab 8' },
-  'ctrl+9': { action: 'tab-9', label: 'Switch to tab 9' },
+  // (Ctrl/Cmd+1-9 are the accounts; these leave text fields alone, as
+  // Ctrl+Alt is AltGr on some keyboards and sets a heading in the editor)
+  ...Object.fromEntries(
+    Array.from({ length: 9 }, (_, i) => [
+      `${TAB_KEYS}+${i + 1}`,
+      { action: `tab-${i + 1}`, label: `Switch to tab ${i + 1}`, notInFields: true },
+    ]),
+  ),
   'ctrl+tab': { action: 'next-tab', label: 'Next tab' },
   'ctrl+shift+tab': { action: 'prev-tab', label: 'Previous tab' },
 };

@@ -76,6 +76,10 @@ export const mailEngineAvailable = (): boolean =>
 export const ENGINE_HELP_URL =
   'https://github.com/forwardemail/mail.forwardemail.net/blob/main/docs/browser-extension.md';
 
+/** Where the extension is downloaded, and the app it gets its engine from. */
+export const ENGINE_DOWNLOAD_URL = 'https://forwardemail.net/download#fe-download-extension-group';
+export const APP_DOWNLOAD_URL = 'https://forwardemail.net/download';
+
 /** Whether the engine here is the browser extension's, not the desktop app's. */
 export const mailEngineIsExtension = (): boolean =>
   !invokeOverride && !isTauri && extensionPresent();
@@ -95,7 +99,7 @@ onExtensionClosed(() => resetHooks.forEach((reset) => reset()));
  * servers were released refuses every engine command, and where the answer
  * is no, nothing that leads to one is offered. In a browser the answer is
  * no when the extension is there and the desktop app it talks to is not
- * (see `mailEngineMissingApp`).
+ * (see `mailEngineSetup`).
  */
 export function mailEngineEnabled(): Promise<boolean> {
   if (!mailEngineAvailable()) return Promise.resolve(false);
@@ -114,17 +118,37 @@ export function mailEngineEnabled(): Promise<boolean> {
 }
 
 /**
- * True in a browser where the extension is installed and the Forward Email
- * app it gets its engine from is not installed, or was never opened. The
- * sign-in form then says so instead of offering nothing.
+ * What a browser still needs before an address at another provider can sign
+ * in here, so the sign-in form can say exactly that:
+ *
+ *   ready        nothing (and always, in the apps and the terminal client)
+ *   unsupported  this browser has no such extension (Safari, a phone)
+ *   extension    the extension is not installed, or is off for this page
+ *   app          the extension is here, the Forward Email app is not
+ *   update       the app is from before it had the mail engine
+ *   error        the extension or the app did not answer as it should
  */
-export async function mailEngineMissingApp(): Promise<boolean> {
-  if (!mailEngineIsExtension()) return false;
+export type EngineSetup = 'ready' | 'unsupported' | 'extension' | 'app' | 'update' | 'error';
+
+export async function mailEngineSetup(
+  userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent || '',
+): Promise<EngineSetup> {
+  // (the terminal client is no browser: it has nothing to install)
+  const terminal =
+    (globalThis as { __FORWARDEMAIL_TERMINAL__?: boolean }).__FORWARDEMAIL_TERMINAL__ === true;
+  if (invokeOverride || isTauri || terminal) return 'ready';
+  if (!extensionPresent()) {
+    // Safari is the only browser that says "Safari" without also naming
+    // Chrome or Chromium.
+    const unsupported =
+      /Android|iPhone|iPad|iPod|Mobile/i.test(userAgent) ||
+      /^(?!.*(Chrome|Chromium|Edg)\/).*Safari\//.test(userAgent);
+    return unsupported ? 'unsupported' : 'extension';
+  }
   try {
-    await invokeEngine<unknown>('mail_enabled', {});
-    return false;
+    return (await invokeEngine<unknown>('mail_enabled', {})) === true ? 'ready' : 'update';
   } catch (err) {
-    return err instanceof MailEngineError && err.kind === 'nohost';
+    return err instanceof MailEngineError && err.kind === 'nohost' ? 'app' : 'error';
   }
 }
 

@@ -1,7 +1,10 @@
 name: E2E Mobile (BrowserStack real devices)
 
 # Real-device companion to e2e-mobile-android.yml and e2e-mobile-ios.yml.
-# Android and iOS both run every night and on demand.
+# Android and iOS both run on every push to main that changes the app, every
+# night, and on demand. A newer push cancels the run of the one before it.
+# `pnpm release` waits for the checks on the commit it releases, these
+# included (scripts/release-ci-check.mjs).
 # Same Vitest + webdriverio + Appium suite (e2e-mobile/), pointed at
 # BrowserStack App Automate with E2E_REMOTE=browserstack.
 #
@@ -9,9 +12,20 @@ name: E2E Mobile (BrowserStack real devices)
 # native-only and a blank WebView still passes. Real devices have a GPU, so the
 # full in-WebView assertions run on Android too (see e2e-mobile/README.md).
 #
-# Not a release gate yet. Promote it once it has been green for a few weeks.
+# Not a gate inside release.yml yet. Promote it once it has been green for a
+# few weeks.
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'e2e-mobile/**'
+      - 'scripts/browserstack/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/e2e-mobile-browserstack.yml'
   schedule:
     - cron: '30 7 * * *' # both, nightly, after the emulator and simulator runs
   workflow_dispatch:
@@ -35,7 +49,10 @@ env:
 jobs:
   # Android
   android-build:
-    if: github.event_name == 'schedule' || inputs.platform != 'ios'
+    # Not on np's release commit, which only changes version numbers.
+    if: >-
+      (github.event_name == 'schedule' || inputs.platform != 'ios') &&
+      !startsWith(github.event.head_commit.message, 'chore(release):')
     runs-on: ubuntu-22.04
     name: Build + upload Android APK (debug, arm64)
     timeout-minutes: 60
@@ -239,7 +256,9 @@ jobs:
   # inspected, which the WEBVIEW_ context needs. The Xcode build is covered by
   # e2e-mobile-ios.yml (simulator) and release-mobile.yml.
   ios-build:
-    if: github.event_name == 'schedule' || inputs.platform != 'android'
+    if: >-
+      (github.event_name == 'schedule' || inputs.platform != 'android') &&
+      !startsWith(github.event.head_commit.message, 'chore(release):')
     runs-on: ubuntu-24.04 # clang and lld 18, which the script is tested with
     name: Build + upload iOS IPA (debug, built on Linux)
     timeout-minutes: 60

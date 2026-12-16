@@ -139,7 +139,9 @@ describe('service worker push preview', () => {
 
 describe('service worker push in quiet hours and for muted accounts', () => {
   const at = (hour) => {
-    vi.useFakeTimers();
+    // Once: a second call installs a new clock, and the service worker
+    // loaded before it keeps reading the first one.
+    if (!vi.isFakeTimers()) vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 11, 14, hour, 30));
   };
   const rulesOf = (rules) => ({

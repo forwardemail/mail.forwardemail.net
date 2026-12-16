@@ -48,14 +48,24 @@ fi
 
 echo "✅ Pre-release: local checkout is synced (version: $CURRENT_VERSION, latest tag: $LATEST_TAG)"
 
-# 6. Install exactly what the lockfile pins. Lint, format and the tests run
+# 6. Release only what CI has passed. np pushes the release commit itself, so
+#    a commit that is only on this computer would go out untested; and a
+#    commit whose checks on GitHub are red or still running is not ready.
+#    The script waits for running checks and stops on a failed one.
+if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+  echo "❌ Error: this checkout has commits that are not on origin/main. Push them and let CI run first."
+  exit 1
+fi
+node scripts/release-ci-check.mjs
+
+# 7. Install exactly what the lockfile pins. Lint, format and the tests run
 #    the tools in node_modules: an install older than the lockfile (a
 #    pull without `pnpm install`) has another Prettier, which formats files
 #    the way CI's rejects, and the release goes out with CI failing.
 echo "📦 Pre-release: installing the locked dependencies..."
 pnpm install --frozen-lockfile
 
-# 7. Run the checks CI runs before np starts
+# 8. Run the checks CI runs before np starts
 echo "🔍 Pre-release: running lint, format and the tests..."
 pnpm lint
 git diff --exit-code -- README.md

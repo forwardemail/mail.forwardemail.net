@@ -7,7 +7,7 @@
  * stubbed out of this bundle. Parity with the canonical normalizer is enforced
  * by tests/unit/message-normalize-contract.test.ts.
  */
-var __swNormalize = function(exports) {
+var __swNormalize = (function(exports) {
   "use strict";
   const Local = { get: () => null, set: () => {
   }, remove: () => {
@@ -504,4 +504,4 @@ var __swNormalize = function(exports) {
   exports.swNormalizeLoaded = swNormalizeLoaded;
   Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
   return exports;
-}({});
+})({});

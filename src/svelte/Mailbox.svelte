@@ -7333,7 +7333,7 @@
         {@render accountCards()}
       {/if}
       <div
-        class="flex items-center gap-3 px-4 py-2 bg-muted/50 dark:bg-background"
+        class="fe-mailbox-topbar flex items-center gap-3 px-4 py-2 bg-muted/50 dark:bg-background"
         class:hidden={nativeShell}
         data-fe-page-header
         data-tauri-drag-region={$titlebarOverlay ? '' : undefined}
@@ -12049,12 +12049,33 @@
     border-top: 1px solid var(--color-border);
   }
 
+  /* Wholly inside the sidebar's right edge, in its padding: hanging over the
+     edge made the sidebar scroll sideways. Always 12px to take hold of,
+     whatever the width of the split handle. */
   .fe-sidebar-resizer {
     position: absolute;
     top: 0;
     bottom: 0;
-    right: calc(var(--fe-resizer-width, 10px) / -2);
+    right: 0;
+    width: 12px;
+    min-width: 12px;
+    max-width: 12px;
     z-index: 20;
+  }
+
+  /* Its line lies on the sidebar's own border and shows when in use; its
+     grip sits just inside and always shows. */
+  .fe-sidebar-resizer::before {
+    left: auto;
+    right: 0;
+    transform: none;
+    background: transparent;
+  }
+
+  .fe-sidebar-resizer::after {
+    left: auto;
+    right: 1px;
+    transform: translateY(-50%);
   }
 
   .fe-vertical-resizer::before,

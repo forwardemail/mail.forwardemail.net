@@ -365,3 +365,138 @@ describe('account shortcuts', () => {
     expect(accounts).toContain('previous-account');
   });
 });
+
+// In the desktop app the accounts are Ctrl/Cmd+1-9, as workspaces are in
+// Slack, and the app's message tabs take the keys with Alt. A browser keeps
+// Ctrl/Cmd+1-9 for its own tabs.
+describe('account and tab shortcuts in the desktop app', () => {
+  let manager;
+  let mod;
+  const start = async () => {
+    vi.resetModules();
+    mod = await import('../../src/utils/keyboard-shortcuts.js');
+    manager = mod.keyboardShortcuts;
+    // (as main.ts does at start)
+    manager.addShortcuts(mod.TAB_SHORTCUTS);
+  };
+  const send = (key, keyCode, init = {}, target = document.body) => {
+    for (const type of ['keydown', 'keyup'])
+      target.dispatchEvent(
+        new KeyboardEvent(type, {
+          key,
+          keyCode,
+          which: keyCode,
+          bubbles: true,
+          cancelable: true,
+          ...init,
+        }),
+      );
+  };
+  const keysOf = (action) =>
+    manager
+      .getShortcutsList()
+      .filter((shortcut) => shortcut.action === action)
+      .map((shortcut) => shortcut.originalKey);
+  const record = () => {
+    const calls = [];
+    for (const action of ['account-1', 'account-9', 'tab-1', 'tab-9'])
+      manager.on(action, () => calls.push(action));
+    return calls;
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.doMock('../../src/utils/platform.js', () => ({ isTauriDesktop: true }));
+  });
+  afterEach(() => {
+    manager.destroy();
+    document.body.replaceChildren();
+    vi.doUnmock('../../src/utils/platform.js');
+  });
+
+  it('switch accounts with Ctrl (Command on a Mac) and a number, tabs with Alt added', async () => {
+    await start();
+    const calls = record();
+    send('1', 49, { ctrlKey: true });
+    send('9', 57, { ctrlKey: true });
+    send('1', 49, { ctrlKey: true, altKey: true });
+    send('9', 57, { ctrlKey: true, altKey: true });
+    expect(calls).toEqual(['account-1', 'account-9', 'tab-1', 'tab-9']);
+    expect(keysOf('account-3')).toEqual(['ctrl+3']);
+    expect(keysOf('tab-3')).toEqual(['ctrl+alt+3']);
+    // every key has one action
+    const keys = manager.getShortcutsList().map((shortcut) => shortcut.originalKey);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('switch accounts from a text field too, and leave the tab keys to what they type', async () => {
+    await start();
+    const calls = record();
+    const field = document.createElement('input');
+    document.body.append(field);
+    send('1', 49, { ctrlKey: true }, field);
+    send('1', 49, { ctrlKey: true, altKey: true }, field);
+    expect(calls).toEqual(['account-1']);
+  });
+
+  it('moves keys saved before the change, when they were the ones the app gave', async () => {
+    const saved = { r: { action: 'reply', label: 'Reply' } };
+    for (let n = 1; n <= 9; n += 1) {
+      saved[`ctrl+${n}`] = { action: `tab-${n}`, label: `Switch to tab ${n}` };
+      saved[`ctrl+alt+${n}`] = { action: `account-${n}`, label: `Switch to account ${n}` };
+    }
+    // (the user gave account 2 a key of their own, and tab 3 too)
+    delete saved['ctrl+alt+2'];
+    saved.f9 = { action: 'account-2', label: 'Switch to account 2' };
+    delete saved['ctrl+3'];
+    saved.f8 = { action: 'tab-3', label: 'Switch to tab 3' };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+
+    await start();
+    expect(keysOf('account-1')).toEqual(['ctrl+1']);
+    expect(keysOf('tab-1')).toEqual(['ctrl+alt+1']);
+    expect(keysOf('account-9')).toEqual(['ctrl+9']);
+    // what the user chose stays, and nothing is taken from it
+    expect(keysOf('account-2')).toEqual(['f9']);
+    expect(keysOf('tab-2')).toEqual(['ctrl+2']);
+    expect(keysOf('tab-3')).toEqual(['f8']);
+    expect(keysOf('account-3')).toEqual(['ctrl+3']);
+    const calls = record();
+    send('1', 49, { ctrlKey: true });
+    expect(calls).toEqual(['account-1']);
+  });
+
+  it('keeps the tab keys when the shortcuts are reset', async () => {
+    await start();
+    manager.updateShortcut('ctrl+1', 'f9');
+    manager.resetToDefaults();
+    expect(keysOf('account-1')).toEqual(['ctrl+1']);
+    expect(keysOf('tab-1')).toEqual(['ctrl+alt+1']);
+    expect(keysOf('new-tab')).toEqual(['ctrl+t']);
+  });
+});
+
+describe('account shortcuts in a browser', () => {
+  it('leave Ctrl (Command on a Mac) with a number to the browser', async () => {
+    localStorage.clear();
+    vi.doMock('../../src/utils/platform.js', () => ({ isTauriDesktop: false }));
+    vi.resetModules();
+    const { keyboardShortcuts: manager } = await import('../../src/utils/keyboard-shortcuts.js');
+    const calls = [];
+    manager.on('account-1', () => calls.push('account-1'));
+    const event = new KeyboardEvent('keydown', {
+      key: '1',
+      keyCode: 49,
+      which: 49,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(event);
+    expect(calls).toEqual([]);
+    expect(event.defaultPrevented).toBe(false);
+    expect(manager.getShortcutsList().map((s) => s.originalKey)).not.toContain('ctrl+1');
+    manager.destroy();
+    vi.doUnmock('../../src/utils/platform.js');
+  });
+});

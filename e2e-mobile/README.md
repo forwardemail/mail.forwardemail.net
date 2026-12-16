@@ -59,8 +59,8 @@ The spec splits by platform because only one of the two CI environments can surv
 ## Real devices (BrowserStack App Automate)
 
 The same suite runs on BrowserStack real devices when `E2E_REMOTE=browserstack`
-(see `.github/workflows/e2e-mobile-browserstack.yml`: Android and iOS, nightly
-and on demand). Real devices have a GPU, so Android runs the full
+(see `.github/workflows/e2e-mobile-browserstack.yml`: Android and iOS, on every
+push to `main` that changes the app, nightly and on demand). Real devices have a GPU, so Android runs the full
 in-WebView assertions there instead of the native-only emulator checks. Each
 session is marked passed or failed in the BrowserStack dashboard, which also
 keeps its video and device logs.

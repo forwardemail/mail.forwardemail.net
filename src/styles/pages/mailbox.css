@@ -129,6 +129,8 @@
 
 .fe-folders {
   overflow-y: auto;
+  /* (never sideways: its rows shorten instead) */
+  overflow-x: hidden;
   scrollbar-width: none;
   -ms-overflow-style: none;
   max-height: 100%;

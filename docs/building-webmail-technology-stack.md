@@ -98,6 +98,8 @@ flowchart LR
 | ESLint 9 + TypeScript    | Linting with strict rules               |
 | Prettier 3               | Consistent formatting                   |
 | Husky + lint-staged      | Pre-commit quality gates                |
+| gitleaks (pre-push, CI)  | Secret scan before a push               |
+| pnpm audit, cargo audit  | Known advisories fail CI                |
 | Vitest 2.1               | Unit tests (jsdom)                      |
 | Playwright 1.57          | E2E browser tests                       |
 | Lighthouse CI            | Performance, a11y, best practices (90+) |

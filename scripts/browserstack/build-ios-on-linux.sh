@@ -97,6 +97,9 @@ chmod +x "$WORK/swift.sh"
 docker run --rm -v "$WORK:$WORK" -v "$ROOT:$ROOT:ro" -v "$REGISTRY:$REGISTRY:ro" -v "$SDK:$SDK:ro" "$SWIFT_IMAGE" "$WORK/swift.sh"
 
 # ── The app: Tauri's own main, the window capture, and the link ────────────
+# Nothing is stripped and only the frameworks the Xcode project links are
+# named, as in Xcode's debug build: a crate that needs a symbol iOS does not
+# have (system-configuration did) fails here too, not only on a Mac.
 cd "$WORK/app"
 printf 'extern "C" void start_app();\nint main(int argc, char *argv[]) { start_app(); return 0; }\n' > main.mm
 clang++ -target "$TRIPLE" -isysroot "$SDK" -fobjc-arc -c main.mm -o main.o
@@ -105,9 +108,9 @@ BUNDLE="Payload/Forward Email.app"
 rm -rf Payload && mkdir -p "$BUNDLE"
 clang++ -target "$TRIPLE" -isysroot "$SDK" -fuse-ld=lld -fobjc-arc main.o capture.o scene.o "$WORK"/swift/*.o \
   "$APP/target/aarch64-apple-ios/debug/libforwardemail_desktop_lib.a" \
-  -L"$SDK/usr/lib/swift" -Wl,-rpath,/usr/lib/swift -Wl,-dead_strip -lobjc -liconv -lz \
+  -L"$SDK/usr/lib/swift" -Wl,-rpath,/usr/lib/swift -lobjc -liconv -lz \
   -framework UIKit -framework Foundation -framework WebKit -framework Security -framework CoreGraphics \
-  -framework QuartzCore -framework Metal -framework MetalKit -framework CoreFoundation -framework SystemConfiguration \
+  -framework QuartzCore -framework Metal -framework MetalKit -framework CoreFoundation \
   -o "$BUNDLE/forwardemail"
 
 # ── The bundle: the app's own iOS plist, with what Xcode would have added ──

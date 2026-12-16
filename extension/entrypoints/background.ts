@@ -8,7 +8,7 @@
  * commands, so they are numbered again here and the answer goes back to the
  * page that asked, under the number it used.
  */
-import { defineBackground } from 'wxt/sandbox';
+import { defineBackground } from 'wxt/utils/define-background';
 import { browser, type Runtime } from 'wxt/browser';
 import { HOST_NAME, PORT_NAME, joiner, type Reply, type Request } from '../protocol';
 

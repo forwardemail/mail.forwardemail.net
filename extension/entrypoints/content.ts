@@ -6,7 +6,7 @@
  * an email is shown in a frame of its own, which is another window and is
  * never answered.
  */
-import { defineContentScript } from 'wxt/sandbox';
+import { defineContentScript } from 'wxt/utils/define-content-script';
 import { browser, type Runtime } from 'wxt/browser';
 import {
   FROM_EXTENSION,

@@ -542,10 +542,11 @@ pnpm release            # interactive version prompt, runs checks, pushes, publi
 This command will:
 
 1. Verify a clean working tree and up-to-date `main` branch
-2. Run lint, format, tests, and build
-3. Bump the version in `package.json` and create a git tag
-4. Push the commit and tag to GitHub
-5. Publish a GitHub Release
+2. Check that CI on GitHub is green for the commit being released, waiting for checks that are still running and stopping on a failed one (`scripts/release-ci-check.mjs`; `RELEASE_SKIP_CI_CHECK=1` releases anyway)
+3. Run lint, format, tests, and build
+4. Bump the version in `package.json` and create a git tag
+5. Push the commit and tag to GitHub
+6. Publish a GitHub Release
 
 For desktop releases, pushing a desktop tag or running the workflow manually triggers **Release Desktop (Tauri)** (`.github/workflows/release-desktop.yml`), which creates or updates a draft GitHub Release and uploads the macOS x64/arm64, Windows x64/arm64, and Linux x64/arm64 desktop artifacts.
 

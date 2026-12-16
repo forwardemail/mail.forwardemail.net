@@ -31,14 +31,16 @@ vi.mock('../../src/utils/storage', () => ({
 vi.mock('../../src/utils/db', () => ({ db: {} }));
 vi.mock('../../src/utils/search-service', () => ({
   SearchService: vi.fn(),
-  SavedSearchService: vi.fn().mockImplementation(() => ({
-    getAll: () => Promise.resolve([]),
-  })),
+  SavedSearchService: vi.fn().mockImplementation(function () {
+    return {
+      getAll: () => Promise.resolve([]),
+    };
+  }),
   setSearchDbClient: vi.fn(),
 }));
 vi.mock('../../src/utils/search-mapping', () => ({ mapMessageToDoc: (msg: unknown) => msg }));
 vi.mock('../../src/utils/search-worker-client', () => ({
-  SearchWorkerClient: vi.fn().mockImplementation(() => {
+  SearchWorkerClient: vi.fn().mockImplementation(function () {
     const client = {
       init: vi.fn(() => Promise.resolve()),
       getHealth: vi.fn((...args: unknown[]) => h.health(...args)),

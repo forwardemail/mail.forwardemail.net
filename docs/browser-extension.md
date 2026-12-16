@@ -34,8 +34,15 @@ provider. Nothing passes through a Forward Email server.
    address. For an address that is not on Forward Email, the sign-in form
    looks up your provider's servers and asks for your password.
 
+Both downloads are also on the
+[download page](https://forwardemail.net/download#fe-download-extension-group).
+
 The extension's button says whether the app was found. The sign-in page says
-which of the two is missing when one is.
+which of the two is missing when one is, links to it, and has a Check again
+button for when it is installed. Until both are there, a password for an
+address at a known provider (Gmail, Outlook, iCloud and others) is not sent
+anywhere. Safari and phone browsers have no such extension: there the page
+points to the Forward Email app.
 
 Gmail and Yahoo take an app password. A provider that only signs in through
 its own page (Microsoft's consumer accounts) works in builds of the app that

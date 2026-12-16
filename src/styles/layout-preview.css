@@ -142,31 +142,20 @@ html[data-layout-preview]
   background: var(--action-primary-bg);
 }
 
+/* The handle's wide pointer target, either side of the hairline. Its grip
+ * (::after) always shows, as the sidebar's does, and can be taken hold of. */
 html[data-layout-preview] .fe-vertical-resizer::before {
-  display: none;
-}
-
-/* The handle's wide pointer target. Invisible: no grip, no outline. */
-html[data-layout-preview] .fe-vertical-resizer::after {
-  content: '';
-  position: absolute;
-  inset: 0 -5px;
+  inset: 0 -6px;
+  left: -6px;
   width: auto;
-  height: auto;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  opacity: 1;
   transform: none;
-  pointer-events: auto;
+  /* (the hairline is the handle itself and takes the colour when in use) */
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
-html[data-layout-preview]
-  .fe-sidebar-resizer:not(:hover, :focus-visible, .fe-sidebar-resizer-active)::before,
-html[data-layout-preview]
-  .fe-sidebar-resizer:not(:hover, :focus-visible, .fe-sidebar-resizer-active)::after {
-  opacity: 0;
+html[data-layout-preview] .fe-vertical-resizer::after {
+  pointer-events: auto;
 }
 
 /* ============================================
@@ -1206,10 +1195,14 @@ html[data-layout-preview][data-titlebar-overlay] .fe-titlebar-strip {
   margin: -12px -8px 8px;
 }
 
-/* Sidebar closed: the list header is leftmost. */
-html[data-layout-preview][data-titlebar-overlay] .fe-shell-collapsed .fe-list-toolbar,
+/* Sidebar closed: the list header is leftmost. Only in the preview's own
+ * shell (fe-shell-rails): a narrow window keeps the top bar, which is above
+ * the list header and makes the room itself. */
 html[data-layout-preview][data-titlebar-overlay]
-  .fe-shell-collapsed
+  .fe-shell-rails.fe-shell-collapsed
+  .fe-list-toolbar,
+html[data-layout-preview][data-titlebar-overlay]
+  .fe-shell-rails.fe-shell-collapsed
   .fe-messages
   > .fe-list-band:has(> [data-testid='list-sidebar-toggle']) {
   padding-left: var(--lp-lights-inset);
@@ -1241,6 +1234,15 @@ html[data-layout-preview][data-titlebar-overlay][data-fe-tabs]
  * and the mailbox's own top bar, which is still shown in a narrow window. */
 html[data-layout-preview][data-titlebar-overlay] [data-fe-page-header] {
   padding-left: var(--lp-lights-inset);
+}
+
+/* The mailbox's top bar in a narrow window: the traffic lights get a strip
+ * of their own above it, as they have above the sidebar in a wide one, so
+ * the menu button stays at the left edge, in line with the list below. */
+html[data-layout-preview][data-titlebar-overlay] .fe-mailbox-topbar {
+  padding-left: 1rem;
+  padding-top: var(--lp-titlebar-strip) !important;
+  padding-bottom: 0.25rem;
 }
 
 /* Diagnostics has no header bar: its content starts at the top-left corner. */

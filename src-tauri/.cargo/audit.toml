@@ -1,0 +1,17 @@
+# Advisories `cargo audit` (CI, mail engine job) passes over, each with why.
+# Everything else fails the run. Take an entry out when its crate is updated.
+[advisories]
+ignore = [
+  # zip 4.6, unsafe extraction of a hostile archive. Only the updater uses
+  # it, on an update it has already checked against the release signing key.
+  # Fixed in zip 9, which tauri-plugin-updater does not use yet.
+  "RUSTSEC-2026-0548",
+  "RUSTSEC-2026-0545",
+  "RUSTSEC-2026-0368",
+  "RUSTSEC-2026-0369",
+  "RUSTSEC-2026-0367",
+  "RUSTSEC-2026-0429",
+  # rkyv 0.7 is in Cargo.lock through an optional feature that is off: no
+  # platform's build compiles it (cargo tree --target all -i rkyv).
+  "RUSTSEC-2026-0235",
+]

@@ -21,12 +21,15 @@
   import { securityForPort, tidyServerInput } from '../backends/imap-account';
   import { mailText } from '../backends/mail-text';
   import { authFailureHint, providerForAddress } from '../backends/providers';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import {
+    APP_DOWNLOAD_URL,
+    ENGINE_DOWNLOAD_URL,
     ENGINE_HELP_URL,
     mailEngineAvailable,
     mailEngineEnabled,
-    mailEngineMissingApp,
+    mailEngineSetup,
+    type EngineSetup,
   } from '../backends/engine-bridge';
   import { finishAccountSetup } from '../backends/account-setup';
   import {
@@ -126,23 +129,55 @@
   let engineEnabled = $state(false);
 
   // In a browser, other providers work through the Forward Email extension
-  // and the app it gets its engine from. Which of the two is missing, so the
-  // form can say what to install. Phones have neither.
-  const DESKTOP_BROWSER =
-    !isTauri &&
-    typeof navigator !== 'undefined' &&
-    !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') &&
-    // (Safari has no such extension: it is the only browser that says
-    // "Safari" without also naming Chrome or Chromium)
-    !/^(?!.*(Chrome|Chromium|Edg)\/).*Safari\//.test(navigator.userAgent || '');
-  let engineMissing = $state<'extension' | 'app' | null>(
-    DESKTOP_BROWSER && !mailEngineAvailable() ? 'extension' : null,
+  // and the app it gets its engine from. What is still missing, so the form
+  // can say what to install (engine-bridge.ts). The apps need neither.
+  // (ready until the first look says otherwise, so nothing flashes where
+  // nothing is missing)
+  let engineSetup = $state<EngineSetup>('ready');
+  // An address at a provider known not to be Forward Email (Gmail, Outlook)
+  // that was about to be sent to Forward Email's sign-in. It is not sent: the
+  // password belongs to that provider, and the form says how to get there.
+  let otherProvider = $state<string | null>(null);
+  // (the note about it goes once the address is changed)
+  $effect(() => {
+    if (providerForAddress((email || '').trim())?.label !== untrack(() => otherProvider))
+      otherProvider = null;
+  });
+  let setupCard = $state<HTMLElement | null>(null);
+  let setupChecking = $state(false);
+  const setupShown = $derived(
+    engineSetup !== 'ready' && (engineSetup !== 'unsupported' || Boolean(otherProvider)),
   );
+
+  const refreshEngineSetup = async () => {
+    if (!isTauri) engineSetup = await mailEngineSetup();
+  };
+  refreshEngineSetup();
+
+  // "Check again": a browser only tells a page about an extension when the
+  // page loads, so the page is loaded again, with the address kept. With the
+  // extension already here, the app is asked again first, to say what is
+  // still wrong without a reload when something is.
+  const checkSetupAgain = async () => {
+    if (setupChecking) return;
+    setupChecking = true;
+    try {
+      if (engineSetup !== 'extension' && engineSetup !== 'unsupported') {
+        await refreshEngineSetup();
+        if (engineSetup !== 'ready') return;
+      }
+      const url = new URL(window.location.href);
+      const address = (email || '').trim();
+      if (address) url.searchParams.set('email', address);
+      window.location.assign(url.toString());
+    } finally {
+      setupChecking = false;
+    }
+  };
 
   if (mailEngineAvailable()) {
     mailEngineEnabled()
       .then(async (enabled) => {
-        if (!enabled && (await mailEngineMissingApp())) engineMissing = 'app';
         engineEnabled = enabled;
         if (!enabled) {
           customServerAllowed = false;
@@ -598,6 +633,25 @@
     }
 
     const trimmedEmail = (email || '').trim();
+
+    // In a browser that cannot reach other providers yet, an address at one
+    // goes nowhere: Forward Email's sign-in could only refuse it, after
+    // being sent a password that is not for it.
+    otherProvider = null;
+    if (!customServer && engineSetup !== 'ready') {
+      const known = providerForAddress(trimmedEmail);
+      if (known) {
+        otherProvider = known.label;
+        password = '';
+        submitError = '';
+        submitErrorAdditional = '';
+        await tick();
+        setupCard?.scrollIntoView?.({ block: 'nearest' });
+        setupCard?.focus?.();
+        return;
+      }
+    }
+
     if (!trimmedEmail || !password) {
       submitError = 'Please enter both email and password.';
       return;
@@ -652,6 +706,9 @@
         }
         if ((error as { description?: string })?.description) {
           submitErrorAdditional = (error as { description: string }).description;
+        } else if (!customServer && setupShown) {
+          submitErrorAdditional =
+            'Is this address with another email provider? See below for how to sign in to it here.';
         }
       }
     } finally {
@@ -739,36 +796,107 @@
         </p>
       {/if}
 
-      {#if engineMissing}
+      {#if setupShown}
         <div
-          class="mb-4 rounded-md border border-border p-3 text-center text-xs text-muted-foreground"
+          bind:this={setupCard}
+          tabindex="-1"
+          role={otherProvider ? 'alert' : undefined}
+          class="mb-4 rounded-md border p-3 text-xs text-muted-foreground outline-none {otherProvider
+            ? 'border-primary'
+            : 'border-border'}"
           data-testid="mail-engine-missing"
+          data-setup={engineSetup}
         >
-          {#if engineMissing === 'extension'}
-            <p class="font-medium text-foreground">
+          <p class="font-medium text-foreground">
+            {#if otherProvider}
+              {otherProvider} addresses need one more step
+            {:else if engineSetup === 'extension'}
               Use Gmail, Outlook, Yahoo or another provider?
-            </p>
+            {:else}
+              Almost there
+            {/if}
+          </p>
+          {#if engineSetup === 'unsupported'}
             <p class="mt-1">
-              Add the Forward Email browser extension and install the Forward Email app. Your mail
-              then goes straight from this computer to your provider, never through our servers.
+              This browser cannot sign in to other email providers. Use the Forward Email app, or
+              open this page in Chrome, Edge, Brave or Firefox on a computer.
             </p>
           {:else}
-            <p class="font-medium text-foreground">Almost there</p>
             <p class="mt-1">
-              The browser extension is installed. Install the Forward Email app and open it once,
-              then reload this page to sign in with another provider.
+              {#if otherProvider}
+                Nothing was sent: this password is for {otherProvider}, not for Forward Email.
+              {/if}
+              With the Forward Email browser extension and app, your mail goes straight from this computer
+              to your provider, never through our servers.
             </p>
+            <ol class="mt-2 list-decimal space-y-1 pl-5 text-left">
+              <li data-done={engineSetup !== 'extension'}>
+                {#if engineSetup === 'extension'}
+                  Add the Forward Email browser extension.
+                {:else}
+                  The browser extension is installed.
+                {/if}
+              </li>
+              <li>
+                {#if engineSetup === 'update'}
+                  Update the Forward Email app to the latest version and open it once.
+                {:else if engineSetup === 'error'}
+                  The extension could not reach the Forward Email app. Open the app once, check that
+                  the extension is on for this site, and install the latest version of both.
+                {:else}
+                  Install the Forward Email app and open it once. It does not need to stay open.
+                {/if}
+              </li>
+              <li>Come back here and choose Check again.</li>
+            </ol>
           {/if}
-          <p class="mt-2">
-            <a
-              class="text-fg-link underline-offset-4 hover:underline"
-              href={ENGINE_HELP_URL}
+          <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
+            {#if engineSetup === 'extension'}
+              <Button
+                size="sm"
+                href={ENGINE_DOWNLOAD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="get-extension"
+              >
+                Get the extension
+              </Button>
+            {/if}
+            <Button
+              size="sm"
+              variant={engineSetup === 'extension' ? 'outline' : 'default'}
+              href={APP_DOWNLOAD_URL}
               target="_blank"
               rel="noopener noreferrer"
+              data-testid="get-app"
             >
-              {engineMissing === 'extension' ? 'Get the extension and the app' : 'Get the app'}
-            </a>
-          </p>
+              Get the app
+            </Button>
+            {#if engineSetup !== 'unsupported'}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={setupChecking}
+                onclick={checkSetupAgain}
+                data-testid="check-setup"
+              >
+                Check again
+              </Button>
+            {/if}
+          </div>
+          {#if engineSetup !== 'unsupported'}
+            <p class="mt-2 text-center">
+              <a
+                class="text-fg-link underline-offset-4 hover:underline"
+                href={ENGINE_HELP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Step-by-step instructions
+              </a>
+            </p>
+          {/if}
         </div>
       {/if}
 

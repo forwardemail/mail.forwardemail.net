@@ -92,7 +92,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Audit dependencies
+      # What ships to users must have no known high or critical advisory:
+      # this one fails the run. The second covers the tools as well and only
+      # reports, because advisories against build tools land every week.
+      # An advisory fixed by a patch in patches/ is still listed by version.
+      - name: Audit the dependencies that ship
+        run: pnpm audit --prod --audit-level=high
+
+      - name: Audit all dependencies (report only)
         run: pnpm audit --audit-level=moderate || true
 
       - name: Lint
@@ -281,6 +288,20 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Known advisories against the Rust dependencies fail the run before
+      # anything is built. The few that cannot be fixed yet are listed, each
+      # with its reason, in src-tauri/.cargo/audit.toml.
+      - name: Audit Rust dependencies
+        working-directory: src-tauri
+        run: |
+          CARGO_AUDIT_VERSION="0.23.0"
+          CARGO_AUDIT_SHA256="4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811"
+          NAME="cargo-audit-x86_64-unknown-linux-musl-v${CARGO_AUDIT_VERSION}"
+          curl -sSfL -o "$RUNNER_TEMP/cargo-audit.tgz" "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv${CARGO_AUDIT_VERSION}/${NAME}.tgz"
+          echo "${CARGO_AUDIT_SHA256}  $RUNNER_TEMP/cargo-audit.tgz" | sha256sum --check -
+          tar -xzf "$RUNNER_TEMP/cargo-audit.tgz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/$NAME/cargo-audit" audit
 
       # The engine is a module of the desktop app's crate, so the crate's
       # system libraries are needed to compile it.

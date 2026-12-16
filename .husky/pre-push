@@ -1,0 +1,21 @@
+#!/bin/sh
+
+# Before anything leaves this computer: scan the commits being pushed for
+# secrets, as CI's secret-scan job does. A secret that reaches GitHub has to
+# be rotated; one stopped here does not. Skipped when gitleaks is not
+# installed (brew install gitleaks, or see the gitleaks releases page).
+command -v gitleaks >/dev/null 2>&1 || exit 0
+
+zero=0000000000000000000000000000000000000000
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue # a branch being deleted
+  if [ "$remote_sha" = "$zero" ]; then
+    range="origin/main..$local_sha" # a new branch: what main does not have
+  else
+    range="$remote_sha..$local_sha"
+  fi
+  gitleaks detect --source . --redact --log-opts="$range" || {
+    echo "pre-push: gitleaks found a secret in $range. Remove it from the commits, or list a false positive in .gitleaksignore."
+    exit 1
+  }
+done
