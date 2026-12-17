@@ -7,6 +7,7 @@ import { preconnectApi } from './utils/api-preconnect';
 import { keyboardShortcuts, TAB_SHORTCUTS } from './utils/keyboard-shortcuts';
 import { i18n } from './utils/i18n';
 import { createToastHost } from './svelte/toastsHost';
+import { installTooltipLayer } from './utils/tooltip-layer';
 import Login from './svelte/Login.svelte';
 import Settings from './svelte/Settings.svelte';
 import Passphrase from './svelte/PassphraseModal.svelte';
@@ -460,6 +461,9 @@ const viewModel = {
   route: routeStore,
   currentRoute,
 };
+
+// Tooltips are drawn once, above every pane (utils/tooltip-layer.ts).
+installTooltipLayer();
 
 const toastsRoot = document.querySelector('#toasts-root');
 const toasts = toastsRoot

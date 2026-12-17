@@ -44,11 +44,11 @@ pub struct Provider {
     /// Google gives desktop apps a "secret" that is shipped inside the app
     /// and so is not one. It is required all the same.
     client_secret: Option<String>,
-    scopes: &'static str,
+    scopes: String,
     /// The host in the address the browser is sent back to. Google expects
     /// the loopback address, Microsoft the word.
     redirect_host: &'static str,
-    extra: &'static [(&'static str, &'static str)],
+    extra: Vec<(&'static str, &'static str)>,
 }
 
 /// A provider this build was given a client id for. One without an id cannot
@@ -63,10 +63,10 @@ pub fn provider(name: &str) -> Option<Provider> {
             token_tls: true,
             client_id: option_env!("FE_GOOGLE_OAUTH_CLIENT_ID")?.into(),
             client_secret: option_env!("FE_GOOGLE_OAUTH_CLIENT_SECRET").map(Into::into),
-            scopes: "openid email https://mail.google.com/",
+            scopes: "openid email https://mail.google.com/".into(),
             redirect_host: "127.0.0.1",
             // Without these Google gives no refresh token on a second sign-in.
-            extra: &[("access_type", "offline"), ("prompt", "consent")],
+            extra: vec![("access_type", "offline"), ("prompt", "consent")],
         }),
         "microsoft" => Some(Provider {
             authorize_url: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize".into(),
@@ -76,13 +76,52 @@ pub fn provider(name: &str) -> Option<Provider> {
             token_tls: true,
             client_id: option_env!("FE_MICROSOFT_OAUTH_CLIENT_ID")?.into(),
             client_secret: None,
-            scopes: "openid email offline_access https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send",
+            scopes: "openid email offline_access https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send".into(),
             redirect_host: "localhost",
-            extra: &[("prompt", "select_account")],
+            extra: vec![("prompt", "select_account")],
         }),
         _ => None,
     }
     .filter(|p: &Provider| !p.client_id.is_empty())
+}
+
+/// What a provider's calendar and contacts servers take besides mail. Asked
+/// for only when the user turns Calendar or Contacts on (incremental
+/// consent), never at mail sign-in, so a mail-only user sees the smallest
+/// consent screen. Fixed here: the webview names "calendar" or "contacts"
+/// and nothing else.
+fn added_scope(provider: &str, access: &str) -> Result<&'static str, MailError> {
+    match (provider, access) {
+        ("google", "calendar") => Ok("https://www.googleapis.com/auth/calendar"),
+        ("google", "contacts") => Ok("https://www.googleapis.com/auth/carddav"),
+        // Microsoft has no CalDAV or CardDAV, only Microsoft Graph.
+        ("microsoft", "calendar" | "contacts") => Err(MailError::input(
+            "Microsoft offers its calendar and contacts to apps only through Microsoft Graph",
+        )),
+        _ => Err(MailError::input(format!(
+            "\"{access}\" is not something to ask for"
+        ))),
+    }
+}
+
+impl Provider {
+    /// The same sign-in, also asking for the calendar or contacts. The
+    /// provider keeps what the account already allowed
+    /// (`include_granted_scopes`), so the new token still reads mail.
+    pub fn asking_also(mut self, name: &str, access: &[String]) -> Result<Self, MailError> {
+        if access.is_empty() {
+            return Ok(self);
+        }
+        for item in access {
+            let scope = added_scope(name, item)?;
+            if !self.scopes.split(' ').any(|have| have == scope) {
+                self.scopes.push(' ');
+                self.scopes.push_str(scope);
+            }
+        }
+        self.extra.push(("include_granted_scopes", "true"));
+        Ok(self)
+    }
 }
 
 /// The names of the providers this build can sign in with.
@@ -104,9 +143,9 @@ pub fn test_provider(port: u16, client_id: &str, hint: &'static str) -> Provider
         token_tls: false,
         client_id: client_id.into(),
         client_secret: None,
-        scopes: "openid email offline_access mail",
+        scopes: "openid email offline_access mail".into(),
         redirect_host: "127.0.0.1",
-        extra: Box::leak(Box::new([("login_hint", hint)])),
+        extra: vec![("login_hint", hint)],
     }
 }
 
@@ -207,12 +246,12 @@ pub async fn begin(provider: Provider) -> Result<Pending, MailError> {
         ("response_type", "code"),
         ("client_id", provider.client_id.as_str()),
         ("redirect_uri", redirect_uri.as_str()),
-        ("scope", provider.scopes),
+        ("scope", provider.scopes.as_str()),
         ("state", state.as_str()),
         ("code_challenge", challenge.as_str()),
         ("code_challenge_method", "S256"),
     ];
-    pairs.extend_from_slice(provider.extra);
+    pairs.extend_from_slice(&provider.extra);
     let url = format!("{}?{}", provider.authorize_url, form(&pairs));
     Ok(Pending {
         provider,
@@ -708,6 +747,51 @@ mod tests {
             xoauth2("alice@example.com", "ya29.a0"),
             "user=alice@example.com\u{1}auth=Bearer ya29.a0\u{1}\u{1}"
         );
+    }
+
+    // Calendar and contacts are asked for when the user turns them on, on top
+    // of what the account already allowed, and only from a fixed list.
+    #[test]
+    fn calendar_and_contacts_are_asked_for_on_top_of_mail() {
+        tauri::async_runtime::block_on(async {
+            let provider = test_provider(8085, "app one", "alice@example.com")
+                .asking_also("google", &["calendar".into(), "contacts".into()])
+                .unwrap();
+            let pending = begin(provider).await.unwrap();
+            let query = pending.url.split_once('?').unwrap().1;
+            let scope = query
+                .split('&')
+                .find_map(|p| p.strip_prefix("scope="))
+                .map(decode)
+                .unwrap();
+            assert_eq!(
+                scope,
+                "openid email offline_access mail \
+                 https://www.googleapis.com/auth/calendar \
+                 https://www.googleapis.com/auth/carddav"
+            );
+            assert!(query.split('&').any(|p| p == "include_granted_scopes=true"));
+        });
+        let plain = test_provider(8085, "app one", "alice@example.com")
+            .asking_also("google", &[])
+            .unwrap();
+        assert!(!plain
+            .extra
+            .iter()
+            .any(|(k, _)| *k == "include_granted_scopes"));
+        // Microsoft has no such servers, and nothing else can be named.
+        let refused = |name: &str, access: &str| {
+            test_provider(8085, "a", "b")
+                .asking_also(name, &[access.into()])
+                .err()
+                .map(|e| e.kind)
+        };
+        assert_eq!(refused("microsoft", "calendar").as_deref(), Some("input"));
+        assert_eq!(
+            refused("google", "https://mail.google.com/").as_deref(),
+            Some("input")
+        );
+        assert_eq!(refused("google", "drive").as_deref(), Some("input"));
     }
 
     #[test]

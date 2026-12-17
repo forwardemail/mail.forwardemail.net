@@ -169,6 +169,10 @@ const ACCOUNT_LOCAL_KEY_PREFIXES = [
   'prefetch_folders_',
   'default_calendar_id_',
   'identities_',
+  // AI Assistant (utils/ai/config.ts)
+  'ai_config_',
+  'ai_key_',
+  'ai_chat_',
 ];
 
 const clearAccountLocalData = (email) => {
@@ -447,7 +451,9 @@ export const Local = {
       const keysToRemove = [];
       for (let i = 0; i < localStorage.length; i += 1) {
         const key = localStorage.key(i);
-        if (key && key.startsWith(PREFIX)) keysToRemove.push(key);
+        // The interface language belongs to the device, not to an account:
+        // the sign-in page stays in it after the last account signs out.
+        if (key && key.startsWith(PREFIX) && key !== `${PREFIX}language`) keysToRemove.push(key);
       }
       keysToRemove.forEach((key) => localStorage.removeItem(key));
       // Also clear tab-scoped keys from sessionStorage

@@ -373,6 +373,34 @@
   transition-delay: 0.3s;
 }
 
+/* The app draws one tooltip above everything (utils/tooltip-layer.ts), so a
+ * pane that clips its content or lies under its neighbour no longer cuts a
+ * tooltip off. With it on, a control does not draw its own, except one it
+ * opens itself on a tap (data-tooltip-open). */
+html[data-fe-tooltip-layer] [data-tooltip]:not([data-tooltip-open])::after,
+html[data-fe-tooltip-layer] [data-tooltip]:not([data-tooltip-open])::before {
+  display: none;
+}
+
+.fe-tooltip-layer {
+  position: fixed;
+  z-index: var(--z-max);
+  max-width: min(320px, calc(100vw - 16px));
+  padding: var(--tooltip-padding-y) var(--tooltip-padding-x);
+  border-radius: var(--radius-sm);
+  font-size: var(--type-meta);
+  font-weight: var(--font-medium);
+  line-height: 1.3;
+  pointer-events: none;
+  background: var(--tooltip-bg);
+  color: var(--tooltip-text);
+  box-shadow: var(--elev-2);
+}
+
+.fe-tooltip-layer[hidden] {
+  display: none;
+}
+
 /* Bottom-positioned tooltips (for elements near top of viewport) */
 [data-tooltip-position='bottom']::after {
   bottom: auto;
@@ -488,6 +516,19 @@ select:not([multiple]):not([size]) {
 @media (max-width: 767.98px) {
   body:has(.fe-mobile-tabbar) .fe-bottom-overlay {
     bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 0.75rem);
+  }
+}
+
+/* The floating composer sits in the bottom-right corner, where toasts and the
+ * default-app banner would cover its Send button. While it is open they move
+ * to the bottom-left corner, beside it. */
+@media (min-width: 1024px) {
+  body:has([data-fe-compose='floating']) .fe-bottom-overlay {
+    left: 1rem;
+    right: auto;
+    translate: none;
+    transform: none;
+    max-width: min(32rem, calc(100vw - 650px - 3rem));
   }
 }
 

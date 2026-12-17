@@ -27,6 +27,7 @@ beforeAll(() => {
 
 const localMap = new Map<string, string>();
 let accountRows: { email: string; aliasAuth?: string | null }[] = [];
+let refuseAdd = new Set<string>();
 const addSpy = vi.fn();
 const setActiveSpy = vi.fn();
 
@@ -40,6 +41,7 @@ vi.mock('../../src/utils/storage.js', () => ({
     getAll: () => accountRows,
     add: (email: string, creds: unknown) => {
       addSpy(email, creds);
+      if (refuseAdd.has(email)) return false;
       accountRows = [...accountRows, { email }];
       return true;
     },
@@ -145,6 +147,7 @@ afterEach(() => {
   cleanup();
   localMap.clear();
   accountRows = [];
+  refuseAdd = new Set();
   addSpy.mockClear();
   setActiveSpy.mockClear();
 });
@@ -297,6 +300,106 @@ describe('<ScanPairingCode />', () => {
     expect(screen.getByPlaceholderText('XXXX-XXXX')).toBeInTheDocument();
     expect(addSpy).not.toHaveBeenCalled();
   }, 60_000);
+
+  describe('a code with several accounts', () => {
+    const SUPPORT = 'support@example.org';
+    const THIRD = 'third@example.com';
+    const IMAP = {
+      host: 'imap.example.org',
+      port: 993,
+      security: 'tls',
+      username: SUPPORT,
+      password: 'support-Pa55',
+    };
+
+    const makeSeveral = async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const bundle = {
+        v: 2,
+        iat: now,
+        exp: now + 180,
+        src: { app: 'desktop' as const, os: 'macos' },
+        accounts: [
+          {
+            email: ACCOUNT,
+            account: { email: ACCOUNT, aliasAuth: `${ACCOUNT}:pw`, apiKey: null },
+            pgp: { keys: [{ name: 'work', value: KEY }], passphrases: {} },
+          },
+          { email: SUPPORT, account: { email: SUPPORT, kind: 'imap', imap: IMAP } },
+          { email: THIRD, account: { email: THIRD, aliasAuth: `${THIRD}:pw3`, apiKey: null } },
+        ],
+      };
+      const { key, sealed } = await sealBundle(bundle as never);
+      return encodeFrames({ sealed, key });
+    };
+
+    const scan = async (props: Record<string, unknown> = {}) => {
+      grantCamera();
+      const onDone = vi.fn();
+      render(ScanPairingCode, {
+        props: {
+          onCancel: vi.fn(),
+          onDone,
+          createDecoder: replayDecoder(await makeSeveral()),
+          imapSupported: async () => true,
+          ...props,
+        },
+      });
+      await waitFor(() => expect(screen.getByText('Add these 3 accounts?')).toBeInTheDocument(), {
+        timeout: 3000,
+      });
+      return onDone;
+    };
+
+    it('lists every account and its server before writing anything', async () => {
+      accountRows = [{ email: THIRD, aliasAuth: `${THIRD}:already` }];
+      await scan();
+
+      expect(screen.getByText(ACCOUNT)).toBeInTheDocument();
+      expect(screen.getByText(/signs in to imap\.example\.org/)).toBeInTheDocument();
+      expect(screen.getByText(/already on this device/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add 2 accounts' })).toBeInTheDocument();
+      expect(addSpy).not.toHaveBeenCalled();
+      expect(localMap.size).toBe(0);
+    });
+
+    it('adds them all, reports each one, and opens the first', async () => {
+      const onDone = await scan();
+      await fireEvent.click(screen.getByRole('button', { name: 'Add 3 accounts' }));
+
+      await waitFor(() => expect(screen.getByText('3 of 3 done')).toBeInTheDocument());
+      expect(addSpy.mock.calls).toEqual([
+        [ACCOUNT, { aliasAuth: `${ACCOUNT}:pw`, apiKey: null }],
+        [SUPPORT, { kind: 'imap', imap: IMAP }],
+        [THIRD, { aliasAuth: `${THIRD}:pw3`, apiKey: null }],
+      ]);
+      expect(setActiveSpy.mock.calls).toEqual([[ACCOUNT]]);
+      // The app moves on only once the report has been read.
+      expect(onDone).not.toHaveBeenCalled();
+      await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(onDone).toHaveBeenCalledWith({ account: ACCOUNT });
+    });
+
+    it('says which account failed and why, and still adds the others', async () => {
+      refuseAdd = new Set([ACCOUNT]);
+      const onDone = await scan({ imapSupported: async () => false });
+
+      // Known before anything is written: this device has no mail engine.
+      expect(screen.getByText(/cannot sign in to other email providers/i)).toBeInTheDocument();
+      await fireEvent.click(screen.getByRole('button', { name: 'Add 2 accounts' }));
+
+      await waitFor(() => expect(screen.getByText('1 of 3 done')).toBeInTheDocument());
+      const lines = screen.getAllByTestId('pairing-import-result').map((el) => el.textContent);
+      expect(lines[0]).toMatch(/Not added.*Unlock the app/);
+      expect(lines[1]).toMatch(/Not added.*other email providers/);
+      expect(lines[2]).toMatch(/Added/);
+      expect(addSpy.mock.calls.map((call) => call[0])).toEqual([ACCOUNT, THIRD]);
+
+      await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      // The first account that did go in.
+      expect(onDone).toHaveBeenCalledWith({ account: THIRD });
+    });
+  });
 
   it('says so when the platform has no decoder at all (the iOS case)', async () => {
     grantCamera();

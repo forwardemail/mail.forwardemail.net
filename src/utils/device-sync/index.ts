@@ -1,8 +1,9 @@
 /**
  * QR device pairing.
  *
- * Moves an account, its PGP keys and its portable device settings from webmail
- * or the desktop app to a phone by way of a scanned code. Everything travels
+ * Moves accounts (Forward Email or any IMAP/SMTP provider), their PGP keys and
+ * their portable device settings from webmail or the desktop app to a phone by
+ * way of a scanned code. Everything travels
  * inside the code itself - nothing passes through a server - so a bundle too
  * large for one QR becomes an animated sequence of frames instead.
  */
@@ -10,6 +11,7 @@ export type {
   DeviceSyncAccount,
   DeviceSyncBuckets,
   DeviceSyncBundle,
+  DeviceSyncEntry,
   DeviceSyncPgp,
   DeviceSyncSource,
   PgpKeyEntry,
@@ -41,8 +43,25 @@ export type { DecodedFrame, FrameAcceptResult } from './frames';
 
 export { decodeBase45, encodeBase45 } from './base45';
 
-export { applyPlan, collectBundle, planImport, readCurrentState } from './bundle';
-export type { ApplyResult, CollectBundleOptions, CurrentState, ImportPlan } from './bundle';
+export {
+  applyBundleImport,
+  applyPlan,
+  bundleEntries,
+  collectBundle,
+  listShareableAccounts,
+  planBundleImport,
+  planImport,
+  readCurrentState,
+} from './bundle';
+export type {
+  AccountImport,
+  AccountImportResult,
+  ApplyResult,
+  CollectBundleOptions,
+  CurrentState,
+  ImportPlan,
+  ShareableAccount,
+} from './bundle';
 
 export {
   QR_CAMERA_CONSTRAINTS,

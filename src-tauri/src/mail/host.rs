@@ -218,9 +218,14 @@ pub(super) async fn dispatch(
         "mail_route" => answer(Box::pin(state.mail_route(get!("email"))).await?),
         "mail_diagnose" => answer(Box::pin(state.mail_diagnose(get!("target"))).await?),
         "oauth_providers" => answer(oauth::available()),
-        "oauth_sign_in" => {
-            answer(Box::pin(state.oauth_sign_in(get!("provider"), open_in_browser)).await?)
-        }
+        "oauth_sign_in" => answer(
+            Box::pin(state.oauth_sign_in(
+                get!("provider"),
+                arg::<Option<Vec<String>>>(a, "access")?.unwrap_or_default(),
+                open_in_browser,
+            ))
+            .await?,
+        ),
         "oauth_refresh" => {
             answer(Box::pin(state.oauth_refresh(get!("provider"), get!("refreshToken"))).await?)
         }

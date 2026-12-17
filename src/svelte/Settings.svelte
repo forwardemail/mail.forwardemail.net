@@ -16,6 +16,7 @@
   import GlobalShortcutSettings from './components/GlobalShortcutSettings.svelte';
   import FiltersSettings from './components/FiltersSettings.svelte';
   import IdentitiesCard from './components/IdentitiesCard.svelte';
+  import AiAssistantSettings from './components/AiAssistantSettings.svelte';
   import { transportFor } from '../backends/smtp-account';
   import SignatureEditor from './components/SignatureEditor.svelte';
   import RecipientKeysCard from './components/RecipientKeysCard.svelte';
@@ -142,6 +143,8 @@
     SETTING_SCOPES,
     settingsActions,
   } from '../stores/settingsStore';
+  import { t } from '../utils/i18n';
+  import LanguagePicker from './components/LanguagePicker.svelte';
   import type { MessageFormat, NotificationPreview } from '../stores/settingsRegistry';
   import { shareNotificationPreview } from '../utils/notification-manager.js';
   import { isLockEnabled } from '../utils/crypto-store.js';
@@ -162,6 +165,7 @@
   import LabelModal from './components/LabelModal.svelte';
   import GetStartedCard from './components/GetStartedCard.svelte';
   import CatchallPasswordsCard from './components/CatchallPasswordsCard.svelte';
+  import UnifiedInboxSettings from './components/UnifiedInboxSettings.svelte';
   import OutgoingServerCard from './components/OutgoingServerCard.svelte';
   import ServersCard from './components/ServersCard.svelte';
   import { capabilitiesFor, capabilitiesVersion } from '../backends/capabilities';
@@ -742,6 +746,7 @@
     { id: 'filters', label: 'Filters' },
     { id: 'calendar', label: 'Calendar' },
     { id: 'search', label: 'Search' },
+    { id: 'ai', label: 'AI Assistant' },
     { id: 'advanced', label: 'Advanced' },
     { id: 'shortcuts', label: 'Keyboard Shortcuts' },
     { id: 'help', label: 'About & Help' },
@@ -774,6 +779,17 @@
   // #notifications deep link) lands on General and scrolls down to them.
   let notificationsAnchor = $state<HTMLElement | null>(null);
 
+  // Device pairing lives in General too, under the accounts. About & Help
+  // links to it, as does a #device-sync link.
+  let deviceSyncAnchor = $state<HTMLElement | null>(null);
+
+  const showDeviceSync = async () => {
+    section = 'general';
+    history.replaceState(null, '', '#device-sync');
+    await tick();
+    deviceSyncAnchor?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const showNotificationSettings = async () => {
     section = 'general';
     await tick();
@@ -790,6 +806,8 @@
       section = 'privacy';
     } else if (hash === 'notifications') {
       void showNotificationSettings();
+    } else if (hash === 'device-sync') {
+      void showDeviceSync();
     } else if (sectionIds.has(hash) && section !== hash) {
       section = hash;
       if (hash === 'folders') loadLabelsList();
@@ -2444,20 +2462,46 @@
     void $capabilitiesVersion;
     return transportFor($currentAccount || aliasEmail) === 'smtp';
   });
+  // Each section under its name in the chosen language (settingsNav.* in the
+  // locale files).
   const sections = $derived(
-    allSections.filter(
-      (sec) =>
-        (sec.id !== 'server' || onCustomServer) &&
-        // Filters stays listed, with a line saying why it is empty.
-        (sec.id !== 'filters' || accountCapabilities.filters || onCustomServer) &&
-        (sec.id !== 'calendar' || accountCapabilities.calendar),
-    ),
+    allSections
+      .map((sec) => ({ ...sec, label: $t(`settingsNav.${sec.id}`) }))
+      .filter(
+        (sec) =>
+          (sec.id !== 'server' || onCustomServer) &&
+          // Filters stays listed, with a line saying why it is empty.
+          (sec.id !== 'filters' || accountCapabilities.filters || onCustomServer) &&
+          (sec.id !== 'calendar' || accountCapabilities.calendar),
+      ),
   );
   // A link or an account switch can land on a section this account lacks.
   $effect(() => {
     if (!sections.some((sec) => sec.id === section)) section = 'general';
   });
 </script>
+
+<!-- Where pairing is, from the sections people look for it in. -->
+{#snippet deviceSyncLink()}
+  <Card.Root>
+    <Card.Header>
+      <Card.Title class="flex items-center gap-2">
+        <QrCodeIcon class="h-4 w-4" />
+        {isTauriMobile ? 'Add from another device' : 'Sync to another device'}
+      </Card.Title>
+      <Card.Description>
+        {isTauriMobile
+          ? 'Scan a code from Forward Email on your computer to bring over your accounts, PGP keys and settings.'
+          : 'Show a QR code that moves your accounts, PGP keys and settings to your phone. It is under your accounts in General.'}
+      </Card.Description>
+    </Card.Header>
+    <Card.Content>
+      <Button variant="outline" onclick={showDeviceSync} data-testid="device-sync-link">
+        {isTauriMobile ? 'Open Add from another device' : 'Open Sync to another device'}
+      </Button>
+    </Card.Content>
+  </Card.Root>
+{/snippet}
 
 {#snippet spamReportingCard()}
   <Card.Root>
@@ -2525,7 +2569,7 @@
     <ChevronLeft class="h-5 w-5" />
   </Button>
   <div class="flex flex-col">
-    <h1 class="text-lg font-semibold">Settings</h1>
+    <h1 class="text-lg font-semibold">{$t('actions.settings')}</h1>
     <span class="text-xs text-muted-foreground">{aliasEmail}</span>
   </div>
 </div>
@@ -2665,6 +2709,38 @@
           </Card.Content>
         </Card.Root>
 
+        <!--
+          QR device pairing, right under the accounts it moves. Desktop and
+          webmail send; the phone apps receive, so each side gets only the
+          half it can actually perform. Every signed-in account can go, on
+          Forward Email or any other provider. iOS scans through the bundled
+          jsQR decoder, since WebKit has no BarcodeDetector.
+        -->
+        <div bind:this={deviceSyncAnchor} id="device-sync" class="scroll-mt-4">
+          {#if isTauriMobile}
+            <Card.Root>
+              <Card.Header>
+                <Card.Title class="flex items-center gap-2">
+                  <QrCodeIcon class="h-4 w-4" />
+                  Add from another device
+                </Card.Title>
+                <Card.Description>
+                  Scan the Sync to another device code from Forward Email on your computer to bring
+                  over your accounts (Forward Email or any other provider), PGP keys and settings.
+                  Either QR code shown with an alias password signs in too.
+                </Card.Description>
+              </Card.Header>
+              <Card.Content>
+                <Button onclick={() => (pairingScannerOpen = true)}>Scan a code</Button>
+              </Card.Content>
+            </Card.Root>
+          {:else}
+            <DeviceSyncCard account={aliasEmail || Local.get('email') || ''} signedIn={$accounts} />
+          {/if}
+        </div>
+
+        <UnifiedInboxSettings onToast={(message, type) => toasts?.show?.(message, type)} />
+
         {#if !onCustomServer}
           <CatchallPasswordsCard onToast={(message, type) => toasts?.show?.(message, type)} />
         {/if}
@@ -2771,7 +2847,21 @@
       {#if section === 'appearance'}
         <Card.Root>
           <Card.Header>
-            <Card.Title>Theme</Card.Title>
+            <Card.Title>{$t('language.label')}</Card.Title>
+          </Card.Header>
+          <Card.Content class="space-y-3">
+            <LanguagePicker
+              variant="select"
+              testId="settings-language"
+              class="h-9 w-full max-w-sm border border-input bg-background px-3 text-sm"
+            />
+            <p class="text-sm text-muted-foreground">{$t('language.description')}</p>
+          </Card.Content>
+        </Card.Root>
+
+        <Card.Root>
+          <Card.Header>
+            <Card.Title>{$t('settingsNav.theme')}</Card.Title>
           </Card.Header>
           <Card.Content class="space-y-3">
             <div class="flex flex-wrap gap-4">
@@ -2784,7 +2874,7 @@
                   onchange={saveTheme}
                   class="accent-primary"
                 />
-                <span>Auto (follow system)</span>
+                <span>{$t('settingsNav.themeAuto')}</span>
               </label>
               <label class="flex items-center gap-2">
                 <input
@@ -2795,7 +2885,7 @@
                   onchange={saveTheme}
                   class="accent-primary"
                 />
-                <span>Light</span>
+                <span>{$t('settingsNav.themeLight')}</span>
               </label>
               <label class="flex items-center gap-2">
                 <input
@@ -2806,7 +2896,7 @@
                   onchange={saveTheme}
                   class="accent-primary"
                 />
-                <span>Dark</span>
+                <span>{$t('settingsNav.themeDark')}</span>
               </label>
             </div>
           </Card.Content>
@@ -2814,7 +2904,7 @@
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Layout</Card.Title>
+            <Card.Title>{$t('settingsNav.layout')}</Card.Title>
           </Card.Header>
           <Card.Content class="space-y-3">
             <div class="flex flex-col gap-2">
@@ -3431,46 +3521,7 @@
           </Card.Content>
         </Card.Root>
 
-        <!--
-          QR device pairing. Desktop and webmail send; mobile receives, so each
-          side gets only the half it can actually perform. iOS scans through
-          the bundled jsQR decoder, since WebKit has no BarcodeDetector.
-        -->
-        {#if isTauriMobile}
-          <Card.Root>
-            <Card.Header>
-              <Card.Title class="flex items-center gap-2">
-                <QrCodeIcon class="h-4 w-4" />
-                Add from another device
-              </Card.Title>
-              <Card.Description>
-                Scan either QR code shown with your alias password to sign in, or the Sync to
-                another device code from Forward Email on your computer to also copy PGP keys and
-                settings.
-              </Card.Description>
-            </Card.Header>
-            <Card.Content>
-              <Button onclick={() => (pairingScannerOpen = true)}>Scan a code</Button>
-            </Card.Content>
-          </Card.Root>
-        {:else if !isTauriMobile && onCustomServer}
-          <!-- Pairing hands an account to the phone apps, which cannot use a
-               custom mail server yet. Its keys and settings alone would land
-               on a phone with no account to go with them. -->
-          <Card.Root>
-            <Card.Header>
-              <Card.Title>Sync to another device</Card.Title>
-            </Card.Header>
-            <Card.Content>
-              <p class="text-sm text-muted-foreground">
-                Not available for an account on a custom mail server yet. The phone apps can only
-                sign in to Forward Email accounts.
-              </p>
-            </Card.Content>
-          </Card.Root>
-        {:else if !isTauriMobile}
-          <DeviceSyncCard account={aliasEmail || Local.get('email') || ''} />
-        {/if}
+        {@render deviceSyncLink()}
 
         <Card.Root>
           <Card.Header>
@@ -4051,6 +4102,13 @@
         </Card.Root>
       {/if}
 
+      {#if section === 'ai' && ($currentAccount || aliasEmail)}
+        <AiAssistantSettings
+          account={$currentAccount || aliasEmail}
+          onToast={(message, type) => toasts?.show?.(message, type)}
+        />
+      {/if}
+
       {#if section === 'advanced'}
         <Card.Root>
           <Card.Header>
@@ -4384,6 +4442,8 @@
             {/if}
           </Card.Content>
         </Card.Root>
+
+        {@render deviceSyncLink()}
 
         <Card.Root>
           <Card.Header>

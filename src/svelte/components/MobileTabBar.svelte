@@ -3,6 +3,7 @@
   import Search from '@lucide/svelte/icons/search';
   import Pencil from '@lucide/svelte/icons/pencil';
   import SettingsIcon from '@lucide/svelte/icons/settings';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     inboxUnseenCount?: number;
@@ -25,13 +26,13 @@
 
 <nav
   class="fe-mobile-tabbar fixed bottom-0 left-0 right-0 z-50 flex items-stretch border-t border-border bg-background md:hidden"
-  aria-label="Main navigation"
+  aria-label={$t('nav.mainNavigation')}
 >
   <button
     type="button"
     class="fe-mobile-tab"
     class:fe-mobile-tab-active={activeTab === 'inbox'}
-    aria-label="Inbox"
+    aria-label={$t('nav.inbox')}
     aria-current={activeTab === 'inbox' ? 'page' : undefined}
     onclick={onInbox}
   >
@@ -43,48 +44,48 @@
         </span>
       {/if}
     </span>
-    <span class="fe-mobile-tab-label">Inbox</span>
+    <span class="fe-mobile-tab-label">{$t('nav.inbox')}</span>
   </button>
 
   <button
     type="button"
     class="fe-mobile-tab"
     class:fe-mobile-tab-active={activeTab === 'search'}
-    aria-label="Search"
+    aria-label={$t('nav.search')}
     aria-current={activeTab === 'search' ? 'page' : undefined}
     onclick={onSearch}
   >
     <span class="fe-mobile-tab-icon">
       <Search class="h-5 w-5" />
     </span>
-    <span class="fe-mobile-tab-label">Search</span>
+    <span class="fe-mobile-tab-label">{$t('nav.search')}</span>
   </button>
 
   <button
     type="button"
     class="fe-mobile-tab"
     class:fe-mobile-tab-active={activeTab === 'compose'}
-    aria-label="Compose"
+    aria-label={$t('actions.compose')}
     onclick={onCompose}
   >
     <span class="fe-mobile-tab-icon">
       <Pencil class="h-5 w-5" />
     </span>
-    <span class="fe-mobile-tab-label">Compose</span>
+    <span class="fe-mobile-tab-label">{$t('actions.compose')}</span>
   </button>
 
   <button
     type="button"
     class="fe-mobile-tab"
     class:fe-mobile-tab-active={activeTab === 'settings'}
-    aria-label="Settings"
+    aria-label={$t('actions.settings')}
     aria-current={activeTab === 'settings' ? 'page' : undefined}
     onclick={onSettings}
   >
     <span class="fe-mobile-tab-icon">
       <SettingsIcon class="h-5 w-5" />
     </span>
-    <span class="fe-mobile-tab-label">Settings</span>
+    <span class="fe-mobile-tab-label">{$t('actions.settings')}</span>
   </button>
 </nav>
 

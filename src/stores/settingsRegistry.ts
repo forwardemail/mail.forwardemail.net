@@ -176,6 +176,18 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
     valueType: 'string',
     defaultValue: 'auto',
   },
+  // The language of the interface: a code from AVAILABLE_LOCALES (utils/i18n),
+  // or 'auto' to follow the browser. Read by i18n before any account exists,
+  // so the sign-in page is in the chosen language too.
+  language: {
+    id: 'language',
+    portable: true,
+    label: 'Language',
+    scope: SETTING_SCOPES.DEVICE,
+    localKey: 'language',
+    valueType: 'string',
+    defaultValue: 'auto',
+  },
   theme: {
     id: 'theme',
     portable: true,
@@ -288,6 +300,20 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
     defaultValue: !isTauriMobile && !isTerminalClient,
     localParse: (raw) => parseBoolean(raw, !isTauriMobile && !isTerminalClient),
     localSerialize: (value) => serializeBoolean(Boolean(value)),
+  },
+  // All inboxes: the signed-in accounts left out of the combined list. It
+  // names the ones left out, so an account added later is in the list without
+  // anyone choosing it. Which accounts a device has differs by device, so it
+  // stays on this one.
+  unified_inbox_excluded: {
+    id: 'unified_inbox_excluded',
+    label: 'All Inboxes Excluded Accounts',
+    scope: SETTING_SCOPES.DEVICE,
+    localKey: 'unified_inbox_excluded',
+    valueType: 'json',
+    defaultValue: [],
+    localParse: (raw) => parseJson(raw, []),
+    localSerialize: (value) => serializeJson(Array.isArray(value) ? value : []),
   },
   default_reply_all: {
     id: 'default_reply_all',

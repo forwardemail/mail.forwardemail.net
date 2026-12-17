@@ -258,8 +258,10 @@ test.describe('Message view quick actions', () => {
       expect(button.y + button.height).toBeLessThanOrEqual(subject.y);
     }
     expect(folder.y + folder.height).toBeLessThanOrEqual(subject.y);
-    // (the subject has the header's width, on one line)
-    expect(subject.width).toBeGreaterThan(head.width / 3);
+    // (the subject's column has the header's width and the subject one line;
+    // the text's own width depends on the platform's font)
+    const column = await reader(page).locator('.fe-reader-subject').locator('..').boundingBox();
+    expect(column.width).toBeGreaterThan(head.width / 2);
     expect(subject.height).toBeLessThan(40);
   });
 
@@ -281,6 +283,7 @@ test.describe('Message view quick actions', () => {
       button.remove();
       return value;
     });
-    expect(disabled).toBe('default');
+    // (Firefox computes the arrow of a plain button as "auto")
+    expect(['default', 'auto']).toContain(disabled);
   });
 });

@@ -6,7 +6,7 @@ const root = process.cwd();
 const diagnostics = readFileSync(path.join(root, 'src/utils/diagnostics.ts'), 'utf8');
 const index = readFileSync(path.join(root, 'index.html'), 'utf8');
 
-const probeUrl = 'https://example.invalid/csp-probe';
+const probeUrl = 'http://example.invalid/csp-probe';
 
 // Run the inline code from index.html as it ships, rather than matching its
 // source text.
@@ -63,9 +63,7 @@ describe('diagnostics CSP overlay contract', () => {
 
   it('ignores the diagnostics probe as WebKit reports it (cross-origin URL stripped to its origin)', () => {
     const { isIgnorableCspViolation } = loadHelpers();
-    expect(isIgnorableCspViolation(violation({ blockedURI: 'https://example.invalid' }))).toBe(
-      true,
-    );
+    expect(isIgnorableCspViolation(violation({ blockedURI: 'http://example.invalid' }))).toBe(true);
   });
 
   it('still surfaces other connect-src violations from our own bundle', () => {
@@ -73,12 +71,12 @@ describe('diagnostics CSP overlay contract', () => {
     expect(isIgnorableCspViolation(violation({ blockedURI: 'https://api.example.com' }))).toBe(
       false,
     );
-    expect(
-      isIgnorableCspViolation(violation({ blockedURI: 'https://example.invalid/other' })),
-    ).toBe(false);
+    expect(isIgnorableCspViolation(violation({ blockedURI: 'http://example.invalid/other' }))).toBe(
+      false,
+    );
     expect(
       isIgnorableCspViolation(
-        violation({ effectiveDirective: 'script-src', blockedURI: 'https://example.invalid' }),
+        violation({ effectiveDirective: 'script-src', blockedURI: 'http://example.invalid' }),
       ),
     ).toBe(false);
   });
@@ -88,13 +86,13 @@ describe('diagnostics CSP overlay contract', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    dispatchViolation({ blockedURI: 'https://example.invalid' });
+    dispatchViolation({ blockedURI: 'http://example.invalid' });
 
     expect(error).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);
     const [line] = warn.mock.calls[0];
     expect(typeof line).toBe('string');
-    expect(line).toContain('blockedURI: https://example.invalid');
+    expect(line).toContain('blockedURI: http://example.invalid');
     expect(document.getElementById('fe-fatal-error')).toBeNull();
   });
 

@@ -41,6 +41,22 @@ test.describe('Desktop — Compose', () => {
     await expect(page.getByText('Draft saved')).toBeVisible();
   });
 
+  // Toasts sat in the same corner as the floating composer, over its Send
+  // button: a notification offer on a new device blocked sending for 15s.
+  test('a toast does not cover the Send button of the floating composer', async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await openComposeFromSidebar(page);
+    const subject = page.locator('input[placeholder*="Subject"]').first();
+    await subject.fill('Notes for Friday');
+    await subject.press('ControlOrMeta+s');
+    await expect(page.getByText('Draft saved')).toBeVisible();
+    // A toast grows with its text, so check the corner toasts sit in, not
+    // where this short one ends.
+    const toasts = await page.getByTestId('toast-list').boundingBox();
+    const composer = await page.getByTestId('compose-modal').boundingBox();
+    expect(toasts.x + toasts.width).toBeLessThanOrEqual(composer.x);
+  });
+
   test('compose has editor area', async ({ page }) => {
     await openComposeFromSidebar(page);
     // The TipTap contenteditable body must render once compose is open.

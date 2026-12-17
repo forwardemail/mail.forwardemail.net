@@ -38,14 +38,37 @@ describe('locale files', () => {
     ]);
   });
 
+  it('has a file for each of the 25 languages', () => {
+    expect(others).toHaveLength(24);
+  });
+
   it.each(others)('%s has every English key, translated, with the same placeholders', (file) => {
     const translated = new Map(flatten(read(file)));
     for (const [key, text] of english) {
       expect(translated.has(key), `${file} is missing ${key}`).toBe(true);
       expect(placeholders(translated.get(key)), `${file} ${key}`).toEqual(placeholders(text));
+      expect(translated.get(key).trim(), `${file} ${key} is empty`).not.toBe('');
       if (key.startsWith('browserNotifications.')) {
         expect(translated.get(key), `${file} ${key} is untranslated`).not.toBe(text);
       }
     }
+  });
+
+  it.each(others)('%s has no key the English file lacks', (file) => {
+    const extra = flatten(read(file))
+      .map(([key]) => key)
+      .filter((key) => !english.has(key));
+    expect(extra, `${file} has keys en.json does not`).toEqual([]);
+  });
+
+  it.each(others)('%s is translated, not a copy of the English file', (file) => {
+    const translated = new Map(flatten(read(file)));
+    // Sentences: several words, so not a name, a unit or a protocol.
+    const sentences = [...english].filter(([, text]) => text.split(' ').length >= 4);
+    const copied = sentences.filter(([key, text]) => translated.get(key) === text);
+    expect(
+      copied.map(([key]) => key),
+      `${file} still has English`,
+    ).toEqual([]);
   });
 });

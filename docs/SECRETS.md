@@ -2,6 +2,27 @@
 
 This document lists every secret and variable that the CI/CD workflows use to build, sign, upload, and deploy the Forward Email desktop and mobile applications. Store all signing material in the **`release`** GitHub Actions environment unless noted otherwise.
 
+## TL;DR (the short version)
+
+Think of GitHub Actions as a robot that builds the apps. It needs two kinds of values:
+
+- A **secret** is a password or key. Nobody can read it back after you save it, and the robot hides it in logs.
+- A **variable** is a plain setting, such as a switch (`true`) or a public id. Anyone with access to the repository can read it.
+
+Both are saved in the repository on GitHub under **Settings → Secrets and variables → Actions**. The **Secrets** tab and the **Variables** tab each have a **New repository secret/variable** button. For a value that belongs in an environment (`release` or `browserstack`), open **Settings → Environments**, pick the environment, and add it there instead. From a terminal, `gh secret set NAME` and `gh variable set NAME` do the same (add `--env release` for the environment).
+
+The values added most recently, and what happens without them:
+
+| Value                                                        | Kind                        | Where to get it                                                                                             | Without it                                                                        |
+| ------------------------------------------------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `BROWSERSTACK_USERNAME`, `BROWSERSTACK_ACCESS_KEY`           | Secrets, `browserstack` env | [BrowserStack account settings](https://www.browserstack.com/accounts/settings), "Access Key" box           | The real-device test workflow fails at its first step                             |
+| `IOS_MAIL_CLIENT_ENTITLEMENT`                                | Variable (`true`)           | Apple has to grant the Default Mail App capability first, see [below](#ios-default-mail-app-entitlement)    | iPhones do not list the app under Settings → Apps → Default Apps → Email          |
+| `FE_GOOGLE_OAUTH_CLIENT_ID`, `FE_GOOGLE_OAUTH_CLIENT_SECRET` | Variables                   | Google Cloud Console, a "Desktop app" OAuth client, see [below](#oauth-sign-in-for-gmail-and-microsoft-365) | No "Sign in with Google" button; Gmail users sign in with an app password         |
+| `FE_MICROSOFT_OAUTH_CLIENT_ID`                               | Variable                    | Microsoft Entra admin center, an app registration, see [below](#oauth-sign-in-for-gmail-and-microsoft-365)  | No "Sign in with Microsoft" button; Outlook.com and Microsoft 365 cannot be added |
+| `FE_EXTENSION_CHROME_IDS`                                    | Variable                    | The item ids the Chrome Web Store and Edge Add-ons give the extension, comma separated                      | The store copies of the extension cannot use the desktop app's mail engine        |
+
+The rest of this page has every value, with step-by-step instructions for each. Values that only matter on your own computer (tests, local builds) are listed under [Local and test-only environment variables](#local-and-test-only-environment-variables).
+
 ## Where each value belongs
 
 Open **Settings → Secrets and variables → Actions** in the GitHub repository, then use the locations below.
@@ -48,20 +69,39 @@ The updater signing key is required for normal production desktop releases. The 
 
 ### Mobile signing secrets
 
-| Name                              | Type     | Required                                                         | Purpose                                                                           |
-| --------------------------------- | -------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `ANDROID_KEYSTORE_BASE64`         | Secret   | Yes for signed Android builds                                    | Base64-encoded Android signing keystore (`.jks`)                                  |
-| `ANDROID_KEYSTORE_PASSWORD`       | Secret   | Yes for signed Android builds                                    | Keystore password                                                                 |
-| `ANDROID_KEY_ALIAS`               | Secret   | Yes for signed Android builds                                    | Key alias inside the keystore                                                     |
-| `ANDROID_KEY_PASSWORD`            | Secret   | Yes for signed Android builds                                    | Password for the selected key alias                                               |
-| `IOS_CERTIFICATE_BASE64`          | Secret   | Optional if `APPLE_CERTIFICATE` also contains Apple Distribution | Base64-encoded iOS **Apple Distribution** `.p12`                                  |
-| `IOS_CERTIFICATE_PASSWORD`        | Secret   | Optional if `APPLE_CERTIFICATE_PASSWORD` is reused               | Password used when exporting the iOS `.p12`                                       |
-| `IOS_PROVISIONING_PROFILE_BASE64` | Secret   | Yes for TestFlight                                               | Base64-encoded App Store provisioning profile (`.mobileprovision`)                |
-| `APP_STORE_CONNECT_API_KEY`       | Secret   | Yes for TestFlight                                               | Full contents of the downloaded `AuthKey_XXXXXXXXXX.p8` file                      |
-| `APP_STORE_CONNECT_KEY_ID`        | Secret   | Yes for TestFlight                                               | Key ID shown by App Store Connect for the API key                                 |
-| `APP_STORE_CONNECT_ISSUER_ID`     | Secret   | Yes for TestFlight                                               | Issuer UUID shown in App Store Connect                                            |
-| `IOS_SIGNING_IDENTITY`            | Variable | Optional                                                         | Override for the iOS signing identity; defaults to `Apple Distribution`           |
-| `IOS_ENCRYPTION_COMPLIANCE_CODE`  | Variable | Only once the app is offered in France                           | Code Apple issues for the French encryption declaration (see `docs/ios-setup.md`) |
+| Name                              | Type     | Required                                                         | Purpose                                                                                                                                                                 |
+| --------------------------------- | -------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ANDROID_KEYSTORE_BASE64`         | Secret   | Yes for signed Android builds                                    | Base64-encoded Android signing keystore (`.jks`)                                                                                                                        |
+| `ANDROID_KEYSTORE_PASSWORD`       | Secret   | Yes for signed Android builds                                    | Keystore password                                                                                                                                                       |
+| `ANDROID_KEY_ALIAS`               | Secret   | Yes for signed Android builds                                    | Key alias inside the keystore                                                                                                                                           |
+| `ANDROID_KEY_PASSWORD`            | Secret   | Yes for signed Android builds                                    | Password for the selected key alias                                                                                                                                     |
+| `IOS_CERTIFICATE_BASE64`          | Secret   | Optional if `APPLE_CERTIFICATE` also contains Apple Distribution | Base64-encoded iOS **Apple Distribution** `.p12`                                                                                                                        |
+| `IOS_CERTIFICATE_PASSWORD`        | Secret   | Optional if `APPLE_CERTIFICATE_PASSWORD` is reused               | Password used when exporting the iOS `.p12`                                                                                                                             |
+| `IOS_PROVISIONING_PROFILE_BASE64` | Secret   | Yes for TestFlight                                               | Base64-encoded App Store provisioning profile (`.mobileprovision`)                                                                                                      |
+| `APP_STORE_CONNECT_API_KEY`       | Secret   | Yes for TestFlight                                               | Full contents of the downloaded `AuthKey_XXXXXXXXXX.p8` file                                                                                                            |
+| `APP_STORE_CONNECT_KEY_ID`        | Secret   | Yes for TestFlight                                               | Key ID shown by App Store Connect for the API key                                                                                                                       |
+| `APP_STORE_CONNECT_ISSUER_ID`     | Secret   | Yes for TestFlight                                               | Issuer UUID shown in App Store Connect                                                                                                                                  |
+| `IOS_SIGNING_IDENTITY`            | Variable | Optional                                                         | Override for the iOS signing identity; defaults to `Apple Distribution`                                                                                                 |
+| `IOS_ENCRYPTION_COMPLIANCE_CODE`  | Variable | Only once the app is offered in France                           | Code Apple issues for the French encryption declaration (see `docs/ios-setup.md`)                                                                                       |
+| `IOS_MAIL_CLIENT_ENTITLEMENT`     | Variable | Only once Apple has granted it                                   | `true` adds `com.apple.developer.mail-client`, so iOS offers the app as the default mail app; see [iOS default mail app entitlement](#ios-default-mail-app-entitlement) |
+
+### Sign-in and extension build inputs
+
+Compiled into the desktop app by `release-desktop.yml`. Each one ends up readable inside the app, so they are variables, not secrets.
+
+| Name                            | Type                | Required    | Purpose                                                                                                        |
+| ------------------------------- | ------------------- | ----------- | -------------------------------------------------------------------------------------------------------------- |
+| `FE_GOOGLE_OAUTH_CLIENT_ID`     | Repository variable | No          | Client id of Forward Email's Google "Desktop app" OAuth client. Unset: no "Sign in with Google"                |
+| `FE_GOOGLE_OAUTH_CLIENT_SECRET` | Repository variable | With the id | The "secret" Google issues with a Desktop app client. Google requires it, and says it is not kept secret       |
+| `FE_MICROSOFT_OAUTH_CLIENT_ID`  | Repository variable | No          | Application (client) id of the Microsoft Entra app registration. Unset: no "Sign in with Microsoft"            |
+| `FE_EXTENSION_CHROME_IDS`       | Repository variable | No          | Comma-separated Chrome Web Store and Edge Add-ons ids of the extension, allowed to use the desktop mail engine |
+
+### Testing inputs
+
+| Name                      | Type                              | Required                              | Purpose                                                                 |
+| ------------------------- | --------------------------------- | ------------------------------------- | ----------------------------------------------------------------------- |
+| `BROWSERSTACK_USERNAME`   | `browserstack` environment secret | Yes for `e2e-mobile-browserstack.yml` | BrowserStack user name, for App Automate (real Android and iOS devices) |
+| `BROWSERSTACK_ACCESS_KEY` | `browserstack` environment secret | Yes for `e2e-mobile-browserstack.yml` | BrowserStack access key that goes with the user name                    |
 
 ### Mobile push build inputs
 
@@ -401,6 +441,83 @@ The web deployment pipeline uses Cloudflare R2 for static assets and Cloudflare 
 | `CLOUDFLARE_API_TOKEN`                      | My Profile → API Tokens → Create Token → Custom token with Workers, R2, and cache-purge permissions |
 
 [deployment-checklist.md](./deployment-checklist.md) has a step-by-step walkthrough for the Cloudflare values.
+
+### iOS default mail app entitlement
+
+iOS lists an app under **Settings → Apps → Default Apps → Email** only when it is signed with `com.apple.developer.mail-client`. Apple grants that entitlement by hand; adding it to an app that was not granted it makes the export fail.
+
+1. The Account Holder of the Apple Developer team asks for it. The entitlement's page in Apple's documentation (search for `com.apple.developer.mail-client`) links the current request form. Apple checks that the app can send mail, handles `mailto:` links, and has an App Store listing.
+2. Once granted, open **Certificates, Identifiers & Profiles → Identifiers → `net.forwardemail.mail` → Capabilities** and tick **Default Mail App**.
+3. Make a new App Store provisioning profile for the app (the old one does not have the entitlement), and put it in `IOS_PROVISIONING_PROFILE_BASE64` as described under [iOS TestFlight signing secrets](#ios-testflight-signing-secrets).
+4. Add the repository variable `IOS_MAIL_CLIENT_ENTITLEMENT` with the value `true`. `scripts/inject-ios-signing.cjs` then adds the entitlement, and the next TestFlight build can be chosen as the default mail app.
+
+Leave the variable unset until all of that is done. Apple's grant often covers App Store and development profiles only; ask for Ad Hoc too if Ad Hoc builds are needed.
+
+### OAuth sign-in for Gmail and Microsoft 365
+
+Gmail can take an app password, but Outlook.com and Microsoft 365 take no password from mail apps at all: the user has to sign in on Microsoft's own page. The desktop app does this itself (`src-tauri/src/mail/oauth.rs`): it opens the provider's page in the user's browser and listens on `127.0.0.1` for the answer. Tokens go from the provider to the app and never through Forward Email's servers. The ids below are read when the app is compiled; a build without one does not show that provider's button.
+
+**Google** (`FE_GOOGLE_OAUTH_CLIENT_ID`, `FE_GOOGLE_OAUTH_CLIENT_SECRET`)
+
+1. In the [Google Cloud Console](https://console.cloud.google.com/), create a project (or use Forward Email's), then open **APIs & Services → OAuth consent screen**. Choose **External**, fill in the app name, support email, home page, privacy policy and terms links, and add the scopes `openid`, `email` and `https://mail.google.com/`. Add `https://www.googleapis.com/auth/calendar` and `https://www.googleapis.com/auth/carddav` too, so Calendar and Contacts can be added later without a second review.
+2. Open **APIs & Services → Credentials → Create credentials → OAuth client ID**, and choose the application type **Desktop app**. No redirect address is needed: desktop clients accept `http://127.0.0.1` on any port.
+3. Copy the **Client ID** into the variable `FE_GOOGLE_OAUTH_CLIENT_ID` and the **Client secret** into `FE_GOOGLE_OAUTH_CLIENT_SECRET`. Google requires the secret on every token request but documents that a desktop app cannot keep it secret; the sign-in is protected by PKCE and the loopback address instead.
+4. Until Google verifies the app, only the test users listed on the consent screen can sign in (up to 100). `https://mail.google.com/` is a restricted scope: publishing to everyone needs Google's verification and a yearly third-party security assessment. Calendar and CardDAV are sensitive scopes, which need verification only.
+
+**Microsoft** (`FE_MICROSOFT_OAUTH_CLIENT_ID`)
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com/), open **Identity → Applications → App registrations → New registration**.
+2. Name it "Forward Email", and under **Supported account types** choose **Accounts in any organizational directory and personal Microsoft accounts**.
+3. Under **Redirect URI**, choose **Public client/native (mobile & desktop)** and enter `http://localhost`. Microsoft accepts any port on it.
+4. In the new registration, open **Authentication** and set **Allow public client flows** to **Yes**. Do not create a client secret: the app has none.
+5. Open **API permissions → Add a permission → APIs my organization uses**, search for **Office 365 Exchange Online**, choose **Delegated permissions**, and add `IMAP.AccessAsUser.All` and `SMTP.Send`. Add `offline_access`, `openid` and `email` from **Microsoft Graph**.
+6. Copy the **Application (client) ID** from the Overview page into the variable `FE_MICROSOFT_OAUTH_CLIENT_ID`.
+7. For users outside your own organisation to see "Forward Email" rather than "unverified", complete **Branding & properties → Publisher verification** with the Microsoft Partner Network account.
+
+Some Microsoft 365 organisations require an administrator to approve new apps, and some turn SMTP sign-in off. The app tells the user when that is the case. Outlook.com and Microsoft 365 have no CalDAV or CardDAV servers, so their calendars and contacts would need Microsoft Graph, which the app does not use yet.
+
+**Calendar and contacts (Google).** The mail engine can already ask for the Google calendar and CardDAV scopes on top of mail when the user turns Calendar or Contacts on (`oauth_sign_in` with `access: ["calendar"]` or `["contacts"]`, which adds `include_granted_scopes=true`). The screens do not ask for them yet; see "Calendar and contacts" in [custom-imap-smtp-architecture.md](./custom-imap-smtp-architecture.md).
+
+**Trying it before a release.** Build the desktop app with the values set in your shell: `FE_GOOGLE_OAUTH_CLIENT_ID=... FE_GOOGLE_OAUTH_CLIENT_SECRET=... FE_MICROSOFT_OAUTH_CLIENT_ID=... pnpm tauri build`. The buttons show on the sign-in screen once a Gmail, Outlook.com or Microsoft 365 address is entered.
+
+### Browser extension store ids
+
+The browser extension can use the desktop app's mail engine through native messaging, and the desktop app answers only extension ids it knows. The id of the extension built from this repository is fixed in `src-tauri/src/mail/host.rs`. The Chrome Web Store and Edge Add-ons give the published extension ids of their own: copy each from the item's page in the store's developer dashboard (32 letters, `a` to `p`), and save them comma separated in the variable `FE_EXTENSION_CHROME_IDS`, such as `abcdefghijklmnopabcdefghijklmnop,ponmlkjihgfedcbaponmlkjihgfedcba`. Firefox's id is fixed (`mail-engine@forwardemail.net`) and needs nothing.
+
+### BrowserStack (real-device tests)
+
+`e2e-mobile-browserstack.yml` builds the Android APK and an iOS IPA (on Linux, unsigned; BrowserStack re-signs it), uploads them to BrowserStack App Automate, and runs `e2e-mobile/specs` on the real phones listed in `e2e-mobile/browserstack-devices.json`.
+
+1. Sign in at [browserstack.com](https://www.browserstack.com/) with an account that has **App Automate**. Its plan's number of parallel sessions is the `max-parallel` in the workflow.
+2. Open **Account → Settings** (or the **Access Key** menu at the top of the App Automate dashboard) and copy the **Username** and **Access Key**.
+3. In GitHub, open **Settings → Environments → New environment** and name it `browserstack`. Under **Deployment branches**, allow the default branch only, and add no required reviewers (the nightly run would wait for one forever).
+4. Add `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY` as secrets of that environment.
+5. Run **Actions → E2E Mobile (BrowserStack real devices) → Run workflow** once to check. The first step fails in seconds when a device in the list is no longer offered.
+
+To run the same tests from your computer, see [device-tests.md](./device-tests.md). Rotate the access key on the same settings page if it is ever shared.
+
+## Local and test-only environment variables
+
+None of these belong in GitHub. They change a build or a test run on your own computer, or are set by a workflow itself.
+
+| Name                                                  | Used by                                                       | What it does                                                                                                        |
+| ----------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `ANALYZE`                                             | `pnpm analyze`                                                | `true` writes a bundle size report after the build                                                                  |
+| `ANDROID_PUSH_PROVIDER`                               | `scripts/configure-android-push.cjs`                          | `unified-push` (default, Google-free), `fcm` or `both`; read by every Android build                                 |
+| `REQUIRE_PUSH_CONFIG`                                 | `scripts/configure-android-push.cjs`                          | `1` fails the Android build when the push settings are missing (set in `release-mobile.yml`)                        |
+| `IOS_EXPORT_METHOD`                                   | `scripts/inject-ios-signing.cjs`, `ios-build.sh`              | How the IPA is exported: `release-testing` (default) or `app-store-connect`                                         |
+| `CLI_BUILD_MINIFY`, `CLI_BUILD_VERBOSE`               | `vite.cli.config.js`                                          | `0` keeps the terminal client's names readable; any value shows the build's own warnings                            |
+| `FE_EXTENSION_STORE`                                  | `extension/wxt.config.ts`                                     | `1` builds the extension for a store, with the store's key instead of the development one                           |
+| `FE_EXTENSION_REBUILD`                                | `scripts/test-extension.mjs`                                  | Any value rebuilds the webmail and the extension before the extension tests                                         |
+| `PW_RUN_FIREFOX`, `PW_RUN_WEBKIT`                     | `playwright.config.js`                                        | `1` adds the Firefox or WebKit project to the end-to-end tests                                                      |
+| `MAIL_TEST_DOVECOT_IMAGE`, `MAIL_TEST_RADICALE_IMAGE` | `scripts/dovecot-test-server.mjs`, `radicale-test-server.mjs` | Another Docker image for the local mail and DAV test servers                                                        |
+| `RELEASE_CI_WAIT_MINUTES`, `RELEASE_CI_POLL_SECONDS`  | `scripts/release-ci-check.mjs`                                | How long `pnpm release` waits for the commit's checks (45 minutes), and how often it looks (30 seconds)             |
+| `SCREENSHOT_BASE_URL`, `SCREENSHOT_TIME_ZONE`         | `scripts/update-readme-screenshots.mjs`                       | Where the README screenshots are taken from, and the time zone they show (UTC)                                      |
+| `BS_USER`, `BS_KEY`                                   | `scripts/browserstack/*.mjs`                                  | BrowserStack user name and access key for the scripts in [device-tests.md](./device-tests.md)                       |
+| `BS_APP`, `BS_PLATFORM`, `BS_BUILD`, `BS_OUT`         | `scripts/browserstack/*.mjs`                                  | The uploaded app (`bs://...`), `ios` for an iPhone, the build name on the dashboard, and where to save screenshots  |
+| `BS_LOCAL_ID`                                         | `scripts/browserstack/webmail-browsers.mjs`                   | The `--local-identifier` of a running BrowserStack Local, to test a webmail served on your computer                 |
+| `BROWSERSTACK_APP_URL`, `BS_DEVICE`, `BS_OS_VERSION`  | `e2e-mobile`                                                  | The uploaded app and the phone to run the real-device tests on; see [e2e-mobile/README.md](../e2e-mobile/README.md) |
+| `IPA_PATH`                                            | `release-mobile.yml`                                          | Set by the workflow itself to the exported IPA                                                                      |
 
 ## Verification checklist
 

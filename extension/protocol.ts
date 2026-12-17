@@ -36,7 +36,9 @@ export const PAGES = [WEBMAIL, ...LOCAL_PAGES];
  *
  * EXTENSION_INFO: its version, how it gets a newer one, and the version of an
  * update the browser has downloaded and not applied yet. EXTENSION_UPDATE:
- * apply that update now (the extension restarts, and the page with it).
+ * apply that update now (the extension restarts, and the page with it);
+ * with `{ reload: true }` it restarts in any case, which reads an extension
+ * loaded from a folder from that folder again.
  */
 export const EXTENSION_INFO = 'extension_info';
 export const EXTENSION_UPDATE = 'extension_update';

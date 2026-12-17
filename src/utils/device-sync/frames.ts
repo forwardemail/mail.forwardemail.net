@@ -35,7 +35,7 @@
  * easier to reason about when a scan misbehaves in the field.
  */
 import { decodeBase45, encodeBase45 } from './base45';
-import { SEAL_KEY_BYTES, concatBytes, randomBytes } from './seal';
+import { DeviceSyncError, SEAL_KEY_BYTES, concatBytes, randomBytes } from './seal';
 
 const MAGIC = Uint8Array.of(0x46, 0x45, 0x31); // 'FE1'
 const FRAME_VERSION = 2;
@@ -112,7 +112,10 @@ export function encodeFrames(options: {
 
   const total = Math.max(1, Math.ceil(sealed.length / chunkBytes));
   if (total > MAX_FRAMES) {
-    throw new Error(`Pairing payload needs ${total} frames, more than the ${MAX_FRAMES} limit`);
+    throw new DeviceSyncError(
+      'TOO_LARGE',
+      `That is too much for one code: it needs ${total} frames and the limit is ${MAX_FRAMES}. Choose fewer accounts, or leave out PGP keys or settings.`,
+    );
   }
 
   const frames: string[] = [];

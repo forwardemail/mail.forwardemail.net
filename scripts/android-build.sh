@@ -78,6 +78,7 @@ echo ""
 # regenerates it. They are idempotent and safe to re-run.
 node scripts/configure-android-push.cjs
 node scripts/configure-mobile-camera.cjs
+node scripts/configure-android-mail-app.cjs
 node scripts/configure-mobile-display-name.cjs
 node scripts/inject-android-signing.cjs
 node scripts/inject-android-native-symbols.cjs

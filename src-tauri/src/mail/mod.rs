@@ -610,12 +610,15 @@ pub async fn oauth_sign_in(
     app: tauri::AppHandle,
     state: State<'_, MailState>,
     provider: String,
+    // Also the calendar or contacts ("calendar", "contacts"), when the user
+    // turns them on for an account that signed in this way.
+    access: Option<Vec<String>>,
 ) -> Result<oauth::Tokens, MailError> {
     use tauri_plugin_opener::OpenerExt;
 
     main_only(&window)?;
     state
-        .oauth_sign_in(provider, |url| {
+        .oauth_sign_in(provider, access.unwrap_or_default(), |url| {
             app.opener()
                 .open_url(url, None::<&str>)
                 .map_err(|e| MailError::new("engine", format!("Could not open the browser: {e}")))
@@ -1359,10 +1362,12 @@ impl MailState {
     pub(super) async fn oauth_sign_in(
         &self,
         provider: String,
+        access: Vec<String>,
         open: impl FnOnce(&str) -> Result<(), MailError>,
     ) -> Result<oauth::Tokens, MailError> {
         let provider = oauth::provider(&provider)
-            .ok_or_else(|| MailError::input("That sign-in is not available in this build"))?;
+            .ok_or_else(|| MailError::input("That sign-in is not available in this build"))?
+            .asking_also(&provider, &access)?;
         self.note_sign_in()?;
         let _one_at_a_time = self
             .signing_in

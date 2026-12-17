@@ -82,6 +82,8 @@ accounts.
 | `webmail_authToken`               | Session auth token                                                    | Yes (when lock enabled)      |
 | `webmail_pgp_keys_{email}`        | PGP private keys                                                      | Yes (when lock enabled)      |
 | `webmail_pgp_passphrases_{email}` | PGP passphrases                                                       | Yes (when lock enabled)      |
+| `webmail_ai_key_{email}`          | AI Assistant API key                                                  | Yes (when lock enabled)      |
+| `webmail_ai_chat_{email}`         | AI Assistant chat history                                             | Yes (when lock enabled)      |
 
 ## Lifecycle
 

@@ -113,6 +113,9 @@ const isSensitiveLocalKey = (key) => {
   if (SENSITIVE_LOCAL_KEYS.has(key)) return true;
   if (key.startsWith('pgp_keys_')) return true;
   if (key.startsWith('pgp_passphrases_')) return true;
+  // The AI Assistant's API key and chat history, per account (utils/ai/config.ts)
+  if (key.startsWith('ai_key_')) return true;
+  if (key.startsWith('ai_chat_')) return true;
   return false;
 };
 

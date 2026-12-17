@@ -103,6 +103,101 @@ try {
       throw new Error('the extension is offered where there is none: ' + hint);
     return hint ? `says: "${hint.slice(0, 90)}…"` : 'no extension offered here, as intended';
   });
+  // The demo mailbox: what changed in the app, on a real browser.
+  const js = (body) => exec(body);
+  const click = (selector) =>
+    js(
+      `const el=document.querySelector(${JSON.stringify(selector)}); if(!el) return false; el.click(); return true`,
+    );
+  const waitFor = async (expression, timeout, what) => {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      if (await js(`return Boolean(${expression})`).catch(() => false)) return;
+      await sleep(700);
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  };
+  await check('the demo mailbox opens', async () => {
+    await s('POST', '/url', { url: base + '/' });
+    await until(/Try Demo/, 60000, 'the demo button');
+    await js(
+      '[...document.querySelectorAll("button")].find(b=>/Try Demo/.test(b.innerText)).click()',
+    );
+    await waitFor('document.querySelector("[data-testid=message-row]")', 60000, 'message rows');
+    return `${await js('return document.querySelectorAll("[data-testid=message-row]").length')} rows`;
+  });
+  await check('Select all checks every row in one tap, and one more clears it', async () => {
+    const opened = await click('[data-testid=select-all]');
+    if (!opened) return 'not shown at this width (phones select with the avatar)';
+    await sleep(800);
+    const counts = await js(
+      'const rows=[...document.querySelectorAll("[data-conversation-row]")].filter(r=>r.offsetParent); return [rows.length, rows.filter(r=>r.getAttribute("aria-selected")==="true").length]',
+    );
+    if (counts[0] === 0 || counts[0] !== counts[1])
+      throw new Error(`${counts[1]} of ${counts[0]} rows checked`);
+    await click('[data-testid=select-all]');
+    await sleep(800);
+    const left = await js(
+      'return document.querySelectorAll("[data-conversation-row][aria-selected=true]").length',
+    );
+    if (left) throw new Error(`${left} rows still checked`);
+    return `${counts[0]} checked, then none`;
+  });
+  await check('the interface changes language without a reload', async () => {
+    // Through Settings > Appearance, as a person would on any device
+    // (in the page, as its own links do: a reload would leave the demo)
+    await js(
+      'history.pushState({}, "", "/mailbox/settings#appearance"); dispatchEvent(new PopStateEvent("popstate")); return true',
+    );
+    await waitFor(
+      'document.querySelector("[data-testid=settings-language]")',
+      30000,
+      'the language picker',
+    );
+    const switched = await js(`
+      const sel = document.querySelector('[data-testid=settings-language]');
+      if (sel && sel.tagName === 'SELECT') {
+        sel.value = 'de'; sel.dispatchEvent(new Event('change', { bubbles: true })); return 'select';
+      }
+      return null;`);
+    if (!switched) return 'picker is a menu here; covered by the desktop e2e';
+    await waitFor('document.documentElement.lang === "de"', 20000, 'lang="de"');
+    const back = await js(`
+      const sel = document.querySelector('[data-testid=settings-language]');
+      sel.value = 'en'; sel.dispatchEvent(new Event('change', { bubbles: true })); return true`);
+    await waitFor('document.documentElement.lang === "en"', 20000, 'lang="en"');
+    return back ? 'German, then English again' : 'German';
+  });
+  await check('the reader toolbar stays in reach on a long message', async () => {
+    await js(
+      'history.pushState({}, "", "/mailbox"); dispatchEvent(new PopStateEvent("popstate")); return true',
+    );
+    await waitFor('document.querySelector("[data-testid=message-row]")', 30000, 'message rows');
+    await click('[data-testid=message-row]');
+    await sleep(2500);
+    const result = await js(`
+      const header = document.querySelector('[data-testid=reader-header]');
+      if (!header) return 'no header';
+      const bar = document.querySelector('[data-testid=reader-toolbar]');
+      if (!bar) return 'no top bar at this width';
+      const filler = document.createElement('div'); filler.style.height = '3000px'; filler.style.flex = 'none';
+      header.parentElement.append(filler);
+      let node = header.parentElement;
+      while (node && !(node.scrollHeight > node.clientHeight + 500 && /auto|scroll/.test(getComputedStyle(node).overflowY))) node = node.parentElement;
+      (node || document.scrollingElement).scrollTop = 1200;
+      const r = bar.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return bar.contains(hit) ? 'reachable' : 'covered by ' + (hit && hit.className);
+    `);
+    if (/covered/.test(result)) throw new Error(result);
+    return result;
+  });
+  await check('one tooltip layer, above every pane', async () => {
+    const n = await js('return document.querySelectorAll(".fe-tooltip-layer").length');
+    if (n !== 1) throw new Error(`${n} tooltip layers`);
+    return 'installed';
+  });
+
   await check('no errors on the console that stop the page', async () => {
     const title = await exec('return document.title');
     if (!title) throw new Error('no title');

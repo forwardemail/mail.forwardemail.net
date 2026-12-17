@@ -51,22 +51,23 @@ Official desktop and Android artifacts are published on the [GitHub Releases](ht
 
 [![GitHub Release](https://img.shields.io/github/v/release/forwardemail/mail.forwardemail.net?label=GitHub%20Release)](https://github.com/forwardemail/mail.forwardemail.net/releases/latest)
 
-Store listings are in progress. The current status of every channel, and what is left before the v1 release, is tracked in [Release Readiness](./docs/release-readiness.md).
+The app is on [Google Play](https://play.google.com/store/apps/details?id=net.forwardemail.mail) and the [App Store](https://apps.apple.com/us/app/forward-email-private-mail/id6762636323) (iPhone and iPad); the other store listings are in progress. The current status of every channel, and what is left before the v1 release, is tracked in [Release Readiness](./docs/release-readiness.md).
 
-| Platform    | Architecture          | Download                                                                                                                       | Store                                                   |
-| :---------- | :-------------------- | :----------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------ |
-| **Web**     | n/a                   | [mail.forwardemail.net](https://mail.forwardemail.net)                                                                         | n/a                                                     |
-| **Windows** | x64                   | `.msi` / `.exe` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)                           | n/a                                                     |
-| **Windows** | arm64                 | `-setup.exe` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)                              | n/a                                                     |
-| **macOS**   | Apple Silicon & Intel | `.dmg` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)                                    | App Store (Coming Soon)                                 |
-| **Linux**   | x64                   | `.deb` / `.AppImage` / `.rpm` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)             | n/a                                                     |
-| **Linux**   | arm64                 | `.deb` / `.rpm` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)                           | n/a                                                     |
-| **Linux**   | x64 / arm64           | `forwardemail-mail_<version>_<arch>.snap` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases) | Snap Store (pending name registration)                  |
-| **Linux**   | x64 / arm64           | Flatpak manifest in the repository                                                                                             | Flathub (planned after v1)                              |
-| **Android** | Universal             | Dual-provider `.apk` / `.aab` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)             | Google Play (internal testing)                          |
-| **Android** | Google-free           | `forwardemail-mail_<version>_fdroid.apk` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)  | Obtainium today; self-hosted F-Droid repository pending |
-| **CLI**     | Any                   | `npm i -g forwardemail` or standalone on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)     | npm                                                     |
-| **iOS**     | arm64                 | TestFlight                                                                                                                     | App Store (Coming Soon)                                 |
+| Platform              | Architecture                          | Download                                                                                                                                                                                    | Store                                                                              |
+| :-------------------- | :------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------- |
+| **Web**               | n/a                                   | [mail.forwardemail.net](https://mail.forwardemail.net)                                                                                                                                      | n/a                                                                                |
+| **Windows**           | x64                                   | `.msi` / `.exe` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)                                                                                        | n/a                                                                                |
+| **Windows**           | arm64                                 | `-setup.exe` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)                                                                                           | n/a                                                                                |
+| **macOS**             | Apple Silicon & Intel                 | `.dmg` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)                                                                                                 | App Store (Coming Soon)                                                            |
+| **Linux**             | x64                                   | `.deb` / `.AppImage` / `.rpm` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)                                                                          | n/a                                                                                |
+| **Linux**             | arm64                                 | `.deb` / `.rpm` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)                                                                                        | n/a                                                                                |
+| **Linux**             | x64 / arm64                           | `forwardemail-mail_<version>_<arch>.snap` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)                                                              | Snap Store (pending name registration)                                             |
+| **Linux**             | x64 / arm64                           | Flatpak manifest in the repository                                                                                                                                                          | Flathub (planned after v1)                                                         |
+| **Android**           | Universal                             | Dual-provider `.apk` / `.aab` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)                                                                          | [Google Play](https://play.google.com/store/apps/details?id=net.forwardemail.mail) |
+| **Android**           | Google-free                           | `forwardemail-mail_<version>_fdroid.apk` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)                                                               | Obtainium today; self-hosted F-Droid repository pending                            |
+| **CLI**               | Any                                   | `npm i -g forwardemail` or standalone on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases)                                                                  | npm                                                                                |
+| **Browser extension** | Chrome, Edge, Brave, Vivaldi, Firefox | `forward-email-extension-<version>-chrome.zip` / `-firefox.zip` on [GitHub Releases](https://github.com/forwardemail/mail.forwardemail.net/releases) ([setup](./docs/browser-extension.md)) | Chrome Web Store, Edge Add-ons and Firefox Add-ons (in progress)                   |
+| **iOS**               | arm64                                 | [App Store](https://apps.apple.com/us/app/forward-email-private-mail/id6762636323)                                                                                                          | [App Store](https://apps.apple.com/us/app/forward-email-private-mail/id6762636323) |
 
 ### Terminal
 
@@ -306,6 +307,7 @@ All builds are handled by public [GitHub Actions](https://github.com/features/ac
 - **Real-time Updates**: Mailbox updates are pushed instantly via WebSockets.
 - **Cross-Platform Notifications**: Native desktop and mobile push notifications.
 - **Multi-account**: Login with multiple Forward Email accounts, alias auth, and optional API key override.
+- **All inboxes**: With more than one account signed in, one list with the inbox of every account you choose, newest first. A message opens, and is acted on, in the account it belongs to.
 - **Any mail provider**: Sign in to an account on any IMAP and SMTP server, in the desktop app or, with the [browser extension](./docs/browser-extension.md), in webmail. Mail goes from your computer straight to your provider.
 - **Mailbox**: Folders, message threading, bulk actions, keyboard shortcuts, attachment handling, PGP decryption.
 - **Compose**: Rich text editor (TipTap), CC/BCC, emoji picker, attachments, draft autosave, offline outbox queue.
@@ -374,6 +376,7 @@ The `docs/` directory holds the architecture documentation:
 
 - [Architecture](./docs/ARCHITECTURE.md): Full architecture document
 - [Custom IMAP and SMTP](docs/custom-imap-smtp-architecture.md): The mail engine for accounts on other providers
+- [AI Assistant](docs/ai-assistant.md): The optional, per-account assistant, its privacy model and the CSP change it needed
 - [Browser extension](docs/browser-extension.md): Other providers in webmail, through the desktop app's mail engine
 - [Vision & Architecture](docs/building-webmail-vision-architecture.md): Design principles and architectural patterns
 - [Worker Architecture](docs/worker-architecture.md): Worker responsibilities and message passing
@@ -652,23 +655,28 @@ For exact secret generation, GitHub environment setup, and platform-specific sig
 | `FDROID_KEYSTORE_BASE64` / `FDROID_KEYSTORE_PASSWORD` | Optional `release` secrets used to sign the self-hosted F-Droid repository index        |
 | `HOMEBREW_TAP_TOKEN`                                  | Optional `release` secret limited to creating cask pull requests in the first-party tap |
 
+`BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY` are secrets of a separate **`browserstack`** environment, read only by the real-device test workflow (`e2e-mobile-browserstack.yml`).
+
 All secrets above except `MATRIX_TOKEN` belong in the **`release`** environment. `MATRIX_TOKEN` is a repository Actions secret because the notification jobs do not attach the `release` environment. `GITHUB_TOKEN` is supplied automatically by GitHub Actions and must not be created manually.
 
 **GitHub Variables:**
 
-| Variable                    | Description                                                                                 |
-| --------------------------- | ------------------------------------------------------------------------------------------- |
-| `R2_BUCKET`                 | R2 bucket name for static assets                                                            |
-| `IOS_SIGNING_IDENTITY`      | Optional iOS signing identity override; defaults to `Apple Distribution`                    |
-| `VAPID_PUBLIC_KEY`          | Required public half of the backend VAPID pair embedded in Android release builds           |
-| `PLAY_TRACK`                | Optional Google Play track; defaults to `internal`                                          |
-| `ALLOW_NO_UPDATER`          | Emergency desktop override; `true` permits release artifacts without updater signing        |
-| `ALLOW_UNSIGNED_WINDOWS`    | Emergency override; `true` permits unsigned Windows installers when `ESIGNER_*` are missing |
-| `WINDOWS_PUBLISHER`         | Optional; certificate legal name when it differs from `Forward Email LLC`                   |
-| `WINDOWS_SIGN_NSIS_PLUGINS` | Optional; `false` skips signing the NSIS plugin DLLs to save eSigner signings               |
-| `PUBLISH_SNAP_STORE`        | Optional; set to `true` after Snap Store credentials and listing approval are ready         |
-| `PUBLISH_FDROID_REPOSITORY` | Optional; set to `true` after F-Droid key and GitHub Pages are configured                   |
-| `PUBLISH_HOMEBREW_TAP`      | Optional; set to `true` after the separate Homebrew tap and token are configured            |
+| Variable                                                                                     | Description                                                                                                                                                                                             |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `R2_BUCKET`                                                                                  | R2 bucket name for static assets                                                                                                                                                                        |
+| `IOS_SIGNING_IDENTITY`                                                                       | Optional iOS signing identity override; defaults to `Apple Distribution`                                                                                                                                |
+| `VAPID_PUBLIC_KEY`                                                                           | Required public half of the backend VAPID pair embedded in Android release builds                                                                                                                       |
+| `PLAY_TRACK`                                                                                 | Optional Google Play track; defaults to `internal`                                                                                                                                                      |
+| `IOS_MAIL_CLIENT_ENTITLEMENT`                                                                | `true` signs the iOS app with `com.apple.developer.mail-client`, so iOS offers it as the default mail app. Set it only after Apple has granted the entitlement and the provisioning profile includes it |
+| `FE_GOOGLE_OAUTH_CLIENT_ID`, `FE_GOOGLE_OAUTH_CLIENT_SECRET`, `FE_MICROSOFT_OAUTH_CLIENT_ID` | Optional; compiled into the desktop app to offer "Sign in with Google" and "Sign in with Microsoft". See [docs/SECRETS.md](./docs/SECRETS.md#oauth-sign-in-for-gmail-and-microsoft-365)                 |
+| `FE_EXTENSION_CHROME_IDS`                                                                    | Optional; the browser stores' ids of the extension, comma separated, allowed to use the desktop app's mail engine                                                                                       |
+| `ALLOW_NO_UPDATER`                                                                           | Emergency desktop override; `true` permits release artifacts without updater signing                                                                                                                    |
+| `ALLOW_UNSIGNED_WINDOWS`                                                                     | Emergency override; `true` permits unsigned Windows installers when `ESIGNER_*` are missing                                                                                                             |
+| `WINDOWS_PUBLISHER`                                                                          | Optional; certificate legal name when it differs from `Forward Email LLC`                                                                                                                               |
+| `WINDOWS_SIGN_NSIS_PLUGINS`                                                                  | Optional; `false` skips signing the NSIS plugin DLLs to save eSigner signings                                                                                                                           |
+| `PUBLISH_SNAP_STORE`                                                                         | Optional; set to `true` after Snap Store credentials and listing approval are ready                                                                                                                     |
+| `PUBLISH_FDROID_REPOSITORY`                                                                  | Optional; set to `true` after F-Droid key and GitHub Pages are configured                                                                                                                               |
+| `PUBLISH_HOMEBREW_TAP`                                                                       | Optional; set to `true` after the separate Homebrew tap and token are configured                                                                                                                        |
 
 `ALLOW_NO_UPDATER` and `ALLOW_UNSIGNED_WINDOWS` are break-glass repository variables, not normal release settings. Leave them unset so desktop releases fail closed when `TAURI_SIGNING_PRIVATE_KEY` or the Windows eSigner secrets are missing.
 

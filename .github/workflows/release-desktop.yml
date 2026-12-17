@@ -376,6 +376,16 @@ jobs:
           ESIGNER_CREDENTIAL_ID: ${{ runner.os == 'Windows' && secrets.ESIGNER_CREDENTIAL_ID || '' }}
           ESIGNER_TOTP_SECRET: ${{ runner.os == 'Windows' && secrets.ESIGNER_TOTP_SECRET || '' }}
           WINDOWS_SIGN_NSIS_PLUGINS: ${{ vars.WINDOWS_SIGN_NSIS_PLUGINS }}
+          # Read by the mail engine at compile time (src-tauri/src/mail).
+          # Unset: no "Sign in with Google/Microsoft" button, and only the
+          # extension built from this repo (its fixed id) may use the
+          # desktop app's mail engine, not the store copies.
+          # Variables, not secrets: each ends up readable inside the app.
+          # See docs/SECRETS.md#oauth-sign-in-for-gmail-and-microsoft-365.
+          FE_GOOGLE_OAUTH_CLIENT_ID: ${{ vars.FE_GOOGLE_OAUTH_CLIENT_ID }}
+          FE_GOOGLE_OAUTH_CLIENT_SECRET: ${{ vars.FE_GOOGLE_OAUTH_CLIENT_SECRET }}
+          FE_MICROSOFT_OAUTH_CLIENT_ID: ${{ vars.FE_MICROSOFT_OAUTH_CLIENT_ID }}
+          FE_EXTENSION_CHROME_IDS: ${{ vars.FE_EXTENSION_CHROME_IDS }}
         with:
           tagName: ${{ steps.release_meta.outputs.tag_name }}
           releaseName: ${{ steps.release_meta.outputs.release_name }}

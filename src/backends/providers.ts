@@ -24,6 +24,16 @@ export interface MailProvider {
    * oauth: takes no password from mail apps, only its own sign-in page.
    */
   password: 'app' | 'imap' | 'bridge' | 'oauth';
+  /**
+   * Its calendar (CalDAV) and contacts (CardDAV) servers, which take the
+   * same username and password as its mail ({email} stands for the address).
+   * null: it offers none to mail apps with a password (Microsoft has no such
+   * servers; Proton's bridge is mail only), or not that one (Google's
+   * calendar takes only its own sign-in; its contacts take an app password,
+   * as tried on a real phone). Left out: not known. Few providers publish
+   * these in DNS, where they are otherwise looked up.
+   */
+  dav?: { calendar: string | null; contacts: string | null } | null;
 }
 
 export const PROVIDERS: MailProvider[] = [
@@ -32,15 +42,26 @@ export const PROVIDERS: MailProvider[] = [
     label: 'iCloud Mail',
     domains: ['icloud.com', 'me.com', 'mac.com'],
     password: 'app',
+    dav: { calendar: 'https://caldav.icloud.com', contacts: 'https://contacts.icloud.com' },
   },
   {
     id: 'yahoo',
     label: 'Yahoo Mail',
     domains: ['yahoo.com', 'ymail.com', 'rocketmail.com'],
     password: 'app',
+    dav: {
+      calendar: 'https://caldav.calendar.yahoo.com',
+      contacts: 'https://carddav.address.yahoo.com',
+    },
   },
   { id: 'aol', label: 'AOL Mail', domains: ['aol.com', 'aim.com'], password: 'app' },
-  { id: 'fastmail', label: 'Fastmail', domains: ['fastmail.com', 'fastmail.fm'], password: 'app' },
+  {
+    id: 'fastmail',
+    label: 'Fastmail',
+    domains: ['fastmail.com', 'fastmail.fm'],
+    password: 'app',
+    dav: { calendar: 'https://caldav.fastmail.com', contacts: 'https://carddav.fastmail.com' },
+  },
   {
     id: 'zoho',
     label: 'Zoho Mail',
@@ -59,14 +80,25 @@ export const PROVIDERS: MailProvider[] = [
     label: 'Proton Mail',
     domains: ['proton.me', 'protonmail.com', 'protonmail.ch', 'pm.me'],
     password: 'bridge',
+    dav: null,
   },
-  { id: 'google', label: 'Gmail', domains: ['gmail.com', 'googlemail.com'], password: 'app' },
+  {
+    id: 'google',
+    label: 'Gmail',
+    domains: ['gmail.com', 'googlemail.com'],
+    password: 'app',
+    dav: {
+      calendar: null,
+      contacts: 'https://www.googleapis.com/carddav/v1/principals/{email}/lists/default/',
+    },
+  },
   {
     id: 'microsoft',
     label: 'Outlook.com',
     domains: ['outlook.com', 'hotmail.com', 'live.com', 'msn.com'],
     hosts: ['office365.com'],
     password: 'oauth',
+    dav: null,
   },
 ];
 
@@ -81,6 +113,17 @@ export function providerForAddress(address: string): MailProvider | null {
   return PROVIDERS.find((p) => p.domains.includes(domain)) ?? null;
 }
 
+/** The provider a mail server belongs to, going by the server's name. */
+export function providerForHost(host: string | null | undefined): MailProvider | null {
+  const server = String(host || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\.$/, '');
+  if (!server) return null;
+  const under = (domain: string) => server === domain || server.endsWith(`.${domain}`);
+  return PROVIDERS.find((p) => [...p.domains, ...(p.hosts ?? [])].some(under)) ?? null;
+}
+
 /**
  * What to call the service an account's mail is on, shown under its address:
  * the provider when its server is a known one ("Gmail" for a company address
@@ -93,10 +136,7 @@ export function serverLabel(address: string, host: string): string {
     .trim()
     .toLowerCase()
     .replace(/\.$/, '');
-  const under = (domain: string) => server === domain || server.endsWith(`.${domain}`);
-  const known =
-    PROVIDERS.find((p) => [...p.domains, ...(p.hosts ?? [])].some(under)) ??
-    providerForAddress(address);
+  const known = providerForHost(server) ?? providerForAddress(address);
   if (known) return known.label;
   const name = server.replace(/^(imap4?|mail|mx|pop3?)\d*\./, '');
   const named = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(name) && !/^[\d.]+$/.test(name);

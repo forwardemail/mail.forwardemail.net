@@ -55,6 +55,18 @@ if (!fs.existsSync(baseEntitlementsPath)) {
   process.exit(1);
 }
 
+// iOS lists an app under Settings > Apps > Default Apps > Mail only when it
+// is signed with com.apple.developer.mail-client. Apple grants that
+// entitlement on request (developer.apple.com/contact/request/default-apps)
+// and it has to be in the provisioning profile: signing with it before then
+// fails the export. So it is added only when IOS_MAIL_CLIENT_ENTITLEMENT is
+// "true", which is set once Apple has granted it and the profile in
+// IOS_PROVISIONING_PROFILE_BASE64 was made again with it.
+const mailClient = process.env.IOS_MAIL_CLIENT_ENTITLEMENT === 'true';
+const mailClientEntitlement = mailClient
+  ? '\n  <key>com.apple.developer.mail-client</key>\n  <true/>'
+  : '';
+
 // Write iOS-only entitlements from scratch. Previously this copied from the
 // macOS Entitlements.plist which dragged in macOS-only keys (allow-jit,
 // allow-unsigned-executable-memory, network.client) that aren't valid in iOS
@@ -64,12 +76,16 @@ const iosEntitlements = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
   <key>aps-environment</key>
-  <string>${apsEnvironment}</string>
+  <string>${apsEnvironment}</string>${mailClientEntitlement}
 </dict>
 </plist>
 `;
 fs.writeFileSync(iosEntitlementsPath, iosEntitlements);
-console.log(`Generated ${iosEntitlementsName} with aps-environment="${apsEnvironment}"`);
+console.log(
+  `Generated ${iosEntitlementsName} with aps-environment="${apsEnvironment}"${
+    mailClient ? ' and com.apple.developer.mail-client' : ''
+  }`,
+);
 
 // ── 1. Patch project.yml (deployment target + signing settings) ─────────
 const projectYmlPath = path.join(appleDir, 'project.yml');

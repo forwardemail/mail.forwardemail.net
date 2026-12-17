@@ -175,7 +175,9 @@ export const checkApiConnectivity = (
 export const checkCSPEnforcement = (): Promise<DiagnosticResult> =>
   runCheck('csp-enforcement', 'CSP enforcement', async () => {
     // Pick a URL that isn't in connect-src and isn't anyone we'd hit by accident.
-    const blocked = 'https://example.invalid/csp-probe';
+    // Plain http, since connect-src allows https: for the AI Assistant's
+    // user-chosen provider (docs/ai-assistant.md).
+    const blocked = 'http://example.invalid/csp-probe';
     try {
       await fetch(blocked, { method: 'HEAD', cache: 'no-store' });
       return {

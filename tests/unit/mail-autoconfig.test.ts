@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   add: vi.fn(),
   setActive: vi.fn(),
+  phone: false,
 }));
 
 vi.mock('../../src/utils/storage', () => ({
@@ -20,7 +21,12 @@ vi.mock('../../src/utils/storage', () => ({
     setActive: (...a: unknown[]) => h.setActive(...a),
   },
 }));
-vi.mock('../../src/utils/platform.js', () => ({ isTauriDesktop: false }));
+vi.mock('../../src/utils/platform.js', () => ({
+  isTauriDesktop: false,
+  get isTauriMobile() {
+    return h.phone;
+  },
+}));
 vi.mock('../../src/utils/demo-mode', () => ({
   isDemoMode: () => false,
   cleanupDemoAccount: vi.fn(),
@@ -106,6 +112,29 @@ describe('looking up settings for an address', () => {
     });
     const found = await findMailSettings(KIM);
     expect(suggestionSourceText(found!, KIM)).toMatch(/check them/i);
+  });
+
+  // Proton Mail has no IMAP server online, only Proton Mail Bridge on the
+  // computer. A lookup for it found nothing, and the user was left to guess.
+  it('gives a Proton address the Bridge on this computer, without a lookup', async () => {
+    const found = await findMailSettings('kim@proton.me');
+    expect(found).toEqual({
+      source: 'provider',
+      imap: { host: '127.0.0.1', port: 1143, security: 'starttls', username: 'kim@proton.me' },
+      smtp: { host: '127.0.0.1', port: 1025, security: 'starttls', username: 'kim@proton.me' },
+      signInWith: null,
+    });
+    expect(only('mail_autoconfig')).toHaveLength(0);
+  });
+
+  it('does not send a phone to a Bridge it cannot have', async () => {
+    h.phone = true;
+    try {
+      expect(await findMailSettings('kim@proton.me')).toBeNull();
+      expect(only('mail_autoconfig')).toHaveLength(1);
+    } finally {
+      h.phone = false;
+    }
   });
 
   it('passes on a refusal from the engine', async () => {

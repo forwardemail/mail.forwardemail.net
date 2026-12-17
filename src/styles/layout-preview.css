@@ -565,6 +565,34 @@ html[data-layout-preview] .fe-account-avatar:focus-visible {
   outline-offset: 3px;
 }
 
+/* All inboxes, above the accounts: an icon where they have initials. */
+html[data-layout-preview] .fe-account-unified {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: var(--lp-hover);
+  color: var(--fg-primary);
+  transition: border-radius 0.15s ease;
+}
+
+html[data-layout-preview] .fe-account-unified:hover,
+html[data-layout-preview] .fe-account-unified[aria-pressed='true'] {
+  border-radius: 10px;
+}
+
+html[data-layout-preview] .fe-account-unified[aria-pressed='true'] {
+  background: var(--action-primary-bg);
+  color: var(--action-primary-fg, #fff);
+}
+
+html[data-layout-preview] .fe-account-unified:focus-visible {
+  outline: 2px solid var(--action-primary-bg);
+  outline-offset: 3px;
+}
+
 html[data-layout-preview] .fe-account-badge {
   position: absolute;
   top: -4px;
@@ -763,10 +791,6 @@ html[data-layout-preview] .fe-page-rails {
 
 html[data-layout-preview] .fe-page-rails > * {
   pointer-events: auto;
-}
-
-html[data-layout-preview] .fe-page-rails .fe-account-rail {
-  border-right: 1px solid var(--border-default);
 }
 
 /* The pages leave the rails their room, and with the sections always in

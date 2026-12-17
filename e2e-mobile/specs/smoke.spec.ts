@@ -155,6 +155,136 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
       });
       expect(nobody.failure?.kind).toBe('input');
     });
+
+    // ── What a person sees, before and after the demo sign-in ──────────────
+    // Each step polls the page: a real phone's web view takes its time.
+    const waitFor = async (check: () => boolean, what: string, timeout = 30_000) => {
+      const end = Date.now() + timeout;
+      while (Date.now() < end) {
+        if (await browser.execute(check).catch(() => false)) return;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      throw new Error(`timed out waiting for ${what}`);
+    };
+    const choose = (value: string) =>
+      browser.execute((code: string) => {
+        const select = document.querySelector<HTMLSelectElement>('[data-testid="login-language"]');
+        if (!select) return false;
+        select.value = code;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      }, value);
+    const go = (path: string) =>
+      browser.execute((to: string) => {
+        history.pushState({}, '', to);
+        dispatchEvent(new PopStateEvent('popstate'));
+      }, path);
+
+    it('changes the language on the sign-in screen, right to left for Arabic', async () => {
+      await waitFor(
+        () => Boolean(document.querySelector('[data-testid="login-language"]')),
+        'the language picker',
+      );
+      expect(await choose('de')).toBe(true);
+      await waitFor(() => document.documentElement.lang === 'de', 'lang="de"');
+      await choose('ar');
+      await waitFor(() => document.documentElement.dir === 'rtl', 'dir="rtl"');
+      // Back to the phone's own language, for the steps after this one.
+      await choose('auto');
+      await waitFor(() => document.documentElement.dir !== 'rtl', 'left to right again');
+    });
+
+    it('offers to scan a pairing code on the sign-in screen', async () => {
+      await waitFor(() => {
+        const button = document.querySelector<HTMLElement>('[data-testid="scan-pairing-btn"]');
+        return Boolean(button && button.offsetParent);
+      }, 'the scan button');
+    });
+
+    it('opens the demo mailbox, and Select all checks every row in one tap', async () => {
+      await browser.execute(() =>
+        document.querySelector<HTMLElement>('[data-testid="try-demo-btn"]')?.click(),
+      );
+      await waitFor(
+        () => document.querySelectorAll('[data-conversation-row]').length > 0,
+        'message rows',
+        60_000,
+      );
+      const counts = (await browser.execute(() => {
+        const button = document.querySelector<HTMLElement>('[data-testid="select-all"]');
+        if (!button || !button.offsetParent) return null;
+        button.click();
+        return true;
+      })) as boolean | null;
+      // (a phone selects with the avatar instead; the button is for wider screens)
+      if (counts) {
+        await waitFor(() => {
+          const rows = [...document.querySelectorAll('[data-conversation-row]')].filter(
+            (r) => (r as HTMLElement).offsetParent,
+          );
+          return rows.length > 0 && rows.every((r) => r.getAttribute('aria-selected') === 'true');
+        }, 'every row checked');
+        await browser.execute(() =>
+          document.querySelector<HTMLElement>('[data-testid="select-all"]')?.click(),
+        );
+        await waitFor(
+          () => !document.querySelector('[data-conversation-row][aria-selected="true"]'),
+          'no row checked',
+        );
+      }
+      expect(
+        await browser.execute(() => document.querySelectorAll('.fe-tooltip-layer').length),
+      ).toBe(1);
+    });
+
+    it('has the AI Assistant in Settings, off until the user turns it on', async () => {
+      await go('/mailbox/settings#ai');
+      await waitFor(
+        () => Boolean(document.querySelector('[data-testid="ai-enabled"]')),
+        'the AI settings',
+      );
+      const on = await browser.execute(() => {
+        const toggle = document.querySelector('[data-testid="ai-enabled"]') as HTMLInputElement;
+        return toggle.getAttribute('aria-checked') === 'true' || toggle.checked === true;
+      });
+      expect(on).toBe(false);
+      await go('/mailbox');
+      await waitFor(
+        () => document.querySelectorAll('[data-conversation-row]').length > 0,
+        'the inbox again',
+      );
+    });
+
+    // Another app's "email us" link (ACTION_SENDTO / VIEW mailto:) comes to
+    // this app, which opens a new message to that address. iOS hands mailto:
+    // links only to the mail app the user chose, which a test cannot set.
+    if (platform === 'android') {
+      it('opens a mailto: link from another app as a new message', async () => {
+        const webview = await browser.getContext();
+        await browser.switchContext('NATIVE_APP');
+        try {
+          await browser.execute('mobile: deepLink', {
+            url: 'mailto:support@example.com?subject=Hello%20from%20a%20link',
+            package: 'net.forwardemail.mail',
+          });
+        } finally {
+          await browser.switchContext(typeof webview === 'string' ? webview : webview.id);
+        }
+        await waitFor(() => {
+          const compose = document.querySelector('[data-testid="compose-modal"]');
+          return Boolean(compose && compose.textContent?.includes('support@example.com'));
+        }, 'a new message to the address');
+        const subject = await browser.execute(
+          () =>
+            (
+              document.querySelector(
+                '[data-testid="compose-modal"] input[placeholder*="Subject"]',
+              ) as HTMLInputElement | null
+            )?.value,
+        );
+        expect(subject).toBe('Hello from a link');
+      });
+    }
   } else {
     it('launches the app and spins up the Tauri WebView (native-only)', () => {
       // A WebView context carrying the app bundle id proves the app process

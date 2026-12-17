@@ -7,6 +7,10 @@
    * renders the same ImportPlan that applyPlan() executes, so what the user
    * approves and what lands on disk cannot drift apart.
    *
+   * A code can carry several accounts, on Forward Email or any other provider.
+   * Each is listed with what will happen to it; the ones already signed in
+   * here keep their sign-in, and the outcome is reported account by account.
+   *
    * Nothing is written until the user taps Add. Installing sign-in credentials
    * and private keys because a camera saw a pattern is not something to do
    * silently.
@@ -24,15 +28,19 @@
   import {
     DeviceSyncError,
     FrameCollector,
-    applyPlan,
+    applyBundleImport,
     isPairingCodeComplete,
     openSealedBundle,
-    planImport,
-    readCurrentState,
+    planBundleImport,
     unwrapSealKey,
   } from '../../utils/device-sync';
   import { Input } from '$lib/components/ui/input';
-  import type { DeviceSyncBundle, ImportPlan } from '../../utils/device-sync';
+  import type {
+    AccountImport,
+    AccountImportResult,
+    DeviceSyncBundle,
+  } from '../../utils/device-sync';
+  import { mailEngineEnabled } from '../../backends/engine-bridge';
   import {
     QR_CAMERA_CONSTRAINTS,
     resolveQrDecoder,
@@ -45,14 +53,18 @@
   import { fetchAppleProfileCredentials, parseAccountQr } from '../../utils/device-sync/account-qr';
   import type { AccountQr } from '../../utils/device-sync/account-qr';
   import { signInWithAliasPassword } from '../../utils/alias-sign-in';
+  import { cleanupDemoAccount, isDemoMode } from '../../utils/demo-mode';
 
   let {
     onCancel,
     onDone,
     createDecoder = resolveQrDecoder,
+    imapSupported = mailEngineEnabled,
   }: {
     onCancel: () => void;
     onDone: (result: { account: string | null }) => void;
+    /** Whether this device can sign in to another provider's mail server. */
+    imapSupported?: () => Promise<boolean>;
     /** Injectable so tests and e2e can drive the decode path without a camera. */
     createDecoder?: () => Promise<QrDecoder | null>;
   } = $props();
@@ -67,6 +79,7 @@
     | 'account'
     | 'signing-in'
     | 'applying'
+    | 'results'
     | 'done'
     | 'failed';
 
@@ -76,8 +89,12 @@
   let total = $state(0);
 
   let bundle = $state<DeviceSyncBundle | null>(null);
-  let plan = $state<ImportPlan | null>(null);
-  let keySummaries = $state<PgpKeySummary[]>([]);
+  let imports = $state<AccountImport[]>([]);
+  let keySummaries = $state<Record<string, PgpKeySummary[]>>({});
+  let results = $state<AccountImportResult[]>([]);
+  let activated: string | null = null;
+  const importable = $derived(imports.filter((item) => item.status !== 'skipped'));
+  const newAccounts = $derived(imports.filter((item) => item.status === 'new'));
   let accountQr = $state<AccountQr | null>(null);
   let video = $state<HTMLVideoElement | null>(null);
   let codeInput = $state('');
@@ -158,15 +175,22 @@
       const opened = await openSealedBundle(assembled.sealed, key);
       bundle = opened;
 
-      const account = opened.account?.email || Local.get('email') || '';
-      if (!account) {
+      const planned = await planBundleImport(opened, {
+        fallbackAccount: Local.get('email'),
+        imapSupported: await imapSupported().catch(() => false),
+      });
+      if (planned.length === 0) {
         fail('That code carries no account, so there is nothing to add.');
         return;
       }
 
-      const current = await readCurrentState(account);
-      plan = planImport(opened, current);
-      keySummaries = await summarizePgpKeys(opened.pgp?.keys ?? []);
+      const summaries: Record<string, PgpKeySummary[]> = {};
+      for (const item of planned) {
+        if (item.status === 'skipped') continue;
+        summaries[item.email] = await summarizePgpKeys(item.entry.pgp?.keys ?? []);
+      }
+      imports = planned;
+      keySummaries = summaries;
       phase = 'confirm';
     } catch (cause) {
       if (cause instanceof DeviceSyncError && cause.code === 'EXPIRED') {
@@ -266,22 +290,30 @@
   };
 
   const confirm = async () => {
-    if (!plan || !bundle) return;
+    if (importable.length === 0) return;
     phase = 'applying';
-    try {
-      const result = await applyPlan(plan, bundle, {
-        account: bundle.account?.email || Local.get('email') || '',
-        activate: Boolean(plan.account),
-      });
-      phase = 'done';
-      onDone({ account: result.activatedAccount });
-    } catch (cause) {
-      fail(
-        cause instanceof DeviceSyncError
-          ? cause.message
-          : 'Those settings could not be saved. Try again.',
-      );
+    // As every sign-in does: the demo account and its cache go before a real
+    // account comes in.
+    if (newAccounts.length > 0 && isDemoMode()) await cleanupDemoAccount().catch(() => {});
+    const outcome = await applyBundleImport(imports);
+    results = outcome.results;
+    activated = outcome.activatedAccount;
+    // One account that went in needs no report. Several, or any that did not
+    // go in, are listed one by one before the app moves on.
+    if (results.length === 1 && results[0].ok) {
+      finish();
+      return;
     }
+    if (results.length === 1) {
+      fail(results[0].error || 'Those settings could not be saved. Try again.');
+      return;
+    }
+    phase = 'results';
+  };
+
+  const finish = () => {
+    phase = 'done';
+    onDone({ account: activated });
   };
 
   const signInFromAccountQr = async () => {
@@ -392,66 +424,74 @@
         </p>
       {/if}
     </div>
-  {:else if phase === 'confirm' && plan}
+  {:else if phase === 'confirm' && imports.length > 0}
     <div class="fe-mobile-page-scroll flex-1 space-y-4 overflow-y-auto p-4">
-      <h2 class="text-lg font-semibold">Add this account?</h2>
+      <h2 class="text-lg font-semibold">
+        {imports.length === 1 ? 'Add this account?' : `Add these ${imports.length} accounts?`}
+      </h2>
 
-      {#if plan.account}
-        <section class="space-y-1">
-          <p class="font-medium">{plan.account.email}</p>
-          <p class="text-sm text-muted-foreground">
-            {plan.account.isNew ? 'New account on this device' : 'Already on this device'}
-          </p>
-        </section>
-      {/if}
-
-      {#if keySummaries.length > 0}
-        <section class="space-y-2">
-          <p class="text-sm text-muted-foreground">
-            {plan.pgp?.added.length ?? 0} PGP key(s) to add
-            {#if (plan.pgp?.duplicates.length ?? 0) > 0}
-              · {plan.pgp?.duplicates.length} already here
-            {/if}
-          </p>
-          {#each keySummaries as key (key.name + (key.fingerprint ?? ''))}
-            <div class="flex items-start gap-2 border border-border p-2 text-sm">
-              <KeyIcon class="mt-0.5 h-4 w-4 shrink-0" />
-              <div class="min-w-0">
-                <p class="font-medium">{key.name}</p>
-                {#if key.error}
-                  <p class="text-destructive">{key.error}</p>
-                {:else}
-                  <p class="font-mono text-xs text-muted-foreground">
-                    {key.shortId}{key.algorithm ? ` · ${key.algorithm}` : ''}
-                  </p>
-                  {#if key.userIds.length > 0}
-                    <p class="truncate text-xs text-muted-foreground">{key.userIds[0]}</p>
-                  {/if}
-                {/if}
-              </div>
-            </div>
-          {/each}
-          {#if (plan.pgp?.renamed.length ?? 0) > 0}
-            <p class="text-xs text-muted-foreground">
-              A key here already uses that name, so the incoming one is saved as “{plan.pgp
-                ?.renamed[0].to}”. Both are kept.
+      {#each imports as item (item.email)}
+        {@const plan = item.plan}
+        {@const keys = keySummaries[item.email] ?? []}
+        <section class="space-y-2 border border-border p-3" data-testid="pairing-import-account">
+          <div class="space-y-1">
+            <p class="break-all font-medium">{item.email}</p>
+            <p class="text-sm text-muted-foreground">
+              {#if item.status === 'new'}
+                New account on this device{item.server ? ` · signs in to ${item.server}` : ''}
+              {:else if item.status === 'existing'}
+                Already on this device · its sign-in is kept
+              {:else}
+                Will not be added. {item.reason}
+              {/if}
             </p>
+          </div>
+
+          {#if keys.length > 0}
+            <p class="text-sm text-muted-foreground">
+              {plan.pgp?.added.length ?? 0} PGP key(s) to add
+              {#if (plan.pgp?.duplicates.length ?? 0) > 0}
+                · {plan.pgp?.duplicates.length} already here
+              {/if}
+            </p>
+            {#each keys as key (key.name + (key.fingerprint ?? ''))}
+              <div class="flex items-start gap-2 border border-border p-2 text-sm">
+                <KeyIcon class="mt-0.5 h-4 w-4 shrink-0" />
+                <div class="min-w-0">
+                  <p class="font-medium">{key.name}</p>
+                  {#if key.error}
+                    <p class="text-destructive">{key.error}</p>
+                  {:else}
+                    <p class="font-mono text-xs text-muted-foreground">
+                      {key.shortId}{key.algorithm ? ` · ${key.algorithm}` : ''}
+                    </p>
+                    {#if key.userIds.length > 0}
+                      <p class="truncate text-xs text-muted-foreground">{key.userIds[0]}</p>
+                    {/if}
+                  {/if}
+                </div>
+              </div>
+            {/each}
+            {#if (plan.pgp?.renamed.length ?? 0) > 0}
+              <p class="text-xs text-muted-foreground">
+                A key here already uses that name, so the incoming one is saved as “{plan.pgp
+                  ?.renamed[0].to}”. Both are kept.
+              </p>
+            {/if}
+          {/if}
+
+          {#if plan.settings.length > 0 || plan.extras.length > 0}
+            <p class="text-sm text-muted-foreground">
+              {plan.settings.length + plan.extras.length} setting(s) will change
+            </p>
+            <ul class="text-sm">
+              {#each plan.settings.slice(0, 6) as change (change.id)}
+                <li class="text-muted-foreground">{change.label}</li>
+              {/each}
+            </ul>
           {/if}
         </section>
-      {/if}
-
-      {#if plan.settings.length > 0 || plan.extras.length > 0}
-        <section class="space-y-1">
-          <p class="text-sm text-muted-foreground">
-            {plan.settings.length + plan.extras.length} setting(s) will change
-          </p>
-          <ul class="text-sm">
-            {#each plan.settings.slice(0, 6) as change (change.id)}
-              <li class="text-muted-foreground">{change.label}</li>
-            {/each}
-          </ul>
-        </section>
-      {/if}
+      {/each}
 
       {#if bundle?.src}
         <p class="text-xs text-muted-foreground">
@@ -462,7 +502,42 @@
 
     <footer class="flex gap-2 border-t border-border p-4">
       <Button variant="ghost" class="flex-1" onclick={cancel}>Cancel</Button>
-      <Button class="flex-1" onclick={confirm}>Add account</Button>
+      <Button class="flex-1" onclick={confirm} disabled={importable.length === 0}>
+        {newAccounts.length > 1
+          ? `Add ${newAccounts.length} accounts`
+          : newAccounts.length === 1 || imports.length === 1
+            ? 'Add account'
+            : 'Add keys and settings'}
+      </Button>
+    </footer>
+  {:else if phase === 'results'}
+    <div class="fe-mobile-page-scroll flex-1 space-y-3 overflow-y-auto p-4">
+      <h2 class="text-lg font-semibold">
+        {results.filter((result) => result.ok).length} of {results.length} done
+      </h2>
+      {#each results as result (result.email)}
+        <div class="flex items-start gap-2 border border-border p-3 text-sm">
+          {#if result.ok}
+            <CheckIcon class="mt-0.5 h-4 w-4 shrink-0" />
+          {:else}
+            <AlertCircle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+          {/if}
+          <div class="min-w-0" data-testid="pairing-import-result">
+            <p class="break-all font-medium">{result.email}</p>
+            <p class="text-muted-foreground">
+              {result.ok
+                ? result.added
+                  ? 'Added'
+                  : 'Already here; keys and settings updated'
+                : `Not added. ${result.error || ''}`}
+            </p>
+          </div>
+        </div>
+      {/each}
+    </div>
+
+    <footer class="border-t border-border p-4">
+      <Button class="w-full" onclick={finish}>Done</Button>
     </footer>
   {:else if phase === 'account' && accountQr}
     <div class="flex flex-1 flex-col justify-center gap-4 p-6">

@@ -140,6 +140,20 @@ test.describe('Sign-in privacy', () => {
     await expect(row(page, 'Message 0001')).toBeVisible({ timeout: 15_000 });
   });
 
+  // A new window of the same browser, opened at the site's address. It came
+  // back to the sign-in page.
+  test('with "Stay signed in" a new window opens the mailbox', async ({ page, context }) => {
+    await mockBackend(page);
+    await signIn(page, { staySignedIn: true });
+
+    const second = await context.newPage();
+    await mockBackend(second);
+    await second.goto('/');
+    await expect(second).toHaveURL(/\/mailbox/, { timeout: 15_000 });
+    await expect(row(second, 'Message 0001')).toBeVisible({ timeout: 15_000 });
+    await expect(second.locator('#login-root')).toBeHidden();
+  });
+
   test('with "Stay signed in" a restart comes back signed in', async ({ page, browser }) => {
     await mockBackend(page);
     await signIn(page, { staySignedIn: true });

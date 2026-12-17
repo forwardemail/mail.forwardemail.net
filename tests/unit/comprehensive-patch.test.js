@@ -416,8 +416,8 @@ describe('UX features — source code verification', () => {
     });
 
     it('should have toggle button with LayoutList and Rows3 icons', () => {
-      expect(mailboxSrc).toContain('Switch to classic view');
-      expect(mailboxSrc).toContain('Switch to card view');
+      expect(mailboxSrc).toContain("$t('list.classicView')");
+      expect(mailboxSrc).toContain("$t('list.cardView')");
     });
 
     it('should hide toggle button on mobile (hidden sm:inline-flex)', () => {
@@ -523,12 +523,12 @@ describe('folder-switch active message desync fix', () => {
 
   describe('Bulk action buttons — mark read/unread wired in template', () => {
     it('should have a Mark selected as read button calling bulkMarkAsRead', () => {
-      expect(mailboxSrc).toContain('aria-label="Mark selected as read"');
+      expect(mailboxSrc).toContain("aria-label={$t('list.markSelectedRead')}");
       expect(mailboxSrc).toContain('onclick={bulkMarkAsRead}');
     });
 
     it('should have a Mark selected as unread button calling bulkMarkAsUnread', () => {
-      expect(mailboxSrc).toContain('aria-label="Mark selected as unread"');
+      expect(mailboxSrc).toContain("aria-label={$t('list.markSelectedUnread')}");
       expect(mailboxSrc).toContain('onclick={bulkMarkAsUnread}');
     });
 
@@ -938,8 +938,8 @@ describe('Mailbox and calendar UI coverage', () => {
   );
 
   it('should keep the sidebar resize handle available in classic vertical split view', () => {
-    expect(mailboxSrc).toContain('aria-label="Resize sidebar"');
-    expect(mailboxSrc).not.toMatch(/\{#if !isVerticalDesktop\}[\s\S]*aria-label="Resize sidebar"/);
+    expect(mailboxSrc).toContain("aria-label={$t('sidebar.resize')}");
+    expect(mailboxSrc).not.toMatch(/\{#if !isVerticalDesktop\}[\s\S]*\$t\('sidebar\.resize'\)/);
   });
 
   it('should keep both classic split resize handles visually consistent and clearly draggable', () => {
@@ -967,9 +967,9 @@ describe('Mailbox and calendar UI coverage', () => {
   it('should hide the card or classic layout toggle in the mobile mailbox toolbar', () => {
     expect(mailboxSrc).toContain('{#if !isMobile}');
     expect(mailboxSrc).toContain(
-      "aria-label={cardView ? 'Switch to classic view' : 'Switch to card view'}",
+      "aria-label={cardView ? $t('list.classicView') : $t('list.cardView')}",
     );
-    expect(mailboxSrc).not.toMatch(/\{#if isMobile\}[\s\S]*Switch to classic view/);
+    expect(mailboxSrc).not.toMatch(/\{#if isMobile\}[\s\S]*list\.classicView/);
   });
 
   it('should keep shared toasts above dialog overlays', () => {
@@ -1713,7 +1713,7 @@ describe('round-2 fix regression guards', () => {
     // uses a custom button — without this testid, the existing test
     // can't find the checkbox in threaded mode (the demo default).
     expect(mailboxSrcR2).toMatch(
-      /aria-label=\{[\s\S]{0,180}'Deselect'[\s\S]{0,180}data-slot="checkbox"/,
+      /aria-label=\{[\s\S]{0,180}'common\.deselect'[\s\S]{0,180}data-slot="checkbox"/,
     );
   });
 

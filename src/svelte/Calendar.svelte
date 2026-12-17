@@ -6260,6 +6260,10 @@
     height: calc(100dvh - 150px);
     min-height: 400px;
     overflow: visible; /* Allow dropdown menus to overlay outside the wrapper */
+    /* The calendar orders its own header and dropdowns with large z-index
+       values (below). They are kept to the calendar: the "Today" bar lay
+       over the account menu that opens from the rail beside the page. */
+    isolation: isolate;
   }
 
   /* The ScheduleXCalendar component adds an extra div wrapper */

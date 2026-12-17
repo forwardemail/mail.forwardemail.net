@@ -132,9 +132,14 @@ export default defineBackground(() => {
     tell(page, { id, ok: true, result });
   };
 
-  /** Applies the update that is ready, or asks the browser to look for one. */
-  const applyUpdate = async (page: Runtime.Port, id: number) => {
-    if (updateReady) {
+  /**
+   * Applies the update that is ready, or asks the browser to look for one.
+   * With `reload`, restarts whatever the case: an extension loaded from a
+   * folder is read from that folder again, which is how a newer download
+   * unzipped over it is put to use.
+   */
+  const applyUpdate = async (page: Runtime.Port, id: number, args: unknown) => {
+    if (updateReady || (args as { reload?: unknown } | null)?.reload === true) {
       tell(page, { id, ok: true, result: 'restarting' });
       // (after the answer has gone out)
       setTimeout(restart, 50);
@@ -259,7 +264,9 @@ export default defineBackground(() => {
           return void askAboutLocal(mine, origin, page, message.id, message.args);
         }
         if (message.cmd === EXTENSION_INFO) return void answerInfo(page, message.id);
-        if (message.cmd === EXTENSION_UPDATE) return void applyUpdate(page, message.id);
+        if (message.cmd === EXTENSION_UPDATE) {
+          return void applyUpdate(page, message.id, message.args);
+        }
         return run(mine, page, message.id, message.cmd, message.args);
       }
       let whole: string | null;

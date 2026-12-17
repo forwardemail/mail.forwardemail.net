@@ -86,7 +86,7 @@
   import { recipientKeyCoverage } from '../utils/pgp-recipients';
   import { pickFiles } from '../utils/file-picker';
   import { isTauriDesktop, isTouchPrimary } from '../utils/platform';
-  import { i18n } from '../utils/i18n';
+  import { i18n, t } from '../utils/i18n';
   import { Remote } from '../utils/remote';
   import { requireMailBackend } from '../backends';
   import { isDemoBlockedError, isDemoMode, showDemoBlockedToast } from '../utils/demo-mode';
@@ -201,6 +201,16 @@
   import Lock from '@lucide/svelte/icons/lock';
   import LockOpen from '@lucide/svelte/icons/lock-open';
   import Signature from '@lucide/svelte/icons/signature';
+  import AiComposeMenu from './components/AiComposeMenu.svelte';
+  import {
+    applyToEditor,
+    applyToTextarea,
+    readEditor,
+    readTextarea,
+    type ApplyTarget,
+    type EditorSnapshot,
+  } from '../utils/ai/compose-edit';
+  import { aiFeatureOn } from '../utils/ai/config';
 
   interface ToastApi {
     show?: (message: string, type?: string) => void;
@@ -1809,6 +1819,7 @@
 
   const reset = () => {
     syncActiveEmail();
+    aiMenuOpen = false;
     draftAccount = activeEmail;
     fromAddress = '';
     identity = null;
@@ -2482,6 +2493,36 @@
   const confirmPlainText = () => {
     showPlainTextConfirm = false;
     applyPlainTextToggle();
+  };
+
+  // ── AI Assistant (components/AiComposeMenu.svelte) ──
+  let aiMenuOpen = $state(false);
+
+  const aiRead = () => {
+    const snapshot =
+      isPlainText && plainTextInputEl
+        ? readTextarea(plainTextInputEl)
+        : !isPlainText && editorView
+          ? readEditor(editorView)
+          : null;
+    return snapshot && { snapshot, subject, to: [...toList], isReply: Boolean(inReplyTo) };
+  };
+
+  const aiApply = (snapshot: EditorSnapshot, text: string, target: ApplyTarget) => {
+    let result: 'replaced' | 'inserted' = 'inserted';
+    if (isPlainText && plainTextInputEl) {
+      result = applyToTextarea(plainTextInputEl, snapshot, text, target);
+    } else if (editorView) {
+      result = applyToEditor(editorView, snapshot, text, target);
+    }
+    markDraftDirty();
+    return result;
+  };
+
+  const aiSetSubject = (value: string) => {
+    subject = value;
+    markDraftDirty();
+    subjectInputEl?.focus();
   };
 
   const isFormatActive = (format: string) => {
@@ -3521,6 +3562,19 @@
   // shortcuts are off while the full composer is open, so without this the
   // key did nothing there, and in a browser it opened the Save Page dialog.
   const onComposeKeydown = (event: KeyboardEvent) => {
+    // Ctrl+J (Command+J on a Mac) opens the AI Assistant, where it is on.
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === 'j' &&
+      aiFeatureOn(draftAccount || activeEmail, 'compose')
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) aiMenuOpen = !aiMenuOpen;
+      return;
+    }
     if (keyboardShortcuts.matches(event, 'save-draft')) {
       event.preventDefault();
       event.stopPropagation();
@@ -3898,7 +3952,7 @@
       style:max-height="{suggestionPlacement.maxHeight}px"
       id="compose-{field}-suggestions"
       role="listbox"
-      aria-label="Suggested recipients"
+      aria-label={$t('compose.suggested')}
       data-testid="recipient-suggestions"
       data-placement={suggestionPlacement.above ? 'above' : 'below'}
       onmousedown={(event) => event.preventDefault()}
@@ -3982,7 +4036,7 @@
           data-testid="compose-drop-overlay"
         >
           <Paperclip class="h-10 w-10 text-fg-link" />
-          <p class="text-base font-medium text-fg-link">Drop files to attach</p>
+          <p class="text-base font-medium text-fg-link">{$t('compose.dropFiles')}</p>
         </div>
       {/if}
       <header
@@ -3994,13 +4048,13 @@
           size="icon"
           class="md:hidden"
           onclick={() => closeComposer()}
-          aria-label="Close"
+          aria-label={$t('common.close')}
         >
           <ChevronLeft class="h-5 w-5" />
         </Button>
 
         <div class="flex items-center gap-2 min-w-0 flex-1">
-          <h1 class="text-lg font-semibold truncate">New message</h1>
+          <h1 class="text-lg font-semibold truncate">{$t('compose.newMessage')}</h1>
           {#if draftStatusLabel}
             {#if draftStatusDetail}
               <Tooltip.Root>
@@ -4034,12 +4088,12 @@
                   size="icon"
                   class="hidden md:flex"
                   onclick={minimizeComposer}
-                  aria-label="Minimize to dock"
+                  aria-label={$t('compose.minimize')}
                 >
                   <Minus class="h-4 w-4" />
                 </Button>
               </Tooltip.Trigger>
-              <Tooltip.Content side="bottom"><p>Minimize to dock</p></Tooltip.Content>
+              <Tooltip.Content side="bottom"><p>{$t('compose.minimize')}</p></Tooltip.Content>
             </Tooltip.Root>
           {/if}
           {#if !nativeWindow && !fullScreen}
@@ -4055,12 +4109,12 @@
                       expanded = false;
                       setCompact(true);
                     }}
-                    aria-label="Compact view"
+                    aria-label={$t('compose.compactView')}
                   >
                     <Minimize2 class="h-4 w-4" />
                   </Button>
                 </Tooltip.Trigger>
-                <Tooltip.Content side="bottom"><p>Compact view</p></Tooltip.Content>
+                <Tooltip.Content side="bottom"><p>{$t('compose.compactView')}</p></Tooltip.Content>
               </Tooltip.Root>
             {:else if compact}
               <Tooltip.Root>
@@ -4074,12 +4128,12 @@
                       setCompact(false);
                       expanded = true;
                     }}
-                    aria-label="Expand to fullscreen"
+                    aria-label={$t('compose.fullscreen')}
                   >
                     <Maximize2 class="h-4 w-4" />
                   </Button>
                 </Tooltip.Trigger>
-                <Tooltip.Content side="bottom"><p>Expand to fullscreen</p></Tooltip.Content>
+                <Tooltip.Content side="bottom"><p>{$t('compose.fullscreen')}</p></Tooltip.Content>
               </Tooltip.Root>
             {:else}
               <Tooltip.Root>
@@ -4093,12 +4147,12 @@
                       setCompact(false);
                       expanded = true;
                     }}
-                    aria-label="Expand"
+                    aria-label={$t('common.expand')}
                   >
                     <Maximize2 class="h-4 w-4" />
                   </Button>
                 </Tooltip.Trigger>
-                <Tooltip.Content side="bottom"><p>Expand</p></Tooltip.Content>
+                <Tooltip.Content side="bottom"><p>{$t('common.expand')}</p></Tooltip.Content>
               </Tooltip.Root>
             {/if}
           {/if}
@@ -4110,12 +4164,12 @@
                   size="icon"
                   class="hidden md:flex"
                   onclick={() => closeComposer()}
-                  aria-label="Close"
+                  aria-label={$t('common.close')}
                 >
                   <X class="h-4 w-4" />
                 </Button>
               </Tooltip.Trigger>
-              <Tooltip.Content side="bottom"><p>Close</p></Tooltip.Content>
+              <Tooltip.Content side="bottom"><p>{$t('common.close')}</p></Tooltip.Content>
             </Tooltip.Root>
           {/if}
 
@@ -4124,7 +4178,7 @@
             size="icon"
             class="md:hidden h-12 w-12"
             onclick={triggerFilePicker}
-            aria-label="Attach file"
+            aria-label={$t('compose.attachFile')}
           >
             <Paperclip size={32} />
           </Button>
@@ -4134,7 +4188,7 @@
             class="md:hidden h-12 w-12"
             onclick={send}
             disabled={sending}
-            aria-label={sending ? 'Sending' : 'Send'}
+            aria-label={sending ? $t('compose.sending') : $t('compose.send')}
           >
             {#if sending}
               <Loader2 size={32} class="text-fg-link animate-spin" />
@@ -4148,7 +4202,7 @@
               size="icon"
               class="mobile-menu h-12 w-12"
               onclick={() => (showMobileMenu = !showMobileMenu)}
-              aria-label="More options"
+              aria-label={$t('compose.moreOptions')}
             >
               <MoreVertical size={32} />
             </Button>
@@ -4168,7 +4222,7 @@
                     }}
                   >
                     <Link2 class="h-4 w-4" />
-                    Insert link
+                    {$t('compose.insertLink')}
                   </button>
                   <button
                     type="button"
@@ -4179,7 +4233,7 @@
                     }}
                   >
                     <ImageIcon class="h-4 w-4" />
-                    Insert image
+                    {$t('compose.insertImage')}
                   </button>
                   <div class="h-px bg-border my-1"></div>
                 {/if}
@@ -4193,10 +4247,10 @@
                 >
                   {#if isPlainText}
                     <Type class="h-4 w-4" />
-                    Switch to rich text
+                    {$t('compose.richText')}
                   {:else}
                     <FileText class="h-4 w-4" />
-                    Switch to plain text
+                    {$t('compose.plainTextSwitch')}
                   {/if}
                 </button>
                 <div class="h-px bg-border my-1"></div>
@@ -4210,7 +4264,7 @@
                   }}
                 >
                   <Clock class="h-4 w-4" />
-                  Schedule send
+                  {$t('compose.scheduleSend')}
                 </button>
                 <div class="h-px bg-border my-1"></div>
                 <button
@@ -4223,7 +4277,7 @@
                   }}
                 >
                   <Save class="h-4 w-4" />
-                  Save as draft
+                  {$t('compose.saveAsDraft')}
                 </button>
                 <button
                   type="button"
@@ -4234,7 +4288,7 @@
                   }}
                 >
                   <Trash2 class="h-4 w-4" />
-                  Discard
+                  {$t('compose.discard')}
                 </button>
               </div>
             {/if}
@@ -4263,7 +4317,7 @@
                   class="font-medium underline underline-offset-2 hover:no-underline"
                   onclick={setUpSending}
                 >
-                  Set up sending
+                  {$t('compose.setUpSending')}
                 </button>
               {/if}
             </div>
@@ -4272,7 +4326,7 @@
             class="flex items-center gap-2 min-h-[44px] md:min-h-[38px] px-3 py-1 border border-input bg-background shadow-xs text-base md:text-sm"
             data-testid="compose-from"
           >
-            <span class="shrink-0 text-muted-foreground">From</span>
+            <span class="shrink-0 text-muted-foreground">{$t('compose.from')}</span>
             {#if customFromDomain}
               <div class="flex min-w-0 flex-1 items-center" data-testid="compose-from-custom">
                 <input
@@ -4301,7 +4355,7 @@
                     class={customFromDomain
                       ? 'flex shrink-0 items-center'
                       : 'flex min-w-0 flex-1 items-center gap-1 text-left'}
-                    aria-label="Choose the account to send from"
+                    aria-label={$t('compose.chooseFrom')}
                     {...props}
                   >
                     {#if !customFromDomain}
@@ -4370,7 +4424,7 @@
                   <DropdownMenu.Separator />
                   <DropdownMenu.Item onclick={addAccountForSending}>
                     <Plus class="mr-2 h-4 w-4" />
-                    Add another account…
+                    {$t('compose.addAnotherAccount')}
                   </DropdownMenu.Item>
                 {/if}
               </DropdownMenu.Content>
@@ -4407,7 +4461,7 @@
                 aria-activedescendant={showAddressBook === 'to' && recipientSuggestionIndex >= 0
                   ? `compose-to-suggestion-${recipientSuggestionIndex}`
                   : undefined}
-                aria-label="To"
+                aria-label={$t('compose.to')}
                 class="flex-1 min-w-[120px] bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none text-base md:text-sm placeholder:text-muted-foreground"
                 placeholder={toList.length ? '' : 'To'}
                 autocomplete="off"
@@ -4428,7 +4482,7 @@
                       tick().then(() => ccInputEl?.focus());
                     }}
                   >
-                    Cc
+                    {$t('compose.cc')}
                   </button>
                 {/if}
                 {#if !showBcc}
@@ -4440,7 +4494,7 @@
                       tick().then(() => bccInputEl?.focus());
                     }}
                   >
-                    Bcc
+                    {$t('compose.bcc')}
                   </button>
                 {/if}
               </div>
@@ -4482,7 +4536,7 @@
                   aria-activedescendant={showAddressBook === 'cc' && recipientSuggestionIndex >= 0
                     ? `compose-cc-suggestion-${recipientSuggestionIndex}`
                     : undefined}
-                  aria-label="Cc"
+                  aria-label={$t('compose.cc')}
                   class="flex-1 min-w-[120px] bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none text-base md:text-sm placeholder:text-muted-foreground"
                   placeholder={ccList.length ? '' : 'Cc'}
                   autocomplete="off"
@@ -4532,7 +4586,7 @@
                   aria-activedescendant={showAddressBook === 'bcc' && recipientSuggestionIndex >= 0
                     ? `compose-bcc-suggestion-${recipientSuggestionIndex}`
                     : undefined}
-                  aria-label="Bcc"
+                  aria-label={$t('compose.bcc')}
                   class="flex-1 min-w-[120px] bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none text-base md:text-sm placeholder:text-muted-foreground"
                   placeholder={bccList.length ? '' : 'Bcc'}
                   autocomplete="off"
@@ -4550,7 +4604,7 @@
 
           <Input
             type="text"
-            placeholder="Subject"
+            placeholder={$t('compose.subject')}
             class="bg-background h-11 md:h-9 text-base md:text-sm"
             bind:value={subject}
             oninput={markDraftDirty}
@@ -4593,7 +4647,7 @@
             <Textarea
               class="flex-1 min-h-[200px] resize-none"
               rows={14}
-              placeholder="Message"
+              placeholder={$t('compose.message')}
               dir="auto"
               bind:value={body}
               oninput={markDraftDirty}
@@ -4680,7 +4734,7 @@
                   size="icon"
                   class={isFormatActive('bold') ? 'bg-accent' : ''}
                   onclick={() => editorView?.chain().focus().toggleBold().run()}
-                  aria-label="Bold"
+                  aria-label={$t('compose.bold')}
                 >
                   <Bold class="h-4 w-4" />
                 </Button>
@@ -4694,7 +4748,7 @@
                   size="icon"
                   class={isFormatActive('italic') ? 'bg-accent' : ''}
                   onclick={() => editorView?.chain().focus().toggleItalic().run()}
-                  aria-label="Italic"
+                  aria-label={$t('compose.italic')}
                 >
                   <Italic class="h-4 w-4" />
                 </Button>
@@ -4708,7 +4762,7 @@
                   size="icon"
                   class={isFormatActive('underline') ? 'bg-accent' : ''}
                   onclick={() => editorView?.chain().focus().toggleUnderline().run()}
-                  aria-label="Underline"
+                  aria-label={$t('compose.underline')}
                 >
                   <UnderlineIcon class="h-4 w-4" />
                 </Button>
@@ -4721,12 +4775,12 @@
                   variant="ghost"
                   size="icon"
                   onclick={() => editorView?.chain().focus().unsetAllMarks().clearNodes().run()}
-                  aria-label="Clear formatting"
+                  aria-label={$t('compose.clearFormatting')}
                 >
                   <RemoveFormatting class="h-4 w-4" />
                 </Button>
               </Tooltip.Trigger>
-              <Tooltip.Content><p>Clear formatting</p></Tooltip.Content>
+              <Tooltip.Content><p>{$t('compose.clearFormatting')}</p></Tooltip.Content>
             </Tooltip.Root>
 
             <Separator orientation="vertical" class="h-6 mx-1" />
@@ -4772,7 +4826,7 @@
                   />
                 </label>
               </Tooltip.Trigger>
-              <Tooltip.Content><p>Text color</p></Tooltip.Content>
+              <Tooltip.Content><p>{$t('compose.textColor')}</p></Tooltip.Content>
             </Tooltip.Root>
             <Tooltip.Root>
               <Tooltip.Trigger>
@@ -4790,7 +4844,7 @@
                   />
                 </label>
               </Tooltip.Trigger>
-              <Tooltip.Content><p>Highlight color</p></Tooltip.Content>
+              <Tooltip.Content><p>{$t('compose.highlightColor')}</p></Tooltip.Content>
             </Tooltip.Root>
 
             <Separator orientation="vertical" class="h-6 mx-1" />
@@ -4800,12 +4854,12 @@
                   variant="ghost"
                   size="icon"
                   onclick={openLinkModal}
-                  aria-label="Insert link"
+                  aria-label={$t('compose.insertLink')}
                 >
                   <Link2 class="h-4 w-4" />
                 </Button>
               </Tooltip.Trigger>
-              <Tooltip.Content><p>Insert link</p></Tooltip.Content>
+              <Tooltip.Content><p>{$t('compose.insertLink')}</p></Tooltip.Content>
             </Tooltip.Root>
 
             <Tooltip.Root>
@@ -4814,12 +4868,12 @@
                   variant="ghost"
                   size="icon"
                   onclick={() => (showFormatAdvanced = !showFormatAdvanced)}
-                  aria-label="More formatting"
+                  aria-label={$t('compose.moreFormatting')}
                 >
                   <MoreVertical class="h-4 w-4" />
                 </Button>
               </Tooltip.Trigger>
-              <Tooltip.Content><p>More formatting</p></Tooltip.Content>
+              <Tooltip.Content><p>{$t('compose.moreFormatting')}</p></Tooltip.Content>
             </Tooltip.Root>
 
             {#if showFormatAdvanced}
@@ -4831,7 +4885,7 @@
                       size="icon"
                       class={alignment === 'left' ? 'bg-accent' : ''}
                       onclick={() => setAlignment('left')}
-                      aria-label="Align left"
+                      aria-label={$t('compose.alignLeft')}
                     >
                       <AlignLeft class="h-4 w-4" />
                     </Button>
@@ -4847,7 +4901,7 @@
                       size="icon"
                       class={alignment === 'center' ? 'bg-accent' : ''}
                       onclick={() => setAlignment('center')}
-                      aria-label="Align center"
+                      aria-label={$t('compose.alignCenter')}
                     >
                       <AlignCenter class="h-4 w-4" />
                     </Button>
@@ -4863,7 +4917,7 @@
                       size="icon"
                       class={alignment === 'right' ? 'bg-accent' : ''}
                       onclick={() => setAlignment('right')}
-                      aria-label="Align right"
+                      aria-label={$t('compose.alignRight')}
                     >
                       <AlignRight class="h-4 w-4" />
                     </Button>
@@ -4880,7 +4934,7 @@
                       size="icon"
                       class={isFormatActive('bulletList') ? 'bg-accent' : ''}
                       onclick={() => editorView?.chain().focus().toggleBulletList().run()}
-                      aria-label="Bullet list"
+                      aria-label={$t('compose.bulletList')}
                     >
                       <List class="h-4 w-4" />
                     </Button>
@@ -4896,7 +4950,7 @@
                       size="icon"
                       class={isFormatActive('orderedList') ? 'bg-accent' : ''}
                       onclick={() => editorView?.chain().focus().toggleOrderedList().run()}
-                      aria-label="Numbered list"
+                      aria-label={$t('compose.numberedList')}
                     >
                       <ListOrdered class="h-4 w-4" />
                     </Button>
@@ -4912,12 +4966,12 @@
                       size="icon"
                       class={isFormatActive('blockquote') ? 'bg-accent' : ''}
                       onclick={() => editorView?.chain().focus().toggleBlockquote().run()}
-                      aria-label="Quote"
+                      aria-label={$t('compose.quote')}
                     >
                       <Quote class="h-4 w-4" />
                     </Button>
                   </Tooltip.Trigger>
-                  <Tooltip.Content><p>Quote</p></Tooltip.Content>
+                  <Tooltip.Content><p>{$t('compose.quote')}</p></Tooltip.Content>
                 </Tooltip.Root>
                 <Tooltip.Root>
                   <Tooltip.Trigger>
@@ -4926,7 +4980,7 @@
                       size="icon"
                       class={isFormatActive('code') ? 'bg-accent' : ''}
                       onclick={() => editorView?.chain().focus().toggleCode().run()}
-                      aria-label="Code"
+                      aria-label={$t('compose.code')}
                     >
                       <Code class="h-4 w-4" />
                     </Button>
@@ -4942,7 +4996,11 @@
           <div class="flex items-center gap-1">
             <div class="fe-send-split flex shrink-0">
               <Button onclick={send} disabled={sending} class="rounded-none min-w-[100px]">
-                {sending ? 'Sending...' : archiveAfterSend && inReplyTo ? 'Send & Archive' : 'Send'}
+                {sending
+                  ? $t('compose.sendingNow')
+                  : archiveAfterSend && inReplyTo
+                    ? $t('compose.sendArchive')
+                    : $t('compose.send')}
               </Button>
               <div class="relative">
                 <button
@@ -4950,7 +5008,7 @@
                   disabled={sending}
                   class="fe-send-options inline-flex items-center justify-center h-9 px-2 rounded-none border-l border-primary-foreground/20 bg-primary text-primary-foreground hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
                   onclick={() => (showSendDropdown = !showSendDropdown)}
-                  aria-label="Send options"
+                  aria-label={$t('compose.sendOptions')}
                 >
                   <ChevronDown class="h-4 w-4" />
                 </button>
@@ -4985,7 +5043,7 @@
                         }}
                       >
                         <Send class="h-4 w-4" />
-                        Send without archiving
+                        {$t('compose.sendWithoutArchiving')}
                       </button>
                     {/if}
                     <button
@@ -4998,7 +5056,7 @@
                       }}
                     >
                       <Clock class="h-4 w-4" />
-                      Schedule send
+                      {$t('compose.scheduleSend')}
                     </button>
                   </div>
                 {/if}
@@ -5011,12 +5069,12 @@
                   size="icon"
                   onclick={triggerFilePicker}
                   data-testid="compose-add-attachment"
-                  aria-label="Attach file"
+                  aria-label={$t('compose.attachFile')}
                 >
                   <Paperclip class="h-4 w-4" />
                 </Button>
               </Tooltip.Trigger>
-              <Tooltip.Content><p>Attach file</p></Tooltip.Content>
+              <Tooltip.Content><p>{$t('compose.attachFile')}</p></Tooltip.Content>
             </Tooltip.Root>
             <div class="relative" bind:this={emojiButtonRef}>
               <Tooltip.Root>
@@ -5025,12 +5083,12 @@
                     variant="ghost"
                     size="icon"
                     onclick={toggleEmoji}
-                    aria-label="Insert emoji"
+                    aria-label={$t('compose.insertEmoji')}
                   >
                     <Smile class="h-4 w-4" />
                   </Button>
                 </Tooltip.Trigger>
-                <Tooltip.Content><p>Insert emoji</p></Tooltip.Content>
+                <Tooltip.Content><p>{$t('compose.insertEmoji')}</p></Tooltip.Content>
               </Tooltip.Root>
               {#if showEmoji}
                 <div
@@ -5047,13 +5105,21 @@
                   variant="ghost"
                   size="icon"
                   onclick={triggerImagePicker}
-                  aria-label="Insert image"
+                  aria-label={$t('compose.insertImage')}
                 >
                   <ImageIcon class="h-4 w-4" />
                 </Button>
               </Tooltip.Trigger>
-              <Tooltip.Content><p>Insert image</p></Tooltip.Content>
+              <Tooltip.Content><p>{$t('compose.insertImage')}</p></Tooltip.Content>
             </Tooltip.Root>
+            <AiComposeMenu
+              account={draftAccount || activeEmail}
+              bind:open={aiMenuOpen}
+              read={aiRead}
+              apply={aiApply}
+              setSubject={aiSetSubject}
+              onToast={(message, type) => toasts?.show?.(message, type)}
+            />
             <Tooltip.Root>
               <Tooltip.Trigger>
                 <Button
@@ -5067,7 +5133,7 @@
                   aria-pressed={encryptEnabled}
                   onclick={toggleEncrypt}
                   data-testid="compose-toggle-encrypt"
-                  aria-label="Encrypt"
+                  aria-label={$t('compose.encrypt')}
                 >
                   {#if encryptEnabled}
                     <Lock class="h-4 w-4" />
@@ -5079,9 +5145,9 @@
               <Tooltip.Content>
                 <p>
                   {#if !encryptEnabled}
-                    Encrypt with a recipient's PGP key
+                    {$t('compose.encryptHint')}
                   {:else if encryptHasBcc}
-                    Bcc is not available for encrypted messages
+                    {$t('compose.bccEncrypted')}
                   {:else if encryptCoverage.allCovered}
                     Encrypted to {encryptCoverage.statuses.length} recipient{encryptCoverage
                       .statuses.length === 1
@@ -5104,7 +5170,7 @@
                     disabled={encryptEnabled}
                     onclick={toggleSign}
                     data-testid="compose-toggle-sign"
-                    aria-label="Sign"
+                    aria-label={$t('compose.sign')}
                   >
                     <Signature class="h-4 w-4" />
                   </Button>
@@ -5112,11 +5178,11 @@
                 <Tooltip.Content>
                   <p>
                     {#if encryptEnabled}
-                      Encrypted messages are signed too
+                      {$t('compose.signedToo')}
                     {:else if signEnabled}
-                      Signed with your PGP key. Turn off to send unsigned
+                      {$t('compose.signOn')}
                     {:else}
-                      Sign with your PGP key
+                      {$t('compose.signOff')}
                     {/if}
                   </p>
                 </Tooltip.Content>
@@ -5131,7 +5197,7 @@
                   aria-pressed={isPlainText}
                   onclick={togglePlainText}
                   data-testid="compose-toggle-plain-text"
-                  aria-label="Plain text"
+                  aria-label={$t('compose.plainText')}
                 >
                   {#if isPlainText}
                     <Type class="h-4 w-4" />
@@ -5141,7 +5207,7 @@
                 </Button>
               </Tooltip.Trigger>
               <Tooltip.Content>
-                <p>{isPlainText ? 'Switch to rich text' : 'Switch to plain text'}</p>
+                <p>{isPlainText ? $t('compose.richText') : $t('compose.plainTextSwitch')}</p>
               </Tooltip.Content>
             </Tooltip.Root>
             <Tooltip.Root>
@@ -5150,7 +5216,7 @@
                   variant="ghost"
                   size="icon"
                   onclick={saveCurrentDraft}
-                  aria-label="Save draft"
+                  aria-label={$t('compose.saveDraftAction')}
                 >
                   <Save class="h-4 w-4" />
                 </Button>
@@ -5165,12 +5231,12 @@
                 variant="ghost"
                 size="icon"
                 onclick={promptDiscardDraft}
-                aria-label="Discard draft"
+                aria-label={$t('compose.discardDraft')}
               >
                 <Trash2 class="h-4 w-4" />
               </Button>
             </Tooltip.Trigger>
-            <Tooltip.Content><p>Discard draft</p></Tooltip.Content>
+            <Tooltip.Content><p>{$t('compose.discardDraft')}</p></Tooltip.Content>
           </Tooltip.Root>
         </div>
       </footer>
@@ -5179,7 +5245,7 @@
     <Dialog.Root bind:open={showLinkModal}>
       <Dialog.Content class="sm:max-w-[400px]">
         <Dialog.Header>
-          <Dialog.Title>Insert Link</Dialog.Title>
+          <Dialog.Title>{$t('compose.insertLinkTitle')}</Dialog.Title>
         </Dialog.Header>
         <div class="py-4 space-y-4">
           <div class="space-y-2">
@@ -5198,12 +5264,14 @@
               }}
               bind:this={linkInputEl}
             />
-            <p class="text-xs text-muted-foreground">Leave empty to remove link</p>
+            <p class="text-xs text-muted-foreground">{$t('compose.removeLinkHint')}</p>
           </div>
         </div>
         <Dialog.Footer>
-          <Button variant="ghost" onclick={closeLinkModal}>Cancel</Button>
-          <Button onclick={insertLink}>{linkUrl.trim() ? 'Insert Link' : 'Remove Link'}</Button>
+          <Button variant="ghost" onclick={closeLinkModal}>{$t('common.cancel')}</Button>
+          <Button onclick={insertLink}>
+            {linkUrl.trim() ? $t('compose.insertLinkTitle') : $t('compose.removeLink')}
+          </Button>
         </Dialog.Footer>
       </Dialog.Content>
     </Dialog.Root>
@@ -5211,7 +5279,7 @@
     <Dialog.Root bind:open={showAttachmentReminderModal}>
       <Dialog.Content class="sm:max-w-[400px]">
         <Dialog.Header>
-          <Dialog.Title>Forgot attachment?</Dialog.Title>
+          <Dialog.Title>{$t('compose.attachmentReminder.title')}</Dialog.Title>
         </Dialog.Header>
         <div class="py-4">
           <p class="mb-2">
@@ -5219,14 +5287,16 @@
             files.
           </p>
           <p class="text-muted-foreground text-sm">
-            Would you like to add an attachment, or send anyway?
+            {$t('compose.attachmentReminder.prompt')}
           </p>
         </div>
         <Dialog.Footer>
           <Button variant="ghost" onclick={() => dismissAttachmentReminder(true)}>
-            Send anyway
+            {$t('compose.attachmentReminder.sendAnyway')}
           </Button>
-          <Button onclick={() => dismissAttachmentReminder(false)}>Add attachment</Button>
+          <Button onclick={() => dismissAttachmentReminder(false)}>
+            {$t('compose.attachmentReminder.addAttachment')}
+          </Button>
         </Dialog.Footer>
       </Dialog.Content>
     </Dialog.Root>
@@ -5234,7 +5304,7 @@
     <Dialog.Root bind:open={showPlainTextConfirm}>
       <Dialog.Content class="sm:max-w-[400px]">
         <Dialog.Header>
-          <Dialog.Title>Switch to plain text?</Dialog.Title>
+          <Dialog.Title>{$t('compose.plainTextConfirm')}</Dialog.Title>
         </Dialog.Header>
         <div class="py-4">
           <p class="text-muted-foreground">
@@ -5243,8 +5313,10 @@
           </p>
         </div>
         <Dialog.Footer>
-          <Button variant="ghost" onclick={() => (showPlainTextConfirm = false)}>Cancel</Button>
-          <Button onclick={confirmPlainText}>Switch to plain text</Button>
+          <Button variant="ghost" onclick={() => (showPlainTextConfirm = false)}>
+            {$t('common.cancel')}
+          </Button>
+          <Button onclick={confirmPlainText}>{$t('compose.plainTextSwitch')}</Button>
         </Dialog.Footer>
       </Dialog.Content>
     </Dialog.Root>
@@ -5252,16 +5324,20 @@
     <Dialog.Root bind:open={showDiscardModal}>
       <Dialog.Content class="sm:max-w-[400px]">
         <Dialog.Header>
-          <Dialog.Title>Discard draft?</Dialog.Title>
+          <Dialog.Title>{$t('compose.discardConfirm')}</Dialog.Title>
         </Dialog.Header>
         <div class="py-4">
           <p class="text-muted-foreground">
-            Your message has unsaved changes. Are you sure you want to discard this draft?
+            {$t('compose.discardWarning')}
           </p>
         </div>
         <Dialog.Footer>
-          <Button variant="ghost" onclick={() => (showDiscardModal = false)}>Cancel</Button>
-          <Button variant="destructive" onclick={confirmDiscardDraft}>Discard</Button>
+          <Button variant="ghost" onclick={() => (showDiscardModal = false)}>
+            {$t('common.cancel')}
+          </Button>
+          <Button variant="destructive" onclick={confirmDiscardDraft}>
+            {$t('compose.discard')}
+          </Button>
         </Dialog.Footer>
       </Dialog.Content>
     </Dialog.Root>
@@ -5269,11 +5345,11 @@
     <Dialog.Root bind:open={showScheduleModal}>
       <Dialog.Content class="sm:max-w-[400px]">
         <Dialog.Header>
-          <Dialog.Title>Schedule send</Dialog.Title>
+          <Dialog.Title>{$t('compose.scheduleSend')}</Dialog.Title>
         </Dialog.Header>
         <div class="py-4 space-y-4">
           <div class="space-y-2">
-            <Label for="schedule-date">Date</Label>
+            <Label for="schedule-date">{$t('common.date')}</Label>
             <Input
               id="schedule-date"
               type="date"
@@ -5283,7 +5359,7 @@
             />
           </div>
           <div class="space-y-2">
-            <Label for="schedule-time">Time</Label>
+            <Label for="schedule-time">{$t('common.time')}</Label>
             <div class="flex gap-2">
               <div class="relative flex-1">
                 <Input
@@ -5333,9 +5409,9 @@
           {/if}
         </div>
         <Dialog.Footer>
-          <Button variant="ghost" onclick={closeScheduleModal}>Cancel</Button>
+          <Button variant="ghost" onclick={closeScheduleModal}>{$t('common.cancel')}</Button>
           <Button onclick={proceedToScheduleConfirm} disabled={!scheduleDate || !scheduleTime}>
-            Continue
+            {$t('common.continue')}
           </Button>
         </Dialog.Footer>
       </Dialog.Content>
@@ -5345,20 +5421,20 @@
       {@const scheduleInfo = getScheduleDisplayInfo()}
       <Dialog.Content class="sm:max-w-[400px]">
         <Dialog.Header>
-          <Dialog.Title>Confirm scheduled send</Dialog.Title>
+          <Dialog.Title>{$t('compose.confirmSchedule')}</Dialog.Title>
         </Dialog.Header>
         <div class="py-4 space-y-3">
           <div class="flex justify-between text-sm">
-            <span class="text-muted-foreground">To:</span>
+            <span class="text-muted-foreground">{$t('compose.toLabel')}</span>
             <span class="text-right">{scheduleInfo?.recipients || ''}</span>
           </div>
           <div class="flex justify-between text-sm">
-            <span class="text-muted-foreground">Subject:</span>
+            <span class="text-muted-foreground">{$t('compose.subjectLabel')}</span>
             <span class="text-right">{scheduleInfo?.subject || ''}</span>
           </div>
           <Separator />
           <div class="flex justify-between text-sm font-medium">
-            <span>Send on:</span>
+            <span>{$t('compose.sendOn')}</span>
             <span class="text-fg-link">
               {scheduleInfo?.date || ''} at {scheduleInfo?.time || ''}
             </span>
@@ -5378,9 +5454,9 @@
           {/if}
         </div>
         <Dialog.Footer>
-          <Button variant="ghost" onclick={backToSchedulePicker}>Back</Button>
+          <Button variant="ghost" onclick={backToSchedulePicker}>{$t('common.back')}</Button>
           <Button onclick={sendLater} disabled={sending}>
-            {sending ? 'Scheduling...' : 'Schedule Send'}
+            {sending ? $t('compose.scheduling') : $t('compose.scheduleSendTitle')}
           </Button>
         </Dialog.Footer>
       </Dialog.Content>

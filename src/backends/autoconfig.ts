@@ -13,6 +13,7 @@
 import { config } from '../config';
 import { invokeEngine, mailEngineEnabled, onMailEngineReset } from './engine-bridge';
 import { providerForAddress } from './providers';
+import { isTauriMobile } from '../utils/platform.js';
 import { mailText } from './mail-text';
 import { OAUTH_SERVERS, type OAuthProvider } from './oauth';
 import type { MailSecurity } from './imap-account';
@@ -67,6 +68,18 @@ function providerFor(host: string | undefined): OAuthProvider | null {
  * be run (not a full address, or too many lookups in a minute).
  */
 export async function findMailSettings(email: string): Promise<MailSuggestion | null> {
+  // Proton Mail has no IMAP server on the internet. Its Bridge app runs one
+  // on this computer, with its own password, on these ports by default. (A
+  // phone has no Bridge.)
+  if (providerForAddress(email)?.password === 'bridge' && !isTauriMobile) {
+    const username = String(email || '').trim();
+    return {
+      source: 'provider',
+      imap: { host: '127.0.0.1', port: 1143, security: 'starttls', username },
+      smtp: { host: '127.0.0.1', port: 1025, security: 'starttls', username },
+      signInWith: null,
+    };
+  }
   const answer = await invokeEngine<Record<string, unknown> | null>('mail_autoconfig', {
     email: String(email || '').trim(),
   });

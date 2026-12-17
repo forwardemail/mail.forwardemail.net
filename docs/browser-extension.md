@@ -226,8 +226,12 @@ open the extension restarts into the update at once; with one open, the
 engine holds the accounts signed in to it, so the page shows "Forward Email
 extension x.y.z is ready to install" with an **Update now** button, and
 otherwise the update goes in when the last page closes. An extension loaded
-from a download cannot update itself: the page shows that a newer one is
-available, once for each version, with a link to the download page. The
+from a download cannot replace its own files (no browser lets an extension
+do that), so the page shows that a newer one is available, once for each
+version, with **Download update**: the archive for this browser, straight
+from the GitHub release. Unzip it over the extension's folder and press
+**Apply update**, which restarts the extension from that folder
+(`extension_update` with `reload`) and reloads the page. The
 page reads the latest release from GitHub, as the desktop download does;
 the extension itself still reaches nothing but the app on this computer, and
 asks for no permission but `nativeMessaging`.

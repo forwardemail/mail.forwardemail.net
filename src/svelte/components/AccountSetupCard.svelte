@@ -47,7 +47,8 @@
     const progress = $setupProgress;
     if (!account || !imapSettingsFor(account) || isSetupDismissed(account)) return null;
     const setup = setupFor(account, progress);
-    const allDone = KINDS.every((k) => setup[k].state === 'done');
+    // (what the provider does not offer is nothing to set up, and is not listed)
+    const allDone = KINDS.every((k) => setup[k].state === 'done' || setup[k].state === 'none');
     if (allDone && !ranThisSession(account, progress)) return null;
     return { setup, allDone };
   });
@@ -59,7 +60,9 @@
     if (view.allDone) return 'All set up.';
     const busy = KINDS.some((k) => view.setup[k].state === 'checking');
     if (busy) return 'Finishing setting up.';
-    const open = KINDS.filter((k) => view.setup[k].state !== 'done').map((k) => LABELS[k]);
+    const open = KINDS.filter((k) => !['done', 'none'].includes(view.setup[k].state)).map(
+      (k) => LABELS[k],
+    );
     return `Not set up yet: ${open.join(', ')}.`;
   });
 
@@ -95,48 +98,52 @@
     <span class="sr-only" role="status">{summary}</span>
     {#each KINDS as kind (kind)}
       {@const item = view.setup[kind]}
-      <span class="flex items-center gap-1.5" data-testid={`account-setup-${kind}`}>
-        {#if item.state === 'done'}
-          <Check class="h-3.5 w-3.5 text-state-success" aria-hidden="true" />
-          <span>{LABELS[kind]}</span>
-          <span class="font-mono text-xs text-muted-foreground">{item.host}</span>
-        {:else if item.state === 'checking'}
-          <Loader class="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
-          <span>{LABELS[kind]}</span>
-          <span class="text-muted-foreground">
-            {item.host ? `checking ${item.host}…` : 'looking…'}
-          </span>
-        {:else if item.state === 'found'}
-          <span>{LABELS[kind]}:</span>
-          <span class="font-mono text-xs text-muted-foreground">{hostOf(item.url)}</span>
-          <span class="text-xs text-muted-foreground" id={`account-setup-${kind}-why`}>
-            (from your domain's DNS; signs in with your mail password)
-          </span>
-          <button
-            type="button"
-            class="font-medium underline underline-offset-2 hover:no-underline"
-            disabled={turningOn !== null}
-            aria-label={`Turn on ${LABELS[kind].toLowerCase()} at ${hostOf(item.url)}`}
-            aria-describedby={`account-setup-${kind}-why`}
-            onclick={() => turnOn(kind, item)}
-          >
-            {turningOn === kind ? 'Turning on…' : 'Turn on'}
-          </button>
-        {:else}
-          <span>{LABELS[kind]}:</span>
-          <span class="text-muted-foreground">
-            {item.state === 'failed' ? `${item.host} did not work: ${item.message}` : 'not set up'}
-          </span>
-          <button
-            type="button"
-            class="font-medium underline underline-offset-2 hover:no-underline"
-            aria-label={`Set up ${LABELS[kind].toLowerCase()} in Settings`}
-            onclick={onOpenSettings}
-          >
-            Set up
-          </button>
-        {/if}
-      </span>
+      {#if item.state !== 'none'}
+        <span class="flex items-center gap-1.5" data-testid={`account-setup-${kind}`}>
+          {#if item.state === 'done'}
+            <Check class="h-3.5 w-3.5 text-state-success" aria-hidden="true" />
+            <span>{LABELS[kind]}</span>
+            <span class="font-mono text-xs text-muted-foreground">{item.host}</span>
+          {:else if item.state === 'checking'}
+            <Loader class="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
+            <span>{LABELS[kind]}</span>
+            <span class="text-muted-foreground">
+              {item.host ? `checking ${item.host}…` : 'looking…'}
+            </span>
+          {:else if item.state === 'found'}
+            <span>{LABELS[kind]}:</span>
+            <span class="font-mono text-xs text-muted-foreground">{hostOf(item.url)}</span>
+            <span class="text-xs text-muted-foreground" id={`account-setup-${kind}-why`}>
+              (from your domain's DNS; signs in with your mail password)
+            </span>
+            <button
+              type="button"
+              class="font-medium underline underline-offset-2 hover:no-underline"
+              disabled={turningOn !== null}
+              aria-label={`Turn on ${LABELS[kind].toLowerCase()} at ${hostOf(item.url)}`}
+              aria-describedby={`account-setup-${kind}-why`}
+              onclick={() => turnOn(kind, item)}
+            >
+              {turningOn === kind ? 'Turning on…' : 'Turn on'}
+            </button>
+          {:else}
+            <span>{LABELS[kind]}:</span>
+            <span class="text-muted-foreground">
+              {item.state === 'failed'
+                ? `${item.host} did not work: ${item.message}`
+                : 'not set up'}
+            </span>
+            <button
+              type="button"
+              class="font-medium underline underline-offset-2 hover:no-underline"
+              aria-label={`Set up ${LABELS[kind].toLowerCase()} in Settings`}
+              onclick={onOpenSettings}
+            >
+              Set up
+            </button>
+          {/if}
+        </span>
+      {/if}
     {/each}
     <button
       type="button"

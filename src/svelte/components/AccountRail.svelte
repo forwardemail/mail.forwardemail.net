@@ -12,8 +12,13 @@
    *
    * The current account's menu also shows its storage, which the classic
    * layout keeps at the foot of the sidebar.
+   *
+   * With more than one account signed in, All inboxes comes first, above the
+   * accounts (stores/unifiedInbox.ts).
    */
+  import Inbox from '@lucide/svelte/icons/inbox';
   import LogOut from '@lucide/svelte/icons/log-out';
+  import Mails from '@lucide/svelte/icons/mails';
   import Plus from '@lucide/svelte/icons/plus';
   import SettingsIcon from '@lucide/svelte/icons/settings';
   import User from '@lucide/svelte/icons/user';
@@ -22,6 +27,7 @@
   import { accountServiceLabel, imapSettingsFor } from '../../backends/imap-account';
   import { Local } from '../../utils/storage';
   import { withShortcut } from '../../stores/shortcutTooltips';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     accounts: { email: string }[];
@@ -37,7 +43,16 @@
     storage?: { used: string; total: string; percent: number; href?: string };
     /** '' when the macOS traffic lights sit over the top of the rail. */
     dragRegion?: string;
+    /** All inboxes: its unread count and whether it is the list on screen. */
+    unified?: { unread: number; open: boolean };
+    onUnified?: () => void;
     onSwitch: (email: string) => void;
+    /**
+     * On a page other than the mailbox: a click on the current account goes
+     * to its inbox, and its menu opens with a right-click. Left out in the
+     * mailbox, where the click opens the menu.
+     */
+    onCurrent?: () => void;
     onAdd: () => void;
     onSignOut: () => void;
     onProfile: () => void;
@@ -52,7 +67,10 @@
     currentPhoto = '',
     storage = undefined,
     dragRegion = undefined,
+    unified = undefined,
+    onUnified = undefined,
     onSwitch,
+    onCurrent = undefined,
     onAdd,
     onSignOut,
     onProfile,
@@ -80,8 +98,9 @@
   function describe(email: string): string {
     const parts = [email];
     const count = unread[email] || 0;
-    if (count > 0) parts.push(`${count} unread`);
+    if (count > 0) parts.push($t('sidebar.unreadCount', { count }));
     if (imapSettingsFor(email)) parts.push(accountServiceLabel(email));
+    if (email === current && onCurrent) parts.push('Open inbox');
     return parts.join(' · ');
   }
 
@@ -102,8 +121,9 @@
   function handleClick(email: string, event: MouseEvent) {
     // macOS sends Control-click as contextmenu and then a click.
     if (event.ctrlKey) return;
-    if (email === current) openMenu(email, event.currentTarget as HTMLElement);
-    else onSwitch(email);
+    if (email !== current) onSwitch(email);
+    else if (onCurrent) onCurrent();
+    else openMenu(email, event.currentTarget as HTMLElement);
   }
 
   function handleContextMenu(email: string, event: MouseEvent) {
@@ -118,9 +138,31 @@
   }}
 />
 
-<nav class="fe-account-rail" aria-label="Accounts" data-testid="account-rail">
+<nav class="fe-account-rail" aria-label={$t('nav.accounts')} data-testid="account-rail">
   {#if dragRegion !== undefined}
     <div class="fe-account-rail-strip" data-tauri-drag-region></div>
+  {/if}
+  {#if unified}
+    {@const label = unified.unread > 0 ? `All inboxes · ${unified.unread} unread` : 'All inboxes'}
+    <div class="fe-account-rail-item" data-current={unified.open ? 'true' : undefined}>
+      <button
+        type="button"
+        class="fe-account-unified"
+        aria-label={label}
+        aria-pressed={unified.open}
+        data-tooltip={label}
+        data-tooltip-position="right"
+        data-testid="account-rail-unified"
+        onclick={() => onUnified?.()}
+      >
+        <Mails class="h-5 w-5" />
+      </button>
+      {#if unified.unread > 0}
+        <span class="fe-account-badge" aria-hidden="true" data-testid="account-rail-unified-badge">
+          {badge(unified.unread)}
+        </span>
+      {/if}
+    </div>
   {/if}
   {#each accounts as account, index (account.email)}
     {@const isCurrent = account.email === current}
@@ -133,7 +175,7 @@
         style={`background:${accountColor(account.email)}`}
         aria-label={describe(account.email)}
         aria-current={isCurrent ? 'true' : undefined}
-        aria-haspopup={isCurrent ? 'menu' : undefined}
+        aria-haspopup={isCurrent && !onCurrent ? 'menu' : undefined}
         data-tooltip={index < 9
           ? $withShortcut(describe(account.email), `account-${index + 1}`)
           : describe(account.email)}
@@ -157,8 +199,8 @@
   <button
     type="button"
     class="fe-account-add"
-    aria-label="Add account"
-    data-tooltip="Add account"
+    aria-label={$t('nav.addAccount')}
+    data-tooltip={$t('nav.addAccount')}
     data-tooltip-position="right"
     data-testid="account-rail-add"
     onclick={onAdd}
@@ -200,13 +242,13 @@
         role={storage.href ? 'menuitem' : undefined}
       >
         <span class="fe-account-rail-storage-line">
-          <span>Storage</span>
+          <span>{$t('sidebar.storage')}</span>
           <span>{storage.used} of {storage.total}</span>
         </span>
         <span
           class="fe-account-rail-storage-bar"
           role="meter"
-          aria-label="Storage used"
+          aria-label={$t('nav.storageUsed')}
           aria-valuenow={storage.percent}
           aria-valuemin={0}
           aria-valuemax={100}
@@ -216,13 +258,24 @@
       </svelte:element>
     {/if}
     {#if menu.email === current}
+      {#if onCurrent}
+        <button
+          type="button"
+          role="menuitem"
+          data-testid="account-rail-inbox"
+          onclick={() => choose(onCurrent)}
+        >
+          <Inbox class="h-4 w-4" />
+          <span>Inbox</span>
+        </button>
+      {/if}
       <button type="button" role="menuitem" onclick={() => choose(onProfile)}>
         <User class="h-4 w-4" />
-        <span>Profile</span>
+        <span>{$t('nav.profile')}</span>
       </button>
       <button type="button" role="menuitem" onclick={() => choose(onSettings)}>
         <SettingsIcon class="h-4 w-4" />
-        <span>Account settings</span>
+        <span>{$t('nav.accountSettings')}</span>
       </button>
       <button
         type="button"
@@ -232,13 +285,13 @@
         onclick={() => choose(onSignOut)}
       >
         <LogOut class="h-4 w-4" />
-        <span>Sign out</span>
+        <span>{$t('nav.signOut')}</span>
       </button>
     {:else}
       {@const email = menu.email}
       <button type="button" role="menuitem" onclick={() => choose(() => onSwitch(email))}>
         <ArrowRightLeft class="h-4 w-4" />
-        <span>Switch to this account</span>
+        <span>{$t('nav.switchToAccount')}</span>
       </button>
     {/if}
   </div>

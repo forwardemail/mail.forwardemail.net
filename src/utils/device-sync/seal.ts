@@ -28,11 +28,12 @@ export const SEAL_KEY_BYTES = 32;
 export const FORMAT_JSON = 0x01;
 export const FORMAT_JSON_DEFLATE = 0x02;
 
-export const BUNDLE_VERSION = 1;
+/** The newest bundle format written and read. Every older one is still read. */
+export const BUNDLE_VERSION = 2;
 export const DEFAULT_TTL_SECONDS = 180;
 
 export type DeviceSyncErrorCode =
-  'NO_CRYPTO' | 'BAD_FORMAT' | 'BAD_KEY' | 'EXPIRED' | 'UNSUPPORTED_VERSION';
+  'NO_CRYPTO' | 'BAD_FORMAT' | 'BAD_KEY' | 'EXPIRED' | 'UNSUPPORTED_VERSION' | 'TOO_LARGE';
 
 export class DeviceSyncError extends Error {
   code: DeviceSyncErrorCode;
@@ -172,7 +173,7 @@ function assertBundleShape(value: unknown): asserts value is DeviceSyncBundle {
   if (!bundle || typeof bundle !== 'object') {
     throw new DeviceSyncError('BAD_FORMAT', 'Pairing payload is not an object');
   }
-  if (bundle.v !== BUNDLE_VERSION) {
+  if (!Number.isInteger(bundle.v) || bundle.v < 1 || bundle.v > BUNDLE_VERSION) {
     throw new DeviceSyncError(
       'UNSUPPORTED_VERSION',
       `This pairing code was made by a newer version of the app (format ${String(bundle.v)})`,

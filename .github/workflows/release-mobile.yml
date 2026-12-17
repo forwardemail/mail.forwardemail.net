@@ -704,6 +704,10 @@ jobs:
           # variable to the code Apple issues for the French encryption
           # declaration (scripts/ios-export-compliance.cjs).
           IOS_ENCRYPTION_COMPLIANCE_CODE: ${{ vars.IOS_ENCRYPTION_COMPLIANCE_CODE }}
+          # "true" once Apple has granted com.apple.developer.mail-client and
+          # the provisioning profile was made again with it. iOS then offers
+          # the app as the default mail app (scripts/inject-ios-signing.cjs).
+          IOS_MAIL_CLIENT_ENTITLEMENT: ${{ vars.IOS_MAIL_CLIENT_ENTITLEMENT }}
         run: |
           node scripts/sync-version.cjs
           node scripts/inject-ios-signing.cjs

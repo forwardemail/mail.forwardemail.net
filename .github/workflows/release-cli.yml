@@ -43,7 +43,8 @@ permissions:
   attestations: write
 
 env:
-  NODE_VERSION: '26'
+  # The executables embed this Node: 26.15.1 fixes CVE-2026-143945 (JSON.parse).
+  NODE_VERSION: '>=26.15.1 <27'
 
 jobs:
   bundle:

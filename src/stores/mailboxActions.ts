@@ -16,6 +16,7 @@ import {
   updateLabel as updateSettingsLabel,
   deleteLabel as deleteSettingsLabel,
   settingsActions,
+  LocalSettings,
   bodyIndexing,
   loadProfileName,
   loadProfileImage,
@@ -27,6 +28,8 @@ import {
   getEffectiveSettingValue,
 } from './settingsStore';
 import { resolveSpamReportAddress, buildSpamReportEmail } from '../utils/spam-report.js';
+import { saveDraft } from '../utils/draft-service';
+import { draftReplyWithAi } from '../utils/ai/reply-draft';
 import { normalizeLayoutMode } from './settingsRegistry';
 import { getMessageApiId } from '../utils/sync-helpers';
 import { attachmentToBase64 } from '../utils/mime-utils.js';
@@ -1282,6 +1285,38 @@ export const replyTo = async (msg, options = {}) => {
 };
 
 export const replyAll = (msg) => replyTo(msg, { replyAll: true });
+
+/**
+ * "Draft reply with AI" (utils/ai/reply-draft.ts): have the account's AI
+ * Assistant write a reply to the message, save it as a draft and open it in
+ * compose to review. If the message already has a reply draft, that one is
+ * opened and nothing is written. Never sends.
+ *
+ * Resolves to null when it was cancelled or the account changed meanwhile;
+ * rejects with an AiError that says what went wrong.
+ */
+export const draftReplyWithAssistant = async (
+  msg,
+  { locked = false, signal }: { locked?: boolean; signal?: AbortSignal } = {},
+) => {
+  if (!msg || !composeModalRef?.open) return null;
+  const account = Local.get('email') || 'default';
+  const result = await draftReplyWithAi(
+    { account, message: msg, locked, signal },
+    {
+      prefill: buildReplyPrefill,
+      body: getMessageBodyForReply,
+      quote: buildReplyQuotedBody,
+      signature: (acct) => LocalSettings.getSignature(acct),
+      listDrafts: (acct) => db.drafts.where('account').equals(acct).toArray(),
+      saveDraft,
+    },
+  );
+  // The draft belongs to the account it was written for.
+  if (signal?.aborted || (Local.get('email') || 'default') !== account) return null;
+  composeModalRef.open({ draftId: result.draftId });
+  return result;
+};
 
 export const forwardMessage = async (msg) => {
   if (!composeModalRef) return;

@@ -112,17 +112,17 @@ There are three policies:
 
 For Tauri builds, the `strip-csp-meta-for-tauri` plugin in `vite.config.js` removes the meta tags, so only the Tauri policy applies.
 
-| Directive                 | Web (`index.html`)                                                                      | Tauri                                           |
-| ------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `default-src`             | `'self'`                                                                                | `'self' tauri: asset:`                          |
-| `script-src`              | `'self' 'unsafe-inline' 'wasm-unsafe-eval'`                                             | the same, plus the email frame's script by URL  |
-| `style-src`               | `'self' 'unsafe-inline'`                                                                | `'self' 'unsafe-inline'`                        |
-| `img-src`                 | `'self' data: blob: https:`                                                             | `'self' data: blob: https: http: tauri: asset:` |
-| `connect-src`             | `'self' https://api.forwardemail.net wss://api.forwardemail.net https://api.github.com` | the same three hosts, plus Tauri's IPC origins  |
-| `frame-src`               | `'self'`                                                                                | `'self' blob: data: tauri:`                     |
-| `worker-src`              | `'self' blob:`                                                                          | `'self' blob:`                                  |
-| `object-src`              | `'none'`                                                                                | `'none'`                                        |
-| `base-uri`, `form-action` | `'self'`                                                                                | not set                                         |
+| Directive                 | Web (`index.html`)                                                                                                                   | Tauri                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| `default-src`             | `'self'`                                                                                                                             | `'self' tauri: asset:`                          |
+| `script-src`              | `'self' 'unsafe-inline' 'wasm-unsafe-eval'`                                                                                          | the same, plus the email frame's script by URL  |
+| `style-src`               | `'self' 'unsafe-inline'`                                                                                                             | `'self' 'unsafe-inline'`                        |
+| `img-src`                 | `'self' data: blob: https:`                                                                                                          | `'self' data: blob: https: http: tauri: asset:` |
+| `connect-src`             | `'self' https://api.forwardemail.net wss://api.forwardemail.net https://api.github.com https: http://localhost:* http://127.0.0.1:*` | the same, plus Tauri's IPC origins              |
+| `frame-src`               | `'self'`                                                                                                                             | `'self' blob: data: tauri:`                     |
+| `worker-src`              | `'self' blob:`                                                                                                                       | `'self' blob:`                                  |
+| `object-src`              | `'none'`                                                                                                                             | `'none'`                                        |
+| `base-uri`, `form-action` | `'self'`                                                                                                                             | not set                                         |
 
 Notes on these policies:
 
@@ -130,6 +130,7 @@ Notes on these policies:
 - `'wasm-unsafe-eval'` is for libsodium and Argon2.
 - The Tauri `script-src` also names `tauri://localhost/email-iframe.js`. The email frame has an opaque origin and inherits this policy. From an opaque origin, WebKit (WebKitGTK up to 2.50, Safari 17 to 26) matches `'self'` against nothing when the app is on a custom scheme, so the frame's one script was refused ("Refused to load tauri://localhost/email-iframe.js"), the isolation check failed, and other mail providers were not offered. Named by URL, it loads. Windows and Android run on `http://tauri.localhost` in Chromium, which matches `'self'` there.
 - There is no `frame-ancestors`. A meta CSP cannot set it, and it is not set in the Tauri policy.
+- `connect-src` allows any `https:` host, and plain `http:` on `localhost` and `127.0.0.1` only. This is for the optional AI Assistant, whose provider is the user's choice (a cloud API, or a model on the same computer). `ws:` and `wss:` stay limited to the Forward Email API. The reasoning and what it does not change are in [AI Assistant](ai-assistant.md#content-security-policy-change).
 - When adding a new origin, update `index.html`, `compose.html` and `tauri.conf.json` together. The web build will work while Tauri rejects the origin, or the other way round.
 - Sandboxed `srcdoc` frames inherit the parent's policy and add their own. The stricter rule wins.
 - The service worker is outside these policies. Besides the app's own files and the Forward Email API, it connects only to send a one-click unsubscribe request (see Mailing lists and blocking).

@@ -57,7 +57,7 @@ function latestRelease(version: string, assets: string[]) {
         html_url: `https://example.test/releases/v${version}`,
         assets: assets.map((name) => ({
           name,
-          browser_download_url: `https://example.test/${name}`,
+          browser_download_url: `https://github.com/forwardemail/mail.forwardemail.net/releases/download/v${version}/${name}`,
         })),
       }),
     })),
@@ -107,7 +107,8 @@ describe('looking for a newer extension', () => {
       installed: '1.2.7',
       latest: '1.3.0',
       how: 'manual',
-      url: 'https://forwardemail.net/download#fe-download-extension-group',
+      // the archive for this browser, straight from the release
+      url: 'https://github.com/forwardemail/mail.forwardemail.net/releases/download/v1.3.0/forward-email-extension-1.3.0-chrome.zip',
     });
   });
 
@@ -159,27 +160,66 @@ describe('looking for a newer extension', () => {
 describe('offering the update', () => {
   const toasts = () => ({ show: vi.fn() });
 
-  it('points a downloaded extension to the newer download, once for each version', async () => {
-    extension('1.2.7', { [EXTENSION_INFO]: { version: '1.2.7', updates: 'manual', ready: null } });
+  it('downloads the newer archive for a downloaded extension, then restarts it from its folder', async () => {
+    vi.useFakeTimers();
+    extension('1.2.7', {
+      [EXTENSION_INFO]: { version: '1.2.7', updates: 'manual', ready: null },
+      [EXTENSION_UPDATE]: 'restarting',
+    });
     latestRelease('1.3.0', both('1.3.0'));
     const host = toasts();
     const open = vi.fn();
+    const reload = vi.fn();
 
-    await offerExtensionUpdate({ toasts: host, open });
+    await offerExtensionUpdate({ toasts: host, open, reload });
 
     expect(host.show).toHaveBeenCalledTimes(1);
     const [message, , options] = host.show.mock.calls[0];
     expect(message).toContain('1.3.0');
     expect(message).toContain('1.2.7');
     expect(options.duration).toBe(0);
+    expect(options.action.label).toBe('Download update');
     options.action.callback();
     expect(open).toHaveBeenCalledWith(
-      'https://forwardemail.net/download#fe-download-extension-group',
+      'https://github.com/forwardemail/mail.forwardemail.net/releases/download/v1.3.0/forward-email-extension-1.3.0-chrome.zip',
     );
 
-    // not again on the next page load
-    await offerExtensionUpdate({ toasts: host, open });
-    expect(host.show).toHaveBeenCalledTimes(1);
+    // then, with the files replaced, the extension is restarted from them
+    expect(host.show).toHaveBeenCalledTimes(2);
+    const [next, , then] = host.show.mock.calls[1];
+    expect(next).toMatch(/Unzip/);
+    expect(then.action.label).toBe('Apply update');
+    then.action.callback();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(asked).toContain(EXTENSION_UPDATE);
+    expect(reload).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+
+    // not offered again on the next page load
+    await offerExtensionUpdate({ toasts: host, open, reload });
+    expect(host.show).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes no download address that is not the release on GitHub', async () => {
+    extension('1.2.7', { [EXTENSION_INFO]: { version: '1.2.7', updates: 'manual', ready: null } });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          tag_name: 'v1.3.0',
+          assets: [
+            {
+              name: 'forward-email-extension-1.3.0-chrome.zip',
+              browser_download_url: 'https://downloads.example.test/extension.zip',
+            },
+          ],
+        }),
+      })),
+    );
+    expect((await checkExtensionUpdate())?.url).toBe(
+      'https://forwardemail.net/download#fe-download-extension-group',
+    );
   });
 
   it('leaves an extension from a store to the browser', async () => {

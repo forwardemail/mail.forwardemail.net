@@ -6,6 +6,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Eraser from '@lucide/svelte/icons/eraser';
   import type { Folder } from '$types';
+  import { t } from '../../utils/i18n';
 
   interface MenuState {
     x: number;
@@ -135,7 +136,7 @@
     class="fixed z-50 min-w-[220px] animate-in fade-in-0 zoom-in-95 border bg-popover p-1.5 text-popover-foreground shadow-md"
     style="left: {adjustedX}px; top: {adjustedY}px;"
     role="menu"
-    aria-label="Folder actions"
+    aria-label={$t('sidebar.folderActions')}
     data-testid="folder-context-menu"
   >
     <button
@@ -145,7 +146,7 @@
       role="menuitem"
     >
       <Plus class="h-4 w-4 text-muted-foreground" />
-      <span>Create subfolder</span>
+      <span>{$t('sidebar.createSubfolder')}</span>
     </button>
 
     <button
@@ -156,7 +157,7 @@
       role="menuitem"
     >
       <Pencil class="h-4 w-4 text-muted-foreground" />
-      <span>Rename</span>
+      <span>{$t('common.rename')}</span>
     </button>
 
     <button
@@ -167,7 +168,7 @@
       data-testid="folder-mark-all-as-read"
     >
       <CheckCheck class="h-4 w-4 text-muted-foreground" />
-      <span>Mark all as read</span>
+      <span>{$t('sidebar.markAllRead')}</span>
     </button>
 
     <Separator class="my-1.5" />
@@ -181,7 +182,7 @@
         data-testid="folder-empty"
       >
         <Eraser class="h-4 w-4" />
-        <span>Empty folder</span>
+        <span>{$t('sidebar.emptyFolder')}</span>
       </button>
     {/if}
 
@@ -193,7 +194,7 @@
       role="menuitem"
     >
       <Trash2 class="h-4 w-4" />
-      <span>Delete</span>
+      <span>{$t('actions.delete')}</span>
     </button>
   </div>
 {/if}

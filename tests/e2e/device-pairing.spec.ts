@@ -29,12 +29,11 @@ const require = createRequire(import.meta.url);
 const JSQR_PATH = require.resolve('jsqr/dist/jsQR.js');
 
 /**
- * Settings opens on General; the pairing card lives beside App Lock and PGP
- * under Privacy & Security, so the section has to be selected first.
+ * Settings opens on General, and the pairing card is there, right under the
+ * list of accounts: nothing has to be found first.
  */
 async function openPairingSection(page: import('@playwright/test').Page) {
   await page.goto('/mailbox/settings');
-  await page.getByRole('button', { name: 'Privacy & Security' }).click();
   const showButton = page.getByRole('button', { name: /show pairing code/i });
   await showButton.scrollIntoViewIfNeeded();
   return showButton;
@@ -211,4 +210,384 @@ test.describe('QR device pairing (sender)', () => {
     const revealed = await readCanvas();
     expect(decodeFrame(revealed.found as string)).not.toBeNull();
   });
+});
+
+/* -------------------------------------------------- several accounts, both ends */
+
+const SECOND = 'second@example.com';
+const OTHER = 'other@example.org';
+const OTHER_IMAP = {
+  host: 'imap.example.org',
+  port: 993,
+  security: 'tls',
+  username: OTHER,
+  password: 'other-imap-Pa55word',
+};
+const OTHER_SMTP = {
+  host: 'smtp.example.org',
+  port: 465,
+  security: 'tls',
+  username: OTHER,
+  password: 'other-smtp-Pa55word',
+};
+const PAIRING_CODE_RE = /^[23456789A-HJ-NP-Z]{4}-[23456789A-HJ-NP-Z]{4}$/;
+
+/** Key-sized text that does not compress, so the code needs several frames. */
+const bulkyKey = (seed: number) => {
+  let state = seed;
+  let body = '';
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  for (let i = 0; i < 1400; i += 1) {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    // The high bits: the low ones of this generator repeat every 64 steps.
+    body += alphabet[(state >> 16) % 64];
+  }
+  return `-----BEGIN PGP PRIVATE KEY BLOCK-----\n${body}\n-----END PGP PRIVATE KEY BLOCK-----`;
+};
+
+type Page = import('@playwright/test').Page;
+
+/** A desktop browser signed in to three accounts, one on another provider. */
+async function signInSender(page: Page) {
+  await setupAuthenticatedSession(page);
+  await page.addInitScript(
+    ({ accounts, keys }) => {
+      localStorage.setItem('webmail_accounts', JSON.stringify(accounts));
+      localStorage.setItem('webmail_active_account', accounts[0].email);
+      for (const [email, key] of Object.entries(keys)) {
+        localStorage.setItem(
+          `webmail_pgp_keys_${email}`,
+          JSON.stringify([{ name: 'main', value: key }]),
+        );
+      }
+    },
+    {
+      accounts: [
+        { email: ACCOUNT, aliasAuth: `${ACCOUNT}:mock-password`, addedAt: 1 },
+        { email: SECOND, aliasAuth: `${SECOND}:second-Pa55word`, addedAt: 2 },
+        { email: OTHER, kind: 'imap', imap: OTHER_IMAP, smtp: OTHER_SMTP, addedAt: 3 },
+      ],
+      keys: { [ACCOUNT]: bulkyKey(7), [OTHER]: bulkyKey(11) },
+    },
+  );
+  await page.route('**/api.forwardemail.net/**', (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ Result: [] }),
+    }),
+  );
+  await mockApi(page);
+}
+
+/**
+ * Read every frame of the code on screen: the decoded text, as the scanner
+ * would see it, and the picture of each frame, for a camera to be shown.
+ */
+async function captureCode(page: Page) {
+  await page.addScriptTag({ path: JSQR_PATH });
+  const collector = new FrameCollector();
+  const texts = new Map<number, string>();
+  const pictures = new Map<number, string>();
+  const deadline = Date.now() + 60_000;
+
+  while (!collector.complete && Date.now() < deadline) {
+    const result = await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="pairing-qr-canvas"]');
+      const context = canvas?.getContext('2d');
+      if (!canvas || !context) return null;
+      const image = context.getImageData(0, 0, canvas.width, canvas.height);
+      const jsQR = (globalThis as unknown as { jsQR: (...args: unknown[]) => unknown }).jsQR;
+      const found = jsQR(image.data, image.width, image.height) as { data: string } | null;
+      return found ? { data: found.data, picture: canvas.toDataURL('image/png') } : null;
+    });
+    const frame = result ? decodeFrame(result.data) : null;
+    if (result && frame && !texts.has(frame.seq)) {
+      // The picture is kept only if it is the frame that was decoded: the
+      // canvas may have moved on between the two reads.
+      texts.set(frame.seq, result.data);
+      pictures.set(frame.seq, result.picture);
+      collector.accept(result.data);
+    }
+    await page.waitForTimeout(100);
+  }
+
+  expect(collector.complete, 'never captured every frame of the code').toBe(true);
+  return {
+    collector,
+    texts: [...texts.values()],
+    pictures: [...pictures.values()],
+  };
+}
+
+/**
+ * A phone app with nobody signed in. `platform` picks the decoder the app
+ * uses: iOS has no BarcodeDetector and reads the camera picture with the
+ * bundled jsQR; Android asks the system's BarcodeDetector.
+ *
+ * The camera is a canvas the test draws the sender's frames on. On iOS the
+ * app decodes those pixels itself. Android's detector is the system's, which
+ * a desktop browser does not have, so there it answers with the text of the
+ * frame the camera is showing.
+ *
+ * The app's native side is not here (this is the web build, where the calls
+ * to it are stubs), so this phone has no mail engine: an account on another
+ * provider is the one the import has to refuse and report. That account
+ * being added where there is an engine is covered by the component test.
+ */
+async function openPhone(page: Page, platform: 'ios' | 'android') {
+  await page.addInitScript((platform) => {
+    const w = window as unknown as Record<string, unknown>;
+    w.__TAURI_OS_PLUGIN_INTERNALS__ = { platform };
+    w.__TAURI_INTERNALS__ = {
+      invoke: async () => null,
+      transformCallback: () => 0,
+      unregisterCallback() {},
+      convertFileSrc: (path: string) => path,
+      postMessage() {},
+      metadata: {
+        currentWindow: { label: 'main' },
+        currentWebview: { label: 'main', windowLabel: 'main' },
+      },
+      plugins: {},
+    };
+
+    const camera = document.createElement('canvas');
+    camera.width = 480;
+    camera.height = 480;
+    const context = camera.getContext('2d')!;
+    context.fillStyle = '#808080';
+    context.fillRect(0, 0, 480, 480);
+    let shownText = '';
+    w.__showToCamera = async (picture: string, text: string) => {
+      const image = new Image();
+      image.src = picture;
+      await image.decode();
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, 480, 480);
+      context.drawImage(image, 40, 40, 400, 400);
+      shownText = text;
+    };
+    // A canvas only sends a picture to its stream when it is drawn on.
+    setInterval(() => {
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, 1, 1);
+    }, 50);
+    w.__cameraAsked = 0;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          (w.__cameraAsked as number) += 1;
+          return camera.captureStream(20);
+        },
+      },
+    });
+
+    if (platform === 'android') {
+      w.BarcodeDetector = class {
+        static getSupportedFormats = async () => ['qr_code'];
+        detect = async () => (shownText ? [{ rawValue: shownText }] : []);
+      };
+    } else {
+      delete w.BarcodeDetector;
+    }
+  }, platform);
+  await page.routeWebSocket(/\/v1\/ws/, () => {});
+  await page.route('**/api.forwardemail.net/**', (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ Result: [] }),
+    }),
+  );
+  await mockApi(page);
+  await page.goto('/');
+}
+
+/** Hold each frame up to the phone's camera in turn until it has them all. */
+async function showCodeToPhone(phone: Page, pictures: string[], texts: string[]) {
+  const deadline = Date.now() + 60_000;
+  const scanning = phone.getByText('Point at a Forward Email setup code');
+  for (let i = 0; Date.now() < deadline; i += 1) {
+    if (!(await scanning.isVisible().catch(() => false))) return;
+    const at = i % pictures.length;
+    await phone.evaluate(
+      ([picture, text]) =>
+        (
+          window as unknown as { __showToCamera: (p: string, t: string) => Promise<void> }
+        ).__showToCamera(picture, text),
+      [pictures[at], texts[at]],
+    );
+    await phone.waitForTimeout(350);
+  }
+  throw new Error('the phone never finished reading the code');
+}
+
+const storedAccounts = (page: Page) =>
+  page.evaluate(() => JSON.parse(localStorage.getItem('webmail_accounts') || '[]'));
+
+test.describe('QR device pairing (several accounts)', () => {
+  test.skip(({ isMobile }) => isMobile, 'The sender is the desktop layout');
+
+  test('the card is under the accounts in General and linked from About & Help', async ({
+    page,
+  }) => {
+    await signInSender(page);
+    await page.goto('/mailbox/settings');
+
+    // No section to pick: it is on the page Settings opens with.
+    const card = page.getByTestId('pairing-accounts');
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    for (const email of [ACCOUNT, SECOND, OTHER]) {
+      await expect(page.getByRole('checkbox', { name: `Include ${email}` })).toBeChecked();
+    }
+    await expect(card.getByText('example.org', { exact: true })).toBeVisible();
+
+    // From the two sections people look in.
+    for (const section of ['About & Help', 'Privacy & Security']) {
+      await page.getByRole('button', { name: section, exact: true }).click();
+      await expect(card).toBeHidden();
+      await page.getByTestId('device-sync-link').click();
+      await expect(card).toBeInViewport();
+    }
+
+    // And by a link.
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await page.evaluate(() => {
+      window.location.hash = '#device-sync';
+    });
+    await expect(card).toBeInViewport();
+  });
+
+  for (const platform of ['ios', 'android'] as const) {
+    test(`chosen accounts go from the browser to the ${platform} app`, async ({
+      page,
+      browser,
+    }) => {
+      test.setTimeout(240_000);
+
+      /* ---- the computer: choose accounts, show the code ---- */
+      await signInSender(page);
+      const showButton = await openPairingSection(page);
+      await expect(page.getByText('Accounts (3 of 3)')).toBeVisible();
+      await page.getByRole('checkbox', { name: `Include ${SECOND}` }).click();
+      await expect(page.getByText('Accounts (2 of 3)')).toBeVisible();
+
+      await showButton.click();
+      await expect(page.getByText(/expires in/i)).toBeVisible({ timeout: 60_000 });
+      await page.getByRole('checkbox', { name: /keep the code visible/i }).click();
+      const pairingCode = (await page.getByText(PAIRING_CODE_RE).textContent()) as string;
+
+      // Two accounts with their keys do not fit one symbol: the code animates
+      // and says how many frames it has.
+      await expect(page.getByTestId('pairing-frame-count')).toBeVisible();
+      const frameCount = Number(await page.getByTestId('pairing-frame-count').textContent());
+      expect(frameCount).toBeGreaterThan(1);
+
+      const { collector, texts, pictures } = await captureCode(page);
+      expect(texts).toHaveLength(frameCount);
+
+      // What the code carries is what was ticked, and nothing else.
+      const assembled = collector.assemble();
+      const sealKey = await unwrapSealKey(assembled.key, pairingCode, assembled.sessionSalt);
+      const bundle = await openSealedBundle(assembled.sealed, sealKey);
+      expect(bundle.v).toBe(2);
+      expect(bundle.accounts?.map((entry) => entry.email)).toEqual([ACCOUNT, OTHER]);
+      expect(bundle.accounts?.[1].account).toEqual({
+        email: OTHER,
+        kind: 'imap',
+        imap: OTHER_IMAP,
+        smtp: OTHER_SMTP,
+      });
+      expect(JSON.stringify(bundle)).not.toContain(SECOND);
+
+      /* ---- the phone: scan it from the sign-in screen ---- */
+      const context = await browser.newContext({ bypassCSP: true });
+      const phone = await context.newPage();
+      const requests: { url: string; headers: Record<string, string>; body: string }[] = [];
+      phone.on('request', (request) =>
+        requests.push({
+          url: request.url(),
+          headers: request.headers(),
+          body: request.postData() || '',
+        }),
+      );
+      await openPhone(phone, platform);
+
+      await phone.getByTestId('scan-pairing-btn').click();
+      await expect(phone.getByText('Point at a Forward Email setup code')).toBeVisible({
+        timeout: 15_000,
+      });
+      await showCodeToPhone(phone, pictures, texts);
+
+      // The frames alone open nothing: the code typed by hand does.
+      await expect(phone.getByText('Enter the pairing code')).toBeVisible();
+      await phone.getByPlaceholder('XXXX-XXXX').fill(pairingCode);
+      await phone.getByRole('button', { name: 'Continue' }).click();
+
+      // Everything is listed before anything is written.
+      await expect(phone.getByText('Add these 2 accounts?')).toBeVisible({ timeout: 60_000 });
+      const listed = phone.getByTestId('pairing-import-account');
+      await expect(listed).toHaveCount(2);
+      await expect(listed.nth(0)).toContainText(ACCOUNT);
+      await expect(listed.nth(0)).toContainText('New account on this device');
+      await expect(listed.nth(1)).toContainText(OTHER);
+      await expect(listed.nth(1)).toContainText('cannot sign in to other email providers');
+      expect(await storedAccounts(phone)).toEqual([]);
+      const beforeAdd = requests.length;
+      expect(
+        requests.filter((request) => request.headers.authorization),
+        'a request carried a sign-in before anything was approved',
+      ).toEqual([]);
+
+      await phone.getByRole('button', { name: 'Add account' }).click();
+
+      // One line for each account, then on to the first one added.
+      await expect(phone.getByText('1 of 2 done')).toBeVisible({ timeout: 30_000 });
+      const lines = phone.getByTestId('pairing-import-result');
+      await expect(lines.nth(0)).toContainText('Added');
+      await expect(lines.nth(1)).toContainText('Not added');
+
+      const saved = await storedAccounts(phone);
+      // The one that could be added is, and the refused one left nothing.
+      expect(saved.map((account: { email: string }) => account.email)).toEqual([ACCOUNT]);
+      expect(saved[0].aliasAuth).toBe(`${ACCOUNT}:mock-password`);
+      expect(await phone.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain(
+        OTHER_IMAP.password,
+      );
+      expect(await phone.evaluate(() => localStorage.getItem('webmail_active_account'))).toBe(
+        ACCOUNT,
+      );
+      // The keys came with their accounts.
+      expect(
+        await phone.evaluate(
+          (email) => JSON.parse(localStorage.getItem(`webmail_pgp_keys_${email}`) || '[]').length,
+          ACCOUNT,
+        ),
+      ).toBe(1);
+
+      await phone.getByRole('button', { name: 'Done' }).click();
+      await expect(phone).toHaveURL(/\/mailbox/, { timeout: 30_000 });
+
+      // The other provider's passwords went from one device to the other in
+      // the code and nowhere else: no request, before or after, carries them.
+      await phone.waitForTimeout(2_000);
+      expect(requests.length).toBeGreaterThan(beforeAdd);
+      const secrets = [OTHER_IMAP.password, OTHER_SMTP.password].flatMap((password) => [
+        password,
+        Buffer.from(`${OTHER}:${password}`).toString('base64'),
+      ]);
+      for (const request of requests) {
+        const sent = `${request.url}\n${JSON.stringify(request.headers)}\n${request.body}`;
+        for (const secret of secrets) {
+          expect(sent.includes(secret), `${request.url} carried another provider's password`).toBe(
+            false,
+          );
+        }
+      }
+
+      await context.close();
+    });
+  }
 });

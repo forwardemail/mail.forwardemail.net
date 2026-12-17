@@ -341,6 +341,8 @@ describe('applyPlan', () => {
     expect(quiet.activatedAccount).toBeNull();
     expect(setActiveSpy).not.toHaveBeenCalled();
 
+    // Signed in by the import above, it would now be left as it is.
+    accountRows = accountRows.filter((row) => row.email !== 'new@example.com');
     const loud = await importBundle(bundle, { account: 'new@example.com', activate: true });
     expect(loud.activatedAccount).toBe('new@example.com');
     expect(setActiveSpy).toHaveBeenCalledWith('new@example.com');

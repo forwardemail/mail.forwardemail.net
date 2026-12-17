@@ -6,7 +6,9 @@
    * joined to its sidebar; this is mounted once (main.ts) and shows on the
    * pages named in `route`.
    *
-   * A click on another account switches to it and stays on the page.
+   * A click on another account switches to it and stays on the page; a click
+   * on the current one goes to its inbox. All inboxes is a list of mail, so a
+   * click on it goes to the mailbox.
    */
   import { onMount } from 'svelte';
   import type { Readable } from 'svelte/store';
@@ -28,7 +30,14 @@
     profileName,
     setSettingValue,
   } from '../../stores/settingsStore';
+  import {
+    openUnified,
+    unifiedAccounts,
+    unifiedAvailable,
+    unifiedOpen,
+  } from '../../stores/unifiedInbox';
   import { cachedInboxUnread } from '../../utils/account-unread';
+  import { unifiedUnread } from '../../utils/unified-inbox';
   import { isLockEnabled, isVaultConfigured } from '../../utils/crypto-store.js';
   import { Local } from '../../utils/storage';
   import { titlebarOverlay } from '../../utils/titlebar';
@@ -138,7 +147,15 @@
       currentName={$profileName}
       currentPhoto={$profileImage}
       {dragRegion}
+      unified={$unifiedAvailable
+        ? { unread: unifiedUnread(unread, $unifiedAccounts), open: $unifiedOpen }
+        : undefined}
+      onUnified={() => {
+        openUnified();
+        navigate('/mailbox');
+      }}
       onSwitch={(email) => void switchAccount(email, { stay: true })}
+      onCurrent={() => navigate('/mailbox')}
       onAdd={() => addAccount()}
       onSignOut={() => void signOut()}
       onProfile={() => navigate('/mailbox/profile')}

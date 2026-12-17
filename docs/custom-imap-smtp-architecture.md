@@ -438,9 +438,8 @@ For accounts with `settingsSync: false`:
   the same local cache the store already reads at boot
 - the save path skips the server call instead of failing
 - the Settings page says they are kept on this device
-- QR device pairing does not carry these accounts yet: it hands an account to
-  the phone apps, which cannot use a custom server until mobile is supported.
-  Settings shows a note in place of the pairing card
+- QR device pairing carries these accounts like any other (see
+  [QR device pairing](#qr-device-pairing) below)
 
 Labels then work as: keyword on the message (server), name and color (device).
 A keyword seen on a message with no local label shows with its raw name, which
@@ -674,6 +673,55 @@ The limits are the ones Forward Email credentials already have, documented in
 `docs/SECURITY.md`: the device seal protects a copied profile directory, not
 against code running as the same user.
 
+### QR device pairing
+
+"Sync to another device" (Settings > General, under the accounts; linked from
+Privacy & Security and About & Help, and at `/mailbox/settings#device-sync`)
+shows a QR code on a computer. The phone apps scan it from the sign-in screen
+("Scan a setup code") or from Settings > General ("Add from another device").
+The code is the whole transfer: nothing is uploaded, relayed or looked up.
+
+- **What goes in.** Every signed-in account is listed with a checkbox, all
+  ticked to start with. For each one chosen the code carries its sign-in, its
+  PGP keys and passphrases, and its portable settings; the three "Include"
+  boxes drop any of those for all accounts.
+- **Forward Email accounts** carry their alias password or API key.
+- **Accounts on another provider** carry the `imap`, `smtp`, `caldav` and
+  `carddav` fields of the account record, passwords included
+  (`readAccount` in `src/utils/device-sync/bundle.ts`). The receiving device
+  saves them as the same kind of record through `Accounts.add`, so the
+  password stays on the server settings it belongs to and the record has no
+  alias password: nothing ever offers it to Forward Email's API.
+- **Accounts signed in through OAuth** (Gmail, Microsoft 365) never have their
+  sign-in put in a code. The refresh token is issued to one device, some
+  providers replace it each time it is used (the two devices would sign each
+  other out), and a build without that provider's client id could not use
+  it. The sender's list says "sign-in not included"; the account's keys and
+  settings still go across once it is signed in on the phone.
+- **Sealing** is unchanged: AES-256-GCM under a random key, and by default
+  that key is wrapped with an Argon2id hash of a pairing code typed by hand,
+  so a photo of the QR opens nothing.
+- **Format.** Bundle version 2 holds a list, `accounts`, of per-account
+  entries. Version 1 (one account at the top level) is still read, and still
+  written for a single Forward Email account so a phone that has not updated
+  reads it. A newer version than the reader knows is refused by name.
+- **Size.** A code that needs more than one symbol animates
+  (580 bytes a frame, at most `MAX_FRAMES` = 256, about 148 KB sealed). Ten
+  accounts each with an RSA-4096 key are about 90 frames, some 35 seconds a
+  pass. Past the limit no
+  code is shown and the card says to choose fewer accounts or leave out keys.
+- **Import.** The phone lists every account in the code with what will happen
+  to it before anything is written. An account already signed in keeps its
+  sign-in and only has keys and settings merged. An account that cannot be
+  used (another provider on a device without the mail engine, incomplete
+  server settings, no sign-in in the code) is left out with the reason. Each
+  account is saved on its own, the result is shown account by account, and
+  the first one added becomes the active account.
+
+The password of an imported account is not checked against its server at
+import: the phone may be offline, and a wrong one is reported the first time
+the account connects, as for any saved account.
+
 ### OAuth
 
 Gmail and Microsoft 365 take no password over IMAP. The user signs in on the
@@ -730,6 +778,25 @@ Not decided. To look at again before OAuth ships.
   (sign-in only, or `https://mail.google.com/`), whether it is a "Web" client
   (it cannot use a loopback redirect), and whether Google's restricted-scope
   review is easier to pass with one client type than the other.
+
+### Proton Mail (through Proton Mail Bridge)
+
+Proton Mail has no IMAP or SMTP server on the internet: its mail is
+end-to-end encrypted, and Proton's Bridge app, on the user's computer,
+decrypts it and serves it on `127.0.0.1` (IMAP 1143, SMTP 1025, STARTTLS,
+a certificate of its own, and a password of its own that Bridge shows).
+
+- **Sign-in.** A Proton address (`providers.ts`) is given Bridge's settings
+  without any lookup (`findMailSettings` in `autoconfig.ts`), and the form
+  says to use the password Bridge shows. The user can change the ports if
+  Bridge was set to others.
+- **Allowed by the user.** The engine refuses servers on the computer until
+  the user allows that host and port in a native dialog (`local_hosts.rs`),
+  and Bridge's certificate is accepted only after the user compares its
+  fingerprint, as for any self-signed certificate.
+- **Where.** The desktop app, where Bridge runs. A phone has no Bridge, and
+  a browser cannot reach a mail server.
+- **Calendar and contacts.** Bridge serves mail only, so they stay hidden.
 
 ## 4. Sign-in flow
 
@@ -1190,17 +1257,22 @@ scheduling (RFC 6638) is not something every server does.
   "Contacts" the first time Contacts is opened (`dav_create_address_book`,
   Extended MKCOL), as other clients do.
 - OAuth: Google has CalDAV and CardDAV behind separate scopes
-  (`https://www.googleapis.com/auth/calendar`, `.../carddav`). Plan, not
-  built: ask for them only when the user turns Calendar or Contacts on
-  (incremental consent, `include_granted_scopes=true`), never at mail
-  sign-in, so a mail-only user sees the smallest consent screen. Both are
-  sensitive scopes, not restricted ones: review with a justification and a
-  demo video, no security assessment. Declare them in the same Google
-  verification submission as `https://mail.google.com/`. Building it needs
-  bearer tokens on DAV requests in `dav.rs` (today it signs in with a
-  password only) and Google's fixed CalDAV and CardDAV addresses, since
-  Google has no `.well-known` discovery for them. Workspace admins can still
-  block these scopes.
+  (`https://www.googleapis.com/auth/calendar`, `.../carddav`). They are
+  asked for only when the user turns Calendar or Contacts on (incremental
+  consent, `include_granted_scopes=true`), never at mail sign-in, so a
+  mail-only user sees the smallest consent screen. Built in the engine:
+  `oauth_sign_in` takes `access: ["calendar", "contacts"]`, from a fixed
+  list (`added_scope` in `oauth.rs`), and refuses them for Microsoft. Not
+  built: the screens that ask, and handing `dav-account.ts` the access
+  token (`dav.rs` already signs requests with one, `auth: "bearer"`) and
+  renewing it as for IMAP. Google has no `.well-known` discovery for these,
+  so its fixed addresses are used
+  (`https://apidata.googleusercontent.com/caldav/v2/{email}/user`, and the
+  CardDAV one in `providers.ts`). Both are sensitive scopes, not restricted
+  ones: review with a justification and a demo video, no security
+  assessment. Declare them in the same Google verification submission as
+  `https://mail.google.com/` (docs/SECRETS.md has the setup). Workspace
+  admins can still block these scopes.
 - Microsoft 365 and Outlook.com have no CalDAV or CardDAV at all (Graph
   only), so those accounts keep Calendar and Contacts hidden. A Graph
   calendar and contacts backend would be a third implementation of
@@ -1330,7 +1402,8 @@ has not yet been run against a live server.
 | Settings, labels  | Built: kept on the device for an IMAP account.                                                                             |
 | App Lock          | Built: locking signs every account out of the engine.                                                                      |
 | Storage           | Built: the meter reads the server's QUOTA for the inbox, and hides where the server sets no limit. No billing link.        |
-| Not built         | Mobile, CalDAV/CardDAV/ManageSieve, QR pairing of these accounts (waits for mobile), QRESYNC.                              |
+| QR pairing        | Built: the code carries the account's servers and password, device to device. Not for accounts signed in through OAuth.    |
+| Not built         | Mobile, CalDAV/CardDAV/ManageSieve, QRESYNC.                                                                               |
 
 ### Tests against a real server
 

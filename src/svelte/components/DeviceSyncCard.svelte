@@ -2,18 +2,20 @@
   /**
    * Sync to another device - the sending half of QR pairing.
    *
-   * Builds a bundle from the active account (sign-in, PGP keys, portable
-   * settings), seals it, and puts it on screen as a QR code for a phone to
-   * scan. Nothing goes through a server; the code itself carries the payload,
+   * Builds a bundle from the accounts the user ticks (every signed-in account
+   * by default: sign-in, PGP keys, portable settings), on Forward Email or any
+   * other provider, seals it, and puts it on screen as a QR code for a phone
+   * to scan. Nothing goes through a server; the code itself carries the payload,
    * so anything too large for one QR becomes an animated sequence of frames.
    *
    * Because the code IS the secret, it is gated behind the App Lock PIN where
    * one is configured, hidden until the user deliberately reveals it, and
    * expires on a visible countdown.
    *
-   * The receiving half lives on mobile: Settings → Add from another device.
+   * The receiving half lives on mobile: the sign-in screen's "Scan a setup
+   * code" and Settings → Add from another device.
    */
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy } from 'svelte';
   import * as Card from '$lib/components/ui/card';
   import { Button } from '$lib/components/ui/button';
   import { Checkbox } from '$lib/components/ui/checkbox';
@@ -22,7 +24,6 @@
   import EyeIcon from '@lucide/svelte/icons/eye';
   import RefreshIcon from '@lucide/svelte/icons/refresh-cw';
   import AlertCircle from '@lucide/svelte/icons/alert-circle';
-  import { Local } from '../../utils/storage.js';
   import { isLockEnabled, isVaultConfigured, unlockWithPin } from '../../utils/crypto-store.js';
   import { getOS, isTauriDesktop } from '../../utils/platform.js';
   import {
@@ -32,12 +33,21 @@
     encodeFrames,
     formatPairingCode,
     generatePairingCode,
+    listShareableAccounts,
     newSessionId,
     sealBundle,
     wrapSealKey,
   } from '../../utils/device-sync';
 
-  let { account = '' }: { account?: string } = $props();
+  let {
+    account = '',
+    signedIn = undefined,
+  }: {
+    /** The account on screen. Listed even when it has no saved record yet. */
+    account?: string;
+    /** The signed-in accounts as the page knows them; a change re-reads the list. */
+    signedIn?: unknown;
+  } = $props();
 
   /**
    * Frame cadence. Faster than this and a phone camera keeps catching frames
@@ -65,11 +75,10 @@
   let pairingCode = $state('');
   let sharedCredentials = $state(false);
   let expiredUnprotected = $state(false);
-  // The account the current (or most recent) code was built for. The prop can
-  // change underneath a live code via the account switcher, and the warning
-  // below has to name the account whose password was actually on screen.
-  let codeAccount = $state('');
-  let droppedForSwitch = $state(false);
+  // The accounts whose sign-in the current (or most recent) code carried. The
+  // checkboxes can change once it is gone, and the warning below has to name
+  // the accounts whose passwords were actually on screen.
+  let codeAccounts = $state<string[]>([]);
   let frameIndex = $state(0);
   let secondsLeft = $state(0);
   let held = $state(false);
@@ -82,21 +91,34 @@
   const visible = $derived(held || keepVisible);
   const multiFrame = $derived(frames.length > 1);
 
-  const pgpKeyCount = $derived.by(() => {
-    if (!account) return 0;
-    try {
-      const raw = Local.get(`pgp_keys_${account}`);
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed.length : 0;
-    } catch {
-      return 0;
-    }
+  // Every account signed in here. All of them go into the code unless the
+  // user unticks some, so the unticked ones are what is remembered: an account
+  // added later starts ticked like the rest.
+  const rows = $derived.by(() => {
+    void signedIn;
+    const list = listShareableAccounts();
+    const known = list.some((row) => row.email.toLowerCase() === account.toLowerCase());
+    // Credentials from before the account list existed sit in the active
+    // slots only. The account on screen is still shareable.
+    return account && !known
+      ? [{ email: account, service: 'Forward Email', signIn: true, pgpKeys: 0 }, ...list]
+      : list;
   });
+  let excluded = $state<string[]>([]);
+  const chosen = $derived(rows.filter((row) => !excluded.includes(row.email)));
+  const withoutSignIn = $derived(chosen.filter((row) => !row.signIn));
+  const toggleAccount = (email: string, checked: boolean) => {
+    excluded = checked ? excluded.filter((item) => item !== email) : [...excluded, email];
+  };
+
+  const pgpKeyCount = $derived(chosen.reduce((sum, row) => sum + row.pgpKeys, 0));
 
   // A disabled checkbox still holds its bound value, so an account with no
   // keys would otherwise count the PGP bucket as selected forever.
   const pgpSelected = $derived(includePgp && pgpKeyCount > 0);
-  const anythingSelected = $derived(includeAccount || pgpSelected || includeSettings);
+  const anythingSelected = $derived(
+    chosen.length > 0 && (includeAccount || pgpSelected || includeSettings),
+  );
 
   /**
    * A pairing code is what makes a photograph of the code useless. The TTL does
@@ -147,12 +169,11 @@
    * leaving them in component state after the code expires would keep a live
    * credential around for as long as the settings page stays open.
    */
-  const stopPairing = (next: 'idle' | 'expired', { switched = false } = {}) => {
+  const stopPairing = (next: 'idle' | 'expired') => {
     // Decide the warning BEFORE the wipe below; by render time pairingCode is
     // always empty, which made the rotate-password alarm fire on every
     // credential expiry, protected or not.
     expiredUnprotected = next === 'expired' && sharedCredentials && !pairingCode;
-    droppedForSwitch = next === 'expired' && switched;
     clearTimers();
     frames = [];
     frameIndex = 0;
@@ -172,13 +193,11 @@
     // countdown and animation intervals keep running alongside the new ones.
     clearTimers();
     expiredUnprotected = false;
-    droppedForSwitch = false;
-    const forAccount = account;
-    codeAccount = forAccount;
+    const accounts = chosen.map((row) => row.email);
 
     try {
       const bundle = await collectBundle({
-        account: forAccount,
+        accounts,
         include: { account: includeAccount, pgp: pgpSelected, settings: includeSettings },
         source: {
           app: isTauriDesktop ? 'desktop' : 'web',
@@ -195,16 +214,12 @@
       const code = requireCode ? generatePairingCode() : '';
       const frameKey = code ? await wrapSealKey(key, code, sessionId) : key;
 
-      // The account switched while the bundle was being sealed. Everything
-      // above belongs to the previous account, so show nothing.
-      if (forAccount !== account) {
-        codeAccount = '';
-        phase = 'idle';
-        return;
-      }
-
       pairingCode = code ? formatPairingCode(code) : '';
-      sharedCredentials = includeAccount;
+      const withSignIn = (bundle.accounts ?? [bundle])
+        .map((entry) => entry.account?.email)
+        .filter((email): email is string => Boolean(email));
+      sharedCredentials = withSignIn.length > 0;
+      codeAccounts = withSignIn;
       frames = encodeFrames({
         sealed,
         key: frameKey,
@@ -227,10 +242,7 @@
         if (secondsLeft <= 0) stopPairing('expired');
       }, 1000);
     } catch (cause) {
-      error =
-        cause instanceof DeviceSyncError
-          ? cause.message
-          : 'Could not build a pairing code for this account.';
+      error = cause instanceof DeviceSyncError ? cause.message : 'Could not build a pairing code.';
       phase = 'idle';
     } finally {
       busy = false;
@@ -286,26 +298,6 @@
     await startPairing();
   };
 
-  // A live code is bound to the account it was built for. Switching accounts
-  // swaps the prop underneath it, and the frames on screen would still carry
-  // the previous account's credentials, so drop them. The card used to keep
-  // showing the old account's code until the page was reloaded.
-  $effect(() => {
-    const next = account;
-    untrack(() => {
-      if (phase === 'pin') {
-        phase = 'idle';
-        pin = '';
-        error = '';
-        return;
-      }
-      if (phase !== 'active' || next === codeAccount) return;
-      // Treated like an expiry: the code was displayed, so an unprotected
-      // credential code still earns the rotate-password warning.
-      stopPairing('expired', { switched: true });
-    });
-  });
-
   $effect(() => {
     const frame = frames[frameIndex];
     const target = canvas;
@@ -352,8 +344,9 @@
       Sync to another device
     </Card.Title>
     <Card.Description>
-      Move this account, its PGP keys and its app settings to your phone by scanning a code. Nothing
-      is sent over the internet. The code itself carries everything.
+      Move your accounts, their PGP keys and app settings to your phone by scanning a code. Works
+      for Forward Email and for any other provider. Nothing is sent over the internet. The code
+      itself carries everything.
     </Card.Description>
   </Card.Header>
 
@@ -368,28 +361,53 @@
     {#if phase === 'idle' || phase === 'expired'}
       {#if phase === 'expired'}
         <p class="text-sm text-muted-foreground">
-          {#if droppedForSwitch}
-            The code for <strong>{codeAccount}</strong> was dropped when you switched accounts. Generate
-            a new one for this account when your phone is ready.
-          {:else}
-            That code expired. Generate a new one when your phone is ready.
-          {/if}
+          That code expired. Generate a new one when your phone is ready.
         </p>
         {#if expiredUnprotected}
           <p class="text-sm">
-            That code carried the password for <strong>{codeAccount || account}</strong> with no pairing
-            code. If anyone could see your screen, change the password for that account. Rotating it is
-            the only way to revoke what was shown.
+            That code carried the password for <strong>{codeAccounts.join(', ')}</strong> with no
+            pairing code. If anyone could see your screen, change the password for
+            {codeAccounts.length > 1 ? 'those accounts' : 'that account'}. Rotating it is the only
+            way to revoke what was shown.
           </p>
         {/if}
       {/if}
+
+      <fieldset class="space-y-2" data-testid="pairing-accounts">
+        <legend class="mb-2 text-sm text-muted-foreground">
+          Accounts ({chosen.length} of {rows.length})
+        </legend>
+        {#each rows as row (row.email)}
+          <label class="flex items-start gap-3 text-sm">
+            <Checkbox
+              checked={!excluded.includes(row.email)}
+              onCheckedChange={(value) => toggleAccount(row.email, value === true)}
+              aria-label={`Include ${row.email}`}
+              class="mt-0.5"
+            />
+            <span class="min-w-0">
+              <span class="break-all font-medium">{row.email}</span>
+              <span class="block text-xs text-muted-foreground">
+                {row.service}{row.signIn ? '' : ' · sign-in not included'}
+              </span>
+            </span>
+          </label>
+        {/each}
+        {#if withoutSignIn.length > 0}
+          <p class="text-xs text-muted-foreground">
+            {withoutSignIn.map((row) => row.email).join(', ')} signs in through its provider's own page,
+            and that sign-in belongs to this device alone. Sign in to it on your phone first; its keys
+            and settings are then added by the code.
+          </p>
+        {/if}
+      </fieldset>
 
       <fieldset class="space-y-2">
         <legend class="mb-2 text-sm text-muted-foreground">Include</legend>
 
         <label class="flex items-center gap-3 text-sm">
           <Checkbox bind:checked={includeAccount} aria-label="Include sign-in credentials" />
-          <span>Sign-in for <strong>{account || 'this account'}</strong></span>
+          <span>Sign-in (passwords and server settings)</span>
         </label>
 
         <label class="flex items-center gap-3 text-sm">
@@ -430,7 +448,7 @@
         </span>
       </label>
 
-      <Button onclick={beginReveal} disabled={busy || !anythingSelected || !account}>
+      <Button onclick={beginReveal} disabled={busy || !anythingSelected}>
         {busy ? 'Preparing…' : 'Show pairing code'}
       </Button>
 
@@ -499,7 +517,9 @@
         <p class="text-sm text-muted-foreground" aria-live="polite">
           Expires in {countdownLabel}
           {#if multiFrame}
-            · this code animates, keep your phone pointed at it
+            · this code animates through
+            <span data-testid="pairing-frame-count">{frames.length}</span> frames, keep your phone pointed
+            at it
           {/if}
         </p>
 
@@ -514,7 +534,8 @@
         {/if}
 
         <p class="text-sm">
-          On your phone: <strong>Settings → Add from another device</strong>
+          On your phone: <strong>Scan a setup code</strong> on the sign-in screen, or
+          <strong>Settings → Add from another device</strong>
         </p>
 
         <div class="flex gap-2">

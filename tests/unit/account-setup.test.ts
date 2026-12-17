@@ -240,7 +240,7 @@ describe('a domain that receives through Forward Email but keeps its mailbox els
   // The IMAP password belongs to that provider and must not go to Forward
   // Email's calendar and contacts hosts without the user's OK.
   beforeEach(() => {
-    h.accounts[0].imap = { ...imap, host: 'imap.fastmail.com', password: 'fastmail app pw' };
+    h.accounts[0].imap = { ...imap, host: 'imap.otherhost.example', password: 'other host pw' };
   });
 
   it('offers the Forward Email hosts and sends them no password', async () => {
@@ -337,5 +337,79 @@ describe('what the card shows', () => {
     h.accounts = [{ email: 'bob@forwardemail.net', aliasAuth: 'bob@forwardemail.net:pw' }];
     await finishAccountSetup('bob@forwardemail.net', { suggestedSmtp });
     expect(calls).toEqual([]);
+  });
+});
+
+// Few providers publish their calendar and contacts servers in DNS, so
+// nothing was found for the big ones. Those known by their mail server are
+// tried with the same password, and those with none are left alone.
+describe('calendar and contacts on a known provider', () => {
+  const onServer = (host: string) => {
+    h.accounts[0].imap = { ...imap, host };
+  };
+  const takesPassword = (cmd: string) =>
+    cmd === 'dav_test'
+      ? { calendars: true, contacts: true, calendarHome: null, contactsHome: null }
+      : null;
+
+  it('are turned on at the provider own servers, with the mail password', async () => {
+    onServer('imap.mail.me.com');
+    engine = takesPassword;
+    await finishAccountSetup(KIM);
+
+    expect(only('dav_autoconfig')).toEqual([]);
+    expect(
+      only('dav_test')
+        .map((c) => (c.args.dav as { url: string }).url)
+        .sort(),
+    ).toEqual(['https://caldav.icloud.com', 'https://contacts.icloud.com']);
+    expect(setup().calendar).toEqual({ state: 'done', host: 'caldav.icloud.com' });
+    expect(setup().contacts).toEqual({ state: 'done', host: 'contacts.icloud.com' });
+    expect(capabilitiesFor(KIM)).toMatchObject({ calendar: true, contacts: true });
+  });
+
+  it('go by the server signed in to, not the address: the password is that provider own', async () => {
+    h.accounts[0].email = 'kim@icloud.com';
+    h.accounts[0].imap = { ...imap, host: 'imap.smallshop.example', username: 'kim@icloud.com' };
+    engine = (cmd) => (cmd === 'dav_autoconfig' ? null : takesPassword(cmd));
+    await finishAccountSetup('kim@icloud.com');
+    expect(only('dav_test')).toEqual([]);
+  });
+
+  it('offer nothing when the provider has none for mail apps, and ask no one', async () => {
+    for (const host of ['outlook.office365.com', '127.0.0.1']) {
+      onServer(host);
+      if (host === '127.0.0.1') onServer('outlook.office365.com');
+      setupProgress.set({});
+      calls = [];
+      await finishAccountSetup(KIM);
+      expect(only('dav_test')).toEqual([]);
+      expect(only('dav_autoconfig')).toEqual([]);
+      expect(setup().calendar).toEqual({ state: 'none' });
+      expect(setup().contacts).toEqual({ state: 'none' });
+    }
+  });
+
+  it('turn on what Gmail offers mail apps: contacts, and no calendar', async () => {
+    onServer('imap.gmail.com');
+    engine = takesPassword;
+    await finishAccountSetup(KIM);
+    expect(only('dav_test').map((c) => (c.args.dav as { url: string }).url)).toEqual([
+      `https://www.googleapis.com/carddav/v1/principals/${encodeURIComponent(KIM)}/lists/default/`,
+    ]);
+    expect(setup().calendar).toEqual({ state: 'none' });
+    expect(setup().contacts).toEqual({ state: 'done', host: 'www.googleapis.com' });
+  });
+
+  it('offer nothing, and no error, when the provider servers do not take the password', async () => {
+    onServer('imap.mail.yahoo.com');
+    engine = (cmd) => {
+      if (cmd === 'dav_test') throw new MailEngineError('auth', 'refused');
+      return null;
+    };
+    await finishAccountSetup(KIM);
+    expect(only('dav_test')).toHaveLength(2);
+    expect(setup().calendar).toEqual({ state: 'none' });
+    expect(setup().contacts).toEqual({ state: 'none' });
   });
 });

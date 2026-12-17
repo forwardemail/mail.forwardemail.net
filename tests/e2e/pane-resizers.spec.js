@@ -79,12 +79,28 @@ for (const preview of [true, false]) {
       expect(drawn.opacity).toBeGreaterThan(0.9);
       expect(drawn.width).toBeGreaterThanOrEqual(8);
 
-      // at least 12px to take hold of, all of it inside the sidebar
+      // at least 12px to take hold of, centred on the sidebar's right edge
+      // with its grip in the middle of it (it sat to one side of the line)
       const box = await handle.boundingBox();
       const side = await sidebar.boundingBox();
       expect(box.width).toBeGreaterThanOrEqual(12);
-      expect(box.x + box.width).toBeLessThanOrEqual(side.x + side.width + 0.5);
+      expect(Math.abs(box.x + box.width / 2 - (side.x + side.width))).toBeLessThanOrEqual(1);
       expect(box.height).toBeGreaterThan(side.height - 2);
+      const gripOffset = await handle.evaluate((el) => {
+        const style = getComputedStyle(el, '::after');
+        const middle =
+          new DOMMatrix(style.transform).e + parseFloat(style.left) + parseFloat(style.width) / 2;
+        return Math.abs(middle - el.getBoundingClientRect().width / 2);
+      });
+      expect(gripOffset).toBeLessThanOrEqual(1);
+      // it says it can be dragged, in the desktop app too (where buttons keep the arrow)
+      expect(await handle.evaluate((el) => getComputedStyle(el).cursor)).toBe('col-resize');
+      await page.evaluate(() => document.documentElement.setAttribute('data-fe-shell', 'desktop'));
+      expect(await handle.evaluate((el) => getComputedStyle(el).cursor)).toBe('col-resize');
+      expect(
+        await page.locator('.fe-vertical-resizer').evaluate((el) => getComputedStyle(el).cursor),
+      ).toBe('col-resize');
+      await page.evaluate(() => document.documentElement.removeAttribute('data-fe-shell'));
 
       await drag(page, handle, 80);
       const wider = (await sidebar.boundingBox()).width;

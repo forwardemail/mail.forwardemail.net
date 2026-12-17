@@ -173,11 +173,40 @@ test.describe('Layout preview — on', () => {
       expect(box.x + box.width).toBeLessThanOrEqual(inMail.right.x + 1);
       // the sections are always in reach, so the header has no back arrow
       await expect(header.getByRole('button', { name: 'Back' })).toBeHidden();
+
+      // The account menu opens over the page. On Calendar the "Today" bar
+      // lay over it.
+      await accounts.getByTestId('account-rail-avatar').first().click({ button: 'right' });
+      const menu = page.getByTestId('account-rail-menu');
+      await expect(menu).toBeVisible();
+      const covered = await menu.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const points = [
+          [r.left + 4, r.top + 4],
+          [r.right - 4, r.top + 4],
+          [r.left + 4, r.bottom - 4],
+          [r.right - 4, r.bottom - 4],
+          [r.left + r.width / 2, r.top + r.height / 2],
+        ];
+        return points.filter(([x, y]) => !el.contains(document.elementFromPoint(x, y))).length;
+      });
+      expect(covered).toBe(0);
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
     }
 
-    await sections.getByLabel('Mail').click();
+    // A click on the current account, from any of those pages, goes to its inbox.
+    await expect(accounts.getByTestId('account-rail-avatar').first()).toHaveAttribute(
+      'aria-label',
+      /Open inbox/,
+    );
+    await accounts.getByTestId('account-rail-avatar').first().click();
+    await expect(page).toHaveURL(/\/mailbox(#|$)/);
     await expect(page.getByTestId('message-list-pane')).toBeVisible();
     await expect(rail).toHaveCount(1);
+    // (in the mailbox the same click opens the account's menu)
+    await accounts.getByTestId('account-rail-avatar').first().click();
+    await expect(page.getByTestId('account-rail-menu')).toBeVisible();
   });
 
   test('the theme switch sits at the foot of the app rail', async ({ page }) => {
@@ -237,26 +266,55 @@ test.describe('Layout preview — on', () => {
     await expect(page.getByPlaceholder('Search mail')).toHaveCount(1);
   });
 
-  test('the reader band keeps three actions and leaves the rest to the menu', async ({ page }) => {
+  test('the reader band shows the actions that fit on one line and leaves the rest to the menu', async ({
+    page,
+  }) => {
     // Three-pane only: that is where the band sits beside the list's actions.
     // In the default layout the reader replaces the list and keeps its bar.
     await page.evaluate(() => localStorage.setItem('webmail_layout_mode', 'classic'));
-    await page.reload();
-    await expect(page.locator('[data-testid="message-row"]:visible').first()).toBeVisible({
-      timeout: 15_000,
-    });
-    await page.locator('[data-testid="message-row"]:visible').first().click();
+    const open = async () => {
+      await page.reload();
+      await expect(page.locator('[data-testid="message-row"]:visible').first()).toBeVisible({
+        timeout: 15_000,
+      });
+      await page.locator('[data-testid="message-row"]:visible').first().click();
+      await expect(
+        page.getByTestId('reader-pane').getByTestId('reader-header-reply'),
+      ).toBeVisible();
+    };
     const reader = page.getByTestId('reader-pane');
+    const actions = reader.locator('[data-testid^="reader-header-"]');
+    // how far apart the middles of the row's items are: a second line is 30px or more
+    const spread = () =>
+      reader.locator('.fe-reader-actions > *').evaluateAll((els) => {
+        const middles = els
+          .map((el) => el.getBoundingClientRect())
+          .filter((r) => r.width > 0)
+          .map((r) => (r.top + r.bottom) / 2);
+        return Math.max(...middles) - Math.min(...middles);
+      });
+
+    // A wide window has room for every chosen action (it used to stop at three).
+    await page.setViewportSize({ width: 1900, height: 900 });
+    await open();
+    await expect(actions).toHaveCount(6);
+    await expect(reader.getByTestId('reader-header-move')).toBeVisible();
+    expect(await spread()).toBeLessThan(10);
+
+    // A narrow one shows fewer, still on one line.
+    await page.setViewportSize({ width: 1000, height: 900 });
+    await open();
+    await expect.poll(() => actions.count()).toBeLessThan(6);
+    expect(await actions.count()).toBeGreaterThanOrEqual(1);
     await expect(reader.getByTestId('reader-header-reply')).toBeVisible();
+    expect(await spread()).toBeLessThan(10);
 
-    // Reply, Archive, Delete by default. Mark read, Move and Star were level
-    // with the list's own actions and crowded the row.
-    await expect(reader.getByTestId('reader-header-move')).toHaveCount(0);
-    await expect(reader.locator('[data-testid^="reader-header-"]')).toHaveCount(3);
-
-    // Nothing is lost: the menu still has what left the band.
+    // Nothing is lost: the menu has what left the band, and Report spam.
     await reader.locator('[data-action-menu] button').first().click();
-    await expect(reader.locator('[data-action-menu]').getByText(/Move to/)).toBeVisible();
+    const menu = reader.locator('[data-action-menu]');
+    await expect(menu.getByText(/Move to/)).toBeVisible();
+    await expect(menu.getByText('Report spam')).toBeVisible();
+    await expect(menu.getByText('Delete', { exact: true })).toBeVisible();
   });
 
   test('a label made in the sidebar can be filtered by, renamed and offered for deletion there', async ({

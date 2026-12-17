@@ -10,6 +10,9 @@
 import { db } from '../db';
 import { Accounts, Local } from '../storage.js';
 import { readPgpKeys, readPgpPassphrases } from '../pgp-local';
+import { sameAccount } from '../account-scope';
+import { cleanImapSettings } from '../../backends/imap-account';
+import { serverLabel } from '../../backends/providers';
 import {
   getPortableSettingIds,
   getSettingDefinition,
@@ -21,6 +24,7 @@ import { BUNDLE_VERSION, DEFAULT_TTL_SECONDS, DeviceSyncError } from './seal';
 import type {
   DeviceSyncAccount,
   DeviceSyncBundle,
+  DeviceSyncEntry,
   DeviceSyncPgp,
   DeviceSyncSource,
   PgpKeyEntry,
@@ -58,7 +62,10 @@ const normalizeArmor = (value: string): string =>
     .trim();
 
 export type CollectBundleOptions = {
-  account: string;
+  /** The one account to share. Kept for callers that share only one. */
+  account?: string;
+  /** The accounts to share, in the order they are imported. */
+  accounts?: string[];
   include: { account?: boolean; pgp?: boolean; settings?: boolean };
   source: DeviceSyncSource;
   now?: number;
@@ -73,15 +80,80 @@ const readPgp = (account: string): DeviceSyncPgp => ({
   passphrases: readPgpPassphrases(account),
 });
 
+type StoredAccount = {
+  email?: string;
+  aliasAuth?: string | null;
+  apiKey?: string | null;
+  kind?: unknown;
+  imap?: { auth?: unknown } & Record<string, unknown>;
+  oauth?: unknown;
+  smtp?: unknown;
+  caldav?: unknown;
+  carddav?: unknown;
+  dav?: unknown;
+};
+
+const storedAccount = (account: string): StoredAccount | undefined =>
+  (Accounts.getAll() as StoredAccount[]).find((entry) => sameAccount(entry?.email, account));
+
+/** Signed in through the provider's own page: a token, not a password. */
+const usesProviderSignIn = (stored?: StoredAccount): boolean =>
+  stored?.kind === 'imap' && Boolean(stored.oauth || stored.imap?.auth === 'xoauth2');
+
 const readAccount = (account: string): DeviceSyncAccount | null => {
-  const stored = Accounts.getAll().find((entry) => entry?.email === account);
-  const aliasAuth =
-    stored?.aliasAuth ?? (Local.get('email') === account ? Local.get('alias_auth') : null);
-  const apiKey = stored?.apiKey ?? (Local.get('email') === account ? Local.get('api_key') : null);
+  const stored = storedAccount(account);
+
+  if (stored?.kind === 'imap') {
+    // Another provider. Its password is on the account record with the server
+    // it belongs to, and goes into the code with that server and nowhere else.
+    if (usesProviderSignIn(stored)) return null;
+    const imap = cleanImapSettings(stored.imap);
+    if (!imap) return null;
+    const out: DeviceSyncAccount = { email: account, kind: 'imap', imap };
+    for (const field of ['smtp', 'caldav', 'carddav', 'dav'] as const) {
+      if (stored[field] && typeof stored[field] === 'object') out[field] = stored[field];
+    }
+    return out;
+  }
+
+  const active = sameAccount(Local.get('email'), account);
+  const aliasAuth = stored?.aliasAuth ?? (active ? Local.get('alias_auth') : null);
+  const apiKey = stored?.apiKey ?? (active ? Local.get('api_key') : null);
 
   if (!aliasAuth && !apiKey) return null;
   return { email: account, aliasAuth: aliasAuth || null, apiKey: apiKey || null };
 };
+
+export type ShareableAccount = {
+  email: string;
+  /** The service the account is on, as shown under its address. */
+  service: string;
+  /** False when the sign-in cannot travel: the account uses its provider's sign-in page. */
+  signIn: boolean;
+  pgpKeys: number;
+};
+
+/** Every account signed in on this device, for the sender's list of checkboxes. */
+export function listShareableAccounts(): ShareableAccount[] {
+  let stored: StoredAccount[] = [];
+  try {
+    stored = (Accounts.getAll() as StoredAccount[]) || [];
+  } catch {
+    stored = [];
+  }
+  return stored
+    .filter((entry) => entry?.email)
+    .map((entry) => {
+      const email = entry.email as string;
+      const host = entry.kind === 'imap' ? String(entry.imap?.host || '') : '';
+      return {
+        email,
+        service: entry.kind === 'imap' ? serverLabel(email, host) : 'Forward Email',
+        signIn: !usesProviderSignIn(entry),
+        pgpKeys: readPgpKeys(email).filter((key) => key?.value).length,
+      };
+    });
+}
 
 const readSettings = (account: string): Record<string, unknown> => {
   const out: Record<string, unknown> = {};
@@ -128,45 +200,70 @@ const readSavedSearches = async (account: string): Promise<SavedSearchEntry[]> =
   }
 };
 
-export async function collectBundle(options: CollectBundleOptions): Promise<DeviceSyncBundle> {
-  const { account, include, source } = options;
-  if (!account) throw new DeviceSyncError('BAD_FORMAT', 'No account to share');
-
-  const now = options.now ?? Date.now();
-  const iat = Math.floor(now / 1000);
-  const bundle: DeviceSyncBundle = {
-    v: BUNDLE_VERSION,
-    iat,
-    exp: iat + (options.ttlSeconds ?? DEFAULT_TTL_SECONDS),
-    src: source,
-  };
+async function collectEntry(
+  account: string,
+  include: CollectBundleOptions['include'],
+): Promise<DeviceSyncEntry> {
+  const entry: DeviceSyncEntry = { email: account };
 
   if (include.account) {
     const credentials = readAccount(account);
-    if (!credentials) {
+    if (credentials) {
+      entry.account = credentials;
+    } else if (!usesProviderSignIn(storedAccount(account))) {
       // Reached when the App Lock vault is locked: the credential read comes
       // back empty and a bundle that silently omits sign-in would look like it
       // worked right up until the phone could not fetch mail.
-      throw new DeviceSyncError('BAD_KEY', 'No sign-in credentials available for this account');
+      throw new DeviceSyncError('BAD_KEY', `No sign-in credentials available for ${account}`);
     }
-    bundle.account = credentials;
+    // An account that uses its provider's sign-in page sends its keys and
+    // settings only. The other device signs in on that page itself.
   }
 
   if (include.pgp) {
     const pgp = readPgp(account);
-    if (pgp.keys.length > 0 || Object.keys(pgp.passphrases).length > 0) bundle.pgp = pgp;
+    if (pgp.keys.length > 0 || Object.keys(pgp.passphrases).length > 0) entry.pgp = pgp;
   }
 
   if (include.settings) {
     const settings = readSettings(account);
     const extras = readExtras(account);
     const savedSearches = await readSavedSearches(account);
-    if (Object.keys(settings).length > 0) bundle.settings = settings;
-    if (Object.keys(extras).length > 0) bundle.extras = extras;
-    if (savedSearches.length > 0) bundle.savedSearches = savedSearches;
+    if (Object.keys(settings).length > 0) entry.settings = settings;
+    if (Object.keys(extras).length > 0) entry.extras = extras;
+    if (savedSearches.length > 0) entry.savedSearches = savedSearches;
   }
 
-  return bundle;
+  return entry;
+}
+
+export async function collectBundle(options: CollectBundleOptions): Promise<DeviceSyncBundle> {
+  const { include, source } = options;
+  const accounts = (options.accounts ?? [options.account ?? '']).filter(Boolean);
+  if (accounts.length === 0) throw new DeviceSyncError('BAD_FORMAT', 'No account to share');
+
+  const now = options.now ?? Date.now();
+  const iat = Math.floor(now / 1000);
+  const head = { iat, exp: iat + (options.ttlSeconds ?? DEFAULT_TTL_SECONDS), src: source };
+
+  const entries: DeviceSyncEntry[] = [];
+  for (const account of accounts) entries.push(await collectEntry(account, include));
+
+  // One Forward Email account is written the way version 1 always was, so a
+  // phone that has not updated yet still reads it. Anything version 1 cannot
+  // say (several accounts, another provider) is version 2.
+  if (entries.length === 1 && storedAccount(accounts[0])?.kind !== 'imap') {
+    return { v: 1, ...head, ...entries[0] };
+  }
+  return { v: BUNDLE_VERSION, ...head, accounts: entries };
+}
+
+/** The per-account entries of a bundle of either version. */
+export function bundleEntries(bundle: DeviceSyncBundle): DeviceSyncEntry[] {
+  if (Array.isArray(bundle.accounts)) {
+    return bundle.accounts.filter((entry) => entry && typeof entry === 'object');
+  }
+  return [bundle];
 }
 
 /* ------------------------------------------------------------------ import */
@@ -202,7 +299,7 @@ export async function readCurrentState(account: string): Promise<CurrentState> {
 
   return {
     account,
-    knownAccount: Accounts.getAll().some((entry) => entry?.email === account),
+    knownAccount: Boolean(storedAccount(account)),
     pgp: readPgp(account),
     settings,
     extras,
@@ -230,7 +327,7 @@ export type ImportPlan = {
  * confirmation screen trustworthy and the merge rules testable.
  */
 export function planImport(
-  bundle: DeviceSyncBundle,
+  bundle: DeviceSyncEntry,
   current: CurrentState,
   include: { account?: boolean; pgp?: boolean; settings?: boolean } = {
     account: true,
@@ -334,6 +431,26 @@ export function planImport(
   return plan;
 }
 
+/**
+ * What Accounts.add is given for an incoming sign-in, or null when it cannot
+ * be used. Another provider's password stays on its `imap` settings: the
+ * record gets no alias password, so nothing ever offers it to Forward Email.
+ */
+function accountCredentials(account: DeviceSyncAccount): Record<string, unknown> | null {
+  if (account.kind !== 'imap') {
+    if (!account.aliasAuth && !account.apiKey) return null;
+    return { aliasAuth: account.aliasAuth, apiKey: account.apiKey };
+  }
+  const imap = cleanImapSettings(account.imap);
+  // A token sign-in is never sent, and one that arrives cannot be used here.
+  if (!imap || imap.auth === 'xoauth2' || !imap.password) return null;
+  const out: Record<string, unknown> = { kind: 'imap', imap };
+  for (const field of ['smtp', 'caldav', 'carddav', 'dav'] as const) {
+    if (account[field] && typeof account[field] === 'object') out[field] = account[field];
+  }
+  return out;
+}
+
 export type ApplyResult = {
   plan: ImportPlan;
   activatedAccount: string | null;
@@ -345,18 +462,20 @@ export type ApplyResult = {
  */
 export async function applyPlan(
   plan: ImportPlan,
-  bundle: DeviceSyncBundle,
+  bundle: DeviceSyncEntry,
   options: { account: string; activate?: boolean; staySignedIn?: boolean } = { account: '' },
 ): Promise<ApplyResult> {
   const account = options.account;
   let activatedAccount: string | null = null;
 
-  if (plan.account && bundle.account) {
-    const ok = Accounts.add(
-      bundle.account.email,
-      { aliasAuth: bundle.account.aliasAuth, apiKey: bundle.account.apiKey },
-      options.staySignedIn !== false,
-    );
+  // An account already signed in here keeps the sign-in it has. Only its
+  // keys and settings are merged below.
+  if (plan.account?.isNew && bundle.account) {
+    const credentials = accountCredentials(bundle.account);
+    if (!credentials) {
+      throw new DeviceSyncError('BAD_FORMAT', 'The server settings in the code are incomplete.');
+    }
+    const ok = Accounts.add(bundle.account.email, credentials, options.staySignedIn !== false);
     // Accounts.add refuses while the vault is locked rather than clobbering the
     // encrypted account list. Surfacing that is the difference between "unlock
     // and scan again" and a pairing that looked fine and did nothing.
@@ -411,4 +530,120 @@ export async function applyPlan(
   }
 
   return { plan, activatedAccount };
+}
+
+/* ------------------------------------------------------- several accounts */
+
+/** One account of a scanned code, with what importing it would do. */
+export type AccountImport = {
+  email: string;
+  entry: DeviceSyncEntry;
+  /** new: signs in here. existing: already signed in, keys and settings only. */
+  status: 'new' | 'existing' | 'skipped';
+  /** Why a skipped account is left out. */
+  reason?: string;
+  /** The mail server of an account on another provider. */
+  server?: string;
+  plan: ImportPlan;
+};
+
+export type AccountImportResult = { email: string; ok: boolean; added: boolean; error?: string };
+
+const EMPTY_PLAN = (): ImportPlan => ({
+  account: null,
+  pgp: null,
+  settings: [],
+  extras: [],
+  savedSearches: { added: [], updated: [] },
+});
+
+/**
+ * Work out what importing every account of a bundle would do, before anything
+ * is written. `fallbackAccount` is the account signed in here, for a version 1
+ * code that carries keys and settings without naming whose they are.
+ */
+export async function planBundleImport(
+  bundle: DeviceSyncBundle,
+  options: { fallbackAccount?: string | null; imapSupported?: boolean } = {},
+): Promise<AccountImport[]> {
+  const out: AccountImport[] = [];
+  const legacy = !Array.isArray(bundle.accounts);
+
+  for (const entry of bundleEntries(bundle)) {
+    const email =
+      entry.account?.email || entry.email || (legacy ? options.fallbackAccount || '' : '');
+    if (!email || out.some((item) => sameAccount(item.email, email))) continue;
+
+    const skip = (reason: string) =>
+      out.push({ email, entry, status: 'skipped', reason, plan: EMPTY_PLAN() });
+
+    const current = await readCurrentState(email);
+    const imap = entry.account?.kind === 'imap';
+    const server = imap ? cleanImapSettings(entry.account?.imap)?.host : undefined;
+
+    if (!current.knownAccount) {
+      if (!entry.account) {
+        skip('The code does not carry its sign-in. Sign in to it on this device, then scan again.');
+        continue;
+      }
+      if (!accountCredentials(entry.account)) {
+        skip('The sign-in in the code is incomplete.');
+        continue;
+      }
+      if (imap && options.imapSupported === false) {
+        skip('This device cannot sign in to other email providers yet.');
+        continue;
+      }
+    }
+
+    out.push({
+      email,
+      entry,
+      status: current.knownAccount ? 'existing' : 'new',
+      ...(server ? { server } : {}),
+      plan: planImport(entry, current),
+    });
+  }
+
+  return out;
+}
+
+/**
+ * Import every planned account, one after the other. One that fails is
+ * reported and the rest still go in. The first account added is made the
+ * active one.
+ */
+export async function applyBundleImport(
+  items: AccountImport[],
+  options: { staySignedIn?: boolean } = {},
+): Promise<{ results: AccountImportResult[]; activatedAccount: string | null }> {
+  const results: AccountImportResult[] = [];
+  let activatedAccount: string | null = null;
+
+  for (const item of items) {
+    if (item.status === 'skipped') {
+      results.push({ email: item.email, ok: false, added: false, error: item.reason });
+      continue;
+    }
+    const added = item.status === 'new';
+    try {
+      const applied = await applyPlan(item.plan, item.entry, {
+        account: item.email,
+        activate: added && !activatedAccount,
+        staySignedIn: options.staySignedIn,
+      });
+      activatedAccount = activatedAccount || applied.activatedAccount;
+      results.push({ email: item.email, ok: true, added });
+    } catch (cause) {
+      results.push({
+        email: item.email,
+        ok: false,
+        added: false,
+        error:
+          cause instanceof DeviceSyncError ? cause.message : 'This account could not be saved.',
+      });
+    }
+  }
+
+  return { results, activatedAccount };
 }

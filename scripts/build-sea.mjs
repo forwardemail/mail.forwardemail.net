@@ -43,6 +43,15 @@ if (values['gzip-only']) {
   process.exit(0);
 }
 
+// The executable is this Node binary. Node 26 before 26.15.1 has the
+// JSON.parse memory corruption of CVE-2026-143945, which would ship with it.
+// https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability
+const [major, minor, patch] = process.versions.node.split('.').map(Number);
+if (major === 26 && (minor < 15 || (minor === 15 && patch < 1))) {
+  console.error(`Node ${process.version} has CVE-2026-143945; build with Node 26.15.1 or later.`);
+  process.exit(1);
+}
+
 const platform = process.platform === 'win32' ? 'win' : process.platform;
 const defaultName = `forwardemail-${platform}-${process.arch}${process.platform === 'win32' ? '.exe' : ''}`;
 const entry = path.join(root, 'cli', 'dist', 'forwardemail.cjs');

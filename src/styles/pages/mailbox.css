@@ -31,6 +31,8 @@
 }
 
 .fe-mailbox-shell {
+  /* (the sidebar's resize handle is placed against it) */
+  position: relative;
   display: grid;
   grid-template-columns: var(--fe-sidebar-width, 240px) minmax(0, 1fr) minmax(0, 1.2fr);
   grid-template-rows: minmax(0, 1fr);
@@ -119,6 +121,12 @@
   overflow: hidden;
   position: relative;
   z-index: 2;
+}
+
+/* All inboxes lies over the list (UnifiedInbox.svelte). What is under it is
+ * out of the tab order and the accessibility tree, and keeps its scroll. */
+.fe-messages[data-unified] > :not(.fe-unified) {
+  visibility: hidden;
 }
 
 .fe-reader {

@@ -20,7 +20,7 @@
   import { Local } from '../utils/storage';
   import { appReady } from '../utils/bootstrap-ready.js';
   import { formatCompactDate, formatReaderDate } from '../utils/date';
-  import { i18n } from '../utils/i18n';
+  import { i18n, locale, t } from '../utils/i18n';
   import {
     extractAddressList,
     displayAddresses,
@@ -93,6 +93,7 @@
   import { getSyncSettings } from '../utils/sync-settings.js';
   import { parseMailto, mailtoToPrefill } from '../utils/mailto';
   import MailtoPrompt from './components/MailtoPrompt.svelte';
+  import AiChatPanel from './components/AiChatPanel.svelte';
   import { isTauriMobile, isTouchPrimary, nativePlatform } from '../utils/platform.js';
   import { getLayoutWidth, onLayoutWidthChange } from '../utils/viewport-guard';
   import { openExternalUrl } from '../utils/external-links.js';
@@ -116,6 +117,7 @@
     verifySignedMessage,
     toggleStar,
     openServerDraft,
+    draftReplyWithAssistant,
     initialSyncStarted,
     DRAWER_MAX_WIDTH,
   } from '../stores/mailboxActions';
@@ -198,12 +200,23 @@
   import { undoActionToCarry } from '../utils/undo-move';
   import { accountServiceLabel } from '../backends/imap-account';
   import AccountRail from './components/AccountRail.svelte';
+  import UnifiedInbox from './components/UnifiedInbox.svelte';
+  import {
+    closeUnified,
+    openUnified,
+    unifiedAccounts,
+    unifiedAvailable,
+    unifiedOpen,
+  } from '../stores/unifiedInbox';
+  import { unifiedUnread } from '../utils/unified-inbox';
   import AppRail from './components/AppRail.svelte';
+  import LanguagePicker from './components/LanguagePicker.svelte';
   import { cachedInboxUnread } from '../utils/account-unread';
   import PanelLeft from '@lucide/svelte/icons/panel-left';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Search from '@lucide/svelte/icons/search';
   import Inbox from '@lucide/svelte/icons/inbox';
+  import Mails from '@lucide/svelte/icons/mails';
   import Send from '@lucide/svelte/icons/send';
   import FileEdit from '@lucide/svelte/icons/file-edit';
   import Clock from '@lucide/svelte/icons/clock';
@@ -214,6 +227,9 @@
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
   import Reply from '@lucide/svelte/icons/reply';
+  import Sparkles from '@lucide/svelte/icons/sparkles';
+  import { AiError, isAiAbort } from '../utils/ai/client';
+  import { aiConfigVersion, aiFeatureOn } from '../utils/ai/config';
   import ReplyAll from '@lucide/svelte/icons/reply-all';
   import Forward from '@lucide/svelte/icons/forward';
   import Eye from '@lucide/svelte/icons/eye';
@@ -1131,6 +1147,7 @@
   }
 
   function selectOutbox() {
+    closeUnified();
     closeDrawer();
     outboxSelected = true;
     selectedOutboxItem = null;
@@ -1408,8 +1425,31 @@
   );
   // The list title in the preview reads as the sidebar does ("Inbox"), not as
   // the IMAP path ("INBOX").
+  // A system folder (Inbox, Drafts, Sent...) is named in the chosen language.
+  // English keeps the name the server gives it, as every other folder does in
+  // any language. A folder's icon says which system folder it is.
+  const SYSTEM_FOLDER_KEYS = {
+    inbox: 'folders.inbox',
+    drafts: 'folders.drafts',
+    sent: 'folders.sent',
+    'sent mail': 'folders.sent',
+    'sent items': 'folders.sent',
+    archive: 'folders.archive',
+    junk: 'folders.spam',
+    spam: 'folders.spam',
+    trash: 'folders.trash',
+    deleted: 'folders.trash',
+    flagged: 'folders.starred',
+  };
+  const folderDisplayName = (folder, language) => {
+    const key = language !== 'en' && SYSTEM_FOLDER_KEYS[String(folder?.icon || '').toLowerCase()];
+    return key ? i18n.t(key) : folder?.name || folder?.path;
+  };
   const selectedFolderLabel = $derived(
-    (visibleFolders || []).find((f) => f.path === $selectedFolder)?.name || $selectedFolder,
+    folderDisplayName(
+      (visibleFolders || []).find((f) => f.path === $selectedFolder),
+      $locale,
+    ) || $selectedFolder,
   );
   const closeDrawer = () => {
     if (isDrawerViewport() && get(sidebarOpen)) sidebarOpen.set(false);
@@ -1733,8 +1773,16 @@
       ? { ...otherAccountUnread, [$currentAccount]: currentInboxUnread }
       : otherAccountUnread,
   );
+  // All inboxes: the same counts, added up for the accounts it includes.
+  const unifiedUnreadCount = $derived(unifiedUnread(accountRailUnread, $unifiedAccounts));
+  const showUnified = () => {
+    openUnified();
+    // (on a phone: out of the drawer, and of the reader it was opened over)
+    collapseSidebarForMobile();
+  };
   $effect(() => {
-    if (!nativeShell) return;
+    // The classic account menu shows the All inboxes count only while open.
+    if (!nativeShell && !($accountMenuOpen && $unifiedAvailable)) return;
     const others = ($accounts || [])
       .map((a: { email?: string }) => a?.email || '')
       .filter((email: string) => email && email !== $currentAccount);
@@ -2049,6 +2097,7 @@
     ($folders || []).some((f: { specialUse?: string }) => f.specialUse === '\\Flagged'),
   );
   const showStarred = () => {
+    closeUnified();
     outboxSelected = false;
     selectedOutboxItem = null;
     collapseSidebarForMobile();
@@ -2056,6 +2105,7 @@
   };
 
   const handleSelectFolder = (path) => {
+    closeUnified();
     outboxSelected = false;
     selectedOutboxItem = null;
     // Reset selection tracking so the auto-selected first message in the new
@@ -3803,7 +3853,7 @@
 
       try {
         await reloadMessages();
-        showToast('Inbox refreshed', 'success');
+        showToast(i18n.t('list.refreshed'), 'success');
       } catch (err) {
         showMutationError(err, 'Failed to refresh');
       } finally {
@@ -3928,7 +3978,7 @@
           resetAfterRemoval();
           try {
             const result = await archiving;
-            if (!result?.blocked) showMoveToast('Archived', 'success');
+            if (!result?.blocked) showMoveToast(i18n.t('list.archived'), 'success');
           } catch (err) {
             showMutationError(err, 'Failed to archive');
           }
@@ -4464,9 +4514,9 @@
     if (!value) return;
     const ok = await copyToClipboard(value);
     if (ok) {
-      showToast('Copied to clipboard', 'success');
+      showToast(i18n.t('common.copied'), 'success');
     } else {
-      showToast('Failed to copy', 'error');
+      showToast(i18n.t('common.copyFailed'), 'error');
     }
   };
   const handleAddressCopyKey = (list, fallback, event) => {
@@ -5513,7 +5563,7 @@
     // with the server in the background.
     const result = await deleteMessages(targets);
     if (result?.blocked) return;
-    if (result) showMoveToast('Deleted', 'success');
+    if (result) showMoveToast(i18n.t('list.deleted'), 'success');
   };
 
   // Reports each message, then moves them to Spam (or deletes them, as the
@@ -5824,13 +5874,26 @@
     );
   });
   // Layout preview, three-pane: the reader's band sits level with the list's
-  // own row of actions, and two full rows of icons side by side read as
-  // clutter. The band keeps the first three chosen actions; the rest are in
-  // the "…" menu, which always lists every action.
-  const READER_BAND_LIMIT = 3;
+  // own row of actions. It shows as many of the chosen actions as fit on one
+  // line at the pane's width (it used to stop at three, however wide); the
+  // rest are in the "…" menu, which always lists every action.
+  let readerHeadWidth = $state(0);
+  const readerBandFit = $derived.by(() => {
+    // Beside the actions: the folder badge, the "…" button and the padding.
+    let room = (readerHeadWidth || 0) - 190;
+    let fit = 0;
+    for (const id of chosenReaderHeaderActions) {
+      // (Reply is drawn with its word, the others as icons)
+      const width = id === 'reply' ? 116 : 48;
+      if (room < width) break;
+      room -= width;
+      fit += 1;
+    }
+    return Math.max(1, fit);
+  });
   const readerHeaderActions = $derived(
     layoutPreview && !readerTopBar
-      ? chosenReaderHeaderActions.slice(0, READER_BAND_LIMIT)
+      ? chosenReaderHeaderActions.slice(0, readerBandFit)
       : chosenReaderHeaderActions,
   );
 
@@ -5853,6 +5916,41 @@
       total: $storageTotal,
     }),
   );
+
+  // ── AI Assistant: "Draft reply with AI" for the open message ──
+  const aiAutoDraftOn = $derived.by(() => {
+    void $aiConfigVersion;
+    return aiFeatureOn($currentAccount || Local.get('email'), 'autoDraft');
+  });
+  let aiDraftRequest: AbortController | null = null;
+
+  const aiDraftReply = async (msg) => {
+    if (!msg) return;
+    aiDraftRequest?.abort();
+    const request = new AbortController();
+    aiDraftRequest = request;
+    showToast('Writing a reply draft\u2026', 'info', {
+      duration: 0,
+      action: { label: 'Cancel', callback: () => request.abort() },
+    });
+    try {
+      const result = await draftReplyWithAssistant(msg, {
+        locked: $pgpLocked,
+        signal: request.signal,
+      });
+      if (aiDraftRequest !== request) return;
+      if (!result) mailboxView?.toasts?.dismiss?.();
+      else if (result.existing)
+        showToast('Opened the reply draft this message already has', 'info');
+      else showToast('Reply draft saved. Review it before you send.', 'success');
+    } catch (err) {
+      if (aiDraftRequest !== request) return;
+      if (isAiAbort(err)) mailboxView?.toasts?.dismiss?.();
+      else showToast(err instanceof AiError ? err.message : 'Could not draft a reply', 'error');
+    } finally {
+      if (aiDraftRequest === request) aiDraftRequest = null;
+    }
+  };
 
   const openDraftFromMessage = async (msg) => {
     if (!msg || !mailboxView?.composeModal?.open) return;
@@ -6716,6 +6814,7 @@
   // selection belong to the account left, and its list starts at the top.
   onMount(() => {
     const onAccountSwitched = () => {
+      aiDraftRequest?.abort();
       mobileSearchOpen = false;
       outboxSelected = false;
       selectedOutboxItem = null;
@@ -6724,8 +6823,14 @@
       collapseSidebarForMobile();
       tick().then(scrollMessageListToTop);
     };
+    // A reply being drafted by the AI Assistant stops when the app locks.
+    const onVaultLocked = () => aiDraftRequest?.abort();
     window.addEventListener('fe:account-switched', onAccountSwitched);
-    return () => window.removeEventListener('fe:account-switched', onAccountSwitched);
+    window.addEventListener('fe:vault-locked', onVaultLocked);
+    return () => {
+      window.removeEventListener('fe:account-switched', onAccountSwitched);
+      window.removeEventListener('fe:vault-locked', onVaultLocked);
+    };
   });
 
   const closeMobileOverlay = () => {
@@ -7242,13 +7347,13 @@
       class:invisible={!$messageBody}
       data-testid="message-format-bar"
     >
-      <span class="flex-1 text-muted-foreground">Shown as plain text.</span>
+      <span class="flex-1 text-muted-foreground">{$t('reader.shownPlain')}</span>
       <button
         type="button"
         class="inline-flex items-center justify-center px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
         onclick={showReaderFormatting}
       >
-        Show formatting
+        {$t('reader.showFormatting')}
       </button>
     </div>
   {:else if formatOverride?.format === 'html' && formatOverride.id === String($selectedMessage?.id ?? '')}
@@ -7257,13 +7362,13 @@
       class:invisible={!$messageBody}
       data-testid="message-format-bar"
     >
-      <span class="flex-1 text-muted-foreground">Shown with formatting.</span>
+      <span class="flex-1 text-muted-foreground">{$t('reader.shownFormatted')}</span>
       <button
         type="button"
         class="inline-flex items-center justify-center px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
         onclick={showReaderPlainText}
       >
-        Show plain text
+        {$t('reader.showPlain')}
       </button>
     </div>
   {/if}
@@ -7299,10 +7404,10 @@
   <button
     class="fe-band-button"
     type="button"
-    aria-label="Toggle sidebar"
+    aria-label={$t('actions.toggleSidebar')}
     data-testid="list-sidebar-toggle"
     aria-pressed={$sidebarOpen}
-    data-tooltip={$sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+    data-tooltip={$sidebarOpen ? $t('sidebar.hide') : $t('sidebar.show')}
     data-tooltip-position="bottom"
     onclick={toggleSidebar}
   >
@@ -7315,8 +7420,8 @@
     <span
       class="fe-band-status"
       role="status"
-      aria-label={$syncProgress.active ? 'Syncing' : 'Indexing'}
-      data-tooltip={$syncProgress.active ? 'Syncing' : 'Indexing'}
+      aria-label={$syncProgress.active ? $t('sidebar.syncing') : $t('sidebar.indexing')}
+      data-tooltip={$syncProgress.active ? $t('sidebar.syncing') : $t('sidebar.indexing')}
       data-tooltip-position="bottom"
     >
       <span class="h-3 w-3 animate-spin rounded-full border-2 border-border border-t-primary"
@@ -7327,8 +7432,8 @@
     <button
       class="fe-band-button"
       type="button"
-      aria-label="Compose"
-      data-tooltip={$withShortcut('Compose', 'new-message')}
+      aria-label={$t('actions.compose')}
+      data-tooltip={$withShortcut($t('actions.compose'), 'new-message')}
       data-tooltip-position="bottom"
       onclick={handleMobileCompose}
     >
@@ -7343,8 +7448,8 @@
     <Input
       type="search"
       class="pl-9 pr-8 h-9 bg-background"
-      placeholder="Search mail"
-      title={$withShortcut('Search mail', 'quick-filter')}
+      placeholder={$t('sidebar.searchMail')}
+      title={$withShortcut($t('sidebar.searchMail'), 'quick-filter')}
       value={$query}
       bind:ref={searchInputEl}
       onfocus={showSuggestions}
@@ -7403,7 +7508,7 @@
           role="status"
         >
           <WifiOff class="h-3.5 w-3.5 shrink-0" />
-          <span>You're offline. Cached messages are still available.</span>
+          <span>{$t('sidebar.offline')}</span>
           <button
             type="button"
             class="ml-1 underline hover:no-underline font-medium"
@@ -7417,7 +7522,7 @@
               }
             }}
           >
-            {checkingConnectivity ? 'Checking…' : 'Retry'}
+            {checkingConnectivity ? $t('common.checking') : $t('common.retry')}
           </button>
         </div>
       {/if}
@@ -7438,7 +7543,7 @@
             <button
               class={`inline-flex items-center justify-center h-11 w-11 hover:bg-accent transition-colors ${$sidebarOpen ? 'bg-accent' : ''}`}
               type="button"
-              aria-label="Toggle sidebar"
+              aria-label={$t('actions.toggleSidebar')}
               onclick={toggleSidebar}
             >
               <span
@@ -7448,7 +7553,7 @@
               </span>
             </button>
           </Tooltip.Trigger>
-          <Tooltip.Content side="bottom"><p>Toggle sidebar</p></Tooltip.Content>
+          <Tooltip.Content side="bottom"><p>{$t('actions.toggleSidebar')}</p></Tooltip.Content>
         </Tooltip.Root>
         <div class="flex items-center gap-3 flex-1">
           <!-- On phones, search lives in the dedicated full-screen overlay (the
@@ -7488,9 +7593,9 @@
               <button
                 class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                 type="button"
-                data-tooltip={$withShortcut('Compose', 'new-message')}
+                data-tooltip={$withShortcut($t('actions.compose'), 'new-message')}
                 data-tooltip-position="bottom"
-                aria-label="Compose"
+                aria-label={$t('actions.compose')}
                 data-testid="header-compose-button"
                 onclick={handleMobileCompose}
               >
@@ -7502,9 +7607,13 @@
                 <button
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
-                  data-tooltip={accountCapabilities.contacts ? 'Contacts' : 'Contacts (not set up)'}
+                  data-tooltip={accountCapabilities.contacts
+                    ? $t('nav.contacts')
+                    : $t('nav.contactsNotSetUp')}
                   data-tooltip-position="bottom"
-                  aria-label={accountCapabilities.contacts ? 'Contacts' : 'Contacts, not set up'}
+                  aria-label={accountCapabilities.contacts
+                    ? $t('nav.contacts')
+                    : $t('nav.contactsNotSetUpLabel')}
                   onclick={() => navigate('/contacts')}
                 >
                   <BookUser class="h-4.5 w-4.5" />
@@ -7512,9 +7621,13 @@
                 <button
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
-                  data-tooltip={accountCapabilities.calendar ? 'Calendar' : 'Calendar (not set up)'}
+                  data-tooltip={accountCapabilities.calendar
+                    ? $t('nav.calendar')
+                    : $t('nav.calendarNotSetUp')}
                   data-tooltip-position="bottom"
-                  aria-label={accountCapabilities.calendar ? 'Calendar' : 'Calendar, not set up'}
+                  aria-label={accountCapabilities.calendar
+                    ? $t('nav.calendar')
+                    : $t('nav.calendarNotSetUpLabel')}
                   onclick={() => navigate('/calendar')}
                 >
                   <CalendarIcon class="h-4.5 w-4.5" />
@@ -7522,9 +7635,13 @@
                 <button
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
-                  data-tooltip={accountCapabilities.calendar ? 'Tasks' : 'Tasks (not set up)'}
+                  data-tooltip={accountCapabilities.calendar
+                    ? $t('nav.tasks')
+                    : $t('nav.tasksNotSetUp')}
                   data-tooltip-position="bottom"
-                  aria-label={accountCapabilities.calendar ? 'Tasks' : 'Tasks, not set up'}
+                  aria-label={accountCapabilities.calendar
+                    ? $t('nav.tasks')
+                    : $t('nav.tasksNotSetUpLabel')}
                   onclick={() => navigate('/calendar#tasks')}
                 >
                   <ListTodo class="h-4.5 w-4.5" />
@@ -7532,19 +7649,25 @@
                 <button
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
-                  data-tooltip="Settings"
+                  data-tooltip={$t('actions.settings')}
                   data-tooltip-position="bottom"
-                  aria-label="Settings"
+                  aria-label={$t('actions.settings')}
                   onclick={() => navigate('/mailbox/settings')}
                 >
                   <SettingsIcon class="h-4.5 w-4.5" />
                 </button>
+                <LanguagePicker
+                  class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                  tooltipPosition="bottom"
+                  side="bottom"
+                  testId="header-language"
+                />
                 <button
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
-                  data-tooltip={isDarkMode ? 'Light mode' : 'Dark mode'}
+                  data-tooltip={isDarkMode ? $t('nav.lightMode') : $t('nav.darkMode')}
                   data-tooltip-position="bottom"
-                  aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                  aria-label={isDarkMode ? $t('nav.switchToLight') : $t('nav.switchToDark')}
                   onclick={toggleTheme}
                 >
                   {#if isDarkMode}
@@ -7557,9 +7680,9 @@
                   <button
                     class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                     type="button"
-                    data-tooltip="Lock app"
+                    data-tooltip={$t('nav.lockApp')}
                     data-tooltip-position="bottom"
-                    aria-label="Lock app"
+                    aria-label={$t('nav.lockApp')}
                     onclick={() => window.dispatchEvent(new CustomEvent('fe:lock-app'))}
                   >
                     <Lock class="h-4.5 w-4.5" />
@@ -7572,9 +7695,9 @@
                 <button
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
-                  data-tooltip="Lock app"
+                  data-tooltip={$t('nav.lockApp')}
                   data-tooltip-position="bottom"
-                  aria-label="Lock app"
+                  aria-label={$t('nav.lockApp')}
                   onclick={() => window.dispatchEvent(new CustomEvent('fe:lock-app'))}
                 >
                   <Lock class="h-4.5 w-4.5" />
@@ -7583,16 +7706,16 @@
               <button
                 class="inline-flex items-center justify-center p-1.5 hover:bg-accent transition-colors"
                 type="button"
-                data-tooltip="Profile"
+                data-tooltip={$t('nav.profile')}
                 data-tooltip-position="bottom"
-                aria-label="Profile"
+                aria-label={$t('nav.profile')}
                 onclick={() => navigate('/mailbox/profile')}
               >
                 <span
                   class="w-9 h-9 rounded-full flex items-center justify-center bg-muted border border-border text-sm font-semibold overflow-hidden"
                 >
                   {#if $profileImageStore}
-                    <img src={$profileImageStore} alt="Profile" />
+                    <img src={$profileImageStore} alt={$t('nav.profile')} />
                   {:else if profileInitials}
                     <span class="tracking-wide">{profileInitials}</span>
                   {:else}
@@ -7660,6 +7783,10 @@
               currentPhoto={$profileImageStore}
               storage={accountRailStorage}
               {dragRegion}
+              unified={$unifiedAvailable
+                ? { unread: unifiedUnreadCount, open: $unifiedOpen }
+                : undefined}
+              onUnified={() => ($unifiedOpen ? closeUnified() : showUnified())}
               onSwitch={(email) => {
                 const account = ($accounts || []).find(
                   (a: { email?: string }) => a?.email === email,
@@ -7691,7 +7818,7 @@
                 onclick={() => mailboxView?.composeModal?.open?.()}
               >
                 <Pencil class="h-4 w-4" />
-                <span>Compose</span>
+                <span>{$t('actions.compose')}</span>
               </Button>
             </div>
 
@@ -7732,6 +7859,32 @@
                   class="fe-account-menu absolute z-50 mt-1 min-w-[160px] border border-border bg-popover p-1 shadow-md"
                   style="min-width: 100%; width: 100%; left: 0; right: auto"
                 >
+                  {#if $unifiedAvailable}
+                    <!-- Above the accounts, as on the account rail. -->
+                    <button
+                      type="button"
+                      class={`flex items-center w-full px-3 py-2 text-sm transition-colors ${$unifiedOpen ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'}`}
+                      aria-pressed={$unifiedOpen}
+                      data-testid="account-menu-unified"
+                      onclick={() => {
+                        mailboxView?.toggleAccountMenu?.();
+                        showUnified();
+                      }}
+                    >
+                      <Mails class="h-4.5 w-4.5 mr-2 shrink-0" />
+                      <span>All inboxes</span>
+                      {#if unifiedUnreadCount > 0}
+                        <span
+                          class="ml-auto text-xs font-semibold tabular-nums"
+                          aria-label={`${unifiedUnreadCount} unread`}
+                          data-testid="account-menu-unified-badge"
+                        >
+                          {unifiedUnreadCount > 99 ? '99+' : unifiedUnreadCount}
+                        </span>
+                      {/if}
+                    </button>
+                    <div class="my-1 h-px bg-border"></div>
+                  {/if}
                   {#if $accounts.length > 1}
                     <div
                       style="
@@ -7743,7 +7896,7 @@
                   opacity: 0.7;
                 "
                     >
-                      Accounts
+                      {$t('nav.accounts')}
                     </div>
                     {#each $accounts as acct}
                       <button
@@ -7770,10 +7923,10 @@
                     >
                       {#if isDarkMode}
                         <Sun class="h-4.5 w-4.5 mr-2 shrink-0" />
-                        <span>Light mode</span>
+                        <span>{$t('nav.lightMode')}</span>
                       {:else}
                         <Moon class="h-4.5 w-4.5 mr-2 shrink-0" />
-                        <span>Dark mode</span>
+                        <span>{$t('nav.darkMode')}</span>
                       {/if}
                     </button>
                     <button
@@ -7786,7 +7939,7 @@
                       }}
                     >
                       <User class="h-4.5 w-4.5 mr-2 shrink-0" />
-                      <span>Profile</span>
+                      <span>{$t('nav.profile')}</span>
                     </button>
                     {#if lockUiVisible}
                       <button
@@ -7795,7 +7948,7 @@
                         onclick={() => window.dispatchEvent(new CustomEvent('fe:lock-app'))}
                       >
                         <Lock class="h-4.5 w-4.5 mr-2 shrink-0" />
-                        <span>Lock app</span>
+                        <span>{$t('nav.lockApp')}</span>
                       </button>
                     {/if}
                     <div class="my-1 h-px bg-border"></div>
@@ -7806,7 +7959,7 @@
                     onclick={() => mailboxView?.addAccount?.()}
                   >
                     <Plus class="h-4.5 w-4.5 mr-2 shrink-0" />
-                    <span>Add account</span>
+                    <span>{$t('nav.addAccount')}</span>
                   </button>
                   <div class="my-1 h-px bg-border"></div>
                   <button
@@ -7826,11 +7979,11 @@
                 <!-- Layout preview: the folder list gets a heading, and New
                      folder is the + on it, as in a desktop sidebar. -->
                 <div class="fe-sidebar-heading">
-                  <span>Folders</span>
+                  <span>{$t('sidebar.folders')}</span>
                   <button
                     type="button"
-                    aria-label="New folder"
-                    data-tooltip="New folder"
+                    aria-label={$t('sidebar.newFolder')}
+                    data-tooltip={$t('sidebar.newFolder')}
                     data-tooltip-position="left"
                     data-testid="sidebar-new-folder"
                     onclick={handleCreateRootFolder}
@@ -7843,7 +7996,7 @@
                 class="space-y-0.5 p-2"
                 data-testid="folder-list"
                 role="tree"
-                aria-label="Folders"
+                aria-label={$t('sidebar.folders')}
               >
                 {#each visibleFolders as folder}
                   <li
@@ -7889,7 +8042,9 @@
                               e.stopPropagation();
                               toggleFolderExpansion(folder.path);
                             }}
-                            aria-label={$expandedFolders.has(folder.path) ? 'Collapse' : 'Expand'}
+                            aria-label={$expandedFolders.has(folder.path)
+                              ? $t('common.collapse')
+                              : $t('common.expand')}
                           >
                             <ChevronRight
                               class={`h-3.5 w-3.5 transition-transform ${$expandedFolders.has(folder.path) ? 'rotate-90' : ''}`}
@@ -7901,19 +8056,19 @@
                           this={getFolderIcon(folder)}
                           class="h-5 w-5 text-fg-link shrink-0"
                         />
-                        <span class="truncate text-sm">{folder.name || folder.path}</span>
+                        <span class="truncate text-sm">{folderDisplayName(folder, $locale)}</span>
                       </span>
 
                       {#if folder.count}
                         <span
                           class="fe-folder-count inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-primary/10 text-fg-link"
-                          data-tooltip={`${folder.count} unread`}
+                          data-tooltip={$t('sidebar.unreadCount', { count: folder.count })}
                           data-tooltip-position="left"
                         >
                           {folder.count}
                         </span>
                         <!-- Outside the badge, so the badge text stays the bare count. -->
-                        <span class="sr-only">unread</span>
+                        <span class="sr-only">{$t('sidebar.unread')}</span>
                       {/if}
                     </button>
                   </li>
@@ -7936,7 +8091,7 @@
                     >
                       <span class="flex items-center gap-2 min-w-0 flex-1">
                         <Star class="h-5 w-5 text-fg-link shrink-0" />
-                        <span class="truncate text-sm">Starred</span>
+                        <span class="truncate text-sm">{$t('folders.starred')}</span>
                       </span>
                     </button>
                   </li>
@@ -7960,7 +8115,7 @@
                       {:else}
                         <Send class="h-5 w-5 text-fg-link shrink-0" />
                       {/if}
-                      <span class="truncate text-sm">Outbox</span>
+                      <span class="truncate text-sm">{$t('folders.outbox')}</span>
                       {#if $outboxProcessing}
                         <span
                           class="ml-1 h-3 w-3 animate-spin rounded-full border-2 border-border border-t-primary"
@@ -7983,11 +8138,11 @@
                      filter the toolbar's label menu sets, so the two always
                      agree. -->
                 <div class="fe-sidebar-heading fe-sidebar-heading-labels">
-                  <span>Labels</span>
+                  <span>{$t('sidebar.labels')}</span>
                   <button
                     type="button"
-                    aria-label="New label"
-                    data-tooltip="New label"
+                    aria-label={$t('sidebar.newLabel')}
+                    data-tooltip={$t('sidebar.newLabel')}
                     data-tooltip-position="left"
                     data-testid="sidebar-new-label"
                     onclick={openLabelModal}
@@ -7995,7 +8150,11 @@
                     <Plus class="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <ul class="fe-sidebar-labels" aria-label="Labels" data-testid="sidebar-labels">
+                <ul
+                  class="fe-sidebar-labels"
+                  aria-label={$t('sidebar.labels')}
+                  data-testid="sidebar-labels"
+                >
                   {#each availableLabelsFromStore as label (getLabelId(label))}
                     {@const labelId = getLabelId(label)}
                     {@const active = ($filterByLabel || []).includes(labelId)}
@@ -8016,7 +8175,7 @@
                         type="button"
                         class="fe-sidebar-label-edit"
                         aria-label={`Edit label ${label.name || labelId}`}
-                        data-tooltip="Edit label"
+                        data-tooltip={$t('sidebar.editLabel')}
                         data-tooltip-position="left"
                         onclick={() => openEditLabelModal(label)}
                       >
@@ -8057,7 +8216,7 @@
                   {$syncProgress.current.toLocaleString()} of {$syncProgress.total.toLocaleString()}
                   messages
                 </p>
-                <p class="text-muted-foreground">Search covers the mail synced so far.</p>
+                <p class="text-muted-foreground">{$t('sidebar.searchScope')}</p>
               </div>
             {/if}
             <!-- Collapsible sidebar bottom -->
@@ -8070,12 +8229,14 @@
                 type="button"
                 class="flex items-center justify-between gap-2 w-full px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
                 onclick={toggleSidebarBottom}
-                title={sidebarBottomCollapsed ? 'Expand sidebar tools' : 'Collapse sidebar tools'}
+                title={sidebarBottomCollapsed
+                  ? $t('sidebar.expandTools')
+                  : $t('sidebar.collapseTools')}
                 aria-expanded={!sidebarBottomCollapsed}
               >
                 <span class="flex items-center gap-2">
                   <MoreHorizontal class="h-4 w-4" />
-                  <span>More</span>
+                  <span>{$t('common.more')}</span>
                 </span>
                 <ChevronDown
                   class={`h-3 w-3 transition-transform ${sidebarBottomCollapsed ? '-rotate-90' : ''}`}
@@ -8087,10 +8248,10 @@
                     type="button"
                     class="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
                     onclick={handleCreateRootFolder}
-                    title="Create new folder"
+                    title={$t('sidebar.createFolder')}
                   >
                     <FolderPlus class="h-4 w-4" />
-                    <span>New Folder</span>
+                    <span>{$t('sidebar.newFolderTitle')}</span>
                   </button>
                   <button
                     type="button"
@@ -8102,7 +8263,7 @@
                     }}
                   >
                     <BookUser class="h-4 w-4" />
-                    <span>Contacts</span>
+                    <span>{$t('nav.contacts')}</span>
                   </button>
                   <button
                     type="button"
@@ -8114,7 +8275,7 @@
                     }}
                   >
                     <CalendarIcon class="h-4 w-4" />
-                    <span>Calendar</span>
+                    <span>{$t('nav.calendar')}</span>
                   </button>
                   <button
                     type="button"
@@ -8126,7 +8287,7 @@
                     }}
                   >
                     <ListTodo class="h-4 w-4" />
-                    <span>Tasks</span>
+                    <span>{$t('nav.tasks')}</span>
                   </button>
                   <button
                     type="button"
@@ -8138,17 +8299,17 @@
                     }}
                   >
                     <SettingsIcon class="h-4 w-4" />
-                    <span>Settings</span>
+                    <span>{$t('actions.settings')}</span>
                   </button>
                   {#if lockUiVisible}
                     <button
                       type="button"
                       class="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-                      aria-label="Lock app"
+                      aria-label={$t('nav.lockApp')}
                       onclick={() => window.dispatchEvent(new CustomEvent('fe:lock-app'))}
                     >
                       <Lock class="h-4 w-4" />
-                      <span>Lock</span>
+                      <span>{$t('nav.lock')}</span>
                     </button>
                   {/if}
                 </div>
@@ -8163,12 +8324,12 @@
                 target={noBillingLink ? undefined : '_blank'}
                 rel={noBillingLink ? undefined : 'noopener noreferrer'}
                 class={`block px-3 pb-3 mx-2 mb-2 ${noBillingLink ? '' : 'hover:bg-accent/50 transition-colors'}`}
-                title={noBillingLink ? undefined : 'Manage billing and storage'}
+                title={noBillingLink ? undefined : $t('sidebar.manageBilling')}
                 data-testid="sidebar-storage"
                 data-nearly-full={storageNearlyFull ? 'true' : undefined}
               >
                 <div class="flex items-center justify-between text-xs text-muted-foreground mb-1">
-                  <small>Storage</small>
+                  <small>{$t('sidebar.storage')}</small>
                   <small>{storagePercent()}%</small>
                 </div>
                 <div class="h-1.5 w-full bg-secondary rounded-full overflow-hidden">
@@ -8182,18 +8343,25 @@
                 </small>
               </svelte:element>
             {/if}
-            <!-- Sidebar resize handle (inside aside to avoid grid layout issues) -->
+          </aside>
+          <!-- Sidebar resize handle: centred on the sidebar's right edge, as
+               the handle beside the reader is on its line. Beside the
+               sidebar and not inside it, where the half over the edge was
+               cut off (the sidebar scrolls); placed by the sidebar's width,
+               it takes no column of the grid. -->
+          {#if $sidebarOpen}
             <button
               type="button"
               class="fe-sidebar-resizer"
               class:fe-sidebar-resizer-active={isSidebarResizing}
+              style={`left:${(nativeShell ? 64 : 0) + sidebarWidth - 6.5}px`}
               onmousedown={startSidebarResize}
               onkeydown={handleSidebarResizerKeydown}
-              aria-label="Resize sidebar"
-              title="Drag to resize sidebar"
+              aria-label={$t('sidebar.resize')}
+              title={$t('sidebar.dragResize')}
               tabindex="0"
             ></button>
-          </aside>
+          {/if}
 
           <section
             class="fe-messages"
@@ -8201,7 +8369,16 @@
             bind:this={messagesPaneEl}
             inert={$mobileReader && viewportWidth <= DRAWER_MAX_WIDTH}
             data-testid="message-list-pane"
+            data-unified={$unifiedOpen ? '' : undefined}
           >
+            {#if $unifiedOpen}
+              <!-- All inboxes takes the list's place; the reader stays. -->
+              <UnifiedInbox
+                leading={nativeShell ? sidebarToggle : undefined}
+                {dragRegion}
+                onSettings={() => navigate('/mailbox/settings#general')}
+              />
+            {/if}
             {#if nativeShell}
               <!-- Layout preview: the list's own header band replaces the top
                    bar. Sidebar toggle, search, and compose while the sidebar
@@ -8252,9 +8429,13 @@
                       class={`fe-list-action inline-flex items-center justify-center h-11 w-11 transition-colors disabled:opacity-40 disabled:pointer-events-none ${allSelected ? 'bg-accent text-fg-link' : selectionMode ? 'bg-accent/50 text-accent-foreground' : 'hover:bg-accent hover:text-accent-foreground'}`}
                       type="button"
                       disabled={!listHasRows}
-                      data-tooltip={selectedIdSet.size ? 'Deselect all' : 'Select all'}
+                      data-tooltip={selectedIdSet.size
+                        ? $t('list.deselectAll')
+                        : $t('list.selectAll')}
                       data-tooltip-position="bottom"
-                      aria-label={selectedIdSet.size ? 'Deselect all' : 'Select all'}
+                      aria-label={selectedIdSet.size
+                        ? $t('list.deselectAll')
+                        : $t('list.selectAll')}
                       aria-pressed={allSelected}
                       data-testid="select-all"
                       onclick={() =>
@@ -8268,9 +8449,9 @@
                   <button
                     class="fe-list-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                     type="button"
-                    data-tooltip={$withShortcut('Refresh', 'refresh')}
+                    data-tooltip={$withShortcut($t('actions.refresh'), 'refresh')}
                     data-tooltip-position="bottom"
-                    aria-label="Refresh"
+                    aria-label={$t('actions.refresh')}
                     onclick={handleRefreshClick}
                   >
                     <RefreshCw class={`h-5 w-5 ${refreshAnimating ? 'animate-spin' : ''}`} />
@@ -8279,9 +8460,9 @@
                     <button
                       class="fe-list-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent hidden sm:inline-flex"
                       type="button"
-                      data-tooltip={cardView ? 'Switch to classic view' : 'Switch to card view'}
+                      data-tooltip={cardView ? $t('list.classicView') : $t('list.cardView')}
                       data-tooltip-position="bottom"
-                      aria-label={cardView ? 'Switch to classic view' : 'Switch to card view'}
+                      aria-label={cardView ? $t('list.classicView') : $t('list.cardView')}
                       onclick={toggleCardView}
                     >
                       {#if cardView}
@@ -8295,7 +8476,7 @@
                     <button
                       class="fe-list-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                       type="button"
-                      aria-label="Sort"
+                      aria-label={$t('list.sort')}
                       aria-expanded={sortMenuOpen}
                       data-tooltip={`Sort: ${getSortLabel($sortOrder)}`}
                       data-tooltip-position="bottom"
@@ -8311,7 +8492,7 @@
                         <div
                           class="px-2 py-1 text-xs font-medium text-muted-foreground uppercase tracking-wider"
                         >
-                          Sort by
+                          {$t('list.sortBy')}
                         </div>
                         {#each sortOptions as option}
                           <button
@@ -8338,7 +8519,7 @@
                             sortMenuOpen = false;
                           }}
                         >
-                          Reset to default
+                          {$t('list.resetDefault')}
                         </button>
                       </div>
                     {/if}
@@ -8347,9 +8528,9 @@
                     <button
                       class="fe-list-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                       type="button"
-                      aria-label="Labels"
+                      aria-label={$t('sidebar.labels')}
                       aria-expanded={labelMenuOpen}
-                      data-tooltip="Labels"
+                      data-tooltip={$t('sidebar.labels')}
                       data-tooltip-position="bottom"
                       onclick={() => (labelMenuOpen = !labelMenuOpen)}
                     >
@@ -8363,10 +8544,12 @@
                         <div
                           class="px-2 py-1 text-xs font-medium text-muted-foreground uppercase tracking-wider"
                         >
-                          Apply label
+                          {$t('list.applyLabel')}
                         </div>
                         {#if !availableLabelsFromStore.length}
-                          <div class="px-3 py-2 text-sm text-muted-foreground">No labels yet.</div>
+                          <div class="px-3 py-2 text-sm text-muted-foreground">
+                            {$t('list.noLabels')}
+                          </div>
                         {/if}
                         {#each availableLabelsFromStore as label}
                           {#if label}
@@ -8402,7 +8585,7 @@
                             class="w-2.5 h-2.5 rounded-full shrink-0"
                             style={`background:${labelFormColor || labelPalette[0]}`}
                           ></span>
-                          <span>Create new label</span>
+                          <span>{$t('sidebar.createLabel')}</span>
                         </button>
                       </div>
                     {/if}
@@ -8411,7 +8594,7 @@
                     <button
                       class="fe-list-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                       type="button"
-                      aria-label="Filters"
+                      aria-label={$t('actions.filters')}
                       aria-expanded={$showFiltersStore}
                       data-tooltip={filterLabel}
                       data-tooltip-position="bottom"
@@ -8430,7 +8613,7 @@
                           aria-pressed={$unreadOnly}
                           onclick={() => setUnreadOnly(!$unreadOnly)}
                         >
-                          <span>Unread only</span>
+                          <span>{$t('filters.unreadOnly')}</span>
                           {#if $unreadOnly}<Check class="ml-auto h-4 w-4 shrink-0" />{/if}
                         </button>
                         <button
@@ -8439,7 +8622,7 @@
                           aria-pressed={$hasAttachmentsOnly}
                           onclick={() => setHasAttachmentsOnly(!$hasAttachmentsOnly)}
                         >
-                          <span>With attachments</span>
+                          <span>{$t('filters.withAttachments')}</span>
                           {#if $hasAttachmentsOnly}<Check class="ml-auto h-4 w-4 shrink-0" />{/if}
                         </button>
                         <button
@@ -8449,7 +8632,7 @@
                           aria-pressed={$starredOnly}
                           onclick={() => starredOnly.set(!$starredOnly)}
                         >
-                          <span>Starred</span>
+                          <span>{$t('folders.starred')}</span>
                           {#if $starredOnly}<Check class="ml-auto h-4 w-4 shrink-0" />{/if}
                         </button>
                         {#if availableLabelsFromStore && availableLabelsFromStore.length > 0}
@@ -8457,7 +8640,7 @@
                           <div
                             class="px-2 py-1 text-xs font-medium text-muted-foreground uppercase tracking-wider"
                           >
-                            Filter by label
+                            {$t('list.filterByLabel')}
                           </div>
                           {#each availableLabelsFromStore as label}
                             {#if label}
@@ -8489,7 +8672,7 @@
                           aria-pressed={$threadingEnabled}
                           onclick={toggleThreading}
                         >
-                          <span>Group as conversations</span>
+                          <span>{$t('list.groupConversations')}</span>
                           {#if $threadingEnabled}<Check class="ml-auto h-4 w-4 shrink-0" />{/if}
                         </button>
                         <div class="my-1 h-px bg-border"></div>
@@ -8504,7 +8687,7 @@
                             closeFilters();
                           }}
                         >
-                          Clear filters
+                          {$t('actions.clearFilters')}
                         </button>
                       </div>
                     {/if}
@@ -8516,12 +8699,12 @@
                   data-tauri-drag-region={dragRegion}
                 >
                   {outboxSelected
-                    ? 'Outbox'
+                    ? $t('folders.outbox')
                     : layoutPreview
                       ? selectedFolderLabel
                       : $selectedFolder}{#if layoutPreview && !outboxSelected && selectedFolderUnread > 0}
                     <span class="text-xs text-muted-foreground/60 ml-1">
-                      {selectedFolderUnread.toLocaleString()} unread
+                      {$t('sidebar.unreadCount', { count: selectedFolderUnread.toLocaleString() })}
                     </span>
                   {:else if selectedFolderTotalCount != null}
                     <span class="text-xs text-muted-foreground/60 ml-1">
@@ -8550,7 +8733,7 @@
                   disabled={emptyingFolder || !selectedFolderObject}
                   onclick={() => promptEmptyFolder(selectedFolderObject)}
                 >
-                  {emptyingFolder ? 'Emptying…' : 'Empty now'}
+                  {emptyingFolder ? $t('list.emptying') : $t('list.emptyNow')}
                 </button>
               </div>
             {/if}
@@ -8572,8 +8755,8 @@
                 <button
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
-                  aria-label="Clear selection"
-                  data-tooltip="Clear selection"
+                  aria-label={$t('list.clearSelection')}
+                  data-tooltip={$t('list.clearSelection')}
                   data-tooltip-position="bottom"
                   onclick={clearSelection}
                 >
@@ -8583,8 +8766,8 @@
                   <button
                     class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                     type="button"
-                    aria-label="Archive selected"
-                    data-tooltip={$withShortcut('Archive selected', 'archive')}
+                    aria-label={$t('bulk.archiveSelected')}
+                    data-tooltip={$withShortcut($t('bulk.archiveSelected'), 'archive')}
                     data-tooltip-position="bottom"
                     onclick={bulkArchive}
                   >
@@ -8595,8 +8778,8 @@
                   <button
                     class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                     type="button"
-                    aria-label="Report spam"
-                    data-tooltip={$withShortcut('Report spam', 'mark-junk')}
+                    aria-label={$t('list.reportSpam')}
+                    data-tooltip={$withShortcut($t('list.reportSpam'), 'mark-junk')}
                     data-tooltip-position="bottom"
                     onclick={bulkReportSpam}
                   >
@@ -8606,8 +8789,8 @@
                 <button
                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                   type="button"
-                  aria-label="Delete selected"
-                  data-tooltip={$withShortcut('Delete selected', 'delete')}
+                  aria-label={$t('bulk.deleteSelected')}
+                  data-tooltip={$withShortcut($t('bulk.deleteSelected'), 'delete')}
                   data-tooltip-position="bottom"
                   onclick={bulkDelete}
                 >
@@ -8619,8 +8802,8 @@
                   <button
                     class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                     type="button"
-                    aria-label="Mark selected as read"
-                    data-tooltip={$withShortcut('Mark selected as read', 'toggle-read')}
+                    aria-label={$t('list.markSelectedRead')}
+                    data-tooltip={$withShortcut($t('list.markSelectedRead'), 'toggle-read')}
                     data-tooltip-position="bottom"
                     onclick={bulkMarkAsRead}
                   >
@@ -8629,8 +8812,8 @@
                   <button
                     class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                     type="button"
-                    aria-label="Mark selected as unread"
-                    data-tooltip={$withShortcut('Mark selected as unread', 'toggle-read')}
+                    aria-label={$t('list.markSelectedUnread')}
+                    data-tooltip={$withShortcut($t('list.markSelectedUnread'), 'toggle-read')}
                     data-tooltip-position="bottom"
                     onclick={bulkMarkAsUnread}
                   >
@@ -8641,8 +8824,8 @@
                   <button
                     class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                     type="button"
-                    aria-label="Move selected"
-                    data-tooltip="Move selected"
+                    aria-label={$t('bulk.moveSelected')}
+                    data-tooltip={$t('bulk.moveSelected')}
                     data-tooltip-position="bottom"
                     onclick={() => {
                       bulkLabelOpen = false;
@@ -8687,8 +8870,8 @@
                     <div
                       class="flex flex-col items-center justify-center py-12 text-center text-muted-foreground"
                     >
-                      <p>No messages in outbox</p>
-                      <small>Messages queued for sending will appear here</small>
+                      <p>{$t('outbox.empty')}</p>
+                      <small>{$t('outbox.emptyHint')}</small>
                     </div>
                   {:else}
                     <ul class="fe-row-list divide-y divide-border">
@@ -8701,37 +8884,37 @@
                               {#if item.status === 'pending'}
                                 <span
                                   class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-state-caution/10 text-state-caution"
-                                  title="Pending"
+                                  title={$t('messages.pending')}
                                 >
-                                  Queued
+                                  {$t('outbox.queued')}
                                 </span>
                               {:else if item.status === 'scheduled'}
                                 <span
                                   class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-primary/10 text-fg-link"
-                                  title="Scheduled"
+                                  title={$t('outbox.scheduled')}
                                 >
                                   {formatScheduledTime(item.sendAt)}
                                 </span>
                               {:else if item.status === 'sending'}
                                 <span
                                   class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-primary/10 text-fg-link animate-pulse"
-                                  title="Sending"
+                                  title={$t('outbox.sending')}
                                 >
-                                  Sending...
+                                  {$t('outbox.sendingNow')}
                                 </span>
                               {:else if item.status === 'sent'}
                                 <span
                                   class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-state-success/10 text-state-success"
-                                  title="Sent"
+                                  title={$t('outbox.sent')}
                                 >
-                                  Sent
+                                  {$t('outbox.sent')}
                                 </span>
                               {:else if item.status === 'failed'}
                                 <span
                                   class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-destructive/10 text-destructive"
-                                  title="Failed"
+                                  title={$t('outbox.failed')}
                                 >
-                                  Failed
+                                  {$t('outbox.failed')}
                                 </span>
                               {/if}
                             </div>
@@ -8771,7 +8954,9 @@
                                 <button
                                   class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                                   type="button"
-                                  title={item.status === 'scheduled' ? 'Cancel' : 'Delete'}
+                                  title={item.status === 'scheduled'
+                                    ? $t('common.cancel')
+                                    : $t('actions.delete')}
                                   onclick={(e) => {
                                     e.stopPropagation();
                                     handleDeleteOutbox(item);
@@ -8850,7 +9035,7 @@
                     <div
                       class="fe-row-list divide-y divide-border"
                       role="listbox"
-                      aria-label="Conversations"
+                      aria-label={$t('list.conversations')}
                       aria-multiselectable="true"
                     >
                       {#each convList as conv (conv.id)}
@@ -8919,9 +9104,9 @@
                                   >
                                     <path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4" />
                                   </svg>
-                                  <span class="text-sm font-medium">Archive</span>
+                                  <span class="text-sm font-medium">{$t('actions.archive')}</span>
                                 {:else}
-                                  <span class="text-sm font-medium">Delete</span>
+                                  <span class="text-sm font-medium">{$t('actions.delete')}</span>
                                   <svg
                                     class="h-5 w-5 shrink-0"
                                     viewBox="0 0 24 24"
@@ -8990,7 +9175,7 @@
                                 style="background: {isChecked
                                   ? 'var(--primary)'
                                   : getAvatarColor(getConversationFromDisplay(conv))}"
-                                aria-label={isChecked ? 'Deselect' : 'Select'}
+                                aria-label={isChecked ? $t('common.deselect') : $t('common.select')}
                                 onmousedown={preventShiftTextSelection}
                                 onclick={(e) =>
                                   handleCheckboxClick(conv, e, $filteredConversations || [])}
@@ -9020,8 +9205,8 @@
                                       <span
                                         class="w-2 h-2 rounded-full bg-primary shrink-0"
                                         role="img"
-                                        aria-label="Unread"
-                                        data-tooltip="Unread"
+                                        aria-label={$t('list.unread')}
+                                        data-tooltip={$t('list.unread')}
                                         data-tooltip-position="right"
                                       ></span>
                                     {/if}
@@ -9088,7 +9273,7 @@
                                 class={`relative w-8 h-8 rounded flex items-center justify-center shrink-0 transition-colors ${isChecked ? 'text-fg-link' : 'text-muted-foreground hover:text-foreground'}`}
                                 class:hidden={rowCardView && !selectionMode}
                                 type="button"
-                                aria-label={isChecked ? 'Deselect' : 'Select'}
+                                aria-label={isChecked ? $t('common.deselect') : $t('common.select')}
                                 data-slot="checkbox"
                                 onmousedown={preventShiftTextSelection}
                                 onclick={(e) =>
@@ -9117,8 +9302,8 @@
                                         <span
                                           class="w-1.5 h-1.5 rounded-full bg-primary shrink-0"
                                           role="img"
-                                          aria-label="Unread"
-                                          data-tooltip="Unread"
+                                          aria-label={$t('list.unread')}
+                                          data-tooltip={$t('list.unread')}
                                           data-tooltip-position="right"
                                         ></span>
                                       {/if}
@@ -9213,8 +9398,8 @@
                                         <span
                                           class="w-1.5 h-1.5 rounded-full bg-primary shrink-0"
                                           role="img"
-                                          aria-label="Unread"
-                                          data-tooltip="Unread"
+                                          aria-label={$t('list.unread')}
+                                          data-tooltip={$t('list.unread')}
                                           data-tooltip-position="right"
                                         ></span>
                                       {/if}
@@ -9310,7 +9495,11 @@
                     <!-- Specification §6: the message list is a listbox. This
                          branch rendered bare articles with no container, so
                          there was nothing to carry the role. -->
-                    <div role="listbox" aria-label="Messages" aria-multiselectable="true">
+                    <div
+                      role="listbox"
+                      aria-label={$t('list.messages')}
+                      aria-multiselectable="true"
+                    >
                       {#each msgList as msg (msg.id)}
                         <!-- Per-row state, as in the conversation list. -->
                         {@const isChecked = selectedIdSet.has(msg.id)}
@@ -9363,7 +9552,7 @@
                               class={`relative w-8 h-8 rounded flex items-center justify-center shrink-0 transition-colors ${isChecked ? 'text-fg-link' : 'text-muted-foreground hover:text-foreground'}`}
                               class:hidden={rowCardView && !selectionMode}
                               type="button"
-                              aria-label={isChecked ? 'Deselect' : 'Select'}
+                              aria-label={isChecked ? $t('common.deselect') : $t('common.select')}
                               onmousedown={preventShiftTextSelection}
                               onclick={(e) =>
                                 handleCheckboxClick({ id: msg.id }, e, $filteredMessages || [])}
@@ -9385,8 +9574,8 @@
                                       <span
                                         class="w-1.5 h-1.5 rounded-full bg-primary shrink-0"
                                         role="img"
-                                        aria-label="Unread"
-                                        data-tooltip="Unread"
+                                        aria-label={$t('list.unread')}
+                                        data-tooltip={$t('list.unread')}
                                         data-tooltip-position="right"
                                       ></span>
                                     {/if}
@@ -9455,8 +9644,8 @@
                                       <span
                                         class="w-1.5 h-1.5 rounded-full bg-primary shrink-0"
                                         role="img"
-                                        aria-label="Unread"
-                                        data-tooltip="Unread"
+                                        aria-label={$t('list.unread')}
+                                        data-tooltip={$t('list.unread')}
                                         data-tooltip-position="right"
                                       ></span>
                                     {/if}
@@ -9536,9 +9725,11 @@
                   {:else if showEmptyState}
                     <div class="flex flex-col items-center justify-center py-16 text-center">
                       {#if $listError}
-                        <h3>Couldn't load this mailbox</h3>
+                        <h3>{$t('list.loadFailed')}</h3>
                         <p class="text-sm text-muted-foreground">{$listError}</p>
-                        <Button class="mt-4" size="sm" onclick={retryListLoad}>Retry</Button>
+                        <Button class="mt-4" size="sm" onclick={retryListLoad}>
+                          {$t('common.retry')}
+                        </Button>
                       {:else if $searchActiveStore}
                         <svg
                           class="h-12 w-12 text-muted-foreground mb-4"
@@ -9562,8 +9753,8 @@
                             stroke-width="2"
                           />
                         </svg>
-                        <h3>No results found</h3>
-                        <p>Try adjusting your search or filters</p>
+                        <h3>{$t('list.noResults')}</h3>
+                        <p>{$t('list.noResultsHint')}</p>
                         {#if $unreadOnly || $hasAttachmentsOnly || $starredOnly || ($filterByLabel && $filterByLabel.length)}
                           <button
                             type="button"
@@ -9575,7 +9766,7 @@
                               filterByLabel.set([]);
                             }}
                           >
-                            Clear filters
+                            {$t('actions.clearFilters')}
                           </button>
                         {/if}
                       {:else if $selectedFolder === 'INBOX'}
@@ -9600,10 +9791,10 @@
                               stroke-width="2"
                             />
                           </svg>
-                          <h3>Inbox Zero!</h3>
-                          <p>You're all caught up</p>
+                          <h3>{$t('list.inboxZero')}</h3>
+                          <p>{$t('list.caughtUp')}</p>
                         {:else}
-                          <h3 class="mb-4">Welcome to Forward Email</h3>
+                          <h3 class="mb-4">{$t('list.welcome')}</h3>
                         {/if}
                         <div class="w-full max-w-md px-4 text-left">
                           <GetStartedCard
@@ -9630,8 +9821,8 @@
                             stroke-width="2"
                           />
                         </svg>
-                        <h3>No drafts</h3>
-                        <p>Your draft messages will appear here</p>
+                        <h3>{$t('list.noDrafts')}</h3>
+                        <p>{$t('list.noDraftsHint')}</p>
                       {:else}
                         <svg
                           class="h-12 w-12 text-muted-foreground mb-4"
@@ -9645,8 +9836,8 @@
                             stroke-width="2"
                           />
                         </svg>
-                        <h3>No messages</h3>
-                        <p>This folder is empty</p>
+                        <h3>{$t('list.noMessages')}</h3>
+                        <p>{$t('list.emptyFolderHint')}</p>
                       {/if}
                     </div>
                   {/if}
@@ -9656,7 +9847,7 @@
                         class="inline-block h-3 w-3 animate-spin rounded-full border-2 border-border border-t-primary"
                         style="margin-right: 8px;"
                       ></span>
-                      Loading more...
+                      {$t('list.loadingMore')}
                     </div>
                   {/if}
                   <!-- Sentinel element for infinite scroll -->
@@ -9695,7 +9886,11 @@
                 onclick={contextToggleRead}
               >
                 <Eye class="h-4.5 w-4.5 mr-2" />
-                <span>{contextMenuMessage.is_unread ? 'Mark Read' : 'Mark Unread'}</span>
+                <span>
+                  {contextMenuMessage.is_unread
+                    ? $t('reader.markReadTitle')
+                    : $t('reader.markUnreadTitle')}
+                </span>
               </button>
               <button
                 type="button"
@@ -9709,8 +9904,8 @@
                 {/if}
                 <span>
                   {isMessageStarred(contextMenuConversation || contextMenuMessage)
-                    ? 'Unstar'
-                    : 'Star'}
+                    ? $t('reader.unstar')
+                    : $t('reader.star')}
                 </span>
               </button>
               <div class="my-1 h-px bg-border"></div>
@@ -9720,7 +9915,7 @@
                 onclick={contextReply}
               >
                 <Reply class="h-4.5 w-4.5 mr-2" />
-                <span>Reply</span>
+                <span>{$t('actions.reply')}</span>
               </button>
               <button
                 type="button"
@@ -9728,7 +9923,7 @@
                 onclick={contextForward}
               >
                 <Forward class="h-4.5 w-4.5 mr-2" />
-                <span>Forward</span>
+                <span>{$t('actions.forward')}</span>
               </button>
               <div class="my-1 h-px bg-border"></div>
               {#if isDraftMessage(contextMenuMessage)}
@@ -9738,7 +9933,7 @@
                   onclick={contextEditDraft}
                 >
                   <FileEdit class="h-4.5 w-4.5 mr-2" />
-                  <span>Edit draft</span>
+                  <span>{$t('reader.editDraft')}</span>
                 </button>
                 <div class="my-1 h-px bg-border"></div>
               {/if}
@@ -9748,7 +9943,7 @@
                 onclick={contextArchive}
               >
                 <Archive class="h-4.5 w-4.5 mr-2" />
-                <span>Archive</span>
+                <span>{$t('actions.archive')}</span>
               </button>
               <button
                 type="button"
@@ -9756,7 +9951,7 @@
                 onclick={contextDelete}
               >
                 <Trash2 class="h-4.5 w-4.5 mr-2" />
-                <span>Delete</span>
+                <span>{$t('actions.delete')}</span>
               </button>
               {#if !listIsSpamOrJunk && !listIsDraftFolder && !listIsSentFolder && !isDraftMessage(contextMenuMessage)}
                 <button
@@ -9765,7 +9960,7 @@
                   onclick={contextReportSpam}
                 >
                   <ShieldAlert class="h-4.5 w-4.5 mr-2" />
-                  <span>Report spam</span>
+                  <span>{$t('list.reportSpam')}</span>
                 </button>
               {/if}
               <div class="relative">
@@ -9777,7 +9972,7 @@
                   aria-disabled={!contextSubmenusEnabled}
                 >
                   <FolderInput class="h-4.5 w-4.5 mr-2" />
-                  <span class="flex-1 text-left">Move to…</span>
+                  <span class="flex-1 text-left">{$t('actions.moveTo')}</span>
                   {#if contextSubmenusEnabled}
                     <span aria-hidden="true" class="ml-auto">›</span>
                   {/if}
@@ -9813,7 +10008,7 @@
                   aria-disabled={!contextSubmenusEnabled}
                 >
                   <Tag class="h-4.5 w-4.5 mr-2" />
-                  <span class="flex-1 text-left">Label as…</span>
+                  <span class="flex-1 text-left">{$t('actions.labelAs')}</span>
                   {#if contextSubmenusEnabled}
                     <span aria-hidden="true" class="ml-auto">›</span>
                   {/if}
@@ -9830,7 +10025,9 @@
                     bind:this={contextLabelSubmenuEl}
                   >
                     {#if !availableLabelsFromStore.length}
-                      <div class="px-3 py-2 text-sm text-muted-foreground">No labels yet.</div>
+                      <div class="px-3 py-2 text-sm text-muted-foreground">
+                        {$t('list.noLabels')}
+                      </div>
                     {/if}
                     {#each availableLabelsFromStore as label}
                       {#if label}
@@ -9870,7 +10067,7 @@
                         class="w-2.5 h-2.5 rounded-full shrink-0"
                         style={`background:${labelFormColor || labelPalette[0]}`}
                       ></span>
-                      <span>New label</span>
+                      <span>{$t('sidebar.newLabel')}</span>
                     </button>
                   </div>
                 {/if}
@@ -9883,7 +10080,7 @@
               type="button"
               class="fe-vertical-resizer"
               class:fe-vertical-resizer-active={resizingVertical}
-              aria-label="Resize message and reader panes"
+              aria-label={$t('list.resizePanes')}
               onmousedown={startVerticalResize}
               onkeydown={(e) => {
                 if (e.key === 'ArrowLeft') {
@@ -9918,7 +10115,7 @@
                     <button
                       class="fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                       type="button"
-                      aria-label="Back"
+                      aria-label={$t('common.back')}
                       onclick={() => {
                         closeReaderFullscreen({ clearSelection: true });
                         selectedOutboxItem = null;
@@ -9936,11 +10133,11 @@
                   </div>
                   <div class="space-y-1 text-sm">
                     <div class="flex items-start gap-2">
-                      <span class="text-muted-foreground shrink-0">To:</span>
+                      <span class="text-muted-foreground shrink-0">{$t('reader.toLabel')}</span>
                       <span class="flex flex-wrap items-center gap-1">
                         <span
                           class="hover:underline cursor-pointer"
-                          data-tooltip="Click to copy"
+                          data-tooltip={$t('common.clickToCopy')}
                           role="button"
                           tabindex="0"
                           onclick={(e) => copyAddressValue(outboxRecipientsList, null, e)}
@@ -9983,13 +10180,13 @@
                     }`}
                   >
                     {selectedOutboxItem.status === 'pending'
-                      ? 'Queued'
+                      ? $t('outbox.queued')
                       : selectedOutboxItem.status === 'sending'
-                        ? 'Sending...'
+                        ? $t('outbox.sendingNow')
                         : selectedOutboxItem.status === 'sent'
-                          ? 'Sent'
+                          ? $t('outbox.sent')
                           : selectedOutboxItem.status === 'failed'
-                            ? 'Failed'
+                            ? $t('outbox.failed')
                             : selectedOutboxItem.status}
                   </span>
                   {#if selectedOutboxItem.status !== 'sending'}
@@ -9998,7 +10195,7 @@
                         <button
                           class="fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                           type="button"
-                          aria-label="Delete"
+                          aria-label={$t('actions.delete')}
                           onclick={() => {
                             handleDeleteOutbox(selectedOutboxItem);
                             selectedOutboxItem = null;
@@ -10011,7 +10208,7 @@
                           </svg>
                         </button>
                       </Tooltip.Trigger>
-                      <Tooltip.Content><p>Delete</p></Tooltip.Content>
+                      <Tooltip.Content><p>{$t('actions.delete')}</p></Tooltip.Content>
                     </Tooltip.Root>
                   {/if}
                 </div>
@@ -10027,7 +10224,7 @@
                         data-testid="outbox-retry"
                         onclick={() => retryFailedOutboxItem(selectedOutboxItem)}
                       >
-                        Try again
+                        {$t('common.tryAgain')}
                       </Button>
                     {/if}
                   </div>
@@ -10069,7 +10266,7 @@
                     }}
                   >
                     <Printer class="h-4 w-4" />
-                    <span>Print</span>
+                    <span>{$t('common.print')}</span>
                   </button>
                 {/snippet}
                 {#snippet quickActions(big: boolean)}
@@ -10083,10 +10280,12 @@
                         class={btn}
                         type="button"
                         data-testid="reader-header-reply"
-                        aria-label={isDefaultReplyAll() ? 'Reply All' : 'Reply'}
+                        aria-label={isDefaultReplyAll()
+                          ? $t('actions.replyAll')
+                          : $t('actions.reply')}
                         data-tooltip={isDefaultReplyAll()
-                          ? $withShortcut('Reply All', 'reply-all')
-                          : $withShortcut('Reply', 'reply')}
+                          ? $withShortcut($t('actions.replyAll'), 'reply-all')
+                          : $withShortcut($t('actions.reply'), 'reply')}
                         data-tooltip-position="bottom"
                         onclick={() =>
                           isDefaultReplyAll()
@@ -10098,7 +10297,7 @@
                         <Reply class={icon} />
                         {#if layoutPreview && !big}
                           <span class="fe-reader-reply-label">
-                            {isDefaultReplyAll() ? 'Reply All' : 'Reply'}
+                            {isDefaultReplyAll() ? $t('actions.replyAll') : $t('actions.reply')}
                           </span>
                         {/if}
                       </button>
@@ -10106,8 +10305,8 @@
                       <button
                         class={btn}
                         type="button"
-                        aria-label="Reply all"
-                        data-tooltip={$withShortcut('Reply all', 'reply-all')}
+                        aria-label={$t('reader.replyAll')}
+                        data-tooltip={$withShortcut($t('reader.replyAll'), 'reply-all')}
                         data-tooltip-position="bottom"
                         data-testid="reader-header-replyAll"
                         onclick={() => mailboxView?.replyAll?.($selectedMessage)}
@@ -10118,8 +10317,8 @@
                       <button
                         class={btn}
                         type="button"
-                        aria-label="Forward"
-                        data-tooltip={$withShortcut('Forward', 'forward')}
+                        aria-label={$t('actions.forward')}
+                        data-tooltip={$withShortcut($t('actions.forward'), 'forward')}
                         data-tooltip-position="bottom"
                         data-testid="reader-header-forward"
                         onclick={() => mailboxView?.forwardMessage?.($selectedMessage)}
@@ -10130,8 +10329,8 @@
                       <button
                         class={btn}
                         type="button"
-                        aria-label="Archive"
-                        data-tooltip={$withShortcut('Archive', 'archive')}
+                        aria-label={$t('actions.archive')}
+                        data-tooltip={$withShortcut($t('actions.archive'), 'archive')}
                         data-tooltip-position="bottom"
                         data-testid="reader-header-archive"
                         onclick={archiveFromReader}
@@ -10142,8 +10341,8 @@
                       <button
                         class={btn}
                         type="button"
-                        aria-label="Report spam"
-                        data-tooltip={$withShortcut('Report spam', 'mark-junk')}
+                        aria-label={$t('list.reportSpam')}
+                        data-tooltip={$withShortcut($t('list.reportSpam'), 'mark-junk')}
                         data-tooltip-position="bottom"
                         data-testid="reader-header-reportSpam"
                         onclick={reportSpamFromReader}
@@ -10154,9 +10353,13 @@
                       <button
                         class={btn}
                         type="button"
-                        aria-label={readerIsTrashFolder ? 'Delete permanently' : 'Delete'}
+                        aria-label={readerIsTrashFolder
+                          ? $t('contextMenu.permanentDelete')
+                          : $t('actions.delete')}
                         data-tooltip={$withShortcut(
-                          readerIsTrashFolder ? 'Delete permanently' : 'Delete',
+                          readerIsTrashFolder
+                            ? $t('contextMenu.permanentDelete')
+                            : $t('actions.delete'),
                           'delete',
                         )}
                         data-tooltip-position="bottom"
@@ -10169,9 +10372,13 @@
                       <button
                         class={btn}
                         type="button"
-                        aria-label={$selectedMessage?.is_unread ? 'Mark read' : 'Mark unread'}
+                        aria-label={$selectedMessage?.is_unread
+                          ? $t('actions.markRead')
+                          : $t('actions.markUnread')}
                         data-tooltip={$withShortcut(
-                          $selectedMessage?.is_unread ? 'Mark read' : 'Mark unread',
+                          $selectedMessage?.is_unread
+                            ? $t('actions.markRead')
+                            : $t('actions.markUnread'),
                           'toggle-read',
                         )}
                         data-tooltip-position="bottom"
@@ -10189,8 +10396,8 @@
                         <button
                           class={btn}
                           type="button"
-                          aria-label="Move to"
-                          data-tooltip="Move to"
+                          aria-label={$t('reader.moveTo')}
+                          data-tooltip={$t('reader.moveTo')}
                           data-tooltip-position="bottom"
                           data-testid="reader-header-move"
                           aria-haspopup="menu"
@@ -10236,9 +10443,13 @@
                       <button
                         class={btn}
                         type="button"
-                        aria-label={isMessageStarred($selectedMessage) ? 'Unstar' : 'Star'}
+                        aria-label={isMessageStarred($selectedMessage)
+                          ? $t('reader.unstar')
+                          : $t('reader.star')}
                         data-tooltip={$withShortcut(
-                          isMessageStarred($selectedMessage) ? 'Unstar' : 'Star',
+                          isMessageStarred($selectedMessage)
+                            ? $t('reader.unstar')
+                            : $t('reader.star'),
                           'star',
                         )}
                         data-tooltip-position="bottom"
@@ -10266,8 +10477,8 @@
                     <button
                       class="fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                       type="button"
-                      aria-label="Back to list"
-                      data-tooltip={$withShortcut('Back', 'back-to-list')}
+                      aria-label={$t('actions.backToList')}
+                      data-tooltip={$withShortcut($t('common.back'), 'back-to-list')}
                       data-tooltip-position="bottom"
                       onclick={() => closeReaderFullscreen({ clearSelection: true })}
                     >
@@ -10288,8 +10499,8 @@
                         <button
                           class="fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                           type="button"
-                          aria-label="Not spam"
-                          data-tooltip={$withShortcut('Not spam', 'mark-not-junk')}
+                          aria-label={$t('list.notSpam')}
+                          data-tooltip={$withShortcut($t('list.notSpam'), 'mark-not-junk')}
                           data-tooltip-position="bottom"
                           onclick={markNotSpam}
                         >
@@ -10322,6 +10533,7 @@
                         '@max-3xl:flex-col-reverse @max-3xl:items-stretch @max-3xl:gap-2',
                     ]}
                     data-fe-reader-band={layoutPreview && !readerTopBar ? '' : undefined}
+                    bind:clientWidth={readerHeadWidth}
                   >
                     <div class="flex-1 min-w-0">
                       <strong
@@ -10385,8 +10597,8 @@
                         <button
                           class="fe-reader-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground"
                           type="button"
-                          aria-label="Message actions"
-                          data-tooltip="Message actions"
+                          aria-label={$t('reader.messageActions')}
+                          data-tooltip={$t('reader.messageActions')}
                           data-tooltip-position="bottom"
                           onclick={() => {
                             actionMenuMobile = isMobileViewport();
@@ -10423,7 +10635,7 @@
                                 data-testid="action-menu-reply"
                               >
                                 <Reply class="h-4 w-4" />
-                                <span>Reply</span>
+                                <span>{$t('actions.reply')}</span>
                               </button>
                               <button
                                 type="button"
@@ -10434,8 +10646,22 @@
                                 }}
                               >
                                 <ReplyAll class="h-4 w-4" />
-                                <span>Reply all</span>
+                                <span>{$t('reader.replyAll')}</span>
                               </button>
+                              {#if aiAutoDraftOn}
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                  onclick={() => {
+                                    actionMenuOpen = false;
+                                    aiDraftReply($selectedMessage);
+                                  }}
+                                  data-testid="action-menu-ai-reply"
+                                >
+                                  <Sparkles class="h-4 w-4" />
+                                  <span>Draft reply with AI</span>
+                                </button>
+                              {/if}
                             {/if}
                             {#if canForward}
                               <button
@@ -10447,7 +10673,7 @@
                                 }}
                               >
                                 <Forward class="h-4 w-4" />
-                                <span>Forward</span>
+                                <span>{$t('actions.forward')}</span>
                               </button>
                             {/if}
                             {#if canEditDraft}
@@ -10460,7 +10686,7 @@
                                 }}
                               >
                                 <FileEdit class="h-4 w-4" />
-                                <span>Edit draft</span>
+                                <span>{$t('reader.editDraft')}</span>
                               </button>
                             {/if}
                             {#if canToggleRead}
@@ -10474,7 +10700,9 @@
                               >
                                 <Eye class="h-4 w-4" />
                                 <span>
-                                  {$selectedMessage.is_unread ? 'Mark Read' : 'Mark Unread'}
+                                  {$selectedMessage.is_unread
+                                    ? $t('reader.markReadTitle')
+                                    : $t('reader.markUnreadTitle')}
                                 </span>
                               </button>
                             {/if}
@@ -10491,7 +10719,11 @@
                               {:else}
                                 <StarOff class="h-4 w-4" />
                               {/if}
-                              <span>{isMessageStarred($selectedMessage) ? 'Unstar' : 'Star'}</span>
+                              <span>
+                                {isMessageStarred($selectedMessage)
+                                  ? $t('reader.unstar')
+                                  : $t('reader.star')}
+                              </span>
                             </button>
                             {#if showReaderMenuDivider}
                               <div class="my-1 h-px bg-border"></div>
@@ -10506,7 +10738,7 @@
                                 }}
                               >
                                 <Inbox class="h-4 w-4" />
-                                <span>Not spam</span>
+                                <span>{$t('list.notSpam')}</span>
                               </button>
                             {/if}
                             {#if canReportSpam}
@@ -10520,7 +10752,7 @@
                                 data-testid="action-menu-report-spam"
                               >
                                 <ShieldAlert class="h-4 w-4" />
-                                <span>Report spam</span>
+                                <span>{$t('list.reportSpam')}</span>
                               </button>
                             {/if}
                             {#if canReportSpam && normalizeEmail($selectedMessage.from || '')}
@@ -10534,7 +10766,7 @@
                                 data-testid="action-menu-block-sender"
                               >
                                 <UserX class="h-4 w-4" />
-                                <span>Block sender</span>
+                                <span>{$t('reader.blockSender')}</span>
                               </button>
                             {/if}
                             {#if canArchive}
@@ -10547,7 +10779,7 @@
                                 }}
                               >
                                 <Archive class="h-4 w-4" />
-                                <span>Archive</span>
+                                <span>{$t('actions.archive')}</span>
                               </button>
                             {/if}
                             <button
@@ -10559,7 +10791,7 @@
                               }}
                             >
                               <Trash2 class="h-4 w-4" />
-                              <span>Delete</span>
+                              <span>{$t('actions.delete')}</span>
                             </button>
                             {#if canDownloadOriginal}
                               <button
@@ -10571,7 +10803,7 @@
                                 }}
                               >
                                 <Download class="h-4 w-4" />
-                                <span>Download original</span>
+                                <span>{$t('reader.downloadOriginal')}</span>
                               </button>
                             {/if}
                             {#if canViewOriginal}
@@ -10584,7 +10816,7 @@
                                 }}
                               >
                                 <MailSearch class="h-4 w-4" />
-                                <span>View original</span>
+                                <span>{$t('reader.viewOriginal')}</span>
                               </button>
                             {/if}
                             {#if !actionMenuMobile}
@@ -10606,7 +10838,7 @@
                                 }}
                               >
                                 <FolderInput class="h-4 w-4" />
-                                <span class="flex-1 text-left">Move to…</span>
+                                <span class="flex-1 text-left">{$t('actions.moveTo')}</span>
                                 <ChevronRight
                                   class={`h-4 w-4 transition-transform ${actionMenuMobile ? (readerMoveOpen ? 'rotate-90' : '') : readerMoveMenuFlip ? 'rotate-180' : ''}`}
                                 />
@@ -10653,7 +10885,7 @@
                                 }}
                               >
                                 <Tag class="h-4 w-4" />
-                                <span class="flex-1 text-left">Label as…</span>
+                                <span class="flex-1 text-left">{$t('actions.labelAs')}</span>
                                 <ChevronRight
                                   class={`h-4 w-4 transition-transform ${actionMenuMobile ? (readerLabelMenuOpen ? 'rotate-90' : '') : readerLabelMenuFlip ? 'rotate-180' : ''}`}
                                 />
@@ -10699,7 +10931,7 @@
                                       class="w-2.5 h-2.5 rounded-full shrink-0"
                                       style={`background:${labelFormColor || labelPalette[0]}`}
                                     ></span>
-                                    <span>New label</span>
+                                    <span>{$t('sidebar.newLabel')}</span>
                                   </button>
                                 </div>
                               {/if}
@@ -10722,7 +10954,7 @@
                     <div class="flex items-start gap-3">
                       <div
                         class="font-medium cursor-pointer hover:text-fg-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        data-tooltip="Click to copy"
+                        data-tooltip={$t('common.clickToCopy')}
                         data-tooltip-position="bottom"
                         role="button"
                         tabindex="0"
@@ -10750,8 +10982,12 @@
                       <button
                         class="text-xs text-fg-link hover:underline cursor-pointer flex items-center gap-1"
                         type="button"
-                        aria-label={showEmailDetails ? 'Hide details' : 'Show details'}
-                        title={showEmailDetails ? 'Hide details' : 'Show details'}
+                        aria-label={showEmailDetails
+                          ? $t('reader.hideDetails')
+                          : $t('reader.showDetails')}
+                        title={showEmailDetails
+                          ? $t('reader.hideDetails')
+                          : $t('reader.showDetails')}
                         onclick={() => (showEmailDetails = !showEmailDetails)}
                       >
                         <svg
@@ -10772,10 +11008,12 @@
                     {#if showEmailDetails}
                       <div class="mt-3 p-3 bg-muted/50 text-sm space-y-1">
                         <div class="flex items-start gap-2">
-                          <span class="text-muted-foreground shrink-0 w-16">from:</span>
+                          <span class="text-muted-foreground shrink-0 w-16">
+                            {$t('reader.details.from')}
+                          </span>
                           <span
                             class="flex-1 break-all cursor-pointer hover:text-fg-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            data-tooltip="Click to copy"
+                            data-tooltip={$t('common.clickToCopy')}
                             role="button"
                             tabindex="0"
                             onclick={(e) =>
@@ -10797,11 +11035,13 @@
                           </span>
                         </div>
                         <div class="flex items-start gap-2">
-                          <span class="text-muted-foreground shrink-0 w-16">to:</span>
+                          <span class="text-muted-foreground shrink-0 w-16">
+                            {$t('reader.details.to')}
+                          </span>
                           <span class="flex-1 break-all">
                             <span
                               class="hover:underline cursor-pointer"
-                              data-tooltip="Click to copy"
+                              data-tooltip={$t('common.clickToCopy')}
                               role="button"
                               tabindex="0"
                               onclick={(e) =>
@@ -10836,11 +11076,13 @@
                         </div>
                         {#if ccList.length}
                           <div class="flex items-start gap-2">
-                            <span class="text-muted-foreground shrink-0 w-16">cc:</span>
+                            <span class="text-muted-foreground shrink-0 w-16">
+                              {$t('reader.details.cc')}
+                            </span>
                             <span class="flex-1 break-all">
                               <span
                                 class="hover:underline cursor-pointer"
-                                data-tooltip="Click to copy"
+                                data-tooltip={$t('common.clickToCopy')}
                                 role="button"
                                 tabindex="0"
                                 onclick={(e) => copyAddressValue(ccList, $selectedMessage.cc, e)}
@@ -10864,38 +11106,50 @@
                           </div>
                         {/if}
                         <div class="flex items-start gap-2">
-                          <span class="text-muted-foreground shrink-0 w-16">date:</span>
+                          <span class="text-muted-foreground shrink-0 w-16">
+                            {$t('reader.details.date')}
+                          </span>
                           <span class="flex-1 break-all" data-testid="reader-details-date">
                             {formatReaderDate(messageDate($selectedMessage))}
                           </span>
                         </div>
                         {#if $selectedMessage.size}
                           <div class="flex items-start gap-2" data-testid="reader-message-size">
-                            <span class="text-muted-foreground shrink-0 w-16">size:</span>
+                            <span class="text-muted-foreground shrink-0 w-16">
+                              {$t('reader.details.size')}
+                            </span>
                             <span class="flex-1">
                               {formatAttachmentSize($selectedMessage.size)}
                             </span>
                           </div>
                         {/if}
                         <div class="flex items-start gap-2">
-                          <span class="text-muted-foreground shrink-0 w-16">subject:</span>
+                          <span class="text-muted-foreground shrink-0 w-16">
+                            {$t('reader.details.subject')}
+                          </span>
                           <span class="flex-1 break-all">{$selectedMessage.subject}</span>
                         </div>
                         {#if getMailedBy($selectedMessage)}
                           <div class="flex items-start gap-2">
-                            <span class="text-muted-foreground shrink-0 w-16">mailed-by:</span>
+                            <span class="text-muted-foreground shrink-0 w-16">
+                              {$t('reader.details.mailedBy')}
+                            </span>
                             <span class="flex-1 break-all">{getMailedBy($selectedMessage)}</span>
                           </div>
                         {/if}
                         {#if getSignedBy($selectedMessage)}
                           <div class="flex items-start gap-2">
-                            <span class="text-muted-foreground shrink-0 w-16">signed-by:</span>
+                            <span class="text-muted-foreground shrink-0 w-16">
+                              {$t('reader.details.signedBy')}
+                            </span>
                             <span class="flex-1 break-all">{getSignedBy($selectedMessage)}</span>
                           </div>
                         {/if}
                         {#if getSecurityParts($selectedMessage).length}
                           <div class="flex items-start gap-2" data-testid="reader-security">
-                            <span class="text-muted-foreground shrink-0 w-16">security:</span>
+                            <span class="text-muted-foreground shrink-0 w-16">
+                              {$t('reader.details.security')}
+                            </span>
                             <span class="flex-1 break-words">
                               {#each getSecurityParts($selectedMessage) as part, index (part.label)}
                                 {#if index > 0}<span class="text-muted-foreground">
@@ -10920,10 +11174,12 @@
                     {:else}
                       {#if getReplyToList($selectedMessage).length}
                         <div class="flex items-center gap-2 mt-2 text-sm">
-                          <span class="text-muted-foreground shrink-0">Reply-To:</span>
+                          <span class="text-muted-foreground shrink-0">
+                            {$t('reader.replyToLabel')}
+                          </span>
                           <span
                             class="text-muted-foreground cursor-pointer hover:text-fg-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            data-tooltip="Click to copy"
+                            data-tooltip={$t('common.clickToCopy')}
                             role="button"
                             tabindex="0"
                             onclick={(e) =>
@@ -10944,11 +11200,11 @@
                         </div>
                       {/if}
                       <div class="flex items-start gap-2 text-sm">
-                        <span class="text-muted-foreground shrink-0">To:</span>
+                        <span class="text-muted-foreground shrink-0">{$t('reader.toLabel')}</span>
                         <span class="flex flex-wrap items-center gap-1">
                           <span
                             class="hover:underline cursor-pointer"
-                            data-tooltip="Click to copy"
+                            data-tooltip={$t('common.clickToCopy')}
                             role="button"
                             tabindex="0"
                             onclick={(e) =>
@@ -10983,11 +11239,11 @@
                       </div>
                       {#if ccList.length}
                         <div class="flex items-start gap-2 text-sm">
-                          <span class="text-muted-foreground shrink-0">Cc:</span>
+                          <span class="text-muted-foreground shrink-0">{$t('reader.ccLabel')}</span>
                           <span class="flex flex-wrap items-center gap-1">
                             <span
                               class="hover:underline cursor-pointer"
-                              data-tooltip="Click to copy"
+                              data-tooltip={$t('common.clickToCopy')}
                               role="button"
                               tabindex="0"
                               onclick={(e) => copyAddressValue(ccList, $selectedMessage.cc, e)}
@@ -11028,17 +11284,17 @@
                         type="button"
                         class="text-xs text-fg-link hover:underline cursor-pointer"
                         onclick={expandAllThreadMessages}
-                        title="Expand all messages"
+                        title={$t('reader.expandAllMessages')}
                       >
-                        Expand all
+                        {$t('reader.expandAll')}
                       </button>
                       <button
                         type="button"
                         class="text-xs text-fg-link hover:underline cursor-pointer"
                         onclick={collapseAllThreadMessages}
-                        title="Collapse all messages"
+                        title={$t('reader.collapseAllMessages')}
                       >
-                        Collapse all
+                        {$t('reader.collapseAll')}
                       </button>
                     </div>
                   </div>
@@ -11073,8 +11329,8 @@
                               <button
                                 type="button"
                                 class="inline-flex items-center justify-center h-8 w-8 shrink-0 hover:bg-accent hover:text-accent-foreground"
-                                aria-label="Reply to this message"
-                                data-tooltip={$withShortcut('Reply', 'reply')}
+                                aria-label={$t('reader.replyToMessage')}
+                                data-tooltip={$withShortcut($t('actions.reply'), 'reply')}
                                 data-tooltip-position="bottom"
                                 onclick={() => mailboxView?.replyTo?.(message)}
                               >
@@ -11083,8 +11339,8 @@
                               <button
                                 type="button"
                                 class="inline-flex items-center justify-center h-8 w-8 shrink-0 hover:bg-accent hover:text-accent-foreground"
-                                aria-label="Reply all to this message"
-                                data-tooltip={$withShortcut('Reply all', 'reply-all')}
+                                aria-label={$t('reader.replyAllToMessage')}
+                                data-tooltip={$withShortcut($t('reader.replyAll'), 'reply-all')}
                                 data-tooltip-position="bottom"
                                 onclick={() => mailboxView?.replyAll?.(message)}
                               >
@@ -11095,8 +11351,8 @@
                               <button
                                 type="button"
                                 class="inline-flex items-center justify-center h-8 w-8 shrink-0 hover:bg-accent hover:text-accent-foreground"
-                                aria-label="Forward this message"
-                                data-tooltip={$withShortcut('Forward', 'forward')}
+                                aria-label={$t('reader.forwardMessage')}
+                                data-tooltip={$withShortcut($t('actions.forward'), 'forward')}
                                 data-tooltip-position="bottom"
                                 onclick={() => mailboxView?.forwardMessage?.(message)}
                               >
@@ -11107,8 +11363,8 @@
                               <button
                                 type="button"
                                 class="inline-flex items-center justify-center h-8 w-8 shrink-0 hover:bg-accent hover:text-accent-foreground"
-                                aria-label="Delete this message"
-                                data-tooltip="Delete this message"
+                                aria-label={$t('reader.deleteMessage')}
+                                data-tooltip={$t('reader.deleteMessage')}
                                 data-tooltip-position="bottom"
                                 data-testid="thread-message-delete"
                                 onclick={() => void deleteThreadMessage(message)}
@@ -11152,7 +11408,7 @@
                                 >
                                   <Lock
                                     class="h-4.5 w-4.5 text-state-encrypted"
-                                    aria-label="Encrypted message"
+                                    aria-label={$t('reader.encrypted')}
                                   />
                                   <span class="flex-1">
                                     {$pgpHasKeys
@@ -11174,7 +11430,7 @@
                                         }
                                       }}
                                     >
-                                      Retry Decryption
+                                      {$t('reader.retryDecryption')}
                                     </button>
                                   {:else}
                                     <button
@@ -11182,7 +11438,7 @@
                                       class="inline-flex items-center justify-center px-3 py-1.5 text-sm bg-state-encrypted/20 hover:bg-state-encrypted/30 text-state-encrypted"
                                       onclick={() => navigate('/mailbox/settings#privacy')}
                                     >
-                                      Add PGP Key
+                                      {$t('reader.addPgpKey')}
                                     </button>
                                   {/if}
                                 </div>
@@ -11214,7 +11470,7 @@
                                         ? 's'
                                         : ''} blocked
                                     {:else}
-                                      Images blocked for your privacy
+                                      {$t('reader.imagesBlocked')}
                                     {/if}
                                   </span>
                                   <div style="display: flex; gap: 8px;">
@@ -11224,7 +11480,7 @@
                                         type="button"
                                         onclick={loadRemoteImages}
                                       >
-                                        Load Images
+                                        {$t('reader.loadImages')}
                                       </button>
                                       {#if $selectedMessage?.from}
                                         <button
@@ -11232,7 +11488,7 @@
                                           type="button"
                                           onclick={alwaysLoadRemoteImages}
                                         >
-                                          Always from this sender
+                                          {$t('reader.alwaysFromSender')}
                                         </button>
                                       {/if}
                                     {/if}
@@ -11241,9 +11497,9 @@
                                         class="inline-flex items-center justify-center px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
                                         type="button"
                                         onclick={loadAllIncludingPixels}
-                                        title="Not recommended: allows senders to track that you opened this email"
+                                        title={$t('reader.loadAllWarning')}
                                       >
-                                        Load All
+                                        {$t('reader.loadAll')}
                                       </button>
                                     {/if}
                                   </div>
@@ -11401,7 +11657,7 @@
                                       class="shrink-0 hover:text-foreground transition-colors cursor-pointer"
                                       onclick={() =>
                                         mailService.downloadAttachment(att, group.message)}
-                                      title="Download"
+                                      title={$t('common.download')}
                                     >
                                       <Download class="h-3.5 w-3.5" />
                                     </button>
@@ -11448,7 +11704,7 @@
                         >
                           <Lock
                             class="h-4.5 w-4.5 text-state-encrypted"
-                            aria-label="Encrypted message"
+                            aria-label={$t('reader.encrypted')}
                           />
                           <span class="flex-1">
                             {$pgpHasKeys
@@ -11470,7 +11726,7 @@
                                 }
                               }}
                             >
-                              Retry Decryption
+                              {$t('reader.retryDecryption')}
                             </button>
                           {:else}
                             <button
@@ -11478,7 +11734,7 @@
                               class="inline-flex items-center justify-center px-3 py-1.5 text-sm bg-state-encrypted/20 hover:bg-state-encrypted/30 text-state-encrypted"
                               onclick={() => navigate('/mailbox/settings#privacy')}
                             >
-                              Add PGP Key
+                              {$t('reader.addPgpKey')}
                             </button>
                           {/if}
                         </div>
@@ -11506,7 +11762,7 @@
                             {:else if $blockedImageCount > 0}
                               {$blockedImageCount} image{$blockedImageCount !== 1 ? 's' : ''} blocked
                             {:else}
-                              Images blocked for your privacy
+                              {$t('reader.imagesBlocked')}
                             {/if}
                           </span>
                           <div style="display: flex; gap: 8px;">
@@ -11516,7 +11772,7 @@
                                 type="button"
                                 onclick={loadRemoteImages}
                               >
-                                Load Images
+                                {$t('reader.loadImages')}
                               </button>
                               {#if $selectedMessage?.from}
                                 <button
@@ -11524,7 +11780,7 @@
                                   type="button"
                                   onclick={alwaysLoadRemoteImages}
                                 >
-                                  Always from this sender
+                                  {$t('reader.alwaysFromSender')}
                                 </button>
                               {/if}
                             {/if}
@@ -11533,9 +11789,9 @@
                                 class="inline-flex items-center justify-center px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
                                 type="button"
                                 onclick={loadAllIncludingPixels}
-                                title="Not recommended: allows senders to track that you opened this email"
+                                title={$t('reader.loadAllWarning')}
                               >
-                                Load All
+                                {$t('reader.loadAll')}
                               </button>
                             {/if}
                           </div>
@@ -11604,7 +11860,7 @@
                                   class="shrink-0 hover:text-foreground transition-colors cursor-pointer"
                                   onclick={() =>
                                     mailService.downloadAttachment(att, $selectedMessage)}
-                                  title="Download"
+                                  title={$t('common.download')}
                                 >
                                   <Download class="h-3.5 w-3.5" />
                                 </button>
@@ -11639,7 +11895,7 @@
                 </div>
               {:else}
                 <div class="px-3 py-2 text-sm text-muted-foreground">
-                  Select a message to preview.
+                  {$t('list.selectToPreview')}
                 </div>
               {/if}
             </section>
@@ -11705,7 +11961,7 @@
                   data-testid="confirm-dialog-cancel"
                   onclick={hideConfirmDialog}
                 >
-                  Cancel
+                  {$t('common.cancel')}
                 </button>
                 <button
                   class={confirmDialogDanger
@@ -11715,7 +11971,7 @@
                   data-testid="confirm-dialog-confirm"
                   onclick={confirmAction}
                 >
-                  Confirm
+                  {$t('common.confirm')}
                 </button>
               </div>
             </div>
@@ -11745,7 +12001,7 @@
                     type="button"
                     class="shrink-0 rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
                     onclick={() => stepImagePreview(-1)}
-                    aria-label="Previous image"
+                    aria-label={$t('reader.previousImage')}
                   >
                     <ChevronLeft class="h-5 w-5" />
                   </button>
@@ -11762,7 +12018,7 @@
                     type="button"
                     class="shrink-0 rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
                     onclick={() => stepImagePreview(1)}
-                    aria-label="Next image"
+                    aria-label={$t('reader.nextImage')}
                   >
                     <ChevronRight class="h-5 w-5" />
                   </button>
@@ -11783,7 +12039,7 @@
                   onclick={downloadPreviewImage}
                 >
                   <Download class="h-3.5 w-3.5" />
-                  Download
+                  {$t('common.download')}
                 </button>
               </Dialog.Footer>
             {/if}
@@ -11854,7 +12110,7 @@
             </Dialog.Header>
             <div class="py-4">
               <p class="text-muted-foreground">
-                Every message in this folder is permanently deleted. This cannot be undone.
+                {$t('reader.emptyFolderWarning')}
               </p>
             </div>
             <Dialog.Footer>
@@ -11863,10 +12119,10 @@
                 disabled={emptyingFolder}
                 onclick={() => (emptyFolderTarget = null)}
               >
-                Cancel
+                {$t('common.cancel')}
               </Button>
               <Button variant="destructive" disabled={emptyingFolder} onclick={confirmEmptyFolder}>
-                {emptyingFolder ? 'Emptying…' : 'Empty folder'}
+                {emptyingFolder ? $t('list.emptying') : $t('sidebar.emptyFolder')}
               </Button>
             </Dialog.Footer>
           </Dialog.Content>
@@ -11891,11 +12147,11 @@
         New mail from this address will go straight to {spamFolderName || 'Spam'}. This message
         moves there too.
       </p>
-      <p>The block is a filter: remove it in Settings, Filters to undo it.</p>
+      <p>{$t('reader.blockUndo')}</p>
     </div>
     <Dialog.Footer>
       <Button variant="ghost" disabled={blockingSender} onclick={() => (blockSenderTarget = null)}>
-        Cancel
+        {$t('common.cancel')}
       </Button>
       <Button
         variant="destructive"
@@ -11903,7 +12159,7 @@
         onclick={confirmBlockSender}
         data-testid="block-sender-confirm"
       >
-        {blockingSender ? 'Blocking…' : 'Block sender'}
+        {blockingSender ? $t('reader.blocking') : $t('reader.blockSender')}
       </Button>
     </Dialog.Footer>
   </Dialog.Content>
@@ -11913,6 +12169,9 @@
 {#if $selectedFolder === 'INBOX'}
   <MailtoPrompt account={$currentAccount || ''} />
 {/if}
+
+<!-- AI Assistant chat (draws nothing unless it is on for this account) -->
+<AiChatPanel account={$currentAccount || ''} />
 
 <style>
   /* Reader body while a message loads: the skeleton sits on top and the
@@ -12182,14 +12441,13 @@
     border-top: 1px solid var(--color-border);
   }
 
-  /* Wholly inside the sidebar's right edge, in its padding: hanging over the
-     edge made the sidebar scroll sideways. Always 12px to take hold of,
-     whatever the width of the split handle. */
+  /* On the sidebar's right edge, half to either side of it (placed by the
+     sidebar's width, Mailbox markup). Always 12px to take hold of, whatever
+     the width of the split handle. */
   .fe-sidebar-resizer {
     position: absolute;
     top: 0;
     bottom: 0;
-    right: 0;
     width: 12px;
     min-width: 12px;
     max-width: 12px;
@@ -12240,21 +12498,10 @@
     pointer-events: none;
   }
 
-  /* Its line lies on the sidebar's own border and shows when in use; its
-     grip sits just inside and always shows. These come after the rules
-     the two handles share, which would otherwise put the line and the grip
-     back in the middle of the handle, 6px short of the border. */
+  /* The sidebar's edge is its own border: the handle's line shows only
+     when in use, over that border. */
   .fe-sidebar-resizer::before {
-    left: auto;
-    right: 0;
-    transform: none;
     background: transparent;
-  }
-
-  .fe-sidebar-resizer::after {
-    left: auto;
-    right: 1px;
-    transform: translateY(-50%);
   }
 
   .fe-vertical-resizer:hover::before,

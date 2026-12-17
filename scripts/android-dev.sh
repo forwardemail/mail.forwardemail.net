@@ -141,6 +141,7 @@ fi
 node scripts/inject-android-mainactivity.cjs
 node scripts/configure-android-push.cjs
 node scripts/configure-mobile-camera.cjs
+node scripts/configure-android-mail-app.cjs
 node scripts/configure-mobile-display-name.cjs
 
 # ── Launch ─────────────────────────────────────────────────────────────────

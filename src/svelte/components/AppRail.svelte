@@ -2,13 +2,15 @@
   /**
    * Layout preview: the column at the far right of the mailbox, and of every
    * other page (PageRails). The app's sections at the top (SectionSwitcher),
-   * and the theme and Lock at the bottom, where the account menu used to hold
+   * and the language, the theme and Lock at the bottom, where the account menu used to hold
    * them.
    */
   import Lock from '@lucide/svelte/icons/lock';
   import Moon from '@lucide/svelte/icons/moon';
   import Sun from '@lucide/svelte/icons/sun';
   import SectionSwitcher from './SectionSwitcher.svelte';
+  import LanguagePicker from './LanguagePicker.svelte';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     /** The section on screen. */
@@ -35,10 +37,11 @@
 <aside class="fe-app-rail" data-testid="app-rail" data-tauri-drag-region={dragRegion}>
   <SectionSwitcher {current} {navigate} />
   <div class="fe-app-rail-foot">
+    <LanguagePicker testId="app-rail-language" />
     <button
       type="button"
-      aria-label={isDarkMode ? 'Light mode' : 'Dark mode'}
-      data-tooltip={isDarkMode ? 'Light mode' : 'Dark mode'}
+      aria-label={isDarkMode ? $t('nav.lightMode') : $t('nav.darkMode')}
+      data-tooltip={isDarkMode ? $t('nav.lightMode') : $t('nav.darkMode')}
       data-tooltip-position="left"
       data-testid="app-rail-theme"
       onclick={onToggleTheme}
@@ -52,8 +55,8 @@
     {#if lockVisible}
       <button
         type="button"
-        aria-label="Lock app"
-        data-tooltip="Lock app"
+        aria-label={$t('nav.lockApp')}
+        data-tooltip={$t('nav.lockApp')}
         data-tooltip-position="left"
         onclick={() => window.dispatchEvent(new CustomEvent('fe:lock-app'))}
       >

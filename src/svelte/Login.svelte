@@ -25,6 +25,8 @@
   import { imapSignInErrorText } from '../backends/imap-errors';
   import { securityForPort, tidyServerInput } from '../backends/imap-account';
   import { mailText } from '../backends/mail-text';
+  import { i18n, t } from '../utils/i18n';
+  import LanguagePicker from './components/LanguagePicker.svelte';
   import { authFailureHint, providerForAddress } from '../backends/providers';
   import { tick, untrack } from 'svelte';
   import {
@@ -242,7 +244,7 @@
     try {
       const found = await findMailSettings(address);
       if (!found?.imap) {
-        lookupNote = 'No settings were found for this address. Enter your server below.';
+        lookupNote = i18n.t('login.errors.noSettings');
         return false;
       }
       imapHost = found.imap.host;
@@ -257,6 +259,8 @@
           : '';
       suggestion = { email: address, found };
       lookupNote = suggestionSourceText(found, address);
+      const known = providerForAddress(address);
+      if (known?.password === 'bridge') lookupHint = authFailureHint(known);
       if (found.signInWith) {
         const label = OAUTH_SERVERS[found.signInWith].label;
         lookupHint = oauthProviders.includes(found.signInWith)
@@ -324,7 +328,7 @@
   const continueWithAddress = async () => {
     const address = (email || '').trim();
     if (!/^[^@\s]+@[^@\s]+$/.test(address)) {
-      submitError = 'Enter your full email address.';
+      submitError = i18n.t('login.errors.enterFullAddress');
       return;
     }
     routeBusy = true;
@@ -384,7 +388,7 @@
     followImapPort();
     if (!imapHost.trim()) {
       serverFields = true;
-      submitError = 'Enter your incoming mail server.';
+      submitError = i18n.t('login.errors.enterIncoming');
       return false;
     }
     await signInWithImap(
@@ -556,13 +560,13 @@
   const submitButtonText = $derived(
     addressOnly
       ? routeBusy
-        ? 'Checking...'
-        : 'Continue'
+        ? $t('login.checking')
+        : $t('common.continue')
       : lookupBusy
-        ? 'Finding your server...'
+        ? $t('login.findingServer')
         : submitRequest
-          ? 'Signing in...'
-          : 'Sign In',
+          ? $t('login.signingIn')
+          : $t('login.signIn'),
   );
 
   // Check if user has at least one logged-in account with usable credentials.
@@ -600,7 +604,7 @@
 
     // Don't allow demo if user already has a real account logged in
     if (hasActiveSession() && !isDemoMode()) {
-      submitError = 'Please sign out of your current account before trying the demo.';
+      submitError = i18n.t('login.errors.signOutFirst');
       return;
     }
 
@@ -628,7 +632,7 @@
       // Navigate to mailbox
       onSuccess?.('/mailbox');
     } catch (error) {
-      submitError = 'Failed to start demo. Please try again.';
+      submitError = i18n.t('login.errors.demoFailed');
       console.error('[demo] Failed to activate demo mode:', error);
     } finally {
       demoLoading = false;
@@ -645,7 +649,7 @@
     submitError = '';
     submitErrorAdditional = '';
     if (engineSetup === 'ready') {
-      submitError = `${label} is not on Forward Email, so your password was not sent.`;
+      submitError = i18n.t('login.errors.notOnForwardEmail', { provider: label });
       return;
     }
     otherProvider = label;
@@ -666,7 +670,7 @@
     // Rate limiting check
     if (loginLockoutUntil > Date.now()) {
       const remaining = Math.ceil((loginLockoutUntil - Date.now()) / 1000);
-      submitError = `Too many login attempts. Please try again in ${remaining} seconds.`;
+      submitError = i18n.t('login.errors.tooManyAttempts', { seconds: remaining });
       return;
     }
 
@@ -685,7 +689,7 @@
     }
 
     if (!trimmedEmail || !password) {
-      submitError = 'Please enter both email and password.';
+      submitError = i18n.t('login.errors.enterBoth');
       return;
     }
 
@@ -717,7 +721,9 @@
       if (loginAttempts >= MAX_LOGIN_ATTEMPTS) {
         loginLockoutUntil = Date.now() + LOGIN_LOCKOUT_MS;
         loginAttempts = 0;
-        submitError = `Too many failed attempts. Please try again in ${LOGIN_LOCKOUT_MS / 1000} seconds.`;
+        submitError = i18n.t('login.errors.tooManyFailed', {
+          seconds: LOGIN_LOCKOUT_MS / 1000,
+        });
       } else {
         if (customServer) {
           const kind = (error as { kind?: string })?.kind;
@@ -737,16 +743,14 @@
             hostInput?.focus();
           }
         } else if ((error as { status?: number })?.status === 408) {
-          submitError =
-            'Sign in timed out while loading folders for this mailbox. Please try again.';
+          submitError = i18n.t('login.errors.timedOut');
         } else {
-          submitError = (error as Error)?.message || 'Login failed. Please try again.';
+          submitError = (error as Error)?.message || i18n.t('login.errors.loginFailed');
         }
         if ((error as { description?: string })?.description) {
           submitErrorAdditional = (error as { description: string }).description;
         } else if (!customServer && setupShown) {
-          submitErrorAdditional =
-            'Is this address with another email provider? See below for how to sign in to it here.';
+          submitErrorAdditional = i18n.t('login.errors.otherProviderHint');
         }
       }
     } finally {
@@ -762,11 +766,16 @@
   {#if isAddingAccount || hasActiveSession()}
     <Card.Root class="w-[92%] max-w-[480px] py-0">
       <Card.Content class="flex items-center gap-2 p-3">
-        <Button variant="ghost" size="icon" onclick={goToMailbox} aria-label="Back to Mailbox">
+        <Button
+          variant="ghost"
+          size="icon"
+          onclick={goToMailbox}
+          aria-label={$t('login.backToMailbox')}
+        >
           <ChevronLeft class="h-5 w-5" />
         </Button>
         <span class="text-sm font-semibold">
-          {isAddingAccount ? 'Back to Mailbox' : 'Return to Mailbox'}
+          {isAddingAccount ? $t('login.backToMailbox') : $t('login.returnToMailbox')}
         </span>
       </Card.Content>
     </Card.Root>
@@ -778,20 +787,18 @@
         <img src="/icons/favicon.svg" alt="Forward Email logo" class="h-20 w-20" />
       </div>
       <Card.Title class="text-3xl font-bold">
-        {customServer ? 'Sign in to your email' : 'Forward Email'}
+        {customServer ? $t('login.titleCustom') : 'Forward Email'}
       </Card.Title>
     </Card.Header>
 
     <Card.Content>
       {#if isTauriDesktop && engineEnabled && customServerAllowed === false}
         <p class="mb-4 text-center text-xs text-muted-foreground">
-          Other email providers need macOS 26 or later, Windows 10 or later, or Linux with WebKitGTK
-          from Ubuntu 24.04 or later.
+          {$t('login.needsNewerDesktop')}
         </p>
       {:else if isTauriMobile && engineEnabled && customServerAllowed === false}
         <p class="mb-4 text-center text-xs text-muted-foreground">
-          Other email providers need a newer system version on this device. Update it, or update
-          Android System WebView, and open the app again.
+          {$t('login.needsNewerMobile')}
         </p>
       {/if}
 
@@ -808,45 +815,42 @@
         >
           <p class="font-medium text-foreground">
             {#if otherProvider}
-              {otherProvider} addresses need one more step
+              {$t('login.setup.oneMoreStep', { provider: otherProvider })}
             {:else if engineSetup === 'extension'}
-              Use Gmail, Outlook, Yahoo or another provider?
+              {$t('login.setup.otherProviders')}
             {:else}
-              Almost there
+              {$t('login.setup.almostThere')}
             {/if}
           </p>
           {#if engineSetup === 'unsupported'}
             <p class="mt-1">
-              This browser cannot sign in to other email providers. Use the Forward Email app, or
-              open this page in Chrome, Edge, Brave or Firefox on a computer.
+              {$t('login.setup.unsupported')}
             </p>
           {:else}
             <p class="mt-1">
               {#if otherProvider}
-                Nothing was sent: this password is for {otherProvider}, not for Forward Email.
+                {$t('login.setup.nothingSent', { provider: otherProvider })}
               {/if}
-              With the Forward Email browser extension and app, your mail goes straight from this computer
-              to your provider, never through our servers.
+              {$t('login.setup.direct')}
             </p>
             <ol class="mt-2 list-decimal space-y-1 pl-5 text-left">
               <li data-done={engineSetup !== 'extension'}>
                 {#if engineSetup === 'extension'}
-                  Add the Forward Email browser extension.
+                  {$t('login.setup.addExtension')}
                 {:else}
-                  The browser extension is installed.
+                  {$t('login.setup.extensionInstalled')}
                 {/if}
               </li>
               <li>
                 {#if engineSetup === 'update'}
-                  Update the Forward Email app to the latest version and open it once.
+                  {$t('login.setup.updateApp')}
                 {:else if engineSetup === 'error'}
-                  The extension could not reach the Forward Email app. Open the app once, check that
-                  the extension is on for this site, and install the latest version of both.
+                  {$t('login.setup.appError')}
                 {:else}
-                  Install the Forward Email app and open it once. It does not need to stay open.
+                  {$t('login.setup.installApp')}
                 {/if}
               </li>
-              <li>Come back here and choose Check again.</li>
+              <li>{$t('login.setup.comeBack')}</li>
             </ol>
           {/if}
           <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
@@ -858,7 +862,7 @@
                 rel="noopener noreferrer"
                 data-testid="get-extension"
               >
-                Get the extension
+                {$t('login.setup.getExtension')}
               </Button>
             {/if}
             <Button
@@ -869,7 +873,7 @@
               rel="noopener noreferrer"
               data-testid="get-app"
             >
-              Get the app
+              {$t('login.setup.getApp')}
             </Button>
             {#if engineSetup !== 'unsupported'}
               <Button
@@ -880,7 +884,7 @@
                 onclick={checkSetupAgain}
                 data-testid="check-setup"
               >
-                Check again
+                {$t('login.setup.checkAgain')}
               </Button>
             {/if}
           </div>
@@ -892,7 +896,7 @@
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Step-by-step instructions
+                {$t('login.setup.instructions')}
               </a>
             </p>
           {/if}
@@ -911,11 +915,11 @@
               onclick={() => handleOAuth(oauth)}
             >
               {oauthWaiting === oauth
-                ? 'Finish signing in in your browser…'
-                : `Sign in with ${OAUTH_SERVERS[oauth].label}`}
+                ? $t('login.oauthWaiting')
+                : $t('login.signInWith', { provider: OAUTH_SERVERS[oauth].label })}
             </Button>
           {/each}
-          <p class="text-center text-xs text-muted-foreground">Or sign in with a password:</p>
+          <p class="text-center text-xs text-muted-foreground">{$t('login.orPassword')}</p>
         </div>
       {/if}
 
@@ -929,7 +933,7 @@
         data-sign-in={checkingSignIn ? 'checking' : twoStep ? 'two-step' : 'one-step'}
       >
         <div class="grid gap-2">
-          <Label for="login-email" class="sr-only">Email address</Label>
+          <Label for="login-email" class="sr-only">{$t('login.email')}</Label>
           <div class="flex items-center gap-2">
             <Input
               id="login-email"
@@ -949,7 +953,7 @@
                 data-testid="login-change-address"
                 onclick={() => backToAddress()}
               >
-                Change
+                {$t('common.change')}
               </Button>
             {/if}
           </div>
@@ -960,26 +964,21 @@
             class="grid gap-1 text-xs leading-relaxed text-muted-foreground"
             data-testid="route-note"
           >
-            <p>Continue checks where your email is hosted.</p>
+            <p>{$t('login.routeNote')}</p>
             <details>
-              <summary class="cursor-pointer text-fg-link">What is sent?</summary>
+              <summary class="cursor-pointer text-fg-link">{$t('login.whatIsSent')}</summary>
               <ul class="mt-2 grid list-disc gap-2 pl-4">
                 <li>
-                  Your computer looks up your domain's mail records, as it does for any website.
+                  {$t('login.sentRecords')}
                 </li>
                 <li>
-                  If your email is not on Forward Email, the app looks for its server settings. Your
-                  email provider's own settings file is asked first, with your address. Your
-                  domain's website is asked for the same file, without your address.
+                  {$t('login.sentSettings')}
                 </li>
                 <li>
-                  If those records do not show Forward Email, Forward Email is asked whether your
-                  domain is one of its own. It gets your domain only, never your address or
-                  password.
+                  {$t('login.sentDomain')}
                 </li>
                 <li>
-                  If that finds nothing, Thunderbird's public directory is asked. It gets your
-                  domain only, never your address.
+                  {$t('login.sentDirectory')}
                 </li>
               </ul>
             </details>
@@ -988,11 +987,11 @@
 
         {#if !addressOnly}
           <div class="grid gap-2">
-            <Label for="login-password" class="sr-only">Password</Label>
+            <Label for="login-password" class="sr-only">{$t('login.password')}</Label>
             <Input
               id="login-password"
               type="password"
-              placeholder="Password"
+              placeholder={$t('login.password')}
               autocomplete="current-password"
               bind:value={password}
               bind:ref={passwordInput}
@@ -1005,7 +1004,7 @@
           {#if customServer}
             <div aria-live="polite" class="grid gap-2">
               <p class="text-xs text-muted-foreground" data-testid="imap-lookup-note">
-                {lookupBusy ? 'Looking up your server settings...' : lookupNote}
+                {lookupBusy ? $t('login.lookingUp') : lookupNote}
               </p>
               {#if lookupHint}
                 <p class="text-xs text-foreground" data-testid="imap-lookup-hint">{lookupHint}</p>
@@ -1013,7 +1012,9 @@
             </div>
             {#if serverFields}
               <div class="grid gap-2" id="imap-settings" data-testid="imap-settings">
-                <Label for="imap-host" class="text-xs text-muted-foreground">IMAP server</Label>
+                <Label for="imap-host" class="text-xs text-muted-foreground">
+                  {$t('login.imapServer')}
+                </Label>
                 <Input
                   id="imap-host"
                   type="text"
@@ -1029,7 +1030,7 @@
                 <div class="grid grid-cols-2 gap-2">
                   <div class="grid gap-1">
                     <Label for="imap-security" class="text-xs text-muted-foreground">
-                      Security
+                      {$t('login.security')}
                     </Label>
                     <select
                       id="imap-security"
@@ -1043,7 +1044,9 @@
                     </select>
                   </div>
                   <div class="grid gap-1">
-                    <Label for="imap-port" class="text-xs text-muted-foreground">Port</Label>
+                    <Label for="imap-port" class="text-xs text-muted-foreground">
+                      {$t('login.port')}
+                    </Label>
                     <Input
                       id="imap-port"
                       type="text"
@@ -1056,7 +1059,7 @@
                   </div>
                 </div>
                 <Label for="imap-username" class="text-xs text-muted-foreground">
-                  Username (leave empty to use the email address)
+                  {$t('login.username')}
                 </Label>
                 <Input
                   id="imap-username"
@@ -1077,10 +1080,7 @@
               >
                 <p class="font-medium text-foreground">{certProblem.message}</p>
                 <p class="text-muted-foreground">
-                  Only trust it if this fingerprint matches the one shown by {certProblem.host} (for Proton
-                  Mail Bridge, the certificate it exports from its settings; for your own server, ask
-                  whoever runs it). The app will then accept this certificate, and no other, for this
-                  server.
+                  {$t('login.certAdvice', { host: certProblem.host })}
                 </p>
                 <code
                   class="break-all rounded bg-background p-2 font-mono"
@@ -1096,17 +1096,16 @@
                   onclick={trustCertificate}
                   data-testid="cert-trust"
                 >
-                  Trust this certificate and sign in
+                  {$t('login.trustCert')}
                 </Button>
               </div>
             {/if}
             <p class="text-center text-xs text-muted-foreground">
-              Sending, calendar and contacts are set up after you sign in where your provider
-              publishes them, or in Settings. Filters need a Forward Email account.
+              {$t('login.afterSignIn')}
             </p>
           {:else}
             <p class="text-center text-xs text-muted-foreground">
-              Use your alias email and generated password to sign in.
+              {$t('login.aliasHint')}
             </p>
             {#if twoStep && route === 'forwardemail'}
               <p class="text-center text-xs">
@@ -1116,7 +1115,7 @@
                   data-testid="use-other-server"
                   onclick={() => chooseOther((email || '').trim())}
                 >
-                  Use other server settings
+                  {$t('login.otherServer')}
                 </button>
               </p>
             {/if}
@@ -1124,7 +1123,9 @@
 
           <div class="flex items-center gap-2">
             <Checkbox id="stay-signed" bind:checked={signMe} />
-            <Label for="stay-signed" class="cursor-pointer text-sm">Stay signed in</Label>
+            <Label for="stay-signed" class="cursor-pointer text-sm">
+              {$t('login.staySignedIn')}
+            </Label>
           </div>
         {/if}
 
@@ -1154,7 +1155,7 @@
             data-testid="custom-imap-toggle"
             onclick={enterServerByHand}
           >
-            Enter another provider's server settings
+            {$t('login.enterOther')}
           </Button>
         {/if}
       </form>
@@ -1164,7 +1165,7 @@
           <span class="w-full border-t"></span>
         </div>
         <div class="relative flex justify-center text-xs uppercase">
-          <span class="bg-card px-2 text-muted-foreground">or</span>
+          <span class="bg-card px-2 text-muted-foreground">{$t('common.or')}</span>
         </div>
       </div>
 
@@ -1176,10 +1177,10 @@
         data-testid="try-demo-btn"
       >
         <Play class="mr-2 h-4 w-4" />
-        {demoLoading ? 'Loading demo...' : 'Try Demo'}
+        {demoLoading ? $t('login.loadingDemo') : $t('login.tryDemo')}
       </Button>
       <p class="mt-2 text-center text-xs text-muted-foreground">
-        Explore the interface with sample data. No account required.
+        {$t('login.demoHint')}
       </p>
 
       {#if isTauriMobile}
@@ -1191,11 +1192,10 @@
           data-testid="scan-pairing-btn"
         >
           <QrCodeIcon class="mr-2 h-4 w-4" />
-          Scan a setup code
+          {$t('login.scanCode')}
         </Button>
         <p class="mt-2 text-center text-xs text-muted-foreground">
-          Use either QR code shown with your alias password, or Sync to another device in Forward
-          Email on your computer to also bring PGP keys and settings.
+          {$t('login.scanHint')}
         </p>
       {/if}
     </Card.Content>
@@ -1204,26 +1204,36 @@
     {#if !hidePurchaseLinks && !customServer}
       <Card.Footer class="flex-col gap-1 text-center text-sm text-muted-foreground">
         <span>
-          Don't have an account?
+          {$t('login.noAccount')}
           <a
             class="text-fg-link underline-offset-4 hover:underline"
             href="https://forwardemail.net"
             target="_blank"
             rel="noopener noreferrer"
           >
-            Sign up
+            {$t('login.signUp')}
           </a>
         </span>
       </Card.Footer>
     {/if}
   </Card.Root>
+
+  <!-- The language can be chosen before signing in, on every platform. -->
+  <LanguagePicker
+    variant="select"
+    testId="login-language"
+    class="h-9 max-w-[92%] border border-input bg-background px-3 text-sm text-muted-foreground"
+  />
 </div>
 
 {#if pairingScannerOpen}
   <ScanPairingCode
     onCancel={() => (pairingScannerOpen = false)}
-    onDone={() => {
+    onDone={(result) => {
       pairingScannerOpen = false;
+      // Nothing in the code could be added (every account was refused):
+      // nobody is signed in, so stay here.
+      if (!result.account && !hasActiveSession()) return;
       // Same completion as a normal sign-in, which never reloads the page.
       // The reload this used to do froze the app on iOS (tao stopped
       // processing input after a custom-scheme reload) and could race

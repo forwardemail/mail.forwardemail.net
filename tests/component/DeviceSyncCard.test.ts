@@ -19,6 +19,8 @@ beforeAll(() => {
 
 const localMap = new Map<string, string>();
 let lockEnabled = false;
+const SIGNED_IN = [{ email: 'user@example.com', aliasAuth: 'user@example.com:pw' }];
+let accountRows: Record<string, unknown>[] = SIGNED_IN;
 
 vi.mock('../../src/utils/storage.js', () => ({
   Local: {
@@ -26,7 +28,7 @@ vi.mock('../../src/utils/storage.js', () => ({
     set: (key: string, value: string) => localMap.set(key, value),
     remove: (key: string) => localMap.delete(key),
   },
-  Accounts: { getAll: () => [{ email: 'user@example.com', aliasAuth: 'user@example.com:pw' }] },
+  Accounts: { getAll: () => accountRows },
 }));
 
 vi.mock('../../src/utils/crypto-store.js', () => ({
@@ -58,6 +60,7 @@ const ACCOUNT = 'user@example.com';
 afterEach(() => {
   cleanup();
   localMap.clear();
+  accountRows = SIGNED_IN;
   lockEnabled = false;
   vi.useRealTimers();
 });
@@ -194,44 +197,96 @@ describe('<DeviceSyncCard />', () => {
     expect(screen.getByRole('button', { name: /show pairing code/i })).toBeInTheDocument();
   });
 
-  it('drops a live code when the account switches underneath it', async () => {
-    // Two accounts signed in: a code built for the first must not stay on
-    // screen after the switcher moves to the second. It used to persist until
-    // the page was reloaded.
-    const { rerender } = render(DeviceSyncCard, { props: { account: ACCOUNT } });
-    await showCode();
+  describe('with several accounts signed in', () => {
+    const SUPPORT = 'support@example.org';
+    const GMAIL = 'someone@gmail.com';
 
-    await rerender({ account: 'support@example.com' });
+    const several = () => {
+      accountRows = [
+        ...SIGNED_IN,
+        {
+          email: SUPPORT,
+          kind: 'imap',
+          imap: {
+            host: 'imap.example.org',
+            port: 993,
+            security: 'tls',
+            username: SUPPORT,
+            password: 'support-Pa55',
+          },
+        },
+        {
+          email: GMAIL,
+          kind: 'imap',
+          imap: {
+            host: 'imap.gmail.com',
+            port: 993,
+            security: 'tls',
+            username: GMAIL,
+            password: '',
+            auth: 'xoauth2',
+          },
+          oauth: { provider: 'google', refreshToken: 'made-up-token' },
+        },
+      ];
+    };
 
-    await waitFor(() => expect(screen.queryByText(/expires in/i)).toBeNull());
-    expect(screen.getByText(/dropped when you switched accounts/i)).toBeInTheDocument();
-    expect(screen.getByText(/dropped when you switched accounts/i).textContent).toContain(ACCOUNT);
-    expect(screen.getByRole('button', { name: /show pairing code/i })).toBeInTheDocument();
-    expect(screen.getByText('support@example.com')).toBeInTheDocument();
-    expect(screen.queryByText(/change the password/i)).toBeNull();
-  });
+    it('lists every account ticked, whatever provider it is on', () => {
+      several();
+      render(DeviceSyncCard, { props: { account: ACCOUNT } });
 
-  it('names the account whose password was shown when an unprotected code is dropped', async () => {
-    const { rerender } = render(DeviceSyncCard, { props: { account: ACCOUNT } });
-    await fireEvent.click(screen.getByRole('checkbox', { name: /require a pairing code/i }));
-    await showCode();
+      for (const email of [ACCOUNT, SUPPORT, GMAIL]) {
+        expect(screen.getByRole('checkbox', { name: `Include ${email}` })).toBeChecked();
+      }
+      expect(screen.getByText('Accounts (3 of 3)')).toBeInTheDocument();
+      expect(screen.getByText('example.org')).toBeInTheDocument();
+      // The one that signs in on its provider's page says so before a code is made.
+      expect(screen.getByText(/Gmail · sign-in not included/)).toBeInTheDocument();
+      expect(screen.getByText(/signs in through its provider's own page/i).textContent).toContain(
+        GMAIL,
+      );
+    });
 
-    await rerender({ account: 'support@example.com' });
+    it('builds the code from the ticked accounts only', async () => {
+      several();
+      render(DeviceSyncCard, { props: { account: ACCOUNT } });
 
-    await waitFor(() => expect(screen.getByText(/change the password/i)).toBeInTheDocument());
-    expect(screen.getByText(/change the password/i).textContent).toContain(ACCOUNT);
-    expect(screen.getByText(/change the password/i).textContent).not.toContain(
-      'support@example.com',
-    );
-  });
+      await fireEvent.click(screen.getByRole('checkbox', { name: `Include ${ACCOUNT}` }));
+      await fireEvent.click(screen.getByRole('checkbox', { name: `Include ${GMAIL}` }));
+      expect(screen.getByText('Accounts (1 of 3)')).toBeInTheDocument();
 
-  it('leaves an idle card alone on an account switch', async () => {
-    const { rerender } = render(DeviceSyncCard, { props: { account: ACCOUNT } });
-    await rerender({ account: 'support@example.com' });
+      // Unprotected, so the expiry warning names whose password was shown.
+      await fireEvent.click(screen.getByRole('checkbox', { name: /require a pairing code/i }));
+      vi.useFakeTimers();
+      await fireEvent.click(screen.getByRole('button', { name: /show pairing code/i }));
+      await vi.waitFor(() => expect(screen.getByText(/expires in/i)).toBeInTheDocument());
+      await vi.advanceTimersByTimeAsync(181_000);
 
-    expect(screen.queryByText(/dropped when you switched/i)).toBeNull();
-    expect(screen.queryByText(/that code expired/i)).toBeNull();
-    expect(screen.getByRole('button', { name: /show pairing code/i })).toBeInTheDocument();
+      const warning = screen.getByText(/change the password/i).textContent;
+      expect(warning).toContain(SUPPORT);
+      expect(warning).not.toContain(ACCOUNT);
+      expect(warning).not.toContain(GMAIL);
+    });
+
+    it('will not build a code with every account unticked', async () => {
+      several();
+      render(DeviceSyncCard, { props: { account: ACCOUNT } });
+      for (const email of [ACCOUNT, SUPPORT, GMAIL]) {
+        await fireEvent.click(screen.getByRole('checkbox', { name: `Include ${email}` }));
+      }
+      expect(
+        (screen.getByRole('button', { name: /show pairing code/i }) as HTMLButtonElement).disabled,
+      ).toBe(true);
+    });
+
+    it('keeps a live code when the account on screen changes', async () => {
+      // The code carries the accounts that were ticked, not the one on screen.
+      several();
+      const { rerender } = render(DeviceSyncCard, { props: { account: ACCOUNT } });
+      await showCode();
+      await rerender({ account: SUPPORT });
+      expect(screen.getByText(/expires in/i)).toBeInTheDocument();
+    });
   });
 
   it('demands the app lock PIN before building a code', async () => {

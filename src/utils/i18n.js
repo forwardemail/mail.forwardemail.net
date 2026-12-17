@@ -1,3 +1,5 @@
+import { derived, writable } from 'svelte/store';
+import en from '../locales/en.json';
 import { Local } from './storage';
 import { warn } from './logger.ts';
 
@@ -6,28 +8,114 @@ import { warn } from './logger.ts';
 const REGION_LOCALE = /^[a-z]{2}-[A-Z]{2}$/;
 
 /** The languages there is a file for in src/locales. */
-export const AVAILABLE_LOCALES = ['en', 'pt-BR'];
+export const AVAILABLE_LOCALES = [
+  'ar',
+  'cs',
+  'da',
+  'de',
+  'en',
+  'es',
+  'fi',
+  'fr',
+  'he',
+  'hu',
+  'id',
+  'it',
+  'ja',
+  'ko',
+  'nl',
+  'no',
+  'pl',
+  'pt-BR',
+  'ru',
+  'sv',
+  'th',
+  'tr',
+  'uk',
+  'vi',
+  'zh',
+];
+
+/** Each language in its own name, as the language picker lists it. */
+export const LOCALE_NAMES = {
+  ar: 'العربية',
+  cs: 'Čeština',
+  da: 'Dansk',
+  de: 'Deutsch',
+  en: 'English',
+  es: 'Español',
+  fi: 'Suomi',
+  fr: 'Français',
+  he: 'עברית',
+  hu: 'Magyar',
+  id: 'Bahasa Indonesia',
+  it: 'Italiano',
+  ja: '日本語',
+  ko: '한국어',
+  nl: 'Nederlands',
+  no: 'Norsk',
+  pl: 'Polski',
+  'pt-BR': 'Português (Brasil)',
+  ru: 'Русский',
+  sv: 'Svenska',
+  th: 'ไทย',
+  tr: 'Türkçe',
+  uk: 'Українська',
+  vi: 'Tiếng Việt',
+  zh: '简体中文',
+};
+
+/** The languages written right to left. */
+const RTL_LOCALES = ['ar', 'he'];
+
+/** The setting that means "the language of the browser or the system". */
+export const AUTO_LANGUAGE = 'auto';
+
+/** Where the chosen language is kept (the `language` setting, on this device). */
+const LANGUAGE_KEY = 'language';
+
+// Language codes a browser can report under another name: Norwegian Bokmål
+// and Nynorsk, and the codes Hebrew and Indonesian had before 1989.
+const LANGUAGE_ALIASES = { nb: 'no', nn: 'no', iw: 'he', in: 'id' };
 
 /**
  * The translation to use for a language the browser asks for: the same tag
  * if there is one, otherwise one in the same language. "pt" and "pt-PT"
- * both get pt-BR, the only Portuguese there is. Nothing when the language
- * has no translation.
+ * both get pt-BR, the only Portuguese there is, "zh-CN" and "zh-Hans" get zh,
+ * and "nb-NO" gets no. Nothing when the language has no translation.
  */
 export function matchLocale(tag) {
-  const wanted = String(tag || '').toLowerCase();
+  const wanted = String(tag || '')
+    .toLowerCase()
+    .replace(/_/g, '-');
   if (!wanted) return null;
   const exact = AVAILABLE_LOCALES.find((locale) => locale.toLowerCase() === wanted);
   if (exact) return exact;
-  const language = wanted.split('-')[0];
+  const subtag = wanted.split('-')[0];
+  const language = LANGUAGE_ALIASES[subtag] || subtag;
   return (
     AVAILABLE_LOCALES.find((locale) => locale.toLowerCase().split('-')[0] === language) || null
   );
 }
 
+/** 'rtl' for a language written right to left, otherwise 'ltr'. */
+export const localeDirection = (locale) => (RTL_LOCALES.includes(locale) ? 'rtl' : 'ltr');
+
+/** The string at a key path ('folders.inbox') in a locale file, if it is there. */
+function lookup(tree, keyPath) {
+  let value = tree;
+  for (const key of keyPath.split('.')) {
+    if (!value || typeof value !== 'object' || !(key in value)) return undefined;
+    value = value[key];
+  }
+  return value;
+}
+
 class I18n {
   constructor() {
-    this.translations = {};
+    // English answers until another language has loaded, and for any string a
+    // language does not have.
+    this.translations = en;
     this.currentLocale = 'en';
     this.formattingLocale = undefined; // Full BCP 47 tag for date/number formatting
     this.fallbackLocale = 'en';
@@ -38,15 +126,28 @@ class I18n {
    * Initialize i18n with user's preferred language
    */
   async init() {
-    // Detect language from: 1) User settings, 2) Browser, 3) Default to English
-    const userLocale = Local.get('locale');
-    const browserLocale = this.detectBrowserLocale();
-    const locale = userLocale || browserLocale || 'en';
+    // The language chosen in the picker, otherwise the browser's, otherwise English.
+    await this.setLocale(this.resolveLanguage(this.getLanguage()));
+  }
 
-    // Store the full browser locale for date/number formatting
-    this.formattingLocale = this.detectFormattingLocale();
+  /** The saved choice: a language code, or 'auto' to follow the browser. */
+  getLanguage() {
+    return matchLocale(Local.get(LANGUAGE_KEY)) || AUTO_LANGUAGE;
+  }
 
-    await this.setLocale(locale);
+  /** The language a choice ('auto' or a code) means on this device. */
+  resolveLanguage(choice) {
+    return matchLocale(choice) || this.detectBrowserLocale();
+  }
+
+  /**
+   * Choose the language ('auto' follows the browser), remember the choice on
+   * this device and redraw the interface in it.
+   */
+  async setLanguage(choice) {
+    const chosen = matchLocale(choice) || AUTO_LANGUAGE;
+    Local.set(LANGUAGE_KEY, chosen);
+    return this.setLocale(this.resolveLanguage(chosen));
   }
 
   /**
@@ -70,6 +171,9 @@ class I18n {
    * Unlike detectBrowserLocale(), this preserves the region code (e.g., 'en-GB').
    */
   detectFormattingLocale() {
+    // A language chosen in the picker also sets how dates and numbers read.
+    const chosen = matchLocale(Local.get(LANGUAGE_KEY));
+    if (chosen) return chosen;
     if (typeof navigator === 'undefined') return undefined;
     return navigator.language || navigator.userLanguage || undefined;
   }
@@ -127,12 +231,16 @@ class I18n {
    * Set the current locale and load translations
    */
   async setLocale(locale) {
+    // The language asked for last wins, whichever file arrives first.
+    const request = (this.requested = (this.requested || 0) + 1);
     try {
       // Try to load the requested locale
       const translations = await this.loadTranslations(locale);
+      if (request !== this.requested) return false;
       this.translations = translations;
       this.currentLocale = locale;
-      Local.set('locale', locale);
+      this.formattingLocale = this.detectFormattingLocale();
+      this.applyToDocument();
 
       // Notify listeners
       this.notifyChange();
@@ -143,9 +251,9 @@ class I18n {
 
       // Fall back to English if requested locale fails
       if (locale !== this.fallbackLocale) {
-        const fallbackTranslations = await this.loadTranslations(this.fallbackLocale);
-        this.translations = fallbackTranslations;
+        this.translations = en;
         this.currentLocale = this.fallbackLocale;
+        this.applyToDocument();
         // Text rendered before the translations loaded shows key paths until
         // its listeners hear about the fallback.
         this.notifyChange();
@@ -155,11 +263,20 @@ class I18n {
     }
   }
 
+  /** Tell the browser, screen readers and the layout which language is shown. */
+  applyToDocument() {
+    if (typeof document === 'undefined') return;
+    document.documentElement.lang = this.currentLocale;
+    document.documentElement.dir = localeDirection(this.currentLocale);
+  }
+
   /**
-   * Load translations for a locale
+   * Load translations for a locale. English is part of the app; every other
+   * language is its own file, fetched when it is first used.
    */
   async loadTranslations(locale) {
-    // Dynamic import of locale file
+    if (locale === this.fallbackLocale) return en;
+    if (!AVAILABLE_LOCALES.includes(locale)) throw new Error(`Locale "${locale}" not found`);
     try {
       const module = await import(`../locales/${locale}.json`);
       return module.default || module;
@@ -169,20 +286,15 @@ class I18n {
   }
 
   /**
-   * Get a translation by key path (e.g., 'messages.noSubject')
+   * Get a translation by key path (e.g., 'messages.noSubject'). A string the
+   * current language does not have is shown in English.
    */
   t(keyPath, params = {}) {
-    const keys = keyPath.split('.');
-    let value = this.translations;
-
-    // Navigate through nested object
-    for (const key of keys) {
-      if (value && typeof value === 'object' && key in value) {
-        value = value[key];
-      } else {
-        warn(`Translation key not found: ${keyPath}`);
-        return keyPath; // Return key path if translation not found
-      }
+    let value = lookup(this.translations, keyPath);
+    if (value === undefined) value = lookup(en, keyPath);
+    if (value === undefined) {
+      warn(`Translation key not found: ${keyPath}`);
+      return keyPath; // Return key path if translation not found
     }
 
     // Handle string interpolation
@@ -214,8 +326,7 @@ class I18n {
    * Get available locales
    */
   getAvailableLocales() {
-    // This would be dynamically populated based on available locale files
-    return ['en', 'es', 'fr', 'de', 'pt', 'zh', 'ja', 'ko'];
+    return AVAILABLE_LOCALES;
   }
 
   /**
@@ -232,6 +343,7 @@ class I18n {
    * Notify all listeners of locale change
    */
   notifyChange() {
+    localeStore.set(this.currentLocale);
     this.changeListeners.forEach((callback) => {
       try {
         callback(this.currentLocale);
@@ -277,5 +389,16 @@ class I18n {
   }
 }
 
+const localeStore = writable('en');
+
 // Export singleton instance
 export const i18n = new I18n();
+
+/** The language on screen, as a store. */
+export const locale = { subscribe: localeStore.subscribe };
+
+/**
+ * The translator as a store: `$t('folders.inbox')` in a Svelte component is
+ * drawn again, in the new language, when the language changes.
+ */
+export const t = derived(localeStore, () => (keyPath, params) => i18n.t(keyPath, params));

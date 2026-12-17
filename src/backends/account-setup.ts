@@ -7,7 +7,10 @@
  *
  * - Sending: the outgoing server that came with the looked-up settings is
  *   tried with the same password and saved if it accepts it.
- * - Calendar and Contacts: dav_autoconfig is asked (DNS only). When the
+ * - Calendar and Contacts: a provider known by its mail server (iCloud,
+ *   Fastmail, Yahoo, and Gmail's contacts) has its own servers tried with
+ *   the same password, and what it does not offer (Outlook and Proton, and
+ *   Gmail's calendar) is left alone. Otherwise dav_autoconfig is asked (DNS only). When the
  *   incoming server the user signed in to is itself Forward Email's, its
  *   CalDAV and CardDAV hosts are tried with the same password and saved if
  *   they accept it: same provider, same password. A domain can receive
@@ -34,6 +37,7 @@ import { mailCertFor, saveDavServer, storedDavServerFor, type DavKind } from './
 import { findDavServers, testDavServer } from './dav-engine';
 import { davErrorText } from './dav-errors';
 import { imapSignInErrorText } from './imap-errors';
+import { providerForHost } from './providers';
 
 export type SetupKind = 'smtp' | DavKind;
 
@@ -46,7 +50,9 @@ export type SetupState =
   /** A suggestion did not work; the user can set it up in Settings. */
   | { state: 'failed'; host: string; message: string }
   /** Nothing saved and nothing found. */
-  | { state: 'missing' };
+  | { state: 'missing' }
+  /** The account's provider has none for mail apps: nothing to set up. */
+  | { state: 'none' };
 
 export type AccountSetup = Record<SetupKind, SetupState>;
 
@@ -264,6 +270,23 @@ async function finishCalendarsAndContacts(account: string) {
   );
   if (!wanted.length) return;
   for (const kind of wanted) progressSet(account, kind, { state: 'checking' });
+  // A provider known by the server the account signed in to. Its calendar
+  // and contacts servers take the same password (same provider, as with
+  // Forward Email's above), so they are tried and turned on. Where it has
+  // none, or they do not take the password, nothing is offered: there is
+  // nothing for the user to set up.
+  const provider = providerForHost(imapSettingsFor(account)?.host);
+  if (provider && provider.dav !== undefined) {
+    await Promise.all(
+      wanted.map(async (kind) => {
+        const url = provider.dav?.[kind]?.replace('{email}', encodeURIComponent(account));
+        if (!url || !(await turnOnDavServer(account, kind, url))) {
+          progressSet(account, kind, { state: 'none' });
+        }
+      }),
+    );
+    return;
+  }
   const suggestion = await findDavServers(account).catch(() => null);
   await Promise.all(
     wanted.map(async (kind) => {

@@ -65,6 +65,20 @@ flowchart TD
     Merge --> Labels["Labels merging: if API response omits labels,<br/>merge from cached IndexedDB records<br/>(mergeMissingLabels)"]
 ```
 
+### All Inboxes
+
+With more than one account signed in, **All inboxes** shows the inbox of every included account as one list, newest first. It is the first entry on the account rail (desktop look), and the first item of the account menu in the classic layout and in a phone's drawer. Settings > General > All inboxes chooses the accounts; the setting (`unified_inbox_excluded`) lists the accounts left out, so a new account is included, and it stays on the device.
+
+The accounts stay as separate as everywhere else:
+
+- **Reads.** Nothing is read until the list is opened. Each account's rows come from its own cache partition (`messages.where([account+folder+date])`). Every account except the one on screen is then asked for its first inbox page through its own backend (`getMailBackend(account).requestMessageList`), with its own credentials. An account that has no backend on this device (a custom server's account without the mail engine) shows its cached rows and is not asked through any other backend. The account on screen is not fetched: the list the mailbox already shows is laid over its cached rows.
+- **Writes.** None. The merged rows live in memory and are dropped when the list closes, an account signs out, or App Lock locks. The list does not open while the vault is locked, and it is not offered in the demo.
+- **Actions.** A row carries its account. Opening it goes through the code a tapped notification uses (`openNotificationTarget`), which switches to the owning account and then opens the message in that account's reader. Read, star, archive, delete, move and reply are the mailbox's own, for that account. The combined list stays in the list pane, so back from the reader returns to it.
+- **Order.** An account with older mail still to load can only vouch for the dates it has loaded, so the list ends at the newest such point and **Load more** fetches the next page of each account.
+- **Unread.** The badge adds up the inbox unread counts of the included accounts: the account on screen from its live folder list, the others from their cached folder rows (`cachedInboxUnread`), so an account that has not been opened on this device yet counts as zero.
+
+Code: `src/utils/unified-inbox.ts` (the logic), `src/stores/unifiedInbox.ts` (stores), `src/svelte/components/UnifiedInbox.svelte` (the list), `UnifiedInboxSettings.svelte` (the setting).
+
 ### Message Detail
 
 ```mermaid

@@ -3703,12 +3703,12 @@ const createMailboxStore = () => {
       // Recount sidebar folder badges now that db.messages has the moved
       // messages under the target folder. Without this the target folder
       // (especially a just-created one) shows a stale zero until the next
-      // full folder refresh or re-login.
-      try {
-        await updateFolderUnreadCounts();
-      } catch (err) {
+      // full folder refresh or re-login. Not waited for: the caller's notice
+      // ("Reported to … and moved to Spam") and cleared selection came only
+      // after the recount, seconds late in Safari.
+      updateFolderUnreadCounts().catch((err) => {
         console.warn('bulkMoveMessages folder recount failed', err);
-      }
+      });
     }
 
     const success = results.filter(Boolean).length;

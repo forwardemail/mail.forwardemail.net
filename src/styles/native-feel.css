@@ -75,6 +75,12 @@ html[data-fe-shell='desktop']
   cursor: default;
 }
 
+/* The pane resize handles are buttons, so the rule above gave them the arrow
+ * too. They keep the cursor that says they can be dragged. */
+html[data-fe-shell='desktop'] :is(.fe-sidebar-resizer, .fe-vertical-resizer) {
+  cursor: col-resize;
+}
+
 /* Icons and chrome links should not tear off as a ghost image when the
  * pointer moves during a click. Elements that opt into dragging (message
  * rows) set the draggable attribute and are left alone. */

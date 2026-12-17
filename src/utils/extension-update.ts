@@ -53,12 +53,21 @@ async function extensionInfo(): Promise<Pick<ExtensionInfo, 'updates' | 'ready'>
   }
 }
 
-/** The release has an extension for this browser (a release from before the extension has none). */
-function releaseHasExtension(assets: Array<{ name?: string }> = []): boolean {
+/**
+ * The release's extension archive for this browser, or null (a release from
+ * before the extension has none). Only an address on GitHub is taken.
+ */
+function extensionArchive(assets: Array<{ name?: string; url?: string }> = []): string | null {
   const browser = /firefox/i.test(globalThis.navigator?.userAgent || '') ? 'firefox' : 'chrome';
-  return assets.some((asset) =>
-    new RegExp(`^forward-email-extension-.+-${browser}\\.zip$`).test(asset?.name || ''),
-  );
+  const named = new RegExp(`^forward-email-extension-.+-${browser}\\.zip$`);
+  const found = assets.find((asset) => named.test(asset?.name || ''));
+  if (!found) return null;
+  const url = String(found.url || '');
+  return /^https:\/\/github\.com\/forwardemail\/mail\.forwardemail\.net\/releases\/download\//.test(
+    url,
+  )
+    ? url
+    : ENGINE_DOWNLOAD_URL;
 }
 
 /**
@@ -82,13 +91,25 @@ export async function checkExtensionUpdate({
   }
   const latest = String(release?.version || '');
   if (!/^\d+\.\d+\.\d+/.test(latest) || compareSemver(latest, installed) <= 0) return null;
-  if (!releaseHasExtension(release.assets)) return null;
-  return { installed, latest, how: updates, url: ENGINE_DOWNLOAD_URL };
+  const archive = extensionArchive(release.assets);
+  if (!archive) return null;
+  // A download is the archive itself; a store's page is not ours to link.
+  return {
+    installed,
+    latest,
+    how: updates,
+    url: updates === 'manual' ? archive : ENGINE_DOWNLOAD_URL,
+  };
 }
 
-/** Applies an update the browser has ready. The extension restarts; the page reloads after. */
-export async function applyExtensionUpdate(): Promise<void> {
-  await invokeExtension(EXTENSION_UPDATE).catch(() => {});
+/**
+ * Applies an update the browser has ready. With `reload`, restarts the
+ * extension in any case: one loaded from a folder is read from the folder
+ * again, so a newer download unzipped over it is put to use. The extension
+ * restarts; the page reloads after.
+ */
+export async function applyExtensionUpdate({ reload = false } = {}): Promise<void> {
+  await invokeExtension(EXTENSION_UPDATE, reload ? { reload: true } : {}).catch(() => {});
 }
 
 /** Told when the browser has downloaded an update while this page is open. */
@@ -151,10 +172,34 @@ export async function offerExtensionUpdate({
     });
     return update;
   }
+  // Loaded from a download: a browser lets no extension replace its own
+  // files, so the newer archive is downloaded, the user unzips it over the
+  // extension's folder, and "Apply update" restarts the extension from it.
   toasts.show(
     `A newer Forward Email extension is available (${update.latest}, you have ${update.installed}).`,
     'info',
-    { duration: 0, action: { label: 'Get the update', callback: () => open(update.url) } },
+    {
+      duration: 0,
+      action: {
+        label: 'Download update',
+        callback: () => {
+          open(update.url);
+          toasts.show(
+            `Unzip the download over the extension's folder, replacing its files, then apply it.`,
+            'info',
+            {
+              duration: 0,
+              action: {
+                label: 'Apply update',
+                callback: () => {
+                  void applyExtensionUpdate({ reload: true }).then(() => setTimeout(reload, 1500));
+                },
+              },
+            },
+          );
+        },
+      },
+    },
   );
   return update;
 }
