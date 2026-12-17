@@ -367,4 +367,5 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Browser extension, end to end
+        timeout-minutes: 15
         run: pnpm test:extension

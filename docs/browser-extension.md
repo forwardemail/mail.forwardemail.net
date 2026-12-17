@@ -152,7 +152,7 @@ browser on a shared computer.
 
 ```sh
 pnpm install
-pnpm extension:build        # dist-extension/chrome-mv3 and firefox-mv2, with localhost
+pnpm extension:build        # dist-extension/chrome-mv3-dev and firefox-mv2-dev, with localhost
 pnpm extension:zip          # the release archives, without localhost
 pnpm extension:dev          # Chromium with the extension, rebuilt as you edit
 pnpm test:extension         # end to end, see below
@@ -163,7 +163,7 @@ To use it by hand:
 1. Run the desktop app once (`pnpm tauri:dev`, or any build). It registers
    itself with your browsers as the engine. A debug build registers the
    debug program, so the app you ran last is the one the extension starts.
-2. Load `dist-extension/chrome-mv3` as an unpacked extension. Its id is
+2. Load `dist-extension/chrome-mv3-dev` as an unpacked extension. Its id is
    always `efabmafhppaiemldgjfnamjelepgjeca`, from the public key in
    `extension/wxt.config.ts`, which is the id the app's registration names.
 3. `pnpm dev` and open `http://localhost:5173`. The sign-in form offers

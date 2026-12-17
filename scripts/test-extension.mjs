@@ -26,7 +26,12 @@ import { MAIL_PASSWORD, MAIL_USER, startMailServer } from './mail-test-server.mj
 import { DAV_PASSWORD, DAV_USER, startDavServer } from './dav-test-server.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const extension = path.join(root, 'dist-extension', 'chrome-mv3');
+// A development build has a folder of its own (WXT adds "-dev"), apart from
+// the release build that `pnpm extension:zip` leaves in chrome-mv3.
+const extension = path.join(root, 'dist-extension', 'chrome-mv3-dev');
+// The longest any one request to the extension may take. Without a limit, a
+// request nothing answers leaves the whole run waiting until CI cancels it.
+const CALL_TIMEOUT = 60_000;
 const program = path.join(
   root,
   'src-tauri',
@@ -38,9 +43,14 @@ const HOST_NAME = 'net.forwardemail.mail';
 const EXTENSION_ID = 'efabmafhppaiemldgjfnamjelepgjeca';
 
 const run = (cmd, args, cwd = root) => execFileSync(cmd, args, { cwd, stdio: 'inherit' });
-// Always built afresh: it takes a second, and a folder left by
-// `pnpm extension:zip` is the release build, which does not run on localhost.
+// Always built afresh: it takes a second.
 run('pnpm', ['extension:build']);
+// Chromium starts without a word when the folder it is told to load is not
+// an extension, so say so here.
+if (!existsSync(path.join(extension, 'manifest.json'))) {
+  console.error(`\nNo extension at ${extension}: pnpm extension:build did not put one there.`);
+  process.exit(1);
+}
 // The webmail itself, for the part of the test that signs in through its form.
 if (!existsSync(path.join(root, 'dist', 'assets')) || process.env.FE_EXTENSION_REBUILD) {
   run('pnpm', ['build']);
@@ -166,8 +176,23 @@ try {
   cleanup.push(() => context.close());
   const tab = await context.newPage();
   await tab.goto(`http://localhost:${webPort}/`);
-  const call = (cmd, args, options) =>
-    tab.evaluate(([c, a, o]) => window.fe.call(c, a, o), [cmd, args ?? {}, options ?? {}]);
+  const call = async (cmd, args, options) => {
+    let timer;
+    try {
+      return await Promise.race([
+        tab.evaluate(([c, a, o]) => window.fe.call(c, a, o), [cmd, args ?? {}, options ?? {}]),
+        new Promise((_resolve, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(new Error(`${cmd}: no answer from the extension in ${CALL_TIMEOUT / 1000}s`)),
+            CALL_TIMEOUT,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   const stats = () => tab.evaluate(() => window.fe.stats);
   const ok = async (cmd, args, options) => {
     const reply = await call(cmd, args, options);
@@ -193,9 +218,12 @@ try {
 
   await test('says it is there before the page scripts run, and the engine answers', async () => {
     const version = await tab.evaluate(() => document.documentElement.dataset.feMailExtension);
-    assert.match(version, /^\d+\.\d+\.\d+/);
+    assert.match(String(version), /^\d+\.\d+\.\d+/, 'the extension did not mark the page');
     assert.equal(await ok('mail_enabled'), true);
   });
+  // Every test after this one speaks to the extension.
+  if (failed)
+    throw new Error('The extension is not running in the browser, so nothing else can be tested.');
 
   await test('a certificate the computer does not trust is refused, with its fingerprint', async () => {
     const error = await refused('mail_test', { imap });
@@ -649,6 +677,10 @@ try {
       await tab.getByText(expected).first().waitFor({ timeout: 30_000 });
     }
   });
+} catch (err) {
+  // (the run was stopped: by the failed test already counted, or by an error)
+  if (!failed) failed = 1;
+  console.error(`\n${err?.message || err}`);
 } finally {
   for (const done of cleanup.reverse()) await Promise.resolve(done()).catch(() => {});
   await mail.stop().catch(() => {});
