@@ -31,9 +31,11 @@ import { shouldHidePurchaseLinks } from './store-policy.js';
 let _active = false;
 let _toasts = null;
 
-// Track messages the user has marked as read during this demo session.
-// Applied when generating demo data so read state survives re-fetches.
+// Messages the user has marked read, and unread, during this demo session.
+// Applied when generating demo data, so read state survives re-fetches and
+// the folder badges count it.
 const _readMessageIds = new Set();
+const _unreadMessageIds = new Set();
 
 const SIGN_UP_URL = 'https://forwardemail.net';
 
@@ -120,6 +122,7 @@ export function activateDemoMode() {
 export function deactivateDemoMode() {
   _active = false;
   _readMessageIds.clear();
+  _unreadMessageIds.clear();
   try {
     localStorage.removeItem(DEMO_STORAGE_KEY);
   } catch {
@@ -286,8 +289,8 @@ export const demoMail = {
   /** Remembered for this session, so a list fetched again shows it. */
   setRead(id, read = true) {
     if (!id) return;
-    if (read) _readMessageIds.add(id);
-    else _readMessageIds.delete(id);
+    (read ? _readMessageIds : _unreadMessageIds).add(id);
+    (read ? _unreadMessageIds : _readMessageIds).delete(id);
   },
 
   /** Show the "not in the demo" toast and throw the blocked error. */
@@ -490,8 +493,12 @@ function searchDemoMessages(params = {}) {
 
 function applyReadState(messages) {
   return messages.map((msg) => {
-    if (_readMessageIds.has(msg.id) && !msg.flags?.includes('\\Seen')) {
+    const seen = Boolean(msg.flags?.includes('\\Seen'));
+    if (_readMessageIds.has(msg.id) && !seen) {
       return { ...msg, flags: [...(msg.flags || []), '\\Seen'] };
+    }
+    if (_unreadMessageIds.has(msg.id) && seen) {
+      return { ...msg, flags: msg.flags.filter((flag) => flag !== '\\Seen') };
     }
     return msg;
   });
@@ -502,10 +509,9 @@ function applyReadState(messages) {
  * in each folder and counting those without \Seen.
  */
 function recomputeFolderCounts(folders) {
-  if (_readMessageIds.size === 0) return folders;
+  if (_readMessageIds.size === 0 && _unreadMessageIds.size === 0) return folders;
   return folders.map((folder) => {
-    const msgs = applyReadState(generateMessages(folder.path, 1));
-    const unseen = msgs.filter((m) => !m.flags?.includes('\\Seen')).length;
+    const unseen = allDemoMessages(folder.path).filter((m) => !m.flags?.includes('\\Seen')).length;
     return { ...folder, unseen };
   });
 }

@@ -80,6 +80,39 @@ describe('the demo backend', () => {
     expect(await flagsNow()).not.toContain('\\Seen');
   });
 
+  // The badges are the demo's folder list, so it has to count what was read
+  // and marked unread since the demo started.
+  it("counts a folder's unread messages as they are read and marked unread", async () => {
+    const unseen = async () =>
+      (await demo().listFolders()).find((f: { path: string }) => f.path === 'INBOX').unseen;
+    const inbox = await demo().requestMessageList({ folder: 'INBOX' });
+    const isRead = (m: { flags?: string[] }) => Boolean(m.flags?.includes('\\Seen'));
+    const unread = inbox.filter((m: { flags?: string[] }) => !isRead(m));
+    const read = inbox.find(isRead);
+    const start = await unseen();
+    expect(start).toBe(unread.length);
+
+    await demo().changeFlags(unread[0].id, { add: ['\\Seen'] });
+    expect(await unseen()).toBe(start - 1);
+    // read twice is read once
+    await demo().changeFlags(unread[0].id, { add: ['\\Seen'] });
+    expect(await unseen()).toBe(start - 1);
+
+    await demo().changeFlags(unread[0].id, { remove: ['\\Seen'] });
+    expect(await unseen()).toBe(start);
+
+    // a message that came read, marked unread
+    await demo().changeFlags(read.id, { remove: ['\\Seen'] });
+    expect(await unseen()).toBe(start + 1);
+    expect(
+      (await demo().requestMessageList({ folder: 'INBOX' })).find(
+        (m: { id: string }) => m.id === read.id,
+      ).flags,
+    ).not.toContain('\\Seen');
+    await demo().changeFlags(read.id, { add: ['\\Seen'] });
+    expect(await unseen()).toBe(start);
+  });
+
   it('answers a search from the demo mailbox', async () => {
     const subject = (await demo().requestMessageList({ folder: 'INBOX' }))[0].subject as string;
     const word = subject.split(/\s+/).find((w) => w.length > 3) as string;

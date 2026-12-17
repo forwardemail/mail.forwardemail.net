@@ -100,7 +100,9 @@ describe('email frame isolation', () => {
               (f) => f.getAttribute('data-frame-ready') === 'true',
             ),
           ),
-        { timeout: 15_000 },
+        // WebView2 starts a separate process for an opaque frame, and the
+        // first one on a cold Windows runner has taken longer than 15s
+        { timeout: 40_000 },
       );
     } catch {
       throw new Error(

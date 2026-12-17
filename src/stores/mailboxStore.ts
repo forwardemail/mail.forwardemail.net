@@ -4509,7 +4509,14 @@ const createMailboxStore = () => {
     }, 0);
   };
   unreadDeltaHooks.settled = (account) => {
-    if (!isActiveAccountName(account) || isDemoMode()) return;
+    if (!isActiveAccountName(account)) return;
+    // The demo's badges are its folder list (see updateFolderUnreadCounts),
+    // which counts a read or unread message once the demo backend has it:
+    // without a fresh list they never moved.
+    if (isDemoMode()) {
+      loadFolders({ force: true }).catch(() => {});
+      return;
+    }
     if (unreadRefreshTimer) clearTimeout(unreadRefreshTimer);
     unreadRefreshTimer = setTimeout(() => {
       unreadRefreshTimer = null;

@@ -122,12 +122,20 @@ async function enterServer(
   { password = servers.password, port = servers.imapPort } = {},
 ) {
   expect(await signInForm(browser)).toBe('two-step');
-  // Step one: the address. Its .test domain has no mail exchanger, so the
-  // app cannot tell where it is handled: no password is asked for, and the
-  // server is entered by hand.
+  // Step one: the address. Its .test domain has no mail exchanger. Where
+  // the API can be asked it says the domain is somewhere else, and the server
+  // fields open by themselves. Where it cannot (no network, or an API from
+  // before it could be asked), the app cannot tell: it asks for no password
+  // and offers the server fields, to be entered by hand.
   await fill(browser, 'input[autocomplete="username"]', ADDRESS);
   await submit(browser);
-  await click(browser, '[data-testid="custom-imap-toggle"]');
+  const byHand = '[data-testid="custom-imap-toggle"]';
+  await browser.waitUntil(
+    async () =>
+      (await browser.$('#imap-host').isExisting()) || (await browser.$(byHand).isExisting()),
+    { timeout: 30_000, timeoutMsg: 'neither the server fields nor the way to them showed' },
+  );
+  if (!(await browser.$('#imap-host').isExisting())) await click(browser, byHand);
   // The settings lookup finds nothing for it; wait for it to finish so it
   // cannot land on top of what is typed below.
   await waitForText(browser, '[data-testid="imap-lookup-note"]', /No settings were found/, 60_000);
