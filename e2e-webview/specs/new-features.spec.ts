@@ -198,17 +198,26 @@ describe('new in this release, in the desktop app', () => {
         set.call(input, ${JSON.stringify(model.url)});
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.dispatchEvent(new Event('change', { bubbles: true }));`);
-      await run(`document.querySelector('[data-testid="ai-fetch-models"]').click()`);
-      await browser.waitUntil(async () => model.asked.some((a) => a.endsWith('/v1/models')), {
-        timeout: 15_000,
-        timeoutMsg: `the app did not ask the model server for its models (${model.asked.join(', ')})`,
-      });
+      // Typed before the models are listed: the list then takes the field's
+      // place with this model chosen.
       await run(`
         const input = document.querySelector('[data-testid="ai-model"]');
         const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
         set.call(input, 'local-test-model');
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.dispatchEvent(new Event('change', { bubbles: true }));`);
+      await run(`document.querySelector('[data-testid="ai-fetch-models"]').click()`);
+      await browser.waitUntil(async () => model.asked.some((a) => a.endsWith('/v1/models')), {
+        timeout: 15_000,
+        timeoutMsg: `the app did not ask the model server for its models (${model.asked.join(', ')})`,
+      });
+      await browser.waitUntil(
+        async () =>
+          run<boolean>(
+            `return document.querySelector('[data-testid="ai-model-list"]')?.textContent.trim() === 'local-test-model'`,
+          ),
+        { timeout: 10_000, timeoutMsg: 'the listed models did not show the chosen model' },
+      );
       await run(`document.querySelector('[data-testid="ai-test"]').click()`);
       await browser.waitUntil(
         async () =>

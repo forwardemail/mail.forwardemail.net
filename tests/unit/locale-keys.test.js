@@ -38,6 +38,20 @@ describe('locale files', () => {
     ]);
   });
 
+  it('names every Settings section (the nav showed "settingsNav.ai" without one)', () => {
+    const settings = fs.readFileSync(
+      path.resolve(__dirname, '../../src/svelte/Settings.svelte'),
+      'utf8',
+    );
+    const list = settings.slice(settings.indexOf('const allSections = ['));
+    const ids = [...list.slice(0, list.indexOf('];')).matchAll(/id: '([\w-]+)'/g)].map(
+      (match) => match[1],
+    );
+    expect(ids.length).toBeGreaterThan(5);
+    const missing = ids.filter((id) => !english.has(`settingsNav.${id}`));
+    expect(missing, 'Settings sections with no settingsNav name in en.json').toEqual([]);
+  });
+
   it('has a file for each of the 25 languages', () => {
     expect(others).toHaveLength(24);
   });

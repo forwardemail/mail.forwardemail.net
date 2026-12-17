@@ -173,9 +173,18 @@ test.describe('setting up a provider', () => {
     // The key is saved and is no longer in the page.
     await expect(page.getByTestId('ai-key')).toHaveValue('');
     await expect(page.getByTestId('ai-key-state')).toContainText('A key is saved');
+    // The listed models replace the text field: one control, not two.
+    await expect(page.getByTestId('ai-model')).toHaveCount(0);
     await page.getByTestId('ai-model-list').click();
     await page.getByRole('option', { name: MODEL, exact: true }).click();
+    await expect(page.getByTestId('ai-model-list')).toHaveText(MODEL);
+
+    // A model the provider does not list can still be typed.
+    await page.getByTestId('ai-model-list').click();
+    await page.getByTestId('ai-model-type').click();
+    await expect(page.getByTestId('ai-model')).toBeFocused();
     await expect(page.getByTestId('ai-model')).toHaveValue(MODEL);
+    await expect(page.getByTestId('ai-model-list')).toHaveCount(0);
 
     await page.getByTestId('ai-test').click();
     await expect(page.getByTestId('ai-status')).toContainText(`Connected. ${MODEL} answered.`);

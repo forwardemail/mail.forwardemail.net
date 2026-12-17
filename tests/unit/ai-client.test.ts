@@ -535,6 +535,24 @@ describe('failures', () => {
     expect(calls).toHaveLength(3);
   });
 
+  it('says a 501 is the server refusing chat, in its own words, without trying again', async () => {
+    // What llama.cpp's server answers when it was started for embeddings.
+    const body = JSON.stringify({
+      error: {
+        code: 501,
+        message: 'This server does not support completions. Start it without `--embeddings`',
+        type: 'not_supported_error',
+      },
+    });
+    const { fetch, calls } = fakeFetch(new Response(body, { status: 501 }));
+    const error = await ask(openai, fetch).catch((caught) => caught);
+    expect(error).toMatchObject({ code: 'bad_request', status: 501 });
+    expect(error.message).toContain('does not offer chat completions');
+    expect(error.message).toContain('Start it without `--embeddings`');
+    expect(error.message).not.toContain('Try again');
+    expect(calls).toHaveLength(1);
+  });
+
   it('reports an answer it cannot read', async () => {
     const { fetch } = fakeFetch(
       new Response('<html>login</html>', {

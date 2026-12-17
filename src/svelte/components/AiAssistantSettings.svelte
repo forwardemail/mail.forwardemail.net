@@ -6,6 +6,7 @@
    * The API key field is write-only: a saved key is never put back in the
    * page, only replaced or removed.
    */
+  import { tick } from 'svelte';
   import { Button } from '$lib/components/ui/button';
   import { Checkbox } from '$lib/components/ui/checkbox';
   import { Input } from '$lib/components/ui/input';
@@ -47,6 +48,7 @@
   let hasKey = $state(false);
   let keyInput = $state('');
   let models = $state<string[]>([]);
+  let typingModel = $state(false);
   let busy = $state<'' | 'models' | 'test'>('');
   let status = $state<{ ok: boolean; text: string } | null>(null);
   let copyFrom = $state('');
@@ -171,10 +173,28 @@
     run('models', async (signal) => {
       const found = await listModels(endpoint(), { signal });
       models = found;
+      typingModel = false;
       if (!found.length) return 'The provider listed no models. Type the model name.';
       if (!config.model) update({ model: found[0] });
-      return `${found.length} ${found.length === 1 ? 'model' : 'models'} found. Choose one below.`;
+      return `${found.length} ${found.length === 1 ? 'model' : 'models'} found. Choose one from the list.`;
     });
+
+  // Once the models are listed, the model field is that list. A model the
+  // provider does not list (one typed before, or a name it serves but does
+  // not advertise) stays in it, and the last entry goes back to typing.
+  const TYPE_MODEL = '__type_model__';
+  const modelChoices = $derived(
+    config.model && !models.includes(config.model) ? [config.model, ...models] : models,
+  );
+  const chooseModel = async (value: string) => {
+    if (value === TYPE_MODEL) {
+      typingModel = true;
+      await tick();
+      document.getElementById('ai-model')?.focus();
+    } else if (value) {
+      update({ model: value });
+    }
+  };
 
   // With no model chosen yet, listing the models checks the address and the key.
   const test = () =>
@@ -352,15 +372,37 @@
     <div class="space-y-2">
       <Label for="ai-model">Model</Label>
       <div class="flex gap-2">
-        <Input
-          id="ai-model"
-          autocomplete="off"
-          spellcheck={false}
-          placeholder="Model name"
-          value={config.model}
-          oninput={(event) => update({ model: event.currentTarget.value })}
-          data-testid="ai-model"
-        />
+        {#if models.length && !typingModel}
+          <Select.Root type="single" value={config.model} onValueChange={chooseModel}>
+            <Select.Trigger
+              id="ai-model"
+              class="w-full min-w-0"
+              aria-label="Model"
+              data-testid="ai-model-list"
+            >
+              <span class="truncate">{config.model || 'Choose a model'}</span>
+            </Select.Trigger>
+            <Select.Content class="max-h-72">
+              {#each modelChoices as name (name)}
+                <Select.Item value={name}>{name}</Select.Item>
+              {/each}
+              <Select.Separator />
+              <Select.Item value={TYPE_MODEL} data-testid="ai-model-type">
+                Type a model name…
+              </Select.Item>
+            </Select.Content>
+          </Select.Root>
+        {:else}
+          <Input
+            id="ai-model"
+            autocomplete="off"
+            spellcheck={false}
+            placeholder="Model name"
+            value={config.model}
+            oninput={(event) => update({ model: event.currentTarget.value })}
+            data-testid="ai-model"
+          />
+        {/if}
         <Button
           variant="outline"
           onclick={fetchModels}
@@ -371,22 +413,6 @@
           Fetch models
         </Button>
       </div>
-      {#if models.length}
-        <Select.Root
-          type="single"
-          value={models.includes(config.model) ? config.model : ''}
-          onValueChange={(value) => value && update({ model: value })}
-        >
-          <Select.Trigger class="w-full" aria-label="Models found" data-testid="ai-model-list">
-            {models.includes(config.model) ? config.model : 'Choose a model'}
-          </Select.Trigger>
-          <Select.Content class="max-h-72">
-            {#each models as name (name)}
-              <Select.Item value={name}>{name}</Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
-      {/if}
     </div>
 
     <div class="grid gap-3 md:grid-cols-2">

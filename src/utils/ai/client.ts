@@ -225,10 +225,20 @@ export function errorFromResponse(status: number, body: string, endpoint: AiEndp
   if (status === 408 || status === 504) {
     return new AiError('timeout', `${host} took too long to answer. Try again.`, status);
   }
+  // 501 is a refusal, not a passing fault: llama.cpp's server answers it when
+  // it was started for embeddings or reranking, or its model has no chat
+  // template. Trying again changes nothing, so its own words are shown.
+  if (status === 501) {
+    return new AiError(
+      'bad_request',
+      `${host} does not offer chat completions with its current setup (501).${said}`,
+      status,
+    );
+  }
   if (status >= 500) {
     return new AiError(
       'server',
-      `${host} had a problem of its own (${status}). Try again shortly.`,
+      `${host} had a problem of its own (${status}). Try again shortly.${said}`,
       status,
     );
   }
