@@ -157,6 +157,17 @@ describe.runIf(canRunInteractive)('keyboard focus after a click', () => {
     await session.waitFor('(x) Light');
     session.type(KEYS.down);
     await session.waitFor('(x) Dark');
+    // Density is below the Language card, past the first screen: the wheel
+    // brings it up.
+    const dark = session.locate('Dark');
+    await session.waitFor(
+      (text) => {
+        if (text.includes('Density')) return true;
+        session.wheel(dark.col, dark.row, 'down');
+        return false;
+      },
+      { label: 'Density, after scrolling down' },
+    );
     // A click on a heading, then Tab: the checked control under it,
     // Compact, and ↓ picks Comfortable.
     session.click('Density');

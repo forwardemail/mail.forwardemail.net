@@ -26,6 +26,7 @@
     AI_LIMITS,
     aiEndpoint,
     copyAiSettings,
+    aiKeyHeldFor,
     getAiKey,
     loadAiConfig,
     saveAiConfig,
@@ -106,13 +107,18 @@
     busy = '';
   });
 
+  // Where the saved key belongs, when that is not the address shown.
+  const keyHeldFor = $derived(aiKeyHeldFor(account, config));
+
   const update = (patch: Partial<AiConfig>) => {
     config = saveAiConfig(account, { ...config, ...patch });
+    hasKey = Boolean(getAiKey(account, config));
     status = null;
   };
 
   const chooseProvider = (id: string) => {
     config = saveAiConfig(account, withAiProvider(config, id));
+    hasKey = Boolean(getAiKey(account, config));
     models = [];
     status = null;
   };
@@ -123,6 +129,7 @@
   const saveKey = () => {
     if (!keyInput.trim()) return;
     if (setAiKey(account, keyInput)) {
+      config = loadAiConfig(account);
       hasKey = true;
       keyInput = '';
       status = null;
@@ -363,8 +370,16 @@
           {/if}
         </div>
         <p class="text-sm text-muted-foreground" data-testid="ai-key-state">
-          {hasKey ? 'A key is saved for this account.' : 'No key saved.'} It is kept on this device only,
-          encrypted when App Lock is on, and sent only to the provider above.
+          {#if hasKey}
+            A key is saved for this account.
+          {:else if keyHeldFor}
+            The saved key was entered for {keyHeldFor} and is not sent to this address. Enter this provider's
+            key to replace it.
+          {:else}
+            No key saved.
+          {/if}
+          It is kept on this device only, encrypted when App Lock is on, and sent only to the address
+          it was entered for.
         </p>
       </div>
     {/if}
@@ -424,11 +439,19 @@
           min={AI_LIMITS.temperature.min}
           max={AI_LIMITS.temperature.max}
           step="0.1"
-          value={config.temperature}
-          onchange={(event) => update({ temperature: Number(event.currentTarget.value) })}
+          value={config.temperature ?? ''}
+          placeholder="Provider's default"
+          onchange={(event) =>
+            update({
+              temperature:
+                event.currentTarget.value === '' ? null : Number(event.currentTarget.value),
+            })}
           data-testid="ai-temperature"
         />
-        <p class="text-sm text-muted-foreground">Lower is more predictable, higher more varied.</p>
+        <p class="text-sm text-muted-foreground">
+          Lower is more predictable, higher more varied. Leave empty for the provider's own; some
+          models refuse any other.
+        </p>
       </div>
       <div class="space-y-2">
         <Label for="ai-max-tokens">Longest answer (tokens)</Label>
@@ -438,11 +461,19 @@
           min={AI_LIMITS.maxTokens.min}
           max={AI_LIMITS.maxTokens.max}
           step="1"
-          value={config.maxTokens}
-          onchange={(event) => update({ maxTokens: Number(event.currentTarget.value) })}
+          value={config.maxTokens ?? ''}
+          placeholder="No limit"
+          onchange={(event) =>
+            update({
+              maxTokens:
+                event.currentTarget.value === '' ? null : Number(event.currentTarget.value),
+            })}
           data-testid="ai-max-tokens"
         />
-        <p class="text-sm text-muted-foreground">A token is about three quarters of a word.</p>
+        <p class="text-sm text-muted-foreground">
+          A token is about three quarters of a word. A model that thinks before it answers counts
+          its thinking too, so leave this empty unless answers run long.
+        </p>
       </div>
     </div>
 

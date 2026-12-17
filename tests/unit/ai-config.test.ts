@@ -35,6 +35,7 @@ const {
   aiEndpoint,
   aiFeatureOn,
   copyAiSettings,
+  aiKeyHeldFor,
   getAiKey,
   loadAiChat,
   loadAiConfig,
@@ -75,7 +76,7 @@ describe('what is stored for an account', () => {
   });
 
   it('round-trips through storage, under the account’s own keys', () => {
-    const saved = saveAiConfig(ADA, {
+    const settings = saveAiConfig(ADA, {
       ...withAiProvider(DEFAULT_AI_CONFIG, 'openai'),
       enabled: true,
       model: 'test-model',
@@ -85,6 +86,8 @@ describe('what is stored for an account', () => {
       features: { compose: true, chat: false, autoDraft: true, voice: false },
     });
     setAiKey(ADA, KEY);
+    // Saving the key records where it belongs.
+    const saved = { ...settings, keyOrigin: 'https://api.openai.com' };
 
     expect(loadAiConfig(ADA)).toEqual(saved);
     expect(loadAiConfig('Ada@Example.com')).toEqual(saved);
@@ -123,7 +126,8 @@ describe('what is stored for an account', () => {
     expect(config.api).toBe('anthropic');
     expect(config.auth).toBe('x-api-key');
     expect(config.temperature).toBe(2);
-    expect(config.maxTokens).toBe(1024);
+    // Not a number: no limit, as when the field is left empty.
+    expect(config.maxTokens).toBeNull();
     expect(config.systemPrompt).toHaveLength(4000);
     expect(config.features).toEqual({ compose: false, chat: true, autoDraft: false, voice: false });
 
@@ -133,10 +137,81 @@ describe('what is stored for an account', () => {
     expect(normalizeAiConfig('{broken').enabled).toBe(false);
   });
 
+  it('sets no temperature and no limit unless the user gave one', () => {
+    expect(DEFAULT_AI_CONFIG.temperature).toBeNull();
+    expect(DEFAULT_AI_CONFIG.maxTokens).toBeNull();
+    expect(normalizeAiConfig({ temperature: '', maxTokens: '' })).toMatchObject({
+      temperature: null,
+      maxTokens: null,
+    });
+    expect(normalizeAiConfig({ temperature: 0, maxTokens: 4000.4 })).toMatchObject({
+      temperature: 0,
+      maxTokens: 4000,
+    });
+    saveAiConfig(ADA, { ...DEFAULT_AI_CONFIG, enabled: true });
+    const endpoint = aiEndpoint(ADA);
+    expect(endpoint.temperature).toBeUndefined();
+    expect(endpoint.maxTokens).toBeUndefined();
+  });
+
+  it('reads what the first release always stored, 0.7 and 1024, as not set', () => {
+    expect(normalizeAiConfig({ temperature: 0.7, maxTokens: 1024 })).toMatchObject({
+      temperature: null,
+      maxTokens: null,
+    });
+    // Either one on its own is a choice.
+    expect(normalizeAiConfig({ temperature: 0.7, maxTokens: 2048 })).toMatchObject({
+      temperature: 0.7,
+      maxTokens: 2048,
+    });
+  });
+
   it('sends no key to a provider that takes none', () => {
     saveAiConfig(ADA, { ...DEFAULT_AI_CONFIG, enabled: true });
     setAiKey(ADA, KEY);
     expect(aiEndpoint(ADA).apiKey).toBe('');
+  });
+
+  it('sends the key only to the address it was entered for', () => {
+    saveAiConfig(ADA, { ...withAiProvider(DEFAULT_AI_CONFIG, 'openai'), enabled: true });
+    setAiKey(ADA, KEY);
+    expect(aiEndpoint(ADA).apiKey).toBe(KEY);
+
+    // Another preset: the key stays stored and goes nowhere.
+    saveAiConfig(ADA, withAiProvider(loadAiConfig(ADA), 'groq'));
+    expect(aiEndpoint(ADA).apiKey).toBe('');
+    expect(getAiKey(ADA)).toBe('');
+    expect(aiKeyHeldFor(ADA)).toBe('https://api.openai.com');
+
+    // The same preset pointed at another host.
+    saveAiConfig(ADA, {
+      ...withAiProvider(loadAiConfig(ADA), 'openai'),
+      baseUrl: 'https://api.openai.com.example.net/v1',
+    });
+    expect(aiEndpoint(ADA).apiKey).toBe('');
+
+    // Back at its own address it is used again, on any path there.
+    saveAiConfig(ADA, { ...loadAiConfig(ADA), baseUrl: 'https://API.openai.com/v2' });
+    expect(aiEndpoint(ADA).apiKey).toBe(KEY);
+    expect(aiKeyHeldFor(ADA)).toBe('');
+
+    // A key entered now belongs to the address shown now.
+    saveAiConfig(ADA, withAiProvider(loadAiConfig(ADA), 'groq'));
+    setAiKey(ADA, 'sk-test-groq');
+    expect(aiEndpoint(ADA).apiKey).toBe('sk-test-groq');
+  });
+
+  it('ties a key saved before addresses were recorded to the address it was saved under', () => {
+    const { keyOrigin: _none, ...old } = {
+      ...withAiProvider(DEFAULT_AI_CONFIG, 'openai'),
+      enabled: true,
+    };
+    localStorage.setItem(`webmail_ai_config_${ADA}`, JSON.stringify(old));
+    localStorage.setItem(`webmail_ai_key_${ADA}`, KEY);
+    expect(aiEndpoint(ADA).apiKey).toBe(KEY);
+    saveAiConfig(ADA, { ...loadAiConfig(ADA), baseUrl: 'https://elsewhere.example.com/v1' });
+    expect(aiEndpoint(ADA).apiKey).toBe('');
+    expect(aiKeyHeldFor(ADA)).toBe('https://api.openai.com');
   });
 
   it('removes the key when it is cleared', () => {
@@ -175,8 +250,9 @@ describe('copying settings from another account', () => {
 
   it('copies everything but the key', () => {
     const copied = copyAiSettings(ADA, GRACE);
-    expect(copied).toEqual(loadAiConfig(ADA));
-    expect(loadAiConfig(GRACE)).toEqual(loadAiConfig(ADA));
+    const { keyOrigin: _adas, ...settings } = loadAiConfig(ADA);
+    expect(copied).toMatchObject(settings);
+    expect(loadAiConfig(GRACE)).toMatchObject(settings);
     expect(getAiKey(GRACE)).toBe('');
     expect(raw(`ai_key_${GRACE}`)).toBeNull();
   });
@@ -188,11 +264,21 @@ describe('copying settings from another account', () => {
     expect(getAiKey(ADA)).toBe(KEY);
   });
 
-  it('keeps the target’s own key when the source has none', () => {
+  it('keeps the target’s own key for the same provider when the source has none', () => {
     setAiKey(ADA, '');
+    saveAiConfig(GRACE, withAiProvider(DEFAULT_AI_CONFIG, 'groq'));
     setAiKey(GRACE, 'sk-test-graces-own');
     copyAiSettings(ADA, GRACE, { includeKey: true });
     expect(getAiKey(GRACE)).toBe('sk-test-graces-own');
+  });
+
+  it('does not send the target’s own key to a provider copied in without one', () => {
+    saveAiConfig(GRACE, { ...withAiProvider(DEFAULT_AI_CONFIG, 'openai'), enabled: true });
+    setAiKey(GRACE, 'sk-test-graces-openai');
+    copyAiSettings(ADA, GRACE);
+    expect(loadAiConfig(GRACE).baseUrl).toBe(loadAiConfig(ADA).baseUrl);
+    expect(aiEndpoint(GRACE).apiKey).toBe('');
+    expect(aiKeyHeldFor(GRACE)).toBe('https://api.openai.com');
   });
 
   it('does nothing when asked to copy an account onto itself', () => {

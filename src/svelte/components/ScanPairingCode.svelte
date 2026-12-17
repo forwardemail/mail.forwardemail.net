@@ -93,6 +93,10 @@
   let keySummaries = $state<Record<string, PgpKeySummary[]>>({});
   let results = $state<AccountImportResult[]>([]);
   let activated: string | null = null;
+  // The import was written. From here on, leaving is finishing: the first
+  // new account is already the active one in storage, and the app has to
+  // switch to it.
+  let applied = $state(false);
   const importable = $derived(imports.filter((item) => item.status !== 'skipped'));
   const newAccounts = $derived(imports.filter((item) => item.status === 'new'));
   let accountQr = $state<AccountQr | null>(null);
@@ -298,6 +302,7 @@
     const outcome = await applyBundleImport(imports);
     results = outcome.results;
     activated = outcome.activatedAccount;
+    applied = true;
     // One account that went in needs no report. Several, or any that did not
     // go in, are listed one by one before the app moves on.
     if (results.length === 1 && results[0].ok) {
@@ -335,7 +340,8 @@
 
   const cancel = () => {
     teardown();
-    onCancel();
+    if (applied) finish();
+    else onCancel();
   };
 
   void start();
@@ -348,7 +354,17 @@
       <CameraIcon class="h-4 w-4" />
       Add from another device
     </h1>
-    <Button variant="ghost" size="sm" onclick={cancel}>Cancel</Button>
+    <!-- Not while accounts are being written: closing then would leave the
+         app on one account and the stored sign-in on another. -->
+    <Button
+      variant="ghost"
+      size="sm"
+      onclick={cancel}
+      disabled={phase === 'applying' || phase === 'signing-in'}
+      data-testid="pairing-close"
+    >
+      {applied ? 'Close' : 'Cancel'}
+    </Button>
   </header>
 
   {#if phase === 'starting' || phase === 'scanning'}

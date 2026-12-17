@@ -111,6 +111,9 @@ export function composeMessages(request: ComposeRequest): AiMessage[] {
 /** Tidy what a model returns despite the rules: code fences, a "Subject:" label. */
 export function cleanOutput(text: string, action?: ComposeAction): string {
   let value = String(text || '')
+    // Some servers send a model's thinking inside the answer.
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .trim()
     .replace(/^```[a-z]*\n?/i, '')
     .replace(/\n?```\s*$/, '')
     .trim();

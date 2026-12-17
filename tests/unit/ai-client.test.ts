@@ -259,11 +259,55 @@ describe('an OpenAI-compatible provider', () => {
     expect(calls[0].init.body).toBeUndefined();
   });
 
-  it('tests the connection with one small request', async () => {
+  it('tests the connection with one request, with the settings real use sends', async () => {
     const { fetch, calls } = fakeFetch(sse([delta('OK')]).response);
     await expect(testConnection(openai, { fetch })).resolves.toBeUndefined();
     expect(calls).toHaveLength(1);
-    expect(calls[0].body.max_tokens).toBe(16);
+    expect(calls[0].body).toMatchObject({ max_tokens: 300, temperature: 0.4 });
+  });
+
+  it('sends no temperature and no limit when none is set', async () => {
+    const { fetch, calls } = fakeFetch(sse([delta('OK')]).response);
+    await testConnection(local, { fetch });
+    expect(calls[0].body).not.toHaveProperty('temperature');
+    expect(calls[0].body).not.toHaveProperty('max_tokens');
+  });
+
+  it('says so when a model spent its whole limit thinking and wrote nothing', async () => {
+    // What Ollama streams for a qwen3 model that runs out while it thinks.
+    const thought = (reasoning: string) =>
+      data({ choices: [{ index: 0, delta: { content: '', reasoning }, finish_reason: null }] });
+    const { fetch } = fakeFetch(
+      sse([
+        thought('Okay'),
+        thought(', the user wants a reply'),
+        data({ choices: [{ index: 0, delta: { content: '' }, finish_reason: 'length' }] }),
+        'data: [DONE]\n\n',
+      ]).response,
+    );
+    const failure = await chat(openai, [{ role: 'user', content: 'Reply' }], { fetch }).catch(
+      (error) => error,
+    );
+    expect(failure).toBeInstanceOf(AiError);
+    expect(failure.code).toBe('empty');
+    expect(failure.message).toMatch(/Longest answer/);
+  });
+
+  it('keeps an answer that was cut short at the limit', async () => {
+    const { fetch } = fakeFetch(
+      sse([delta('Thanks for'), data({ choices: [{ delta: {}, finish_reason: 'length' }] })])
+        .response,
+    );
+    const result = await chat(openai, [{ role: 'user', content: 'Reply' }], { fetch });
+    expect(result.text).toBe('Thanks for');
+  });
+
+  it('asks for an answer without tools while still naming them', async () => {
+    const { fetch, calls } = fakeFetch(sse([delta('Here')]).response);
+    const tools = [{ name: 'get_message', description: 'Read', parameters: { type: 'object' } }];
+    await chat(openai, [{ role: 'user', content: 'x' }], { fetch, tools, toolChoice: 'none' });
+    expect(calls[0].body.tools).toHaveLength(1);
+    expect(calls[0].body.tool_choice).toBe('none');
   });
 });
 
@@ -300,9 +344,89 @@ describe('Anthropic', () => {
       model: 'test-anthropic-model',
       stream: true,
       system: 'Be brief.',
-      max_tokens: 1024,
+      max_tokens: 16_000,
       messages: [{ role: 'user', content: 'Say hi' }],
     });
+    // Claude Opus 5.5 answers 400 to any temperature.
+    expect(call.body).not.toHaveProperty('temperature');
+  });
+
+  it('sends a turn that used a tool back as it came, thinking and signature included', async () => {
+    const { fetch, calls } = fakeFetch(
+      sse([
+        data({
+          type: 'content_block_start',
+          index: 0,
+          content_block: { type: 'thinking', thinking: '', signature: '' },
+        }),
+        data({
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'thinking_delta', thinking: 'I should read ' },
+        }),
+        data({
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'thinking_delta', thinking: 'message 42.' },
+        }),
+        data({
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'signature_delta', signature: 'sig-abc' },
+        }),
+        data({
+          type: 'content_block_start',
+          index: 1,
+          content_block: { type: 'redacted_thinking', data: 'opaque' },
+        }),
+        data({
+          type: 'content_block_start',
+          index: 2,
+          content_block: { type: 'tool_use', id: 'toolu_1', name: 'get_message', input: {} },
+        }),
+        data({
+          type: 'content_block_delta',
+          index: 2,
+          delta: { type: 'input_json_delta', partial_json: '{"id":"42"}' },
+        }),
+        data({ type: 'message_delta', delta: { stop_reason: 'tool_use' } }),
+      ]).response,
+      sse([data({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Done' } })])
+        .response,
+    );
+    const tools = [{ name: 'get_message', description: 'Read', parameters: { type: 'object' } }];
+    const first = await chat(anthropic, [{ role: 'user', content: 'read 42' }], { fetch, tools });
+    const turn = [
+      { type: 'thinking', thinking: 'I should read message 42.', signature: 'sig-abc' },
+      { type: 'redacted_thinking', data: 'opaque' },
+      { type: 'tool_use', id: 'toolu_1', name: 'get_message', input: { id: '42' } },
+    ];
+    expect(first.raw).toEqual(turn);
+
+    await chat(
+      anthropic,
+      [
+        { role: 'user', content: 'read 42' },
+        { role: 'assistant', content: '', toolCalls: first.toolCalls, raw: first.raw },
+        { role: 'tool', toolCallId: 'toolu_1', name: 'get_message', content: 'the message' },
+      ],
+      { fetch, tools, toolChoice: 'none' },
+    );
+    expect(calls[1].body.messages[1]).toEqual({ role: 'assistant', content: turn });
+    expect(calls[1].body.tools).toHaveLength(1);
+    expect(calls[1].body.tool_choice).toEqual({ type: 'none' });
+  });
+
+  it('says so when the limit was spent before any text', async () => {
+    const { fetch } = fakeFetch(
+      sse([
+        data({ type: 'content_block_start', index: 0, content_block: { type: 'thinking' } }),
+        data({ type: 'message_delta', delta: { stop_reason: 'max_tokens' } }),
+      ]).response,
+    );
+    await expect(
+      chat(anthropic, [{ role: 'user', content: 'hi' }], { fetch }),
+    ).rejects.toMatchObject({ code: 'empty' });
   });
 
   it('reads a tool call and sends every result of a turn in one user message', async () => {

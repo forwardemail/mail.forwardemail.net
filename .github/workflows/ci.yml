@@ -13,7 +13,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NODE_VERSION: '26'
+  # The cli job builds the standalone executable, which embeds this Node, and
+  # scripts/build-sea.mjs refuses Node 26 before 26.15.1 (CVE-2026-143945).
+  # Keep aligned with release-cli.yml.
+  NODE_VERSION: '>=26.15.1 <27'
 
 jobs:
   build-test:

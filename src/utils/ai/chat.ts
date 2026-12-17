@@ -71,8 +71,10 @@ export async function runChatTurn(turn: ChatTurn): Promise<AiMessage[]> {
   const added: AiMessage[] = [];
   let tools: MailboxTools | null = turn.tools;
   for (let round = 0; ; round += 1) {
-    // After enough lookups the model must answer with what it has.
-    const specs = tools && round < MAX_ROUNDS ? tools.specs : undefined;
+    // After enough lookups the model must answer with what it has. The tools
+    // stay in the request, because the conversation refers to them.
+    const last = round >= MAX_ROUNDS;
+    const specs = tools ? tools.specs : undefined;
     let result;
     try {
       result = await chat(turn.endpoint, [system, ...fitHistory([...turn.messages, ...added])], {
@@ -80,6 +82,7 @@ export async function runChatTurn(turn: ChatTurn): Promise<AiMessage[]> {
         signal: turn.signal,
         onText: turn.onText,
         tools: specs,
+        toolChoice: specs && last ? 'none' : undefined,
       });
     } catch (error) {
       // A model without tool support refuses the request that offers tools.
@@ -98,11 +101,21 @@ export async function runChatTurn(turn: ChatTurn): Promise<AiMessage[]> {
       });
       return added;
     }
-    if (!specs || !tools || !result.toolCalls.length) {
-      added.push({ role: 'assistant', content: result.text });
+    if (!specs || !tools || !result.toolCalls.length || last) {
+      added.push({
+        role: 'assistant',
+        content:
+          result.text ||
+          (last ? 'I could not finish looking this up. Ask again about something narrower.' : ''),
+      });
       return added;
     }
-    added.push({ role: 'assistant', content: result.text, toolCalls: result.toolCalls });
+    added.push({
+      role: 'assistant',
+      content: result.text,
+      toolCalls: result.toolCalls,
+      ...(result.raw ? { raw: result.raw } : {}),
+    });
     for (const call of result.toolCalls) {
       turn.onTool?.(call);
       const content = await tools.run(call);

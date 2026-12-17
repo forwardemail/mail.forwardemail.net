@@ -150,7 +150,7 @@ test.describe('setting up a provider', () => {
     page,
   }) => {
     const requests = await mockProvider(page, (body) =>
-      body.max_tokens === 16
+      body.messages.at(-1).content === 'Reply with the single word: OK'
         ? ['OK']
         : ['Hello Sam,', '\n\nCould we move ', 'the meeting to Thursday?'],
     );

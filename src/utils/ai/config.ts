@@ -38,27 +38,52 @@ export interface AiConfig {
   auth: AiAuth;
   baseUrl: string;
   model: string;
-  temperature: number;
-  maxTokens: number;
+  /** Null leaves it to the provider. */
+  temperature: number | null;
+  /** Null sets no limit, apart from the one Anthropic requires. */
+  maxTokens: number | null;
   systemPrompt: string;
   features: Record<AiFeature, boolean>;
+  /**
+   * The origin the saved key was entered for. The key is sent nowhere else:
+   * choosing another provider or another address leaves it unused.
+   */
+  keyOrigin: string;
 }
 
 export const AI_LIMITS = {
-  temperature: { min: 0, max: 2, fallback: 0.7 },
-  maxTokens: { min: 16, max: 32_000, fallback: 1024 },
+  temperature: { min: 0, max: 2 },
+  maxTokens: { min: 16, max: 64_000 },
   systemPrompt: 4000,
 } as const;
 
 const AUTH_STYLES: AiAuth[] = ['bearer', 'x-api-key', 'none'];
 
-const clamp = (
-  value: unknown,
-  { min, max, fallback }: { min: number; max: number; fallback: number },
-) => {
-  const number = typeof value === 'string' && value.trim() === '' ? NaN : Number(value);
-  return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
+/** The number within its range, or null when none was given. */
+const clamp = (value: unknown, { min, max }: { min: number; max: number }): number | null => {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : null;
 };
+
+// The first release always stored these two as its defaults and sent them.
+// A model that thinks before it answers spent the 1024 tokens thinking and
+// wrote nothing, so that pair is read as "not set".
+/** Scheme, host and port of a base URL, or '' when it is not an address. */
+export const aiOrigin = (baseUrl: string): string => {
+  try {
+    const { origin } = new URL(String(baseUrl || '').trim());
+    return origin === 'null' ? '' : origin.toLowerCase();
+  } catch {
+    return '';
+  }
+};
+
+const roundOrNull = (value: number | null) => (value === null ? null : Math.round(value));
+
+const isFirstDefaults = (input: Partial<AiConfig>) =>
+  Number(input.temperature) === 0.7 && Number(input.maxTokens) === 1024;
 
 /**
  * A complete, valid configuration from whatever was stored or typed.
@@ -77,9 +102,12 @@ export function normalizeAiConfig(raw: unknown): AiConfig {
       custom && AUTH_STYLES.includes(input.auth as AiAuth) ? (input.auth as AiAuth) : provider.auth,
     baseUrl: String(input.baseUrl ?? provider.baseUrl).trim(),
     model: String(input.model ?? provider.model).trim(),
-    temperature: clamp(input.temperature, AI_LIMITS.temperature),
-    maxTokens: Math.round(clamp(input.maxTokens, AI_LIMITS.maxTokens)),
+    temperature: isFirstDefaults(input) ? null : clamp(input.temperature, AI_LIMITS.temperature),
+    maxTokens: isFirstDefaults(input)
+      ? null
+      : roundOrNull(clamp(input.maxTokens, AI_LIMITS.maxTokens)),
     systemPrompt: String(input.systemPrompt ?? '').slice(0, AI_LIMITS.systemPrompt),
+    keyOrigin: typeof input.keyOrigin === 'string' ? input.keyOrigin : '',
     features: {
       compose: features.compose !== false,
       chat: features.chat !== false,
@@ -116,31 +144,68 @@ if (typeof globalThis.addEventListener === 'function') {
   globalThis.addEventListener('fe:lock-state-changed', () => version.update((n) => n + 1));
 }
 
-export function loadAiConfig(account: string | null | undefined): AiConfig {
-  if (!normalizeEmail(account || '')) return DEFAULT_AI_CONFIG;
+const storedAiConfig = (account: string | null | undefined): AiConfig | null => {
+  if (!normalizeEmail(account || '')) return null;
   try {
     const stored = Local.get(keyFor(AI_CONFIG_KEY_PREFIX, account!));
-    return stored ? normalizeAiConfig(JSON.parse(stored)) : DEFAULT_AI_CONFIG;
+    return stored ? normalizeAiConfig(JSON.parse(stored)) : null;
   } catch {
-    return DEFAULT_AI_CONFIG;
+    return null;
   }
+};
+
+export function loadAiConfig(account: string | null | undefined): AiConfig {
+  return storedAiConfig(account) || DEFAULT_AI_CONFIG;
 }
 
 export function saveAiConfig(account: string, config: unknown): AiConfig {
   const next = normalizeAiConfig(config);
   if (!normalizeEmail(account)) return next;
+  if (!next.keyOrigin) {
+    // Settings saved before keys were tied to an address: the key, if any,
+    // was entered for the address stored until now.
+    const before = storedAiConfig(account);
+    if (before) next.keyOrigin = before.keyOrigin || aiOrigin(before.baseUrl);
+  }
   Local.set(keyFor(AI_CONFIG_KEY_PREFIX, account), JSON.stringify(next));
   version.update((n) => n + 1);
   return next;
 }
 
-/** The account's API key, or '' when there is none or App Lock is locked. */
-export function getAiKey(account: string | null | undefined): string {
+const storedAiKey = (account: string | null | undefined): string => {
   if (!normalizeEmail(account || '') || isVaultLocked()) return '';
   return Local.get(keyFor(AI_KEY_KEY_PREFIX, account!)) || '';
+};
+
+// A key with no origin on record was saved before origins were kept, and
+// the address has not been saved since: it is that address's key.
+const keyIsFor = (config: AiConfig) =>
+  !config.keyOrigin || config.keyOrigin === aiOrigin(config.baseUrl);
+
+/**
+ * The account's API key for the address in `config`. '' when there is none,
+ * when App Lock is locked, or when the saved key was entered for another
+ * address: a key is never sent to a host it was not given for.
+ */
+export function getAiKey(
+  account: string | null | undefined,
+  config: AiConfig = loadAiConfig(account),
+): string {
+  return keyIsFor(config) ? storedAiKey(account) : '';
 }
 
-/** Save the key, or remove it when empty. False when it could not be kept safely. */
+/** The origin a saved key belongs to, when that is not the address in `config`. */
+export function aiKeyHeldFor(
+  account: string | null | undefined,
+  config: AiConfig = loadAiConfig(account),
+): string {
+  return !keyIsFor(config) && storedAiKey(account) ? config.keyOrigin : '';
+}
+
+/**
+ * Save the key for the account's current address, or remove it when empty.
+ * False when it could not be kept safely.
+ */
 export function setAiKey(account: string, key: string): boolean {
   if (!normalizeEmail(account)) return false;
   // A write while locked could not be encrypted.
@@ -149,6 +214,11 @@ export function setAiKey(account: string, key: string): boolean {
   const stored = value
     ? Local.set(keyFor(AI_KEY_KEY_PREFIX, account), value)
     : Local.remove(keyFor(AI_KEY_KEY_PREFIX, account));
+  const config = loadAiConfig(account);
+  const keyOrigin = value && stored ? aiOrigin(config.baseUrl) : config.keyOrigin;
+  if (stored && keyOrigin !== config.keyOrigin) {
+    Local.set(keyFor(AI_CONFIG_KEY_PREFIX, account), JSON.stringify({ ...config, keyOrigin }));
+  }
   version.update((n) => n + 1);
   return stored;
 }
@@ -165,11 +235,13 @@ export function copyAiSettings(
   const source = normalizeEmail(from);
   const target = normalizeEmail(to);
   if (!source || !target || source === target) return loadAiConfig(to);
-  if (includeKey) {
-    const key = getAiKey(from);
-    if (key) setAiKey(to, key);
-  }
-  return saveAiConfig(to, loadAiConfig(from));
+  // Without the key, the target's own key stays tied to the address it was
+  // entered for, and is not sent to the address copied in.
+  const { keyOrigin: _theirs, ...settings } = loadAiConfig(from);
+  const key = includeKey ? getAiKey(from) : '';
+  saveAiConfig(to, settings);
+  if (key) setAiKey(to, key);
+  return loadAiConfig(to);
 }
 
 /** Whether a feature of the assistant is on for this account, right now. */
@@ -189,10 +261,10 @@ export function aiEndpoint(account: string, config: AiConfig = loadAiConfig(acco
     api: config.api,
     auth: config.auth,
     baseUrl: config.baseUrl,
-    apiKey: config.auth === 'none' ? '' : getAiKey(account),
+    apiKey: config.auth === 'none' ? '' : getAiKey(account, config),
     model: config.model,
-    temperature: config.temperature,
-    maxTokens: config.maxTokens,
+    temperature: config.temperature ?? undefined,
+    maxTokens: config.maxTokens ?? undefined,
   };
 }
 

@@ -380,6 +380,23 @@ describe('<ScanPairingCode />', () => {
       expect(onDone).toHaveBeenCalledWith({ account: ACCOUNT });
     });
 
+    it('still opens the first account when the report is closed from the header', async () => {
+      const onCancel = vi.fn();
+      const onDone = await scan({ onCancel });
+      // Before anything is written the header button backs out.
+      expect(screen.getByTestId('pairing-close')).toHaveTextContent('Cancel');
+      await fireEvent.click(screen.getByRole('button', { name: 'Add 3 accounts' }));
+      await waitFor(() => expect(screen.getByText('3 of 3 done')).toBeInTheDocument());
+
+      // The stored sign-in is already the new account's: closing here must
+      // hand that account to the app, not leave it on the old one.
+      expect(setActiveSpy.mock.calls).toEqual([[ACCOUNT]]);
+      expect(screen.getByTestId('pairing-close')).toHaveTextContent('Close');
+      await fireEvent.click(screen.getByTestId('pairing-close'));
+      expect(onDone).toHaveBeenCalledWith({ account: ACCOUNT });
+      expect(onCancel).not.toHaveBeenCalled();
+    });
+
     it('says which account failed and why, and still adds the others', async () => {
       refuseAdd = new Set([ACCOUNT]);
       const onDone = await scan({ imapSupported: async () => false });

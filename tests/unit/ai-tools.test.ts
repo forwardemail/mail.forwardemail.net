@@ -327,9 +327,9 @@ describe('a chat turn', () => {
 
   it('stops looking things up after a few rounds and asks for an answer', async () => {
     const fetch = vi.fn(async (_url: string, init: { body: string }) =>
-      JSON.parse(init.body).tools
-        ? toolCall('list_folders', {})
-        : json({ content: 'Here is what I have.' }),
+      JSON.parse(init.body).tool_choice === 'none'
+        ? json({ content: 'Here is what I have.' })
+        : toolCall('list_folders', {}),
     );
     const added = await runChatTurn({
       account: ADA,
@@ -339,8 +339,26 @@ describe('a chat turn', () => {
       options: { fetch: fetch as never },
     });
     expect(fetch).toHaveBeenCalledTimes(7);
-    expect(bodies(fetch as never).at(-1).tools).toBeUndefined();
+    // The tools stay named: the conversation refers to them.
+    expect(bodies(fetch as never).at(-1).tools).toHaveLength(4);
+    expect(bodies(fetch as never).at(-2)).not.toHaveProperty('tool_choice');
     expect(added.at(-1)?.content).toBe('Here is what I have.');
+  });
+
+  it('ends the turn when a server ignores that and the model asks again', async () => {
+    const fetch = vi.fn(async () => toolCall('list_folders', {}));
+    const added = await runChatTurn({
+      account: ADA,
+      endpoint,
+      messages: [{ role: 'user', content: 'loop' }],
+      tools: createMailboxTools(ADA, makeReader().reader),
+      options: { fetch: fetch as never },
+    });
+    expect(fetch).toHaveBeenCalledTimes(7);
+    expect(added.at(-1)).toEqual({
+      role: 'assistant',
+      content: 'I could not finish looking this up. Ask again about something narrower.',
+    });
   });
 
   it('says so when the model cannot use tools', async () => {

@@ -30,7 +30,16 @@ export interface AiToolCall {
 
 export type AiMessage =
   | { role: 'system' | 'user'; content: string }
-  | { role: 'assistant'; content: string; toolCalls?: AiToolCall[] }
+  | {
+      role: 'assistant';
+      content: string;
+      toolCalls?: AiToolCall[];
+      /**
+       * The turn exactly as Anthropic sent it, thinking included. It goes
+       * back unchanged with the tool results, which that API requires.
+       */
+      raw?: unknown[];
+    }
   | { role: 'tool'; toolCallId: string; name: string; content: string };
 
 export interface AiTool {
@@ -43,6 +52,8 @@ export interface AiTool {
 export interface AiResult {
   text: string;
   toolCalls: AiToolCall[];
+  /** Anthropic's own blocks of this answer, to send back with tool results. */
+  raw?: unknown[];
 }
 
 export type AiErrorCode =
@@ -91,6 +102,8 @@ export interface AiRequestOptions {
   /** Called with each piece of text as it arrives. */
   onText?: (delta: string) => void;
   tools?: AiTool[];
+  /** 'none' keeps the tools in the request but asks for an answer without them. */
+  toolChoice?: 'none';
   /** How long the provider may stay silent before the request is given up. */
   timeoutMs?: number;
   /** Extra attempts after a rate limit or a busy server, before any output. */
@@ -105,8 +118,11 @@ const DEFAULT_RETRIES = 2;
 const MAX_RETRY_WAIT_MS = 8000;
 const RETRY_STATUSES = new Set([429, 502, 503, 529]);
 const ANTHROPIC_VERSION = '2023-06-01';
-/** What Anthropic requires when no limit is set. */
-const ANTHROPIC_DEFAULT_MAX_TOKENS = 1024;
+/**
+ * Anthropic requires a limit. It covers the model's thinking as well as the
+ * answer, so a small one can be spent before any text is written.
+ */
+const ANTHROPIC_DEFAULT_MAX_TOKENS = 16_000;
 
 /**
  * The address of one of the endpoint's paths, or an AiError saying what is
@@ -382,7 +398,12 @@ async function send(
 
 // ── Request bodies ───────────────────────────────────────────────────────
 
-function openAiBody(endpoint: AiEndpoint, messages: AiMessage[], tools?: AiTool[]) {
+function openAiBody(
+  endpoint: AiEndpoint,
+  messages: AiMessage[],
+  tools?: AiTool[],
+  toolChoice?: 'none',
+) {
   return {
     model: endpoint.model,
     stream: true,
@@ -415,12 +436,18 @@ function openAiBody(endpoint: AiEndpoint, messages: AiMessage[], tools?: AiTool[
               parameters: tool.parameters,
             },
           })),
+          ...(toolChoice ? { tool_choice: toolChoice } : {}),
         }
       : {}),
   };
 }
 
-function anthropicBody(endpoint: AiEndpoint, messages: AiMessage[], tools?: AiTool[]) {
+function anthropicBody(
+  endpoint: AiEndpoint,
+  messages: AiMessage[],
+  tools?: AiTool[],
+  toolChoice?: 'none',
+) {
   const system = messages
     .filter((message) => message.role === 'system')
     .map((message) => message.content)
@@ -444,15 +471,17 @@ function anthropicBody(endpoint: AiEndpoint, messages: AiMessage[], tools?: AiTo
     if (message.role === 'assistant' && message.toolCalls?.length) {
       turns.push({
         role: 'assistant',
-        content: [
-          ...(message.content ? [{ type: 'text', text: message.content }] : []),
-          ...message.toolCalls.map((call) => ({
-            type: 'tool_use',
-            id: call.id,
-            name: call.name,
-            input: call.arguments,
-          })),
-        ],
+        content: message.raw?.length
+          ? message.raw
+          : [
+              ...(message.content ? [{ type: 'text', text: message.content }] : []),
+              ...message.toolCalls.map((call) => ({
+                type: 'tool_use',
+                id: call.id,
+                name: call.name,
+                input: call.arguments,
+              })),
+            ],
       });
       continue;
     }
@@ -462,6 +491,7 @@ function anthropicBody(endpoint: AiEndpoint, messages: AiMessage[], tools?: AiTo
     model: endpoint.model,
     stream: true,
     max_tokens: endpoint.maxTokens || ANTHROPIC_DEFAULT_MAX_TOKENS,
+    // Only when the user set one: the newest models refuse a temperature.
     ...(typeof endpoint.temperature === 'number'
       ? { temperature: Math.min(endpoint.temperature, 1) }
       : {}),
@@ -474,6 +504,7 @@ function anthropicBody(endpoint: AiEndpoint, messages: AiMessage[], tools?: AiTo
             description: tool.description,
             input_schema: tool.parameters,
           })),
+          ...(toolChoice ? { tool_choice: { type: toolChoice } } : {}),
         }
       : {}),
   };
@@ -494,7 +525,13 @@ const parseArguments = (raw: string): Record<string, unknown> => {
 class Answer {
   text = '';
 
+  /** The model stopped because it reached the limit on its answer. */
+  cutOff = false;
+
   private calls = new Map<number, { id: string; name: string; json: string }>();
+
+  /** Anthropic's content blocks by position, as they were sent. */
+  private blocks = new Map<number, Json>();
 
   constructor(private onText?: (delta: string) => void) {}
 
@@ -516,6 +553,7 @@ class Answer {
   openAi(event: Json) {
     if (event?.error) throw event.error;
     const choice = event?.choices?.[0];
+    if (choice?.finish_reason === 'length') this.cutOff = true;
     const part = choice?.delta || choice?.message;
     if (!part) return;
     this.addText(part.content);
@@ -531,15 +569,29 @@ class Answer {
   /** One event of an Anthropic stream, or a whole Anthropic response. */
   anthropic(event: Json) {
     if (event?.type === 'error' || event?.error) throw event.error || event;
-    if (event?.type === 'content_block_start' && event.content_block?.type === 'tool_use') {
-      this.addCall(event.index, { id: event.content_block.id, name: event.content_block.name });
+    const stop = event?.delta?.stop_reason || event?.stop_reason;
+    if (stop === 'max_tokens') this.cutOff = true;
+    if (event?.type === 'content_block_start' && event.content_block) {
+      const block = { ...event.content_block };
+      this.blocks.set(event.index, block);
+      if (block.type === 'tool_use') this.addCall(event.index, { id: block.id, name: block.name });
     } else if (event?.type === 'content_block_delta') {
-      if (event.delta?.type === 'text_delta') this.addText(event.delta.text);
-      if (event.delta?.type === 'input_json_delta') {
-        this.addCall(event.index, { json: event.delta.partial_json });
+      const block = this.blocks.get(event.index);
+      const { delta } = event;
+      if (delta?.type === 'text_delta') {
+        this.addText(delta.text);
+        if (block) block.text = `${block.text || ''}${delta.text || ''}`;
+      }
+      if (delta?.type === 'thinking_delta' && block) {
+        block.thinking = `${block.thinking || ''}${delta.thinking || ''}`;
+      }
+      if (delta?.type === 'signature_delta' && block) block.signature = delta.signature;
+      if (delta?.type === 'input_json_delta') {
+        this.addCall(event.index, { json: delta.partial_json });
       }
     } else if (event?.type === 'message' && Array.isArray(event.content)) {
       for (const [index, block] of event.content.entries()) {
+        this.blocks.set(index, block);
         if (block?.type === 'text') this.addText(block.text);
         if (block?.type === 'tool_use') {
           this.addCall(index, {
@@ -561,7 +613,14 @@ class Answer {
         name: call.name,
         arguments: parseArguments(call.json),
       }));
-    return { text: this.text, toolCalls };
+    const raw = [...this.blocks.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([index, block]) =>
+        block?.type === 'tool_use' && this.calls.has(index)
+          ? { ...block, input: parseArguments(this.calls.get(index)!.json) }
+          : block,
+      );
+    return { text: this.text, toolCalls, ...(raw.length ? { raw } : {}) };
   }
 }
 
@@ -624,8 +683,8 @@ export async function chat(
     endpoint,
     anthropic ? '/messages' : '/chat/completions',
     anthropic
-      ? anthropicBody(endpoint, messages, options.tools)
-      : openAiBody(endpoint, messages, options.tools),
+      ? anthropicBody(endpoint, messages, options.tools, options.toolChoice)
+      : openAiBody(endpoint, messages, options.tools, options.toolChoice),
     options,
   );
   const answer = new Answer(options.onText);
@@ -657,7 +716,15 @@ export async function chat(
     throw sent.failure(error);
   }
   sent.done();
-  return answer.result();
+  const result = answer.result();
+  if (answer.cutOff && !result.text.trim() && !result.toolCalls.length) {
+    // A model that thinks first can spend the whole limit before it writes.
+    throw new AiError(
+      'empty',
+      'The model reached the limit on its answer before writing anything. Raise "Longest answer" in Settings > AI Assistant, or leave it empty.',
+    );
+  }
+  return result;
 }
 
 /** The names of the models the endpoint offers, sorted. */
@@ -693,9 +760,10 @@ export async function testConnection(
   endpoint: AiEndpoint,
   options: AiRequestOptions = {},
 ): Promise<void> {
-  await chat(
-    { ...endpoint, maxTokens: 16, temperature: 0 },
-    [{ role: 'user', content: 'Reply with the single word: OK' }],
-    { retries: 0, timeoutMs: 20_000, ...options },
-  );
+  // With the user's own settings, so the check fails the way real use would.
+  await chat(endpoint, [{ role: 'user', content: 'Reply with the single word: OK' }], {
+    retries: 0,
+    timeoutMs: 20_000,
+    ...options,
+  });
 }
