@@ -251,6 +251,36 @@ describe('folders', () => {
     expect(callsTo('imap_move_many')[0][1]).toMatchObject({ destination: 'Deleted Messages' });
   });
 
+  it('finds the folders Gmail keeps under a name that is not a folder itself', async () => {
+    const unmarked = [
+      { path: 'INBOX', delimiter: '/', selectable: true },
+      { path: '[Gmail]', delimiter: '/', selectable: false },
+      { path: '[Gmail]/Drafts', delimiter: '/', selectable: true },
+      { path: '[Gmail]/Sent Mail', delimiter: '/', selectable: true },
+      { path: '[Gmail]/Spam', delimiter: '/', selectable: true },
+      { path: '[Gmail]/Trash', delimiter: '/', selectable: true },
+      { path: 'Clients/Trash', delimiter: '/', selectable: true },
+    ];
+    engine.mockImplementation(async (cmd: string) =>
+      cmd === 'mail_open' ? 'h' : cmd === 'imap_folders' ? unmarked : undefined,
+    );
+    const backend = new ImapBackend(ALICE);
+
+    const folders = await backend.listFolders();
+    const use = Object.fromEntries(folders.map((f) => [f.path, f.specialUse ?? null]));
+    expect(use).toEqual({
+      INBOX: null,
+      '[Gmail]/Drafts': '\\Drafts',
+      '[Gmail]/Sent Mail': '\\Sent',
+      '[Gmail]/Spam': '\\Junk',
+      '[Gmail]/Trash': '\\Trash',
+      'Clients/Trash': null,
+    });
+
+    await backend.deleteMessage(imapMessageId({ uidValidity: 7, uid: 12, folder: 'INBOX' }));
+    expect(callsTo('imap_move_many')[0][1]).toMatchObject({ destination: '[Gmail]/Trash' });
+  });
+
   it("keeps the server's own markers over a folder that only has the name", async () => {
     const marked = [
       { path: 'INBOX', delimiter: '.', selectable: true },

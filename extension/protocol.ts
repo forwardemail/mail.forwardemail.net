@@ -31,6 +31,30 @@ export const WEBMAIL = 'https://mail.forwardemail.net/*';
 export const LOCAL_PAGES = ['http://localhost/*', 'http://127.0.0.1/*'];
 export const PAGES = [WEBMAIL, ...LOCAL_PAGES];
 
+/**
+ * Commands the extension answers itself, without the mail engine.
+ *
+ * EXTENSION_INFO: its version, how it gets a newer one, and the version of an
+ * update the browser has downloaded and not applied yet. EXTENSION_UPDATE:
+ * apply that update now (the extension restarts, and the page with it).
+ */
+export const EXTENSION_INFO = 'extension_info';
+export const EXTENSION_UPDATE = 'extension_update';
+/** News to every page: the browser has an update ready, `{ version }`. */
+export const UPDATE_READY_EVENT = 'extension:update-ready';
+
+export type ExtensionInfo = {
+  version: string;
+  /** "browser": installed from a store, which updates it. "manual": loaded from a download. */
+  updates: 'browser' | 'manual';
+  /** The version waiting to be applied, if the browser has one. */
+  ready: string | null;
+};
+
+/** How an extension that reports `installType` gets its updates. */
+export const updatesFor = (installType: string | undefined): ExtensionInfo['updates'] =>
+  installType === 'normal' || installType === 'admin' ? 'browser' : 'manual';
+
 /** A command, or one part of a long one. */
 export type Request =
   | { id: number; cmd: string; args?: Record<string, unknown> }

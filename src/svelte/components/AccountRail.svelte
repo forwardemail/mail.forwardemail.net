@@ -19,7 +19,7 @@
   import User from '@lucide/svelte/icons/user';
   import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
   import { accountColor, accountInitials } from '../../utils/account-unread';
-  import { imapSettingsFor } from '../../backends/imap-account';
+  import { accountServiceLabel, imapSettingsFor } from '../../backends/imap-account';
   import { Local } from '../../utils/storage';
   import { withShortcut } from '../../stores/shortcutTooltips';
 
@@ -81,7 +81,7 @@
     const parts = [email];
     const count = unread[email] || 0;
     if (count > 0) parts.push(`${count} unread`);
-    if (imapSettingsFor(email)) parts.push('Custom server');
+    if (imapSettingsFor(email)) parts.push(accountServiceLabel(email));
     return parts.join(' · ');
   }
 
@@ -186,7 +186,7 @@
   >
     <div class="fe-account-rail-menu-head">
       <span class="truncate">{menu.email}</span>
-      <small>{imapSettingsFor(menu.email) ? 'Custom server' : 'Forward Email'}</small>
+      <small>{accountServiceLabel(menu.email)}</small>
     </div>
     {#if menu.email === current && storage}
       <svelte:element

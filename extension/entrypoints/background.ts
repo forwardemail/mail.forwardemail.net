@@ -10,7 +10,18 @@
  */
 import { defineBackground } from 'wxt/utils/define-background';
 import { browser, type Runtime } from 'wxt/browser';
-import { HOST_NAME, PORT_NAME, joiner, type Reply, type Request } from '../protocol';
+import {
+  EXTENSION_INFO,
+  EXTENSION_UPDATE,
+  HOST_NAME,
+  PORT_NAME,
+  UPDATE_READY_EVENT,
+  joiner,
+  updatesFor,
+  type ExtensionInfo,
+  type Reply,
+  type Request,
+} from '../protocol';
 
 /**
  * The origin of a page this build of the extension works on, or null. The
@@ -89,6 +100,53 @@ export default defineBackground(() => {
       if (engine.answered) for (const page of engine.pages) tell(page, { closed: true });
     });
     return port;
+  };
+
+  /**
+   * Updates. The browser downloads a newer version by itself when the
+   * extension came from a store, and applies it when the extension next
+   * restarts. With no page connected that is done at once. With one, the
+   * engine holds the accounts signed in to it, so the pages are told instead
+   * and the update waits for a page to ask for it or for the last to close.
+   */
+  let updateReady: string | null = null;
+  const restart = () => browser.runtime.reload();
+  browser.runtime.onUpdateAvailable?.addListener((details) => {
+    updateReady = details?.version || browser.runtime.getManifest().version;
+    if (!engines.size) return restart();
+    for (const engine of engines.values()) {
+      for (const page of engine.pages) {
+        tell(page, { event: UPDATE_READY_EVENT, payload: { version: updateReady } });
+      }
+    }
+  });
+
+  const answerInfo = async (page: Runtime.Port, id: number) => {
+    // (management.getSelf needs no permission; absent, the answer is "manual")
+    const self = await browser.management?.getSelf?.().catch(() => null);
+    const result: ExtensionInfo = {
+      version: browser.runtime.getManifest().version,
+      updates: updatesFor(self?.installType),
+      ready: updateReady,
+    };
+    tell(page, { id, ok: true, result });
+  };
+
+  /** Applies the update that is ready, or asks the browser to look for one. */
+  const applyUpdate = async (page: Runtime.Port, id: number) => {
+    if (updateReady) {
+      tell(page, { id, ok: true, result: 'restarting' });
+      // (after the answer has gone out)
+      setTimeout(restart, 50);
+      return;
+    }
+    // Chrome only. It answers "update_available" and then the listener above runs.
+    const check = (
+      browser.runtime as { requestUpdateCheck?: () => Promise<{ status?: string } | string> }
+    ).requestUpdateCheck;
+    const found = check ? await check.call(browser.runtime).catch(() => null) : null;
+    const status = typeof found === 'string' ? found : found?.status;
+    tell(page, { id, ok: true, result: status || 'no_update' });
   };
 
   /** Servers the user said no to, by origin and server, and until when not to ask again. */
@@ -200,6 +258,8 @@ export default defineBackground(() => {
         if (message.cmd === 'mail_allow_local') {
           return void askAboutLocal(mine, origin, page, message.id, message.args);
         }
+        if (message.cmd === EXTENSION_INFO) return void answerInfo(page, message.id);
+        if (message.cmd === EXTENSION_UPDATE) return void applyUpdate(page, message.id);
         return run(mine, page, message.id, message.cmd, message.args);
       }
       let whole: string | null;
@@ -224,6 +284,8 @@ export default defineBackground(() => {
         mine.port = null;
         engines.delete(origin);
         port?.disconnect();
+        // The last page is gone: an update that was waiting goes in now.
+        if (updateReady && !engines.size) restart();
       }
     });
   });

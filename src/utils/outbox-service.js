@@ -195,6 +195,7 @@ export async function queueEmail(emailData, options = {}) {
     draftId = null,
     serverDraftId = null,
     sourceMessageId = null,
+    quiet = false,
   } = options || {};
   const id =
     typeof options.id === 'string' && /^outbox_[A-Za-z0-9_]+$/.test(options.id)
@@ -221,6 +222,9 @@ export async function queueEmail(emailData, options = {}) {
     draftId: draftId || null,
     serverDraftId: serverDraftId || null,
     sourceMessageId: sourceMessageId || null,
+    // Sent on the user's behalf by another action, which says so itself (a
+    // spam report): no "Message sent" of its own.
+    quiet: Boolean(quiet),
     serverId: serverId || null, // Store server ID for scheduled emails
     // True once the server has accepted the email and owns its delivery. This
     // must never be re-sent, so it is tracked separately from serverId, which
@@ -552,6 +556,7 @@ async function markOutboxSent(item, account) {
           draftId: item.draftId || null,
           serverDraftId: item.serverDraftId || null,
           sourceMessageId: item.sourceMessageId || null,
+          quiet: Boolean(item.quiet),
           // Whose Sent folder the copy went to. A custom mail server sends no
           // event for it, so the main window reads that folder again.
           sentAccount: sendingAccountFor(item),

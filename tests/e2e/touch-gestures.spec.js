@@ -134,3 +134,29 @@ for (const [name, width, height] of [
     });
   });
 }
+
+test.describe('Phone inbox', () => {
+  test.use(touchDevice(390, 844));
+
+  test('swiping a previously opened row away stays in the inbox', async ({ page }) => {
+    const row = rowFor(page, 'Your calendar invite');
+    const inbox = page.url();
+    await row.tap();
+    await expect(page).toHaveURL(/#INBOX\/msg-2/);
+    await page.goBack();
+    await expect(page).toHaveURL(inbox);
+    await expect(page.locator('.fe-reader.mobile-reader-active')).toHaveCount(0);
+
+    const deleted = mutation(page, 'msg-2');
+    await swipeAcross(page, row, 'left');
+    await deleted;
+    await expect(row).toHaveCount(0);
+    await expect(page).toHaveURL(inbox);
+    await expect(page.locator('.fe-reader.mobile-reader-active')).toHaveCount(0);
+
+    await rowFor(page, 'Welcome to Webmail').tap();
+    await expect(page).toHaveURL(/#INBOX\/msg-1/);
+    await page.goBack();
+    await expect(page).toHaveURL(inbox);
+  });
+});

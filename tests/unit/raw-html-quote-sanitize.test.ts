@@ -7,7 +7,13 @@ vi.mock('../../src/utils/storage', () => ({
   },
 }));
 
-import { sanitizeQuotedHtml, stripUntrustedRawQuotes } from '../../src/utils/sanitize.js';
+import {
+  quoteShowsImages,
+  restoreBlockedImages,
+  sanitizeHtml,
+  sanitizeQuotedHtml,
+  stripUntrustedRawQuotes,
+} from '../../src/utils/sanitize.js';
 
 // The function Compose.svelte's RawHtmlQuote node view uses to render the
 // original message quoted in a reply or forward. The quote renders in the
@@ -264,5 +270,48 @@ describe('stripUntrustedRawQuotes', () => {
     const html =
       '<meta charset="utf-8"><p class="MsoNormal">Word <b>text</b></p><blockquote>q</blockquote>';
     expect(stripUntrustedRawQuotes(html, new Set())).toBe(html);
+  });
+});
+
+// A reply quotes the message as the reader held it. Images the user had loaded
+// there were blocked a second time in the reply, which showed their alt text.
+describe('images in the quote of a reply', () => {
+  const message =
+    '<p>App password created</p>' +
+    '<img src="https://cdn.example.com/logo.png" alt="Logo" width="75" height="24">' +
+    '<img src="https://track.example.com/open.gif" alt="" width="1" height="1">';
+  // what Compose.svelte renders for a quote
+  const shownInReply = (quoted: string) =>
+    sanitizeQuotedHtml(quoted, quoteShowsImages(quoted) ? { blockRemoteImages: false } : {});
+
+  it('are shown when the reader was showing them, and the tracking pixel stays blocked', () => {
+    const asReceived = sanitizeHtml(message).html;
+    const afterLoadImages = restoreBlockedImages(asReceived, { includeTrackingPixels: false });
+    expect(afterLoadImages).toMatch(/(?<![\w-])src="https:\/\/cdn\.example\.com\/logo\.png"/);
+    expect(quoteShowsImages(afterLoadImages)).toBe(true);
+
+    const reply = shownInReply(afterLoadImages);
+    expect(reply).toMatch(/(?<![\w-])src="https:\/\/cdn\.example\.com\/logo\.png"/);
+    expect(reply).not.toMatch(/(?<![\w-])src="https:\/\/track\.example\.com/);
+  });
+
+  it('stay blocked when the reader had them blocked', () => {
+    const asReceived = sanitizeHtml(message).html;
+    expect(quoteShowsImages(asReceived)).toBe(false);
+
+    const reply = shownInReply(asReceived);
+    expect(reply).not.toMatch(/(?<![\w-])src="https:\/\/cdn\.example\.com/);
+    expect(reply).not.toMatch(/(?<![\w-])src="https:\/\/track\.example\.com/);
+  });
+
+  it('never load anything but images: a remote stylesheet or background stays out', () => {
+    const quoted =
+      '<style>@import url(https://fonts.example.com/a.css);</style>' +
+      '<div style="background-image:url(https://cdn.example.com/bg.png)">x</div>' +
+      '<img src="https://cdn.example.com/logo.png" alt="Logo">';
+    const reply = shownInReply(quoted);
+    expect(reply).toMatch(/(?<![\w-])src="https:\/\/cdn\.example\.com\/logo\.png"/);
+    expect(reply).not.toMatch(/fonts\.example\.com/);
+    expect(reply).not.toMatch(/bg\.png/);
   });
 });

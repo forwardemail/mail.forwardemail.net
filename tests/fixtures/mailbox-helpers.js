@@ -406,19 +406,14 @@ export async function clickArchiveInReader(page) {
 }
 
 /**
- * Enter selection mode by clicking the Select toolbar button.
- */
-export async function enterSelectionMode(page) {
-  await page.getByLabel('Enter selection mode').click();
-  await page.waitForTimeout(300);
-}
-
-/**
- * Select a specific message row checkbox (after entering selection mode).
+ * Check one message row. On a desktop the row's avatar gives way to its
+ * checkbox under the pointer; the checkbox is always there in the classic
+ * view and on a phone.
  */
 export async function selectRowCheckbox(page, subject) {
   const row = page.locator('[data-conversation-row]', { hasText: subject }).first();
-  const checkbox = row.getByLabel(/Select/i).first();
+  await row.hover();
+  const checkbox = row.getByLabel(/^(Select|Deselect)$/).first();
   await checkbox.click();
   await page.waitForTimeout(200);
 }

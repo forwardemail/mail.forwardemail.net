@@ -10,7 +10,7 @@ import {
   openMailbox,
   row,
 } from '../fixtures/state-helpers.js';
-import { setupAuthenticatedMailbox } from '../fixtures/mailbox-helpers.js';
+import { navigateToMailbox, setupAuthenticatedMailbox } from '../fixtures/mailbox-helpers.js';
 
 // History in the phone reader. A message opened from a link or notification
 // has no history entry of its own, so swiping to the next one and closing
@@ -121,4 +121,60 @@ test.describe('Phone reader history', () => {
     await expect(row(page, 'Theirs 0001')).toBeVisible();
     await expect(page.locator('.fe-reader').getByText('Theirs 0003')).toHaveCount(0);
   });
+});
+
+test('Android Back closes a reader with no previous WebView entry', async ({
+  page,
+  browserName,
+  isMobile,
+}) => {
+  test.skip(browserName !== 'chromium' || !isMobile, 'Android phone');
+  // Tauri's Android AppPlugin sends Back through a plugin channel, even
+  // when a notification opened the reader without a list history entry.
+  await page.addInitScript(() => {
+    window.__TAURI_OS_PLUGIN_INTERNALS__ = { platform: 'android' };
+    window.backChannels = new Set();
+    window.__TAURI_INTERNALS__ = {
+      invoke: async (cmd, args) => {
+        if (args?.event === 'back-button') {
+          if (cmd === 'plugin:app|register_listener') window.backChannels.add(args.handler);
+          if (cmd === 'plugin:app|remove_listener') {
+            for (const channel of window.backChannels) {
+              if (channel.id === args.channelId) window.backChannels.delete(channel);
+            }
+          }
+        }
+        if (cmd === 'plugin:process|exit') window.exitRequested = true;
+        return null;
+      },
+      transformCallback: () => 0,
+      unregisterCallback() {},
+      convertFileSrc: (path) => path,
+      postMessage() {},
+      metadata: {
+        currentWindow: { label: 'main' },
+        currentWebview: { label: 'main', windowLabel: 'main' },
+      },
+      plugins: {},
+    };
+  });
+  await page.routeWebSocket(/\/v1\/ws/, () => {});
+  await setupAuthenticatedMailbox(page);
+  await navigateToMailbox(page);
+  await expect(page.locator('[data-conversation-row]').first()).toBeVisible();
+  await page.evaluate(() => {
+    history.replaceState(null, '', '#INBOX/msg-2');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+  const reader = page.locator('.fe-reader.mobile-reader-active');
+  await expect(reader).toBeVisible();
+  const listeners = () => page.evaluate(() => window.backChannels.size);
+  await expect.poll(listeners).toBe(1);
+  await page.evaluate(() => {
+    for (const channel of window.backChannels) channel.onmessage({ canGoBack: false });
+  });
+  await expect(reader).toHaveCount(0);
+  await expect(page).toHaveURL(/\/mailbox#INBOX$/);
+  await expect.poll(listeners).toBe(0);
+  expect(await page.evaluate(() => Boolean(window.exitRequested))).toBe(false);
 });

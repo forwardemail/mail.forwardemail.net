@@ -120,7 +120,7 @@ test.describe('Mailbox — desktop layout', () => {
   });
 
   test('toolbar shows action buttons', async ({ page }) => {
-    await expect(page.getByLabel('Enter selection mode')).toBeVisible();
+    await expect(page.getByLabel('Select all')).toBeVisible();
     await expect(page.getByRole('button', { name: /Refresh/ }).first()).toBeVisible();
   });
 });
@@ -321,11 +321,13 @@ test.describe('Mailbox — checking messages', () => {
         .nth(i)
         .getByLabel(/^(Select|Deselect)$/)
         .first();
-    // On a phone the avatar is the checkbox; on a desktop (card view) the
-    // checkboxes stay out of sight until selection mode.
+    // On a phone the avatar is the checkbox; on a desktop (card view) a row
+    // shows its checkbox under the pointer, and every row does once one is
+    // checked.
     if (!isMobileProject(testInfo)) {
+      await page.mouse.move(0, 0);
       await expect(checkbox(0)).toBeHidden();
-      await page.getByLabel('Enter selection mode').click();
+      await rows.nth(0).hover();
       await expect(checkbox(0)).toBeVisible();
     }
 

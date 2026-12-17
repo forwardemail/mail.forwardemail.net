@@ -1,6 +1,5 @@
 <script lang="ts">
   import { titlebarOverlay } from '../utils/titlebar';
-  import SectionSwitcher from './components/SectionSwitcher.svelte';
   import { isEdgeSwipeStart } from '../utils/mobile-edge-swipe';
   import { onMount, onDestroy, tick } from 'svelte';
   import { get, type Readable, type Unsubscriber } from 'svelte/store';
@@ -4745,7 +4744,6 @@
             {activeEmail || getCalendarLabel(activeCalendar())}
           </span>
         </div>
-        <SectionSwitcher current="calendar" {navigate} inHeader />
       </div>
       <div class="flex items-center gap-2">
         {#if !isMobile && calendars.length > 0}

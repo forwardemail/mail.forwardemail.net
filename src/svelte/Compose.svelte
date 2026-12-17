@@ -73,6 +73,7 @@
   import { attachmentThumbnail, releaseAttachmentThumbnail } from '../utils/attachment-thumbnail';
   import {
     htmlToPlainText,
+    quoteShowsImages,
     sanitizeQuotedHtml,
     stripUntrustedRawQuotes,
   } from '../utils/sanitize.js';
@@ -799,8 +800,12 @@
             if (decoded && isValidDecodedHtml(decoded)) {
               // The quote renders in the app's own DOM, so remote content is
               // neutralized first (see sanitizeQuotedHtml); the original HTML
-              // in attrs.raw is still what is sent.
-              inner.innerHTML = sanitizeQuotedHtml(decoded);
+              // in attrs.raw is still what is sent. Images the user had
+              // loaded in the reader show here too.
+              inner.innerHTML = sanitizeQuotedHtml(
+                decoded,
+                quoteShowsImages(decoded) ? { blockRemoteImages: false } : {},
+              );
             } else {
               // Fallback: render plain text of the decoded quote (attrs.raw is the
               // bare base64, not an HTML string, so extractRawQuoteText can't parse it).

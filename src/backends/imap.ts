@@ -306,13 +306,23 @@ export class ImapBackend implements MailBackend, MailReads {
    * its path as the app knows it and the UID its next message will get.
    * A filter on the server files mail straight into such folders, and the
    * inbox watcher hears nothing of it. One STATUS each, so folders that
-   * never hold news (Sent, Drafts, Trash, Junk, Archive, All) are left out
+   * never hold news of their own (Sent, Drafts, Trash, Junk, Archive, All, and
+   * Gmail's Starred and Important, which repeat mail from elsewhere) are left out
    * and so is anything past the first forty.
    */
   async otherFolderMarks(): Promise<
     Array<{ path: string; serverPath: string; uidValidity: number; uidNext: number }>
   > {
-    const QUIET = new Set(['sent', 'drafts', 'trash', 'junk', 'archive', 'all', 'flagged']);
+    const QUIET = new Set([
+      'sent',
+      'drafts',
+      'trash',
+      'junk',
+      'archive',
+      'all',
+      'flagged',
+      'important',
+    ]);
     const candidates = (await this.knownFolders())
       .filter((f) => f.selectable && f.path.toUpperCase() !== 'INBOX')
       .filter((f) => !f.specialUse || !QUIET.has(f.specialUse))

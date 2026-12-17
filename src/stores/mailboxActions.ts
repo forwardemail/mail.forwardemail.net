@@ -2508,6 +2508,7 @@ export const signOut = async () => {
 let switchCooldownTimer = null;
 let switchPendingEmail = null;
 let switchPendingResolve = null;
+let switchPendingStay = false;
 
 // The stored spelling of an account address. Links and notifications may
 // carry a lowercased address for an account that was added as `Alice@...`.
@@ -2522,7 +2523,12 @@ const resolveAccountEmail = (email: string): string => {
 const isSameAccount = (a: string, b: string): boolean =>
   String(a || '').toLowerCase() === String(b || '').toLowerCase();
 
-export const switchAccount = (accountObj) => {
+/**
+ * `stay` keeps the page on screen (Calendar, Contacts, Settings, Profile),
+ * which then shows the account switched to. Without it the switch lands on
+ * that account's inbox.
+ */
+export const switchAccount = (accountObj, { stay = false }: { stay?: boolean } = {}) => {
   const requested = accountObj?.email || accountObj;
   if (!requested) return Promise.resolve();
   const email = resolveAccountEmail(requested);
@@ -2533,6 +2539,7 @@ export const switchAccount = (accountObj) => {
   // only because the leading call already ran.
   if (switchCooldownTimer) {
     switchPendingEmail = email;
+    switchPendingStay = stay;
     return new Promise((resolve) => {
       // Resolve the previous pending caller so it doesn't hang
       if (switchPendingResolve) switchPendingResolve();
@@ -2548,6 +2555,7 @@ export const switchAccount = (accountObj) => {
   switchCooldownTimer = setTimeout(async () => {
     const pending = switchPendingEmail;
     const pendingResolve = switchPendingResolve;
+    const pendingStay = switchPendingStay;
     switchCooldownTimer = null;
     switchPendingEmail = null;
     switchPendingResolve = null;
@@ -2557,7 +2565,7 @@ export const switchAccount = (accountObj) => {
     const nowActive = get(currentAccount) || Local.get('email') || '';
     if (pending && !isSameAccount(pending, nowActive)) {
       try {
-        await performAccountSwitch(pending);
+        await performAccountSwitch(pending, { stay: pendingStay });
       } finally {
         if (pendingResolve) pendingResolve();
       }
@@ -2566,7 +2574,7 @@ export const switchAccount = (accountObj) => {
     }
   }, 300);
 
-  return performAccountSwitch(email);
+  return performAccountSwitch(email, { stay });
 };
 
 /**
@@ -2634,7 +2642,7 @@ const preloadAccountCache = async (account) => {
   };
 };
 
-const performAccountSwitch = async (requestedEmail) => {
+const performAccountSwitch = async (requestedEmail, { stay = false } = {}) => {
   // Per-account push: NO teardown on switch. All accounts keep their
   // registrations alive so push notifications arrive for every account.
   const email = resolveAccountEmail(requestedEmail);
@@ -2773,9 +2781,12 @@ const performAccountSwitch = async (requestedEmail) => {
   // without a history entry back into the previous account's mail. The hash
   // change closes the reader and drops any message from the URL. Mailbox
   // resets its own view state (drawer, search, outbox, scroll) on the event.
-  navigateRef?.(`/mailbox#${encodeURIComponent(cached.defaultFolder || 'INBOX')}`, {
-    replace: true,
-  });
+  // A switch from the rails of another page stays on that page (`stay`).
+  if (!stay) {
+    navigateRef?.(`/mailbox#${encodeURIComponent(cached.defaultFolder || 'INBOX')}`, {
+      replace: true,
+    });
+  }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('fe:account-switched', { detail: { email } }));
   }
@@ -3185,7 +3196,9 @@ export const reportSpamMessage = async (msg) => {
   });
 
   const { queueEmail } = await import('../utils/outbox-service.js');
-  await queueEmail(payload);
+  // Quiet: "Reported to … and moved to Spam", with its Undo, is the notice.
+  // "Message sent: Fwd: …" took its place a moment later.
+  await queueEmail(payload, { quiet: true });
   return { address };
 };
 

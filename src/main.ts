@@ -12,6 +12,7 @@ import Settings from './svelte/Settings.svelte';
 import Passphrase from './svelte/PassphraseModal.svelte';
 import Mailbox from './svelte/Mailbox.svelte';
 import Profile from './svelte/Profile.svelte';
+import PageRails from './svelte/components/PageRails.svelte';
 import Diagnostics from './svelte/Diagnostics.svelte';
 import Calendar from './svelte/Calendar.svelte';
 import Contacts from './svelte/Contacts.svelte';
@@ -474,7 +475,7 @@ const toasts = toastsRoot
 globalThis.addEventListener('outbox-sent', (event) => {
   const detail = (event as CustomEvent)?.detail || {};
   const subject = detail.subject;
-  toasts.show(`Message sent${subject ? `: ${subject}` : ''}`, 'success');
+  if (!detail.quiet) toasts.show(`Message sent${subject ? `: ${subject}` : ''}`, 'success');
   // A custom IMAP server does not say that the Sent copy arrived.
   if (sentNeedsReadingAgain(detail, Local.get('email'))) {
     void refreshSentFolderAfterSend();
@@ -703,6 +704,19 @@ const profileRoot = document.querySelector('#profile-root');
 // Settings is mounted once and only hidden between visits, so views inside it
 // that mirror server state (Filters) watch this to reload when shown again.
 const settingsActive = writable(currentRoute() === 'settings');
+// The page on screen, for the rails that every page but the mailbox shares.
+const pageRoute = writable(currentRoute());
+const pageRailsRoot = document.querySelector('#page-rails-root');
+if (pageRailsRoot) {
+  mount(PageRails, {
+    target: pageRailsRoot,
+    props: {
+      route: pageRoute,
+      navigate: (path: string) => viewModel.navigate?.(path),
+      applyTheme,
+    },
+  });
+}
 
 if (settingsRoot) {
   mount(Settings, {
@@ -1869,6 +1883,7 @@ routeStore.subscribe((route) => {
   calendarActive.set(route === 'calendar');
   profileActive.set(route === 'profile');
   settingsActive.set(route === 'settings');
+  pageRoute.set(route);
   if (mailboxMode && _bootstrapComplete) {
     // Lazily mount Calendar and Contacts on first authenticated route.
     // They are deferred to avoid Svelte 5 runtime crashes on the login page.
@@ -2022,6 +2037,18 @@ function initKeyboardShortcuts() {
 
   keyboardShortcuts.on('refresh-all', () => {
     viewModel.mailboxView.loadMessages();
+  });
+
+  // G then I, T or D: the folder's message list, from any page. The reader
+  // closes with it (a folder link names no message).
+  const goToFolder = (path: string | null | undefined) => {
+    if (path) viewModel.navigate?.(`/mailbox#${encodeURIComponent(path)}`);
+  };
+  keyboardShortcuts.on('go-inbox', () => goToFolder('INBOX'));
+  keyboardShortcuts.on('go-sent', () => goToFolder(mailboxStore.actions.getSentFolderPath()));
+  keyboardShortcuts.on('go-drafts', () => goToFolder(mailboxStore.actions.getDraftsFolderPath()));
+  keyboardShortcuts.on('back-to-list', () => {
+    if (currentRoute() === 'mailbox') mailboxApi?.backToList?.();
   });
 
   keyboardShortcuts.on('expand-thread', () => {
@@ -3449,6 +3476,29 @@ async function bootstrap() {
           };
 
           globalThis.addEventListener('fe:new-release', _handleNewReleaseWeb);
+        },
+      );
+
+      // The browser extension (mail on any provider in webmail) is released
+      // with the app. One from a store is updated by the browser, and applied
+      // here when the user says so; one loaded from a download is pointed to
+      // the newer download. Nothing is asked of a browser without it.
+      import('./utils/extension-update').then(
+        ({ offerExtensionUpdate, onExtensionUpdateReady, applyExtensionUpdate }) => {
+          const open = (url: string) => void globalThis.open(url, '_blank', 'noopener');
+          void offerExtensionUpdate({ toasts, open }).catch(() => {});
+          onExtensionUpdateReady((version) => {
+            toasts.show(`Forward Email extension ${version} is ready to install.`, 'info', {
+              duration: 0,
+              action: {
+                label: 'Update now',
+                callback: () =>
+                  void applyExtensionUpdate().then(() =>
+                    setTimeout(() => globalThis.location.reload(), 1500),
+                  ),
+              },
+            });
+          });
         },
       );
     }

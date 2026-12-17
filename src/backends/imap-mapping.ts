@@ -237,6 +237,7 @@ const SPECIAL_USE: Record<string, string> = {
   archive: '\\Archive',
   all: '\\All',
   flagged: '\\Flagged',
+  important: '\\Important',
 };
 
 /**
@@ -268,18 +269,22 @@ const KNOWN_NAMES: Array<[string, RegExp]> = [
  * the app and the backend disagreed: Delete moved mail to a "Trash" folder
  * that did not exist on a server whose bin is "Deleted Messages".
  *
- * Only a folder at the top, or right under the INBOX that holds every
- * folder on some servers, is taken: "Clients/Trash" is the user's own.
+ * Only a folder at the top, right under the INBOX that holds every folder on
+ * some servers, or right under a name that is not a folder itself (Gmail's
+ * "[Gmail]") is taken: "Clients/Trash" is the user's own.
  */
 export function withKnownSpecialUse(folders: EngineFolder[]): EngineFolder[] {
   const marked = new Set(folders.map((f) => f.specialUse).filter(Boolean));
   const chosen = new Map<string, string>();
+  const notFolders = new Set(folders.filter((f) => !f.selectable).map((f) => f.path));
   for (const [use, names] of KNOWN_NAMES) {
     if (marked.has(use)) continue;
     const found = folders.find((f) => {
       if (!f.selectable || f.specialUse || [...chosen.values()].includes(f.path)) return false;
       const parts = f.delimiter ? f.path.split(f.delimiter) : [f.path];
-      const top = parts.length === 1 || (parts.length === 2 && parts[0].toUpperCase() === 'INBOX');
+      const top =
+        parts.length === 1 ||
+        (parts.length === 2 && (parts[0].toUpperCase() === 'INBOX' || notFolders.has(parts[0])));
       return top && names.test(parts[parts.length - 1]);
     });
     if (found) chosen.set(use, found.path);

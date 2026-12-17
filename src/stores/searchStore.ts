@@ -11,7 +11,7 @@ import { connectSearchWorker } from '../utils/sync-controller';
 import { indexProgress } from './mailboxActions';
 import { resolveSearchBodyIndexing } from '../utils/search-body-indexing.js';
 import { requireMailBackend } from '../backends';
-import { extractFromField, extractRecipientsField } from '../utils/sync-helpers';
+import { extractFromField, extractRecipientsField, messageDateMs } from '../utils/sync-helpers';
 import { isDemoMode } from '../utils/demo-mode';
 import type { Message, SearchStats, SearchResult } from '../types';
 import { warn } from '../utils/logger.ts';
@@ -506,15 +506,11 @@ const serverSearch = async (
 
     // Normalize dates and ensure folder is set for consistent filtering
     return messages.map((msg: SearchResult) => {
-      const dateMs =
-        typeof msg.date === 'number'
-          ? msg.date
-          : Number.isFinite(Date.parse(String(msg.date || '')))
-            ? Date.parse(String(msg.date || ''))
-            : null;
+      const dateMs = messageDateMs(msg as never) || null;
       return {
         ...msg,
         folder: msg.folder || msg.folder_path || folder || 'INBOX',
+        date: dateMs ?? msg.date ?? null,
         dateMs: dateMs ?? msg.date ?? null,
         // The lightweight /v1/messages search response returns from/to/cc in
         // raw API shapes; unlike the inbox load it never passes through

@@ -8,6 +8,7 @@
 
 import { Accounts } from '../utils/storage';
 import { normalizeAccount } from '../utils/account-scope';
+import { serverLabel } from './providers';
 
 export type MailSecurity = 'tls' | 'starttls';
 export type MailAuth = 'password' | 'xoauth2';
@@ -151,6 +152,12 @@ export function imapSettingsFor(account?: string | null): ImapSettings | null {
   const record = accounts.find((a) => normalizeAccount(a?.email) === wanted);
   if (!record || record.kind !== 'imap') return null;
   return cleanImapSettings(record.imap);
+}
+
+/** The service an account is on, as shown under its address. */
+export function accountServiceLabel(account?: string | null): string {
+  const imap = imapSettingsFor(account);
+  return imap ? serverLabel(account || '', imap.host) : 'Forward Email';
 }
 
 /** The address of every account signed in on this device. */

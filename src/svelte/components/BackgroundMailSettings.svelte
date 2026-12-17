@@ -123,7 +123,9 @@
     return `Last checked ${hours} hour${hours === 1 ? '' : 's'} ago.`;
   });
 
-  const field = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
+  // The look of the app's text fields, for the native dropdowns here.
+  const field =
+    'w-full h-9 border border-input bg-surface-sunken pl-3 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50';
 </script>
 
 {#if status && status.modes.length > 0}

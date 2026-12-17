@@ -1,8 +1,9 @@
 <script lang="ts">
   /**
-   * Layout preview: the column at the far right of the mailbox. The app's
-   * sections at the top (SectionSwitcher, vertical), and the theme and Lock
-   * at the bottom, where the account menu used to hold them.
+   * Layout preview: the column at the far right of the mailbox, and of every
+   * other page (PageRails). The app's sections at the top (SectionSwitcher),
+   * and the theme and Lock at the bottom, where the account menu used to hold
+   * them.
    */
   import Lock from '@lucide/svelte/icons/lock';
   import Moon from '@lucide/svelte/icons/moon';
@@ -10,6 +11,8 @@
   import SectionSwitcher from './SectionSwitcher.svelte';
 
   interface Props {
+    /** The section on screen. */
+    current?: 'mail' | 'calendar' | 'tasks' | 'contacts' | 'settings' | 'profile';
     navigate: (path: string) => void;
     isDarkMode: boolean;
     onToggleTheme: () => void;
@@ -20,6 +23,7 @@
   }
 
   let {
+    current = 'mail',
     navigate,
     isDarkMode,
     onToggleTheme,
@@ -29,7 +33,7 @@
 </script>
 
 <aside class="fe-app-rail" data-testid="app-rail" data-tauri-drag-region={dragRegion}>
-  <SectionSwitcher current="mail" {navigate} vertical />
+  <SectionSwitcher {current} {navigate} />
   <div class="fe-app-rail-foot">
     <button
       type="button"

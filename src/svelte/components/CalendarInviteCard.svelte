@@ -514,7 +514,7 @@
             <select
               bind:value={selectedCalendarId}
               disabled={saving}
-              class="h-9 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              class="h-9 border border-input bg-surface-sunken pl-3 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
               aria-label="Calendar to add this event to"
             >
               {#each calendarList as cal (getCalId(cal))}

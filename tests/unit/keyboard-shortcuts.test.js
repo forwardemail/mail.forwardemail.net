@@ -500,3 +500,80 @@ describe('account shortcuts in a browser', () => {
     vi.doUnmock('../../src/utils/platform.js');
   });
 });
+
+// G then a letter goes to a folder, with the keys Gmail uses, and U leaves
+// the open message for the list.
+describe('go to a folder from the keyboard', () => {
+  let manager;
+  beforeEach(async () => {
+    localStorage.clear();
+    manager = await loadManager();
+  });
+  afterEach(() => manager.destroy());
+
+  const type = (key, target = document.body) => {
+    const code = key.toUpperCase().charCodeAt(0);
+    const event = new KeyboardEvent('keydown', {
+      key,
+      keyCode: code,
+      which: code,
+      bubbles: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(event);
+    return event;
+  };
+
+  it('G then I goes to the inbox, T to Sent and D to Drafts', () => {
+    const went = [];
+    for (const action of ['go-inbox', 'go-sent', 'go-drafts']) {
+      manager.on(action, () => went.push(action));
+    }
+    type('g');
+    expect(went).toEqual([]);
+    type('i');
+    type('g');
+    type('t');
+    type('g');
+    type('d');
+    expect(went).toEqual(['go-inbox', 'go-sent', 'go-drafts']);
+  });
+
+  it('runs no other shortcut on the way', () => {
+    const others = vi.fn();
+    for (const action of ['reply', 'reply-all', 'forward', 'star', 'archive', 'toggle-read']) {
+      manager.on(action, others);
+    }
+    manager.on('go-inbox', () => {});
+    manager.on('go-sent', () => {});
+    manager.on('go-drafts', () => {});
+    for (const key of ['g', 'i', 'g', 't', 'g', 'd']) type(key);
+    expect(others).not.toHaveBeenCalled();
+  });
+
+  it('leaves the letters to a text field', () => {
+    const go = vi.fn();
+    manager.on('go-inbox', go);
+    const input = document.createElement('input');
+    document.body.append(input);
+    type('g', input);
+    type('i', input);
+    expect(go).not.toHaveBeenCalled();
+    input.remove();
+  });
+
+  it('U goes back to the message list, and the help lists all four', () => {
+    const back = vi.fn();
+    manager.on('back-to-list', back);
+    type('u');
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(manager.keyFor('back-to-list')).toBe('U');
+
+    const listed = Object.fromEntries(
+      manager.getShortcutsList().map((entry) => [entry.action, entry.key]),
+    );
+    expect(listed['go-inbox']).toMatch(/^g\s+i$/i);
+    expect(listed['go-sent']).toMatch(/^g\s+t$/i);
+    expect(listed['go-drafts']).toMatch(/^g\s+d$/i);
+  });
+});

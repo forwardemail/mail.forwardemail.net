@@ -453,6 +453,21 @@ input[type='range'] {
   accent-color: var(--action-primary-bg);
 }
 
+/* A native <select> is drawn by the platform unless told otherwise: on macOS
+ * and iOS that is a glossy button, nothing like the fields beside it. With
+ * its own look taken off it is drawn like the app's other dropdowns, with
+ * their arrow. The list it opens stays the platform's own. */
+select:not([multiple]):not([size]) {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 2rem;
+  text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a93a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.625rem center;
+  background-size: 1rem;
+}
+
 /* Native date/time pickers need the scheme hint to render legibly. */
 .dark input[type='date'],
 .dark input[type='time'],

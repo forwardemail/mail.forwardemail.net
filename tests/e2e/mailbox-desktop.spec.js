@@ -7,7 +7,6 @@ import {
   waitForReaderToOpen,
   clickDeleteInReader,
   clickArchiveInReader,
-  enterSelectionMode,
   selectRowCheckbox,
   openComposeFromSidebar,
   composeAndSend,
@@ -172,25 +171,86 @@ test.describe('Desktop — Keyboard Shortcuts', () => {
 // ── Multi-Select & Bulk Actions ─────────────────────────────────────────────
 
 test.describe('Desktop — Selection Mode', () => {
-  test('enters selection mode via toolbar button', async ({ page }) => {
-    await enterSelectionMode(page);
-    // After entering selection mode, checkboxes should be interactive
-    const firstRow = page.locator('[data-conversation-row]').first();
-    await expect(firstRow).toBeVisible();
+  test('Select all checks every row in one click, and one more click puts the list back', async ({
+    page,
+  }) => {
+    const rows = page.locator('[data-conversation-row]');
+    await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(3);
+    const total = await rows.count();
+    const checked = () =>
+      rows.evaluateAll((all) => all.filter((r) => r.ariaSelected === 'true').length);
+    const checkbox = (i) =>
+      rows
+        .nth(i)
+        .getByLabel(/^(Select|Deselect)$/)
+        .first();
+    const button = page.getByTestId('select-all');
+    // (the pointer is not over a row, where a row shows its own checkbox)
+    await page.mouse.move(0, 0);
+    await expect(checkbox(1)).toBeHidden();
+
+    await expect(button).toHaveAccessibleName('Select all');
+    await button.click();
+    await expect.poll(checked).toBe(total);
+    await expect(button).toHaveAccessibleName('Deselect all');
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect(checkbox(1)).toBeVisible();
+    await expect(page.getByLabel('Delete selected')).toBeVisible();
+
+    await button.click();
+    await expect.poll(checked).toBe(0);
+    await expect(button).toHaveAccessibleName('Select all');
+    // back to how the list looked: no checkboxes, no bulk actions
+    await page.mouse.move(0, 0);
+    await expect(checkbox(1)).toBeHidden();
+    await expect(page.getByLabel('Delete selected')).toBeHidden();
+  });
+
+  test('a row shows its checkbox under the pointer, and unchecking the last row puts the list back', async ({
+    page,
+  }) => {
+    const rows = page.locator('[data-conversation-row]');
+    await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(3);
+    const checkbox = (i) =>
+      rows
+        .nth(i)
+        .getByLabel(/^(Select|Deselect)$/)
+        .first();
+    await page.mouse.move(0, 0);
+    await expect(checkbox(0)).toBeHidden();
+
+    // its avatar gives way to the checkbox, in the same place
+    const avatar = rows.nth(0).locator('.fe-row-avatar');
+    const place = await avatar.boundingBox();
+    await rows.nth(0).hover();
+    await expect(avatar).toBeHidden();
+    await expect(checkbox(0)).toBeVisible();
+    const box = await checkbox(0).boundingBox();
+    expect(Math.abs(box.x - place.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.y - place.y)).toBeLessThanOrEqual(1);
+    await expect(checkbox(2)).toBeHidden();
+
+    await checkbox(0).click();
+    await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true');
+    // with one checked, every row shows its checkbox
+    await expect(checkbox(2)).toBeVisible();
+    await expect(page.getByTestId('select-all')).toHaveAccessibleName('Deselect all');
+
+    await checkbox(0).click();
+    await page.mouse.move(0, 0);
+    await expect(checkbox(2)).toBeHidden();
+    await expect(page.getByTestId('select-all')).toHaveAccessibleName('Select all');
   });
 
   test('selects a message row', async ({ page }) => {
-    await enterSelectionMode(page);
     await selectRowCheckbox(page, 'Welcome to Webmail');
-    // The row should now be selected (visual indicator)
     const row = page.locator('[data-conversation-row]', { hasText: 'Welcome to Webmail' });
-    await expect(row).toBeVisible();
+    await expect(row).toHaveAttribute('aria-selected', 'true');
   });
 
   // Gmail: Shift+click on a checkbox checks (or unchecks) every row from the
   // last checkbox clicked to this one, and leaves the other rows alone.
   test('Shift+click on a checkbox checks or unchecks the rows in between', async ({ page }) => {
-    await enterSelectionMode(page);
     const rows = page.locator('[data-conversation-row]');
     await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(3);
     const checkbox = (i) =>
@@ -206,6 +266,8 @@ test.describe('Desktop — Selection Mode', () => {
       return states;
     };
 
+    // (a row shows its checkbox under the pointer; once one is checked, all do)
+    await rows.nth(0).hover();
     await checkbox(0).click();
     await checkbox(2).click({ modifiers: ['Shift'] });
     await expect.poll(checked).toEqual([true, true, true]);
@@ -256,7 +318,6 @@ test.describe('Desktop — Selection Mode', () => {
   });
 
   test('shows bulk action bar when messages are selected', async ({ page }) => {
-    await enterSelectionMode(page);
     await selectRowCheckbox(page, 'Welcome to Webmail');
     // Selecting a row reveals the bulk-action toolbar (Archive/Delete selected).
     await expect(page.getByLabel('Delete selected')).toBeVisible({ timeout: 5000 });

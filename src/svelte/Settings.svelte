@@ -1,6 +1,5 @@
 <script lang="ts">
   import { titlebarOverlay } from '../utils/titlebar';
-  import SectionSwitcher from './components/SectionSwitcher.svelte';
   import { onMount, onDestroy, tick } from 'svelte';
   import { readable, type Readable, type Unsubscriber } from 'svelte/store';
   import { Local, clearAccountPgpData } from '../utils/storage';
@@ -2529,7 +2528,6 @@
     <h1 class="text-lg font-semibold">Settings</h1>
     <span class="text-xs text-muted-foreground">{aliasEmail}</span>
   </div>
-  <SectionSwitcher current="settings" {navigate} inHeader />
 </div>
 
 {#if error}

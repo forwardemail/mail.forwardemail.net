@@ -1223,14 +1223,36 @@ const createMailboxStore = () => {
       const parsed = Number(value);
       return Number.isFinite(parsed) ? parsed : null;
     };
+    const pathOf = (f) => f.path || f.Name || f.name || f.fullName || f.fullname || '';
+    // A folder is drawn one step in for each folder it is inside. A parent
+    // that is not a folder itself is not counted: Gmail keeps Drafts, Trash
+    // and the rest under "[Gmail]", which holds no mail and is not listed, and
+    // they were drawn as if they were inside the inbox above them.
+    const listed = new Set(list.map(pathOf));
+    const parentsListed = (path: string) => {
+      const parts = path.split('/').filter(Boolean);
+      return parts.filter((_, i) => i > 0 && listed.has(parts.slice(0, i).join('/'))).length;
+    };
+    // The icon of a folder the server marks with its use, whatever its name.
+    const SPECIAL_USE_ICON: Record<string, string> = {
+      '\\Drafts': 'drafts',
+      '\\Sent': 'sent',
+      '\\Archive': 'archive',
+      '\\All': 'all',
+      '\\Junk': 'junk',
+      '\\Trash': 'trash',
+      '\\Flagged': 'flagged',
+      '\\Important': 'important',
+    };
     const mapped = list.map((f) => {
-      const path = f.path || f.Name || f.name || f.fullName || f.fullname || '';
+      const path = pathOf(f);
+      const specialUse = f.specialUse || f.special_use || undefined;
       const depth =
         typeof f.level === 'number'
           ? f.level
           : typeof f.Level === 'number'
             ? f.Level
-            : Math.max(0, path.split('/').filter(Boolean).length - 1);
+            : parentsListed(path);
       const unreadRaw =
         f.unread ??
         f.unread_count ??
@@ -1246,7 +1268,8 @@ const createMailboxStore = () => {
         id: f.id || f._id || f.folder_id || f.uid || f.uidnext || f.uidvalidity || f.uid_validity,
         path,
         name: f.name || f.path || f.fullName || f.fullname,
-        icon: f.icon || f.Icon || f.path?.toLowerCase?.() || 'folder',
+        icon:
+          f.icon || f.Icon || SPECIAL_USE_ICON[specialUse] || f.path?.toLowerCase?.() || 'folder',
         level: depth,
         count: unreadCount ?? 0,
         totalCount,
@@ -1255,7 +1278,7 @@ const createMailboxStore = () => {
         serverCount: unreadCount,
         serverCountAt: fetchedAt,
         flags: f.flags || f.Flags || [],
-        specialUse: f.specialUse || f.special_use || undefined,
+        specialUse,
         // Milliseconds the server keeps a message in this folder before
         // purging it. Only Trash and Junk carry a non-zero value.
         retention: readNumber(f.retention),

@@ -1599,8 +1599,8 @@ describe('round-2 fix regression guards', () => {
 
   it('modifier select highlights without forcing checkbox (selection) mode', () => {
     // cmd/ctrl/shift selection must NOT flip selectionMode — that would force
-    // the per-row checkboxes on. Checkbox mode is entered only via the explicit
-    // toolbar toggle (selectAllVisible). Highlight + the bulk-action bar are
+    // the per-row checkboxes on. Checkbox mode is entered only by Select all
+    // and by a row's own checkbox. Highlight + the bulk-action bar are
     // driven by selectedConversationIds, so they work without checkbox mode.
     const toggleStart = mailboxSrcR2.indexOf('const toggleSelection = (item, event) =>');
     const toggleEnd = mailboxSrcR2.indexOf('const handleRowClick', toggleStart);
@@ -1612,10 +1612,9 @@ describe('round-2 fix regression guards', () => {
     const rangeBody = mailboxSrcR2.slice(rangeStart, rangeStart + 200);
     expect(rangeBody).not.toContain('selectionMode = true');
 
-    // Only the explicit toolbar toggle enters checkbox mode.
-    expect(mailboxSrcR2).toMatch(/if \(!selectionMode\) \{\s*selectionMode = true;/);
-    // That per-row checkboxes stay hidden outside selection mode (card view)
-    // is checked in the browser: tests/e2e/mailbox.spec.js.
+    // What does enter checkbox mode (Select all, and a row's own checkbox) is
+    // checked in the browser: tests/e2e/mailbox-desktop.spec.js and
+    // tests/e2e/mailbox.spec.js.
   });
 
   it('does not grow folder rows (min-height) during drag', () => {

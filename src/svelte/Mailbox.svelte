@@ -80,7 +80,11 @@
   import { getMailedBy, getSignedBy, getSecurityParts } from './mailbox/utils/security-helpers.js';
   import { createPerfTracer } from '../utils/perf-logger.ts';
   import { isLockEnabled, isVaultConfigured } from '../utils/crypto-store.js';
-  import { getMessageApiId, normalizeMessageForCache } from '../utils/sync-helpers.ts';
+  import {
+    getMessageApiId,
+    messageDateMs,
+    normalizeMessageForCache,
+  } from '../utils/sync-helpers.ts';
   import { flagChangeBody } from '../utils/message-changes';
   import { queueOrRevertFailedChange, supersedeQueuedMutations } from '../utils/mutation-queue';
   import { getAuthHeaderForAccount } from '../utils/auth';
@@ -89,7 +93,7 @@
   import { getSyncSettings } from '../utils/sync-settings.js';
   import { parseMailto, mailtoToPrefill } from '../utils/mailto';
   import MailtoPrompt from './components/MailtoPrompt.svelte';
-  import { isTauriMobile, isTouchPrimary } from '../utils/platform.js';
+  import { isTauriMobile, isTouchPrimary, nativePlatform } from '../utils/platform.js';
   import { getLayoutWidth, onLayoutWidthChange } from '../utils/viewport-guard';
   import { openExternalUrl } from '../utils/external-links.js';
   import { thumbnailSrc } from '../utils/attachment-thumbnail';
@@ -192,7 +196,7 @@
   import { layoutPreviewEnabled } from '../stores/layoutPreview';
   import { withShortcut } from '../stores/shortcutTooltips';
   import { undoActionToCarry } from '../utils/undo-move';
-  import { imapSettingsFor } from '../backends/imap-account';
+  import { accountServiceLabel } from '../backends/imap-account';
   import AccountRail from './components/AccountRail.svelte';
   import AppRail from './components/AppRail.svelte';
   import { cachedInboxUnread } from '../utils/account-unread';
@@ -215,6 +219,7 @@
   import Eye from '@lucide/svelte/icons/eye';
   import Download from '@lucide/svelte/icons/download';
   import Star from '@lucide/svelte/icons/star';
+  import Bookmark from '@lucide/svelte/icons/bookmark';
   import Plus from '@lucide/svelte/icons/plus';
   import Check from '@lucide/svelte/icons/check';
   import CheckSquare from '@lucide/svelte/icons/check-square';
@@ -1156,6 +1161,11 @@
   // fallback — Svelte rejects bind:ref to an undefined value with a fallback.
   let searchInputEl: HTMLInputElement | null = $state(null);
   let selectionMode = $state(false);
+  // The checkboxes go away again with the last selected row: unchecked by
+  // hand, or archived, deleted or moved by an action on the selection.
+  $effect(() => {
+    if (selectionMode && !($selectedConversationIds || []).length) selectionMode = false;
+  });
   $effect(() => {
     if (!selectionMode) return;
     const handleEscape = (e: KeyboardEvent) => {
@@ -2032,6 +2042,19 @@
       suggestionHideTimer = null;
     }, 120);
   };
+  // The sidebar's Starred entry: a search, since starred mail is in any folder.
+  const STARRED_SEARCH = 'is:starred in:all';
+  const showingStarred = $derived(String($query || '').trim() === STARRED_SEARCH);
+  const hasStarredFolder = $derived(
+    ($folders || []).some((f: { specialUse?: string }) => f.specialUse === '\\Flagged'),
+  );
+  const showStarred = () => {
+    outboxSelected = false;
+    selectedOutboxItem = null;
+    collapseSidebarForMobile();
+    onSearch(STARRED_SEARCH);
+  };
+
   const handleSelectFolder = (path) => {
     outboxSelected = false;
     selectedOutboxItem = null;
@@ -2538,6 +2561,13 @@
       (openId && removedIds.has(openId)) ||
       (openConv?.messages?.length && openConv.messages.every((m) => removedIds.has(m.id)));
     if (!isOpenRemoved) return;
+    // A search can select a message behind the closed reader. Removing it
+    // from the list must not open a neighbour or add a history entry.
+    if ((isProductivityLayout || isClassicMobileViewport()) && !get(mobileReader)) {
+      source.state?.selectedMessage?.set?.(null);
+      updateSelectedConversation(null);
+      return;
+    }
     const list = ($threadingEnabled ? $filteredConversations : $filteredMessages) || [];
     const stays = (item) =>
       item?.messages?.length
@@ -2763,6 +2793,17 @@
   const readerNodemailer = $derived(
     ($selectedMessage as { nodemailer?: unknown } | null)?.nodemailer ?? null,
   );
+
+  // When a message was received, for the reader. A row that came without a
+  // date (a search hit, a message opened from a link) is dated from the other
+  // fields the server sends, or from the Date header of the message once it
+  // has loaded, so the details never show an empty date.
+  const messageDate = (message) =>
+    message?.date ||
+    message?.dateMs ||
+    messageDateMs(message || {}) ||
+    (message as { nodemailer?: { date?: string } } | null)?.nodemailer?.date ||
+    null;
 
   const signedChecksInFlight = new Set<string>();
   const checkSignedOnly = async (msg: Message) => {
@@ -2996,6 +3037,7 @@
       // If no messageId, just navigate to folder (clear selection)
       if (!messageId) {
         source.state?.selectedMessage?.set?.(null);
+        updateSelectedConversation(null);
         closeReaderFullscreen({ updateUrl: false }); // URL already correct from popstate/navigation
         // A notification for mail that had no id yet (delivered to temporary
         // storage) names its subject and sender instead.
@@ -3096,6 +3138,7 @@
             mailboxStore?.actions?.selectFolder?.(defaultFolder);
           }
           source.state?.selectedMessage?.set?.(null);
+          updateSelectedConversation(null);
           closeReaderFullscreen({ updateUrl: false }); // popstate already has correct URL
         }
       } finally {
@@ -3374,6 +3417,9 @@
       extendSelectionUp: () => extendSelection(-1),
       archiveSelected,
       deleteSelected,
+      backToList: () => {
+        if ($selectedMessage || get(mobileReader)) closeReaderFullscreen({ clearSelection: true });
+      },
       expandSelectedThread: () => {
         const conv = get(selectedConversation);
         if (conv?.id) expandConversation(conv.id);
@@ -3450,17 +3496,18 @@
       console.warn('[Mailbox] Could not save the conversation view choice:', err),
     );
   };
+  // The list's Select all button. One click selects every row in the list,
+  // and with anything selected one click clears it. It used to take a first
+  // click only to show the checkboxes, and nothing but Escape put them away.
   const selectAllVisible = (list = []) => {
-    if (!selectionMode) {
-      selectionMode = true;
+    if ((get(selectedConversationIds) || []).length) {
+      clearSelection();
       return;
     }
     const ids = (list || []).map((item) => item?.id).filter(Boolean);
     if (!ids.length) return;
-    const current = get(selectedConversationIds) || [];
-    const allSelected = ids.every((id) => current.includes(id));
-    const next = allSelected ? [] : ids;
-    mailboxStore?.actions?.setSelectedIds?.(next);
+    selectionMode = true;
+    mailboxStore?.actions?.setSelectedIds?.(ids);
   };
 
   const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
@@ -3580,6 +3627,9 @@
     }
     lastSelectionAnchorId = id;
     selectionCursorId = id;
+    // A row's own checkbox (the avatar gives way to it under the pointer)
+    // brings the checkboxes out on every row.
+    selectionMode = true;
     toggleSelection(item, event);
   };
 
@@ -4529,6 +4579,9 @@
       deleted: Trash2,
       archive: Archive,
       all: Archive,
+      // Gmail's Starred and Important, which it lists as folders.
+      flagged: Star,
+      important: Bookmark,
       // Same icon for both: they are the same kind of folder, and Forward
       // Email accounts start with one of each.
       junk: ShieldAlert,
@@ -4864,6 +4917,26 @@
       console.error('deleteMessages failed', err);
       showMutationError(err, 'Failed to delete some messages');
     }
+  };
+
+  // One message of the open conversation goes to Trash and the others stay
+  // open: a forwarded copy of mail already received, say. Delete in the
+  // reader's own bar still takes the whole conversation.
+  const deleteThreadMessage = async (message) => {
+    const conv = $selectedConversation;
+    const rest = threadMessages.filter((m) => m.id !== message?.id);
+    if (!conv || !rest.length) return deleteMessages([message]);
+    if (!isDemoMode()) {
+      // (the reader moves on to another conversation when its open message goes)
+      if ($selectedMessage?.id === message.id) selectMessage(rest[rest.length - 1]);
+      const without = (list) => (list || []).filter((m) => m.id !== message.id);
+      updateSelectedConversation({
+        ...conv,
+        messages: without(conv.messages),
+        ...(conv.previewMessages ? { previewMessages: without(conv.previewMessages) } : {}),
+      });
+    }
+    return deleteMessages([message]);
   };
 
   const bulkDelete = async () => {
@@ -6655,6 +6728,39 @@
     return () => window.removeEventListener('fe:account-switched', onAccountSwitched);
   });
 
+  const closeMobileOverlay = () => {
+    if (mobileSearchOpen) closeMobileSearch();
+    else if (get(sidebarOpen) && isDrawerViewport()) sidebarOpen.set(false);
+    else if (get(mobileReader)) {
+      if (!readerClosing) closeReaderFullscreen({ clearSelection: true });
+    } else return false;
+    return true;
+  };
+
+  // Android's AppPlugin falls back to finishing the activity when the
+  // WebView has no history. Intercept Back only while the reader is up,
+  // including messages opened directly from notifications.
+  $effect(() => {
+    if (nativePlatform !== 'android' || !isActive || !$mobileReader) return;
+    let disposed = false;
+    const listener = import('@tauri-apps/api/app')
+      .then(({ onBackButtonPress }) =>
+        onBackButtonPress(() => {
+          if (!disposed && onMailboxRoute()) closeMobileOverlay();
+        }),
+      )
+      .catch((error) => {
+        console.warn('[Mailbox] Android Back registration failed:', error);
+        return null;
+      });
+    return () => {
+      disposed = true;
+      void listener
+        .then((handle) => handle?.unregister())
+        .catch((error) => console.warn('[Mailbox] Android Back cleanup failed:', error));
+    };
+  });
+
   onMount(() => {
     // Initialize toasts for error handling in mailboxStore
     if (mailboxStore?.actions?.setToasts && mailboxView?.toasts) {
@@ -6745,21 +6851,7 @@
         // navigation outside the mailbox route so it does not exit the app.
         if (!/^\/mailbox\/?$/.test(globalThis.location.pathname)) return;
 
-        // 0. Close the full-screen search overlay first (it's the topmost screen)
-        if (mobileSearchOpen) {
-          closeMobileSearch();
-          return;
-        }
-        // 1. Close the sidebar if open (it is drawn above the reader)
-        if (get(sidebarOpen) && isDrawerViewport()) {
-          sidebarOpen.set(false);
-          return;
-        }
-        // 2. Close reader if open
-        if (get(mobileReader)) {
-          closeReaderFullscreen({ clearSelection: true });
-          return;
-        }
+        if (closeMobileOverlay()) return;
         // 3. Clear search if active
         if (get(searchActiveStore)) {
           onSearch('');
@@ -7555,8 +7647,11 @@
           <!-- Layout preview: the account rail sits at the left edge of
                the shell and the app rail at the right. Both are absolutely
                positioned in the room the shell leaves for them, so the
-               grid of sidebar, list and reader is unchanged. -->
-          {#if nativeShell && $sidebarOpen}
+               grid of sidebar, list and reader is unchanged. Only while the
+               mailbox is the page on screen: every other page shows the
+               same two rails itself (PageRails), and a second, hidden pair
+               would answer to the same names. -->
+          {#if nativeShell && $sidebarOpen && isActive}
             <AccountRail
               accounts={$accounts}
               current={$currentAccount}
@@ -7606,7 +7701,7 @@
               <div class="fe-sidebar-account" data-testid="sidebar-account">
                 <span class="truncate">{$currentAccount}</span>
                 <small>
-                  {imapSettingsFor($currentAccount) ? 'Custom server' : 'Forward Email'}
+                  {accountServiceLabel($currentAccount)}
                 </small>
               </div>
             {/if}
@@ -7823,6 +7918,29 @@
                     </button>
                   </li>
                 {/each}
+
+                <!-- Starred: every starred message, whatever folder it is in
+                     (the search "is:starred in:all"). Left out where the
+                     server lists a Starred folder of its own, as Gmail does. -->
+                {#if !hasStarredFolder}
+                  <li
+                    class={`relative transition-colors ${showingStarred ? 'bg-accent ring-1 ring-border' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      class={`flex items-center justify-between w-full px-3 py-2 text-sm transition-colors ${showingStarred ? 'text-fg-link font-medium' : 'hover:bg-accent'}`}
+                      aria-current={showingStarred ? 'true' : undefined}
+                      data-testid="sidebar-starred"
+                      onclick={showStarred}
+                      onkeydown={(e) => activateOnKeys(e, showStarred)}
+                    >
+                      <span class="flex items-center gap-2 min-w-0 flex-1">
+                        <Star class="h-5 w-5 text-fg-link shrink-0" />
+                        <span class="truncate text-sm">Starred</span>
+                      </span>
+                    </button>
+                  </li>
+                {/if}
 
                 <!-- Outbox virtual folder -->
                 <li
@@ -8134,15 +8252,11 @@
                       class={`fe-list-action inline-flex items-center justify-center h-11 w-11 transition-colors disabled:opacity-40 disabled:pointer-events-none ${allSelected ? 'bg-accent text-fg-link' : selectionMode ? 'bg-accent/50 text-accent-foreground' : 'hover:bg-accent hover:text-accent-foreground'}`}
                       type="button"
                       disabled={!listHasRows}
-                      data-tooltip={selectionMode
-                        ? allSelected
-                          ? 'Deselect all'
-                          : 'Select all'
-                        : 'Select'}
+                      data-tooltip={selectedIdSet.size ? 'Deselect all' : 'Select all'}
                       data-tooltip-position="bottom"
-                      aria-label={selectionMode
-                        ? 'Select all visible messages'
-                        : 'Enter selection mode'}
+                      aria-label={selectedIdSet.size ? 'Deselect all' : 'Select all'}
+                      aria-pressed={allSelected}
+                      data-testid="select-all"
                       onclick={() =>
                         selectAllVisible(
                           $threadingEnabled ? $filteredConversations : $filteredMessages,
@@ -10141,22 +10255,19 @@
                   {/each}
                 {/snippet}
                 {#if readerTopBar}
-                  <!-- The subject header below pins to the same edge at the same
-                       z-index and comes later, so it painted over this bar's
-                       tooltips and Move menu, which hang below the bar. The
-                       bar goes on top while the pointer or focus is in it. -->
                   <div
                     class={[
-                      'fe-reader-toolbar sticky top-0 z-20 hover:z-30 focus-within:z-30 bg-[var(--color-panel)] flex items-center gap-2 p-2 border-b border-border',
+                      'fe-reader-toolbar sticky top-0 z-20 bg-[var(--color-panel)] flex items-center gap-2 p-2 border-b border-border',
                       isMobile && 'fe-reader-toolbar-phone',
                     ]}
                     style="padding-top: max(0.5rem, env(safe-area-inset-top, 0px))"
+                    data-testid="reader-toolbar"
                   >
                     <button
                       class="fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                       type="button"
                       aria-label="Back to list"
-                      data-tooltip="Back"
+                      data-tooltip={$withShortcut('Back', 'back-to-list')}
                       data-tooltip-position="bottom"
                       onclick={() => closeReaderFullscreen({ clearSelection: true })}
                     >
@@ -10192,8 +10303,17 @@
                      pane (the classic split) wrapped a word to a line: there
                      the buttons take a row of their own above it, still at
                      the right, where their menus open. -->
+                <!-- Under the toolbar above, this header scrolls away with
+                     the message. Pinned to the same edge it slid over the
+                     toolbar on a long message, and Archive and Delete could
+                     not be reached without scrolling back to the top. Where
+                     the actions are in this header itself, it stays. -->
                 <div
-                  class="@container sticky top-0 z-20 bg-[var(--color-panel)] p-4 border-b border-border"
+                  class={[
+                    '@container bg-[var(--color-panel)] p-4 border-b border-border',
+                    !readerTopBar && 'sticky top-0 z-20',
+                  ]}
+                  data-testid="reader-header"
                 >
                   <div
                     class={[
@@ -10745,8 +10865,8 @@
                         {/if}
                         <div class="flex items-start gap-2">
                           <span class="text-muted-foreground shrink-0 w-16">date:</span>
-                          <span class="flex-1 break-all">
-                            {formatReaderDate($selectedMessage.date)}
+                          <span class="flex-1 break-all" data-testid="reader-details-date">
+                            {formatReaderDate(messageDate($selectedMessage))}
                           </span>
                         </div>
                         {#if $selectedMessage.size}
@@ -10891,7 +11011,7 @@
                         </div>
                       {/if}
                       <div class="flex items-center gap-2 fe-reader-date">
-                        {formatReaderDate($selectedMessage.date)}
+                        {formatReaderDate(messageDate($selectedMessage))}
                       </div>
                     {/if}
                   </div>
@@ -10946,7 +11066,7 @@
                             </span>
                           </button>
                           <span class="text-xs text-muted-foreground shrink-0">
-                            {formatReaderDate(message.date)}
+                            {formatReaderDate(messageDate(message))}
                           </span>
                           {#if isExpanded}
                             {#if canReply}
@@ -10954,7 +11074,7 @@
                                 type="button"
                                 class="inline-flex items-center justify-center h-8 w-8 shrink-0 hover:bg-accent hover:text-accent-foreground"
                                 aria-label="Reply to this message"
-                                data-tooltip="Reply"
+                                data-tooltip={$withShortcut('Reply', 'reply')}
                                 data-tooltip-position="bottom"
                                 onclick={() => mailboxView?.replyTo?.(message)}
                               >
@@ -10964,7 +11084,7 @@
                                 type="button"
                                 class="inline-flex items-center justify-center h-8 w-8 shrink-0 hover:bg-accent hover:text-accent-foreground"
                                 aria-label="Reply all to this message"
-                                data-tooltip="Reply all"
+                                data-tooltip={$withShortcut('Reply all', 'reply-all')}
                                 data-tooltip-position="bottom"
                                 onclick={() => mailboxView?.replyAll?.(message)}
                               >
@@ -10976,11 +11096,24 @@
                                 type="button"
                                 class="inline-flex items-center justify-center h-8 w-8 shrink-0 hover:bg-accent hover:text-accent-foreground"
                                 aria-label="Forward this message"
-                                data-tooltip="Forward"
+                                data-tooltip={$withShortcut('Forward', 'forward')}
                                 data-tooltip-position="bottom"
                                 onclick={() => mailboxView?.forwardMessage?.(message)}
                               >
                                 <Forward class="h-4 w-4" />
+                              </button>
+                            {/if}
+                            {#if threadMessages.length > 1}
+                              <button
+                                type="button"
+                                class="inline-flex items-center justify-center h-8 w-8 shrink-0 hover:bg-accent hover:text-accent-foreground"
+                                aria-label="Delete this message"
+                                data-tooltip="Delete this message"
+                                data-tooltip-position="bottom"
+                                data-testid="thread-message-delete"
+                                onclick={() => void deleteThreadMessage(message)}
+                              >
+                                <Trash2 class="h-4 w-4" />
                               </button>
                             {/if}
                           {/if}
@@ -11511,7 +11644,7 @@
               {/if}
             </section>
           {/if}
-          {#if nativeShell}
+          {#if nativeShell && isActive}
             <AppRail
               {navigate}
               {isDarkMode}
@@ -12063,21 +12196,6 @@
     z-index: 20;
   }
 
-  /* Its line lies on the sidebar's own border and shows when in use; its
-     grip sits just inside and always shows. */
-  .fe-sidebar-resizer::before {
-    left: auto;
-    right: 0;
-    transform: none;
-    background: transparent;
-  }
-
-  .fe-sidebar-resizer::after {
-    left: auto;
-    right: 1px;
-    transform: translateY(-50%);
-  }
-
   .fe-vertical-resizer::before,
   .fe-sidebar-resizer::before {
     content: '';
@@ -12120,6 +12238,23 @@
       box-shadow 0.15s ease,
       opacity 0.15s ease;
     pointer-events: none;
+  }
+
+  /* Its line lies on the sidebar's own border and shows when in use; its
+     grip sits just inside and always shows. These come after the rules
+     the two handles share, which would otherwise put the line and the grip
+     back in the middle of the handle, 6px short of the border. */
+  .fe-sidebar-resizer::before {
+    left: auto;
+    right: 0;
+    transform: none;
+    background: transparent;
+  }
+
+  .fe-sidebar-resizer::after {
+    left: auto;
+    right: 1px;
+    transform: translateY(-50%);
   }
 
   .fe-vertical-resizer:hover::before,

@@ -4,7 +4,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import { imapSignInErrorText } from '../../src/backends/imap-errors';
-import { authFailureHint, PROVIDERS, providerForAddress } from '../../src/backends/providers';
+import {
+  authFailureHint,
+  PROVIDERS,
+  providerForAddress,
+  serverLabel,
+} from '../../src/backends/providers';
 
 describe('recognising a provider', () => {
   it('goes by the address domain, without regard to case', () => {
@@ -40,5 +45,35 @@ describe('after a refused password', () => {
         message: '535 5.7.139 SmtpClientAuthentication is disabled for the Tenant',
       }),
     ).toMatch(/turned off sending from mail apps/);
+  });
+});
+
+describe('naming the service an account is on', () => {
+  it('names a known provider by its server, whatever the address domain', () => {
+    expect(serverLabel('ada@smallshop.example', 'imap.gmail.com')).toBe('Gmail');
+    expect(serverLabel('ada@smallshop.example', 'Outlook.Office365.com')).toBe('Outlook.com');
+    expect(serverLabel('ada@smallshop.example', 'imap.mail.me.com')).toBe('iCloud Mail');
+    expect(serverLabel('ada@smallshop.example', 'imap.zoho.eu')).toBe('Zoho Mail');
+  });
+
+  it('names a known provider by the address when its server is not one of its own', () => {
+    // Proton's mail comes through a bridge on this computer.
+    expect(serverLabel('ada@proton.me', '127.0.0.1')).toBe('Proton Mail');
+  });
+
+  it("shows any other server's name without the imap in front", () => {
+    expect(serverLabel('ada@smallshop.example', 'imap.smallshop.example')).toBe(
+      'smallshop.example',
+    );
+    expect(serverLabel('ada@smallshop.example', 'mail2.host.example.')).toBe('host.example');
+    expect(serverLabel('ada@smallshop.example', 'smallshop.example')).toBe('smallshop.example');
+    // not a look-alike of a known provider
+    expect(serverLabel('ada@smallshop.example', 'imap.notgmail.com')).toBe('notgmail.com');
+  });
+
+  it('says "Custom server" when there is no name to show', () => {
+    expect(serverLabel('ada@smallshop.example', '192.168.1.20')).toBe('Custom server');
+    expect(serverLabel('ada@smallshop.example', 'localhost')).toBe('Custom server');
+    expect(serverLabel('ada@smallshop.example', '')).toBe('Custom server');
   });
 });

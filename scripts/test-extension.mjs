@@ -417,6 +417,21 @@ try {
     await ok('dav_close', { handle: opened.handle });
   });
 
+  // The webmail asks this to tell whether to point the user to a newer
+  // download (an extension loaded from a folder, as here) or leave the
+  // update to the browser's store.
+  await test('says its version and how it gets a newer one, without the engine', async () => {
+    const info = await ok('extension_info');
+    const version = await tab.evaluate(() => document.documentElement.dataset.feMailExtension);
+    assert.equal(info.version, version);
+    assert.equal(info.updates, 'manual', 'loaded from a folder: no store updates it');
+    assert.equal(info.ready, null);
+    // No update is waiting, and nothing restarts: the engine still has the account.
+    const asked = await ok('extension_update');
+    assert.ok(typeof asked === 'string' && asked !== 'restarting', String(asked));
+    assert.equal(await ok('mail_enabled'), true);
+  });
+
   await test('what is not a mail command is refused', async () => {
     assert.equal((await refused('shell', { run: 'id' })).kind, 'engine');
     assert.equal(

@@ -15,6 +15,8 @@ export interface MailProvider {
   label: string;
   /** Address domains the provider hosts. */
   domains: string[];
+  /** Where its mail servers are, when not under one of those domains. */
+  hosts?: string[];
   /**
    * app: wants an app password made on the provider's site.
    * imap: IMAP has to be switched on in its settings first.
@@ -39,7 +41,13 @@ export const PROVIDERS: MailProvider[] = [
   },
   { id: 'aol', label: 'AOL Mail', domains: ['aol.com', 'aim.com'], password: 'app' },
   { id: 'fastmail', label: 'Fastmail', domains: ['fastmail.com', 'fastmail.fm'], password: 'app' },
-  { id: 'zoho', label: 'Zoho Mail', domains: ['zoho.com', 'zohomail.com'], password: 'imap' },
+  {
+    id: 'zoho',
+    label: 'Zoho Mail',
+    domains: ['zoho.com', 'zohomail.com'],
+    hosts: ['zoho.eu', 'zoho.in', 'zoho.com.au'],
+    password: 'imap',
+  },
   {
     id: 'gmx',
     label: 'GMX',
@@ -57,6 +65,7 @@ export const PROVIDERS: MailProvider[] = [
     id: 'microsoft',
     label: 'Outlook.com',
     domains: ['outlook.com', 'hotmail.com', 'live.com', 'msn.com'],
+    hosts: ['office365.com'],
     password: 'oauth',
   },
 ];
@@ -70,6 +79,28 @@ export function providerForAddress(address: string): MailProvider | null {
       .split('@')[1] || '';
   if (!domain) return null;
   return PROVIDERS.find((p) => p.domains.includes(domain)) ?? null;
+}
+
+/**
+ * What to call the service an account's mail is on, shown under its address:
+ * the provider when its server is a known one ("Gmail" for a company address
+ * hosted there too), and otherwise the server's own name without the "imap."
+ * in front. A server with no name to show (an IP address, this computer) is
+ * a "Custom server".
+ */
+export function serverLabel(address: string, host: string): string {
+  const server = String(host || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\.$/, '');
+  const under = (domain: string) => server === domain || server.endsWith(`.${domain}`);
+  const known =
+    PROVIDERS.find((p) => [...p.domains, ...(p.hosts ?? [])].some(under)) ??
+    providerForAddress(address);
+  if (known) return known.label;
+  const name = server.replace(/^(imap4?|mail|mx|pop3?)\d*\./, '');
+  const named = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(name) && !/^[\d.]+$/.test(name);
+  return named ? name : 'Custom server';
 }
 
 /** Added to "the server did not accept that username and password". */

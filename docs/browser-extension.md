@@ -208,3 +208,26 @@ for any permission but `nativeMessaging`. The archives are covered by
 for. It holds `extension/` only and is built from the repository root (it
 reads the version from `package.json`), so submit it with a note that the
 build runs from a checkout of this repository at the release tag.
+
+### Updates
+
+The extension has the app's version and is released with it, so the webmail
+can tell when the one on a computer is out of date
+(`src/utils/extension-update.ts`). The extension is asked about itself with
+two commands it answers without the engine (`extension/protocol.ts`):
+
+- `extension_info`: its version, how it gets a newer one (`browser` when it
+  came from a store, `manual` when it was loaded from a download) and the
+  version of an update the browser has downloaded and not applied yet.
+- `extension_update`: apply that update now.
+
+An extension from a store is updated by the browser. With no webmail page
+open the extension restarts into the update at once; with one open, the
+engine holds the accounts signed in to it, so the page shows "Forward Email
+extension x.y.z is ready to install" with an **Update now** button, and
+otherwise the update goes in when the last page closes. An extension loaded
+from a download cannot update itself: the page shows that a newer one is
+available, once for each version, with a link to the download page. The
+page reads the latest release from GitHub, as the desktop download does;
+the extension itself still reaches nothing but the app on this computer, and
+asks for no permission but `nativeMessaging`.

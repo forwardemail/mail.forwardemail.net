@@ -187,6 +187,47 @@ describe('loadFolders for an account on a custom IMAP server', () => {
     expect(get(mailboxStore.state.selectedFolder)).toBe('INBOX');
   });
 
+  // Gmail keeps its own folders under "[Gmail]", which holds no mail and is
+  // not listed. They were drawn one step in, as if inside the inbox above
+  // them, and all but Sent had the plain folder icon.
+  it('shows the folders under a name that is not a folder at the top, with their own icons', async () => {
+    h.sendSyncRequest.mockResolvedValue({
+      folders: [
+        { path: 'INBOX', name: 'INBOX' },
+        { path: 'INBOX/Receipts', name: 'Receipts' },
+        { path: '[Gmail]/All Mail', name: 'All Mail', specialUse: '\\All' },
+        { path: '[Gmail]/Drafts', name: 'Drafts', specialUse: '\\Drafts' },
+        { path: '[Gmail]/Important', name: 'Important', specialUse: '\\Important' },
+        { path: '[Gmail]/Sent Mail', name: 'Sent Mail', specialUse: '\\Sent' },
+        { path: '[Gmail]/Spam', name: 'Spam', specialUse: '\\Junk' },
+        { path: '[Gmail]/Starred', name: 'Starred', specialUse: '\\Flagged' },
+        { path: '[Gmail]/Trash', name: 'Trash', specialUse: '\\Trash' },
+        { path: 'Clients', name: 'Clients' },
+        { path: 'Clients/Trash', name: 'Trash' },
+      ],
+    });
+
+    await mailboxStore.actions.loadFolders({ force: true });
+
+    const shown = (get(folders) as Array<{ path: string; level: number; icon: string }>).map(
+      (f) => [f.path, f.level, f.icon],
+    );
+    expect(shown).toEqual([
+      ['INBOX', 0, 'inbox'],
+      ['INBOX/Receipts', 1, 'inbox/receipts'],
+      ['[Gmail]/Drafts', 0, 'drafts'],
+      ['[Gmail]/Sent Mail', 0, 'sent'],
+      ['[Gmail]/Spam', 0, 'junk'],
+      ['[Gmail]/Trash', 0, 'trash'],
+      ['[Gmail]/All Mail', 0, 'all'],
+      ['[Gmail]/Important', 0, 'important'],
+      ['[Gmail]/Starred', 0, 'flagged'],
+      ['Clients', 0, 'clients'],
+      // the user's own folder, inside another: one step in, plain icon
+      ['Clients/Trash', 1, 'clients/trash'],
+    ]);
+  });
+
   it('does not ask for folders when the account cannot reach its server', async () => {
     h.backendReady = false;
 

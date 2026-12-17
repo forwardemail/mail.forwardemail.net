@@ -133,21 +133,51 @@ test.describe('Layout preview — on', () => {
     await expect(page).toHaveURL(/\/calendar/);
   });
 
-  test('other pages carry the same switcher, so sections are one click apart', async ({ page }) => {
-    await page.getByRole('navigation', { name: 'Sections' }).getByLabel('Calendar').click();
-    await expect(page).toHaveURL(/\/calendar/);
+  test('every other page keeps the two rails where the mailbox has them', async ({ page }) => {
+    const rail = page.getByTestId('app-rail');
+    const sections = rail.getByRole('navigation', { name: 'Sections' });
+    const accounts = page.getByTestId('account-rail');
+    const viewport = page.viewportSize();
+    const atTheEdges = async () => {
+      const right = await rail.boundingBox();
+      expect(Math.round(right.x + right.width)).toBe(viewport.width);
+      expect(Math.round(right.height)).toBe(viewport.height);
+      const left = await accounts.boundingBox();
+      expect(Math.round(left.x)).toBe(0);
+      expect(Math.round(left.height)).toBe(viewport.height);
+      return { left, right };
+    };
+    const inMail = await atTheEdges();
 
-    // No trip back through the mailbox: straight from Calendar to Contacts.
-    const header = page.locator('.fe-app-switcher-header:visible');
-    await expect(header.getByLabel('Calendar')).toHaveAttribute('aria-current', 'page');
-    await header.getByLabel('Contacts').click();
-    await expect(page).toHaveURL(/\/contacts/);
-    await expect(
-      page.locator('.fe-app-switcher-header:visible').getByLabel('Contacts'),
-    ).toHaveAttribute('aria-current', 'page');
+    // No trip back through the mailbox: Calendar, Contacts, Settings, Profile.
+    for (const [label, url, heading] of [
+      ['Calendar', /\/calendar/, 'Calendar'],
+      ['Contacts', /\/contacts/, 'Contacts'],
+      ['Settings', /\/settings/, 'Settings'],
+    ]) {
+      await sections.getByLabel(label, { exact: true }).click();
+      await expect(page).toHaveURL(url);
+      await expect(sections.getByLabel(label, { exact: true })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      // one pair of rails, in the same place and of the same size
+      await expect(rail).toHaveCount(1);
+      await expect(accounts).toHaveCount(1);
+      expect(await atTheEdges()).toEqual(inMail);
+      // and the page sits between them, not under them
+      const header = page.locator('[data-fe-page-header]:visible');
+      await expect(header.getByRole('heading', { name: heading })).toBeVisible();
+      const box = await header.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(inMail.left.x + inMail.left.width);
+      expect(box.x + box.width).toBeLessThanOrEqual(inMail.right.x + 1);
+      // the sections are always in reach, so the header has no back arrow
+      await expect(header.getByRole('button', { name: 'Back' })).toBeHidden();
+    }
 
-    await page.locator('.fe-app-switcher-header:visible').getByLabel('Mail').click();
+    await sections.getByLabel('Mail').click();
     await expect(page.getByTestId('message-list-pane')).toBeVisible();
+    await expect(rail).toHaveCount(1);
   });
 
   test('the theme switch sits at the foot of the app rail', async ({ page }) => {
@@ -355,8 +385,30 @@ test.describe('Layout preview — account rail', () => {
     await current(2);
   });
 
+  test('a click on another account from Settings switches and stays on Settings', async ({
+    page,
+  }) => {
+    await page.getByRole('navigation', { name: 'Sections' }).getByLabel('Settings').click();
+    await expect(page).toHaveURL(/\/settings/);
+    const avatars = page.getByTestId('account-rail').getByTestId('account-rail-avatar');
+    await expect(avatars).toHaveCount(3);
+    await expect(avatars.nth(0)).toHaveAttribute('aria-current', 'true');
+
+    await avatars.nth(1).click();
+
+    await expect(avatars.nth(1)).toHaveAttribute('aria-current', 'true');
+    await expect(page).toHaveURL(/\/mailbox\/settings/);
+    const header = page.locator('[data-fe-page-header]:visible');
+    await expect(header).toContainText('team@acme.test');
+    // and from there to that account's mail
+    await page.getByRole('navigation', { name: 'Sections' }).getByLabel('Mail').click();
+    await expect(page.getByTestId('sidebar-account')).toContainText('team@acme.test', {
+      timeout: 15_000,
+    });
+  });
+
   test('the account keys work from Settings too', async ({ page }) => {
-    await page.getByRole('navigation', { name: 'Sections' }).first().getByLabel('Settings').click();
+    await page.getByRole('navigation', { name: 'Sections' }).getByLabel('Settings').click();
     await expect(page).toHaveURL(/\/settings/);
     await page.evaluate(() => document.activeElement?.blur?.());
     await page.keyboard.press('Control+Alt+3');

@@ -626,7 +626,8 @@ fn valid_flag(flag: &str) -> bool {
 pub struct Folder {
     pub path: String,
     pub delimiter: Option<String>,
-    /// "sent", "trash", "drafts", "junk", "archive", "all" or "flagged".
+    /// "sent", "trash", "drafts", "junk", "archive", "all", "flagged" or
+    /// "important".
     pub special_use: Option<&'static str>,
     pub selectable: bool,
     pub total: Option<u32>,
@@ -689,12 +690,20 @@ pub async fn folders(
 ) -> Result<Vec<Folder>, MailError> {
     use std::sync::atomic::Ordering::Relaxed;
     let with_counts = if !plain.load(Relaxed) && has_capability(session, "LIST-STATUS").await? {
+        // A server may leave a folder's use (\Trash, \Drafts) out of a list
+        // asked for this way unless that is asked for too (RFC 6154). Without
+        // it Gmail's Drafts, Spam and Trash came back as ordinary folders.
+        let uses = if has_capability(session, "SPECIAL-USE").await? {
+            "SPECIAL-USE "
+        } else {
+            ""
+        };
         let answer = timed(
             COMMAND_TIMEOUT,
             "listing folders",
             command::run(
                 session,
-                &format!("LIST \"\" \"*\" RETURN (STATUS {LIST_COUNTS})"),
+                &format!("LIST \"\" \"*\" RETURN ({uses}STATUS {LIST_COUNTS})"),
             ),
         )
         .await;
@@ -772,6 +781,10 @@ fn listed_folders(answer: &command::Answer) -> Vec<(Folder, String, bool)> {
                 NameAttribute::Archive => special_use = Some("archive"),
                 NameAttribute::All => special_use = Some("all"),
                 NameAttribute::Flagged => special_use = Some("flagged"),
+                // Gmail's own, for the folder of mail it thinks matters.
+                NameAttribute::Extension(text) if text.eq_ignore_ascii_case("\\Important") => {
+                    special_use = Some("important")
+                }
                 NameAttribute::Extension(text) if text.eq_ignore_ascii_case("\\NonExistent") => {
                     selectable = false
                 }
@@ -2302,6 +2315,40 @@ mod tests {
             assert!(folder.selectable && !counted, "{path}");
             assert_eq!(folder.total, None, "{path}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_folders_gmail_keeps_under_its_own_name_are_told_by_their_use() {
+        let answer = command::Answer::from_lines(
+            b"* LIST (\\HasNoChildren) \"/\" INBOX\r\n\
+              * LIST (\\HasChildren \\Noselect) \"/\" \"[Gmail]\"\r\n\
+              * LIST (\\All \\HasNoChildren) \"/\" \"[Gmail]/All Mail\"\r\n\
+              * LIST (\\Drafts \\HasNoChildren) \"/\" \"[Gmail]/Drafts\"\r\n\
+              * LIST (\\HasNoChildren \\Important) \"/\" \"[Gmail]/Important\"\r\n\
+              * LIST (\\HasNoChildren \\Sent) \"/\" \"[Gmail]/Sent Mail\"\r\n\
+              * LIST (\\HasNoChildren \\Junk) \"/\" \"[Gmail]/Spam\"\r\n\
+              * LIST (\\Flagged \\HasNoChildren) \"/\" \"[Gmail]/Starred\"\r\n\
+              * LIST (\\HasNoChildren \\Trash) \"/\" \"[Gmail]/Trash\"\r\n\
+              A1 OK done\r\n",
+        )
+        .await;
+        let uses: Vec<_> = listed_folders(&answer)
+            .into_iter()
+            .map(|(folder, _, _)| (folder.path, folder.selectable, folder.special_use))
+            .collect();
+        let expected = [
+            ("INBOX", true, None),
+            ("[Gmail]", false, None),
+            ("[Gmail]/All Mail", true, Some("all")),
+            ("[Gmail]/Drafts", true, Some("drafts")),
+            ("[Gmail]/Important", true, Some("important")),
+            ("[Gmail]/Sent Mail", true, Some("sent")),
+            ("[Gmail]/Spam", true, Some("junk")),
+            ("[Gmail]/Starred", true, Some("flagged")),
+            ("[Gmail]/Trash", true, Some("trash")),
+        ]
+        .map(|(path, selectable, used)| (path.to_string(), selectable, used));
+        assert_eq!(uses, expected);
     }
 
     #[tokio::test]

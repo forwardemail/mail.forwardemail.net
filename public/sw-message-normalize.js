@@ -412,6 +412,11 @@ var __swNormalize = (function(exports) {
   function hasDeletedFlag(flags) {
     return Array.isArray(flags) && flags.some((flag) => String(flag).toLowerCase() === "\\deleted");
   }
+  function messageDateMs(raw) {
+    const dateVal = raw.internal_date || raw.date || raw.Date || raw.header_date || raw.created_at || raw.received_at;
+    const parsedDate = dateVal ? new Date(dateVal) : null;
+    return parsedDate && Number.isFinite(parsedDate.getTime()) ? parsedDate.getTime() : 0;
+  }
   function normalizeMessageForCache(raw = {}, folder, account = accountKey()) {
     const flags = Array.isArray(raw.flags) ? raw.flags : [];
     const nodemailerHeaders = raw.nodemailer?.headers || raw.nodemailer?.Headers || {};
@@ -420,9 +425,7 @@ var __swNormalize = (function(exports) {
     const referencesHeader = raw.references || raw.References || nodemailerHeaders.references || nodemailerHeaders.References || null;
     const apiId = raw.id || raw.Id;
     const uid = raw.Uid || raw.uid || null;
-    const dateVal = raw.internal_date || raw.date || raw.Date || raw.header_date || raw.created_at || raw.received_at;
-    const parsedDate = dateVal ? new Date(dateVal) : null;
-    const dateMs = parsedDate && Number.isFinite(parsedDate.getTime()) ? parsedDate.getTime() : 0;
+    const dateMs = messageDateMs(raw);
     const subject = decodeMimeHeader(
       raw.Subject || raw.subject || "(No subject)"
     );

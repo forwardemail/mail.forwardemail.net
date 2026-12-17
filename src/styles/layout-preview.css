@@ -56,7 +56,8 @@ html[data-layout-preview]
     [data-slot='button'],
     [data-slot='input'],
     [data-slot='select-trigger'],
-    [data-slot='textarea']
+    [data-slot='textarea'],
+    select:not([multiple], [size])
   ) {
   border-radius: var(--lp-radius-control);
 }
@@ -422,8 +423,8 @@ html[data-layout-preview] .fe-sidebar-account small {
 
 /* ============================================
    SECTION SWITCHER
-   Mail, Calendar, Tasks, Contacts, Settings. At the foot of the mailbox
-   sidebar, and centred in the header of every other page.
+   Mail, Calendar, Tasks, Contacts, Settings, in the app rail at the right
+   of every page.
    ============================================ */
 
 html[data-layout-preview] .fe-app-switcher {
@@ -750,39 +751,34 @@ html[data-layout-preview] .fe-app-rail-foot button:hover {
   background: var(--lp-hover);
 }
 
-/* In a page header. Not shown at phone and drawer widths, where pages use
- * their mobile layout and the bottom tab bar or back button does this job. */
-html[data-layout-preview] .fe-app-switcher-header {
-  display: none;
+/* Every other page (Calendar, Contacts, Settings, Profile) has the same two
+ * rails (PageRails.svelte), fixed to the window's edges. The layer itself
+ * takes no clicks; the rails and the account menu on it do. */
+html[data-layout-preview] .fe-page-rails {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
 }
 
-@media (min-width: 821px) {
-  html[data-layout-preview] [data-fe-page-header]:has(.fe-app-switcher-header) {
-    position: relative;
-  }
+html[data-layout-preview] .fe-page-rails > * {
+  pointer-events: auto;
+}
 
-  /* Centred, clear of the title on the left and the page's own actions on
-   * the right. */
-  html[data-layout-preview] .fe-app-switcher-header {
-    display: flex;
-    flex: none;
-    position: absolute;
-    left: 50%;
-    bottom: 12px;
-    margin: 0;
-    transform: translateX(-50%);
-  }
+html[data-layout-preview] .fe-page-rails .fe-account-rail {
+  border-right: 1px solid var(--border-default);
+}
 
-  html[data-layout-preview] .fe-app-switcher-header button {
-    flex: none;
-    width: 36px;
-    height: 28px;
-  }
+/* The pages leave the rails their room, and with the sections always in
+ * reach the back arrow in a page's header says nothing new. */
+html[data-layout-preview][data-fe-page-rails]
+  :is(#settings-root, #profile-root, #contacts-root, #calendar-root) {
+  padding-left: 64px;
+  padding-right: 56px;
+}
 
-  /* With the switcher in the header, the back arrow says nothing new. */
-  html[data-layout-preview] [data-fe-page-header]:has(.fe-app-switcher-header) [data-fe-back] {
-    display: none;
-  }
+html[data-layout-preview][data-fe-page-rails] [data-fe-page-header] [data-fe-back] {
+  display: none;
 }
 
 /* ============================================
@@ -1047,6 +1043,21 @@ html[data-layout-preview] .fe-msg-row.msg-active .fe-row-avatar {
   background: var(--lp-pane);
 }
 
+/* Under the pointer a row's avatar gives way to its checkbox, so one message
+ * can be picked without selecting them all first. Same size, same place. */
+@media (hover: hover) and (pointer: fine) {
+  html[data-layout-preview]
+    [data-testid='message-row']:hover:has(> .fe-row-avatar:not([hidden]))
+    > [data-slot='checkbox'].hidden {
+    display: flex;
+    margin-top: 1px;
+  }
+
+  html[data-layout-preview] [data-testid='message-row']:hover > .fe-row-avatar:not([hidden]) {
+    display: none;
+  }
+}
+
 /* ============================================
    READER
    ============================================ */
@@ -1234,6 +1245,12 @@ html[data-layout-preview][data-titlebar-overlay][data-fe-tabs]
  * and the mailbox's own top bar, which is still shown in a narrow window. */
 html[data-layout-preview][data-titlebar-overlay] [data-fe-page-header] {
   padding-left: var(--lp-lights-inset);
+}
+
+/* With the account rail under the traffic lights, the header starts beside
+ * it and only has the rest of their width to clear. */
+html[data-layout-preview][data-titlebar-overlay][data-fe-page-rails] [data-fe-page-header] {
+  padding-left: calc(var(--lp-lights-inset) - 64px);
 }
 
 /* The mailbox's top bar in a narrow window: the traffic lights get a strip

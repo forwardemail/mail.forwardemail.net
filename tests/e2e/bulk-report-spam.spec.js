@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test';
 import {
   setupAuthenticatedMailbox,
   navigateToMailbox,
-  enterSelectionMode,
   selectRowCheckbox,
   selectMessageBySubject,
 } from '../fixtures/mailbox-helpers.js';
@@ -27,7 +26,6 @@ function recordRequests(page) {
 }
 
 async function selectRows(page, subjects) {
-  await enterSelectionMode(page);
   for (const subject of subjects) await selectRowCheckbox(page, subject);
   await expect(page.getByTestId('bulk-actions')).toBeVisible();
 }
@@ -78,4 +76,9 @@ test('J reports the open message and moves it to Spam', async ({ page }) => {
   await expect(page.getByText(/Reported to .+ and moved to Spam/)).toBeVisible();
   await expect.poll(() => reports.length).toBe(1);
   expect(moves).toEqual(['msg-1 → Spam']);
+  // The report is an email sent for the user. Its "Message sent" must not
+  // take the place of this notice and its Undo.
+  await page.waitForTimeout(1500);
+  await expect(page.getByText(/Reported to .+ and moved to Spam/)).toBeVisible();
+  await expect(page.getByText(/Message sent/)).toHaveCount(0);
 });

@@ -115,6 +115,14 @@ const DEFAULT_SHORTCUTS = {
     everyPage: true,
   },
 
+  // Go to a folder, with the keys Gmail uses: G, then a letter. (No letter
+  // that is a shortcut of its own, or that shortcut would run as well.)
+  'g i': { action: 'go-inbox', label: 'Go to Inbox', sequence: true },
+  'g t': { action: 'go-sent', label: 'Go to Sent', sequence: true },
+  'g d': { action: 'go-drafts', label: 'Go to Drafts', sequence: true },
+  // Out of the open message, as the reader's Back button does.
+  u: { action: 'back-to-list', label: 'Back to the message list' },
+
   // Other useful
   // Bound as shift+/ rather than the literal '?' character: hotkeys-js
   // resolves a bare '?' binding to a fallback char code that never matches

@@ -996,6 +996,24 @@ export function stripUntrustedRawQuotes(html, trusted) {
 }
 
 /**
+ * Whether the reader was showing a quoted message's images when it was
+ * quoted. The reader holds a blocked image back as `data-original-src`; once
+ * the user loads the images (for the message, for its sender, or with
+ * blocking off) none is held back but the tracking pixels, which stay blocked
+ * either way. A reply then shows the images the user was just looking at,
+ * where it used to block them a second time.
+ *
+ * @param {string} html - The quoted HTML, as the reader held it
+ * @returns {boolean}
+ */
+export function quoteShowsImages(html) {
+  if (!html || typeof html !== 'string' || typeof DOMParser === 'undefined') return false;
+  if (!html.includes('data-original-src')) return true;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  return !doc.querySelector('img[data-original-src]:not([data-tracking-pixel="true"])');
+}
+
+/**
  * Sanitize the original message quoted in a reply or forward.
  *
  * The compose window renders the quote straight into the app's own DOM, not
