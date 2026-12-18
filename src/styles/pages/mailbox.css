@@ -124,9 +124,12 @@
 }
 
 /* All inboxes lies over the list (UnifiedInbox.svelte). What is under it is
- * out of the tab order and the accessibility tree, and keeps its scroll. */
+ * out of the tab order and the accessibility tree, and keeps its scroll.
+ * content-visibility also skips its layout and painting while it is covered:
+ * the list keeps updating underneath, and was redrawn for nobody. */
 .fe-messages[data-unified] > :not(.fe-unified) {
   visibility: hidden;
+  content-visibility: hidden;
 }
 
 .fe-reader {

@@ -50,8 +50,17 @@
 
   const rows = $derived($unifiedList.rows);
 
-  const initialsOf = (email: string) =>
-    accountInitials(email, Local.get(`profile_name_${email.toLowerCase()}`) || '');
+  // Read once per account, not once per row on every redraw.
+  const initials = new Map<string, string>();
+  const initialsOf = (email: string) => {
+    const key = email.toLowerCase();
+    let value = initials.get(key);
+    if (value === undefined) {
+      value = accountInitials(email, Local.get(`profile_name_${key}`) || '');
+      initials.set(key, value);
+    }
+    return value;
+  };
 
   const senderOf = (row: UnifiedRow) =>
     extractDisplayName(row.from as string) || String(row.from || '') || '(no sender)';

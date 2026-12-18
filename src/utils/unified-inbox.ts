@@ -149,7 +149,28 @@ export function accountInboxRows(
   const top = head
     ? mergeHeadPage(own(cached), own(head), { complete: headComplete }).messages
     : own(cached);
-  return mergeMessagePages(top, own(older)).sort((a, b) => dateOf(b) - dateOf(a));
+  return newestFirst(mergeMessagePages(top, own(older)));
+}
+
+/**
+ * Rows newest first, each row's date worked out once. A comparator that
+ * parsed the date on every comparison made a Date per call, twice per
+ * comparison, and the list is sorted again on every change to the mailbox.
+ */
+function newestFirst(rows: UnifiedRow[], tiebreak = false): UnifiedRow[] {
+  const dated = rows.map((row) => ({
+    row,
+    at: dateOf(row),
+    account: tiebreak ? normalizeAccount(row.account) : '',
+    id: tiebreak ? String(row.id) : '',
+  }));
+  dated.sort(
+    (a, b) =>
+      b.at - a.at ||
+      (a.account < b.account ? -1 : a.account > b.account ? 1 : 0) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  return dated.map((entry) => entry.row);
 }
 
 /**
@@ -167,31 +188,82 @@ export function mergeUnified(parts: readonly UnifiedPart[]): {
 } {
   const seen = new Set<string>();
   const all: UnifiedRow[] = [];
-  let cutoff = 0;
-  let hasMore = false;
+  const cutoff = unifiedCutoff(parts);
   for (const part of parts) {
-    let oldest = Infinity;
     for (const row of part.rows || []) {
       if (!sameAccount(row?.account, part.account)) continue;
       const key = unifiedRowKey(row);
       if (seen.has(key)) continue;
       seen.add(key);
-      all.push(row);
-      oldest = Math.min(oldest, dateOf(row));
+      if (dateOf(row) >= cutoff) all.push(row);
     }
+  }
+  return { rows: newestFirst(all, true), hasMore: parts.some((part) => part.hasMore) };
+}
+
+/** The oldest date of an account's own rows, or Infinity when it has none. */
+function oldestOf(part: UnifiedPart): number {
+  let oldest = Infinity;
+  for (const row of part.rows || []) {
+    if (sameAccount(row?.account, part.account)) oldest = Math.min(oldest, dateOf(row));
+  }
+  return oldest;
+}
+
+/** Where the list stops: the newest of the oldest rows of accounts with more to load. */
+function unifiedCutoff(parts: readonly UnifiedPart[]): number {
+  let cutoff = 0;
+  for (const part of parts) {
     if (!part.hasMore) continue;
-    hasMore = true;
+    const oldest = oldestOf(part);
     if (Number.isFinite(oldest)) cutoff = Math.max(cutoff, oldest);
   }
-  const rows = all
-    .filter((row) => dateOf(row) >= cutoff)
-    .sort(
-      (a, b) =>
-        dateOf(b) - dateOf(a) ||
-        normalizeAccount(a.account).localeCompare(normalizeAccount(b.account)) ||
-        String(a.id).localeCompare(String(b.id)),
-    );
-  return { rows, hasMore };
+  return cutoff;
+}
+
+/**
+ * The accounts "Load more" has to ask. Only an account whose loaded mail
+ * ends at the list's cutoff holds the list back. One whose rows already go
+ * further back has mail below the cutoff waiting to be shown, and a page of
+ * its even older mail would only be held in memory. An account with more to
+ * load and nothing loaded is always asked.
+ */
+export function accountsToLoadMore(parts: readonly UnifiedPart[]): string[] {
+  const cutoff = unifiedCutoff(parts);
+  return parts
+    .filter((part) => part.hasMore && oldestOf(part) >= cutoff)
+    .map((part) => part.account);
+}
+
+/** A server's folder id (a 24-digit hex ObjectId), as opposed to a folder path. */
+const FOLDER_ID = /^[a-f0-9]{24}$/i;
+
+/**
+ * Whether a realtime event for another account can have changed its inbox.
+ * `folders` are what the event named: paths, server folder ids, or both.
+ * A path says by itself whether it is the inbox. An id is looked up in
+ * `known`, that account's cached folder list; one not found there could be
+ * the inbox. An event that names nothing could be about any folder.
+ */
+export function eventTouchesInbox(
+  folders: readonly string[],
+  known: ReadonlyArray<{ path?: unknown; id?: unknown; _id?: unknown }> = [],
+): boolean {
+  if (!folders.length) return true;
+  const paths = folders.filter((name) => !FOLDER_ID.test(name));
+  if (paths.length) return paths.some((path) => sameFolderPath(path, UNIFIED_FOLDER));
+  const pathOfId = new Map<string, string>();
+  for (const folder of known) {
+    const path = String(folder?.path ?? '');
+    if (!path) continue;
+    for (const id of [folder?.id, folder?._id]) {
+      if (id != null && id !== '') pathOfId.set(String(id).toLowerCase(), path);
+    }
+  }
+  return folders.some((id) => {
+    const path = pathOfId.get(id.toLowerCase());
+    return path == null || sameFolderPath(path, UNIFIED_FOLDER);
+  });
 }
 
 /** The part of a mail backend the list reads through. */

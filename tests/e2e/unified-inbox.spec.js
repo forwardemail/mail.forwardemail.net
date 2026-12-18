@@ -51,7 +51,7 @@ const MERGED = [
 
 async function signIn(page, accounts) {
   await mockApi(page);
-  await installMockSocket(page);
+  const socket = await installMockSocket(page);
   const servers = await installAccountServers(
     page,
     Object.fromEntries(
@@ -87,7 +87,7 @@ async function signIn(page, accounts) {
     },
     accounts.map(({ account }) => account),
   );
-  return { servers, sends };
+  return { servers, sends, socket };
 }
 
 const twoAccounts = (page) =>
@@ -316,6 +316,76 @@ test.describe('All inboxes', () => {
       await expect.poll(() => subjects(page), { timeout: 15_000 }).toEqual(MERGED);
     });
   }
+
+  test('new mail in the other account shows at once, and a burst of it is one request', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const { servers, socket } = await twoAccounts(page);
+    await openMailbox(page, 'Alex 1');
+    await (await unifiedEntry(page, false)).click();
+    await expect.poll(() => subjects(page), { timeout: 15_000 }).toEqual(MERGED);
+    await expect.poll(() => socket.connectedAs(SUPPORT.email)).toBeGreaterThan(0);
+    // The list's own requests. The service worker also syncs every signed-in
+    // account's inbox to its cache in the background, on its own schedule
+    // (sw-sync.js, which sends no `raw`): those are not counted here.
+    const listed = () =>
+      servers[SUPPORT.email]
+        .requests({ method: 'GET', path: '/v1/messages' })
+        .filter((entry) => entry.params.folder === 'INBOX' && entry.params.raw === 'false').length;
+    const before = listed();
+
+    // Mail arrives in Support's inbox while Alex is on screen. Its server
+    // says so three times in a row, on Support's socket only.
+    servers[SUPPORT.email].add(buildMessage(0, { id: 'support-0', subject: 'Support 0' }));
+    for (let i = 0; i < 3; i += 1) {
+      socket.sendTo(SUPPORT.email, { event: 'newMessage', mailbox: 'INBOX', path: 'INBOX' });
+    }
+    await expect.poll(() => subjects(page), { timeout: 10_000 }).toEqual(['Support 0', ...MERGED]);
+    // (and no second request is on its way)
+    await page.waitForTimeout(2500);
+    expect(listed()).toBe(before + 1);
+
+    // Mail moving in another of Support's folders leaves its inbox alone.
+    socket.sendTo(SUPPORT.email, { event: 'flagsUpdated', mailbox: 'Archive', path: 'Archive' });
+    await page.waitForTimeout(2500);
+    expect(listed()).toBe(before + 1);
+
+    // Closed and opened again soon after, the list is shown from what it
+    // has: nobody is asked again. Refresh asks.
+    await panel(page).getByTestId('unified-close').click();
+    await expect(panel(page)).toHaveCount(0);
+    await (await unifiedEntry(page, false)).click();
+    await expect.poll(() => subjects(page)).toEqual(['Support 0', ...MERGED]);
+    expect(listed()).toBe(before + 1);
+    await panel(page).getByTestId('unified-refresh').click();
+    await expect.poll(listed).toBe(before + 2);
+  });
+
+  test('the account a row is opened in keeps its rows while the app switches to it', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await twoAccounts(page);
+    await openMailbox(page, 'Alex 1');
+    await (await unifiedEntry(page, false)).click();
+    await expect.poll(() => subjects(page), { timeout: 15_000 }).toEqual(MERGED);
+
+    // The fewest of Support's rows on screen at any moment from here on.
+    await page.evaluate((email) => {
+      const list = document.querySelector('[data-testid="unified-inbox"]');
+      const count = () => list.querySelectorAll(`[data-account="${email}"]`).length;
+      window.__fewestSupportRows = count();
+      new MutationObserver(() => {
+        window.__fewestSupportRows = Math.min(window.__fewestSupportRows, count());
+      }).observe(list, { childList: true, subtree: true });
+    }, SUPPORT.email);
+
+    await unifiedRow(page, 'Support 4').click();
+    await expect(reader(page).getByText('Support 4').first()).toBeVisible({ timeout: 20_000 });
+    await expectCurrentAccount(page, SUPPORT.email);
+    expect(await page.evaluate(() => window.__fewestSupportRows)).toBe(4);
+  });
 
   test('beside the reader, the list stays and follows what is done to a message', async ({
     page,

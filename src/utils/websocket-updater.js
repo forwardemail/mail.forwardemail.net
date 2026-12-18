@@ -176,6 +176,12 @@ function createWebSocketUpdater() {
       ? []
       : FOLDER_FIELDS.map((field) => normalizeIdentifier(data?.[field])).filter(isNonEmptyString);
     listFreshness.noteChanged(account, named);
+    // The handlers below only touch the account on screen. Anything that
+    // shows another account's mail (All inboxes) hears about it here, and
+    // fetches through that account's own backend.
+    if (MAIL_EVENTS.has(eventName) && !isActiveAccountEvent(data)) {
+      dispatchFrozen('fe:other-account-mail', { account, event: eventName, folders: named });
+    }
   }
 
   // Refresh the current folder — polls whatever the user is viewing, not just INBOX.

@@ -13,7 +13,7 @@
  * Lock locks.
  */
 import Dexie from 'dexie';
-import { derived, get, writable, type Readable } from 'svelte/store';
+import { derived, get, readable, writable, type Readable } from 'svelte/store';
 import { getMailBackend } from '../backends';
 import { normalizeAccount, sameAccount } from '../utils/account-scope';
 import { isVaultLocked } from '../utils/crypto-store.js';
@@ -22,6 +22,8 @@ import { isDemoMode } from '../utils/demo-mode';
 import { openNotificationTarget } from '../utils/notification-open';
 import {
   accountInboxRows,
+  accountsToLoadMore,
+  eventTouchesInbox,
   fetchInboxPage,
   includedAccounts,
   mergeUnified,
@@ -32,6 +34,7 @@ import {
   UNIFIED_PAGE_SIZE,
   unifiedRowKey,
   withAccountIncluded,
+  type UnifiedPart,
   type UnifiedRow,
 } from '../utils/unified-inbox';
 import { accounts, currentAccount } from './mailboxActions';
@@ -94,8 +97,10 @@ const patch = (account: string, change: Partial<AccountState>) => {
   });
 };
 
+type LiveInbox = { account: string; rows: UnifiedRow[]; hasMore: boolean } | null;
+
 // The inbox the mailbox has on screen, when it is showing the whole of it.
-const liveInbox = derived(
+const liveInboxRaw = derived(
   [
     mailbox.messages,
     mailbox.selectedFolder,
@@ -105,40 +110,84 @@ const liveInbox = derived(
     mailbox.hasAttachmentsOnly,
     mailbox.loading,
     mailbox.hasNextPage,
+    currentAccount,
   ],
-  ([$messages, $folder, $search, $unread, $starred, $attachments, $loading, $hasNextPage]) => {
+  ([
+    $messages,
+    $folder,
+    $search,
+    $unread,
+    $starred,
+    $attachments,
+    $loading,
+    $hasNextPage,
+    $current,
+  ]): LiveInbox => {
     if (!sameFolderPath($folder, UNIFIED_FOLDER)) return null;
     if ($search || $unread || $starred || $attachments) return null;
     const rows = ($messages || []) as unknown as UnifiedRow[];
     // An empty list while it loads says nothing about the inbox.
     if (!rows.length && $loading) return null;
-    return { rows, hasMore: Boolean($hasNextPage) };
+    // During an account switch the account changes before the list does.
+    // The previous account's rows are not this account's inbox: taken as
+    // its newer copy they would remove every one of its rows.
+    const stamped = [rows[0], rows[rows.length - 1]].filter((row) => row?.account);
+    if (stamped.some((row) => !sameAccount(row.account as string, $current))) return null;
+    return { account: $current, rows, hasMore: Boolean($hasNextPage) };
   },
 );
+
+// The list is merged again only when the inbox on screen really changed, not
+// each time the mailbox's loading flag or another of its stores moves.
+const liveInbox: Readable<LiveInbox> = readable<LiveInbox>(null, (set) => {
+  let last: LiveInbox = null;
+  return liveInboxRaw.subscribe((next) => {
+    const same =
+      last === next ||
+      (last != null &&
+        next != null &&
+        last.rows === next.rows &&
+        last.hasMore === next.hasMore &&
+        last.account === next.account);
+    if (same) return;
+    last = next;
+    set(next);
+  });
+});
+
+type AccountPart = UnifiedPart & { loaded: number };
+
+/** Each included account's rows, as the list shows them. */
+function accountParts(
+  $parts: Record<string, AccountState>,
+  $included: string[],
+  $current: string,
+  $live: LiveInbox,
+): AccountPart[] {
+  return $included.map((account: string) => {
+    const state = stateOf($parts, account);
+    const live = $live && sameAccount(account, $current) ? $live : null;
+    const older = state?.older || [];
+    const hasMore = live && !older.length ? live.hasMore : Boolean(state?.hasMore);
+    const rows = accountInboxRows(account, {
+      cached: state?.cached || [],
+      head: live ? live.rows : state?.head,
+      headComplete: !hasMore && !older.length,
+      older,
+    });
+    // The mailbox lays the changes still on their way to the server over
+    // every list it shows; the account on screen gets the same here.
+    const projected = live ? mailboxStore.actions.projectRows(rows, UNIFIED_FOLDER) : rows;
+    return { account, rows: projected, hasMore, loaded: rows.length };
+  });
+}
 
 /** The merged list, and whether older mail can be loaded. Empty while closed. */
 export const unifiedList: Readable<{ rows: UnifiedRow[]; hasMore: boolean }> = derived(
   [unifiedOpen, parts, unifiedAccounts, currentAccount, liveInbox],
   ([$open, $parts, $included, $current, $live]) => {
     if (!$open) return { rows: [], hasMore: false };
-    return mergeUnified(
-      $included.map((account: string) => {
-        const state = stateOf($parts, account);
-        const live = sameAccount(account, $current) ? $live : null;
-        const older = state?.older || [];
-        const hasMore = live && !older.length ? live.hasMore : Boolean(state?.hasMore);
-        const rows = accountInboxRows(account, {
-          cached: state?.cached || [],
-          head: live ? live.rows : state?.head,
-          headComplete: !hasMore && !older.length,
-          older,
-        });
-        // The mailbox lays the changes still on their way to the server over
-        // every list it shows; the account on screen gets the same here.
-        const project = live ? mailboxStore.actions.projectRows : null;
-        return { account, rows: project ? project(rows, UNIFIED_FOLDER) : rows, hasMore };
-      }),
-    );
+    return mergeUnified(accountParts($parts, $included, $current, $live));
   },
 );
 
@@ -175,17 +224,46 @@ async function loadCached(account: string, limit = UNIFIED_PAGE_SIZE) {
   patch(account, { cached, hasMore: known?.head ? known.hasMore : cached.length >= limit });
 }
 
-async function refreshAccount(account: string) {
+/**
+ * First pages from other accounts' servers, kept while the list is closed so
+ * opening it again does not ask every account again. An account's realtime
+ * events drop its page (see fe:other-account-mail below); an account with no
+ * realtime connection (a custom server) is asked again after HEAD_KEPT_MS.
+ */
+const HEAD_KEPT_MS = 60_000;
+const heads = new Map<string, { rows: UnifiedRow[]; hasMore: boolean; at: number }>();
+
+async function refreshAccount(account: string, { force = false }: { force?: boolean } = {}) {
   // The mailbox keeps the account on screen current.
   if (sameAccount(account, get(currentAccount))) return;
+  const key = normalizeAccount(account);
+  const apply = (rows: UnifiedRow[], pageHasMore: boolean) => {
+    const older = stateOf(get(parts), account)?.older || [];
+    // Older pages already loaded stay: new mail arriving must not take away
+    // the mail the user scrolled down to.
+    patch(account, {
+      head: rows,
+      hasMore: older.length ? Boolean(stateOf(get(parts), account)?.hasMore) : pageHasMore,
+      failed: false,
+    });
+  };
+  const kept = heads.get(key);
+  if (!force && kept && Date.now() - kept.at < HEAD_KEPT_MS) {
+    apply(kept.rows, kept.hasMore);
+    return;
+  }
   try {
     const page = await fetchInboxPage(account, 1, getMailBackend);
-    if (!page || !usable()) return;
-    patch(account, { head: page.rows, older: [], hasMore: page.hasMore, failed: false });
+    if (!page) return;
+    heads.set(key, { rows: page.rows, hasMore: page.hasMore, at: Date.now() });
+    if (usable()) apply(page.rows, page.hasMore);
   } catch {
     if (usable()) patch(account, { failed: true });
   }
 }
+
+/** A burst of realtime events for one account is one request. */
+export const OTHER_ACCOUNT_REFRESH_DELAY_MS = 1500;
 
 let loads = 0;
 const busy = async (work: () => Promise<unknown>) => {
@@ -199,11 +277,11 @@ const busy = async (work: () => Promise<unknown>) => {
   }
 };
 
-const load = (list: string[]) =>
+const load = (list: string[], { force = false }: { force?: boolean } = {}) =>
   busy(async () => {
     // Cached rows first, so the list is on screen before any server answers.
     await Promise.all(list.map((account) => loadCached(account)));
-    await Promise.all(list.map(refreshAccount));
+    await Promise.all(list.map((account) => refreshAccount(account, { force })));
   });
 
 export function openUnified(): void {
@@ -223,50 +301,43 @@ export function closeUnified(): void {
 /** Ask every included account again. */
 export function refreshUnified(): Promise<void> {
   if (!usable()) return Promise.resolve();
-  return load(get(unifiedAccounts));
+  return load(get(unifiedAccounts), { force: true });
 }
 
-/** Older mail, for every account that has some. */
+/** Older mail, from the accounts that hold the list back (accountsToLoadMore). */
 export function loadMoreUnified(): Promise<void> {
   if (!usable()) return Promise.resolve();
   const current = get(currentAccount);
-  const live = get(liveInbox);
+  const all = accountParts(get(parts), get(unifiedAccounts), current, get(liveInbox));
+  const asked = new Set(accountsToLoadMore(all).map(normalizeAccount));
   return busy(() =>
     Promise.all(
-      get(unifiedAccounts).map(async (account) => {
-        const state = stateOf(get(parts), account);
-        const isCurrent = sameAccount(account, current);
-        const top = isCurrent && live ? live.rows : state?.head;
-        const hasMore =
-          isCurrent && live && !state?.older.length ? live.hasMore : Boolean(state?.hasMore);
-        if (!hasMore) return;
-        const loaded = accountInboxRows(account, {
-          cached: state?.cached || [],
-          head: top,
-          older: state?.older || [],
-        }).length;
-        // The page after the rows already here. One that overlaps them (rows
-        // were removed since) is merged by id.
-        const next = Math.floor(loaded / UNIFIED_PAGE_SIZE) + 1;
-        try {
-          const page = await fetchInboxPage(account, next, getMailBackend);
-          if (!usable()) return;
-          if (page) {
-            patch(account, {
-              older: [...(state?.older || []), ...page.rows],
-              hasMore: page.hasMore,
-              failed: false,
-            });
-            return;
+      all
+        .filter((part) => asked.has(normalizeAccount(part.account)))
+        .map(async ({ account, loaded }) => {
+          const state = stateOf(get(parts), account);
+          // The page after the rows already here. One that overlaps them
+          // (rows were removed since) is merged by id.
+          const next = Math.floor(loaded / UNIFIED_PAGE_SIZE) + 1;
+          try {
+            const page = await fetchInboxPage(account, next, getMailBackend);
+            if (!usable()) return;
+            if (page) {
+              patch(account, {
+                older: [...(state?.older || []), ...page.rows],
+                hasMore: page.hasMore,
+                failed: false,
+              });
+              return;
+            }
+          } catch {
+            // fall through to the cache
           }
-        } catch {
-          // fall through to the cache
-        }
-        // No server to ask (or it failed): whatever more the cache holds.
-        const limit = loaded + UNIFIED_PAGE_SIZE;
-        const cached = await readCachedInbox(account, limit);
-        if (usable()) patch(account, { cached, hasMore: cached.length >= limit });
-      }),
+          // No server to ask (or it failed): whatever more the cache holds.
+          const limit = loaded + UNIFIED_PAGE_SIZE;
+          const cached = await readCachedInbox(account, limit);
+          if (usable()) patch(account, { cached, hasMore: cached.length >= limit });
+        }),
     ),
   ).then(() => undefined);
 }
@@ -319,7 +390,10 @@ let lastActive = get(currentAccount) || '';
 currentAccount.subscribe((email: string) => {
   const previous = lastActive;
   lastActive = email || '';
-  if (!previous || sameAccount(previous, email) || !usable()) return;
+  if (!previous || sameAccount(previous, email)) return;
+  // Changed while it was on screen: a kept page of it is out of date.
+  heads.delete(normalizeAccount(previous));
+  if (!usable()) return;
   patch(previous, { head: null });
   void loadCached(previous);
 });
@@ -334,6 +408,7 @@ derived([accounts, unifiedAccounts], (values) => values).subscribe(([$accounts, 
   }
   const signedIn = new Set(includedAccounts($accounts, []).map(normalizeAccount));
   const all = get(parts);
+  for (const key of [...heads.keys()]) if (!signedIn.has(key)) heads.delete(key);
   if (Object.keys(all).some((key) => !signedIn.has(key))) {
     parts.set(Object.fromEntries(Object.entries(all).filter(([key]) => signedIn.has(key))));
   }
@@ -353,5 +428,39 @@ if (typeof window !== 'undefined') {
     closeUnified();
   });
   // Locked: nothing of anyone's mail stays in memory here.
-  globalThis.addEventListener('fe:vault-locked', closeUnified);
+  globalThis.addEventListener('fe:vault-locked', () => {
+    heads.clear();
+    closeUnified();
+  });
+
+  // Mail changed in an account that is not on screen (websocket-updater).
+  // Its kept page is dropped; while the list is open the account is asked
+  // again, once for a burst of events.
+  const pendingRefresh = new Map<string, ReturnType<typeof setTimeout>>();
+  window.addEventListener('fe:other-account-mail', (event) => {
+    const detail = (event as CustomEvent<{ account?: string; folders?: string[] }>).detail || {};
+    const account = get(unifiedAccounts).find((email) => sameAccount(email, detail.account));
+    if (!account) return;
+    const key = normalizeAccount(account);
+    void (async () => {
+      let known: Array<{ path?: unknown; id?: unknown; _id?: unknown }> = [];
+      if (detail.folders?.length) {
+        try {
+          known = await db.folders.where('account').equals(account).toArray();
+        } catch {
+          known = [];
+        }
+      }
+      if (!eventTouchesInbox(detail.folders || [], known)) return;
+      heads.delete(key);
+      if (!usable() || pendingRefresh.has(key)) return;
+      pendingRefresh.set(
+        key,
+        setTimeout(() => {
+          pendingRefresh.delete(key);
+          if (usable()) void refreshAccount(account, { force: true });
+        }, OTHER_ACCOUNT_REFRESH_DELAY_MS),
+      );
+    })();
+  });
 }

@@ -396,6 +396,8 @@ function createMailServer({
  */
 export async function installMockSocket(page) {
   const sockets = [];
+  // Which account each socket signed in as (its first message names it).
+  const accountOf = new Map();
   await page.routeWebSocket(/\/v1\/ws/, (ws) => {
     sockets.push(ws);
     ws.onMessage((message) => {
@@ -406,15 +408,27 @@ export async function installMockSocket(page) {
         return;
       }
       if (parsed?.event === 'auth') {
+        accountOf.set(ws, String(parsed.username || '').toLowerCase());
         ws.send(JSON.stringify({ event: 'connected', aliasId: 'alias-e2e' }));
       }
     });
   });
+  const frameOf = (payload) => JSON.stringify({ timestamp: Date.now(), ...payload });
   return {
     connectedCount: () => sockets.length,
     send(payload) {
-      const frame = JSON.stringify({ timestamp: Date.now(), ...payload });
+      const frame = frameOf(payload);
       for (const ws of sockets) ws.send(frame);
+    },
+    /** Sockets signed in as `email`. */
+    connectedAs: (email) =>
+      sockets.filter((ws) => accountOf.get(ws) === String(email).toLowerCase()).length,
+    /** An event on `email`'s sockets only, as its own server would send it. */
+    sendTo(email, payload) {
+      const frame = frameOf(payload);
+      for (const ws of sockets) {
+        if (accountOf.get(ws) === String(email).toLowerCase()) ws.send(frame);
+      }
     },
   };
 }

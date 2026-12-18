@@ -3,6 +3,8 @@ import { getSettingDefinition } from '../../src/stores/settingsRegistry';
 import { getEffectiveSettingValue, setSettingValue } from '../../src/stores/settingsStore';
 import {
   accountInboxRows,
+  accountsToLoadMore,
+  eventTouchesInbox,
   fetchInboxPage,
   includedAccounts,
   mergeUnified,
@@ -234,6 +236,75 @@ describe('merging the accounts', () => {
 
   it('has nothing to show for no accounts', () => {
     expect(mergeUnified([])).toEqual({ rows: [], hasMore: false });
+  });
+});
+
+describe('"Load more" asks only the accounts that hold the list back', () => {
+  it('asks the account whose loaded mail ends where the list stops', () => {
+    // Alex: a busy inbox, a page of mail from the last two days.
+    // Support: a quiet one, its page already goes back a month.
+    const parts = [
+      { account: ALEX, rows: [row(ALEX, 'a1', 1), row(ALEX, 'a2', 2)], hasMore: true },
+      { account: SUPPORT, rows: [row(SUPPORT, 's0', 0), row(SUPPORT, 's30', 30)], hasMore: true },
+    ];
+    // Support's mail between 2 and 30 days old is loaded but not shown yet,
+    // so a page of even older mail from it would only wait in memory.
+    expect(accountsToLoadMore(parts)).toEqual([ALEX]);
+  });
+
+  it('asks every account whose loaded mail ends at the same point', () => {
+    const parts = [
+      { account: ALEX, rows: [row(ALEX, 'a2', 2)], hasMore: true },
+      { account: SUPPORT, rows: [row(SUPPORT, 's2', 2)], hasMore: true },
+    ];
+    expect(accountsToLoadMore(parts)).toEqual([ALEX, SUPPORT]);
+  });
+
+  it('asks an account with more to load and nothing loaded, and never one with no more', () => {
+    const parts = [
+      { account: ALEX, rows: [row(ALEX, 'a1', 1)], hasMore: true },
+      { account: SUPPORT, rows: [], hasMore: true },
+      { account: SALES, rows: [row(SALES, 'x9', 9)], hasMore: false },
+    ];
+    expect(accountsToLoadMore(parts)).toEqual([ALEX, SUPPORT]);
+  });
+
+  it('asks nobody when no account has more', () => {
+    expect(
+      accountsToLoadMore([{ account: ALEX, rows: [row(ALEX, 'a1', 1)], hasMore: false }]),
+    ).toEqual([]);
+  });
+});
+
+describe("another account's realtime event and its inbox", () => {
+  const FOLDERS = [
+    { path: 'INBOX', id: '64a0000000000000000000a1' },
+    { path: 'Archive', id: '64a0000000000000000000a2' },
+  ];
+
+  it('counts an event that names the inbox, by path or by its id, in any case', () => {
+    expect(eventTouchesInbox(['INBOX'], FOLDERS)).toBe(true);
+    expect(eventTouchesInbox(['inbox'], [])).toBe(true);
+    expect(eventTouchesInbox(['64a0000000000000000000a1'], FOLDERS)).toBe(true);
+    expect(eventTouchesInbox(['Archive', 'INBOX'], FOLDERS)).toBe(true);
+  });
+
+  it('leaves the inbox alone for an event about folders known to be others', () => {
+    expect(eventTouchesInbox(['Archive'], FOLDERS)).toBe(false);
+    expect(eventTouchesInbox(['64a0000000000000000000a2'], FOLDERS)).toBe(false);
+  });
+
+  it('counts an event that names no folder, or only an id not in the cached list', () => {
+    expect(eventTouchesInbox([], FOLDERS)).toBe(true);
+    expect(eventTouchesInbox(['64a00000000000000000ffff'], FOLDERS)).toBe(true);
+    expect(eventTouchesInbox(['64a0000000000000000000a2'], [])).toBe(true);
+  });
+
+  it("goes by the path when the event has one, with or without the account's folders", () => {
+    // An account never opened here has no cached folder list.
+    expect(eventTouchesInbox(['Archive'], [])).toBe(false);
+    expect(eventTouchesInbox(['64a00000000000000000ffff', 'Archive'], [])).toBe(false);
+    expect(eventTouchesInbox(['64a00000000000000000ffff', 'INBOX'], [])).toBe(true);
   });
 });
 
