@@ -515,6 +515,9 @@ describe.skipIf(!offersCustomServers())('an account on a custom IMAP server', ()
     // plain words goes to the first one (there is no "Tasks" calendar).
     await click(browser, 'button[aria-label="Tasks"]');
     await browser.$('[data-testid="tasks-header"]').waitForExist({ timeout: 30_000 });
+    // The lists come from the calendar server. A task typed before they are
+    // there has nowhere to go (it failed that way on Windows).
+    await browser.$('[data-testid="tasks-list-personal"]').waitForExist({ timeout: 30_000 });
     await fill(browser, '[data-testid="tasks-quick-add"]', 'Book the dentist tomorrow');
     await browser.execute(() =>
       document.querySelector('[data-testid="tasks-quick-add"]')?.closest('form')?.requestSubmit(),
@@ -540,7 +543,12 @@ describe.skipIf(!offersCustomServers())('an account on a custom IMAP server', ()
 
     // From an email: the reader's message actions, Add to tasks. The task
     // links back to the email by its Message-ID.
-    await click(browser, 'button[aria-label="Mail"]');
+    // Back to the mailbox through the app's router: the section switcher
+    // with a Mail button is only there with the layout preview on.
+    await browser.execute(() => {
+      history.pushState({}, '', '/mailbox');
+      dispatchEvent(new PopStateEvent('popstate'));
+    });
     await browser.waitUntil(
       () =>
         browser.execute(() => {

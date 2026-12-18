@@ -63,6 +63,19 @@ export function browserstackCapabilities(platform: 'ios' | 'android'): Record<st
     'appium:app': app,
     'appium:deviceName': device,
     'appium:platformVersion': osVersion,
+    // BrowserStack re-signs the iOS app, and the web inspector then reports
+    // its bundle id as "*", not net.forwardemail.mail. Appium only looks for
+    // the page in apps whose bundle id it was given, so it skipped the app and
+    // kept asking WebKit's content process, which lists no pages: "No WebView
+    // context appeared" on every iPhone (runs 50312553366 and 50349881415).
+    // The page also showed up about 10 seconds in, the whole of Appium's
+    // default wait (20 tries, 500ms apart).
+    ...(platform === 'ios'
+      ? {
+          'appium:additionalWebviewBundleIds': ['*'],
+          'appium:webviewConnectRetries': 90,
+        }
+      : {}),
     'bstack:options': {
       projectName: 'mail.forwardemail.net',
       buildName: process.env.BS_BUILD_NAME || `local-${platform}`,

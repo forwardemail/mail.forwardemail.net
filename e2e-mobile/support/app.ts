@@ -79,7 +79,8 @@ export function mobileCapabilities(): WebdriverIO.Capabilities {
 // WEBVIEW_<n>, so fall back to the first WEBVIEW_ context there.
 export async function switchToTauriWebview(
   browser: WebdriverIO.Browser,
-  timeoutMs = 30_000,
+  // A real iPhone has listed the page only about 10 seconds after launch
+  timeoutMs = 60_000,
 ): Promise<string> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
