@@ -52,6 +52,14 @@
     onHeightChange?: (height: number) => void;
     onFormSubmit?: (action: string, method: string, data: Record<string, unknown>) => void;
     onSwipe?: (phase: 'start' | 'move' | 'end', detail: Record<string, unknown>) => void;
+    /**
+     * Text selected in the email, with its box in the page's coordinates;
+     * '' and null once the selection is cleared.
+     */
+    onSelection?: (
+      text: string,
+      rect: { top: number; left: number; width: number; height: number } | null,
+    ) => void;
   }
 
   let {
@@ -63,6 +71,7 @@
     onHeightChange,
     onFormSubmit,
     onSwipe,
+    onSelection,
   }: Props = $props();
 
   // State declarations
@@ -338,6 +347,7 @@
       'swipe',
       'key',
       'find-result',
+      'selection',
     ];
     if (!validTypes.includes(data.type)) {
       return;
@@ -352,6 +362,8 @@
     // A key press can delete or archive: only this email's runtime, which
     // sends the token, relays one.
     if (data.type === 'key' && (!token || token !== frameDoc.token)) return;
+    // So does a selection: the email's own content cannot fake one.
+    if (data.type === 'selection' && (!token || token !== frameDoc.token)) return;
 
     switch (data.type) {
       case 'ready':
@@ -437,6 +449,29 @@
       case 'key':
         relayKey(data.payload);
         break;
+
+      case 'selection': {
+        if (!onSelection) break;
+        const text = typeof data.payload?.text === 'string' ? data.payload.text.slice(0, 500) : '';
+        const box = data.payload?.rect;
+        const frame = iframeRef?.getBoundingClientRect();
+        const numeric = (value: unknown) =>
+          typeof value === 'number' && Number.isFinite(value) ? value : 0;
+        // The frame may be scaled to fit (a wide email on a narrow pane).
+        const scale = frame && iframeRef?.offsetWidth ? frame.width / iframeRef.offsetWidth : 1;
+        onSelection(
+          text,
+          text && box && frame
+            ? {
+                top: frame.top + numeric(box.top) * scale,
+                left: frame.left + numeric(box.left) * scale,
+                width: numeric(box.width) * scale,
+                height: numeric(box.height) * scale,
+              }
+            : null,
+        );
+        break;
+      }
 
       case 'find-result':
         if (typeof data.payload?.query === 'string' && Number.isInteger(data.payload.count)) {

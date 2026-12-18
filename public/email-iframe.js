@@ -18,6 +18,7 @@
  *     email body.
  *   - Relay key presses to the parent, so the app's keyboard shortcuts work
  *     while the email has the focus.
+ *   - Report selected text, so the reader can offer "Add as task" beside it.
  *
  * Origin policy: parent always treats the sender as `*` for postMessage and
  * validates `event.source === iframeRef.contentWindow` on receive.
@@ -656,6 +657,51 @@
         },
         TARGET_ORIGIN,
       );
+    });
+  })();
+
+  // Text selected in the email: its words and where they are, so the reader
+  // can offer "Add as task" beside them. The parent cannot read a selection
+  // inside this sandbox. Sent when a selection ends (mouse up, or a key that
+  // extends it), and once more when it is cleared.
+  (function () {
+    var last = '';
+
+    function report() {
+      var text = '';
+      var rect = null;
+      try {
+        var selection = window.getSelection();
+        if (selection && !selection.isCollapsed && selection.rangeCount) {
+          text = String(selection.toString() || '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 500);
+          var box = selection.getRangeAt(0).getBoundingClientRect();
+          rect = { top: box.top, left: box.left, width: box.width, height: box.height };
+        }
+      } catch {
+        text = '';
+      }
+      if (text.length < 3) text = '';
+      if (!text && !last) return;
+      last = text;
+      parent.postMessage(
+        { type: 'selection', payload: { token: TOKEN, text: text, rect: text ? rect : null } },
+        TARGET_ORIGIN,
+      );
+    }
+
+    document.addEventListener('mouseup', function () {
+      setTimeout(report, 0);
+    });
+    document.addEventListener('keyup', function (e) {
+      if (e.shiftKey || e.key === 'Shift') report();
+    });
+    document.addEventListener('selectionchange', function () {
+      // Only a cleared selection: a growing one is reported when it ends.
+      var selection = window.getSelection();
+      if (last && (!selection || selection.isCollapsed)) report();
     });
   })();
 })();

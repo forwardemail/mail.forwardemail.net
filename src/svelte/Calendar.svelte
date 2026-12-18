@@ -83,6 +83,10 @@
   import * as Tooltip from '$lib/components/ui/tooltip';
   import { Separator } from '$lib/components/ui/separator';
   import TasksList from './components/TasksList.svelte';
+  import TasksCompact from './components/tasks/TasksCompact.svelte';
+  import { watchCalendarWrites } from '../stores/tasksStore';
+  import { DRAWER_MAX_WIDTH, getLayoutWidth } from '../utils/viewport-guard';
+  import { isTauriMobile } from '../utils/platform.js';
   import TimezoneCombobox from './components/TimezoneCombobox.svelte';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -200,6 +204,11 @@
     (cal as Record<string, unknown>)?.uid ||
     '';
   const isMobile = $derived(viewportWidth <= MOBILE_BREAKPOINT);
+  // Where the Tasks page does not fit (main.ts sends /tasks here), the tasks
+  // tab shows the same tasks in one column.
+  const compactTasks = $derived(
+    (void viewportWidth, isTauriMobile || getLayoutWidth() <= DRAWER_MAX_WIDTH),
+  );
   // On mobile, show all calendars; on desktop, use the user's selection
   const effectiveSelectedCalendarIds = $derived(
     isMobile
@@ -233,10 +242,11 @@
    * account's own CalDAV server (src/backends/calendar.ts). The Calendar tab
    * is only offered when there is one (capabilities.calendar).
    */
+  // A task changed here is changed in the tasks view too (tasksStore.ts).
   const calendarBackend = (): CalendarBackend => {
     const backend = calendarBackendFor(getAccountKey());
     if (!backend) throw new Error('This account has no calendar');
-    return backend;
+    return watchCalendarWrites(backend);
   };
 
   const loadCalendarsList = async (requestId: number): Promise<unknown[] | null> => {
@@ -4650,8 +4660,21 @@
     };
     window.addEventListener('resize', handleResize);
 
-    const handleExternalChange = () => {
+    // A change from the tasks view reloads only while Calendar is on screen:
+    // a hidden Calendar loads again when it is next shown.
+    let tasksChangeTimer: ReturnType<typeof setTimeout> | null = null;
+    const handleExternalChange = (event: Event) => {
       if (!hasMounted) return;
+      const source = (event as CustomEvent<{ source?: string }>).detail?.source;
+      if (source === 'tasks') {
+        if (!isActive) return;
+        if (tasksChangeTimer) clearTimeout(tasksChangeTimer);
+        tasksChangeTimer = setTimeout(() => {
+          tasksChangeTimer = null;
+          loadEventsForSelection(true).catch(() => {});
+        }, 600);
+        return;
+      }
       loadEventsForSelection(true).catch(() => {});
     };
     window.addEventListener('webmail:calendar-events-changed', handleExternalChange);
@@ -4919,7 +4942,9 @@
     <div
       class="calendar-content fe-mobile-page-scroll fe-above-footer flex-1 flex flex-col p-4 min-h-0"
     >
-      {#if loading}
+      {#if currentSection === 'tasks' && compactTasks}
+        <TasksCompact active={isActive} {navigate} {toasts} />
+      {:else if loading}
         <div class="flex items-center justify-center h-64 text-muted-foreground">
           Loading calendar...
         </div>

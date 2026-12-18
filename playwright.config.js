@@ -90,6 +90,8 @@ export default defineConfig({
         /mobile-reader-toolbar\.spec/,
         /unified-inbox\.spec/,
         /compose-recipient-suggestions\.spec/,
+        // The phone view of tasks; the desktop page's tests skip here.
+        /tasks\.spec/,
         /adapters\/web\//,
       ],
     },
@@ -101,7 +103,12 @@ export default defineConfig({
       // mobile-android-web (Pixel 7, Chromium) already covers mobile viewport
       // for the mailbox flow. Dedicated iOS mailbox coverage needs a proper
       // investigation of the WebKit-specific gaps and is tracked separately.
-      testMatch: [/smoke\//, /adapters\/web\//, /compose-recipient-suggestions\.spec/],
+      testMatch: [
+        /smoke\//,
+        /adapters\/web\//,
+        /compose-recipient-suggestions\.spec/,
+        /tasks\.spec/,
+      ],
       testIgnore: [/mailbox\.spec/],
     },
   ],

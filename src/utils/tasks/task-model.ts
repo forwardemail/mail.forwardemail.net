@@ -1,0 +1,344 @@
+/**
+ * A task as the Tasks page uses it, read from and written to the VTODO the
+ * account's calendar server stores (RFC 5545 section 3.6.2).
+ *
+ * Tasks stay plain CalDAV tasks so the same lists work in Apple Reminders,
+ * Thunderbird or Tasks.org. What this app adds is kept in standard places
+ * where there is one:
+ *   - priority in PRIORITY (1 high, 5 medium, 9 low, RFC 5545 section 3.8.1.9)
+ *   - the email a task came from in URL as a `mid:` link (RFC 2392), which
+ *     names the message by its Message-ID wherever it is filed
+ * and in X- properties where there is none: the folder and server id of the
+ * message, to open it without a search, and its subject and sender, to show
+ * them when the message is not on this device. Another app keeps X-
+ * properties as they are and ignores them.
+ *
+ * An edit is written into the stored object (utils/ical-merge.ts), so what
+ * this page does not show (subtasks, categories, other apps' properties,
+ * repeat rules) is kept.
+ */
+import ICAL from 'ical.js';
+import { mergeEditedIcal } from '../ical-merge';
+import { buildVTimezone, detectDeviceTimezone, zonedWallClockToUTC } from '../ical-datetime';
+
+export type TaskPriority = 'high' | 'medium' | 'low' | 'none';
+
+export interface TaskEmailLink {
+  /** The Message-ID, without angle brackets. */
+  messageId: string;
+  folder: string;
+  /** The message's id on the server when the task was made. */
+  id: string;
+  subject: string;
+  from: string;
+}
+
+export interface TaskItem {
+  /** The server's id for the stored object. */
+  id: string;
+  uid: string;
+  calendarId: string;
+  title: string;
+  notes: string;
+  /** 'YYYY-MM-DD' for a day, an ISO instant for a time, null for none. */
+  due: string | null;
+  dueHasTime: boolean;
+  done: boolean;
+  completedAt: string | null;
+  priority: TaskPriority;
+  /** Minutes before the due time, 0 for none. */
+  reminder: number;
+  recurring: boolean;
+  email: TaskEmailLink | null;
+  /** A link other than the email one, kept as it is. */
+  url: string;
+  created: string | null;
+  ical: string;
+}
+
+export const X_EMAIL = {
+  folder: 'X-FORWARDEMAIL-EMAIL-FOLDER',
+  id: 'X-FORWARDEMAIL-EMAIL-ID',
+  subject: 'X-FORWARDEMAIL-EMAIL-SUBJECT',
+  from: 'X-FORWARDEMAIL-EMAIL-FROM',
+} as const;
+
+/** The properties the Tasks page decides when it saves an edit. */
+export const TASK_EDIT_FIELDS = [
+  'SUMMARY',
+  'DESCRIPTION',
+  'DUE',
+  'STATUS',
+  'PERCENT-COMPLETE',
+  'COMPLETED',
+  'PRIORITY',
+];
+const EMAIL_FIELDS = ['URL', ...Object.values(X_EMAIL)];
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const str = (value: unknown) => (value == null ? '' : String(value));
+
+/** A Message-ID as compared and stored: no angle brackets, no spaces. */
+export const bareMessageId = (value: unknown) => str(value).trim().replace(/^<|>$/g, '').trim();
+
+export const priorityFromIcal = (value: unknown): TaskPriority => {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 'none';
+  if (n <= 4) return 'high';
+  if (n === 5) return 'medium';
+  return 'low';
+};
+
+const PRIORITY_VALUE: Record<TaskPriority, number> = { high: 1, medium: 5, low: 9, none: 0 };
+
+function timeToDue(prop: ICAL.Property | null): { due: string | null; hasTime: boolean } {
+  if (!prop) return { due: null, hasTime: false };
+  const time = prop.getFirstValue() as ICAL.Time | null;
+  if (!time) return { due: null, hasTime: false };
+  const date = `${String(time.year).padStart(4, '0')}-${pad(time.month)}-${pad(time.day)}`;
+  if (time.isDate) return { due: date, hasTime: false };
+  if (time.zone?.tzid === 'UTC' || time.zone === ICAL.Timezone.utcTimezone) {
+    return { due: time.toJSDate().toISOString(), hasTime: true };
+  }
+  const tzid = (prop.getParameter('tzid') as string) || '';
+  if (tzid) {
+    const utc = zonedWallClockToUTC(date, `${pad(time.hour)}:${pad(time.minute)}`, tzid);
+    if (utc) return { due: utc.toISOString(), hasTime: true };
+  }
+  // Floating: the wall clock on this device.
+  return { due: time.toJSDate().toISOString(), hasTime: true };
+}
+
+function reminderOf(todo: ICAL.Component): number {
+  const alarm = todo.getFirstSubcomponent('valarm');
+  const trigger = alarm?.getFirstPropertyValue('trigger') as ICAL.Duration | null | undefined;
+  if (!trigger || typeof (trigger as ICAL.Duration).toSeconds !== 'function') return 0;
+  const seconds = (trigger as ICAL.Duration).toSeconds();
+  return seconds < 0 ? Math.round(-seconds / 60) : 0;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object';
+
+/** The record's iCalendar text, wherever the server put it. */
+export const icalOfRecord = (record: Record<string, unknown>): string => {
+  const raw = isRecord(record.raw) ? record.raw : null;
+  return str(record.ical || raw?.ical);
+};
+
+/** Whether a stored calendar object is a task. */
+export function isTaskRecord(record: unknown): boolean {
+  if (!isRecord(record)) return false;
+  const type = str(record.componentType || record.component_type).toUpperCase();
+  if (type) return type === 'VTODO';
+  return /BEGIN:VTODO/i.test(icalOfRecord(record)) && !/BEGIN:VEVENT/i.test(icalOfRecord(record));
+}
+
+/** A task from what the calendar backend returns, or null when it is not one. */
+export function taskFromRecord(record: unknown, calendarId = ''): TaskItem | null {
+  if (!isTaskRecord(record)) return null;
+  const r = record as Record<string, unknown>;
+  const ical = icalOfRecord(r);
+  const id = str(r.id || r.uid || r.event_id);
+  const fromRecord = (): TaskItem | null => {
+    if (!id) return null;
+    const dueRaw = str(r.due || r.end_date || r.end || r.dtend || r.start_date || r.start);
+    const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(dueRaw);
+    const status = str(r.status || r.task_status).toUpperCase();
+    return {
+      id,
+      uid: str(r.uid || id),
+      calendarId: str(r.calendar_id || r.calendarId || calendarId),
+      title: str(r.summary || r.title) || 'Untitled task',
+      notes: str(r.description),
+      due: dueRaw ? (dateOnly ? dueRaw : new Date(dueRaw).toISOString()) : null,
+      dueHasTime: Boolean(dueRaw) && !dateOnly,
+      done: status === 'COMPLETED',
+      completedAt: str(r.completed || r.completed_at) || null,
+      priority: priorityFromIcal(r.priority),
+      reminder: 0,
+      recurring: false,
+      email: null,
+      url: str(r.url),
+      created: str(r.created_at || r.created) || null,
+      ical,
+    };
+  };
+  if (!ical) return fromRecord();
+
+  let todo: ICAL.Component | undefined;
+  try {
+    const root = new ICAL.Component(ICAL.parse(ical));
+    const todos = root.getAllSubcomponents('vtodo');
+    todo = todos.find((c) => !c.hasProperty('recurrence-id')) || todos[0];
+  } catch {
+    return fromRecord();
+  }
+  if (!todo) return fromRecord();
+
+  // (ical.js keeps property names in lower case)
+  const text = (name: string) => str(todo!.getFirstPropertyValue(name.toLowerCase())).trim();
+  const { due, hasTime } = timeToDue(
+    todo.getFirstProperty('due') || todo.getFirstProperty('dtstart'),
+  );
+  // ical.js leaves the text of an X- property escaped.
+  const xText = (name: string) =>
+    text(name).replace(/\\([nN]|[\\,;])/g, (_, c: string) => (c === 'n' || c === 'N' ? '\n' : c));
+  const status = text('status').toUpperCase();
+  const completed = todo.getFirstPropertyValue('completed') as ICAL.Time | null;
+  const url = text('url');
+  const mid = /^mid:/i.test(url) ? bareMessageId(decodeURIComponent(url.slice(4))) : '';
+  const email: TaskEmailLink | null =
+    mid || text(X_EMAIL.id)
+      ? {
+          messageId: mid,
+          folder: xText(X_EMAIL.folder),
+          id: xText(X_EMAIL.id),
+          subject: xText(X_EMAIL.subject),
+          from: xText(X_EMAIL.from),
+        }
+      : null;
+  const created = todo.getFirstPropertyValue('created') as ICAL.Time | null;
+  return {
+    id: id || text('uid'),
+    uid: text('uid') || id,
+    calendarId: str(r.calendar_id || r.calendarId || calendarId),
+    title: text('summary') || 'Untitled task',
+    notes: text('description'),
+    due,
+    dueHasTime: hasTime,
+    done: status === 'COMPLETED',
+    completedAt: completed ? completed.toJSDate().toISOString() : null,
+    priority: priorityFromIcal(todo.getFirstPropertyValue('priority')),
+    reminder: reminderOf(todo),
+    recurring: todo.hasProperty('rrule'),
+    email,
+    url: mid ? '' : url,
+    created: created ? created.toJSDate().toISOString() : null,
+    ical,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Writing
+
+export interface TaskFields {
+  title: string;
+  notes?: string;
+  due?: string | null;
+  dueHasTime?: boolean;
+  done?: boolean;
+  completedAt?: string | null;
+  priority?: TaskPriority;
+  reminder?: number;
+  email?: TaskEmailLink | null;
+}
+
+const escapeText = (value: string) =>
+  value.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+
+const utcStamp = (date: Date) => date.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+
+/** The wall clock of an instant in a zone, as an iCalendar local date-time. */
+function wallClock(instant: Date, tzid: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tzid,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(instant);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '00';
+  return `${get('year')}${get('month')}${get('day')}T${get('hour')}${get('minute')}${get('second')}`;
+}
+
+export const newTaskUid = () =>
+  `${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Date.now()}@forwardemail.net`;
+
+/**
+ * A VTODO with these fields. With `stored`, the fields are written into the
+ * stored object and everything else in it is kept.
+ */
+export function buildTaskIcal(
+  fields: TaskFields,
+  options: { uid?: string; stored?: string; timezone?: string; now?: Date } = {},
+): string {
+  const now = options.now || new Date();
+  const uid = options.uid || newTaskUid();
+  const tz = options.timezone || detectDeviceTimezone(now);
+  const zoned = Boolean(fields.due && fields.dueHasTime && tz && tz !== 'UTC');
+  const zoneLines = zoned ? buildVTimezone(tz) : [];
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Forward Email//Webmail//EN',
+    'CALSCALE:GREGORIAN',
+    ...zoneLines,
+    'BEGIN:VTODO',
+    `UID:${uid}`,
+    `DTSTAMP:${utcStamp(now)}`,
+  ];
+  if (!options.stored) lines.push(`CREATED:${utcStamp(now)}`);
+  lines.push(`SUMMARY:${escapeText(fields.title.trim() || 'Untitled task')}`);
+  if (fields.notes?.trim()) lines.push(`DESCRIPTION:${escapeText(fields.notes.trim())}`);
+  if (fields.due) {
+    if (!fields.dueHasTime) {
+      lines.push(`DUE;VALUE=DATE:${fields.due.slice(0, 10).replace(/-/g, '')}`);
+    } else {
+      const instant = new Date(fields.due);
+      lines.push(
+        zoneLines.length ? `DUE;TZID=${tz}:${wallClock(instant, tz)}` : `DUE:${utcStamp(instant)}`,
+      );
+    }
+  }
+  if (fields.done) {
+    lines.push('STATUS:COMPLETED', 'PERCENT-COMPLETE:100');
+    lines.push(`COMPLETED:${utcStamp(fields.completedAt ? new Date(fields.completedAt) : now)}`);
+  } else {
+    lines.push('STATUS:NEEDS-ACTION');
+  }
+  const priority = PRIORITY_VALUE[fields.priority || 'none'];
+  if (priority) lines.push(`PRIORITY:${priority}`);
+  const email = fields.email;
+  if (email) {
+    if (email.messageId)
+      lines.push(`URL:mid:${encodeURIComponent(bareMessageId(email.messageId))}`);
+    if (email.folder) lines.push(`${X_EMAIL.folder}:${escapeText(email.folder)}`);
+    if (email.id) lines.push(`${X_EMAIL.id}:${escapeText(email.id)}`);
+    if (email.subject) lines.push(`${X_EMAIL.subject}:${escapeText(email.subject.slice(0, 300))}`);
+    if (email.from) lines.push(`${X_EMAIL.from}:${escapeText(email.from.slice(0, 200))}`);
+  }
+  if (fields.reminder && fields.reminder > 0 && fields.due) {
+    lines.push(
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      `DESCRIPTION:${escapeText(fields.title.trim() || 'Task reminder')}`,
+      `TRIGGER;RELATED=END:-PT${Math.round(fields.reminder)}M`,
+      'END:VALARM',
+    );
+  }
+  lines.push('END:VTODO', 'END:VCALENDAR');
+  const built = lines.join('\r\n');
+  if (!options.stored) return built;
+  // The email link is decided only when the edit sets one: an edit from a
+  // form that never showed it does not drop it.
+  return mergeEditedIcal(options.stored, built, {
+    only: TASK_EDIT_FIELDS,
+    also: email ? EMAIL_FIELDS : [],
+    alarms: true,
+  });
+}
+
+/** The ICS a task has once only its done state changed. */
+export function completionIcal(task: TaskItem, done: boolean, now = new Date()): string {
+  const built = buildTaskIcal(
+    { title: task.title, done, completedAt: done ? now.toISOString() : null },
+    { uid: task.uid, now },
+  );
+  return task.ical
+    ? mergeEditedIcal(task.ical, built, { only: ['STATUS', 'PERCENT-COMPLETE', 'COMPLETED'] })
+    : built;
+}

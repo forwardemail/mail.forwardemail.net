@@ -328,6 +328,14 @@ export interface MergeOptions {
    */
   only?: string[];
   /**
+   * Properties this edit decides on top of the usual ones, without
+   * narrowing it the way `only` does: the Tasks page also sets the
+   * priority and the email a task came from.
+   */
+  also?: string[];
+  /** With `only`: the edit decides the first alarm as well, as a full edit does. */
+  alarms?: boolean;
+  /**
    * The attendees the form opened with. Someone is removed only if they
    * were in this list and are not in the edit, so an attendee the form
    * never showed is kept.
@@ -366,9 +374,10 @@ export function mergeEditedIcal(stored: string, edited: string, options: MergeOp
 
   const narrow = Boolean(options.only);
   const decided = new Set(
-    (options.only || (from.name === 'VTODO' ? TASK_FIELDS : EVENT_FIELDS)).map((n) =>
-      n.toUpperCase(),
-    ),
+    [
+      ...(options.only || (from.name === 'VTODO' ? TASK_FIELDS : EVENT_FIELDS)),
+      ...(options.also || []),
+    ].map((n) => n.toUpperCase()),
   );
 
   // The line each decided property ends up with: the stored line when the
@@ -553,7 +562,7 @@ export function mergeEditedIcal(stored: string, edited: string, options: MergeOp
   const storedAlarms = children(into, 'VALARM');
   const editedAlarm = children(from, 'VALARM')[0];
   const shown = minutesBefore(storedAlarms[0]);
-  const alarmChanged = !narrow && minutesBefore(editedAlarm) !== shown;
+  const alarmChanged = (!narrow || options.alarms === true) && minutesBefore(editedAlarm) !== shown;
   const replaced = alarmChanged && shown > 0 ? storedAlarms[0] : null;
 
   const items: Array<string | Component> = [];

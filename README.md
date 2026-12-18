@@ -377,6 +377,7 @@ The `docs/` directory holds the architecture documentation:
 - [Architecture](./docs/ARCHITECTURE.md): Full architecture document
 - [Custom IMAP and SMTP](docs/custom-imap-smtp-architecture.md): The mail engine for accounts on other providers
 - [AI Assistant](docs/ai-assistant.md): The optional, per-account assistant, its privacy model and the CSP change it needed
+- [Tasks](docs/tasks.md): The Tasks page and "Add to tasks", stored as CalDAV tasks with a link to the email
 - [Browser extension](docs/browser-extension.md): Other providers in webmail, through the desktop app's mail engine
 - [Vision & Architecture](docs/building-webmail-vision-architecture.md): Design principles and architectural patterns
 - [Worker Architecture](docs/worker-architecture.md): Worker responsibilities and message passing

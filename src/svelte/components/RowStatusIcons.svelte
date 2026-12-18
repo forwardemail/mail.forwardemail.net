@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * Status icons at the end of a message list row: replied, attachments and
-   * the star toggle.
+   * Status icons at the end of a message list row: replied, attachments, a
+   * task made from the message, and the star toggle.
    *
    * Labels use the data-tooltip CSS tooltips (no component per icon, which
    * matters in a long list). A touch screen has no hover, so there a tap on
@@ -14,6 +14,8 @@
   interface Props {
     replied?: boolean;
     attachments?: boolean;
+    /** A task made from the message: still to do, or done. */
+    task?: 'open' | 'done' | null;
     starred?: boolean;
     onToggleStar: () => void;
     iconClass?: string;
@@ -24,6 +26,7 @@
   let {
     replied = false,
     attachments = false,
+    task = null,
     starred = false,
     onToggleStar,
     iconClass = 'h-3 w-3',
@@ -101,6 +104,44 @@
     <svg viewBox="0 0 24 24" class={iconClass} aria-hidden="true">
       <path
         d="M21.44 11.05l-8.49 8.49a5 5 0 0 1-7.07-7.07l9.19-9.19a3 3 0 1 1 4.24 4.24l-9.19 9.19a1 1 0 1 1-1.41-1.41l8.49-8.49"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      ></path>
+    </svg>
+  </span>
+{/if}
+{#if task}
+  {@const tip = task === 'done' ? 'Task done' : 'Has a task'}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <span
+    class="shrink-0 inline-flex transition-colors hover:text-foreground {task === 'open'
+      ? 'text-primary'
+      : 'text-muted-foreground'}"
+    role="img"
+    aria-label={tip}
+    data-tooltip={tip}
+    data-tooltip-position="left"
+    data-tooltip-open={openTip === 'task' ? '' : undefined}
+    data-testid="row-task"
+    data-task-state={task}
+    onclick={(e) => showTip(e, 'task')}
+  >
+    <svg viewBox="0 0 24 24" class={iconClass} aria-hidden="true">
+      <rect
+        x="3"
+        y="3"
+        width="18"
+        height="18"
+        rx="4"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+      ></rect>
+      <path
+        d="M8 12l3 3 5-6"
         fill="none"
         stroke="currentColor"
         stroke-width="2"

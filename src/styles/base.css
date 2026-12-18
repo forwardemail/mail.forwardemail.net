@@ -69,6 +69,7 @@ body.mailbox-mode {
 
 #profile-root,
 #contacts-root,
+#tasks-root,
 #calendar-root {
   height: 100%;
   overflow-y: auto;

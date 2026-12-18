@@ -796,7 +796,7 @@ html[data-layout-preview] .fe-page-rails > * {
 /* The pages leave the rails their room, and with the sections always in
  * reach the back arrow in a page's header says nothing new. */
 html[data-layout-preview][data-fe-page-rails]
-  :is(#settings-root, #profile-root, #contacts-root, #calendar-root) {
+  :is(#settings-root, #profile-root, #contacts-root, #tasks-root, #calendar-root) {
   padding-left: 64px;
   padding-right: 56px;
 }

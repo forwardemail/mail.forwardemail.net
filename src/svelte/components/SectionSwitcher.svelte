@@ -33,7 +33,9 @@
   const sections: { id: Section; label: string; path: string; icon: typeof MailIcon }[] = [
     { id: 'mail', label: 'nav.mail', path: '/mailbox', icon: MailIcon },
     { id: 'calendar', label: 'nav.calendar', path: '/calendar', icon: CalendarIcon },
-    { id: 'tasks', label: 'nav.tasks', path: '/calendar#tasks', icon: ListTodo },
+    // The Tasks page on a wide screen; main.ts sends a narrow one to the
+    // tasks tab in Calendar.
+    { id: 'tasks', label: 'nav.tasks', path: '/tasks', icon: ListTodo },
     { id: 'contacts', label: 'nav.contacts', path: '/contacts', icon: BookUser },
     { id: 'settings', label: 'actions.settings', path: '/mailbox/settings', icon: SettingsIcon },
   ];

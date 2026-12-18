@@ -17,8 +17,10 @@ import PageRails from './svelte/components/PageRails.svelte';
 import Diagnostics from './svelte/Diagnostics.svelte';
 import Calendar from './svelte/Calendar.svelte';
 import Contacts from './svelte/Contacts.svelte';
+import Tasks from './svelte/Tasks.svelte';
 import Compose from './svelte/Compose.svelte';
 import { mailService } from './stores/mailService';
+import { setTasksPageActive } from './stores/tasksStore';
 import { mailboxStore } from './stores/mailboxStore';
 import { effectiveTheme, getEffectiveSettingValue } from './stores/settingsStore';
 import { layoutPreviewEnabled } from './stores/layoutPreview';
@@ -66,7 +68,12 @@ import {
 } from './utils/platform.js';
 import { initOsTextScale } from './utils/os-text-scale';
 import { checkClearManifest } from './utils/clear-manifest';
-import { installKeyboardViewport, installViewportGuard } from './utils/viewport-guard';
+import {
+  DRAWER_MAX_WIDTH,
+  getLayoutWidth,
+  installKeyboardViewport,
+  installViewportGuard,
+} from './utils/viewport-guard';
 import { openComposeWindow, initComposeWindowListener } from './utils/compose-window';
 import {
   isLockEnabled,
@@ -192,6 +199,8 @@ style.textContent = `
   #calendar-root[style*="display: none"] *,
   #contacts-root[style*="display: none"],
   #contacts-root[style*="display: none"] *,
+  #tasks-root[style*="display: none"],
+  #tasks-root[style*="display: none"] *,
   #profile-root[style*="display: none"],
   #profile-root[style*="display: none"] * {
     pointer-events: none !important;
@@ -250,6 +259,10 @@ function detectRoute() {
     return 'contacts';
   }
 
+  if (globalThis.location.pathname.startsWith('/tasks')) {
+    return 'tasks';
+  }
+
   if (globalThis.location.pathname.startsWith('/mailbox/profile')) {
     return 'profile';
   }
@@ -281,7 +294,14 @@ function detectRoute() {
   return 'login';
 }
 
-const PROTECTED_ROUTES = new Set(['mailbox', 'settings', 'profile', 'calendar', 'contacts']);
+const PROTECTED_ROUTES = new Set([
+  'mailbox',
+  'settings',
+  'profile',
+  'calendar',
+  'contacts',
+  'tasks',
+]);
 
 // api_key is included because getAuthHeader falls back to it when alias_auth
 // is absent, and QR pairing can import an account that authenticates only by
@@ -311,7 +331,14 @@ let unsubscribeComposeVisibility = null;
 let unsubscribeComposeMinimized = null;
 let unsubscribeComposeCompact = null;
 
-const ACCOUNT_KEY_ROUTES = new Set(['mailbox', 'settings', 'calendar', 'contacts', 'profile']);
+const ACCOUNT_KEY_ROUTES = new Set([
+  'mailbox',
+  'settings',
+  'calendar',
+  'contacts',
+  'tasks',
+  'profile',
+]);
 
 const updateShortcutState = (route) => {
   const activeRoute = route || currentRoute();
@@ -338,6 +365,8 @@ const updateShortcutState = (route) => {
     keyboardShortcuts.setContext('calendar');
   } else if (inContacts) {
     keyboardShortcuts.setContext('contacts');
+  } else if (activeRoute === 'tasks') {
+    keyboardShortcuts.setContext('tasks');
   } else {
     keyboardShortcuts.setContext('default');
   }
@@ -886,6 +915,39 @@ function mountContacts() {
   }
 }
 
+// The Tasks page, where it fits (tasksPageFits). Phones and narrow windows
+// have the same tasks in Calendar's tasks tab, so /tasks opens that there.
+const tasksRoot = document.querySelector('#tasks-root') as HTMLElement | null;
+function mountTasks() {
+  if (!tasksRoot || tasksRoot.dataset.mounted) return;
+  try {
+    tasksRoot.dataset.mounted = '1';
+    mount(Tasks, {
+      target: tasksRoot,
+      props: {
+        navigate: (path: string) => viewModel.navigate?.(path),
+        toasts,
+      },
+    });
+  } catch (err) {
+    delete tasksRoot.dataset.mounted;
+    console.error('Failed to mount tasks component', err);
+  }
+}
+
+const tasksPageFits = () => !isTauriMobile && getLayoutWidth() > DRAWER_MAX_WIDTH;
+// A window narrowed with the page open goes to the tasks tab as well.
+let tasksResizeTimer: ReturnType<typeof setTimeout> | null = null;
+globalThis.addEventListener('resize', () => {
+  if (tasksResizeTimer) clearTimeout(tasksResizeTimer);
+  tasksResizeTimer = setTimeout(() => {
+    tasksResizeTimer = null;
+    if (currentRoute() === 'tasks' && !tasksPageFits()) {
+      viewModel.navigate('/calendar#tasks', { replace: true });
+    }
+  }, 250);
+});
+
 // Wire WebSocket CustomEvents to the Calendar API.
 // The websocket-updater dispatches these events when CalDAV changes arrive.
 // We listen here because calendarApi is only available in main.ts scope.
@@ -1356,6 +1418,10 @@ const updateRouteVisibility = (route) => {
     contactsRoot.style.display = route === 'contacts' ? 'block' : 'none';
   }
 
+  if (tasksRoot) {
+    tasksRoot.style.display = route === 'tasks' ? 'block' : 'none';
+  }
+
   if (profileRoot) {
     profileRoot.style.display = route === 'profile' ? 'block' : 'none';
   }
@@ -1386,6 +1452,12 @@ viewModel.navigate = (path, options) => {
     return;
   }
 
+  // The Tasks page is for wide screens; a narrow one has the tasks tab in
+  // Calendar.
+  if (path.startsWith('/tasks') && !tasksPageFits()) {
+    path = '/calendar#tasks';
+  }
+
   // Check auth for protected routes
   const targetRoute = path.startsWith('/mailbox/settings')
     ? 'settings'
@@ -1397,14 +1469,17 @@ viewModel.navigate = (path, options) => {
           ? 'calendar'
           : path.startsWith('/contacts')
             ? 'contacts'
-            : 'login';
+            : path.startsWith('/tasks')
+              ? 'tasks'
+              : 'login';
 
   if (
     (targetRoute === 'mailbox' ||
       targetRoute === 'settings' ||
       targetRoute === 'profile' ||
       targetRoute === 'calendar' ||
-      targetRoute === 'contacts') &&
+      targetRoute === 'contacts' ||
+      targetRoute === 'tasks') &&
     !hasReadableCredentials()
   ) {
     history.replaceState({ route: 'login' }, '', '/');
@@ -1416,13 +1491,15 @@ viewModel.navigate = (path, options) => {
   // server for them is saved. Their links stay in place so the features can
   // be found; opening one before then goes to the Servers part of Settings,
   // where it is set up, and says why.
-  if (targetRoute === 'calendar' || targetRoute === 'contacts') {
+  if (targetRoute === 'calendar' || targetRoute === 'contacts' || targetRoute === 'tasks') {
     const offered = capabilitiesFor(Local.get('email'));
-    if (targetRoute === 'calendar' ? !offered.calendar : !offered.contacts) {
-      const what = targetRoute === 'calendar' ? 'Calendar' : 'Contacts';
+    const needsCalendar = targetRoute !== 'contacts';
+    if (needsCalendar ? !offered.calendar : !offered.contacts) {
+      const what =
+        targetRoute === 'calendar' ? 'Calendar' : targetRoute === 'tasks' ? 'Tasks' : 'Contacts';
       toasts?.show?.(
         `${what} needs your provider's ${
-          targetRoute === 'calendar' ? 'calendar (CalDAV)' : 'contacts (CardDAV)'
+          needsCalendar ? 'calendar (CalDAV)' : 'contacts (CardDAV)'
         } server. Set it up here, under Servers.`,
         'info',
       );
@@ -1873,7 +1950,8 @@ routeStore.subscribe((route) => {
     route === 'settings' ||
     route === 'profile' ||
     route === 'calendar' ||
-    route === 'contacts';
+    route === 'contacts' ||
+    route === 'tasks';
   document.body.classList.toggle('mailbox-mode', mailboxMode);
   document.body.classList.toggle('settings-mode', route === 'settings');
   document.body.classList.toggle('route-mailbox', route === 'mailbox');
@@ -1888,11 +1966,17 @@ routeStore.subscribe((route) => {
   profileActive.set(route === 'profile');
   settingsActive.set(route === 'settings');
   pageRoute.set(route);
+  setTasksPageActive(route === 'tasks');
+  // Opened at /tasks on a narrow screen (a reload, a link): the tasks tab.
+  if (route === 'tasks' && _bootstrapComplete && !tasksPageFits()) {
+    queueMicrotask(() => viewModel.navigate('/calendar#tasks', { replace: true }));
+  }
   if (mailboxMode && _bootstrapComplete) {
     // Lazily mount Calendar and Contacts on first authenticated route.
     // They are deferred to avoid Svelte 5 runtime crashes on the login page.
     mountCalendar();
     mountContacts();
+    mountTasks();
     // Start background services on first authenticated route if bootstrap
     // ran on the login page (where mailboxMode was false).  These must only
     // start once — the flag prevents duplicate timers/listeners.
@@ -2901,7 +2985,8 @@ async function bootstrap() {
       route === 'settings' ||
       route === 'profile' ||
       route === 'calendar' ||
-      route === 'contacts';
+      route === 'contacts' ||
+      route === 'tasks';
     document.body.classList.toggle('mailbox-mode', mailboxMode);
     updateRouteVisibility(route);
 
@@ -3073,6 +3158,11 @@ async function bootstrap() {
       contactsApi.reload?.();
     }
 
+    if (route === 'tasks') {
+      if (tasksPageFits()) setTasksPageActive(true);
+      else queueMicrotask(() => viewModel.navigate('/calendar#tasks', { replace: true }));
+    }
+
     // Mark bootstrap complete so routeStore.subscribe can mount components
     // on subsequent route changes (e.g. navigating to calendar/contacts).
     _bootstrapComplete = true;
@@ -3094,11 +3184,13 @@ async function bootstrap() {
       liveRoute === 'settings' ||
       liveRoute === 'profile' ||
       liveRoute === 'calendar' ||
-      liveRoute === 'contacts';
+      liveRoute === 'contacts' ||
+      liveRoute === 'tasks';
 
     if (liveMailboxMode) {
       mountCalendar();
       mountContacts();
+      mountTasks();
       // Dispose starfield if it was started (e.g. from the initial
       // routeStore.subscribe fire before _bootstrapComplete was set).
       if (starfieldDisposer) {

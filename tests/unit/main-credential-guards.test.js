@@ -29,7 +29,7 @@ describe('main.ts credential checks', () => {
   });
 
   it('guards protected routes on any readable credential', () => {
-    const guard = slice("targetRoute === 'contacts') &&", "routeStore.set('login')");
+    const guard = slice("targetRoute === 'tasks') &&", "routeStore.set('login')");
     expect(guard).toContain('hasReadableCredentials()');
     expect(guard).not.toContain("Local.get('alias_auth')");
   });

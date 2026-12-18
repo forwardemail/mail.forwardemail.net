@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Layout preview: the mailbox's two rails on every other page (Calendar,
-   * Contacts, Settings, Profile), so the accounts stay at the left and the
+   * Tasks, Contacts, Settings, Profile), so the accounts stay at the left and the
    * sections at the right wherever the user is. The mailbox draws its own,
    * joined to its sidebar; this is mounted once (main.ts) and shows on the
    * pages named in `route`.
@@ -42,7 +42,7 @@
   import { Local } from '../../utils/storage';
   import { titlebarOverlay } from '../../utils/titlebar';
 
-  type Section = 'calendar' | 'contacts' | 'settings' | 'profile';
+  type Section = 'calendar' | 'tasks' | 'contacts' | 'settings' | 'profile';
 
   interface Props {
     /** The page on screen, as main.ts names its routes. */
@@ -53,7 +53,7 @@
 
   let { route, navigate, applyTheme }: Props = $props();
 
-  const SECTIONS: Section[] = ['calendar', 'contacts', 'settings', 'profile'];
+  const SECTIONS: Section[] = ['calendar', 'tasks', 'contacts', 'settings', 'profile'];
   const section = $derived(SECTIONS.find((name) => name === $route));
 
   // Above the drawer breakpoint only, as in the mailbox: narrower pages use

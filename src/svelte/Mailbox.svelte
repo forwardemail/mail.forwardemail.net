@@ -95,6 +95,11 @@
   import MailtoPrompt from './components/MailtoPrompt.svelte';
   import AiChatPanel from './components/AiChatPanel.svelte';
   import AiSummaryCard from './components/AiSummaryCard.svelte';
+  import AddToTaskPopover from './components/AddToTaskPopover.svelte';
+  import ReaderTaskStrip from './components/ReaderTaskStrip.svelte';
+  import { hydrateTasks, tasksByEmail, tasksForMessage } from '../stores/tasksStore';
+  import { messageIdOf } from '../utils/tasks/task-email';
+  import type { TaskItem } from '../utils/tasks/task-model';
   import AiCatchUp from './components/AiCatchUp.svelte';
   import { looksLikeQuestion, questionToSearch } from '../utils/ai/search-query';
   import { isTauriMobile, isTouchPrimary, nativePlatform } from '../utils/platform.js';
@@ -5937,6 +5942,99 @@
     aiSummaryOpen = false;
   });
 
+  // "Add to tasks" in the reader, and the tasks an email already has, for
+  // any account with a calendar. On a phone the form is a sheet from the
+  // bottom, and selected text gets no bubble (the system's own menu is there).
+  const tasksInReader = $derived(Boolean(accountCapabilities.calendar));
+  const addTaskSheet = $derived(isTauriMobile || viewportWidth <= DRAWER_MAX_WIDTH);
+  const selectionTasksOn = $derived(tasksInReader && !addTaskSheet && !touchPrimary);
+  let addTaskOpen = $state(false);
+  // A sheet is drawn over the whole app: it closes when the mailbox does.
+  $effect(() => {
+    if (!isActive) addTaskOpen = false;
+  });
+  $effect(() => {
+    void $selectedMessage?.id;
+    addTaskOpen = false;
+  });
+  // The copy on this device only: opening the mailbox asks the server for nothing.
+  $effect(() => {
+    const account = $currentAccount;
+    if (tasksInReader && account) void hydrateTasks(account);
+  });
+  const readerTasks = $derived(
+    tasksInReader && $selectedMessage
+      ? tasksForMessage($tasksByEmail, {
+          messageId: messageIdOf($selectedMessage),
+          folder: $selectedMessage.folder || $selectedFolder,
+          id: $selectedMessage.id,
+        })
+      : [],
+  );
+  // Text selected in the email: a bubble beside it offers to make it a task.
+  let taskSelection = $state<{
+    text: string;
+    rect: { top: number; left: number; width: number; height: number };
+  } | null>(null);
+  let addTaskText = $state('');
+  const onReaderSelection = (
+    text: string,
+    rect: { top: number; left: number; width: number; height: number } | null,
+  ) => {
+    taskSelection = selectionTasksOn && text && rect ? { text, rect } : null;
+  };
+  $effect(() => {
+    void $selectedMessage?.id;
+    taskSelection = null;
+    addTaskText = '';
+  });
+  $effect(() => {
+    if (!addTaskOpen) addTaskText = '';
+  });
+  // The bubble is placed for the page as it was: a scroll leaves it behind.
+  $effect(() => {
+    if (!taskSelection) return;
+    const clear = () => (taskSelection = null);
+    window.addEventListener('scroll', clear, true);
+    window.addEventListener('resize', clear);
+    return () => {
+      window.removeEventListener('scroll', clear, true);
+      window.removeEventListener('resize', clear);
+    };
+  });
+  const addSelectionAsTask = () => {
+    if (!taskSelection) return;
+    addTaskText = taskSelection.text;
+    taskSelection = null;
+    addTaskOpen = true;
+  };
+
+  // The mark on a list row whose message, or one in its thread, has a task.
+  const rowTaskState = (item: Record<string, any> | null): 'open' | 'done' | null => {
+    if (!tasksInReader || !$tasksByEmail.size || !item) return null;
+    const messages = item.messages?.length ? item.messages : [item];
+    let state: 'open' | 'done' | null = null;
+    for (const message of messages) {
+      const found = tasksForMessage($tasksByEmail, {
+        messageId: messageIdOf(message),
+        folder: message.folder,
+        id: message.id,
+      });
+      if (found.some((task) => !task.done)) return 'open';
+      if (found.length) state = 'done';
+    }
+    return state;
+  };
+  const onTaskAdded = (task: TaskItem, { archive }: { archive: boolean }) => {
+    const message = $selectedMessage;
+    addTaskOpen = false;
+    showToast(`Added “${task.title}” to your tasks.`, 'success', {
+      duration: 5000,
+      action: { label: 'View', callback: () => navigate('/tasks') },
+    });
+    if (archive && message) void archiveMessage(message);
+  };
+
   // Plain-language search: the words typed become a query the user sees.
   const aiSearchOn = $derived.by(() => {
     void $aiConfigVersion;
@@ -7809,7 +7907,7 @@
                   aria-label={accountCapabilities.calendar
                     ? $t('nav.tasks')
                     : $t('nav.tasksNotSetUpLabel')}
-                  onclick={() => navigate('/calendar#tasks')}
+                  onclick={() => navigate('/tasks')}
                 >
                   <ListTodo class="h-4.5 w-4.5" />
                 </button>
@@ -8450,7 +8548,7 @@
                     class="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
                     onclick={() => {
                       closeDrawer();
-                      navigate('/calendar#tasks');
+                      navigate('/tasks');
                     }}
                   >
                     <ListTodo class="h-4 w-4" />
@@ -9444,6 +9542,7 @@
                                   <RowStatusIcons
                                     replied={hasUserReplied(conv)}
                                     attachments={hasAttachments(conv)}
+                                    task={rowTaskState(conv)}
                                     starred={isMessageStarred(conv)}
                                     onToggleStar={() => toggleStarConversation(conv)}
                                     plainOff={layoutPreview}
@@ -9521,6 +9620,7 @@
                                       <RowStatusIcons
                                         replied={hasUserReplied(conv)}
                                         attachments={hasAttachments(conv)}
+                                        task={rowTaskState(conv)}
                                         starred={isMessageStarred(conv)}
                                         onToggleStar={() => toggleStarConversation(conv)}
                                         plainOff={layoutPreview}
@@ -9638,6 +9738,7 @@
                                       <RowStatusIcons
                                         replied={hasUserReplied(conv)}
                                         attachments={hasAttachments(conv)}
+                                        task={rowTaskState(conv)}
                                         starred={isMessageStarred(conv)}
                                         onToggleStar={() => toggleStarConversation(conv)}
                                         plainOff={layoutPreview}
@@ -9782,6 +9883,7 @@
                                     <RowStatusIcons
                                       replied={hasAnsweredFlag(msg)}
                                       attachments={hasAttachments(msg)}
+                                      task={rowTaskState(msg)}
                                       starred={isMessageStarred(msg)}
                                       onToggleStar={() => toggleStarMessage(msg)}
                                       plainOff={layoutPreview}
@@ -9866,6 +9968,7 @@
                                     <RowStatusIcons
                                       replied={hasAnsweredFlag(msg)}
                                       attachments={hasAttachments(msg)}
+                                      task={rowTaskState(msg)}
                                       starred={isMessageStarred(msg)}
                                       onToggleStar={() => toggleStarMessage(msg)}
                                       plainOff={layoutPreview}
@@ -10795,8 +10898,8 @@
                           <Sparkles class="h-4 w-4" />
                         </button>
                       {/if}
-                      <!-- Print is only in the "…" menu (and Ctrl+P): it is
-                           seldom used and the row is kept for daily actions. -->
+                      <!-- Print and Add to tasks are only in the "…" menu (Print
+                           also on Ctrl+P): the row is kept for daily actions. -->
                       <div class="relative" data-action-menu>
                         <button
                           class="fe-reader-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground"
@@ -10878,6 +10981,23 @@
                               >
                                 <Forward class="h-4 w-4" />
                                 <span>{$t('actions.forward')}</span>
+                              </button>
+                            {/if}
+                            {#if tasksInReader}
+                              <button
+                                type="button"
+                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                onclick={() => {
+                                  actionMenuOpen = false;
+                                  addTaskText = '';
+                                  addTaskOpen = true;
+                                }}
+                                data-testid="action-menu-add-task"
+                              >
+                                <ListTodo class="h-4 w-4" />
+                                <span>
+                                  {readerTasks.length ? 'Add another task' : 'Add to tasks'}
+                                </span>
                               </button>
                             {/if}
                             {#if canEditDraft}
@@ -11146,6 +11266,32 @@
                             {/if}
                           </div>
                         {/if}
+                        <!-- "Add to tasks" from the menu opens under it (a sheet on a phone). -->
+                        {#if tasksInReader && $selectedMessage?.id}
+                          {#if addTaskOpen}
+                            {#if !addTaskSheet}
+                              <div
+                                class="fixed inset-0 z-[99]"
+                                onpointerdown={() => (addTaskOpen = false)}
+                                role="presentation"
+                                tabindex="-1"
+                              ></div>
+                            {/if}
+                            {#key addTaskText}
+                              <AddToTaskPopover
+                                sheet={addTaskSheet}
+                                selectedText={addTaskText}
+                                account={$currentAccount || Local.get('email') || ''}
+                                message={$selectedMessage}
+                                bodyHtml={$messageBody}
+                                {canArchive}
+                                onClose={() => (addTaskOpen = false)}
+                                onAdded={onTaskAdded}
+                                onError={(text) => showToast(text, 'error')}
+                              />
+                            {/key}
+                          {/if}
+                        {/if}
                       </div>
                     </div>
                   </div>
@@ -11163,6 +11309,27 @@
                           ? aiDraftReply($selectedMessage)
                           : mailboxView?.replyTo?.($selectedMessage)}
                       {navigate}
+                    />
+                  {/if}
+                  {#if taskSelection}
+                    <button
+                      type="button"
+                      class="fe-selection-task fixed z-[60] inline-flex items-center gap-1 border border-border bg-popover px-2 py-1 text-xs font-medium shadow-md hover:bg-accent"
+                      style="top: {Math.max(8, taskSelection.rect.top - 34)}px; left: {taskSelection
+                        .rect.left +
+                        taskSelection.rect.width / 2}px; transform: translateX(-50%);"
+                      data-testid="selection-add-task"
+                      onpointerdown={(event) => event.preventDefault()}
+                      onclick={addSelectionAsTask}
+                    >
+                      <Plus class="h-3.5 w-3.5" /> Add as task
+                    </button>
+                  {/if}
+                  {#if readerTasks.length}
+                    <ReaderTaskStrip
+                      tasks={readerTasks}
+                      {navigate}
+                      onError={(text) => showToast(text, 'error')}
                     />
                   {/if}
                   <div class="space-y-1 text-sm fe-reader-meta">
@@ -11733,6 +11900,7 @@
                                 onLinkClick={handleIframeLinkClick}
                                 onFormSubmit={handleIframeFormSubmit}
                                 onSwipe={handleIframeSwipe}
+                                onSelection={onReaderSelection}
                               />
                             </div>
                           </div>
@@ -11758,6 +11926,7 @@
                               onLinkClick={handleIframeLinkClick}
                               onFormSubmit={handleIframeFormSubmit}
                               onSwipe={handleIframeSwipe}
+                              onSelection={onReaderSelection}
                             />
                           {:else}
                             <!-- Fallback to snippet if body not yet loaded -->
@@ -12036,6 +12205,7 @@
                         onLinkClick={handleIframeLinkClick}
                         onFormSubmit={handleIframeFormSubmit}
                         onSwipe={handleIframeSwipe}
+                        onSelection={onReaderSelection}
                       />
                       {#if readerAttachments.length}
                         <div
