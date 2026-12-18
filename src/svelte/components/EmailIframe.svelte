@@ -22,7 +22,7 @@
   import { onMount, onDestroy, untrack } from 'svelte';
   import { buildIframeSrcdoc } from '../../utils/iframe-srcdoc';
   import { htmlToPlainText } from '../../utils/sanitize.js';
-  import { isTauriDesktop, isTauriMobile } from '../../utils/platform.js';
+  import { isTauriDesktop, isTauriMobile, nativePlatform } from '../../utils/platform.js';
   import {
     emailFrameMustBeOpaque,
     knownOpaqueFrameSupport,
@@ -253,6 +253,33 @@
     );
     themeVersion++;
   }
+
+  // On Windows an opaque email frame now and then never reports in: no ready
+  // and no height, even after 40 seconds, while one built later in the same
+  // session starts in about two. It showed as a blank email in the desktop
+  // tests (email-frame-isolation). Such a frame is built once more after
+  // STALLED_FRAME_MS. That is long after a healthy start, so it no longer
+  // throws away a frame that is still starting, which an earlier rebuild at
+  // 500ms did.
+  const STALLED_FRAME_MS = 8000;
+  const stalledRebuilt = new Set<string>();
+  let frameRebuilds = $state(0);
+  $effect(() => {
+    if (!isTauriDesktop || nativePlatform !== 'windows') return;
+    if (sameOriginFrame || !frameDoc.hasContent) return;
+    const token = frameDoc.token;
+    const key = `${messageId}:${token}`;
+    void contentSignature;
+    const timer = setTimeout(() => {
+      if (!mounted || readyToken === token || heightToken === token) return;
+      if (stalledRebuilt.has(key)) return;
+      stalledRebuilt.add(key);
+      console.warn('[EmailIframe] the email frame did not report in; building it again');
+      frameRebuilds++;
+      themeVersion++;
+    }, STALLED_FRAME_MS);
+    return () => clearTimeout(timer);
+  });
 
   // Polling fallback for environments where postMessage from srcdoc fails
   let heightPollInterval: ReturnType<typeof setInterval> | null = null;
@@ -700,6 +727,7 @@
         sandbox={sameOriginFrame ? 'allow-scripts allow-same-origin' : 'allow-scripts'}
         data-frame-isolation={sameOriginFrame ? 'same-origin' : 'opaque'}
         data-frame-ready={frameReady ? 'true' : 'false'}
+        data-frame-rebuilds={frameRebuilds}
         title="Email content"
         class="fe-email-iframe"
         style="height: {iframeHeight}px; color-scheme: {isDarkMode ? 'dark' : 'light'};"

@@ -621,6 +621,50 @@ export function generateCalendarEvents() {
   ];
 }
 
+// ── Fake Tasks ────────────────────────────────────────────────────────────
+
+// Tasks are VTODOs in the "Tasks" calendar, as a CalDAV server keeps them,
+// with due days around today so every group on the tasks screens has one.
+function demoTask(uid, summary, dueInDays, { priority = 0, done = false } = {}) {
+  const due = new Date();
+  due.setDate(due.getDate() + dueInDays);
+  const day = `${due.getFullYear()}${String(due.getMonth() + 1).padStart(2, '0')}${String(due.getDate()).padStart(2, '0')}`;
+  const ical = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Forward Email//Demo//EN',
+    'BEGIN:VTODO',
+    `UID:${uid}`,
+    'DTSTAMP:20260101T090000Z',
+    `SUMMARY:${summary}`,
+    `DUE;VALUE=DATE:${day}`,
+    ...(priority ? [`PRIORITY:${priority}`] : []),
+    ...(done
+      ? ['STATUS:COMPLETED', 'PERCENT-COMPLETE:100', 'COMPLETED:20260101T090000Z']
+      : ['STATUS:NEEDS-ACTION']),
+    'END:VTODO',
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n');
+  return {
+    id: uid,
+    uid,
+    calendar_id: 'demo-tasks',
+    component_type: 'VTODO',
+    summary,
+    ical,
+  };
+}
+
+export function generateTasks() {
+  return [
+    demoTask('demo-task-domain', 'Renew the domain', -1, { priority: 1 }),
+    demoTask('demo-task-roadmap', 'Reply to Alice about the roadmap', 0),
+    demoTask('demo-task-flights', 'Book flights for the offsite', 3),
+    demoTask('demo-task-invoice', 'Send the Q3 invoice', -2, { done: true }),
+  ];
+}
+
 // ── Fake Account Info ─────────────────────────────────────────────────────
 
 export function generateAccountInfo() {

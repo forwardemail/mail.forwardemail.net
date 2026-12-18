@@ -91,7 +91,7 @@ export default defineConfig({
         /unified-inbox\.spec/,
         /compose-recipient-suggestions\.spec/,
         // The phone view of tasks; the desktop page's tests skip here.
-        /tasks\.spec/,
+        /tasks(-demo)?\.spec/,
         /adapters\/web\//,
       ],
     },
@@ -107,7 +107,7 @@ export default defineConfig({
         /smoke\//,
         /adapters\/web\//,
         /compose-recipient-suggestions\.spec/,
-        /tasks\.spec/,
+        /tasks(-demo)?\.spec/,
       ],
       testIgnore: [/mailbox\.spec/],
     },

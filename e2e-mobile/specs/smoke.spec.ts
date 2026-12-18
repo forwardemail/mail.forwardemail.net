@@ -255,6 +255,133 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
       );
     });
 
+    // Tasks on a phone live in Calendar's tasks tab, in one column. The demo
+    // has a few and refuses changes, so a tick is taken back and it says why.
+    // tests/e2e/tasks-demo.spec.js walks the same steps in a browser.
+    it('shows the demo tasks by day in Calendar, opens one in a sheet, and puts a tick back', async () => {
+      await go('/calendar#tasks');
+      await waitFor(
+        () =>
+          Boolean(
+            document
+              .querySelector('[data-testid="tasks-compact"] [data-testid="tasks-group-overdue"]')
+              ?.textContent?.includes('Renew the domain'),
+          ),
+        'the overdue demo task in the tasks tab',
+        60_000,
+      );
+      expect(
+        await browser.execute(
+          () => document.querySelector('[data-testid="tasks-compact"]')?.textContent ?? '',
+        ),
+      ).not.toContain('Team Meeting');
+
+      // A task opens in a sheet from the bottom of the screen.
+      await browser.execute(() => {
+        const row = [
+          ...document.querySelectorAll('[data-testid="tasks-compact"] [data-testid="task-row"]'),
+        ].find((r) => r.textContent?.includes('Reply to Alice about the roadmap'));
+        row?.querySelector<HTMLElement>('[data-testid="task-title"]')?.click();
+      });
+      await waitFor(() => {
+        const title = document.querySelector<HTMLTextAreaElement>(
+          '[role="dialog"][aria-label="Task details"] [data-testid="task-detail-title"]',
+        );
+        return title?.value === 'Reply to Alice about the roadmap';
+      }, 'the task sheet');
+      await browser.execute(() =>
+        document.querySelector<HTMLElement>('[data-testid="task-detail-close"]')?.click(),
+      );
+      await waitFor(
+        () => !document.querySelector('[role="dialog"][aria-label="Task details"]'),
+        'the sheet closed',
+      );
+
+      // Ticked: the demo refuses it, the tick goes back and a message says so.
+      await browser.execute(() =>
+        document
+          .querySelector<HTMLElement>(
+            '[data-testid="tasks-compact"] [data-testid="tasks-view-upcoming"]',
+          )
+          ?.click(),
+      );
+      const tickFlights = () =>
+        browser.execute(() => {
+          const row = [
+            ...document.querySelectorAll('[data-testid="tasks-compact"] [data-testid="task-row"]'),
+          ].find((r) => r.textContent?.includes('Book flights for the offsite'));
+          const check = row?.querySelector<HTMLElement>('[data-testid="task-check"]');
+          check?.click();
+          return Boolean(check);
+        });
+      await waitFor(
+        () =>
+          [
+            ...document.querySelectorAll('[data-testid="tasks-compact"] [data-testid="task-row"]'),
+          ].some((r) => r.textContent?.includes('Book flights for the offsite')),
+        'the upcoming demo task',
+      );
+      expect(await tickFlights()).toBe(true);
+      await waitFor(
+        () =>
+          /isn.t available in the demo|cannot be changed in the demo/i.test(
+            document.body.innerText,
+          ),
+        'the demo says the change was not made',
+      );
+      await waitFor(() => {
+        const row = [
+          ...document.querySelectorAll('[data-testid="tasks-compact"] [data-testid="task-row"]'),
+        ].find((r) => r.textContent?.includes('Book flights for the offsite'));
+        return row?.querySelector('[data-checked]')?.getAttribute('data-checked') === 'false';
+      }, 'the tick taken back');
+    });
+
+    it('opens Add to tasks as a sheet from the message actions', async () => {
+      await go('/mailbox');
+      await waitFor(
+        () => document.querySelectorAll('[data-conversation-row]').length > 0,
+        'the inbox',
+      );
+      await browser.execute(() => {
+        const row = [...document.querySelectorAll<HTMLElement>('[data-testid="message-row"]')].find(
+          (r) => r.offsetParent,
+        );
+        row?.click();
+      });
+      await waitFor(
+        () =>
+          [...document.querySelectorAll<HTMLElement>('button[aria-label="Message actions"]')].some(
+            (b) => b.offsetParent,
+          ),
+        'the reader and its message actions',
+      );
+      await browser.execute(() =>
+        [...document.querySelectorAll<HTMLElement>('button[aria-label="Message actions"]')]
+          .find((b) => b.offsetParent)
+          ?.click(),
+      );
+      await waitFor(
+        () => Boolean(document.querySelector('[data-testid="action-menu-add-task"]')),
+        'Add to tasks in the menu',
+      );
+      await browser.execute(() =>
+        document.querySelector<HTMLElement>('[data-testid="action-menu-add-task"]')?.click(),
+      );
+      await waitFor(() => {
+        const sheet = document.querySelector('[data-testid="add-task-popover"]');
+        const title = sheet?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+          '[data-testid="add-task-title"]',
+        );
+        return sheet?.getAttribute('data-layout') === 'sheet' && Boolean(title?.value);
+      }, 'the Add to tasks sheet with the subject as its title');
+      // Leave the inbox as the next test expects it.
+      await browser.execute(() =>
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+      );
+      await go('/mailbox');
+    });
+
     // Another app's "email us" link (ACTION_SENDTO / VIEW mailto:) comes to
     // this app, which opens a new message to that address. iOS hands mailto:
     // links only to the mail app the user chose, which a test cannot set.

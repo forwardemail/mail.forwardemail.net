@@ -20,6 +20,7 @@ import {
   generateMessages,
   generateContacts,
   generateCalendarEvents,
+  generateTasks,
   generateAccountInfo,
   generateLabels,
 } from './demo-data';
@@ -406,7 +407,7 @@ function getDemoData(action, params) {
       ];
 
     case 'CalendarEvents':
-      return generateCalendarEvents();
+      return [...generateCalendarEvents(), ...generateTasks()];
 
     case 'Labels':
       return generateLabels();

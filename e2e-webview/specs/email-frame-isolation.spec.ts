@@ -65,6 +65,17 @@ describe('email frame isolation', () => {
         },
         true,
       );
+      // When each email frame was added and when it finished loading. A frame
+      // whose script request never comes back never fires load.
+      const seen = new WeakSet<Element>();
+      new MutationObserver(() => {
+        document.querySelectorAll('iframe.fe-email-iframe').forEach((f, index) => {
+          if (seen.has(f)) return;
+          seen.add(f);
+          log.push(`${at()} frame ${index} added`);
+          f.addEventListener('load', () => log.push(`${at()} frame ${index} loaded`));
+        });
+      }).observe(document.body, { subtree: true, childList: true });
       const warn = console.warn.bind(console);
       console.warn = (...args: unknown[]) => {
         log.push(`${at()} warn ${args.map(String).join(' ').slice(0, 200)}`);
@@ -80,12 +91,50 @@ describe('email frame isolation', () => {
         const shown = frames.map((f) => {
           const doc = f.getAttribute('srcdoc') || '';
           const token = doc.match(/data-fe-token="([^"]*)"/)?.[1] ?? '-';
-          return `isolation=${f.getAttribute('data-frame-isolation')} ready=${f.getAttribute('data-frame-ready')} token=${token} height=${Math.round(f.getBoundingClientRect().height)}`;
+          return `isolation=${f.getAttribute('data-frame-isolation')} ready=${f.getAttribute('data-frame-ready')} rebuilds=${f.getAttribute('data-frame-rebuilds')} token=${token} height=${Math.round(f.getBoundingClientRect().height)}`;
         });
         const log = (window as unknown as { __feFrameLog?: string[] }).__feFrameLog || [];
         return `frames: ${shown.join(' | ') || 'none'}\nheard: ${log.join('\n  ') || 'nothing'}`;
       })
       .catch((error: Error) => `the page did not answer: ${error.message}`);
+  }
+
+  // After a frame failed to report in: can the app still fetch the frame
+  // script, and does a new opaque frame in the same page start? Tells a stuck
+  // request handler from a page that cannot start such frames at all.
+  async function afterFailureChecks(): Promise<string> {
+    return browser
+      .executeAsync((done: (result: string) => void) => {
+        const out: string[] = [];
+        const start = performance.now();
+        const at = () => `${Math.round(performance.now() - start)}ms`;
+        fetch('/email-iframe.js')
+          .then((r) => out.push(`${at()} fetch /email-iframe.js: ${r.status}`))
+          .catch((e: Error) => out.push(`${at()} fetch /email-iframe.js failed: ${e.message}`));
+        const token = 'check';
+        const frame = document.createElement('iframe');
+        frame.setAttribute('sandbox', 'allow-scripts');
+        const original = document.querySelector('iframe.fe-email-iframe')?.getAttribute('srcdoc');
+        frame.srcdoc = (original || '').replace(
+          /data-fe-token="[^"]*"/,
+          `data-fe-token="${token}"`,
+        );
+        frame.addEventListener('load', () => out.push(`${at()} new frame loaded`));
+        const finish = (what: string) => {
+          out.push(`${at()} new frame: ${what}`);
+          window.removeEventListener('message', onMessage);
+          frame.remove();
+          done(out.join('\n  '));
+        };
+        const onMessage = (event: MessageEvent) => {
+          if (event.source !== frame.contentWindow) return;
+          if ((event.data as { type?: string })?.type === 'ready') finish('reported ready');
+        };
+        window.addEventListener('message', onMessage);
+        document.body.appendChild(frame);
+        setTimeout(() => finish('no ready in 15s'), 15_000);
+      })
+      .catch((error: Error) => `the checks did not finish: ${error.message}`);
   }
 
   it('renders the email in a frame whose runtime reports in, isolated where the engine allows', async () => {
@@ -105,8 +154,9 @@ describe('email frame isolation', () => {
         { timeout: 40_000 },
       );
     } catch {
+      const report = await frameReport();
       throw new Error(
-        `the email frame runtime never posted ready to the app\n${await frameReport()}`,
+        `the email frame runtime never posted ready to the app\n${report}\nthen:\n  ${await afterFailureChecks()}`,
       );
     }
 
@@ -125,10 +175,18 @@ describe('email frame isolation', () => {
         isolation: f.getAttribute('data-frame-isolation') || '',
         documentReachable,
         height: f.getBoundingClientRect().height,
+        rebuilds: Number(f.getAttribute('data-frame-rebuilds') || 0),
       };
     });
 
     console.log(`[email-frame-isolation] this engine runs the email frame as: ${frame.isolation}`);
+    // The app builds a stalled frame again (EmailIframe, Windows). The test
+    // passes then, as the user does see the email, but slowly: say so.
+    if (frame.rebuilds > 0) {
+      console.log(
+        `::warning title=Email frame rebuilt::the first email frame did not report in and was built again\n${await frameReport()}`,
+      );
+    }
     const tokens = frame.sandbox.split(/\s+/);
     expect(tokens).toContain('allow-scripts');
     expect(frame.height).toBeGreaterThan(50);

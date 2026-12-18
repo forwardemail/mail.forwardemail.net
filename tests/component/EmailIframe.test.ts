@@ -3,7 +3,11 @@ import { render, screen, cleanup, waitFor } from '@testing-library/svelte';
 
 // The status bar is desktop-app only; the flag is read at module evaluation,
 // so it is flipped per test through a hoisted holder the mock reads live.
-const platform = vi.hoisted(() => ({ desktop: true, mobile: false }));
+const platform = vi.hoisted(() => ({
+  desktop: true,
+  mobile: false,
+  native: 'macos' as string | null,
+}));
 vi.mock('../../src/utils/platform.js', () => ({
   isTauri: false,
   get isTauriDesktop() {
@@ -11,6 +15,9 @@ vi.mock('../../src/utils/platform.js', () => ({
   },
   get isTauriMobile() {
     return platform.mobile;
+  },
+  get nativePlatform() {
+    return platform.native;
   },
 }));
 
@@ -31,6 +38,8 @@ afterEach(() => {
   cleanup();
   platform.desktop = true;
   platform.mobile = false;
+  platform.native = 'macos';
+  vi.useRealTimers();
   probe.supported = true;
   probe.answer = Promise.resolve(true);
   probe.mustBeOpaque = false;
@@ -307,5 +316,53 @@ describe('<EmailIframe /> sandbox', () => {
     const token = iframe.getAttribute('srcdoc')?.match(/data-fe-token="([^"]*)"/)?.[1];
     postFromIframe({ type: 'ready', payload: { token } });
     await waitFor(() => expect(iframe.getAttribute('data-frame-ready')).toBe('true'));
+  });
+
+  // On Windows an opaque frame now and then never reports in (seen in the
+  // desktop tests on WebView2). After a wait well past a healthy start it is
+  // built once more; a frame that reported in, or another system, is left be.
+  describe('a frame that never reports in', () => {
+    const silentFrame = async (native: string, messageId: string) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      platform.native = native;
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      render(EmailIframe, { props: { html: longBody, messageId } });
+      return frame();
+    };
+
+    it('is built once more on Windows, after 8 seconds', async () => {
+      const first = await silentFrame('windows', 'win-silent');
+      await vi.advanceTimersByTimeAsync(7000);
+      expect(frame()).toBe(first);
+      await vi.advanceTimersByTimeAsync(1500);
+      await waitFor(() => expect(frame()).not.toBe(first));
+      expect(frame().getAttribute('data-frame-rebuilds')).toBe('1');
+      expect(frame().getAttribute('data-frame-isolation')).toBe('opaque');
+      expect(currentToken()).toBe(
+        first.getAttribute('srcdoc')?.match(/data-fe-token="([^"]*)"/)?.[1],
+      );
+
+      // Only once: the new frame staying quiet too is not rebuilt again.
+      const second = frame();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(frame()).toBe(second);
+    });
+
+    it('is left alone on Windows once it said it is ready', async () => {
+      const first = await silentFrame('windows', 'win-ready');
+      postFromIframe({ type: 'ready', payload: { token: currentToken() } });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(frame()).toBe(first);
+      expect(first.getAttribute('data-frame-rebuilds')).toBe('0');
+    });
+
+    it('is left alone on macOS and Linux', async () => {
+      for (const native of ['macos', 'linux']) {
+        const first = await silentFrame(native, `quiet-${native}`);
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(frame()).toBe(first);
+        cleanup();
+      }
+    });
   });
 });

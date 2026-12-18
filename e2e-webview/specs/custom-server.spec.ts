@@ -191,6 +191,73 @@ async function openServers(browser: WebdriverIO.Browser) {
   await waitForServers(browser);
 }
 
+/** Set up the calendar server from Servers, then go back to the mailbox. */
+async function setUpCalendar(browser: WebdriverIO.Browser) {
+  await openServers(browser);
+  await clickButton(browser, '[data-testid="servers-calendar"]', 'Set up');
+  await browser.$('[data-testid="dav-server-calendar-form"]').waitForExist({ timeout: 15_000 });
+  await fill(browser, '#dav-calendar-url', `https://${HOST}:${servers.davPort}/`);
+  await browser.execute(() =>
+    document
+      .querySelector<HTMLFormElement>('[data-testid="servers-calendar"] form')
+      ?.requestSubmit(),
+  );
+  await waitForText(browser, '[data-testid="servers-calendar-status"]', /^Set up$/, 30_000);
+  await click(browser, '[data-testid="settings-header"] [aria-label="Back"]');
+}
+
+/** What the calendar server holds in one calendar, as iCalendar text. */
+async function calendarOnServer(calendarId: string): Promise<string[]> {
+  const res = await fetch(`http://127.0.0.1:${servers.davControlPort}/__test/events/${calendarId}`);
+  if (!res.ok) throw new Error(`__test/events/${calendarId}: ${res.status}`);
+  return ((await res.json()) as Array<{ ical: string }>).map((e) => e.ical);
+}
+
+/** Wait until the server holds a task in `calendarId` that `match` accepts. */
+async function waitForTaskOnServer(
+  browser: WebdriverIO.Browser,
+  calendarId: string,
+  match: (ical: string) => boolean,
+  what: string,
+): Promise<string> {
+  let found = '';
+  await browser.waitUntil(
+    async () => {
+      found =
+        (await calendarOnServer(calendarId)).find(
+          (ical) => /BEGIN:VTODO/.test(ical) && match(ical),
+        ) || '';
+      return found !== '';
+    },
+    {
+      timeout: 30_000,
+      timeoutMsg: `the calendar server never had ${what}; it holds:\n${(await calendarOnServer(calendarId)).join('\n---\n').slice(0, 2000)}`,
+    },
+  );
+  return found;
+}
+
+/** Click the button inside the task row whose title is `title`. */
+async function clickInTaskRow(browser: WebdriverIO.Browser, title: string, testId: string) {
+  await browser.waitUntil(
+    () =>
+      browser.execute(
+        (name: string, id: string) => {
+          const row = Array.from(document.querySelectorAll('[data-testid="task-row"]')).find(
+            (r) => r.querySelector('[data-testid="task-title"]')?.textContent?.trim() === name,
+          );
+          const button = row?.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+          if (!button) return false;
+          button.click();
+          return true;
+        },
+        title,
+        testId,
+      ),
+    { timeout: 20_000, timeoutMsg: `no task row "${title}" with ${testId}` },
+  );
+}
+
 describe.skipIf(!offersCustomServers())('an account on a custom IMAP server', () => {
   let browser: WebdriverIO.Browser;
 
@@ -437,5 +504,68 @@ describe.skipIf(!offersCustomServers())('an account on a custom IMAP server', ()
     const filter = await browser.$('.calendar-filter');
     await filter.click();
     await waitForText(browser, '[role="menu"]', /Personal.*Work|Work.*Personal/);
+  });
+
+  it('keeps tasks on the calendar server: adds one, ticks it off, and makes one from an email', async () => {
+    await signIn(browser);
+    await waitForText(browser, 'body', /Lunch on Thursday\?/, 30_000);
+    await setUpCalendar(browser);
+
+    // The Tasks page lists the server's calendars as lists. A task added in
+    // plain words goes to the first one (there is no "Tasks" calendar).
+    await click(browser, 'button[aria-label="Tasks"]');
+    await browser.$('[data-testid="tasks-header"]').waitForExist({ timeout: 30_000 });
+    await fill(browser, '[data-testid="tasks-quick-add"]', 'Book the dentist tomorrow');
+    await browser.execute(() =>
+      document.querySelector('[data-testid="tasks-quick-add"]')?.closest('form')?.requestSubmit(),
+    );
+    const added = await waitForTaskOnServer(
+      browser,
+      'personal',
+      (ical) => /^SUMMARY:Book the dentist\r?$/m.test(ical),
+      'the new task',
+    );
+    expect(added).toMatch(/^DUE;VALUE=DATE:\d{8}\r?$/m);
+    expect(added).not.toMatch(/BEGIN:VEVENT/);
+
+    // Ticked off: the server copy says it is done. Upcoming shows tomorrow.
+    await click(browser, '[data-testid="tasks-view-upcoming"]');
+    await clickInTaskRow(browser, 'Book the dentist', 'task-check');
+    await waitForTaskOnServer(
+      browser,
+      'personal',
+      (ical) => /^SUMMARY:Book the dentist\r?$/m.test(ical) && /^STATUS:COMPLETED\r?$/m.test(ical),
+      'the task marked done',
+    );
+
+    // From an email: the reader's message actions, Add to tasks. The task
+    // links back to the email by its Message-ID.
+    await click(browser, 'button[aria-label="Mail"]');
+    await browser.waitUntil(
+      () =>
+        browser.execute(() => {
+          const row = Array.from(
+            document.querySelectorAll<HTMLElement>('[data-testid="message-row"]'),
+          ).find((r) => /Lunch on Thursday\?/.test(r.textContent || ''));
+          row?.click();
+          return Boolean(row);
+        }),
+      { timeout: 30_000, timeoutMsg: 'the "Lunch on Thursday?" row did not show' },
+    );
+    await click(browser, 'button[aria-label="Message actions"]');
+    await click(browser, '[data-testid="action-menu-add-task"]');
+    await browser.$('[data-testid="add-task-popover"]').waitForExist({ timeout: 15_000 });
+    await click(browser, '[data-testid="add-task-submit"]');
+    const fromEmail = await waitForTaskOnServer(
+      browser,
+      'personal',
+      (ical) => /Lunch on Thursday/.test(ical),
+      'a task from the email',
+    );
+    expect(fromEmail).toMatch(/^URL:mid:\S+/m);
+
+    // The reader says the email has a task now.
+    await browser.$('[data-testid="reader-task-strip"]').waitForExist({ timeout: 15_000 });
+    expect(await textOf(browser, '[data-testid="reader-task-strip"]')).toMatch(/Lunch on Thursday/);
   });
 });

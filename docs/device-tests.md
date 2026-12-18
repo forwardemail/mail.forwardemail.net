@@ -72,7 +72,11 @@ BS_PLATFORM=ios BS_APP=bs://... node scripts/browserstack/app-flow.mjs "iPhone 1
 ```
 
 The `E2E Mobile (BrowserStack real devices)` workflow builds the app the same
-way every night and runs the `e2e-mobile` smoke test on real iPhones.
+way every night and runs the `e2e-mobile` smoke test on real iPhones and
+Android phones. In the demo mailbox it checks, among the rest, the tasks tab in
+Calendar (tasks by day, a task in a sheet, a tick the demo takes back) and Add
+to tasks from the message actions, as a sheet. `tests/e2e/tasks-demo.spec.js`
+walks the same steps in a browser.
 
 For the browsers, build the webmail, serve it, and open the tunnel:
 

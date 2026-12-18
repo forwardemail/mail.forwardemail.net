@@ -255,8 +255,13 @@ const data = {
 
   async buildICS(_ctx, events) {
     if (!Array.isArray(events)) return events.ical;
+    // Everything inside each object's VCALENDAR: its events, tasks and time
+    // zones. Taking only from the first VEVENT on left a task's whole
+    // VCALENDAR inside the reply's.
     const bodies = events.map((e) =>
-      e.ical.replace(/^[\s\S]*?(BEGIN:VEVENT)/, '$1').replace(/END:VCALENDAR\s*$/, ''),
+      e.ical
+        .replace(/^[\s\S]*?(BEGIN:(?:VEVENT|VTODO|VTIMEZONE))/, '$1')
+        .replace(/END:VCALENDAR\s*$/, ''),
     );
     return ['BEGIN:VCALENDAR', 'VERSION:2.0', ...bodies, 'END:VCALENDAR', ''].join('\r\n');
   },

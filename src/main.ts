@@ -920,6 +920,9 @@ function mountContacts() {
 const tasksRoot = document.querySelector('#tasks-root') as HTMLElement | null;
 function mountTasks() {
   if (!tasksRoot || tasksRoot.dataset.mounted) return;
+  // A phone or a narrow window shows tasks in Calendar and never this page.
+  // It is mounted on the next route change once the window is wide enough.
+  if (!tasksPageFits()) return;
   try {
     tasksRoot.dataset.mounted = '1';
     mount(Tasks, {
