@@ -9,7 +9,7 @@
     "tail": "wrangler tail"
   },
   "devDependencies": {
-    "wrangler": "^4.166.0"
+    "wrangler": "^4.172.1"
   },
   "pnpm": {
     "overrides": {
