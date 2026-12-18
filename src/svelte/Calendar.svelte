@@ -3,6 +3,7 @@
   import { isEdgeSwipeStart } from '../utils/mobile-edge-swipe';
   import { onMount, onDestroy, tick } from 'svelte';
   import { get, type Readable, type Unsubscriber } from 'svelte/store';
+  import { calendarDraft, takeCalendarDraft } from '../stores/calendarDraft';
   import { downloadFile } from '../utils/download';
   import { pickFiles } from '../utils/file-picker';
   import { openNativePicker } from '../utils/native-picker';
@@ -141,6 +142,10 @@
       applyCalendarHashSelection();
     };
     window.addEventListener('hashchange', handleHashChange);
+    // (when the calendars are already loaded; otherwise loading picks it up)
+    const draftUnsub = calendarDraft.subscribe((draft) => {
+      if (draft) queueMicrotask(applyEventDraft);
+    });
 
     // Account change subscription (replaced $effect to avoid loops)
     accountUnsub = currentAccount.subscribe((acct) => {
@@ -155,6 +160,7 @@
 
     return () => {
       window.removeEventListener('hashchange', handleHashChange);
+      draftUnsub();
     };
   });
 
@@ -673,7 +679,22 @@
     ) as Record<string, unknown> | undefined;
   };
 
+  // An event filled in elsewhere (stores/calendarDraft.ts), opened once a
+  // calendar can take it.
+  const applyEventDraft = () => {
+    if (!get(calendarDraft) || !activeCalendar()) return false;
+    const draft = takeCalendarDraft();
+    if (!draft) return false;
+    const start = new Date(draft.start);
+    openNewEvent(Number.isNaN(start.getTime()) ? new Date() : start);
+    if (!newEventModal) return false;
+    newEvent = { ...newEvent, title: draft.title, description: draft.description };
+    modalDirty = true;
+    return true;
+  };
+
   const applyCalendarHashSelection = () => {
+    if (applyEventDraft()) return true;
     // #tasks / #calendar deep-link to the corresponding tab. The Tasks
     // and Calendar shortcut icons in Mailbox push these hashes; we
     // listen on hashchange so in-page nav (calendar ↔ tasks) toggles
@@ -2152,6 +2173,7 @@
 
     if (!force && eventsScope === 'all') {
       applySelectedEvents();
+      applyEventDraft();
       return;
     }
 

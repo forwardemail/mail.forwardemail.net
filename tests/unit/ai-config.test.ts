@@ -69,7 +69,14 @@ describe('what is stored for an account', () => {
     expect(config.enabled).toBe(false);
     expect(config.provider).toBe('ollama');
     expect(config.baseUrl).toBe('http://localhost:11434/v1');
-    expect(config.features).toEqual({ compose: true, chat: true, autoDraft: false, voice: false });
+    expect(config.features).toEqual({
+      compose: true,
+      chat: true,
+      summary: true,
+      search: true,
+      autoDraft: false,
+      voice: false,
+    });
     expect(aiFeatureOn(ADA)).toBe(false);
     expect(getAiKey(ADA)).toBe('');
     expect(() => aiEndpoint(ADA)).toThrow(/Turn on/);
@@ -129,7 +136,14 @@ describe('what is stored for an account', () => {
     // Not a number: no limit, as when the field is left empty.
     expect(config.maxTokens).toBeNull();
     expect(config.systemPrompt).toHaveLength(4000);
-    expect(config.features).toEqual({ compose: false, chat: true, autoDraft: false, voice: false });
+    expect(config.features).toEqual({
+      compose: false,
+      chat: true,
+      summary: true,
+      search: true,
+      autoDraft: false,
+      voice: false,
+    });
 
     expect(normalizeAiConfig({ provider: 'no-such-provider' }).provider).toBe('ollama');
     const custom = normalizeAiConfig({ provider: 'custom', api: 'anthropic', auth: 'x-api-key' });

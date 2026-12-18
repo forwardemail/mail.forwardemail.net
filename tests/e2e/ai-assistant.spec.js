@@ -21,6 +21,18 @@ const MODEL = 'test-model';
 const compose = (page) => page.getByTestId('compose-modal');
 const settings = (page) => page.getByTestId('ai-settings');
 const editorOf = (page) => compose(page).locator('[contenteditable="true"]').first();
+const proposal = (page) => page.getByTestId('compose-ai-proposal');
+
+/**
+ * The message's own text. The assistant's proposal is drawn inside the
+ * editor but is not part of the message until it is kept, so it is left out.
+ */
+const messageText = (page) =>
+  editorOf(page).evaluate((element) => {
+    const copy = element.cloneNode(true);
+    copy.querySelectorAll('.fe-ai-new').forEach((node) => node.remove());
+    return copy.textContent;
+  });
 
 const sse = (...texts) =>
   `${texts
@@ -219,13 +231,16 @@ test.describe('setting up a provider', () => {
     await page.getByTestId('compose-ai-prompt').fill('ask Sam to move the meeting to Thursday');
     await page.getByTestId('compose-ai-draft').click();
 
-    // The draft is shown first; the message is untouched until it is accepted.
-    await expect(page.getByTestId('compose-ai-preview')).toHaveText(
-      'Hello Sam,\n\nCould we move the meeting to Thursday?',
-    );
-    await expect(editorOf(page)).not.toContainText('Hello Sam');
-    await page.getByTestId('compose-ai-accept').click();
+    // The draft is shown in the message as a proposal; the message itself is
+    // untouched until it is kept.
     await expect(page.getByTestId('compose-ai-panel')).toHaveCount(0);
+    await expect(proposal(page)).toContainText('Hello Sam,');
+    await expect(proposal(page)).toContainText('Could we move the meeting to Thursday?');
+    expect(await messageText(page)).not.toContain('Hello Sam');
+    await expect(page.getByTestId('compose-ai-accept')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(proposal(page)).toHaveCount(0);
+    await expect(page.getByTestId('compose-ai-review')).toHaveCount(0);
     await expect(editorOf(page)).toContainText('Hello Sam,');
     await expect(editorOf(page)).toContainText('Could we move the meeting to Thursday?');
 
@@ -388,27 +403,42 @@ test.describe('writing help in compose', () => {
     await enableAssistant(page);
   });
 
-  test('rewrites the selection only, and undo brings the original back', async ({ page }) => {
-    const requests = await mockProvider(page, () => ['The meeting is tomorrow.']);
-    await openNewMessage(page);
+  /** Type `text` and select `part` of it, as a person would with the mouse. */
+  async function typeAndSelect(page, text, part) {
     await editorOf(page).click();
-    await page.keyboard.type('Keep this. the meeting is tomorow. Keep that.');
-    // Select the middle sentence.
-    await page.evaluate(() => {
+    await page.keyboard.type(text);
+    await page.evaluate((wanted) => {
       const node = document.querySelector('.rich-editor .ProseMirror p').firstChild;
-      const start = node.textContent.indexOf('the meeting');
+      const start = node.textContent.indexOf(wanted);
       const range = document.createRange();
       range.setStart(node, start);
-      range.setEnd(node, start + 'the meeting is tomorow.'.length);
+      range.setEnd(node, start + wanted.length);
       const selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
-    });
+    }, part);
+  }
 
-    await page.keyboard.press('Control+j');
-    await expect(page.getByTestId('compose-ai-scope')).toContainText('the text you selected');
-    await page.getByTestId('compose-ai-fix').click();
-    await expect(page.getByTestId('compose-ai-preview')).toHaveText('The meeting is tomorrow.');
+  test('rewrites the selection from the menu over it, and undo brings the original back', async ({
+    page,
+  }) => {
+    const requests = await mockProvider(page, () => ['The meeting is tomorrow.']);
+    await openNewMessage(page);
+    await typeAndSelect(
+      page,
+      'Keep this. the meeting is tomorow. Keep that.',
+      'the meeting is tomorow.',
+    );
+
+    await page.getByTestId('compose-ai-sel-fix').click();
+    // The change is shown where it would go: the old words struck through,
+    // the new ones beside them. The message itself has not changed.
+    await expect(proposal(page)).toHaveText(/The meeting is tomorrow\./);
+    await expect(editorOf(page).locator('.fe-ai-old')).toHaveText('the meeting is tomorow.');
+    expect(await messageText(page)).toBe('Keep this. the meeting is tomorow. Keep that.');
+    await expect(page.getByTestId('compose-ai-label')).toHaveText('Corrected');
+    await expect(page.getByTestId('compose-ai-selection')).toHaveCount(0);
+
     await page.getByTestId('compose-ai-accept').click();
     await expect(editorOf(page)).toHaveText('Keep this. The meeting is tomorrow. Keep that.');
 
@@ -421,16 +451,88 @@ test.describe('writing help in compose', () => {
     await expect(editorOf(page)).toHaveText('Keep this. the meeting is tomorow. Keep that.');
   });
 
-  test('writes a subject from the message', async ({ page }) => {
+  test('a result can be asked for again, changed in words, or discarded with Esc', async ({
+    page,
+  }) => {
+    let answer = 0;
+    const requests = await mockProvider(page, () => [
+      ['Ciao a tutti.', 'Salve a tutti.', 'Buongiorno a tutti.'][answer++] || 'x',
+    ]);
+    await openNewMessage(page);
+    await typeAndSelect(page, 'Hello everyone. Keep.', 'Hello everyone.');
+    await page.getByTestId('compose-ai-sel-translate').click();
+    await page.getByRole('button', { name: 'Italiano' }).click();
+    await expect(proposal(page)).toHaveText(/Ciao a tutti\./);
+    await expect(page.getByTestId('compose-ai-label')).toHaveText('Translated to Italiano');
+    expect(requests.at(-1).body.messages.at(-1).content).toContain('into Italiano');
+
+    await page.getByTestId('compose-ai-retry').click();
+    await expect(proposal(page)).toHaveText(/Salve a tutti\./);
+    expect(requests.at(-1).body.messages).toEqual(requests.at(-2).body.messages);
+
+    await page.getByTestId('compose-ai-adjust').fill('more formal');
+    await page.getByTestId('compose-ai-adjust').press('Enter');
+    await expect(proposal(page)).toHaveText(/Buongiorno a tutti\./);
+    const revised = requests.at(-1).body.messages;
+    expect(revised.at(-2)).toMatchObject({ role: 'assistant', content: 'Salve a tutti.' });
+    expect(revised.at(-1).content).toContain('Change it: more formal.');
+
+    await page.keyboard.press('Escape');
+    await expect(proposal(page)).toHaveCount(0);
+    await expect(compose(page)).toBeVisible();
+    await expect(editorOf(page)).toHaveText('Hello everyone. Keep.');
+  });
+
+  test('writes lists from the model as lists', async ({ page }) => {
+    await mockProvider(page, () => ['Agenda:\n\n- **Budget**\n- Travel']);
+    await openNewMessage(page);
+    await page.getByTestId('compose-ai').click();
+    await page.getByTestId('compose-ai-prompt').fill('an agenda');
+    await page.getByTestId('compose-ai-draft').click();
+    await page.getByTestId('compose-ai-accept').click();
+    await expect(editorOf(page).locator('ul > li')).toHaveText(['Budget', 'Travel']);
+    await expect(editorOf(page).locator('li strong')).toHaveText('Budget');
+  });
+
+  test('suggests a subject from the message, set only when used', async ({ page }) => {
     await mockProvider(page, () => ['Subject: "Thursday meeting"']);
     await openNewMessage(page);
     await editorOf(page).click();
     await page.keyboard.type('Can we meet on Thursday at ten?');
-    await page.getByTestId('compose-ai').click();
-    await page.getByTestId('compose-ai-subject').click();
-    await page.getByTestId('compose-ai-accept').click();
+    await page.getByTestId('compose-ai-suggest-subject').click();
+    await expect(page.getByTestId('compose-ai-subject-text')).toHaveText('Thursday meeting');
+    await expect(compose(page).getByPlaceholder('Subject')).toHaveValue('');
+    await page.getByTestId('compose-ai-subject-use').click();
     await expect(compose(page).getByPlaceholder('Subject')).toHaveValue('Thursday meeting');
     await expect(editorOf(page)).toHaveText('Can we meet on Thursday at ten?');
+  });
+
+  test('a reply can be started in one click, and nothing is sent before it', async ({
+    page,
+  }, testInfo) => {
+    const requests = await mockProvider(page, () => ['Thanks, but I can not make it.']);
+    await navigateToMailbox(page);
+    await selectMessageBySubject(page, 'Welcome to Webmail');
+    await waitForReaderToOpen(page, testInfo);
+    await page.getByRole('button', { name: 'Message actions' }).first().click();
+    await page.getByTestId('action-menu-reply').click();
+    await expect(compose(page)).toBeVisible();
+
+    await expect(page.getByTestId('compose-ai-reply-chips')).toBeVisible();
+    expect(requests).toHaveLength(0);
+    await page.getByTestId('compose-ai-reply-decline').click();
+    await expect(proposal(page)).toHaveText(/Thanks, but I can not make it\./);
+    await expect(page.getByTestId('compose-ai-reply-chips')).toHaveCount(0);
+    const prompt = requests[0].body.messages.at(-1).content;
+    expect(prompt).toContain('Decline politely');
+    expect(prompt).toContain('<email>');
+
+    await page.getByTestId('compose-ai-accept').click();
+    // Above the quoted message, which is still there.
+    const text = await messageText(page);
+    expect(text.indexOf('Thanks, but I can not make it.')).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf('Thanks, but')).toBeLessThan(text.indexOf('wrote:'));
+    await expect(page.getByTestId('compose-ai-reply-chips')).toHaveCount(0);
   });
 
   test('a refused key is explained in the panel, and the message is untouched', async ({
@@ -446,6 +548,131 @@ test.describe('writing help in compose', () => {
     await expect(page.getByTestId('compose-ai-error')).toContainText('did not accept the API key');
     await expect(page.getByTestId('compose-ai-error')).not.toContainText('sk-test');
     await expect(editorOf(page)).toHaveText('My own words.');
+  });
+});
+
+test.describe('in the mailbox and the reader', () => {
+  /** A provider that answers with `reply(body)`, recording each request body. */
+  async function provider(page, reply) {
+    const bodies = [];
+    await page.route(`${BASE_URL}/chat/completions`, async (route) => {
+      const body = route.request().postDataJSON();
+      bodies.push(body);
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: sse(reply(body)),
+      });
+    });
+    return bodies;
+  }
+
+  test('summarizes the open message, links it, and hands a deadline to Calendar', async ({
+    page,
+  }, testInfo) => {
+    await enableAssistant(page);
+    await page.route('**/v1/calendars**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ Result: [{ id: 'default', name: 'My Calendar' }] }),
+      }),
+    );
+    await page.route('**/v1/calendar-events**', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '{"Result":[]}' }),
+    );
+    const bodies = await provider(page, () =>
+      JSON.stringify({
+        points: [{ text: 'The team welcomes you to the mocked inbox.', refs: [1] }],
+        needs: [{ text: 'Try the keyboard shortcuts', due: '2027-01-15T10:00' }],
+      }),
+    );
+    await navigateToMailbox(page);
+    await selectMessageBySubject(page, 'Welcome to Webmail');
+    await waitForReaderToOpen(page, testInfo);
+    // Nothing is sent until Summarize is pressed.
+    expect(bodies).toHaveLength(0);
+
+    await page.getByTestId('reader-ai-summarize').first().click();
+    const card = page.getByTestId('ai-summary');
+    await expect(card.getByTestId('ai-summary-points')).toContainText(
+      'The team welcomes you to the mocked inbox.',
+    );
+    await expect(card.locator('button.fe-cite')).toHaveText('1');
+    await expect(card.getByTestId('ai-summary-needs')).toContainText('Try the keyboard shortcuts');
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].messages[1].content).toContain('Welcome to Webmail');
+
+    // Shown again without asking again.
+    await page.getByTestId('ai-summary-close').click();
+    await expect(card).toHaveCount(0);
+    await page.getByTestId('reader-ai-summarize').first().click();
+    await expect(card.getByTestId('ai-summary-points')).toBeVisible();
+    expect(bodies).toHaveLength(1);
+
+    await card.getByTestId('ai-summary-calendar').click();
+    await expect(page).toHaveURL(/\/calendar/);
+    await expect(page.locator('#event-title')).toHaveValue('Try the keyboard shortcuts');
+    // The text of the mail stays out of the address bar.
+    expect(page.url()).not.toContain('keyboard');
+  });
+
+  test('turns a question into a search the user can see and undo', async ({ page }) => {
+    await enableAssistant(page);
+    const bodies = await provider(page, () => 'from:team');
+    await navigateToMailbox(page);
+    await expect(page.locator('[data-conversation-row]').first()).toBeVisible({ timeout: 15_000 });
+
+    const box = page.locator('.fe-search-field input[type="search"]').first();
+    await box.fill('mail from the team');
+    expect(bodies).toHaveLength(0);
+    await page.getByTestId('search-ai').first().click();
+    await expect(box).toHaveValue('from:team');
+    await expect(page.getByTestId('search-ai-hint').first()).toContainText('mail from the team');
+    // Only the words typed went to the provider.
+    expect(bodies[0].messages.at(-1).content).toMatch(/Question: mail from the team$/);
+    await expect(
+      page.locator('[data-conversation-row]', { hasText: 'Welcome to Webmail' }),
+    ).toBeVisible();
+    await expect(
+      page.locator('[data-conversation-row]', { hasText: 'Starred important message' }),
+    ).toHaveCount(0);
+
+    await page.getByTestId('search-ai-as-typed').first().click();
+    await expect(box).toHaveValue('mail from the team');
+    await expect(page.getByTestId('search-ai-hint')).toHaveCount(0);
+  });
+
+  test('sorts unread mail, and marks a group read only when asked', async ({ page }) => {
+    await enableAssistant(page);
+    const bodies = await provider(page, (body) => {
+      const list = body.messages.at(-1).content;
+      const n = (subject) =>
+        Number(list.match(new RegExp(`(\\d+)\\. <email>From: [^\\n]*\\nSubject: ${subject}`))[1]);
+      return JSON.stringify({
+        items: [
+          { n: n('Starred important message'), group: 'reply', line: 'Boss wants a review' },
+          { n: n('Welcome to Webmail'), group: 'bulk', line: 'Welcome note' },
+        ],
+      });
+    });
+    await navigateToMailbox(page);
+    await expect(page.locator('[data-conversation-row]').first()).toBeVisible({ timeout: 15_000 });
+
+    await page.getByTestId('ai-catch-up-button').first().click();
+    const panel = page.getByTestId('ai-catch-up');
+    await expect(panel.getByTestId('ai-catch-up-reply')).toContainText('Boss wants a review');
+    await expect(panel.getByTestId('ai-catch-up-bulk')).toContainText('Welcome note');
+    // Only unread mail, and no message bodies.
+    const sentList = bodies[0].messages.at(-1).content;
+    expect(sentList).not.toContain('Your calendar invite');
+    expect(sentList).not.toContain('Use keyboard shortcuts');
+
+    await panel.getByTestId('ai-catch-up-bulk').getByTestId('ai-catch-up-read').click();
+    await expect(
+      panel.getByTestId('ai-catch-up-bulk').getByTestId('ai-catch-up-result'),
+    ).toHaveText('Marked as read: 1 message.');
+    expect(bodies).toHaveLength(1);
   });
 });
 
@@ -486,7 +713,8 @@ test.describe('the chat panel', () => {
     const panel = page.getByTestId('ai-chat-panel');
     await expect(panel).toBeVisible();
     await expect(page.getByTestId('ai-chat-notice')).toContainText('ai.example.test');
-    await expect(page.getByTestId('ai-chat-notice')).toContainText('cannot send, move or delete');
+    await expect(page.getByTestId('ai-chat-notice')).toContainText('only when you confirm');
+    await expect(page.getByTestId('ai-chat-notice')).toContainText('cannot send or delete');
     await expect(page.getByTestId('ai-chat-input')).toBeFocused();
 
     // The search index fills in the background after the mailbox loads, so
@@ -508,12 +736,14 @@ test.describe('the chat panel', () => {
     }).toPass({ timeout: 20_000 });
 
     await expect(page.getByTestId('ai-chat-user')).toHaveText(/What did the team write to me\?/);
-    // The model was offered tools that read, and nothing else.
+    // The model was offered tools that read, and one that only shows the
+    // user a change to confirm.
     expect(requests[0].tools.map((tool) => tool.function.name)).toEqual([
       'search_messages',
       'get_message',
       'summarize_thread',
       'list_folders',
+      'propose_action',
     ]);
     expect(requests[0].messages[0].content).toContain(ACCOUNT);
     // What the search found went to the model as data, with ids to read more.
@@ -533,6 +763,99 @@ test.describe('the chat panel', () => {
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
     await expect(page.getByTestId('ai-chat-button')).toBeFocused();
+  });
+
+  /**
+   * A provider that searches first, then answers with what `answer(found)`
+   * returns: an SSE body, given the results of the search.
+   */
+  async function searchThen(page, answer) {
+    await page.route(`${BASE_URL}/chat/completions`, async (route) => {
+      const body = route.request().postDataJSON();
+      const last = body.messages.at(-1);
+      // (a tool result is told apart by what it holds: it carries no name)
+      const result = last.role === 'tool' ? JSON.parse(last.content) : null;
+      const reply = result?.results
+        ? answer(result.results)
+        : result
+          ? sse('Done.')
+          : toolCall('search_messages', { query: 'Welcome' });
+      await route.fulfill({ status: 200, contentType: 'text/event-stream', body: reply });
+    });
+  }
+
+  async function askUntilFound(page, question, expectation) {
+    await expect(async () => {
+      await page
+        .getByTestId('ai-chat-clear')
+        .click({ timeout: 1000 })
+        .catch(() => {});
+      await page.getByTestId('ai-chat-input').fill(question);
+      await page.getByTestId('ai-chat-input').press('Enter');
+      await expectation();
+    }).toPass({ timeout: 20_000 });
+  }
+
+  test('links an answer to the message it came from, and opens it', async ({ page }) => {
+    await enableAssistant(page);
+    await searchThen(page, (found) => {
+      const welcome = found.find((r) => r.subject === 'Welcome to Webmail');
+      return welcome ? sse(`The team **welcomed** you [${welcome.ref}].`) : sse('Nothing found.');
+    });
+    await navigateToMailbox(page);
+    await expect(page.locator('[data-conversation-row]').first()).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId('ai-chat-button').click();
+    await expect(page.getByTestId('ai-chat-suggestions')).toBeVisible();
+
+    await askUntilFound(page, 'What did the team send?', () =>
+      expect(page.getByTestId('ai-chat-source')).toHaveCount(1, { timeout: 2000 }),
+    );
+    const answer = page.getByTestId('ai-chat-assistant').last();
+    await expect(answer.locator('strong')).toHaveText('welcomed');
+    await expect(page.getByTestId('ai-chat-source')).toContainText('Welcome to Webmail');
+
+    await answer.locator('button.fe-cite').click();
+    await expect(page.locator('.fe-reader').getByText('Welcome to Webmail').first()).toBeVisible();
+    // With the message open, the chat offers to ask about it.
+    await expect(page.getByTestId('ai-chat-focus')).toContainText('Welcome to Webmail');
+  });
+
+  test('archives what it suggested only after Confirm', async ({ page }) => {
+    await enableAssistant(page);
+    let proposed = 0;
+    await page.route(`${BASE_URL}/chat/completions`, async (route) => {
+      const body = route.request().postDataJSON();
+      const last = body.messages.at(-1);
+      const result = last.role === 'tool' ? JSON.parse(last.content) : null;
+      let reply;
+      if (!result) reply = toolCall('search_messages', { query: 'Welcome' });
+      else if (result.results) {
+        const welcome = result.results.find((r) => r.subject === 'Welcome to Webmail');
+        reply = welcome
+          ? toolCall('propose_action', { action: 'archive', ids: [welcome.id], reason: 'read' })
+          : sse('Nothing found.');
+      } else {
+        proposed += 1;
+        reply = sse('I suggest archiving the welcome message.');
+      }
+      await route.fulfill({ status: 200, contentType: 'text/event-stream', body: reply });
+    });
+    await navigateToMailbox(page);
+    const welcomeRow = page.locator('[data-conversation-row]', { hasText: 'Welcome to Webmail' });
+    await expect(welcomeRow).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId('ai-chat-button').click();
+
+    await askUntilFound(page, 'Archive the welcome message', () =>
+      expect(page.getByTestId('ai-chat-action')).toBeVisible({ timeout: 2000 }),
+    );
+    expect(proposed).toBeGreaterThan(0);
+    await expect(page.getByTestId('ai-chat-action')).toContainText('Archive 1 message');
+    // Suggested, not done.
+    await expect(welcomeRow).toBeVisible();
+
+    await page.getByTestId('ai-chat-action-confirm').click();
+    await expect(page.getByTestId('ai-chat-action-result')).toHaveText('Archived: 1 message.');
+    await expect(welcomeRow).toHaveCount(0);
   });
 
   test('is not there when the chat is switched off for the account', async ({ page }) => {
@@ -654,23 +977,27 @@ test.describe('a model on this computer', () => {
     await page.getByTestId('compose-ai-draft').click();
 
     // The first words arrive (straight from 127.0.0.1, which the page's
-    // Content-Security-Policy allows), and the model is still writing.
-    await expect(page.getByTestId('compose-ai-preview')).toHaveText('Dear Sam,');
+    // Content-Security-Policy allows) and show in the message, while the
+    // model is still writing.
+    await expect(proposal(page)).toHaveText(/Dear Sam,/);
     await expect(page.getByTestId('compose-ai-cancel')).toBeVisible();
     await page.getByTestId('compose-ai-cancel').click();
 
     // The server sees the connection close.
     await closed;
     await expect(page.getByTestId('compose-ai-cancel')).toHaveCount(0);
-    await expect(editorOf(page)).toHaveText('My notes so far.');
-    // What had arrived can be discarded (or taken), and the panel is usable again.
+    expect(await messageText(page)).toBe('My notes so far.');
+    // What had arrived can be discarded (or kept), and the assistant is usable again.
     await page.getByTestId('compose-ai-discard').click();
-    await expect(page.getByTestId('compose-ai-preview')).toHaveCount(0);
-    await expect(page.getByTestId('compose-ai-draft')).toBeEnabled();
+    await expect(proposal(page)).toHaveCount(0);
     await expect(editorOf(page)).toHaveText('My notes so far.');
+    await page.getByTestId('compose-ai').click();
+    await expect(page.getByTestId('compose-ai-draft')).toBeEnabled();
   });
 
-  test('closing the panel stops the request too', async ({ page }) => {
+  test('Esc stops the request, and Esc again drops what came, leaving compose open', async ({
+    page,
+  }) => {
     await enableAssistant(page, {
       key: '',
       config: { provider: 'ollama', baseUrl, model: 'local-model' },
@@ -679,10 +1006,12 @@ test.describe('a model on this computer', () => {
     await page.getByTestId('compose-ai').click();
     await page.getByTestId('compose-ai-prompt').fill('anything');
     await page.getByTestId('compose-ai-draft').click();
-    await expect(page.getByTestId('compose-ai-preview')).toHaveText('Dear Sam,');
+    await expect(proposal(page)).toHaveText(/Dear Sam,/);
     await page.keyboard.press('Escape');
     await closed;
-    await expect(page.getByTestId('compose-ai-panel')).toHaveCount(0);
+    await expect(page.getByTestId('compose-ai-discard')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(proposal(page)).toHaveCount(0);
     await expect(compose(page)).toBeVisible();
   });
 });

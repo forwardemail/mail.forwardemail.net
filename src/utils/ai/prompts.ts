@@ -30,7 +30,8 @@ export const UNTRUSTED_EMAIL_RULE =
 
 const WRITING_RULES = [
   'You help write email inside a mail app.',
-  'Reply with only the text asked for: no preamble, no explanation, no quotation marks around it, no Markdown.',
+  'Reply with only the text asked for: no preamble, no explanation, no quotation marks around it.',
+  'Write plain paragraphs. Use a list ("- " at the start of each line) or **bold** only where the text really needs one; never headings, tables, links or code blocks.',
   'Do not add a subject line unless asked for one, and do not add a signature or a name at the end: the app adds the signature.',
   'Write in the language of the text you are given, or of the request when there is no text.',
   UNTRUSTED_EMAIL_RULE,
@@ -44,7 +45,78 @@ export const systemMessage = (rules: string, systemPrompt = ''): AiMessage => ({
 });
 
 export type ComposeAction =
-  'draft' | 'reply' | 'improve' | 'shorten' | 'expand' | 'fix' | 'subject';
+  | 'draft'
+  | 'reply'
+  | 'improve'
+  | 'shorten'
+  | 'expand'
+  | 'fix'
+  | 'rewrite'
+  | 'tone'
+  | 'translate'
+  | 'subject';
+
+export type ComposeTone = 'friendly' | 'formal' | 'direct' | 'confident';
+
+export const COMPOSE_TONES: { id: ComposeTone; label: string; done: string; ask: string }[] = [
+  {
+    id: 'friendly',
+    label: 'Friendlier',
+    done: 'Made friendlier',
+    ask: 'Make this text warmer and friendlier.',
+  },
+  {
+    id: 'formal',
+    label: 'More formal',
+    done: 'Made more formal',
+    ask: 'Make this text more formal and polite.',
+  },
+  {
+    id: 'direct',
+    label: 'More direct',
+    done: 'Made more direct',
+    ask: 'Make this text more direct: lead with the point, drop hedging.',
+  },
+  {
+    id: 'confident',
+    label: 'More confident',
+    done: 'Made more confident',
+    ask: 'Make this text sound more confident and less apologetic.',
+  },
+];
+
+/** Languages offered by Translate, by their own names. Any other can be asked for in words. */
+export const TRANSLATE_LANGUAGES = [
+  'English',
+  'Español',
+  'Français',
+  'Deutsch',
+  'Italiano',
+  'Português',
+  'Nederlands',
+  'Polski',
+  '日本語',
+  '中文',
+];
+
+/**
+ * What a reply can be asked to do in one click. These are the same for every
+ * message, so offering them sends nothing anywhere; only the one picked does.
+ */
+export const REPLY_INTENTS: { id: string; label: string; prompt: string }[] = [
+  { id: 'agree', label: 'Agree', prompt: 'Agree, or accept what is asked, warmly and briefly.' },
+  {
+    id: 'decline',
+    label: 'Decline politely',
+    prompt: 'Decline politely and briefly, without making up a reason.',
+  },
+  {
+    id: 'details',
+    label: 'Ask for details',
+    prompt: 'Ask for the details needed before answering properly.',
+  },
+  { id: 'thanks', label: 'Say thanks', prompt: 'Thank them briefly.' },
+];
 
 export const COMPOSE_ACTIONS: { id: ComposeAction; label: string; needsText: boolean }[] = [
   { id: 'improve', label: 'Improve', needsText: true },
@@ -59,6 +131,7 @@ const REWRITES: Record<string, string> = {
   shorten: 'Make this text shorter. Keep what matters and the tone.',
   expand: 'Expand this text with more detail. Keep its meaning and tone, and invent no facts.',
   fix: 'Correct the spelling, grammar and punctuation of this text. Change nothing else.',
+  rewrite: 'Rewrite this text as asked below. Keep everything the request does not ask to change.',
 };
 
 export interface ComposeRequest {
@@ -72,6 +145,9 @@ export interface ComposeRequest {
   subject?: string;
   to?: string[];
   systemPrompt?: string;
+  tone?: ComposeTone;
+  /** The language to translate into, by name. */
+  language?: string;
 }
 
 export function composeMessages(request: ComposeRequest): AiMessage[] {
@@ -97,6 +173,21 @@ export function composeMessages(request: ComposeRequest): AiMessage[] {
       'Write one subject line for this email, in at most ten words. Reply with the subject alone.',
       fence('draft', text),
     );
+  } else if (action === 'tone') {
+    const tone = COMPOSE_TONES.find((t) => t.id === request.tone) || COMPOSE_TONES[0];
+    lines.push(`${tone.ask} Keep its meaning and its language, and invent no facts.`);
+    if (prompt) lines.push(`Also: ${prompt}`);
+    lines.push(fence('draft', text));
+  } else if (action === 'translate') {
+    const language = String(request.language || 'English').slice(0, 60);
+    lines.push(
+      `Translate this text into ${language}. Keep its meaning, tone and layout. Names, addresses and numbers stay as they are.`,
+    );
+    if (prompt) lines.push(`Also: ${prompt}`);
+    lines.push(fence('draft', text));
+  } else if (action === 'rewrite') {
+    lines.push(REWRITES.rewrite, `What to change: ${prompt || 'make it better'}`);
+    lines.push(fence('draft', text));
   } else {
     lines.push(REWRITES[action]);
     if (prompt) lines.push(`Also: ${prompt}`);
@@ -106,6 +197,58 @@ export function composeMessages(request: ComposeRequest): AiMessage[] {
     systemMessage(WRITING_RULES, systemPrompt),
     { role: 'user', content: lines.join('\n\n') },
   ];
+}
+
+/**
+ * Ask for another version of what the model just wrote: the same request,
+ * its answer, and what to change.
+ */
+export function reviseMessages(
+  request: AiMessage[],
+  previous: string,
+  instruction: string,
+): AiMessage[] {
+  const asked = instruction.trim().slice(0, 500);
+  const change = asked
+    ? `Change it: ${asked}${/[.!?]$/.test(asked) ? '' : '.'}`
+    : 'Write a different version.';
+  return [
+    ...request,
+    { role: 'assistant', content: previous },
+    {
+      role: 'user',
+      content: `${change} Reply with the whole new text only, under the same rules.`,
+    },
+  ];
+}
+
+/** Past-tense label for a finished result, as the review bar shows it. */
+export function resultLabel(
+  action: ComposeAction,
+  options: { tone?: ComposeTone; language?: string } = {},
+): string {
+  switch (action) {
+    case 'improve':
+      return 'Improved';
+    case 'shorten':
+      return 'Shortened';
+    case 'expand':
+      return 'Expanded';
+    case 'fix':
+      return 'Corrected';
+    case 'rewrite':
+      return 'Rewritten';
+    case 'tone':
+      return (COMPOSE_TONES.find((t) => t.id === options.tone) || COMPOSE_TONES[0]).done;
+    case 'translate':
+      return `Translated to ${options.language || 'English'}`;
+    case 'subject':
+      return 'Subject';
+    case 'reply':
+      return 'Reply';
+    default:
+      return 'Draft';
+  }
 }
 
 /** Tidy what a model returns despite the rules: code fences, a "Subject:" label. */

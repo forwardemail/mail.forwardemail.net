@@ -3,8 +3,10 @@
  *
  * The rule is that the user's text is never lost: the assistant's text goes
  * in as a single change that one undo takes back, a replacement only happens
- * when the message is still exactly what the assistant was shown, and the
+ * when the text it replaces is still what the assistant was shown, and the
  * quoted original and the signature are never part of what is replaced.
+ * In the rich editor the change is made by ai-review.ts, from the range
+ * proposalRange() gives; the plain-text field is written here.
  */
 import type { Editor } from '@tiptap/core';
 import { htmlToPlainText } from '../sanitize.js';
@@ -37,19 +39,6 @@ const decodeRaw = (raw: string): string => {
     return '';
   }
 };
-
-const escapeHtml = (value: string) =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-/** Plain text as editor paragraphs. The text is escaped: none of it is markup. */
-export function textToEditorHtml(text: string): string {
-  return String(text || '')
-    .replace(/\r\n?/g, '\n')
-    .trim()
-    .split(/\n{2,}/)
-    .map((block) => `<p>${escapeHtml(block).replace(/\n/g, '<br>')}</p>`)
-    .join('');
-}
 
 // ── Rich text ────────────────────────────────────────────────────────────
 
@@ -98,50 +87,69 @@ export function readEditor(editor: Editor): EditorSnapshot {
 }
 
 /**
- * Put the assistant's text in the editor as one undoable change.
- * Returns 'replaced' when it took the place of the text it was made from,
- * and 'inserted' when it was added and nothing was removed.
+ * The part of the message a proposal takes the place of: the selection, the
+ * user's own text, or (for new text) an empty range where it goes in.
  */
-export function applyToEditor(
-  editor: Editor,
+export function proposalRange(
   snapshot: EditorSnapshot,
-  text: string,
   target: ApplyTarget,
-): 'replaced' | 'inserted' {
-  const html = textToEditorHtml(text);
-  const { doc, selection } = editor.state;
-  // (a snapshot of the plain text field, taken before a switch to rich text, is not a doc)
-  const seen = typeof snapshot.seen === 'object' ? (snapshot.seen as typeof doc) : null;
-  const unchanged = seen !== null && doc.eq(seen);
-  const { own } = snapshot;
-  const hasMoreBelow = seen !== null && own.to < seen.content.size;
+): { from: number; to: number } {
+  const { own, selection } = snapshot;
+  if (target === 'selection' && selection.text) return { from: selection.from, to: selection.to };
+  if (target === 'own' || !own.text) return { from: 0, to: own.to };
+  const caret = selection.to;
+  return caret <= own.to ? { from: caret, to: caret } : { from: own.to, to: own.to };
+}
 
-  let range: { from: number; to: number };
-  let replaced = false;
-  // One paragraph goes into the sentence it belongs to instead of splitting it.
-  const inline =
-    /^<p>[^]*<\/p>$/.test(html) && html.indexOf('<p>', 1) === -1 ? html.slice(3, -4) : html;
-  let content = html;
-  if (!unchanged) {
-    // The message was edited while the assistant wrote. Add, never replace.
-    range = { from: selection.to, to: selection.to };
-  } else if (target === 'selection' && snapshot.selection.text) {
-    range = { from: snapshot.selection.from, to: snapshot.selection.to };
-    replaced = true;
-    content = inline;
-  } else if (target === 'own' || !own.text) {
-    // Whole blocks, from the top to just above the signature or the quote,
-    // with a blank line kept between the new text and what is under it.
-    range = { from: 0, to: own.to };
-    replaced = Boolean(own.text);
-    if (hasMoreBelow) content = `${html}<p></p>`;
-  } else {
-    const caret = snapshot.selection.to;
-    range = caret <= own.to ? { from: caret, to: caret } : { from: own.to, to: own.to };
-    if (caret <= own.to) content = inline;
+/**
+ * Where the user's own text ends: the position of the signature, the quote
+ * or its "wrote:" line, or the end of the document. Reads the top level
+ * only and decodes nothing, so it is cheap enough to run on every change.
+ */
+export function editorOwnEnd(editor: Editor): number {
+  const { doc } = editor.state;
+  let end = doc.content.size;
+  let found = false;
+  doc.forEach((node, offset) => {
+    if (found) return;
+    const name = node.type.name;
+    const isQuote = name === 'rawHtmlQuote' || name === 'blockquote';
+    const isSignature =
+      name === 'paragraph' &&
+      SIGNATURE_LINE.test(node.firstChild?.text || '') &&
+      (node.childCount === 1 || node.child(1).type.name === 'hardBreak');
+    if (
+      isQuote ||
+      isSignature ||
+      (name === 'paragraph' && ATTRIBUTION_LINE.test(node.textContent))
+    ) {
+      found = true;
+      end = offset;
+    }
+  });
+  return end;
+}
+
+/** Whether nothing is written above the signature and the quote. */
+export function editorOwnTextEmpty(editor: Editor): boolean {
+  const end = editorOwnEnd(editor);
+  const { doc } = editor.state;
+  if (doc.textBetween(0, end, '\n', '\n').trim()) return false;
+  let picture = false;
+  doc.nodesBetween(0, end, (node) => {
+    if (node.type.name === 'image') picture = true;
+    return !picture;
+  });
+  return !picture;
+}
+
+export function textareaOwnTextEmpty(element: HTMLTextAreaElement): boolean {
+  for (const line of element.value.split('\n')) {
+    if (SIGNATURE_LINE.test(line) || line.startsWith('>') || ATTRIBUTION_LINE.test(line))
+      return true;
+    if (line.trim()) return false;
   }
-  editor.chain().focus().insertContentAt(range, content).run();
-  return replaced ? 'replaced' : 'inserted';
+  return true;
 }
 
 // ── Plain text ───────────────────────────────────────────────────────────

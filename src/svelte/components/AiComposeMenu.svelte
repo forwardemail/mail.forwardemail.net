@@ -1,12 +1,13 @@
 <script lang="ts">
   /**
-   * The AI Assistant in the message editor: a sparkles button that opens a
-   * small panel to draft from a prompt or to rework what is written.
+   * The AI Assistant in the message editor: a sparkles button (Ctrl+J) that
+   * opens a small panel to draft from a prompt, rework what is written or
+   * the selection, change its tone or translate it.
    *
    * Rendered only when the assistant's compose help is on for the account
-   * the message is written from. What the model writes streams into a
-   * preview, as text, and reaches the message only when the user accepts
-   * it. Closing the panel, or Cancel, stops the request.
+   * the message is written from. In the rich editor the result is written
+   * into the message as a proposal to keep or drop (AiReviewBar); in plain
+   * text it is shown here. Either way nothing changes until it is accepted.
    */
   import { Button } from '$lib/components/ui/button';
   import { Textarea } from '$lib/components/ui/textarea';
@@ -16,36 +17,30 @@
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import { onDestroy, untrack } from 'svelte';
   import { withFixedShortcut } from '../../stores/shortcutTooltips';
-  import { AiError, chat, isAiAbort } from '../../utils/ai/client';
-  import type { ApplyTarget, EditorSnapshot } from '../../utils/ai/compose-edit';
-  import { aiConfigVersion, aiEndpoint, aiFeatureOn, loadAiConfig } from '../../utils/ai/config';
+  import type { ComposeAi, ComposeContext } from '../../utils/ai/compose-session';
+  import { aiConfigVersion, aiDestinationLabel, aiFeatureOn } from '../../utils/ai/config';
+  import { markdownToPlain } from '../../utils/ai/format';
   import {
     COMPOSE_ACTIONS,
-    cleanOutput,
-    composeMessages,
+    COMPOSE_TONES,
+    TRANSLATE_LANGUAGES,
     estimateTokens,
     type ComposeAction,
+    type ComposeTone,
   } from '../../utils/ai/prompts';
   import { startDictation, voiceSupported, type Dictation } from '../../utils/ai/voice';
 
-  interface Context {
-    snapshot: EditorSnapshot;
-    subject: string;
-    to: string[];
-    isReply: boolean;
-  }
-
   interface Props {
     account: string;
-    open?: boolean;
+    session: ComposeAi;
     /** The message as it is now, or null while the editor is not ready. */
-    read: () => Context | null;
-    apply: (snapshot: EditorSnapshot, text: string, target: ApplyTarget) => 'replaced' | 'inserted';
-    setSubject: (subject: string) => void;
-    onToast?: (message: string, type?: string) => void;
+    read: () => ComposeContext | null;
   }
 
-  let { account, open = $bindable(false), read, apply, setSubject, onToast }: Props = $props();
+  let { account, session, read }: Props = $props();
+
+  const ai = $derived(session.state);
+  const panelOpen = $derived(session.panelOpen);
 
   const enabled = $derived.by(() => {
     void $aiConfigVersion;
@@ -55,15 +50,16 @@
     void $aiConfigVersion;
     return voiceSupported() && aiFeatureOn(account, 'voice');
   });
+  const destination = $derived.by(() => {
+    void $aiConfigVersion;
+    return enabled ? aiDestinationLabel(account) : '';
+  });
 
   let prompt = $state('');
-  let context = $state.raw<Context | null>(null);
-  let running = $state<ComposeAction | null>(null);
-  let finished = $state<ComposeAction | null>(null);
-  let output = $state('');
-  let error = $state('');
+  let instruction = $state('');
+  let context = $state.raw<ComposeContext | null>(null);
+  let dictationError = $state('');
   let listening = $state(false);
-  let controller: AbortController | null = null;
   let dictation: Dictation | null = null;
   let promptEl = $state<HTMLTextAreaElement | null>(null);
   let anchor = $state<HTMLElement | null>(null);
@@ -79,114 +75,52 @@
         ? 'Works on what you wrote, not on the quoted message or your signature.'
         : 'Nothing is written yet.',
   );
+  const primary = $derived<ComposeAction>(selected ? 'rewrite' : quoted ? 'reply' : 'draft');
+  const primaryLabel = $derived(
+    primary === 'rewrite' ? 'Rewrite selection' : primary === 'reply' ? 'Write reply' : 'Draft',
+  );
+  const busy = $derived($ai.status === 'running');
+  const inPanel = $derived($ai.where === 'panel' && $ai.status !== 'idle');
 
-  const stop = () => {
-    controller?.abort();
-    controller = null;
+  const stopDictation = () => {
     dictation?.stop();
     dictation = null;
     listening = false;
   };
 
-  const reset = () => {
-    stop();
-    running = null;
-    finished = null;
-    output = '';
-    error = '';
-  };
-
-  // Opening reads the message once; closing stops whatever is running.
+  // Opening reads the message once; closing stops dictation.
   $effect(() => {
-    if (open) {
+    if ($panelOpen) {
       // (untracked: typing in the message must not run this again)
       context = untrack(read);
+      dictationError = '';
       queueMicrotask(() => promptEl?.focus());
     } else {
-      untrack(reset);
+      untrack(stopDictation);
     }
   });
 
   // The panel belongs to one account's assistant.
   $effect(() => {
     void account;
-    if (!enabled) open = false;
+    if (!enabled) untrack(() => session.setPanelOpen(false));
   });
 
-  onDestroy(stop);
+  onDestroy(stopDictation);
 
-  const run = async (action: ComposeAction) => {
-    if (running) return;
+  const run = (action: ComposeAction, options: { tone?: ComposeTone; language?: string } = {}) => {
+    if (busy) return;
     // Read again: the selection may have moved since the panel opened.
     context = read() || context;
-    if (!context) return;
-    reset();
-    const text = context.snapshot.selection.text || context.snapshot.own.text;
-    const request = new AbortController();
-    controller = request;
-    running = action;
-    try {
-      const result = await chat(
-        aiEndpoint(account),
-        composeMessages({
-          action,
-          prompt,
-          text,
-          quoted: action === 'reply' ? context.snapshot.quoted : '',
-          subject: context.subject,
-          to: context.to,
-          systemPrompt: loadAiConfig(account).systemPrompt,
-        }),
-        {
-          signal: request.signal,
-          onText: (piece) => {
-            if (controller === request) output += piece;
-          },
-        },
-      );
-      if (controller !== request) return;
-      output = cleanOutput(result.text, action);
-      if (output) finished = action;
-      else error = 'The model returned nothing. Try again, or try another model.';
-    } catch (err) {
-      if (controller !== request && !isAiAbort(err)) return;
-      // Cancelled: what arrived so far stays in the preview, for the user to take or leave.
-      if (isAiAbort(err)) {
-        output = cleanOutput(output, action);
-        if (output) finished = action;
-      } else {
-        error = err instanceof AiError ? err.message : 'Something went wrong. Try again.';
-      }
-    } finally {
-      if (controller === request) controller = null;
-      if (running === action) running = null;
-    }
+    stopDictation();
+    if (action === 'subject') session.setPanelOpen(false);
+    void session.run(action, { prompt, ...options });
   };
 
-  const cancel = () => {
-    controller?.abort();
-  };
-
-  const accept = () => {
-    if (!context || !finished || !output) return;
-    if (finished === 'subject') {
-      setSubject(output);
-    } else {
-      const rewrite = finished !== 'draft' && finished !== 'reply';
-      const target: ApplyTarget = !rewrite
-        ? 'insert'
-        : context.snapshot.selection.text
-          ? 'selection'
-          : 'own';
-      const result = apply(context.snapshot, output, target);
-      if (rewrite && result === 'inserted') {
-        onToast?.(
-          'The message changed while the assistant was writing, so its text was added instead of replacing yours',
-          'info',
-        );
-      }
-    }
-    open = false;
+  const submit = () => {
+    if (primary === 'draft' && !prompt.trim()) return;
+    if (primary === 'rewrite' && !prompt.trim()) return;
+    run(primary);
   };
 
   const dictate = () => {
@@ -202,21 +136,29 @@
       onEnd: (failure) => {
         listening = false;
         dictation = null;
-        if (failure) error = failure;
+        if (failure) dictationError = failure;
         promptEl?.focus();
       },
     });
     listening = dictation !== null;
   };
 
-  const primary = $derived<ComposeAction>(quoted ? 'reply' : 'draft');
-  const acceptLabel = $derived(
-    finished === 'subject'
-      ? 'Use as subject'
-      : finished === 'draft' || finished === 'reply'
-        ? 'Insert'
-        : 'Replace',
-  );
+  const pick = (event: Event, apply: (value: string) => void) => {
+    const select = event.currentTarget as HTMLSelectElement;
+    const value = select.value;
+    select.value = '';
+    if (value) apply(value);
+  };
+
+  const adjust = (value: string) => {
+    const text = value.trim();
+    if (!text) return;
+    instruction = '';
+    void session.adjust(text);
+  };
+
+  const selectClass =
+    'h-8 border border-input bg-background px-2 text-sm disabled:opacity-50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50';
 </script>
 
 {#if enabled}
@@ -226,11 +168,11 @@
         <Button
           variant="ghost"
           size="icon"
-          class={open ? 'bg-accent' : ''}
+          class={$panelOpen ? 'bg-accent' : ''}
           aria-label="AI Assistant"
           aria-haspopup="dialog"
-          aria-expanded={open}
-          onclick={() => (open = !open)}
+          aria-expanded={$panelOpen}
+          onclick={() => session.setPanelOpen(!$panelOpen)}
           data-testid="compose-ai"
         >
           <Sparkles class="h-4 w-4" />
@@ -239,9 +181,9 @@
       <Tooltip.Content><p>{$withFixedShortcut('AI Assistant', 'ctrl+j')}</p></Tooltip.Content>
     </Tooltip.Root>
   </div>
-  <Popover.Root bind:open>
+  <Popover.Root open={$panelOpen} onOpenChange={(value) => session.setPanelOpen(value)}>
     <Popover.Content
-      class="z-[10000] w-[24rem] max-w-[calc(100vw-1.5rem)] space-y-3"
+      class="z-[10000] w-[26rem] max-w-[calc(100vw-1.5rem)] space-y-3"
       align="start"
       side="top"
       customAnchor={anchor}
@@ -256,23 +198,29 @@
         class="space-y-2"
         onsubmit={(event) => {
           event.preventDefault();
-          if (prompt.trim() || primary === 'reply') void run(primary);
+          submit();
         }}
       >
         <label class="text-sm font-medium" for="compose-ai-prompt">
-          {primary === 'reply' ? 'What should the reply say?' : 'What should the message say?'}
+          {primary === 'rewrite'
+            ? 'What should change in the selected text?'
+            : primary === 'reply'
+              ? 'What should the reply say?'
+              : 'What should the message say?'}
         </label>
         <div class="flex items-start gap-2">
           <Textarea
             id="compose-ai-prompt"
             rows={2}
             class="min-h-0"
-            placeholder={primary === 'reply'
-              ? 'Optional. For example: accept, and ask for the agenda'
-              : 'For example: ask Sam to move the meeting to Thursday'}
+            placeholder={primary === 'rewrite'
+              ? 'For example: turn this into a short list'
+              : primary === 'reply'
+                ? 'Optional. For example: accept, and ask for the agenda'
+                : 'For example: ask Sam to move the meeting to Thursday'}
             bind:value={prompt}
             bind:ref={promptEl}
-            disabled={running !== null}
+            disabled={busy}
             onkeydown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
                 event.preventDefault();
@@ -289,7 +237,7 @@
               class={listening ? 'bg-accent text-destructive' : ''}
               aria-label={listening ? 'Stop dictating' : 'Dictate'}
               aria-pressed={listening}
-              disabled={running !== null}
+              disabled={busy}
               onclick={dictate}
               data-testid="compose-ai-mic"
             >
@@ -301,55 +249,123 @@
           <Button
             type="submit"
             size="sm"
-            disabled={running !== null || (primary === 'draft' && !prompt.trim())}
+            disabled={busy || (primary !== 'reply' && !prompt.trim())}
             data-testid="compose-ai-draft"
           >
-            {primary === 'reply' ? 'Write reply' : 'Draft'}
+            {primaryLabel}
           </Button>
           {#each COMPOSE_ACTIONS as action (action.id)}
             <Button
               type="button"
               size="sm"
               variant="outline"
-              disabled={running !== null || !working}
+              disabled={busy || !working}
               onclick={() => run(action.id)}
               data-testid={`compose-ai-${action.id}`}
             >
               {action.label}
             </Button>
           {/each}
+          <select
+            class={selectClass}
+            aria-label="Change the tone"
+            disabled={busy || !working}
+            onchange={(event) => pick(event, (tone) => run('tone', { tone: tone as ComposeTone }))}
+            data-testid="compose-ai-tone"
+          >
+            <option value="">Tone…</option>
+            {#each COMPOSE_TONES as tone (tone.id)}
+              <option value={tone.id}>{tone.label}</option>
+            {/each}
+          </select>
+          <select
+            class={selectClass}
+            aria-label="Translate"
+            disabled={busy || !working}
+            onchange={(event) => pick(event, (language) => run('translate', { language }))}
+            data-testid="compose-ai-translate"
+          >
+            <option value="">Translate…</option>
+            {#each TRANSLATE_LANGUAGES as language (language)}
+              <option value={language}>{language}</option>
+            {/each}
+          </select>
         </div>
         <p class="text-xs text-muted-foreground" data-testid="compose-ai-scope">
           {scope}
-          {#if working || quoted}About {tokens.toLocaleString()} tokens will be sent.{/if}
+          {#if working || quoted}About {tokens.toLocaleString()} tokens will be sent to {destination}.{/if}
         </p>
       </form>
 
-      {#if running || output}
-        <div
-          class="max-h-48 overflow-y-auto whitespace-pre-wrap break-words border border-border bg-muted/30 p-2 text-sm"
-          role="status"
-          aria-live="polite"
-          aria-busy={running !== null}
-          data-testid="compose-ai-preview"
-        >
-          {output || 'Writing\u2026'}
-        </div>
-      {/if}
-      {#if error}
-        <p class="text-sm text-destructive" role="alert" data-testid="compose-ai-error">{error}</p>
-      {/if}
-      {#if running}
-        <Button size="sm" variant="outline" onclick={cancel} data-testid="compose-ai-cancel">
-          Cancel
-        </Button>
-      {:else if finished && output}
-        <div class="flex gap-2">
-          <Button size="sm" onclick={accept} data-testid="compose-ai-accept">{acceptLabel}</Button>
-          <Button size="sm" variant="ghost" onclick={reset} data-testid="compose-ai-discard">
-            Discard
+      {#if inPanel}
+        {#if $ai.status === 'running' || $ai.output}
+          <div
+            class="max-h-48 overflow-y-auto whitespace-pre-wrap break-words border border-border bg-muted/30 p-2 text-sm"
+            role="status"
+            aria-live="polite"
+            aria-busy={busy}
+            data-testid="compose-ai-preview"
+          >
+            {$ai.output ? markdownToPlain($ai.output) : 'Writing\u2026'}
+          </div>
+        {/if}
+        {#if $ai.status === 'running'}
+          <Button
+            size="sm"
+            variant="outline"
+            onclick={session.cancel}
+            data-testid="compose-ai-cancel"
+          >
+            Cancel
           </Button>
-        </div>
+        {:else if $ai.status === 'review'}
+          <div class="flex flex-wrap gap-2">
+            <Button size="sm" onclick={session.accept} data-testid="compose-ai-accept">
+              {$ai.rewrite ? 'Replace' : 'Insert'}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onclick={session.discard}
+              data-testid="compose-ai-discard"
+            >
+              Discard
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onclick={session.retry}
+              data-testid="compose-ai-retry"
+            >
+              Try again
+            </Button>
+          </div>
+          <form
+            class="flex gap-2"
+            onsubmit={(event) => {
+              event.preventDefault();
+              adjust(instruction);
+            }}
+          >
+            <label for="compose-ai-panel-adjust" class="sr-only">What to change</label>
+            <input
+              id="compose-ai-panel-adjust"
+              class="h-8 min-w-0 flex-1 border border-input bg-background px-2 text-sm"
+              placeholder="Change it: shorter, warmer…"
+              bind:value={instruction}
+              data-testid="compose-ai-adjust"
+            />
+            <Button size="sm" variant="outline" type="submit">Change</Button>
+          </form>
+        {/if}
+      {/if}
+      {#if inPanel && $ai.error}
+        <p class="text-sm text-destructive" role="alert" data-testid="compose-ai-error">
+          {$ai.error}
+        </p>
+      {/if}
+      {#if dictationError}
+        <p class="text-sm text-destructive" role="alert">{dictationError}</p>
       {/if}
     </Popover.Content>
   </Popover.Root>

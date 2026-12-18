@@ -7,11 +7,21 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Editor, Node } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import {
-  applyToEditor,
+  AiReview,
+  acceptAiReview,
+  clearAiReview,
+  getAiReview,
+  startAiReview,
+  updateAiReview,
+} from '../../src/utils/ai/ai-review';
+import {
   applyToTextarea,
+  editorOwnEnd,
+  editorOwnTextEmpty,
+  proposalRange,
   readEditor,
   readTextarea,
-  textToEditorHtml,
+  type ApplyTarget,
 } from '../../src/utils/ai/compose-edit';
 import { cleanOutput, clip, composeMessages, estimateTokens } from '../../src/utils/ai/prompts';
 
@@ -39,7 +49,7 @@ let editor: Editor;
 const make = (content: string) => {
   editor = new Editor({
     element: document.body.appendChild(document.createElement('div')),
-    extensions: [StarterKit.configure({ blockquote: false }), RawHtmlQuote],
+    extensions: [StarterKit.configure({ blockquote: false }), RawHtmlQuote, AiReview],
     content,
   });
   return editor;
@@ -82,17 +92,29 @@ describe('reading the editor', () => {
   });
 });
 
-describe('writing into the editor', () => {
+describe('a proposal in the message', () => {
+  // As the session does it: the range from the snapshot, shown, then kept.
+  const propose = (target: ApplyTarget, text: string) => {
+    const snapshot = readEditor(editor);
+    const range = proposalRange(snapshot, target);
+    startAiReview(editor, range.from, range.to);
+    updateAiReview(editor, text, false);
+    return snapshot;
+  };
+
   it('replaces the selection only, and one undo brings the text back', () => {
     make('<p>Keep this. the meeting is tomorow. Keep that.</p>');
     const before = editor.getHTML();
     select('the meeting is tomorow.');
-    const snapshot = readEditor(editor);
+    propose('selection', 'The meeting is tomorrow.');
+    // Shown, not written: the document is what it was.
+    expect(editor.getHTML()).toBe(before);
+    expect(document.querySelector('.fe-ai-old')?.textContent).toBe('the meeting is tomorow.');
+    expect(document.querySelector('.fe-ai-new')?.textContent).toContain('The meeting is tomorrow.');
 
-    expect(applyToEditor(editor, snapshot, 'The meeting is tomorrow.', 'selection')).toBe(
-      'replaced',
-    );
+    expect(acceptAiReview(editor, 'The meeting is tomorrow.')).toBe('replaced');
     expect(editor.getHTML()).toBe('<p>Keep this. The meeting is tomorrow. Keep that.</p>');
+    expect(document.querySelector('.fe-ai-new')).toBeNull();
 
     editor.commands.undo();
     expect(editor.getHTML()).toBe(before);
@@ -101,9 +123,8 @@ describe('writing into the editor', () => {
   it('rewrites the user’s text and leaves the signature and the quote untouched', () => {
     make(`<p>hi sam</p><p>yes will do</p><p>-- <br>Ada Example</p>${QUOTE}`);
     const before = editor.getHTML();
-    const snapshot = readEditor(editor);
-
-    applyToEditor(editor, snapshot, 'Hi Sam,\n\nYes, I will send it.', 'own');
+    propose('own', 'Hi Sam,\n\nYes, I will send it.');
+    acceptAiReview(editor, 'Hi Sam,\n\nYes, I will send it.');
     const after = editor.getHTML();
     expect(after.startsWith('<p>Hi Sam,</p><p>Yes, I will send it.</p><p></p><p>-- <br>')).toBe(
       true,
@@ -118,13 +139,15 @@ describe('writing into the editor', () => {
   it('puts a drafted reply above the quote of a fresh reply', () => {
     make(`<p></p><p></p>${QUOTE}`);
     const before = editor.getHTML();
-    const snapshot = readEditor(editor);
-    expect(snapshot.own.text).toBe('');
+    expect(readEditor(editor).own.text).toBe('');
+    expect(editorOwnTextEmpty(editor)).toBe(true);
 
-    expect(applyToEditor(editor, snapshot, 'Friday works.', 'insert')).toBe('inserted');
+    propose('insert', 'Friday works.');
+    expect(acceptAiReview(editor, 'Friday works.')).toBe('inserted');
     const after = editor.getHTML();
     expect(after.startsWith('<p>Friday works.</p><p></p><p>On Mon, Jan 5')).toBe(true);
     expect(after).toContain('data-raw-html');
+    expect(editorOwnTextEmpty(editor)).toBe(false);
 
     editor.commands.undo();
     expect(editor.getHTML()).toBe(before);
@@ -133,43 +156,70 @@ describe('writing into the editor', () => {
   it('adds a draft at the caret when there is text already, removing none of it', () => {
     make('<p>First line.</p><p>Second line.</p>');
     editor.commands.setTextSelection(12); // end of "First line."
-    const snapshot = readEditor(editor);
-    expect(applyToEditor(editor, snapshot, 'Added by the assistant.', 'insert')).toBe('inserted');
+    propose('insert', 'Added by the assistant.');
+    expect(acceptAiReview(editor, 'Added by the assistant.')).toBe('inserted');
     const text = editor.getText();
     expect(text).toContain('First line.');
     expect(text).toContain('Second line.');
-    expect(text).toContain('Added by the assistant.');
     expect(text.indexOf('Added')).toBeLessThan(text.indexOf('Second'));
   });
 
-  it('never replaces when the message changed while the assistant wrote', () => {
-    make('<p>Original sentence here.</p>');
+  it('still replaces after the user typed somewhere else meanwhile', () => {
+    make('<p>Original sentence here.</p><p>Other paragraph.</p>');
     select('Original sentence here.');
-    const snapshot = readEditor(editor);
-    // The user keeps typing while the answer streams in.
-    editor.commands.insertContentAt(editor.state.doc.content.size, '<p>Typed meanwhile.</p>');
+    propose('selection', 'Rewritten.');
+    // The user keeps typing, above and below, while the answer streams in.
+    editor.commands.insertContentAt(0, '<p>Typed above.</p>');
+    editor.commands.insertContentAt(editor.state.doc.content.size, '<p>Typed below.</p>');
 
-    expect(applyToEditor(editor, snapshot, 'Rewritten.', 'selection')).toBe('inserted');
-    const text = editor.getText();
-    expect(text).toContain('Original sentence here.');
-    expect(text).toContain('Typed meanwhile.');
-    expect(text).toContain('Rewritten.');
+    expect(acceptAiReview(editor, 'Rewritten.')).toBe('replaced');
+    expect(editor.getText()).not.toContain('Original sentence here.');
+    expect(editor.getText()).toContain('Typed above.');
+    expect(editor.getText()).toContain('Typed below.');
+    expect(editor.getText()).toContain('Rewritten.');
   });
 
-  it('inserts what the model wrote as text, never as markup', () => {
+  it('never replaces text the user changed while the assistant wrote', () => {
+    make('<p>Original sentence here.</p>');
+    select('Original sentence here.');
+    propose('selection', 'Rewritten.');
+    select('sentence');
+    editor.commands.insertContent('words');
+
+    expect(acceptAiReview(editor, 'Rewritten.')).toBe('inserted');
+    expect(editor.getText()).toContain('Original words here.');
+    expect(editor.getText()).toContain('Rewritten.');
+  });
+
+  it('discarding leaves the message exactly as it was, with nothing to undo', () => {
+    make('<p>My own words.</p>');
+    const before = editor.getHTML();
+    propose('own', 'Something else.');
+    clearAiReview(editor);
+    expect(editor.getHTML()).toBe(before);
+    expect(getAiReview(editor)).toBeNull();
+    expect(document.querySelector('.fe-ai-new')).toBeNull();
+    expect(editor.can().undo()).toBe(false);
+  });
+
+  it('writes lists and emphasis, and what the model wrote never as markup', () => {
     make('<p></p>');
-    applyToEditor(
+    propose('insert', 'x');
+    acceptAiReview(
       editor,
-      readEditor(editor),
-      'Click <a href="https://example.com/x">here</a><img src=x onerror=alert(1)>',
-      'insert',
+      'Click <a href="https://example.com/x">here</a><img src=x onerror=alert(1)>\n\n- **one**\n- two',
     );
-    expect(editor.getHTML()).not.toContain('<a ');
-    expect(editor.getHTML()).not.toContain('<img');
+    const html = editor.getHTML();
+    expect(html).not.toContain('<a ');
+    expect(html).not.toContain('<img');
     expect(editor.getText()).toContain('<img src=x onerror=alert(1)>');
-    expect(textToEditorHtml('a < b\n\nline one\nline two')).toBe(
-      '<p>a &lt; b</p><p>line one<br>line two</p>',
-    );
+    expect(html).toContain('<ul><li><p><strong>one</strong></p></li><li><p>two</p></li></ul>');
+  });
+
+  it('finds where the user’s own text ends without reading the quote', () => {
+    make(`<p>Thanks!</p>${QUOTE}`);
+    expect(editorOwnEnd(editor)).toBe(readEditor(editor).own.to);
+    expect(editorOwnTextEmpty(editor)).toBe(false);
   });
 });
 

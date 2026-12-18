@@ -8,13 +8,18 @@
  * under another. Locking the app empties the panel; the saved conversation
  * stays encrypted until the app is unlocked (utils/ai/config.ts).
  *
- * Only what was asked and answered is saved. What the tools read from the
+ * Only what was asked and answered is saved, with the sender, subject and
+ * date of the messages an answer cites. What the tools read from the
  * mailbox lives in memory for the length of the conversation and is gone on
  * a switch, a lock, Clear or a reload.
+ *
+ * A change the model suggests (propose_action) is shown on a card and made
+ * only when the user presses Confirm, by the app's own mailbox actions
+ * (utils/ai/chat-actions.ts), for the account the conversation belongs to.
  */
 import { get, writable, type Writable } from 'svelte/store';
 import { db } from '../utils/db';
-import { runChatTurn } from '../utils/ai/chat';
+import { runChatTurn, type ChatFocus } from '../utils/ai/chat';
 import { AiError, isAiAbort, type AiMessage, type AiRequestOptions } from '../utils/ai/client';
 import {
   aiEndpoint,
@@ -23,8 +28,16 @@ import {
   loadAiConfig,
   saveAiChat,
   type AiChatTurn,
+  type ChatAction,
 } from '../utils/ai/config';
-import { createMailboxTools, type MailboxReader } from '../utils/ai/tools';
+import {
+  createMailboxTools,
+  createSourceBook,
+  type ChatProposal,
+  type ChatSource,
+  type MailboxReader,
+  type SourceBook,
+} from '../utils/ai/tools';
 import { searchStore } from './searchStore';
 
 const account: Writable<string> = writable('');
@@ -39,6 +52,18 @@ const error: Writable<string> = writable('');
 
 // The conversation as the model sees it, tool traffic included. Memory only.
 let context: AiMessage[] = [];
+// The numbers the model cites messages by, for this conversation.
+let sources: SourceBook = createSourceBook();
+let actionCount = 0;
+
+/** Makes a suggested change; replaced in tests. */
+export type ChatActionRunner = (
+  account: string,
+  action: ChatProposal,
+) => Promise<{ done: number; failed: number; message?: string }>;
+
+let runAction: ChatActionRunner = async (owner, action) =>
+  (await import('../utils/ai/chat-actions')).runChatAction(owner, action);
 let request: AbortController | null = null;
 // Bumped whenever the conversation is replaced, so a late answer is dropped.
 let generation = 0;
@@ -85,6 +110,9 @@ const reset = (shown: AiChatTurn[]) => {
   stop();
   generation += 1;
   context = shown.map((turn) => ({ role: turn.role, content: turn.content }));
+  // (numbered after the ones earlier answers already use)
+  const used = shown.flatMap((turn) => turn.sources || []).map((source) => source.ref);
+  sources = createSourceBook(used.length ? Math.max(...used) + 1 : 1);
   turns.set(shown);
   streaming.set('');
   activity.set([]);
@@ -113,9 +141,23 @@ const lock = () => {
   reset([]);
 };
 
+/** The sources an answer cites, in the order it first cites them. */
+const citedIn = (answer: string): ChatSource[] => {
+  const found: ChatSource[] = [];
+  for (const match of answer.matchAll(/\[(\d{1,3})\]/g)) {
+    const source = sources.byRef(Number(match[1]));
+    if (source && !found.includes(source)) found.push(source);
+  }
+  return found;
+};
+
 const send = async (
   text: string,
-  overrides: { reader?: MailboxReader; options?: AiRequestOptions } = {},
+  overrides: {
+    reader?: MailboxReader;
+    options?: AiRequestOptions;
+    focus?: ChatFocus | null;
+  } = {},
 ): Promise<void> => {
   const question = text.trim();
   const owner = get(account);
@@ -137,15 +179,23 @@ const send = async (
 
   let written = '';
   let added: AiMessage[] = [];
+  const suggested: ChatAction[] = [];
   try {
     const config = loadAiConfig(owner);
-    const tools = createMailboxTools(owner, overrides.reader || mailboxReader);
+    const tools = createMailboxTools(owner, overrides.reader || mailboxReader, {
+      sources,
+      propose: (proposal) => {
+        actionCount += 1;
+        suggested.push({ ...proposal, key: `a${actionCount}`, status: 'pending' });
+      },
+    });
     added = await runChatTurn({
       account: owner,
       endpoint: aiEndpoint(owner, config),
       messages: context,
       tools,
       systemPrompt: config.systemPrompt,
+      focus: overrides.focus || null,
       signal: controller.signal,
       options: overrides.options,
       onText: (piece) => {
@@ -173,15 +223,92 @@ const send = async (
   if (request === controller) request = null;
   context = [...context, ...added];
   const answer = added.filter((message) => message.role === 'assistant').at(-1);
-  if (answer?.content.trim()) {
-    turns.update((list) => [...list, { role: 'assistant', content: answer.content.trim() }]);
+  const content = answer?.content.trim() || '';
+  if (content || suggested.length) {
+    const cited = citedIn(content);
+    turns.update((list) => [
+      ...list,
+      {
+        role: 'assistant',
+        content: content || 'Here is what I suggest:',
+        ...(cited.length ? { sources: cited } : {}),
+        ...(suggested.length ? { actions: suggested } : {}),
+      },
+    ]);
   }
   streaming.set('');
   busy.set(false);
   saveAiChat(owner, get(turns));
 };
 
+const setActionStatus = (key: string, patch: Partial<ChatAction>) =>
+  turns.update((list) =>
+    list.map((turn) =>
+      turn.actions?.some((action) => action.key === key)
+        ? {
+            ...turn,
+            actions: turn.actions.map((action) =>
+              action.key === key ? { ...action, ...patch } : action,
+            ),
+          }
+        : turn,
+    ),
+  );
+
+const findAction = (key: string) =>
+  get(turns)
+    .flatMap((turn) => turn.actions || [])
+    .find((action) => action.key === key);
+
+/** Make a suggested change: the user pressed Confirm on its card. */
+const confirmAction = async (key: string): Promise<void> => {
+  const action = findAction(key);
+  const owner = get(account);
+  if (!action || action.status !== 'pending' || !owner) return;
+  const mine = generation;
+  setActionStatus(key, { status: 'running' });
+  try {
+    const { done, failed, message } = await runAction(owner, action);
+    if (mine !== generation) return;
+    const what =
+      action.action === 'archive'
+        ? 'Archived'
+        : action.action === 'move'
+          ? `Moved to ${action.folder}`
+          : 'Marked as read';
+    setActionStatus(key, {
+      status: done ? 'done' : 'failed',
+      result:
+        message ||
+        (done
+          ? `${what}: ${done} ${done === 1 ? 'message' : 'messages'}${failed ? `, ${failed} could not be changed` : ''}.`
+          : 'Nothing could be changed.'),
+    });
+  } catch {
+    if (mine !== generation) return;
+    setActionStatus(key, { status: 'failed', result: 'Nothing could be changed.' });
+  }
+};
+
+const cancelAction = (key: string) => {
+  if (findAction(key)?.status === 'pending') setActionStatus(key, { status: 'cancelled' });
+};
+
+/** Tests replace how changes are made. */
+const setActionRunner = (runner: ChatActionRunner) => {
+  runAction = runner;
+};
+
 export const aiChatStore = {
   state: { account, turns, streaming, activity, busy, error },
-  actions: { setAccount, send, stop, clear, lock },
+  actions: {
+    setAccount,
+    send,
+    stop,
+    clear,
+    lock,
+    confirmAction,
+    cancelAction,
+    setActionRunner,
+  },
 };

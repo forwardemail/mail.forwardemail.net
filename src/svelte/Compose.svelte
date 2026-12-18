@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, onMount, onDestroy, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import { writable } from 'svelte/store';
+  import { get, writable } from 'svelte/store';
   import { Editor, Node, Extension } from '@tiptap/core';
   import StarterKit from '@tiptap/starter-kit';
   import LinkBase from '@tiptap/extension-link';
@@ -202,15 +202,22 @@
   import LockOpen from '@lucide/svelte/icons/lock-open';
   import Signature from '@lucide/svelte/icons/signature';
   import AiComposeMenu from './components/AiComposeMenu.svelte';
+  import AiReplyChips from './components/AiReplyChips.svelte';
+  import AiReviewBar from './components/AiReviewBar.svelte';
+  import AiSelectionMenu from './components/AiSelectionMenu.svelte';
+  import AiSubjectSuggest from './components/AiSubjectSuggest.svelte';
+  import { AiReview } from '../utils/ai/ai-review';
   import {
-    applyToEditor,
     applyToTextarea,
+    editorOwnTextEmpty,
     readEditor,
     readTextarea,
+    textareaOwnTextEmpty,
     type ApplyTarget,
     type EditorSnapshot,
   } from '../utils/ai/compose-edit';
-  import { aiFeatureOn } from '../utils/ai/config';
+  import { createComposeAi } from '../utils/ai/compose-session';
+  import { aiConfigVersion, aiFeatureOn } from '../utils/ai/config';
 
   interface ToastApi {
     show?: (message: string, type?: string) => void;
@@ -1819,7 +1826,7 @@
 
   const reset = () => {
     syncActiveEmail();
-    aiMenuOpen = false;
+    aiSession.reset();
     draftAccount = activeEmail;
     fromAddress = '';
     identity = null;
@@ -1886,6 +1893,7 @@
     destroyEditorLater(editorView);
     editorView = null;
     editorReady = false;
+    aiOwnEmpty = true;
     clearRecipientSuggestions();
   };
 
@@ -2299,6 +2307,7 @@
     if (isPlainText) {
       editorReady = true;
       tick().then(() => {
+        if (plainTextInputEl) aiOwnEmpty = textareaOwnTextEmpty(plainTextInputEl);
         moveCaretToTop();
         if (focusToField) {
           toInputEl?.focus();
@@ -2327,7 +2336,12 @@
           autolink: true,
           linkOnPaste: true,
         }),
-        Placeholder.configure({ placeholder: 'Write your message...' }),
+        Placeholder.configure({
+          placeholder: () =>
+            aiFeatureOn(aiAccount, 'compose')
+              ? 'Write, or press Ctrl+J to ask AI'
+              : 'Write your message...',
+        }),
         Highlight.configure({ multicolor: true }),
         Underline,
         TextStyle,
@@ -2343,6 +2357,7 @@
         RawHtmlQuote,
         SafeBlockquote,
         TextDirection,
+        AiReview,
       ],
       editorProps: {
         // Clean up pasted HTML from Word/Outlook
@@ -2427,12 +2442,16 @@
         },
       },
       content: body || '',
-      onCreate: ({ editor }) => rememberRawQuotes(editor.state.doc),
+      onCreate: ({ editor }) => {
+        rememberRawQuotes(editor.state.doc);
+        aiOwnEmpty = editorOwnTextEmpty(editor);
+      },
       onTransaction: ({ editor, transaction }) => {
         if (transaction.docChanged) rememberRawQuotes(editor.state.doc);
       },
       onUpdate: ({ editor }) => {
         body = editor.getHTML();
+        aiOwnEmpty = editorOwnTextEmpty(editor);
         markDraftDirty();
       },
       onFocus: () => {
@@ -2453,6 +2472,8 @@
   };
 
   const applyPlainTextToggle = () => {
+    // A proposal belongs to the editor it is drawn in.
+    aiSession.reset();
     if (!isPlainText) {
       // getHTML, not the editor's getText: getText drops every link target.
       const html = editorView ? editorView.getHTML() : body || '';
@@ -2495,8 +2516,16 @@
     applyPlainTextToggle();
   };
 
-  // ── AI Assistant (components/AiComposeMenu.svelte) ──
-  let aiMenuOpen = $state(false);
+  // ── AI Assistant (utils/ai/compose-session.ts) ──
+  const aiAccount = $derived(draftAccount || activeEmail);
+  const aiEnabled = $derived.by(() => {
+    void $aiConfigVersion;
+    return aiFeatureOn(aiAccount, 'compose');
+  });
+  // Nothing written above the signature and the quote yet.
+  let aiOwnEmpty = $state(true);
+  // A reply, even to a message with no Message-ID header to answer.
+  const aiIsReply = $derived(Boolean(inReplyTo || replyToMessageId));
 
   const aiRead = () => {
     const snapshot =
@@ -2505,25 +2534,34 @@
         : !isPlainText && editorView
           ? readEditor(editorView)
           : null;
-    return snapshot && { snapshot, subject, to: [...toList], isReply: Boolean(inReplyTo) };
+    return snapshot && { snapshot, subject, to: [...toList], isReply: aiIsReply };
   };
 
-  const aiApply = (snapshot: EditorSnapshot, text: string, target: ApplyTarget) => {
-    let result: 'replaced' | 'inserted' = 'inserted';
-    if (isPlainText && plainTextInputEl) {
-      result = applyToTextarea(plainTextInputEl, snapshot, text, target);
-    } else if (editorView) {
-      result = applyToEditor(editorView, snapshot, text, target);
-    }
-    markDraftDirty();
-    return result;
-  };
+  const aiSession = createComposeAi({
+    account: () => aiAccount,
+    editor: () => (!isPlainText ? editorView : null),
+    read: aiRead,
+    applyPlain: (snapshot: EditorSnapshot, text: string, target: ApplyTarget) =>
+      plainTextInputEl ? applyToTextarea(plainTextInputEl, snapshot, text, target) : 'inserted',
+    setSubject: (value: string) => {
+      subject = value;
+      markDraftDirty();
+      subjectInputEl?.focus();
+    },
+    markDirty: () => markDraftDirty(),
+    toast: (message, type) => toasts?.show?.(message, type),
+  });
+  const aiState = aiSession.state;
 
-  const aiSetSubject = (value: string) => {
-    subject = value;
-    markDraftDirty();
-    subjectInputEl?.focus();
-  };
+  // A request belongs to the account it was made for.
+  $effect(() => {
+    void aiAccount;
+    untrack(() => aiSession.reset());
+  });
+
+  const aiShowReplyChips = $derived(
+    aiEnabled && aiIsReply && aiOwnEmpty && editorReady && $aiState.status === 'idle',
+  );
 
   const isFormatActive = (format: string) => {
     if (!editorView) return false;
@@ -3568,11 +3606,23 @@
       !event.shiftKey &&
       !event.altKey &&
       event.key.toLowerCase() === 'j' &&
-      aiFeatureOn(draftAccount || activeEmail, 'compose')
+      aiFeatureOn(aiAccount, 'compose')
     ) {
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat) aiMenuOpen = !aiMenuOpen;
+      if (!event.repeat) aiSession.setPanelOpen(!get(aiSession.panelOpen));
+      return;
+    }
+    // Esc stops the assistant, or drops its proposal, before it does anything else.
+    if (
+      event.key === 'Escape' &&
+      get(aiState).status !== 'idle' &&
+      get(aiState).where === 'editor'
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (get(aiState).status === 'running') aiSession.cancel();
+      else aiSession.discard();
       return;
     }
     if (keyboardShortcuts.matches(event, 'save-draft')) {
@@ -3930,6 +3980,7 @@
   });
 
   onDestroy(() => {
+    aiSession.reset();
     destroyRetiredEditor();
     editorView?.destroy();
     autosaveTimer?.stop?.();
@@ -4602,15 +4653,20 @@
             </div>
           {/if}
 
-          <Input
-            type="text"
-            placeholder={$t('compose.subject')}
-            class="bg-background h-11 md:h-9 text-base md:text-sm"
-            bind:value={subject}
-            oninput={markDraftDirty}
-            onfocus={() => (lastFocusedField = 'subject')}
-            bind:ref={subjectInputEl}
-          />
+          <div class="relative flex items-center gap-1">
+            <Input
+              type="text"
+              placeholder={$t('compose.subject')}
+              class="bg-background h-11 md:h-9 text-base md:text-sm"
+              bind:value={subject}
+              oninput={markDraftDirty}
+              onfocus={() => (lastFocusedField = 'subject')}
+              bind:ref={subjectInputEl}
+            />
+            {#if aiEnabled && !aiOwnEmpty}
+              <AiSubjectSuggest session={aiSession} />
+            {/if}
+          </div>
         </div>
 
         {#if encryptEnabled}
@@ -4638,6 +4694,9 @@
           </div>
         {/if}
 
+        {#if aiShowReplyChips}
+          <AiReplyChips session={aiSession} />
+        {/if}
         <div class="flex-1 min-h-[200px] flex flex-col" onclick={focusEditor}>
           {#if !isPlainText}
             <div
@@ -4650,12 +4709,19 @@
               placeholder={$t('compose.message')}
               dir="auto"
               bind:value={body}
-              oninput={markDraftDirty}
+              oninput={(event) => {
+                aiOwnEmpty = textareaOwnTextEmpty(event.currentTarget as HTMLTextAreaElement);
+                markDraftDirty();
+              }}
               onfocus={() => (lastFocusedField = 'editor')}
               bind:ref={plainTextInputEl}
             />
           {/if}
         </div>
+        {#if aiEnabled && !isPlainText}
+          <AiSelectionMenu session={aiSession} editor={editorView} enabled={aiEnabled} />
+          <AiReviewBar session={aiSession} editor={editorView} account={aiAccount} />
+        {/if}
 
         <input
           type="file"
@@ -5112,14 +5178,7 @@
               </Tooltip.Trigger>
               <Tooltip.Content><p>{$t('compose.insertImage')}</p></Tooltip.Content>
             </Tooltip.Root>
-            <AiComposeMenu
-              account={draftAccount || activeEmail}
-              bind:open={aiMenuOpen}
-              read={aiRead}
-              apply={aiApply}
-              setSubject={aiSetSubject}
-              onToast={(message, type) => toasts?.show?.(message, type)}
-            />
+            <AiComposeMenu account={aiAccount} session={aiSession} read={aiRead} />
             <Tooltip.Root>
               <Tooltip.Trigger>
                 <Button
@@ -5534,6 +5593,44 @@
     pointer-events: none;
     height: 0;
     font-weight: 400;
+  }
+
+  /* The AI Assistant's proposal (utils/ai/ai-review.ts): what it would
+   * replace, struck through, and its new text beside it. */
+  :global(.rich-editor .ProseMirror .fe-ai-old) {
+    text-decoration: line-through;
+    text-decoration-color: var(--fe-danger-deep);
+    color: var(--fg-muted);
+    background: color-mix(in srgb, var(--fe-danger-deep) 8%, transparent);
+  }
+  :global(.rich-editor .ProseMirror .fe-ai-new) {
+    color: var(--fg-primary);
+    background: color-mix(in srgb, var(--fe-mint-deep) 12%, transparent);
+    box-shadow: inset 0 -2px 0 var(--fe-mint-deep);
+  }
+  :global(.rich-editor .ProseMirror div.fe-ai-new) {
+    margin: 0.25rem 0;
+    padding: 0.125rem 0.25rem;
+  }
+  :global(.rich-editor .ProseMirror .fe-ai-streaming::after) {
+    content: '';
+    display: inline-block;
+    width: 2px;
+    height: 1em;
+    margin-left: 2px;
+    vertical-align: -0.15em;
+    background: var(--fg-link);
+    animation: fe-ai-caret 1s steps(1) infinite;
+  }
+  @keyframes fe-ai-caret {
+    50% {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :global(.rich-editor .ProseMirror .fe-ai-streaming::after) {
+      animation: none;
+    }
   }
 
   :global(.rich-editor .ProseMirror p) {

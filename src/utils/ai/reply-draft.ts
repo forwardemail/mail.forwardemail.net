@@ -13,7 +13,7 @@
 import { htmlToPlainText } from '../sanitize.js';
 import { signatureHtml, isSignatureEmpty, type SignatureValue } from '../signature';
 import { AiError, chat, type AiRequestOptions } from './client';
-import { textToEditorHtml } from './compose-edit';
+import { markdownToHtml } from './format';
 import { aiEndpoint, aiFeatureOn, loadAiConfig } from './config';
 import { cleanOutput, composeMessages } from './prompts';
 
@@ -179,7 +179,7 @@ export async function draftReplyWithAi(
       to: prefill.to || [],
       cc: prefill.cc || [],
       subject: prefill.subject,
-      body: `${textToEditorHtml(text)}${signed ? `<p><br></p>${signatureHtml(signature)}` : ''}${deps.quote(message, html || original)}`,
+      body: `${markdownToHtml(text)}${signed ? `<p><br></p>${signatureHtml(signature)}` : ''}${deps.quote(message, html || original)}`,
       inReplyTo: prefill.inReplyTo,
       references: prefill.references,
       replyToMessageId: prefill.replyToMessageId,

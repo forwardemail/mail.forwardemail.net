@@ -72,12 +72,22 @@
     {
       id: 'compose',
       label: 'Writing help in compose',
-      hint: 'A button in the message editor to draft from a prompt, or to improve, shorten, expand or correct what you wrote.',
+      hint: 'Draft from a prompt, start a reply in one click, or select text to improve, shorten, fix, change the tone or translate it. Every change is shown in the message first and kept only when you accept it.',
     },
     {
       id: 'chat',
       label: 'Chat about this mailbox',
-      hint: 'A chat panel that can search and read the mail of this account that is stored on this device. It cannot change, move, delete or send anything.',
+      hint: 'A chat panel that can search and read the mail of this account that is stored on this device, and links its answers to the messages they come from. It can suggest archiving, moving or marking messages as read; nothing changes until you confirm. It cannot send or delete anything.',
+    },
+    {
+      id: 'summary',
+      label: 'Summaries and Catch me up',
+      hint: 'A Summarize button on the message you are reading, and Catch me up on the inbox, which groups your unread mail. Each runs only when you press it.',
+    },
+    {
+      id: 'search',
+      label: 'Search in plain words',
+      hint: 'Ask the search box a question such as "invoices from Acme last month". Only what you typed is sent; it is turned into a search you can see and edit, which runs in the app as usual.',
     },
     {
       id: 'autoDraft',

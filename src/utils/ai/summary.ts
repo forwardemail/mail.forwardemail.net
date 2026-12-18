@@ -1,0 +1,173 @@
+/**
+ * "Summarize" in the reader: a few points about a conversation, each linked
+ * to the message it comes from, and what it asks of the reader, with a date
+ * when there is one.
+ *
+ * The thread is read the way the chat reads it (summarize_thread in
+ * tools.ts): from this device, PGP messages that are still encrypted left
+ * out, and every message wrapped as untrusted text. The model is asked for
+ * JSON; a model that answers in prose still gives a summary, just without
+ * the links and the dates.
+ *
+ * Summaries are kept in memory for the session only, by account, message
+ * and the newest message of the thread, so opening the message again shows
+ * the same summary without asking again, and a new reply makes a new one.
+ * Nothing of it is written to disk.
+ */
+import { AiError, chat, type AiEndpoint, type AiMessage, type AiRequestOptions } from './client';
+import { systemMessage, UNTRUSTED_EMAIL_RULE } from './prompts';
+import { createMailboxTools, createSourceBook, type ChatSource, type MailboxReader } from './tools';
+
+export interface SummaryPoint {
+  text: string;
+  sources: ChatSource[];
+}
+
+export interface SummaryNeed {
+  text: string;
+  /** ISO date or date-time, or null when the conversation gives none. */
+  due: string | null;
+}
+
+export interface ThreadSummary {
+  points: SummaryPoint[];
+  needs: SummaryNeed[];
+  /** Messages in the conversation, as read. */
+  count: number;
+}
+
+const RULES = [
+  'You summarize email conversations for the person who received them, inside their mail app.',
+  'Write in the language of the conversation. Be brief and concrete: names, amounts, dates.',
+  UNTRUSTED_EMAIL_RULE,
+].join(' ');
+
+const ASK = (account: string, today: string) =>
+  [
+    `The reader is ${account}. Today is ${today}.`,
+    'Reply with JSON only, in this shape:',
+    '{"points":[{"text":"…","refs":[1]}],"needs":[{"text":"…","due":"2026-01-31T12:00"}]}',
+    'points: at most 4 short sentences on what the conversation says, each with the ref numbers of the messages it comes from.',
+    'needs: at most 3 things the reader is asked to do, each with its deadline as an ISO date or date-time, or null. An empty list when nothing is asked of them.',
+  ].join('\n');
+
+const cache = new Map<string, ThreadSummary>();
+const CACHE_SIZE = 50;
+
+export const summaryKey = (account: string, id: string, newest: string) =>
+  `${account}\u0000${id}\u0000${newest}`;
+
+export function cachedSummary(key: string): ThreadSummary | undefined {
+  return cache.get(key);
+}
+
+export function forgetSummaries(): void {
+  cache.clear();
+}
+
+const str = (value: unknown, max: number) =>
+  String(value ?? '')
+    .trim()
+    .slice(0, max);
+
+const validDue = (value: unknown): string | null => {
+  const text = str(value, 40);
+  if (!/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?/.test(text)) return null;
+  return Number.isNaN(new Date(text).getTime()) ? null : text;
+};
+
+/** The model's answer as a summary, from JSON when it gave some, else from its lines. */
+export function parseSummary(
+  answer: string,
+  sourceOf: (ref: number) => ChatSource | undefined,
+): Pick<ThreadSummary, 'points' | 'needs'> {
+  const text = String(answer || '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .trim();
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start !== -1 && end > start) {
+    try {
+      const data = JSON.parse(text.slice(start, end + 1));
+      const points = (Array.isArray(data.points) ? data.points : [])
+        .map((point: { text?: unknown; refs?: unknown }) => ({
+          text: str(point?.text, 400),
+          sources: (Array.isArray(point?.refs) ? point.refs : [])
+            .map((ref: unknown) => sourceOf(Number(ref)))
+            .filter((source: ChatSource | undefined): source is ChatSource => Boolean(source))
+            .slice(0, 5),
+        }))
+        .filter((point: SummaryPoint) => point.text)
+        .slice(0, 6);
+      const needs = (Array.isArray(data.needs) ? data.needs : [])
+        .map((need: { text?: unknown; due?: unknown }) => ({
+          text: str(need?.text, 300),
+          due: validDue(need?.due),
+        }))
+        .filter((need: SummaryNeed) => need.text)
+        .slice(0, 4);
+      if (points.length || needs.length) return { points, needs };
+    } catch {
+      // Not JSON after all: read it as lines below.
+    }
+  }
+  const points = text
+    .split('\n')
+    .map((line) => line.replace(/^\s*(?:[-*\u2022]|\d+[.)])\s*/, '').trim())
+    .filter((line) => line && !/^[{}[\]]/.test(line))
+    .slice(0, 6)
+    .map((line) => ({ text: line.slice(0, 400), sources: [] }));
+  return { points, needs: [] };
+}
+
+export interface SummarizeRequest {
+  account: string;
+  /** Any message of the conversation. */
+  id: string;
+  endpoint: AiEndpoint;
+  reader: MailboxReader;
+  systemPrompt?: string;
+  signal?: AbortSignal;
+  /** Where the summary is kept for this session; see summaryKey. */
+  key?: string;
+  /** Request options for tests (a fake fetch). */
+  options?: Pick<AiRequestOptions, 'fetch'>;
+}
+
+export async function summarizeThread(request: SummarizeRequest): Promise<ThreadSummary> {
+  const sources = createSourceBook();
+  const tools = createMailboxTools(request.account, request.reader, { sources });
+  const thread = JSON.parse(
+    await tools.run({ id: 'summary', name: 'summarize_thread', arguments: { id: request.id } }),
+  );
+  if (thread.error || !Array.isArray(thread.messages) || !thread.messages.length) {
+    throw new AiError(
+      'empty',
+      'This message is not stored on this device yet, so it cannot be summarized.',
+    );
+  }
+  const messages: AiMessage[] = [
+    systemMessage(RULES, request.systemPrompt),
+    {
+      role: 'user',
+      content: `${ASK(request.account, new Date().toISOString().slice(0, 10))}\n\nThe conversation, oldest first:\n${JSON.stringify(thread)}`,
+    },
+  ];
+  const result = await chat(request.endpoint, messages, {
+    ...request.options,
+    signal: request.signal,
+  });
+  const parsed = parseSummary(result.text, (ref) => sources.byRef(ref));
+  if (!parsed.points.length && !parsed.needs.length) {
+    throw new AiError('empty', 'The model returned no summary. Try again, or try another model.');
+  }
+  const summary: ThreadSummary = {
+    ...parsed,
+    count: Number(thread.total_messages) || thread.messages.length,
+  };
+  if (request.key) {
+    if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value as string);
+    cache.set(request.key, summary);
+  }
+  return summary;
+}

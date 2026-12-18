@@ -1,0 +1,29 @@
+/**
+ * The AI Assistant's shared pieces: the small numbered link from a sentence
+ * of an answer or a summary to the message it comes from.
+ */
+.fe-cite {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.125rem;
+  height: 1.125rem;
+  padding: 0 0.25rem;
+  margin: 0 0.125rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1;
+  vertical-align: 0.0625rem;
+  color: var(--fg-link);
+  background: color-mix(in srgb, var(--fe-primary) 14%, transparent);
+  border-radius: 4px;
+}
+
+button.fe-cite:hover {
+  background: color-mix(in srgb, var(--fe-primary) 24%, transparent);
+}
+
+button.fe-cite:focus-visible {
+  outline: 2px solid var(--fg-link);
+  outline-offset: 1px;
+}

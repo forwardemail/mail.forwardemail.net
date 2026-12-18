@@ -23,13 +23,20 @@ import { normalizeEmail } from '../address';
 import { isVaultLocked } from '../crypto-store.js';
 import { Local } from '../storage.js';
 import { AiError, type AiEndpoint } from './client';
-import { getAiProvider, DEFAULT_AI_PROVIDER, type AiApi, type AiAuth } from './providers';
+import type { ChatProposal, ChatSource } from './tools';
+import {
+  getAiProvider,
+  isLoopbackUrl,
+  DEFAULT_AI_PROVIDER,
+  type AiApi,
+  type AiAuth,
+} from './providers';
 
 export const AI_CONFIG_KEY_PREFIX = 'ai_config_';
 export const AI_KEY_KEY_PREFIX = 'ai_key_';
 export const AI_CHAT_KEY_PREFIX = 'ai_chat_';
 
-export type AiFeature = 'compose' | 'autoDraft' | 'chat' | 'voice';
+export type AiFeature = 'compose' | 'autoDraft' | 'chat' | 'summary' | 'search' | 'voice';
 
 export interface AiConfig {
   enabled: boolean;
@@ -111,6 +118,9 @@ export function normalizeAiConfig(raw: unknown): AiConfig {
     features: {
       compose: features.compose !== false,
       chat: features.chat !== false,
+      // Each of these runs only when its button is pressed.
+      summary: features.summary !== false,
+      search: features.search !== false,
       // These two act without being asked each time, so they start off.
       autoDraft: features.autoDraft === true,
       voice: features.voice === true,
@@ -268,12 +278,63 @@ export function aiEndpoint(account: string, config: AiConfig = loadAiConfig(acco
   };
 }
 
+/**
+ * Where the account's requests go, in a few words: "this computer" or the
+ * server's host name. Shown wherever text is about to be sent.
+ */
+export function aiDestination(account: string | null | undefined): string {
+  const { baseUrl } = loadAiConfig(account);
+  if (isLoopbackUrl(baseUrl)) return 'this computer';
+  try {
+    return new URL(baseUrl).host;
+  } catch {
+    return 'your AI provider';
+  }
+}
+
+/** The destination and the model, for a compact label: "homelab.example · gemma3". */
+export function aiDestinationLabel(account: string | null | undefined): string {
+  const { model } = loadAiConfig(account);
+  return [aiDestination(account), model].filter(Boolean).join(' \u00b7 ');
+}
+
 // ── The chat panel's conversation ────────────────────────────────────────
 
 export interface AiChatTurn {
   role: 'user' | 'assistant';
   content: string;
+  /** The messages an answer cites, by the numbers it uses for them. */
+  sources?: ChatSource[];
+  /** Changes the answer suggested, for the user to confirm. Never saved. */
+  actions?: ChatAction[];
 }
+
+/** A suggested change as the panel shows it. */
+export interface ChatAction extends ChatProposal {
+  key: string;
+  status: 'pending' | 'running' | 'done' | 'cancelled' | 'failed';
+  /** What happened, once it ran. */
+  result?: string;
+}
+
+const cleanSources = (list: unknown): ChatSource[] | undefined => {
+  if (!Array.isArray(list)) return undefined;
+  const kept = list
+    .filter(
+      (source) =>
+        Number.isInteger(source?.ref) && typeof source.id === 'string' && source.id.length < 300,
+    )
+    .slice(0, 20)
+    .map((source) => ({
+      ref: source.ref,
+      id: source.id,
+      folder: String(source.folder || '').slice(0, 200),
+      from: String(source.from || '').slice(0, 120),
+      subject: String(source.subject || '').slice(0, 200),
+      date: String(source.date || '').slice(0, 40),
+    }));
+  return kept.length ? kept : undefined;
+};
 
 /** Enough to pick a conversation back up, and small enough for localStorage. */
 const CHAT_TURNS_KEPT = 40;
@@ -287,7 +348,17 @@ const cleanTurns = (list: unknown): AiChatTurn[] => {
         typeof turn.content === 'string' &&
         turn.content,
     )
-    .map((turn) => ({ role: turn.role, content: turn.content }) as AiChatTurn)
+    .map((turn) => {
+      const sources = turn.role === 'assistant' ? cleanSources(turn.sources) : undefined;
+      return (
+        sources
+          ? { role: turn.role, content: turn.content, sources }
+          : {
+              role: turn.role,
+              content: turn.content,
+            }
+      ) as AiChatTurn;
+    })
     .slice(-CHAT_TURNS_KEPT);
   let size = turns.reduce((total, turn) => total + turn.content.length, 0);
   while (turns.length > 1 && size > CHAT_CHARS_KEPT) size -= turns.shift()!.content.length;

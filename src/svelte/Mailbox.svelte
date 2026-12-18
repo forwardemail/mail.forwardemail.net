@@ -94,6 +94,9 @@
   import { parseMailto, mailtoToPrefill } from '../utils/mailto';
   import MailtoPrompt from './components/MailtoPrompt.svelte';
   import AiChatPanel from './components/AiChatPanel.svelte';
+  import AiSummaryCard from './components/AiSummaryCard.svelte';
+  import AiCatchUp from './components/AiCatchUp.svelte';
+  import { looksLikeQuestion, questionToSearch } from '../utils/ai/search-query';
   import { isTauriMobile, isTouchPrimary, nativePlatform } from '../utils/platform.js';
   import { getLayoutWidth, onLayoutWidthChange } from '../utils/viewport-guard';
   import { openExternalUrl } from '../utils/external-links.js';
@@ -229,7 +232,7 @@
   import Reply from '@lucide/svelte/icons/reply';
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import { AiError, isAiAbort } from '../utils/ai/client';
-  import { aiConfigVersion, aiFeatureOn } from '../utils/ai/config';
+  import { aiConfigVersion, aiEndpoint, aiFeatureOn, loadAiConfig } from '../utils/ai/config';
   import ReplyAll from '@lucide/svelte/icons/reply-all';
   import Forward from '@lucide/svelte/icons/forward';
   import Eye from '@lucide/svelte/icons/eye';
@@ -5922,6 +5925,116 @@
     void $aiConfigVersion;
     return aiFeatureOn($currentAccount || Local.get('email'), 'autoDraft');
   });
+  // "Summarize" in the reader (components/AiSummaryCard.svelte).
+  const aiSummaryOn = $derived.by(() => {
+    void $aiConfigVersion;
+    return aiFeatureOn($currentAccount || Local.get('email'), 'summary');
+  });
+  let aiSummaryOpen = $state(false);
+  // Each message starts without one; pressing Summarize asks for it.
+  $effect(() => {
+    void $selectedMessage?.id;
+    aiSummaryOpen = false;
+  });
+
+  // Plain-language search: the words typed become a query the user sees.
+  const aiSearchOn = $derived.by(() => {
+    void $aiConfigVersion;
+    return aiFeatureOn($currentAccount || Local.get('email'), 'search');
+  });
+  let aiSearch = $state<{ question: string; query: string } | null>(null);
+  let aiSearchBusy = $state(false);
+  let aiSearchError = $state('');
+  let aiSearchRequest: AbortController | null = null;
+  const aiSearchOffer = $derived(
+    aiSearchOn && !aiSearchBusy && looksLikeQuestion($query || '') && aiSearch?.query !== $query,
+  );
+  const askAiSearch = async () => {
+    const question = ($query || '').trim();
+    const owner = $currentAccount || Local.get('email') || '';
+    if (!question || !owner) return;
+    aiSearchRequest?.abort();
+    const request = new AbortController();
+    aiSearchRequest = request;
+    aiSearchBusy = true;
+    aiSearchError = '';
+    try {
+      const converted = await questionToSearch(aiEndpoint(owner), question, {
+        signal: request.signal,
+        systemPrompt: loadAiConfig(owner).systemPrompt,
+      });
+      if (aiSearchRequest !== request) return;
+      aiSearch = { question, query: converted };
+      onSearch(converted);
+    } catch (err) {
+      if (aiSearchRequest !== request || isAiAbort(err)) return;
+      aiSearchError = err instanceof AiError ? err.message : 'Could not turn that into a search.';
+    } finally {
+      if (aiSearchRequest === request) {
+        aiSearchRequest = null;
+        aiSearchBusy = false;
+      }
+    }
+  };
+  const searchAsTyped = () => {
+    const question = aiSearch?.question || '';
+    aiSearch = null;
+    onSearch(question);
+    searchInputEl?.focus?.();
+  };
+  // The hint stays while the box holds the converted search.
+  $effect(() => {
+    if (aiSearch && ($query || '') !== aiSearch.query) aiSearch = null;
+  });
+  $effect(() => {
+    void $query;
+    aiSearchError = '';
+  });
+
+  // "Catch me up" over the inbox (components/AiCatchUp.svelte).
+  let aiCatchUpOpen = $state(false);
+  const aiCatchUpAvailable = $derived(
+    aiSummaryOn && !outboxSelected && matchesFolderKey($selectedFolder, ['INBOX']),
+  );
+  $effect(() => {
+    if (!aiCatchUpAvailable) aiCatchUpOpen = false;
+  });
+  const timeOf = (value: unknown) =>
+    typeof value === 'number' ? value : Date.parse(String(value || '')) || 0;
+  const loadCatchUpRows = async () => {
+    const owner = $currentAccount || Local.get('email') || '';
+    const folder = $selectedFolder || 'INBOX';
+    const rows = (await db.messages
+      .where('[account+folder+is_unread_index]')
+      .equals([owner, folder, 1])
+      .toArray()) as Array<Record<string, unknown>>;
+    return rows
+      .sort((a, b) => timeOf(b.date) - timeOf(a.date))
+      .slice(0, 40)
+      .map((row) => ({
+        id: String(row.id),
+        folder: String(row.folder || folder),
+        from: row.from,
+        subject: String(row.subject || ''),
+        snippet: String(row.snippet || ''),
+      }));
+  };
+
+  // The message on screen, which "this email" means to the chat.
+  const aiChatFocus = $derived.by(() => {
+    const msg = $selectedMessageStore;
+    if (!msg?.id) return null;
+    const sender = msg.from as unknown;
+    const from =
+      typeof sender === 'string' ? sender : (sender as { text?: string } | null)?.text || '';
+    return {
+      id: String(msg.id),
+      folder: String(msg.folder || ''),
+      subject: String(msg.subject || ''),
+      from: String(from || ''),
+    };
+  });
+
   let aiDraftRequest: AbortController | null = null;
 
   const aiDraftReply = async (msg) => {
@@ -7458,7 +7571,61 @@
         showSuggestions();
         onSearch((e.target as HTMLInputElement).value);
       }}
+      onkeydown={(e) => {
+        if (aiSearchOffer && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+          void askAiSearch();
+        }
+      }}
     />
+    {#if aiSearchOffer || aiSearchBusy}
+      <button
+        type="button"
+        class="absolute right-7 top-1/2 -translate-y-1/2 inline-flex h-7 items-center gap-1 px-2 text-xs font-medium text-fg-link hover:bg-accent disabled:opacity-60"
+        disabled={aiSearchBusy}
+        aria-label="Turn this into a search with AI"
+        data-tooltip="Search with AI (Ctrl+Enter). Only what you typed is sent."
+        data-tooltip-position="bottom"
+        onmousedown={(e) => e.preventDefault()}
+        onclick={askAiSearch}
+        data-testid="search-ai"
+      >
+        <Sparkles class="h-3.5 w-3.5" />
+        <span>{aiSearchBusy ? 'Asking…' : 'Ask AI'}</span>
+      </button>
+    {/if}
+    {#if aiSearch || aiSearchError}
+      <div
+        class="absolute top-full left-0 right-0 mt-1 z-40 flex items-center gap-2 border border-border bg-popover px-2.5 py-1 text-xs shadow-sm"
+        role="status"
+        data-testid="search-ai-hint"
+      >
+        {#if aiSearchError}
+          <span class="text-destructive">{aiSearchError}</span>
+        {:else if aiSearch}
+          <Sparkles class="h-3 w-3 shrink-0 text-fg-link" aria-hidden="true" />
+          <span class="min-w-0 flex-1 truncate text-muted-foreground" title={aiSearch.question}>
+            AI search for "{aiSearch.question}"
+          </span>
+          <button
+            type="button"
+            class="shrink-0 font-medium text-fg-link hover:underline"
+            onclick={searchAsTyped}
+            data-testid="search-ai-as-typed"
+          >
+            Search words as typed
+          </button>
+          <button
+            type="button"
+            class="shrink-0 text-muted-foreground hover:text-foreground"
+            aria-label="Hide this note"
+            onclick={() => (aiSearch = null)}
+          >
+            <X class="h-3.5 w-3.5" />
+          </button>
+        {/if}
+      </div>
+    {/if}
     {#if $searchingStore}
       <span
         class="absolute right-2.5 top-1/2 -translate-y-1/2 h-3 w-3 animate-spin rounded-full border-2 border-border border-t-primary"
@@ -8712,6 +8879,20 @@
                     </span>
                   {/if}
                 </span>
+                {#if aiCatchUpAvailable}
+                  <button
+                    type="button"
+                    class="ml-2 inline-flex h-7 shrink-0 items-center gap-1 px-2 text-xs font-medium text-fg-link hover:bg-accent {aiCatchUpOpen
+                      ? 'bg-accent'
+                      : ''}"
+                    aria-pressed={aiCatchUpOpen}
+                    onclick={() => (aiCatchUpOpen = !aiCatchUpOpen)}
+                    data-testid="ai-catch-up-button"
+                  >
+                    <Sparkles class="h-3.5 w-3.5" />
+                    <span>Catch me up</span>
+                  </button>
+                {/if}
                 {#if searchInTitleRow}
                   <div class="fe-list-search" data-testid="list-title-search">
                     {@render searchField()}
@@ -8719,6 +8900,14 @@
                   </div>
                 {/if}
               </div>
+            {/if}
+
+            {#if aiCatchUpAvailable && aiCatchUpOpen}
+              <AiCatchUp
+                account={$currentAccount || Local.get('email') || ''}
+                loadRows={loadCatchUpRows}
+                onClose={() => (aiCatchUpOpen = false)}
+              />
             {/if}
 
             {#if selectedFolderRetention.effectiveDays && !outboxSelected}
@@ -10591,6 +10780,21 @@
                       {#if !readerTopBar}
                         {@render quickActions(false)}
                       {/if}
+                      {#if aiSummaryOn}
+                        <button
+                          class="fe-reader-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground {aiSummaryOpen
+                            ? 'bg-accent'
+                            : ''}"
+                          type="button"
+                          aria-label="Summarize with AI"
+                          aria-pressed={aiSummaryOpen}
+                          data-tooltip="Summarize with AI"
+                          onclick={() => (aiSummaryOpen = !aiSummaryOpen)}
+                          data-testid="reader-ai-summarize"
+                        >
+                          <Sparkles class="h-4 w-4" />
+                        </button>
+                      {/if}
                       <!-- Print is only in the "…" menu (and Ctrl+P): it is
                            seldom used and the row is kept for daily actions. -->
                       <div class="relative" data-action-menu>
@@ -10945,6 +11149,22 @@
                       </div>
                     </div>
                   </div>
+                  {#if aiSummaryOn && aiSummaryOpen && $selectedMessage?.id}
+                    <AiSummaryCard
+                      account={$currentAccount || Local.get('email') || ''}
+                      messageId={String($selectedMessage.id)}
+                      subject={threadSubject || $selectedMessage.subject || ''}
+                      version={String($selectedMessage.date || $selectedMessage.dateMs || '')}
+                      open={aiSummaryOpen}
+                      onClose={() => (aiSummaryOpen = false)}
+                      replyLabel={aiAutoDraftOn ? 'Draft reply with AI' : 'Reply'}
+                      onReply={() =>
+                        aiAutoDraftOn
+                          ? aiDraftReply($selectedMessage)
+                          : mailboxView?.replyTo?.($selectedMessage)}
+                      {navigate}
+                    />
+                  {/if}
                   <div class="space-y-1 text-sm fe-reader-meta">
                     {#if layoutPreview}
                       <span class="fe-reader-avatar" aria-hidden="true">
@@ -12171,7 +12391,7 @@
 {/if}
 
 <!-- AI Assistant chat (draws nothing unless it is on for this account) -->
-<AiChatPanel account={$currentAccount || ''} />
+<AiChatPanel account={$currentAccount || ''} focus={aiChatFocus} />
 
 <style>
   /* Reader body while a message loads: the skeleton sits on top and the

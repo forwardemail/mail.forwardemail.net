@@ -18,14 +18,35 @@ const MAX_ROUNDS = 6;
 /** What is sent of an earlier conversation: about 12,000 tokens. */
 const HISTORY_CHARS = 48_000;
 
-const CHAT_RULES = (account: string) =>
+const CHAT_RULES = (account: string, canPropose: boolean) =>
   [
     `You are an assistant inside a mail app, helping with the mailbox of ${account}.`,
-    'Use the tools to look things up in that mailbox before answering questions about its mail. The tools only read: you cannot send, move, delete or change anything, and you should say so if asked to.',
-    'Answer briefly and in plain text, without Markdown. Mention the sender, subject and date of the messages you rely on. If you did not find something, say so rather than guessing.',
+    'Use the tools to look things up in that mailbox before answering questions about its mail.',
+    canPropose
+      ? 'You cannot send, delete or change anything yourself. When the user asks to archive, move or mark messages as read, find them and call propose_action: the user confirms the change in the app. Never claim that something was changed.'
+      : 'The tools only read: you cannot send, move, delete or change anything, and you should say so if asked to.',
+    'Answer briefly. Plain paragraphs, with a "- " list or **bold** only where it helps; no headings or tables.',
+    'Every message the tools return has a ref number. When you rely on a message, cite it right after the claim as [ref], for example [2]. Cite only refs the tools gave you. If you did not find something, say so rather than guessing.',
     UNTRUSTED_EMAIL_RULE,
     `Today is ${new Date().toISOString().slice(0, 10)}.`,
   ].join(' ');
+
+/**
+ * The message open on screen, so "this email" and "this thread" have a
+ * meaning. Only its id and headers: the model reads it with the tools if
+ * the question needs it.
+ */
+export interface ChatFocus {
+  id: string;
+  folder: string;
+  subject: string;
+  from: string;
+}
+
+const focusRule = (focus: ChatFocus) =>
+  `The user has this message open: id ${JSON.stringify(focus.id)}, from ${JSON.stringify(
+    focus.from.slice(0, 120),
+  )}, subject ${JSON.stringify(focus.subject.slice(0, 200))}. "This email", "this message" and "this thread" mean it; read it with get_message or summarize_thread when the question is about it.`;
 
 const size = (message: AiMessage) =>
   message.content.length +
@@ -59,6 +80,8 @@ export interface ChatTurn {
   onText?: (delta: string) => void;
   /** Called when the model looks something up. */
   onTool?: (call: AiToolCall) => void;
+  /** The message open on screen, if the user is asking about it. */
+  focus?: ChatFocus | null;
   options?: AiRequestOptions;
 }
 
@@ -67,7 +90,12 @@ export interface ChatTurn {
  * tool calls and their results, then the answer.
  */
 export async function runChatTurn(turn: ChatTurn): Promise<AiMessage[]> {
-  const system = systemMessage(CHAT_RULES(turn.account), turn.systemPrompt);
+  const canPropose = turn.tools.specs.some((spec) => spec.name === 'propose_action');
+  const rules = CHAT_RULES(turn.account, canPropose);
+  const system = systemMessage(
+    turn.focus ? `${rules} ${focusRule(turn.focus)}` : rules,
+    turn.systemPrompt,
+  );
   const added: AiMessage[] = [];
   let tools: MailboxTools | null = turn.tools;
   for (let round = 0; ; round += 1) {

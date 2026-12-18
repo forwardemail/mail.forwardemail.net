@@ -6,7 +6,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fitHistory, runChatTurn } from '../../src/utils/ai/chat';
 import type { AiEndpoint, AiMessage } from '../../src/utils/ai/client';
-import { createMailboxTools, MAILBOX_TOOLS, type MailboxReader } from '../../src/utils/ai/tools';
+import {
+  createMailboxTools,
+  createSourceBook,
+  MAILBOX_TOOLS,
+  type ChatProposal,
+  type MailboxReader,
+} from '../../src/utils/ai/tools';
 
 const ADA = 'ada@example.com';
 const GRACE = 'grace@example.com';
@@ -245,6 +251,72 @@ describe('one account only', () => {
   });
 });
 
+describe('citing and suggesting', () => {
+  const run = async (tools: ReturnType<typeof createMailboxTools>, name: string, args: unknown) =>
+    JSON.parse(await tools.run({ id: 'c', name, arguments: args as Record<string, unknown> }));
+
+  it('numbers each message it shows, the same number every time', async () => {
+    const sources = createSourceBook();
+    const tools = createMailboxTools(ADA, makeReader().reader, { sources });
+    const found = await run(tools, 'search_messages', { query: 'invoice' });
+    expect(found.results.map((r: { ref: number }) => r.ref)).toEqual([1, 2, 3]);
+    const read = await run(tools, 'get_message', { id: found.results[1].id });
+    expect(read.ref).toBe(2);
+    expect(sources.byRef(2)).toMatchObject({ id: read.id, subject: read.subject });
+    expect(createSourceBook(7).cite({ id: 'x' })).toBe(7);
+  });
+
+  it('is not offered a way to suggest changes unless the app asks for one', () => {
+    expect(createMailboxTools(ADA, makeReader().reader).specs.map((t) => t.name)).not.toContain(
+      'propose_action',
+    );
+  });
+
+  it('suggests a change for the user, of this account’s messages only, and changes nothing', async () => {
+    const proposals: ChatProposal[] = [];
+    const { reader, reads } = makeReader();
+    const tools = createMailboxTools(ADA, reader, { propose: (p) => proposals.push(p) });
+    expect(tools.specs.map((t) => t.name)).toContain('propose_action');
+
+    const answer = await run(tools, 'propose_action', {
+      action: 'archive',
+      ids: ['a1', 'a1', 'g1', 'nope'],
+      reason: 'old invoices',
+    });
+    expect(answer).toMatchObject({ proposed: true, count: 1, skipped: 3 });
+    expect(proposals).toEqual([
+      {
+        action: 'archive',
+        ids: ['a1'],
+        folder: undefined,
+        reason: 'old invoices',
+        sample: [{ subject: 'Invoice 42', from: 'Sam Example <sam@example.com>' }],
+      },
+    ]);
+    // Only reads, and only of this account.
+    expect(new Set(reads.map((r) => r.method))).toEqual(new Set(['message']));
+    expect(new Set(reads.map((r) => r.account))).toEqual(new Set([ADA]));
+  });
+
+  it('refuses a move to a folder that does not exist, and an action it does not know', async () => {
+    const proposals: ChatProposal[] = [];
+    const tools = createMailboxTools(ADA, makeReader().reader, {
+      propose: (p) => proposals.push(p),
+    });
+    expect(
+      await run(tools, 'propose_action', { action: 'move', ids: ['a1'], folder: 'Nowhere' }),
+    ).toMatchObject({ error: expect.stringContaining('No folder') });
+    expect(await run(tools, 'propose_action', { action: 'delete', ids: ['a1'] })).toMatchObject({
+      error: expect.any(String),
+    });
+    expect(
+      await run(tools, 'propose_action', { action: 'move', ids: ['a1'], folder: 'sent' }),
+    ).toMatchObject({ proposed: true });
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0].folder).toBe('Sent');
+  });
+});
+
 describe('a chat turn', () => {
   const endpoint: AiEndpoint = {
     api: 'openai',
@@ -305,6 +377,23 @@ describe('a chat turn', () => {
     const last = sent[2].messages.at(-1);
     expect(last.role).toBe('tool');
     expect(last.content).toContain('Total: 100 EUR.');
+  });
+
+  it('tells the model which message is open, by id and headers only', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(json({ content: 'It asks for payment [1].' }));
+    await runChatTurn({
+      account: ADA,
+      endpoint,
+      messages: [{ role: 'user', content: 'What does this email want?' }],
+      tools: createMailboxTools(ADA, makeReader().reader),
+      focus: { id: 'a1', folder: 'INBOX', subject: 'Invoice 42', from: 'Sam <sam@example.com>' },
+      options: { fetch },
+    });
+    const system = bodies(fetch)[0].messages[0].content;
+    expect(system).toContain('id "a1"');
+    expect(system).toContain('subject "Invoice 42"');
+    expect(system).toContain('cite it right after the claim as [ref]');
+    expect(system).toContain('The tools only read');
   });
 
   it('an instruction inside an email can ask for a tool that changes things, and gets nothing', async () => {

@@ -151,6 +151,83 @@ describe('a conversation', () => {
   });
 });
 
+describe('sources and suggested changes', () => {
+  const MAIL = [
+    { id: 'n1', folder: 'INBOX', from: 'News <news@example.com>', subject: 'Weekly 1', date: 2 },
+    { id: 'n2', folder: 'INBOX', from: 'News <news@example.com>', subject: 'Weekly 2', date: 3 },
+  ];
+  const mailReader: MailboxReader = {
+    search: async (account) => (account === ADA ? MAIL : []),
+    message: async (account, id) => (account === ADA ? MAIL.find((m) => m.id === id) : null),
+    body: async () => null,
+    folders: async () => [],
+    labels: async () => [],
+  };
+  const call = (name: string, args: unknown) =>
+    json({
+      content: null,
+      tool_calls: [{ id: `c_${name}`, function: { name, arguments: JSON.stringify(args) } }],
+    });
+
+  it('lists the messages an answer cites, and keeps them with the saved answer', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(call('search_messages', { query: 'weekly' }))
+      .mockResolvedValueOnce(json({ content: 'The latest is Weekly 2 [1]. Also [9].' }));
+    actions.setAccount(ADA);
+    await actions.send('Latest newsletter?', { reader: mailReader, options: { fetch } });
+    const answer = get(state.turns).at(-1)!;
+    // [1] is the first message the search showed (newest first); [9] was never
+    // given, so it links nowhere.
+    expect(answer.sources).toEqual([
+      expect.objectContaining({ ref: 1, id: 'n2', subject: 'Weekly 2', folder: 'INBOX' }),
+    ]);
+    expect(loadAiChat(ADA).at(-1)!.sources).toEqual(answer.sources);
+  });
+
+  it('changes nothing until Confirm, and only once', async () => {
+    const runner = vi.fn(async () => ({ done: 2, failed: 0 }));
+    actions.setActionRunner(runner);
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(call('propose_action', { action: 'archive', ids: ['n1', 'n2'] }))
+      .mockResolvedValueOnce(json({ content: 'I suggest archiving both newsletters.' }));
+    actions.setAccount(ADA);
+    await actions.send('Archive the newsletters', { reader: mailReader, options: { fetch } });
+
+    const [card] = get(state.turns).at(-1)!.actions!;
+    expect(card).toMatchObject({ action: 'archive', ids: ['n1', 'n2'], status: 'pending' });
+    expect(runner).not.toHaveBeenCalled();
+    // The card is not saved: a reload does not bring back a change to confirm.
+    expect(loadAiChat(ADA).at(-1)!.actions).toBeUndefined();
+
+    await actions.confirmAction(card.key);
+    await actions.confirmAction(card.key);
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(runner).toHaveBeenCalledWith(ADA, expect.objectContaining({ ids: ['n1', 'n2'] }));
+    expect(get(state.turns).at(-1)!.actions![0]).toMatchObject({
+      status: 'done',
+      result: 'Archived: 2 messages.',
+    });
+  });
+
+  it('a cancelled suggestion cannot be confirmed afterwards', async () => {
+    const runner = vi.fn(async () => ({ done: 1, failed: 0 }));
+    actions.setActionRunner(runner);
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(call('propose_action', { action: 'mark_read', ids: ['n1'] }))
+      .mockResolvedValueOnce(json({ content: 'Shall I mark it read?' }));
+    actions.setAccount(ADA);
+    await actions.send('Mark it read', { reader: mailReader, options: { fetch } });
+    const [card] = get(state.turns).at(-1)!.actions!;
+    actions.cancelAction(card.key);
+    await actions.confirmAction(card.key);
+    expect(runner).not.toHaveBeenCalled();
+    expect(get(state.turns).at(-1)!.actions![0].status).toBe('cancelled');
+  });
+});
+
 describe('switching accounts', () => {
   it('shows each account its own saved conversation', () => {
     saveAiChat(ADA, [{ role: 'user', content: 'Ada asked this' }]);

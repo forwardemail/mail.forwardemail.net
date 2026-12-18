@@ -109,6 +109,7 @@
     "@tiptap/extension-table-row": "^2.27.3",
     "@tiptap/extension-text-style": "^2.27.3",
     "@tiptap/extension-underline": "^2.27.3",
+    "@tiptap/pm": "2.27.3",
     "@tiptap/starter-kit": "^2.27.3",
     "bits-ui": "^2.22.0",
     "clsx": "^2.1.1",
