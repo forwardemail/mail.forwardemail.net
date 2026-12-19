@@ -35,7 +35,6 @@ import {
   type ArchivedMessage,
 } from './mail-archive';
 
-
 export interface TransferProgress {
   done: number;
   total: number | null;

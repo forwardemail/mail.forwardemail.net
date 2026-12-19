@@ -430,9 +430,19 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
 
       it('finds a message as it is typed and opens the one tapped', async () => {
         await go('/mailbox');
+        // The test before leaves a message open, and the tab bar is hidden
+        // while the reader is. Its rows are still in the page behind it, so
+        // wait for the list itself to be on screen, closing the reader first.
         await waitFor(
-          () => document.querySelectorAll('[data-conversation-row]').length > 1,
-          'the inbox',
+          () => {
+            const back = document.querySelector<HTMLElement>('[data-testid="reader-back"]');
+            if (back?.offsetParent) back.click();
+            return (
+              document.querySelectorAll('[data-conversation-row]').length > 1 &&
+              Boolean(document.querySelector('[data-testid="mobile-tab-search"]'))
+            );
+          },
+          'the inbox with the tab bar',
           60_000,
         );
         expect(await tap('mobile-tab-search')).toBe(true);
