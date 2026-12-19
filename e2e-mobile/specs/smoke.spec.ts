@@ -390,12 +390,22 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
     // start-up and screen as a real account. tests/e2e/mobile-search.spec.js
     // walks the same steps in a browser.
     describe('search', () => {
-      const tap = (testid: string) =>
-        browser.execute((id: string) => {
-          const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-          el?.click();
-          return Boolean(el);
-        }, testid) as Promise<boolean>;
+      // Taps the element once it is there. The tab bar comes back a moment
+      // after the reader or the search screen closes, and the list behind
+      // them is already in the page, so no other check shows it is ready.
+      const tap = async (testid: string, timeout = 15_000) => {
+        const end = Date.now() + timeout;
+        while (Date.now() < end) {
+          const tapped = (await browser.execute((id: string) => {
+            const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+            el?.click();
+            return Boolean(el);
+          }, testid)) as boolean;
+          if (tapped) return true;
+          await new Promise((r) => setTimeout(r, 300));
+        }
+        return false;
+      };
       const resultTexts = () =>
         browser.execute(() =>
           [...document.querySelectorAll('[data-testid="mobile-search-result"]')].map(
@@ -466,9 +476,16 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
         );
         await waitFor(
           () =>
+            // The phone reader is position: fixed, which gives it no
+            // offsetParent, so its back button (inside it) shows it is up.
             !document.querySelector('[data-testid="mobile-search-input"]') &&
-            [...document.querySelectorAll<HTMLElement>('.fe-reader')].some(
-              (r) => r.offsetParent && r.textContent?.includes('Invoice #2024-0892'),
+            Boolean(
+              document.querySelector<HTMLElement>('[data-testid="reader-back"]')?.offsetParent,
+            ) &&
+            Boolean(
+              document
+                .querySelector('[data-testid="reader-pane"]')
+                ?.textContent?.includes('Invoice #2024-0892'),
             ),
           'the message open in the reader',
         );
@@ -482,13 +499,13 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
           ].filter((r) => r.offsetParent);
           return rows.length > 0 && rows.every((r) => /invoice/i.test(r.textContent || ''));
         }, 'the search results in the list');
-        expect(
-          await browser.execute(() =>
+        await waitFor(
+          () =>
             document
               .querySelector('[data-testid="mobile-tab-search"]')
-              ?.getAttribute('aria-current'),
-          ),
-        ).toBe('page');
+              ?.getAttribute('aria-current') === 'page',
+          'the Search tab marked as the current one',
+        );
 
         // The Search tab opens the screen again with the text and the results.
         expect(await tap('mobile-tab-search')).toBe(true);
@@ -502,12 +519,20 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
       });
 
       it('says when nothing matches, and the Inbox tab ends the search', async () => {
-        // Usually still open from the test before, with its text in.
+        // Usually still open from the test before, with its text in. If that
+        // test stopped with a message open, close it: the tab bar is hidden
+        // while the reader is.
+        await waitFor(() => {
+          if (document.querySelector('[data-testid="mobile-search-input"]')) return true;
+          const back = document.querySelector<HTMLElement>('[data-testid="reader-back"]');
+          if (back?.offsetParent) back.click();
+          return Boolean(document.querySelector('[data-testid="mobile-tab-search"]'));
+        }, 'the search screen or the tab bar');
         const open = await browser.execute(() =>
           Boolean(document.querySelector('[data-testid="mobile-search-input"]')),
         );
         if (!open) expect(await tap('mobile-tab-search')).toBe(true);
-        await tap('mobile-search-clear');
+        await tap('mobile-search-clear', 1_000);
         await waitFor(
           () =>
             (document.querySelector('[data-testid="mobile-search-input"]') as HTMLInputElement)
@@ -534,13 +559,13 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
           ].filter((r) => r.offsetParent);
           return rows.length > 1 && !document.querySelector('[data-testid="mobile-search-empty"]');
         }, 'the whole inbox back');
-        expect(
-          await browser.execute(() =>
+        await waitFor(
+          () =>
             document
               .querySelector('[data-testid="mobile-tab-inbox"]')
-              ?.getAttribute('aria-current'),
-          ),
-        ).toBe('page');
+              ?.getAttribute('aria-current') === 'page',
+          'the Inbox tab marked as the current one',
+        );
       });
     });
 
