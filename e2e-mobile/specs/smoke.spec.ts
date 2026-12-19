@@ -382,6 +382,158 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
       await go('/mailbox');
     });
 
+    // Search on a phone is its own screen, opened from the Search tab. It
+    // used to show only suggestions while the messages it found went to the
+    // list it covers, so a search typed there showed a blank page, and its
+    // results also waited for the local index to finish loading. The demo
+    // mailbox is searched by the demo backend through the same store, worker
+    // start-up and screen as a real account. tests/e2e/mobile-search.spec.js
+    // walks the same steps in a browser.
+    describe('search', () => {
+      const tap = (testid: string) =>
+        browser.execute((id: string) => {
+          const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+          el?.click();
+          return Boolean(el);
+        }, testid) as Promise<boolean>;
+      const resultTexts = () =>
+        browser.execute(() =>
+          [...document.querySelectorAll('[data-testid="mobile-search-result"]')].map(
+            (r) => r.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+          ),
+        ) as Promise<string[]>;
+
+      // Typed through WebDriver, as keys into the field: chromedriver on
+      // Android, Safari's automation atoms on iOS. If the keys never reach the
+      // field the text is put in from the page instead, so a driver that
+      // cannot type here does not hide whether search works; the log says so.
+      const typeInto = async (text: string) => {
+        const input = await browser.$('[data-testid="mobile-search-input"]');
+        await input.waitForExist({ timeout: 30_000 });
+        await input.click();
+        await input.addValue(text);
+        const value = await browser.execute(
+          () =>
+            (document.querySelector('[data-testid="mobile-search-input"]') as HTMLInputElement)
+              ?.value ?? '',
+        );
+        if (value === text) return;
+        console.warn(`WebDriver typing left "${value}" in the search field; setting it directly`);
+        await browser.execute((t: string) => {
+          const field = document.querySelector(
+            '[data-testid="mobile-search-input"]',
+          ) as HTMLInputElement;
+          field.value = t;
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        }, text);
+      };
+
+      it('finds a message as it is typed and opens the one tapped', async () => {
+        await go('/mailbox');
+        await waitFor(
+          () => document.querySelectorAll('[data-conversation-row]').length > 1,
+          'the inbox',
+          60_000,
+        );
+        expect(await tap('mobile-tab-search')).toBe(true);
+        await typeInto('invoice');
+
+        // The results show on the search screen itself, while it is open.
+        await waitFor(
+          () =>
+            [...document.querySelectorAll('[data-testid="mobile-search-result"]')].some((r) =>
+              r.textContent?.includes('Invoice #2024-0892'),
+            ),
+          'the invoice among the results on the search screen',
+          30_000,
+        );
+        expect((await resultTexts()).every((r) => /invoice/i.test(r))).toBe(true);
+
+        await browser.execute(() =>
+          [...document.querySelectorAll<HTMLElement>('[data-testid="mobile-search-result"]')]
+            .find((r) => r.textContent?.includes('Invoice #2024-0892'))
+            ?.click(),
+        );
+        await waitFor(
+          () =>
+            !document.querySelector('[data-testid="mobile-search-input"]') &&
+            [...document.querySelectorAll<HTMLElement>('.fe-reader')].some(
+              (r) => r.offsetParent && r.textContent?.includes('Invoice #2024-0892'),
+            ),
+          'the message open in the reader',
+        );
+
+        // Back from the message, the list is still the search, and the
+        // Search tab says so.
+        expect(await tap('reader-back')).toBe(true);
+        await waitFor(() => {
+          const rows = [
+            ...document.querySelectorAll<HTMLElement>('[data-conversation-row]'),
+          ].filter((r) => r.offsetParent);
+          return rows.length > 0 && rows.every((r) => /invoice/i.test(r.textContent || ''));
+        }, 'the search results in the list');
+        expect(
+          await browser.execute(() =>
+            document
+              .querySelector('[data-testid="mobile-tab-search"]')
+              ?.getAttribute('aria-current'),
+          ),
+        ).toBe('page');
+
+        // The Search tab opens the screen again with the text and the results.
+        expect(await tap('mobile-tab-search')).toBe(true);
+        await waitFor(
+          () =>
+            (document.querySelector('[data-testid="mobile-search-input"]') as HTMLInputElement)
+              ?.value === 'invoice' &&
+            document.querySelectorAll('[data-testid="mobile-search-result"]').length > 0,
+          'the search screen with its text and results',
+        );
+      });
+
+      it('says when nothing matches, and the Inbox tab ends the search', async () => {
+        // Usually still open from the test before, with its text in.
+        const open = await browser.execute(() =>
+          Boolean(document.querySelector('[data-testid="mobile-search-input"]')),
+        );
+        if (!open) expect(await tap('mobile-tab-search')).toBe(true);
+        await tap('mobile-search-clear');
+        await waitFor(
+          () =>
+            (document.querySelector('[data-testid="mobile-search-input"]') as HTMLInputElement)
+              ?.value === '',
+          'an empty search field',
+        );
+        await typeInto('zzzqqq');
+        await waitFor(
+          () => Boolean(document.querySelector('[data-testid="mobile-search-empty"]')),
+          'the no-results message',
+          30_000,
+        );
+        expect(await resultTexts()).toEqual([]);
+
+        expect(await tap('mobile-search-close')).toBe(true);
+        await waitFor(
+          () => !document.querySelector('[data-testid="mobile-search-input"]'),
+          'the search screen closed',
+        );
+        expect(await tap('mobile-tab-inbox')).toBe(true);
+        await waitFor(() => {
+          const rows = [
+            ...document.querySelectorAll<HTMLElement>('[data-conversation-row]'),
+          ].filter((r) => r.offsetParent);
+          return rows.length > 1 && !document.querySelector('[data-testid="mobile-search-empty"]');
+        }, 'the whole inbox back');
+        expect(
+          await browser.execute(() =>
+            document
+              .querySelector('[data-testid="mobile-tab-inbox"]')
+              ?.getAttribute('aria-current'),
+          ),
+        ).toBe('page');
+      });
+    });
+
     // Another app's "email us" link (ACTION_SENDTO / VIEW mailto:) comes to
     // this app, which opens a new message to that address. iOS hands mailto:
     // links only to the mail app the user chose, which a test cannot set.

@@ -12,12 +12,13 @@ import { connectSearchWorker } from '../utils/sync-controller';
 import { indexProgress } from './mailboxActions';
 import { resolveSearchBodyIndexing } from '../utils/search-body-indexing.js';
 import { requireMailBackend } from '../backends';
-import { extractFromField, extractRecipientsField, messageDateMs } from '../utils/sync-helpers';
+import { normalizeMessageForCache } from '../utils/sync-helpers';
 import { isDemoMode } from '../utils/demo-mode';
 import type { Message, SearchStats, SearchResult } from '../types';
 import { warn } from '../utils/logger.ts';
 import { buildServerSearchParams, mergeResults } from './search-helpers';
 import { isVaultLocked } from '../utils/crypto-store.js';
+import { withDeadline } from '../utils/with-deadline';
 
 export interface SearchHealth {
   healthy: boolean;
@@ -196,6 +197,38 @@ const ensureMainThreadService = async (): Promise<void> => {
 let initInFlight: Promise<void> | null = null;
 let initInFlightAccount = '';
 
+// Settles once the account's worker has loaded its saved index and can answer
+// a search, which is before the startup health check and any rebuild or
+// catch-up that check starts. Searches and index updates wait for this, not
+// for the whole of ensureInitialized: on a phone with a large mailbox that
+// rebuild took long enough that every search in the meantime looked broken.
+let workerReady: Promise<void> = Promise.resolve();
+let workerReadyAccount = '';
+
+const whenSearchable = async (account?: string): Promise<void> => {
+  const normalized = account || Local.get('email') || 'default';
+  // Starting the initialization sets workerReady for its account at once.
+  const init = ensureInitialized(normalized);
+  if (workerReadyAccount === normalized) await Promise.race([init, workerReady]);
+  else await init;
+};
+
+// Give the sync worker a channel to this search worker, so the mail it syncs
+// is indexed as it lands. A failure (the sync worker not up yet) is tried
+// again on the next index update rather than given up on for the life of the
+// worker.
+const linkSyncWorker = async (): Promise<void> => {
+  const client = workerClient;
+  if (!client || syncWorkerConnected) return;
+  let linked = false;
+  try {
+    linked = (await connectSearchWorker(client)) !== false;
+  } catch {
+    linked = false;
+  }
+  if (client === workerClient) syncWorkerConnected = linked;
+};
+
 const ensureInitialized = async (
   account: string = Local.get('email') || 'default',
 ): Promise<void> => {
@@ -222,6 +255,11 @@ const ensureInitialized = async (
 };
 
 const initializeFor = async (normalizedAccount: string): Promise<void> => {
+  let markReady: () => void = () => {};
+  workerReady = new Promise<void>((resolve) => {
+    markReady = resolve;
+  });
+  workerReadyAccount = normalizedAccount;
   // Terminate old worker before creating new one to prevent parallel execution
   if (workerClient) {
     const retiring = retireWorker(workerClient);
@@ -251,16 +289,12 @@ const initializeFor = async (normalizedAccount: string): Promise<void> => {
     savedSearchService = new SavedSearchService(accountId);
     if (workerClient) {
       await workerClient.init(accountId, get(includeBody));
+      // The saved index is loaded: searches can go ahead from here, while the
+      // link to the sync worker and the health check below finish.
+      markReady();
 
       // Connect sync worker to search worker for incremental indexing
-      if (!syncWorkerConnected) {
-        try {
-          await connectSearchWorker(workerClient);
-          syncWorkerConnected = true;
-        } catch {
-          // ignore
-        }
-      }
+      await linkSyncWorker();
 
       // On first init, check if we need to rebuild index from cache
       if (!startupCheckDone) {
@@ -275,6 +309,7 @@ const initializeFor = async (normalizedAccount: string): Promise<void> => {
       err instanceof Error ? err.message : i18n.t('ui.messages.searchStore.initFailed');
     error.set(message);
   } finally {
+    markReady();
     loading.set(false);
   }
 };
@@ -407,8 +442,11 @@ const indexMessages = async (messages: Message[] = []): Promise<void> => {
   // Locked: the records are sealed and index writes would fail. The health
   // check after unlock indexes whatever arrived in the meantime.
   if (vaultLocked()) return;
-  await ensureInitialized();
+  // Not the whole initialization: the worker takes updates while its startup
+  // check runs, and the list load that calls this waits on it.
+  await whenSearchable();
   if (workerClient) {
+    void linkSyncWorker();
     try {
       await workerClient.index({
         account: accountId,
@@ -447,7 +485,7 @@ const indexMessages = async (messages: Message[] = []): Promise<void> => {
 const removeFromIndex = async (ids: string[] = []): Promise<void> => {
   if (!ids?.length) return;
   if (vaultLocked()) return;
-  await ensureInitialized();
+  await whenSearchable();
   if (workerClient) {
     try {
       await workerClient.remove({ account: accountId, ids });
@@ -474,27 +512,35 @@ const removeFromIndex = async (ids: string[] = []): Promise<void> => {
 // that was decrypted server-side) which the local FlexSearch index may
 // not have if the user never opened the message.
 
+interface ServerSearchOutcome {
+  hits: SearchResult[];
+  // The server ran the search and answered. False when there was nothing it
+  // could search for (a filter-only query) or the request failed (offline).
+  answered: boolean;
+}
+
 /**
  * Execute server-side search and return normalized results.
- * Returns an empty array on any error (server search is best-effort).
+ * Never rejects: on any error it comes back empty and unanswered (server
+ * search is best-effort).
  */
 const serverSearch = async (
   text: string,
   filters: ReturnType<typeof parseSearchQuery>['filters'],
   folder: string | null,
   limit: number,
-): Promise<SearchResult[]> => {
+  account: string,
+): Promise<ServerSearchOutcome> => {
   // Demo mode is served by the demo interceptor inside Remote.request, and it
   // is the only search source there: demo messages are never indexed or
   // persisted, so the local paths below always come back empty.
   const params = buildServerSearchParams(text, filters, folder, limit);
-  if (!params) return [];
+  if (!params) return { hits: [], answered: false };
 
   try {
-    const response = await requireMailBackend(Local.get('email') || 'default').requestMessageList(
-      params,
-      { perfLabel: 'search.server' },
-    );
+    const response = await requireMailBackend(account).requestMessageList(params, {
+      perfLabel: 'search.server',
+    });
 
     // The API returns an array of message objects (or an object with a
     // data/messages array depending on the endpoint version).
@@ -506,29 +552,160 @@ const serverSearch = async (
           ? response.messages
           : [];
 
-    // Normalize dates and ensure folder is set for consistent filtering
-    return messages.map((msg: SearchResult) => {
-      const dateMs = messageDateMs(msg as never) || null;
-      return {
-        ...msg,
-        folder: msg.folder || msg.folder_path || folder || 'INBOX',
-        date: dateMs ?? msg.date ?? null,
-        dateMs: dateMs ?? msg.date ?? null,
-        // The lightweight /v1/messages search response returns from/to/cc in
-        // raw API shapes; unlike the inbox load it never passes through
-        // normalizeMessageForCache. Normalize the display fields the same way
-        // so result rows show the sender and the reader shows recipients
-        // instead of an empty field.
-        from: extractFromField(msg as never),
-        to: extractRecipientsField(msg as never, 'to') || undefined,
-        cc: extractRecipientsField(msg as never, 'cc') || undefined,
-      } as SearchResult;
-    });
+    // The search answer is the same message list the inbox loads, so it goes
+    // through the same normalizer: display strings for from/to/cc, the folder
+    // path (folder_path ahead of folder, as the list reads it), read and
+    // starred state from the flags, decoded subjects and labels. The raw
+    // records used to be spread as they came, with only the dates and
+    // addresses patched, and those rows were also cached. A hit with no
+    // folder of its own keeps the one searched, or none in a search of every
+    // folder, never a guessed INBOX.
+    const hits = messages
+      .map(
+        (msg) =>
+          normalizeMessageForCache(
+            msg as never,
+            folder && folder !== 'all' ? folder : undefined,
+            account,
+          ) as unknown as SearchResult,
+      )
+      .filter((msg) => Boolean(msg?.id));
+    return { hits, answered: true };
   } catch (err) {
     // Server search is best-effort; local results are still returned
     warn('[searchStore] server search failed, using local results only', err);
-    return [];
+    return { hits: [], answered: false };
   }
+};
+
+// How long a search keeps waiting on the local index once the server has
+// answered. A local search normally takes a few milliseconds. The wait only
+// runs out while the index is still loading (just after launch or an account
+// switch, which on a phone with a large mailbox takes many seconds) or when
+// the search worker has stopped answering. The server's results used to sit
+// behind that wait, so the search spun and nothing came back.
+const LOCAL_SEARCH_GRACE_MS = 1500;
+
+interface LocalSearchRequest {
+  q: string;
+  text: string;
+  account: string;
+  folder: string | null;
+  crossFolder: boolean;
+  limit: number;
+  candidates: Message[];
+}
+
+// The local half of a search: the worker's index, or the main thread when
+// there is no worker or it failed.
+const searchLocally = async ({
+  q,
+  text,
+  account,
+  folder: effectiveFolder,
+  crossFolder: useCrossFolder,
+  limit,
+  candidates,
+}: LocalSearchRequest): Promise<SearchResult[]> => {
+  await whenSearchable(account);
+
+  let localHits: SearchResult[] = [];
+  let workerSearchFailed = false;
+  const client = workerClient;
+
+  if (client) {
+    try {
+      const candidateIds = candidates?.length ? candidates.map((c) => c.id).filter(Boolean) : [];
+      const res = await client.search({
+        account,
+        query: q,
+        folder: effectiveFolder,
+        crossFolder: useCrossFolder,
+        limit,
+        candidateIds,
+        includeBody: get(includeBody),
+      });
+      if (res?.stats) stats.set(res.stats);
+      localHits = res?.results || [];
+    } catch {
+      workerSearchFailed = true;
+    }
+  }
+
+  // Main-thread fallback if worker is unavailable or failed
+  if (!localHits.length && (!client || workerSearchFailed)) {
+    await ensureMainThreadService();
+
+    if (!text) {
+      if (useCrossFolder || !effectiveFolder) {
+        localHits = await db.messages.where('account').equals(account).toArray();
+      } else {
+        localHits = await db.messages
+          .where('[account+folder]')
+          .equals([account, effectiveFolder])
+          .toArray();
+      }
+    } else if (useCrossFolder || !candidates?.length) {
+      localHits = await searchService!.searchAllFolders(text, limit);
+      if (!useCrossFolder && effectiveFolder) {
+        localHits = localHits.filter(
+          (h) => (h.folder || '').toLowerCase() === effectiveFolder.toLowerCase(),
+        );
+      }
+    } else {
+      localHits = searchService!.search(text, candidates, {
+        folder: effectiveFolder,
+        limit,
+        crossFolder: useCrossFolder,
+      });
+    }
+
+    // Hydrate from cache when we don't already have full message objects
+    if (!candidates?.length) {
+      const ids = Array.from(new Set((localHits || []).map((h) => h.id).filter(Boolean)));
+      if (ids.length) {
+        try {
+          const records = await db.messages.bulkGet(ids.map((id) => [account, id]));
+          const byId = new Map<string, SearchResult>();
+          records?.forEach((rec: SearchResult | undefined) => {
+            if (rec?.id) byId.set(rec.id, rec);
+          });
+          localHits = localHits.map((h) => {
+            const hydrated = byId.get(h.id);
+            if (hydrated) return hydrated;
+            const parsedDate =
+              typeof h.date === 'number'
+                ? h.date
+                : Number.isFinite(Date.parse(String(h.date) || ''))
+                  ? Date.parse(String(h.date) || '')
+                  : null;
+            return { ...h, dateMs: parsedDate, date: parsedDate || h.date || null } as SearchResult;
+          });
+        } catch (err) {
+          warn('[searchStore] hydrate results failed', err);
+        }
+      }
+    }
+  }
+
+  return localHits;
+};
+
+// Write server hits the cache does not hold yet into db.messages, so they
+// show up in later local searches and in their folder's list. Rows already
+// cached are left alone: a search answer is a light copy, and writing it over
+// the cached row dropped what only the full row had. A hit whose folder is
+// unknown is not cached, since it would be filed in the wrong list.
+const cacheServerHits = async (hits: SearchResult[], account: string): Promise<void> => {
+  const candidates = hits.filter((hit) => hit?.id && hit.folder);
+  if (!candidates.length) return;
+  const existing = (await db.messages.bulkGet(candidates.map((hit) => [account, hit.id]))) as
+    Array<{ id?: string } | undefined> | undefined;
+  const cached = new Set((existing || []).map((row) => row?.id).filter(Boolean));
+  const fresh = candidates.filter((hit) => !cached.has(hit.id));
+  if (!fresh.length) return;
+  indexMessages(fresh as Message[]).catch(() => {});
+  await db.messages.bulkPut(fresh.map((hit) => ({ ...hit, account })));
 };
 
 const search = async (
@@ -536,11 +713,10 @@ const search = async (
   { folder = null, crossFolder = false, limit = 200, candidates = [] }: SearchOptions = {},
 ): Promise<SearchResult[]> => {
   const generation = ++searchGeneration;
-  await ensureInitialized();
-  // Pin the account for the whole search. `accountId` is a module variable
-  // that switchAccount rewrites, so a search that outlives a switch must not
-  // read it again when it stamps rows for the cache.
-  const searchAccount = accountId;
+  // Pin the account for the whole search: the server request, the local index
+  // and the rows cached afterwards all belong to the account that was active
+  // when it was issued, even if the user switches while it runs.
+  const searchAccount = Local.get('email') || 'default';
   const parsed = parseSearchQuery(q || '');
   const { text, filters, ast } = parsed;
   query.set(q || '');
@@ -572,95 +748,46 @@ const search = async (
   // Server search provides comprehensive results including message
   // bodies the user has never opened and PGP-decrypted content.
   // We merge both, with server results taking priority on duplicates.
+  // The server request goes out first and never waits on the local index.
 
   const serverFolder = useCrossFolder ? null : effectiveFolder;
-  const serverPromise = serverSearch(text, filters, serverFolder, limit);
+  const serverPromise = serverSearch(text, filters, serverFolder, limit, searchAccount);
+  const localPromise = searchLocally({
+    q,
+    text,
+    account: searchAccount,
+    folder: effectiveFolder,
+    crossFolder: useCrossFolder,
+    limit,
+    candidates,
+  }).catch((err) => {
+    warn('[searchStore] local search failed', err);
+    return [] as SearchResult[];
+  });
 
-  // Local search path (worker or main-thread fallback)
-  let localHits: SearchResult[] = [];
-  let workerSearchFailed = false;
-
-  if (workerClient) {
-    try {
-      const candidateIds = candidates?.length ? candidates.map((c) => c.id).filter(Boolean) : [];
-      const res = await workerClient.search({
-        account: searchAccount,
-        query: q,
-        folder: effectiveFolder,
-        crossFolder: useCrossFolder,
-        limit,
-        candidateIds,
-        includeBody: get(includeBody),
-      });
-      if (res?.stats) stats.set(res.stats);
-      localHits = res?.results || [];
-    } catch {
-      workerSearchFailed = true;
-    }
+  const server = await serverPromise;
+  const serverHits = server.hits;
+  let localHits: SearchResult[];
+  if (server.answered) {
+    localHits = await withDeadline(localPromise, LOCAL_SEARCH_GRACE_MS, 'local search').catch(
+      (err) => {
+        // The index is still loading or the worker is stuck. What it finds
+        // later is in the index for the next search.
+        warn('[searchStore] showing server results without the local index', err);
+        return [] as SearchResult[];
+      },
+    );
+  } else {
+    // No server answer (offline, a filter the server cannot run, an error):
+    // the local index is all there is, so it gets all the time it needs.
+    localHits = await localPromise;
   }
-
-  // Main-thread fallback if worker is unavailable or failed
-  if (!localHits.length && (!workerClient || workerSearchFailed)) {
-    await ensureMainThreadService();
-
-    if (!text) {
-      if (useCrossFolder || !effectiveFolder) {
-        localHits = await db.messages.where('account').equals(searchAccount).toArray();
-      } else {
-        localHits = await db.messages
-          .where('[account+folder]')
-          .equals([searchAccount, effectiveFolder])
-          .toArray();
-      }
-    } else if (useCrossFolder || !candidates?.length) {
-      localHits = await searchService!.searchAllFolders(text, limit);
-      if (!useCrossFolder && effectiveFolder) {
-        localHits = localHits.filter(
-          (h) => (h.folder || '').toLowerCase() === effectiveFolder.toLowerCase(),
-        );
-      }
-    } else {
-      localHits = searchService!.search(text, candidates, {
-        folder: effectiveFolder,
-        limit,
-        crossFolder: useCrossFolder,
-      });
-    }
-
-    // Hydrate from cache when we don't already have full message objects
-    if (!candidates?.length) {
-      const ids = Array.from(new Set((localHits || []).map((h) => h.id).filter(Boolean)));
-      if (ids.length) {
-        try {
-          const records = await db.messages.bulkGet(ids.map((id) => [searchAccount, id]));
-          const byId = new Map<string, SearchResult>();
-          records?.forEach((rec: SearchResult | undefined) => {
-            if (rec?.id) byId.set(rec.id, rec);
-          });
-          localHits = localHits.map((h) => {
-            const hydrated = byId.get(h.id);
-            if (hydrated) return hydrated;
-            const parsedDate =
-              typeof h.date === 'number'
-                ? h.date
-                : Number.isFinite(Date.parse(String(h.date) || ''))
-                  ? Date.parse(String(h.date) || '')
-                  : null;
-            return { ...h, dateMs: parsedDate, date: parsedDate || h.date || null } as SearchResult;
-          });
-        } catch (err) {
-          warn('[searchStore] hydrate results failed', err);
-        }
-      }
-    }
-  }
-
-  // Wait for server results (best-effort — already running in parallel)
-  const serverHits = await serverPromise;
 
   // A newer search has started, or the account changed underneath us (the
   // server hits were fetched as the old account): discard these results.
-  if (generation !== searchGeneration || searchAccount !== accountId) return [];
+  if (generation !== searchGeneration || searchAccount !== (Local.get('email') || 'default')) {
+    return [];
+  }
 
   // Merge local + server results, then apply client-side filters
   const merged = mergeResults(localHits, serverHits);
@@ -678,19 +805,9 @@ const search = async (
     const localIds = new Set(localHits.map((h) => h.id).filter(Boolean));
     const newFromServer = serverHits.filter((h) => h.id && !localIds.has(h.id));
     if (newFromServer.length) {
-      // Fire-and-forget: index new messages for future local searches
-      indexMessages(newFromServer as Message[]).catch(() => {});
-      // Also cache into IndexedDB messages table
-      try {
-        const toCache = newFromServer.map((msg) => ({
-          ...msg,
-          account: searchAccount,
-          folder: msg.folder || effectiveFolder || 'INBOX',
-        }));
-        db.messages.bulkPut(toCache).catch(() => {});
-      } catch {
-        // best-effort caching
-      }
+      cacheServerHits(newFromServer, searchAccount).catch((err) => {
+        warn('[searchStore] caching server hits failed', err);
+      });
     }
   }
 

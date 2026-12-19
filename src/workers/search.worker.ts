@@ -726,9 +726,19 @@ function respond(id: number | undefined, ok: boolean, result: unknown, error?: s
   self.postMessage({ id, ok, result, error });
 }
 
+// The account this worker was started for (its last init). The store starts
+// one worker per account.
+let workerAccount: string | null = null;
+
 // Handle messages from sync worker via MessagePort
 function handleSyncWorkerMessage(event: MessageEvent): void {
   const { action, payload } = event.data || {};
+  // A sync still running for the account switched away from reports to
+  // whichever search worker holds the channel now. Taking it would load that
+  // account's index here as well, two indexes in one worker, which is what
+  // ended the iOS web content process. The next health check for that account
+  // picks those messages up from the cache.
+  if (workerAccount && accountKey(payload?.account) !== workerAccount) return;
   if (action === 'index') {
     queueForIndexing(payload);
   } else if (action === 'remove') {
@@ -772,6 +782,7 @@ self.onmessage = async (event: MessageEvent<SearchWorkerMessage>) => {
         setSearchMemoryProfile(payload.lite);
       }
       droppedAccounts.delete(accountKey(payload?.account as string));
+      workerAccount = accountKey(payload?.account as string);
       await applyIncludeBody(
         (payload?.account as string) || 'default',
         Boolean(payload?.includeBody),

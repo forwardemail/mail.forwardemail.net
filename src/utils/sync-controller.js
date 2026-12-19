@@ -16,7 +16,8 @@ import { nextBackfillDecision } from '../workers/sync-pure.ts';
 import { NEW_MAIL_BODY_LIMIT, mergeNewMailIds, warmsNewMail } from './new-mail-bodies.ts';
 import { recordSyncTask } from './background-timing.ts';
 
-let searchPortConnected = false;
+// The search worker the sync worker was last given a channel to.
+let connectedSearchClient = null;
 
 const status = writable({
   running: false,
@@ -637,12 +638,18 @@ export function resumeSync() {
  * @param {SearchWorkerClient} searchWorkerClient - The search worker client instance
  */
 export async function connectSearchWorker(searchWorkerClient) {
-  if (searchPortConnected) return;
+  // Connected once per search worker, not once per session: an account switch
+  // starts a new one, and a flag that stayed set left it with no channel, so
+  // nothing the sync worker fetched for the new account was ever indexed.
+  if (searchWorkerClient && searchWorkerClient === connectedSearchClient) return true;
 
   try {
-    await connectSyncSearchPort(searchWorkerClient);
-    searchPortConnected = true;
+    const connected = await connectSyncSearchPort(searchWorkerClient);
+    if (connected === false) return false;
+    connectedSearchClient = searchWorkerClient;
+    return true;
   } catch (err) {
     warn('[sync-controller] Failed to connect search worker', err);
+    return false;
   }
 }

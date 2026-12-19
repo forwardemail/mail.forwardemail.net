@@ -244,6 +244,11 @@ export async function ensureSyncWorkerReady() {
     .catch(() => {});
 
   workerReady = true;
+  // A sync worker started again (after a crash or a recovery) has no channel
+  // to the search worker yet.
+  linkSearchWorker(worker).catch((err) => {
+    warn('[sync-worker-client] Connecting the search worker failed', err);
+  });
   return worker;
 }
 
@@ -518,14 +523,45 @@ export async function requestParsing({ raw, existingAttachments = [] }) {
   );
 }
 
+// The search worker the sync worker sends index updates to, and which sync
+// worker and search worker the open channel joins. Either side can be
+// replaced: an account switch starts a new search worker, and a crash or a
+// database recovery starts a new sync worker, which has no channel at all.
+// Without opening it again, mail synced from then on never reached the index.
+let searchIndexClient = null;
+let searchChannel = { worker: null, client: null };
+
+function linkSearchWorker(instance) {
+  const client = searchIndexClient;
+  if (!instance || !client) return Promise.resolve();
+  if (searchChannel.worker === instance && searchChannel.client === client) {
+    return Promise.resolve();
+  }
+  const channel = new MessageChannel();
+  instance.postMessage({ type: 'connectSearchPort' }, [channel.port1]);
+  searchChannel = { worker: instance, client };
+  return Promise.resolve(client.connectSyncPort(channel.port2)).catch((err) => {
+    if (searchChannel.worker === instance && searchChannel.client === client) {
+      searchChannel = { worker: null, client: null };
+    }
+    throw err;
+  });
+}
+
+/**
+ * Have the sync worker send its index updates to this search worker, now and
+ * whenever the sync worker is started again. Resolves false when there is no
+ * sync worker to connect (demo mode).
+ */
 export async function connectSyncSearchPort(searchWorkerClient) {
   if (!searchWorkerClient?.connectSyncPort) {
     throw new Error('Invalid search worker client');
   }
+  searchIndexClient = searchWorkerClient;
   const instance = await ensureSyncWorkerReady();
-  const channel = new MessageChannel();
-  instance.postMessage({ type: 'connectSearchPort' }, [channel.port1]);
-  await searchWorkerClient.connectSyncPort(channel.port2);
+  if (!instance) return false;
+  await linkSearchWorker(instance);
+  return true;
 }
 
 export function getSyncWorker() {

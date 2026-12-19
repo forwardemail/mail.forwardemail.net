@@ -43,6 +43,10 @@ export class SearchWorkerClient {
 
     // Connect to db worker via MessageChannel (store promise for awaiting)
     this.dbConnectionPromise = this.connectToDbWorker();
+    // ensureDbConnected() reports a failure to whoever waits on it. A worker
+    // ended before anything waited (an account switch right after it started)
+    // must not leave the rejection unhandled.
+    this.dbConnectionPromise.catch(() => {});
   }
 
   /**
@@ -81,6 +85,8 @@ export class SearchWorkerClient {
   }
 
   send(action, payload = {}, transfer = []) {
+    // A terminated worker never answers, so a request to it would wait forever.
+    if (this.terminated) return Promise.reject(new Error('Search worker terminated'));
     const id = ++this.counter;
     const promise = this.requests.add(id);
     this.worker.postMessage({ id, action, payload }, transfer);
@@ -142,6 +148,7 @@ export class SearchWorkerClient {
   }
 
   terminate() {
+    this.terminated = true;
     this.stopWatchingDbWorker?.();
     this.worker?.terminate?.();
     this.requests.clear(new Error('Search worker terminated'));

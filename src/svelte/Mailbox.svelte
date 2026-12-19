@@ -6057,6 +6057,52 @@
   const closeMobileSearch = () => {
     mobileSearchOpen = false;
   };
+  // What the search screen lists: the rows the list behind it shows for the
+  // search (same threading and filters), put into words. null until a search
+  // for the typed text has run, so the screen does not say "no results" for
+  // text it has not looked up yet.
+  const mobileSearchResults = $derived.by(() => {
+    if (!mobileSearchOpen || !$searchActiveStore || !String($query || '').trim()) return null;
+    const isConv = Boolean($threadingEnabled);
+    const items: Array<Record<string, any>> =
+      (isConv ? $filteredConversations : $filteredMessages) || [];
+    return items
+      .filter((item) => item?.id !== undefined && item?.id !== null)
+      .map((item) => {
+        const fromName = isConv ? getConversationFromName(item) : getMessageFromName(item);
+        const toName = isConv ? getConversationToName(item) : getMessageToName(item);
+        return {
+          id: String(item.id),
+          from: listIsSentFolder
+            ? $t('ui.mail.mailbox.toName', { name: toName || fromName })
+            : fromName,
+          subject: (isConv ? item.displaySubject || item.subject : item.subject) || '',
+          snippet: truncatePreview(
+            (isConv ? mailboxView?.getConversationPreview?.(item) : '') || item.snippet || '',
+            90,
+          ),
+          date: formatCompactDate(isConv ? item.latestDate || item.date : item.date),
+          unread: Boolean(isConv ? item.hasUnread || item.is_unread : item.is_unread),
+        };
+      });
+  });
+  // A result tapped on the search screen opens as the same row in the list
+  // would, and the search stays in effect behind the reader.
+  const openMobileSearchResult = (result: { id: string }) => {
+    const isConv = Boolean($threadingEnabled);
+    const items: Array<Record<string, any>> =
+      (isConv ? $filteredConversations : $filteredMessages) || [];
+    const item = items.find((it) => String(it?.id) === result?.id);
+    mobileSearchOpen = false;
+    if (!item) return;
+    const message = isConv ? item?.messages?.[item.messages.length - 1] || item : item;
+    if (isDraftMessage(message || item)) {
+      openDraftFromMessage(message || item);
+      return;
+    }
+    if (isConv) selectConversation(item);
+    else selectMessage(item);
+  };
   const handleMobileInbox = () => {
     mobileSearchOpen = false;
     closeReaderFullscreen({ updateUrl: true });
@@ -11471,6 +11517,7 @@
                     <button
                       class="fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                       type="button"
+                      data-testid="reader-back"
                       aria-label={$t('actions.backToList')}
                       data-tooltip={$withShortcut($t('common.back'), 'back-to-list')}
                       data-tooltip-position="bottom"
@@ -13171,9 +13218,11 @@
           <MobileSearchOverlay
             query={$query}
             suggestions={filteredSuggestions}
+            results={mobileSearchResults}
             searching={$searchingStore}
             {onSearch}
             onClose={closeMobileSearch}
+            onSelectResult={openMobileSearchResult}
           />
         {/if}
 

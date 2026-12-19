@@ -32,6 +32,7 @@
     type="button"
     class="fe-mobile-tab"
     class:fe-mobile-tab-active={activeTab === 'inbox'}
+    data-testid="mobile-tab-inbox"
     aria-label={$t('nav.inbox')}
     aria-current={activeTab === 'inbox' ? 'page' : undefined}
     onclick={onInbox}
@@ -51,6 +52,7 @@
     type="button"
     class="fe-mobile-tab"
     class:fe-mobile-tab-active={activeTab === 'search'}
+    data-testid="mobile-tab-search"
     aria-label={$t('nav.search')}
     aria-current={activeTab === 'search' ? 'page' : undefined}
     onclick={onSearch}
@@ -65,6 +67,7 @@
     type="button"
     class="fe-mobile-tab"
     class:fe-mobile-tab-active={activeTab === 'compose'}
+    data-testid="mobile-tab-compose"
     aria-label={$t('actions.compose')}
     onclick={onCompose}
   >
@@ -78,6 +81,7 @@
     type="button"
     class="fe-mobile-tab"
     class:fe-mobile-tab-active={activeTab === 'settings'}
+    data-testid="mobile-tab-settings"
     aria-label={$t('actions.settings')}
     aria-current={activeTab === 'settings' ? 'page' : undefined}
     onclick={onSettings}

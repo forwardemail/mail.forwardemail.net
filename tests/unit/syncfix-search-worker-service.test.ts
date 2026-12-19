@@ -535,3 +535,35 @@ describe('search worker after an account is signed out', () => {
     expect(savedIds(account)).toEqual(['a1']);
   });
 });
+
+// An account switch starts a new search worker and gives it the sync worker's
+// channel. A sync still running for the account being left keeps sending
+// batches down that channel; taking them in loaded that account's index into
+// the new worker as well, two indexes in one worker on a phone.
+describe('search worker sync channel after an account switch', () => {
+  it('takes in batches for its own account and leaves out the account switched away from', async () => {
+    const current = 'current@x.test';
+    const left = 'left@x.test';
+    await call('init', { account: current, includeBody: false });
+    syncPort.postMessage({
+      action: 'index',
+      payload: { account: left, includeBody: false, messages: [msg('x1', 'Persimmon pudding')] },
+    });
+    syncPort.postMessage({
+      action: 'remove',
+      payload: { account: left, ids: ['x0'] },
+    });
+    syncPort.postMessage({
+      action: 'index',
+      payload: { account: current, includeBody: false, messages: [msg('c1', 'Kiwi sorbet')] },
+    });
+    await vi.waitFor(async () => {
+      const res = await call('search', { account: current, query: 'kiwi', crossFolder: true });
+      expect(((res.result.results as Row[]) || []).map((h) => h.id)).toEqual(['c1']);
+    });
+
+    // The batch for the account left behind never reached an index.
+    const res = await call('search', { account: left, query: 'persimmon', crossFolder: true });
+    expect((res.result.results as Row[]) || []).toEqual([]);
+  });
+});

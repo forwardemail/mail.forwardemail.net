@@ -14,21 +14,22 @@
     color?: string;
   }
 
+  // A matching message, already put into words for a row.
   interface Result {
-    id?: string;
-    Subject?: string;
-    subject?: string;
-    From?: { Display?: string; Email?: string };
+    id: string;
     from?: string;
+    subject?: string;
     snippet?: string;
     date?: string;
-    Date?: string;
+    unread?: boolean;
   }
 
   interface Props {
     query?: string;
     suggestions?: Suggestion[];
-    results?: Result[];
+    // The messages found for the query so far. null until a search for it
+    // has run, so the screen does not say "no results" before it has looked.
+    results?: Result[] | null;
     searching?: boolean;
     onSearch?: (val: string) => void;
     onClose?: () => void;
@@ -38,7 +39,7 @@
   let {
     query = '',
     suggestions = [],
-    results = [],
+    results = null,
     searching = false,
     onSearch,
     onClose,
@@ -78,6 +79,12 @@
     }, 200);
   };
 
+  // Opening a result leaves search for the reader at once; the slide-up
+  // animation would only hold the message back.
+  const handleResultClick = (result: Result) => {
+    onSelectResult?.(result);
+  };
+
   const handleKeydown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       handleClose();
@@ -109,17 +116,27 @@
     <button
       type="button"
       class="fe-search-overlay-back"
+      data-testid="mobile-search-close"
       aria-label={$t('ui.mail.mobileSearch.close')}
       onclick={handleClose}
     >
       <ChevronLeft class="h-5 w-5" />
     </button>
     <div class="fe-search-overlay-input-wrap">
+      <!-- The keyboard shows a Search key, and does not capitalise or
+           correct what is typed: a sender's address or an order number
+           "corrected" by the keyboard finds nothing. -->
       <input
         type="search"
         class="fe-search-overlay-input"
+        data-testid="mobile-search-input"
         placeholder={$t('sidebar.searchMail')}
         value={localQuery}
+        enterkeyhint="search"
+        autocomplete="off"
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck="false"
         bind:this={inputEl}
         oninput={handleInput}
       />
@@ -129,6 +146,7 @@
         <button
           type="button"
           class="fe-search-overlay-clear"
+          data-testid="mobile-search-clear"
           aria-label={$t('ui.mail.mobileSearch.clear')}
           onclick={handleClear}
         >
@@ -193,7 +211,9 @@
         </div>
       {/if}
     {:else}
-      <!-- Has query: show filtered suggestions -->
+      <!-- Has query: matching suggestions, then the messages found. The
+           results used to show only in the list behind this screen, so
+           typing a search showed nothing at all until Search was pressed. -->
       {#each suggestions as suggestion}
         <button
           type="button"
@@ -209,6 +229,45 @@
           {/if}
         </button>
       {/each}
+
+      {#if results && results.length}
+        <div class="fe-search-results" data-testid="mobile-search-results">
+          <h3 class="fe-search-section-title fe-search-results-title">{$t('list.messages')}</h3>
+          {#each results as result (result.id)}
+            <button
+              type="button"
+              class="fe-search-result-row"
+              data-testid="mobile-search-result"
+              data-message-id={result.id}
+              onclick={() => handleResultClick(result)}
+            >
+              <span class="fe-search-result-line">
+                {#if result.unread}
+                  <span class="fe-search-result-dot" role="img" aria-label={$t('list.unread')}
+                  ></span>
+                {/if}
+                <span class="fe-search-result-from" class:fe-search-result-unread={result.unread}>
+                  {result.from || ''}
+                </span>
+                {#if result.date}
+                  <span class="fe-search-result-date">{result.date}</span>
+                {/if}
+              </span>
+              <span class="fe-search-result-subject" class:fe-search-result-unread={result.unread}>
+                {result.subject || ''}
+              </span>
+              {#if result.snippet}
+                <span class="fe-search-result-snippet">{result.snippet}</span>
+              {/if}
+            </button>
+          {/each}
+        </div>
+      {:else if results && !searching}
+        <div class="fe-search-empty" data-testid="mobile-search-empty">
+          <p class="fe-search-empty-title">{$t('list.noResults')}</p>
+          <p class="fe-search-empty-hint">{$t('list.noResultsHint')}</p>
+        </div>
+      {/if}
     {/if}
   </div>
 </div>
@@ -375,6 +434,102 @@
 
   .fe-search-suggestion-row:active {
     background: var(--accent);
+  }
+
+  .fe-search-results {
+    padding: 8px 0;
+  }
+
+  .fe-search-results-title {
+    padding: 0 16px;
+  }
+
+  .fe-search-result-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 10px 16px;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    background: transparent;
+    color: var(--foreground);
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .fe-search-result-row:active {
+    background: var(--accent);
+  }
+
+  .fe-search-result-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .fe-search-result-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background: var(--primary);
+    flex-shrink: 0;
+  }
+
+  .fe-search-result-from {
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fe-search-result-date {
+    flex-shrink: 0;
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
+
+  .fe-search-result-subject,
+  .fe-search-result-snippet {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fe-search-result-subject {
+    font-size: 14px;
+    color: var(--muted-foreground);
+  }
+
+  .fe-search-result-snippet {
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
+
+  .fe-search-result-unread {
+    font-weight: 600;
+    color: var(--foreground);
+  }
+
+  .fe-search-empty {
+    padding: 48px 24px;
+    text-align: center;
+  }
+
+  .fe-search-empty-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--foreground);
+  }
+
+  .fe-search-empty-hint {
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--muted-foreground);
   }
 
   .fe-search-chips {

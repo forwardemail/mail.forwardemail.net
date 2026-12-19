@@ -88,6 +88,7 @@ export default defineConfig({
         /mobile-list-position\.spec/,
         /mobile-reader-history\.spec/,
         /mobile-reader-toolbar\.spec/,
+        /mobile-search\.spec/,
         /unified-inbox\.spec/,
         /compose-recipient-suggestions\.spec/,
         // The phone view of tasks; the desktop page's tests skip here.
@@ -108,6 +109,8 @@ export default defineConfig({
         /adapters\/web\//,
         /compose-recipient-suggestions\.spec/,
         /tasks(-demo)?\.spec/,
+        // Search on a phone, in WebKit as on an iPhone
+        /mobile-search\.spec/,
       ],
       testIgnore: [/mailbox\.spec/],
     },

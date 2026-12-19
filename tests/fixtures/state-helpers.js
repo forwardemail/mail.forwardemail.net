@@ -346,6 +346,31 @@ function createMailServer({
       let list = [...state.values()];
       if (folder) list = list.filter((m) => listedFolder(m) === folder);
       if (unreadOnly) list = list.filter(isUnread);
+      // A search, as the real API runs it: `search` across subject, people
+      // and text, `from` and `subject` on their own field, every word
+      // matching, case ignored.
+      const words = (value) =>
+        String(value || '')
+          .toLowerCase()
+          .split(/\s+/)
+          .filter(Boolean);
+      const people = (addresses) =>
+        (addresses || []).map((p) => `${p.name || ''} ${p.address || ''}`);
+      const matches = (text, value) =>
+        words(value).every((word) => text.toLowerCase().includes(word));
+      const text = url.searchParams.get('search');
+      const from = url.searchParams.get('from');
+      const subject = url.searchParams.get('subject');
+      if (text) {
+        list = list.filter((m) =>
+          matches(
+            [m.subject, m.snippet, ...people(m.from), ...people(m.to), ...people(m.cc)].join(' '),
+            text,
+          ),
+        );
+      }
+      if (from) list = list.filter((m) => matches(people(m.from).join(' '), from));
+      if (subject) list = list.filter((m) => matches(m.subject || '', subject));
       sorted(list);
       // A lagging row is reported as the stale copy, still in its old folder
       const slice = list
