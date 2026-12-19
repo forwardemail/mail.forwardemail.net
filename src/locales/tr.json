@@ -1245,7 +1245,9 @@
       "layout": {
         "full": "Tam Ekran (Önerilen)",
         "classic": "Klasik Görünüm (dikey bölme)",
+        "horizontal": "Yatay Görünüm (yatay bölme)",
         "help": "Tam Ekran: tam ekran okuyuculu kompakt düzen; Klasik: yan yana ileti listesi ve okuyucu.",
+        "helpHorizontal": "Yatay: ileti listesi üstte, okuyucu altında.",
         "customizeTitle": "İleti görünümünü özelleştir",
         "customizeDescription": "Bir iletiyi görüntülerken görünen hızlı eylem düğmelerini özelleştirin.",
         "customizePreviewNote": "Düzen önizlemesi açıkken üç bölmeli görünüm ilk üçünü gösterir, geri kalanını iletinin \"…\" menüsünde tutar.",
@@ -3369,10 +3371,30 @@
           "cannotReply": "Bu iletiye yanıt verilemez.",
           "stillEncrypted": "Bu ileti hâlâ şifreli. Önce şifresini çözün; asistan yalnızca şifresini çözdüğünüz içeriği okur.",
           "noTextYet": "Bu iletide henüz yanıtlanacak metin yok. Yüklenmesini bekleyin.",
-          "returnedNothing": "Model hiçbir şey döndürmedi. Yeniden deneyin."
+          "returnedNothing": "Model hiçbir şey döndürmedi. Yeniden deneyin.",
+          "returnedNothingOtherModel": "Model hiçbir şey döndürmedi. Yeniden deneyin veya başka bir model deneyin.",
+          "notStoredForSummary": "Bu ileti henüz bu cihazda saklanmadığı için özetlenemiyor.",
+          "noSummary": "Model özet döndürmedi. Yeniden deneyin veya başka bir model deneyin.",
+          "noSearch": "Model bunun için bir arama oluşturamadı. Başka sözcükler deneyin.",
+          "writeFirst": "Önce iletinin bir kısmını yazın."
         },
         "chat": {
-          "noTools": "Bu model araçları kullanamıyor, bu yüzden posta kutusuna bakamam. Ayarlar > Yapay Zekâ Asistanı bölümünde araç desteği olan bir model seçin."
+          "noTools": "Bu model araçları kullanamıyor, bu yüzden posta kutusuna bakamam. Ayarlar > Yapay Zekâ Asistanı bölümünde araç desteği olan bir model seçin.",
+          "couldNotFinish": "Bunu araştırmayı tamamlayamadım. Daha dar kapsamlı bir şey sorun.",
+          "suggestIntro": "Önerim şu:",
+          "switchAccount": "Bunu yapmak için {account} hesabına geçin.",
+          "noMoveFolder": "Taşınacakları bir klasör yok.",
+          "nothingChanged": "Hiçbir şey değiştirilemedi.",
+          "result": {
+            "archivedOne": "Arşivlendi: {count} ileti",
+            "archivedMany": "Arşivlendi: {count} ileti",
+            "movedOne": "{folder} klasörüne taşındı: {count} ileti",
+            "movedMany": "{folder} klasörüne taşındı: {count} ileti",
+            "readOne": "Okundu olarak işaretlendi: {count} ileti",
+            "readMany": "Okundu olarak işaretlendi: {count} ileti",
+            "allDone": "{changed}.",
+            "withFailed": "{changed}, {failed} ileti değiştirilemedi."
+          }
         },
         "voice": {
           "notAllowed": "Mikrofon bu uygulama için engellenmiş. Dikte etmek için tarayıcıda izin verin.",
@@ -3389,6 +3411,17 @@
           "listedFolders": "Klasörler listelendi",
           "unknownTool": "Bilinmeyen bir araç denendi",
           "proposedAction": "Onaylamanız için bir değişiklik önerdi"
+        },
+        "catchUp": {
+          "groups": {
+            "reply": "Yanıt bekliyor",
+            "fyi": "Bilmekte fayda var",
+            "bulk": "Bültenler ve bildirimler"
+          },
+          "noSubject": "(konu yok)"
+        },
+        "compose": {
+          "insertedInstead": "Asistan yazarken o metni değiştirdiniz; bu yüzden asistanın sürümü sizinkinin yerine geçmedi, yanına eklendi"
         }
       },
       "aiProviders": {
@@ -3762,6 +3795,379 @@
         "serviceWorkerInactive": "Service worker henüz etkin değil. Sayfayı yeniden yükleyip tekrar deneyin.",
         "noKey": "Bu sürümde Web Push anahtarı yok.",
         "incompleteSubscription": "Tarayıcı eksik bir push aboneliği döndürdü."
+      }
+    },
+    "aiSettings": {
+      "title": "Yapay Zekâ Asistanı",
+      "genericError": "Bir sorun oluştu. Yeniden deneyin.",
+      "modelsFoundOne": "{count} model bulundu. Listeden birini seçin.",
+      "modelsFoundMany": "{count} model bulundu. Listeden birini seçin.",
+      "features": {
+        "summary": "Özetler ve Kaçırdıklarım",
+        "search": "Günlük dille arama"
+      },
+      "featureHints": {
+        "compose": "Bir istemden taslak oluşturun, tek tıklamayla yanıta başlayın veya metni seçip geliştirin, kısaltın, düzeltin, tonunu değiştirin ya da çevirin. Her değişiklik önce iletide gösterilir ve yalnızca kabul ettiğinizde kalır.",
+        "chat": "Bu hesabın bu cihazda saklanan postasında arama yapabilen ve postayı okuyabilen, yanıtlarını dayandıkları iletilere bağlayan bir sohbet paneli. İletileri arşivlemeyi, taşımayı veya okundu olarak işaretlemeyi önerebilir; siz onaylayana kadar hiçbir şey değişmez. Hiçbir şeyi gönderemez veya silemez.",
+        "summary": "Okuduğunuz iletide bir Özetle düğmesi ve gelen kutusunda okunmamış postanızı gruplayan Kaçırdıklarım. Her biri yalnızca siz bastığınızda çalışır.",
+        "search": "Arama kutusuna \"geçen ay Acme'den gelen faturalar\" gibi bir soru yazın. Yalnızca yazdığınız metin gönderilir; görüp düzenleyebileceğiniz bir aramaya dönüştürülür ve arama her zamanki gibi uygulamada çalışır."
+      },
+      "keyHeldFor": "Kayıtlı anahtar {address} için girildi ve bu adrese gönderilmez. Değiştirmek için bu sağlayıcının anahtarını girin.",
+      "keyStorageNote": "Yalnızca bu cihazda saklanır, Uygulama Kilidi açıkken şifrelenir ve yalnızca girildiği adrese gönderilir.",
+      "typeModel": "Model adı yazın…",
+      "temperaturePlaceholder": "Sağlayıcının varsayılanı",
+      "temperatureHint": "Düşük değer daha öngörülebilir, yüksek değer daha çeşitli sonuç verir. Sağlayıcının kendi değeri için boş bırakın; bazı modeller başka değer kabul etmez.",
+      "maxTokensPlaceholder": "Sınır yok",
+      "maxTokensHint": "Bir token yaklaşık bir sözcüğün dörtte üçüdür. Yanıtlamadan önce düşünen bir model düşünmesini de sayar; bu yüzden yanıtlar çok uzamadıkça boş bırakın."
+    },
+    "aiPanels": {
+      "common": {
+        "noSubject": "(konu yok)",
+        "dismiss": "Kapat"
+      },
+      "tones": {
+        "friendly": "Daha samimi",
+        "formal": "Daha resmî",
+        "direct": "Daha doğrudan",
+        "confident": "Daha kendinden emin"
+      },
+      "chat": {
+        "suggest": {
+          "summarizeThread": "Bu konuşmayı özetle",
+          "whatWanted": "Bu e-posta benden ne istiyor?",
+          "findEarlier": "Bununla ilgili önceki iletileri bul",
+          "needsReply": "Yanıtlamam gereken neler var?",
+          "catchUp": "Okunmamış postamı özetle",
+          "findInvoices": "Geçen ayın faturalarını bul"
+        },
+        "openSource": "{ref} numaralı kaynağı aç: {subject}",
+        "sourceFallback": "ileti",
+        "actionArchiveOne": "{count} iletiyi arşivle",
+        "actionArchiveMany": "{count} iletiyi arşivle",
+        "actionMoveOne": "{count} iletiyi {folder} klasörüne taşı",
+        "actionMoveMany": "{count} iletiyi {folder} klasörüne taşı",
+        "actionMarkReadOne": "{count} iletiyi okundu olarak işaretle",
+        "actionMarkReadMany": "{count} iletiyi okundu olarak işaretle",
+        "confirmArchive": "Arşivle: {count}",
+        "confirmMove": "Taşı: {count}",
+        "confirmMarkRead": "İşaretle: {count}",
+        "notice": "{account} hesabının bu cihazda saklanan postası hakkında soru sorun. Asistanın yanıtlamak için okuduğu içerik {destination} hedefine gönderilir. Arayabilir ve okuyabilir. İletileri arşivlemeyi, taşımayı veya okundu olarak işaretlemeyi önerebilir; bunlar yalnızca siz onayladığınızda gerçekleşir. Hiçbir şeyi gönderemez veya silemez.",
+        "sources": "Kaynaklar",
+        "suggestedChange": "Önerilen değişiklik",
+        "andMore": "ve {count} tane daha",
+        "nothingChangesUntil": "Düğmeye basana kadar hiçbir şey değişmez.",
+        "working": "Çalışıyor…",
+        "cancelled": "İptal edildi. Hiçbir şey değiştirilmedi.",
+        "about": "Hakkında:",
+        "removeFocus": "Bu ileti hakkında sorma",
+        "placeholderFocused": "Bu ileti veya postanız hakkında soru sorun"
+      },
+      "composeMenu": {
+        "rewriteSelection": "Seçimi yeniden yaz",
+        "promptRewrite": "Seçili metinde ne değişsin?",
+        "placeholderRewrite": "Örneğin: bunu kısa bir listeye dönüştür",
+        "toneLabel": "Tonu değiştir",
+        "toneOption": "Ton…",
+        "translateLabel": "Çevir",
+        "translateOption": "Çevir…",
+        "tokens": "Yaklaşık {count} token {destination} hedefine gönderilecek.",
+        "whatToChange": "Ne değişsin",
+        "adjustPlaceholder": "Değiştir: daha kısa, daha sıcak…"
+      },
+      "catchUp": {
+        "title": "Kaçırdıklarım",
+        "unreadNewest": "{count} okunmamış, en yeniler önce",
+        "close": "Kaçırdıklarım'ı kapat",
+        "reading": "Konular ve önizlemeler okunuyor…",
+        "empty": "Bu cihazdaki gelen kutusunda okunmamış ileti yok.",
+        "sortFailed": "Okunmamış postanız sıralanamadı.",
+        "archivedOne": "Arşivlendi: {count} ileti{failed}.",
+        "archivedMany": "Arşivlendi: {count} ileti{failed}.",
+        "markedReadOne": "Okundu olarak işaretlendi: {count} ileti{failed}.",
+        "markedReadMany": "Okundu olarak işaretlendi: {count} ileti{failed}.",
+        "failedSuffix": ", {count} başarısız",
+        "actionFailed": "İşlem başarısız oldu. Yeniden deneyin."
+      },
+      "reviewBar": {
+        "groupLabel": "Yapay Zekâ Asistanı: değişikliği gözden geçirin. Siz saklayana kadar iletide hiçbir şey değişmez; Esc değişikliği atar.",
+        "toDestination": "{destination} hedefine",
+        "wordsOne": "{before} sözcük → {after}",
+        "wordsMany": "{before} sözcük → {after}",
+        "changeLabel": "Değiştir",
+        "adjustPlaceholder": "ör. tarihi koru, eki belirt",
+        "quick": {
+          "shorterStill": "Daha da kısa",
+          "shorter": "Daha kısa",
+          "warmer": "Daha sıcak",
+          "moreFormal": "Daha resmî"
+        }
+      },
+      "summary": {
+        "label": "İleti dizisinin yapay zekâ özeti",
+        "title": "Özet",
+        "messages": "{count} ileti",
+        "hide": "Özeti gizle",
+        "reading": "İleti dizisi okunuyor…",
+        "failed": "Bu ileti dizisi özetlenemedi.",
+        "openSource": "{from} tarafından gönderilen iletiyi aç: {subject}",
+        "theSender": "gönderen",
+        "noSubject": "konu yok",
+        "needsYou": "Sizi bekliyor",
+        "by": "son tarih: {date}",
+        "addToCalendar": "Takvime ekle…",
+        "again": "Yeniden özetle",
+        "fromEmail": "\"{subject}\" konulu e-postadan"
+      },
+      "subject": {
+        "suggest": "Konu öner",
+        "writing": "Konu yazılıyor…",
+        "use": "Kullan"
+      },
+      "replyChips": {
+        "hint": "Yanıta başlayın. Siz birini seçene kadar yapay zekâya hiçbir şey gönderilmez.",
+        "groupLabel": "Yapay zekâ ile yanıta başla",
+        "somethingElse": "Başka bir şey…",
+        "intents": {
+          "agree": "Kabul et",
+          "decline": "Kibarca reddet",
+          "details": "Ayrıntı iste",
+          "thanks": "Teşekkür et"
+        }
+      },
+      "selectionMenu": {
+        "toolbarLabel": "Seçili metin için Yapay Zekâ Asistanı",
+        "fix": "Düzelt",
+        "tone": "Ton ›",
+        "translate": "Çevir ›",
+        "askAi": "Yapay zekâya sor…"
+      }
+    },
+    "tasksPage": {
+      "title": "Görevler",
+      "listFallback": "Liste",
+      "searchTasks": "Görevlerde ara",
+      "taskLists": "Görev listeleri",
+      "taskViews": "Görev görünümleri",
+      "lists": "Listeler",
+      "list": "Liste",
+      "allLists": "Tüm listeler",
+      "listName": "Liste adı",
+      "newListName": "Yeni liste adı",
+      "newList": "Yeni liste",
+      "quickAddPlaceholder": "Görev ekleyin: “Sunumu gönder friday 3pm !high”",
+      "addATask": "Görev ekleyin",
+      "addTask": "Görev ekle",
+      "addsTo": "{list} listesine eklenir. Enter'a basın.",
+      "loading": "Görevler yükleniyor…",
+      "todayHint": "Yukarıdan görev ekleyin veya bir e-postada “Görevlere ekle”yi kullanın.",
+      "reopenTask": "{title} görevini yeniden aç",
+      "completeTask": "{title} görevini tamamla",
+      "emailFallback": "E-posta",
+      "hasReminder": "Hatırlatıcısı var",
+      "repeats": "Tekrarlanıyor",
+      "taskDetails": "Görev ayrıntıları",
+      "somethingWentWrong": "Bir sorun oluştu.",
+      "nameRequired": "Göreve bir ad da verin.",
+      "due": "Bitiş",
+      "noDate": "Tarih yok",
+      "views": {
+        "today": "Bugün",
+        "upcoming": "Yaklaşan",
+        "all": "Tüm görevler",
+        "email": "E-postadan",
+        "done": "Tamamlanan"
+      },
+      "viewsShort": {
+        "today": "Bugün",
+        "upcoming": "Yaklaşan",
+        "all": "Tümü",
+        "email": "E-postadan",
+        "done": "Biten"
+      },
+      "groups": {
+        "overdue": "Gecikmiş",
+        "today": "Bugün",
+        "tomorrow": "Yarın",
+        "week": "Sonraki 7 gün",
+        "later": "Daha sonra",
+        "none": "Tarih yok",
+        "done": "Tamamlanan"
+      },
+      "empty": {
+        "noMatch": "“{query}” ile eşleşen görev yok.",
+        "today": "Bugün bitecek görev yok.",
+        "email": "E-postadan oluşturulan görevler burada görünür. Bir e-posta açıp “Görevlere ekle”yi seçin.",
+        "done": "Tamamladığınız görevler burada görünür.",
+        "upcoming": "Bitiş tarihi olan görev yok.",
+        "none": "Henüz görev yok."
+      },
+      "priorityLabel": {
+        "high": "yüksek öncelik",
+        "medium": "orta öncelik",
+        "low": "düşük öncelik"
+      },
+      "priorityChip": {
+        "high": "Yüksek öncelik",
+        "medium": "Orta öncelik",
+        "low": "Düşük öncelik"
+      },
+      "editor": {
+        "reopen": "Yeniden aç",
+        "complete": "Tamamla",
+        "title": "Başlık",
+        "dueOn": "Bitiş günü",
+        "nextWeek": "Gelecek hafta",
+        "dueDate": "Bitiş tarihi",
+        "dueTime": "Bitiş saati",
+        "reminder": "Hatırlatıcı",
+        "reminders": {
+          "none": "Hatırlatıcı yok",
+          "min10": "10 dakika önce",
+          "min30": "30 dakika önce",
+          "hour1": "1 saat önce",
+          "day1": "1 gün önce",
+          "minutes": "{count} dakika önce"
+        },
+        "reminderDayHint": "Saat ayarlanmamışsa hatırlatıcı o günün başlangıcından geriye doğru hesaplanır.",
+        "priority": "Öncelik",
+        "priorities": {
+          "none": "Yok",
+          "low": "Düşük",
+          "medium": "Orta",
+          "high": "Yüksek"
+        },
+        "notes": "Notlar",
+        "addNotes": "Not ekle",
+        "fromEmail": "Bir e-postadan",
+        "noSubject": "(konu yok)",
+        "openEmail": "E-postayı aç",
+        "repeatsHint": "Bu görev tekrarlanıyor. Tekrarlanma şeklini, görevi oluşturan uygulamada değiştirin.",
+        "readOnly": "Bu liste sizinle yalnızca okuma izniyle paylaşıldı.",
+        "completedOn": "Tamamlandı: {date}",
+        "addedOn": "Eklendi: {date}",
+        "deleted": "Görev silindi.",
+        "emailNotOnDevice": "Bu e-posta bu cihazda yok. Posta kutusunda arayın."
+      },
+      "add": {
+        "task": "Görev",
+        "placeholder": "Ne yapılması gerekiyor?",
+        "pickDate": "Tarih seç",
+        "emailSays": "E-postada “{phrase}” yazıyor.",
+        "linkEmail": "Bu e-postaya bağla",
+        "archiveAfter": "Ekledikten sonra e-postayı arşivle",
+        "adding": "Ekleniyor…",
+        "noList": "Henüz bir görev listesi yok. Birazdan yeniden deneyin."
+      },
+      "strip": {
+        "changeFailed": "Görev değiştirilemedi.",
+        "openInTasks": "Görevler'de aç"
+      },
+      "errors": {
+        "noServer": "Bu hesabın görevler için takvim sunucusu yok.",
+        "loadFailed": "Görevleriniz yüklenemedi.",
+        "demo": "Demoda görevler değiştirilemez.",
+        "noListToAdd": "Görevin ekleneceği bir liste yok.",
+        "addFailed": "Görev eklenemedi.",
+        "gone": "Bu görev artık yok.",
+        "stillAdding": "Görev hâlâ ekleniyor. Birazdan yeniden deneyin.",
+        "saveFailed": "Görev kaydedilemedi.",
+        "completeFailed": "Görev tamamlanamadı.",
+        "reopenFailed": "Görev yeniden açılamadı.",
+        "deleteFailed": "Görev silinemedi.",
+        "addListFailed": "Liste eklenemedi."
+      }
+    },
+    "late2": {
+      "mailbox": {
+        "addedToTasks": "“{title}” görevlerinize eklendi.",
+        "noSubject": "(Konu yok)",
+        "sortTooltip": "Sıralama: {label}",
+        "syncProgress": "{current} / {total} ileti",
+        "catchMeUp": "Kaçırdıklarım",
+        "summarizeWithAi": "Yapay zekâ ile özetle",
+        "addAsTask": "Görev olarak ekle",
+        "aiSearch": {
+          "aria": "Bunu yapay zekâ ile aramaya dönüştür",
+          "tooltip": "Yapay zekâ ile ara (Ctrl+Enter). Yalnızca yazdığınız metin gönderilir.",
+          "asking": "Soruluyor…",
+          "ask": "Yapay zekâya sor",
+          "searchFor": "\"{question}\" için yapay zekâ araması",
+          "asTyped": "Sözcükleri yazıldığı gibi ara",
+          "hide": "Bu notu gizle",
+          "failed": "Bu, aramaya dönüştürülemedi."
+        }
+      },
+      "calendar": {
+        "invite": {
+          "invitedTo": "Şuna davetlisiniz:",
+          "when": "Ne zaman:",
+          "where": "Nerede:",
+          "organizer": "Düzenleyen:",
+          "notes": "Notlar:",
+          "attachmentNote": "Bu davet bir takvim eki (.ics) içerir.",
+          "subject": "Davet: {title}"
+        },
+        "untitledEvent": "Adsız Etkinlik",
+        "untitledTask": "Adsız Görev",
+        "eventReminder": "Etkinlik hatırlatıcısı",
+        "taskReminder": "Görev hatırlatıcısı",
+        "defaultTaskTitle": "Görev",
+        "copyTitle": "{title} (Kopya)"
+      },
+      "compose": {
+        "removeRecipient": "{address} adresini kaldır",
+        "removeAttachment": "{name} ekini kaldır"
+      }
+    },
+    "linkConfirm": {
+      "title": "Bu bağlantı açılsın mı?",
+      "description": "Açmadan önce adresi kontrol edin.",
+      "mismatch": "Bağlantının metninde {host} yazıyor, ancak bağlantı başka bir siteye gidiyor.",
+      "userinfo": "Site, @ işaretinden önceki değil sonraki kısımdır.",
+      "idn": "Bu adres uluslararası karakterler kullanıyor ve burada kodlanmış haliyle gösteriliyor. Başka bir siteyi taklit ediyor olabilir.",
+      "insecure": "Bu bağlantı güvenli bir bağlantı (https) kullanmıyor.",
+      "copy": "Bağlantıyı kopyala",
+      "copied": "Bağlantı kopyalandı",
+      "open": "Aç",
+      "setting": "Bağlantıları açmadan önce onayla",
+      "settingHelp": "İletideki bir bağlantının tam adresini açılmadan önce gösterir. Kimlik avını fark etmenize ve izleme bağlantılarını yanlışlıkla açmamanıza yardımcı olur.",
+      "settingOn": "Bağlantılar açılmadan önce soracak",
+      "settingOff": "Bağlantılar hemen açılacak",
+      "settingSaveFailed": "Bağlantı onayı ayarı güncellenemedi"
+    },
+    "searchUx": {
+      "editQuery": "Aramayı düzenle: {query}",
+      "clear": "Aramayı temizle"
+    },
+    "aiDock": {
+      "minimize": "Asistanı küçült",
+      "layout": "Panel düzeni",
+      "floating": "Yüzen pencere",
+      "docked": "Sağa sabitle",
+      "reset": "Konumu ve boyutu sıfırla",
+      "dragHint": "Taşımak için sürükleyin. Sıfırlamak için çift tıklayın.",
+      "resize": "Asistanı yeniden boyutlandır",
+      "resizeDock": "Asistan panelini yeniden boyutlandır",
+      "clearConfirm": "Bu konuşma temizlensin mi? Geri getirilemez.",
+      "clearYes": "Temizle",
+      "copy": "Kopyala",
+      "copied": "Kopyalandı",
+      "copyCode": "Kodu kopyala",
+      "regenerate": "Yeniden oluştur",
+      "latest": "En yeniye git",
+      "stopped": "Durduruldu.",
+      "stopAsking": "Asistana sormayı durdur",
+      "aboutDraft": "taslağınız",
+      "aboutSelection": "seçili metin",
+      "askAbout": "Bunun yerine şunu sor: {what}",
+      "insert": "İletiye ekle",
+      "inserted": "Eklendi",
+      "placeholderDraft": "Taslağınız hakkında sorun",
+      "dropAbout": "Bunun hakkında sorma",
+      "suggest": {
+        "reviewDraft": "Taslağımı gözden geçir",
+        "shortenDraft": "Taslağımı kısalt",
+        "explainSelection": "Seçili metni açıkla"
       }
     }
   }

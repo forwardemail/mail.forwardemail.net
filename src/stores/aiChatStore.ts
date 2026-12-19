@@ -20,8 +20,14 @@
 import { get, writable, type Writable } from 'svelte/store';
 import { db } from '../utils/db';
 import { i18n } from '../utils/i18n';
-import { runChatTurn, type ChatFocus } from '../utils/ai/chat';
-import { AiError, isAiAbort, type AiMessage, type AiRequestOptions } from '../utils/ai/client';
+import { runChatTurn, type ChatExcerpt, type ChatFocus } from '../utils/ai/chat';
+import {
+  AiError,
+  aiText,
+  isAiAbort,
+  type AiMessage,
+  type AiRequestOptions,
+} from '../utils/ai/client';
 import {
   aiEndpoint,
   aiFeatureOn,
@@ -66,6 +72,9 @@ export type ChatActionRunner = (
 let runAction: ChatActionRunner = async (owner, action) =>
   (await import('../utils/ai/chat-actions')).runChatAction(owner, action);
 let request: AbortController | null = null;
+// The message the last question was about, for asking it again.
+let lastFocus: ChatFocus | null = null;
+let lastExcerpt: ChatExcerpt | null = null;
 // Bumped whenever the conversation is replaced, so a late answer is dropped.
 let generation = 0;
 
@@ -158,6 +167,7 @@ const send = async (
     reader?: MailboxReader;
     options?: AiRequestOptions;
     focus?: ChatFocus | null;
+    excerpt?: ChatExcerpt | null;
   } = {},
 ): Promise<void> => {
   const question = text.trim();
@@ -170,6 +180,8 @@ const send = async (
   const mine = generation;
   const controller = new AbortController();
   request = controller;
+  lastFocus = overrides.focus || null;
+  lastExcerpt = overrides.excerpt || null;
   const asked: AiMessage = { role: 'user', content: question };
   context = [...context, asked];
   turns.update((list) => [...list, { role: 'user', content: question }]);
@@ -197,6 +209,7 @@ const send = async (
       tools,
       systemPrompt: config.systemPrompt,
       focus: overrides.focus || null,
+      excerpt: overrides.excerpt || null,
       signal: controller.signal,
       options: overrides.options,
       onText: (piece) => {
@@ -235,7 +248,7 @@ const send = async (
       ...list,
       {
         role: 'assistant',
-        content: content || 'Here is what I suggest:',
+        content: content || aiText('chat.suggestIntro'),
         ...(cited.length ? { sources: cited } : {}),
         ...(suggested.length ? { actions: suggested } : {}),
       },
@@ -244,6 +257,22 @@ const send = async (
   streaming.set('');
   busy.set(false);
   saveAiChat(owner, get(turns));
+};
+
+/**
+ * Ask the last question again: Try again after a failure, or Regenerate for
+ * a different answer. The question and what followed it are taken back
+ * first, so the conversation holds it once.
+ */
+const again = async (overrides: Parameters<typeof send>[1] = {}): Promise<void> => {
+  if (get(busy)) return;
+  const shown = get(turns);
+  const at = shown.map((turn) => turn.role).lastIndexOf('user');
+  if (at === -1) return;
+  const cut = context.map((message) => message.role).lastIndexOf('user');
+  context = cut === -1 ? [] : context.slice(0, cut);
+  turns.set(shown.slice(0, at));
+  await send(shown[at].content, { focus: lastFocus, excerpt: lastExcerpt, ...overrides });
 };
 
 const setActionStatus = (key: string, patch: Partial<ChatAction>) =>
@@ -275,23 +304,23 @@ const confirmAction = async (key: string): Promise<void> => {
   try {
     const { done, failed, message } = await runAction(owner, action);
     if (mine !== generation) return;
-    const what =
-      action.action === 'archive'
-        ? 'Archived'
-        : action.action === 'move'
-          ? `Moved to ${action.folder}`
-          : 'Marked as read';
+    const kind =
+      action.action === 'archive' ? 'archived' : action.action === 'move' ? 'moved' : 'read';
+    const changed = aiText(`chat.result.${kind}${done === 1 ? 'One' : 'Many'}`, {
+      count: done,
+      folder: action.folder,
+    });
     setActionStatus(key, {
       status: done ? 'done' : 'failed',
       result:
         message ||
         (done
-          ? `${what}: ${done} ${done === 1 ? 'message' : 'messages'}${failed ? `, ${failed} could not be changed` : ''}.`
-          : 'Nothing could be changed.'),
+          ? aiText(failed ? 'chat.result.withFailed' : 'chat.result.allDone', { changed, failed })
+          : aiText('chat.nothingChanged')),
     });
   } catch {
     if (mine !== generation) return;
-    setActionStatus(key, { status: 'failed', result: 'Nothing could be changed.' });
+    setActionStatus(key, { status: 'failed', result: aiText('chat.nothingChanged') });
   }
 };
 
@@ -309,6 +338,7 @@ export const aiChatStore = {
   actions: {
     setAccount,
     send,
+    again,
     stop,
     clear,
     lock,

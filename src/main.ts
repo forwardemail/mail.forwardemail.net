@@ -14,6 +14,7 @@ import Passphrase from './svelte/PassphraseModal.svelte';
 import Mailbox from './svelte/Mailbox.svelte';
 import Profile from './svelte/Profile.svelte';
 import PageRails from './svelte/components/PageRails.svelte';
+import AiChatPanel from './svelte/components/AiChatPanel.svelte';
 import Diagnostics from './svelte/Diagnostics.svelte';
 import Calendar from './svelte/Calendar.svelte';
 import Contacts from './svelte/Contacts.svelte';
@@ -776,6 +777,11 @@ if (pageRailsRoot) {
     },
   });
 }
+
+// The AI Assistant's panel and floating button: once for every page, in a
+// layer above the composer. It draws nothing until an account turns the chat on.
+const aiDockRoot = document.querySelector('#ai-dock-root');
+if (aiDockRoot) mount(AiChatPanel, { target: aiDockRoot });
 
 if (settingsRoot) {
   mount(Settings, {

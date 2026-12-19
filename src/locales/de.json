@@ -1245,7 +1245,9 @@
       "layout": {
         "full": "Vollbild (empfohlen)",
         "classic": "Klassische Ansicht (vertikal geteilt)",
+        "horizontal": "Horizontale Ansicht (horizontal geteilt)",
         "help": "Vollbild: kompaktes Layout mit Lesefenster im Vollbild; Klassisch: Nachrichtenliste und Lesefenster nebeneinander.",
+        "helpHorizontal": "Horizontal: Nachrichtenliste oben, Leseansicht darunter.",
         "customizeTitle": "Nachrichtenansicht anpassen",
         "customizeDescription": "Passen Sie die Schnellaktionsschaltflächen an, die beim Anzeigen einer Nachricht erscheinen.",
         "customizePreviewNote": "Bei aktivierter Layoutvorschau zeigt die Dreispaltenansicht die ersten drei an und lässt den Rest im „…“-Menü der Nachricht.",
@@ -3369,10 +3371,30 @@
           "cannotReply": "Diese Nachricht kann nicht beantwortet werden.",
           "stillEncrypted": "Diese Nachricht ist noch verschlüsselt. Entschlüsseln Sie sie zuerst; der Assistent liest nur, was Sie entschlüsselt haben.",
           "noTextYet": "Diese Nachricht enthält noch keinen Text, auf den geantwortet werden könnte. Warten Sie, bis sie geladen ist.",
-          "returnedNothing": "Das Modell hat nichts zurückgegeben. Versuchen Sie es erneut."
+          "returnedNothing": "Das Modell hat nichts zurückgegeben. Versuchen Sie es erneut.",
+          "returnedNothingOtherModel": "Das Modell hat nichts zurückgegeben. Versuchen Sie es erneut oder mit einem anderen Modell.",
+          "notStoredForSummary": "Diese Nachricht ist noch nicht auf diesem Gerät gespeichert und kann daher nicht zusammengefasst werden.",
+          "noSummary": "Das Modell hat keine Zusammenfassung geliefert. Versuchen Sie es erneut oder mit einem anderen Modell.",
+          "noSearch": "Das Modell hat dazu keine Suche geliefert. Versuchen Sie es mit anderen Worten.",
+          "writeFirst": "Schreiben Sie zuerst einen Teil der Nachricht."
         },
         "chat": {
-          "noTools": "Dieses Modell kann keine Tools verwenden, daher kann ich nicht im Postfach nachsehen. Wählen Sie unter Einstellungen > KI-Assistent ein Modell mit Tool-Unterstützung."
+          "noTools": "Dieses Modell kann keine Tools verwenden, daher kann ich nicht im Postfach nachsehen. Wählen Sie unter Einstellungen > KI-Assistent ein Modell mit Tool-Unterstützung.",
+          "couldNotFinish": "Ich konnte die Suche nicht abschließen. Fragen Sie noch einmal nach etwas Enger gefasstem.",
+          "suggestIntro": "Mein Vorschlag:",
+          "switchAccount": "Wechseln Sie dafür zu {account}.",
+          "noMoveFolder": "Es gibt keinen Ordner, in den sie verschoben werden können.",
+          "nothingChanged": "Es konnte nichts geändert werden.",
+          "result": {
+            "archivedOne": "Archiviert: {count} Nachricht",
+            "archivedMany": "Archiviert: {count} Nachrichten",
+            "movedOne": "Nach {folder} verschoben: {count} Nachricht",
+            "movedMany": "Nach {folder} verschoben: {count} Nachrichten",
+            "readOne": "Als gelesen markiert: {count} Nachricht",
+            "readMany": "Als gelesen markiert: {count} Nachrichten",
+            "allDone": "{changed}.",
+            "withFailed": "{changed}, {failed} konnten nicht geändert werden."
+          }
         },
         "voice": {
           "notAllowed": "Das Mikrofon ist für diese App blockiert. Erlauben Sie es im Browser, um zu diktieren.",
@@ -3389,6 +3411,17 @@
           "listedFolders": "Ordner aufgelistet",
           "unknownTool": "Ein unbekanntes Tool ausprobiert",
           "proposedAction": "Hat eine Änderung zur Bestätigung vorgeschlagen"
+        },
+        "catchUp": {
+          "groups": {
+            "reply": "Antwort nötig",
+            "fyi": "Gut zu wissen",
+            "bulk": "Newsletter und Benachrichtigungen"
+          },
+          "noSubject": "(kein Betreff)"
+        },
+        "compose": {
+          "insertedInstead": "Sie haben diesen Text geändert, während der Assistent schrieb. Seine Version wurde daher eingefügt, statt Ihre zu ersetzen"
         }
       },
       "aiProviders": {
@@ -3762,6 +3795,379 @@
         "serviceWorkerInactive": "Der Service Worker ist noch nicht aktiv. Laden Sie die Seite neu und versuchen Sie es erneut.",
         "noKey": "Dieser Build hat keinen Web-Push-Schlüssel.",
         "incompleteSubscription": "Der Browser hat ein unvollständiges Push-Abonnement zurückgegeben."
+      }
+    },
+    "aiSettings": {
+      "title": "KI-Assistent",
+      "genericError": "Etwas ist schiefgelaufen. Versuchen Sie es erneut.",
+      "modelsFoundOne": "{count} Modell gefunden. Wählen Sie eines aus der Liste.",
+      "modelsFoundMany": "{count} Modelle gefunden. Wählen Sie eines aus der Liste.",
+      "features": {
+        "summary": "Zusammenfassungen und „Auf den Stand bringen“",
+        "search": "Suche in eigenen Worten"
+      },
+      "featureHints": {
+        "compose": "Entwerfen Sie Text aus einer Anweisung, beginnen Sie eine Antwort mit einem Klick, oder markieren Sie Text, um ihn zu verbessern, zu kürzen, zu korrigieren, im Ton zu ändern oder zu übersetzen. Jede Änderung wird zuerst in der Nachricht angezeigt und nur übernommen, wenn Sie sie annehmen.",
+        "chat": "Ein Chat-Bereich, der die auf diesem Gerät gespeicherten E-Mails dieses Kontos durchsuchen und lesen kann und seine Antworten mit den zugrunde liegenden Nachrichten verknüpft. Er kann vorschlagen, Nachrichten zu archivieren, zu verschieben oder als gelesen zu markieren; nichts ändert sich, bevor Sie bestätigen. Er kann nichts senden oder löschen.",
+        "summary": "Eine Schaltfläche „Zusammenfassen“ bei der Nachricht, die Sie gerade lesen, und „Auf den Stand bringen“ im Posteingang, das Ihre ungelesenen E-Mails gruppiert. Beides läuft nur, wenn Sie es auslösen.",
+        "search": "Stellen Sie dem Suchfeld eine Frage wie „Rechnungen von Acme vom letzten Monat“. Gesendet wird nur, was Sie eingegeben haben; daraus wird eine Suche, die Sie sehen und bearbeiten können und die wie gewohnt in der App ausgeführt wird."
+      },
+      "keyHeldFor": "Der gespeicherte Schlüssel wurde für {address} eingegeben und wird nicht an diese Adresse gesendet. Geben Sie den Schlüssel dieses Anbieters ein, um ihn zu ersetzen.",
+      "keyStorageNote": "Er bleibt nur auf diesem Gerät, wird bei aktivierter App-Sperre verschlüsselt und nur an die Adresse gesendet, für die er eingegeben wurde.",
+      "typeModel": "Modellnamen eingeben…",
+      "temperaturePlaceholder": "Standard des Anbieters",
+      "temperatureHint": "Niedriger ist vorhersehbarer, höher abwechslungsreicher. Leer lassen für den Standard des Anbieters; manche Modelle lehnen jeden anderen Wert ab.",
+      "maxTokensPlaceholder": "Kein Limit",
+      "maxTokensHint": "Ein Token entspricht etwa drei Vierteln eines Wortes. Ein Modell, das vor der Antwort nachdenkt, zählt auch sein Nachdenken mit. Lassen Sie das Feld daher leer, sofern die Antworten nicht zu lang werden."
+    },
+    "aiPanels": {
+      "common": {
+        "noSubject": "(kein Betreff)",
+        "dismiss": "Schließen"
+      },
+      "tones": {
+        "friendly": "Freundlicher",
+        "formal": "Förmlicher",
+        "direct": "Direkter",
+        "confident": "Selbstbewusster"
+      },
+      "chat": {
+        "suggest": {
+          "summarizeThread": "Diesen Verlauf zusammenfassen",
+          "whatWanted": "Was will diese E-Mail von mir?",
+          "findEarlier": "Frühere Nachrichten dazu finden",
+          "needsReply": "Worauf muss ich antworten?",
+          "catchUp": "Ungelesene E-Mails für mich zusammenfassen",
+          "findInvoices": "Rechnungen vom letzten Monat finden"
+        },
+        "openSource": "Quelle {ref} öffnen: {subject}",
+        "sourceFallback": "Nachricht",
+        "actionArchiveOne": "{count} Nachricht archivieren",
+        "actionArchiveMany": "{count} Nachrichten archivieren",
+        "actionMoveOne": "{count} Nachricht nach {folder} verschieben",
+        "actionMoveMany": "{count} Nachrichten nach {folder} verschieben",
+        "actionMarkReadOne": "{count} Nachricht als gelesen markieren",
+        "actionMarkReadMany": "{count} Nachrichten als gelesen markieren",
+        "confirmArchive": "{count} archivieren",
+        "confirmMove": "{count} verschieben",
+        "confirmMarkRead": "{count} markieren",
+        "notice": "Fragen Sie nach den E-Mails von {account}, die auf diesem Gerät gespeichert sind. Was der Assistent für die Antwort liest, wird an {destination} gesendet. Er kann suchen und lesen. Er kann vorschlagen, Nachrichten zu archivieren, zu verschieben oder als gelesen zu markieren; das geschieht nur, wenn Sie bestätigen. Er kann nichts senden oder löschen.",
+        "sources": "Quellen",
+        "suggestedChange": "Vorgeschlagene Änderung",
+        "andMore": "und {count} weitere",
+        "nothingChangesUntil": "Nichts ändert sich, bevor Sie auf die Schaltfläche klicken.",
+        "working": "Wird ausgeführt…",
+        "cancelled": "Abgebrochen. Es wurde nichts geändert.",
+        "about": "Zu:",
+        "removeFocus": "Nicht zu dieser Nachricht fragen",
+        "placeholderFocused": "Fragen Sie zu dieser Nachricht oder Ihren E-Mails"
+      },
+      "composeMenu": {
+        "rewriteSelection": "Auswahl umschreiben",
+        "promptRewrite": "Was soll am markierten Text geändert werden?",
+        "placeholderRewrite": "Zum Beispiel: Mach daraus eine kurze Liste",
+        "toneLabel": "Ton ändern",
+        "toneOption": "Ton…",
+        "translateLabel": "Übersetzen",
+        "translateOption": "Übersetzen…",
+        "tokens": "Es werden etwa {count} Tokens an {destination} gesendet.",
+        "whatToChange": "Was geändert werden soll",
+        "adjustPlaceholder": "Ändern: kürzer, herzlicher…"
+      },
+      "catchUp": {
+        "title": "Auf den Stand bringen",
+        "unreadNewest": "{count} ungelesen, neueste zuerst",
+        "close": "„Auf den Stand bringen“ schließen",
+        "reading": "Betreffzeilen und Vorschauen werden gelesen…",
+        "empty": "Nichts Ungelesenes im Posteingang auf diesem Gerät.",
+        "sortFailed": "Ihre ungelesenen E-Mails konnten nicht sortiert werden.",
+        "archivedOne": "Archiviert: {count} Nachricht{failed}.",
+        "archivedMany": "Archiviert: {count} Nachrichten{failed}.",
+        "markedReadOne": "Als gelesen markiert: {count} Nachricht{failed}.",
+        "markedReadMany": "Als gelesen markiert: {count} Nachrichten{failed}.",
+        "failedSuffix": ", {count} fehlgeschlagen",
+        "actionFailed": "Das hat nicht funktioniert. Versuchen Sie es erneut."
+      },
+      "reviewBar": {
+        "groupLabel": "KI-Assistent: Änderung prüfen. An der Nachricht ändert sich nichts, bevor Sie die Änderung übernehmen; Esc verwirft sie.",
+        "toDestination": "an {destination}",
+        "wordsOne": "{before} Wort → {after}",
+        "wordsMany": "{before} Wörter → {after}",
+        "changeLabel": "Ändern",
+        "adjustPlaceholder": "z. B. Datum beibehalten, Anhang erwähnen",
+        "quick": {
+          "shorterStill": "Noch kürzer",
+          "shorter": "Kürzer",
+          "warmer": "Herzlicher",
+          "moreFormal": "Förmlicher"
+        }
+      },
+      "summary": {
+        "label": "KI-Zusammenfassung der Konversation",
+        "title": "Zusammenfassung",
+        "messages": "{count} Nachrichten",
+        "hide": "Zusammenfassung ausblenden",
+        "reading": "Konversation wird gelesen…",
+        "failed": "Diese Konversation konnte nicht zusammengefasst werden.",
+        "openSource": "Nachricht von {from} öffnen: {subject}",
+        "theSender": "dem Absender",
+        "noSubject": "kein Betreff",
+        "needsYou": "Für Sie zu tun",
+        "by": "bis {date}",
+        "addToCalendar": "Zum Kalender hinzufügen…",
+        "again": "Erneut zusammenfassen",
+        "fromEmail": "Aus der E-Mail „{subject}“"
+      },
+      "subject": {
+        "suggest": "Betreff vorschlagen",
+        "writing": "Betreff wird geschrieben…",
+        "use": "Übernehmen"
+      },
+      "replyChips": {
+        "hint": "Beginnen Sie eine Antwort. An die KI wird nichts gesendet, bevor Sie eine Option wählen.",
+        "groupLabel": "Antwort mit KI beginnen",
+        "somethingElse": "Etwas anderes…",
+        "intents": {
+          "agree": "Zustimmen",
+          "decline": "Höflich ablehnen",
+          "details": "Nach Details fragen",
+          "thanks": "Danke sagen"
+        }
+      },
+      "selectionMenu": {
+        "toolbarLabel": "KI-Assistent für den markierten Text",
+        "fix": "Korrigieren",
+        "tone": "Ton ›",
+        "translate": "Übersetzen ›",
+        "askAi": "KI fragen…"
+      }
+    },
+    "tasksPage": {
+      "title": "Aufgaben",
+      "listFallback": "Liste",
+      "searchTasks": "Aufgaben durchsuchen",
+      "taskLists": "Aufgabenlisten",
+      "taskViews": "Aufgabenansichten",
+      "lists": "Listen",
+      "list": "Liste",
+      "allLists": "Alle Listen",
+      "listName": "Listenname",
+      "newListName": "Name der neuen Liste",
+      "newList": "Neue Liste",
+      "quickAddPlaceholder": "Aufgabe hinzufügen: „Folien senden friday 3pm !high“",
+      "addATask": "Eine Aufgabe hinzufügen",
+      "addTask": "Aufgabe hinzufügen",
+      "addsTo": "Wird zu {list} hinzugefügt. Drücken Sie die Eingabetaste.",
+      "loading": "Aufgaben werden geladen…",
+      "todayHint": "Fügen Sie oben eine Aufgabe hinzu oder verwenden Sie „Zu Aufgaben hinzufügen“ bei einer E-Mail.",
+      "reopenTask": "{title} wieder öffnen",
+      "completeTask": "{title} erledigen",
+      "emailFallback": "E-Mail",
+      "hasReminder": "Hat eine Erinnerung",
+      "repeats": "Wiederholt sich",
+      "taskDetails": "Aufgabendetails",
+      "somethingWentWrong": "Etwas ist schiefgelaufen.",
+      "nameRequired": "Geben Sie der Aufgabe auch einen Namen.",
+      "due": "Fällig",
+      "noDate": "Kein Datum",
+      "views": {
+        "today": "Heute",
+        "upcoming": "Demnächst",
+        "all": "Alle Aufgaben",
+        "email": "Aus E-Mails",
+        "done": "Erledigt"
+      },
+      "viewsShort": {
+        "today": "Heute",
+        "upcoming": "Demnächst",
+        "all": "Alle",
+        "email": "Aus E-Mails",
+        "done": "Erledigt"
+      },
+      "groups": {
+        "overdue": "Überfällig",
+        "today": "Heute",
+        "tomorrow": "Morgen",
+        "week": "Nächste 7 Tage",
+        "later": "Später",
+        "none": "Kein Datum",
+        "done": "Erledigt"
+      },
+      "empty": {
+        "noMatch": "Keine Aufgaben passen zu „{query}“.",
+        "today": "Heute ist nichts fällig.",
+        "email": "Aufgaben aus E-Mails erscheinen hier. Öffnen Sie eine E-Mail und wählen Sie „Zu Aufgaben hinzufügen“.",
+        "done": "Erledigte Aufgaben erscheinen hier.",
+        "upcoming": "Keine Aufgaben mit Fälligkeitsdatum.",
+        "none": "Noch keine Aufgaben."
+      },
+      "priorityLabel": {
+        "high": "hohe Priorität",
+        "medium": "mittlere Priorität",
+        "low": "niedrige Priorität"
+      },
+      "priorityChip": {
+        "high": "Hohe Priorität",
+        "medium": "Mittlere Priorität",
+        "low": "Niedrige Priorität"
+      },
+      "editor": {
+        "reopen": "Wieder öffnen",
+        "complete": "Erledigen",
+        "title": "Titel",
+        "dueOn": "Fällig am",
+        "nextWeek": "Nächste Woche",
+        "dueDate": "Fälligkeitsdatum",
+        "dueTime": "Fälligkeitszeit",
+        "reminder": "Erinnerung",
+        "reminders": {
+          "none": "Keine Erinnerung",
+          "min10": "10 Minuten vorher",
+          "min30": "30 Minuten vorher",
+          "hour1": "1 Stunde vorher",
+          "day1": "1 Tag vorher",
+          "minutes": "{count} Minuten vorher"
+        },
+        "reminderDayHint": "Ohne Uhrzeit wird die Erinnerung vom Beginn dieses Tages zurückgerechnet.",
+        "priority": "Priorität",
+        "priorities": {
+          "none": "Keine",
+          "low": "Niedrig",
+          "medium": "Mittel",
+          "high": "Hoch"
+        },
+        "notes": "Notizen",
+        "addNotes": "Notizen hinzufügen",
+        "fromEmail": "Aus einer E-Mail",
+        "noSubject": "(kein Betreff)",
+        "openEmail": "E-Mail öffnen",
+        "repeatsHint": "Diese Aufgabe wiederholt sich. Ändern Sie die Wiederholung in der App, in der sie eingerichtet wurde.",
+        "readOnly": "Diese Liste wurde nur zum Lesen mit Ihnen geteilt.",
+        "completedOn": "Erledigt am {date}",
+        "addedOn": "Hinzugefügt am {date}",
+        "deleted": "Aufgabe gelöscht.",
+        "emailNotOnDevice": "Diese E-Mail ist nicht auf diesem Gerät. Suchen Sie im Postfach danach."
+      },
+      "add": {
+        "task": "Aufgabe",
+        "placeholder": "Was ist zu tun?",
+        "pickDate": "Datum wählen",
+        "emailSays": "In der E-Mail steht „{phrase}“.",
+        "linkEmail": "Mit dieser E-Mail verknüpfen",
+        "archiveAfter": "E-Mail nach dem Hinzufügen archivieren",
+        "adding": "Wird hinzugefügt…",
+        "noList": "Es gibt noch keine Aufgabenliste. Versuchen Sie es gleich noch einmal."
+      },
+      "strip": {
+        "changeFailed": "Die Aufgabe konnte nicht geändert werden.",
+        "openInTasks": "In Aufgaben öffnen"
+      },
+      "errors": {
+        "noServer": "Dieses Konto hat keinen Kalenderserver für Aufgaben.",
+        "loadFailed": "Ihre Aufgaben konnten nicht geladen werden.",
+        "demo": "Aufgaben können in der Demo nicht geändert werden.",
+        "noListToAdd": "Es gibt keine Liste, zu der die Aufgabe hinzugefügt werden kann.",
+        "addFailed": "Die Aufgabe konnte nicht hinzugefügt werden.",
+        "gone": "Diese Aufgabe gibt es nicht mehr.",
+        "stillAdding": "Die Aufgabe wird noch hinzugefügt. Versuchen Sie es gleich noch einmal.",
+        "saveFailed": "Die Aufgabe konnte nicht gespeichert werden.",
+        "completeFailed": "Die Aufgabe konnte nicht erledigt werden.",
+        "reopenFailed": "Die Aufgabe konnte nicht wieder geöffnet werden.",
+        "deleteFailed": "Die Aufgabe konnte nicht gelöscht werden.",
+        "addListFailed": "Die Liste konnte nicht hinzugefügt werden."
+      }
+    },
+    "late2": {
+      "mailbox": {
+        "addedToTasks": "„{title}“ wurde zu Ihren Aufgaben hinzugefügt.",
+        "noSubject": "(Kein Betreff)",
+        "sortTooltip": "Sortierung: {label}",
+        "syncProgress": "{current} von {total} Nachrichten",
+        "catchMeUp": "Auf den Stand bringen",
+        "summarizeWithAi": "Mit KI zusammenfassen",
+        "addAsTask": "Als Aufgabe hinzufügen",
+        "aiSearch": {
+          "aria": "Mit KI in eine Suche umwandeln",
+          "tooltip": "Mit KI suchen (Ctrl+Enter). Gesendet wird nur, was Sie eingegeben haben.",
+          "asking": "Wird gefragt…",
+          "ask": "KI fragen",
+          "searchFor": "KI-Suche nach „{question}“",
+          "asTyped": "Suchbegriffe wie eingegeben",
+          "hide": "Diesen Hinweis ausblenden",
+          "failed": "Daraus konnte keine Suche erstellt werden."
+        }
+      },
+      "calendar": {
+        "invite": {
+          "invitedTo": "Sie sind eingeladen zu:",
+          "when": "Wann:",
+          "where": "Wo:",
+          "organizer": "Organisator:",
+          "notes": "Notizen:",
+          "attachmentNote": "Diese Einladung enthält einen Kalenderanhang (.ics).",
+          "subject": "Einladung: {title}"
+        },
+        "untitledEvent": "Unbenannter Termin",
+        "untitledTask": "Unbenannte Aufgabe",
+        "eventReminder": "Terminerinnerung",
+        "taskReminder": "Aufgabenerinnerung",
+        "defaultTaskTitle": "Aufgabe",
+        "copyTitle": "{title} (Kopie)"
+      },
+      "compose": {
+        "removeRecipient": "{address} entfernen",
+        "removeAttachment": "{name} entfernen"
+      }
+    },
+    "linkConfirm": {
+      "title": "Diesen Link öffnen?",
+      "description": "Prüfen Sie die Adresse, bevor Sie sie öffnen.",
+      "mismatch": "Der Linktext nennt {host}, der Link führt aber zu einer anderen Website.",
+      "userinfo": "Die Website ist der Teil nach dem @-Zeichen, nicht der Teil davor.",
+      "idn": "Diese Adresse enthält internationale Zeichen, die hier kodiert angezeigt werden. Sie könnte eine andere Website nachahmen.",
+      "insecure": "Dieser Link verwendet keine sichere Verbindung (https).",
+      "copy": "Link kopieren",
+      "copied": "Link kopiert",
+      "open": "Öffnen",
+      "setting": "Vor dem Öffnen von Links nachfragen",
+      "settingHelp": "Zeigt die vollständige Adresse eines Links in einer Nachricht, bevor er geöffnet wird. Hilft, Phishing zu erkennen und Tracking-Links nicht versehentlich zu öffnen.",
+      "settingOn": "Vor dem Öffnen von Links wird nachgefragt",
+      "settingOff": "Links werden sofort geöffnet",
+      "settingSaveFailed": "Einstellung für die Linkbestätigung konnte nicht gespeichert werden"
+    },
+    "searchUx": {
+      "editQuery": "Suche bearbeiten: {query}",
+      "clear": "Suche löschen"
+    },
+    "aiDock": {
+      "minimize": "Assistenten minimieren",
+      "layout": "Panel-Layout",
+      "floating": "Schwebendes Fenster",
+      "docked": "Rechts andocken",
+      "reset": "Position und Größe zurücksetzen",
+      "dragHint": "Zum Verschieben ziehen. Doppelklick setzt zurück.",
+      "resize": "Größe des Assistenten ändern",
+      "resizeDock": "Größe des Assistentenpanels ändern",
+      "clearConfirm": "Diese Unterhaltung löschen? Sie kann nicht wiederhergestellt werden.",
+      "clearYes": "Löschen",
+      "copy": "Kopieren",
+      "copied": "Kopiert",
+      "copyCode": "Code kopieren",
+      "regenerate": "Neu generieren",
+      "latest": "Zum Neuesten springen",
+      "stopped": "Angehalten.",
+      "stopAsking": "Anfrage an den Assistenten abbrechen",
+      "aboutDraft": "dein Entwurf",
+      "aboutSelection": "der markierte Text",
+      "askAbout": "Stattdessen nach „{what}“ fragen",
+      "insert": "In Nachricht einfügen",
+      "inserted": "Eingefügt",
+      "placeholderDraft": "Frage zu deinem Entwurf",
+      "dropAbout": "Nicht danach fragen",
+      "suggest": {
+        "reviewDraft": "Meinen Entwurf prüfen",
+        "shortenDraft": "Meinen Entwurf kürzen",
+        "explainSelection": "Markierten Text erklären"
       }
     }
   }

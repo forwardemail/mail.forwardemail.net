@@ -14,7 +14,14 @@
  * the same summary without asking again, and a new reply makes a new one.
  * Nothing of it is written to disk.
  */
-import { AiError, chat, type AiEndpoint, type AiMessage, type AiRequestOptions } from './client';
+import {
+  AiError,
+  aiText,
+  chat,
+  type AiEndpoint,
+  type AiMessage,
+  type AiRequestOptions,
+} from './client';
 import { systemMessage, UNTRUSTED_EMAIL_RULE } from './prompts';
 import { createMailboxTools, createSourceBook, type ChatSource, type MailboxReader } from './tools';
 
@@ -141,10 +148,7 @@ export async function summarizeThread(request: SummarizeRequest): Promise<Thread
     await tools.run({ id: 'summary', name: 'summarize_thread', arguments: { id: request.id } }),
   );
   if (thread.error || !Array.isArray(thread.messages) || !thread.messages.length) {
-    throw new AiError(
-      'empty',
-      'This message is not stored on this device yet, so it cannot be summarized.',
-    );
+    throw new AiError('empty', aiText('errors.notStoredForSummary'));
   }
   const messages: AiMessage[] = [
     systemMessage(RULES, request.systemPrompt),
@@ -159,7 +163,7 @@ export async function summarizeThread(request: SummarizeRequest): Promise<Thread
   });
   const parsed = parseSummary(result.text, (ref) => sources.byRef(ref));
   if (!parsed.points.length && !parsed.needs.length) {
-    throw new AiError('empty', 'The model returned no summary. Try again, or try another model.');
+    throw new AiError('empty', aiText('errors.noSummary'));
   }
   const summary: ThreadSummary = {
     ...parsed,

@@ -27,3 +27,310 @@ button.fe-cite:focus-visible {
   outline: 2px solid var(--fg-link);
   outline-offset: 1px;
 }
+
+/* ── The assistant's button and panel (AiLauncher, AiChatPanel) ───────────
+ *
+ * They live in their own layer above the composer (which is at --z-max
+ * too, earlier in the page), so the panel is never behind a message being
+ * written. Menus, tooltips and toasts are drawn later or higher, and still
+ * show over both. The layer itself takes no clicks. */
+#ai-dock-root {
+  position: relative;
+  z-index: var(--z-max);
+}
+
+.fe-ai-launcher {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  transition:
+    filter var(--motion-fast),
+    box-shadow var(--motion-fast);
+}
+
+.fe-ai-launcher:hover {
+  filter: brightness(1.08);
+}
+
+.fe-ai-launcher:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Open: a ring, so the button says which state it is in. */
+.fe-ai-launcher[aria-expanded='true'] {
+  box-shadow:
+    0 0 0 2px var(--background),
+    0 0 0 4px var(--primary);
+}
+
+/* In the rail: the size and spacing of the theme button above it. The rail's
+ * own rule for its buttons is more specific than a class, hence the chain. */
+html[data-layout-preview] .fe-app-rail-foot button.fe-ai-launcher,
+html[data-layout-preview] .fe-app-rail-foot button.fe-ai-launcher:hover {
+  border-radius: 9999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* Floating: the bottom right corner, clear of the phone's tab bar and of the
+ * rounded corners and home indicator of the screen. */
+.fe-ai-launcher[data-placement='floating'] {
+  position: fixed;
+  right: calc(1rem + env(safe-area-inset-right, 0px) + var(--fe-ai-dock-width, 0px));
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  width: 3rem;
+  height: 3rem;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
+}
+
+@media (max-width: 767.98px) {
+  body:has(.fe-mobile-tabbar) .fe-ai-launcher[data-placement='floating'] {
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 0.75rem);
+  }
+  /* A message being written fills the phone: the button waits over the
+   * bottom corner of its text, clear of the bars above and below it. */
+  body:has([data-fe-compose]) .fe-ai-launcher[data-placement='floating'] {
+    bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  }
+  /* Toasts sit above the button, not on it. */
+  body:has(.fe-ai-launcher[data-placement='floating']) .fe-bottom-overlay {
+    bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+  }
+  body:has(.fe-mobile-tabbar):has(.fe-ai-launcher[data-placement='floating']) .fe-bottom-overlay {
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 4.5rem);
+  }
+}
+
+@media (min-width: 768px) {
+  /* Over a composer that fills the window: above its toolbar. */
+  body:has([data-fe-compose='full']) .fe-ai-launcher[data-placement='floating'] {
+    bottom: 9rem;
+  }
+
+  /* The corner belongs to the button (in the rail or floating): the floating
+   * composer, the minimised drafts and the toasts stand beside it, not on
+   * it, and beside a docked column. */
+  body [data-fe-compose='floating'],
+  body .fe-minimized-drafts,
+  body .fe-bottom-overlay:not([class~='-translate-x-1/2']) {
+    right: calc(1rem + var(--fe-ai-corner, 0px) + var(--fe-ai-dock-width, 0px));
+  }
+}
+
+/* ── The panel ── */
+.fe-ai-panel {
+  position: fixed;
+  min-width: 0;
+}
+
+.fe-ai-moving {
+  user-select: none;
+}
+
+/* A window: where the user put it, or (data-place='default') in the bottom
+ * right corner, beside the button and beside a floating composer when there
+ * is room for both. Never past the left edge of the window. */
+.fe-ai-panel[data-mode='floating'] {
+  max-width: calc(100vw - 1rem);
+  max-height: calc(100dvh - 1rem);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.fe-ai-panel[data-mode='floating'][data-place='default'] {
+  --fe-ai-beside: 0px;
+  right: max(
+    0.5rem,
+    min(
+      calc(1rem + var(--fe-ai-corner, 0px) + var(--fe-ai-beside)),
+      calc(100vw - var(--fe-ai-width, 26rem) - 0.5rem)
+    )
+  );
+  bottom: 1rem;
+}
+
+body:has([data-fe-compose='floating']) .fe-ai-panel[data-mode='floating'][data-place='default'] {
+  --fe-ai-beside: calc(560px + 0.75rem);
+}
+
+body:has([data-fe-compose='floating'][data-fe-compose-wide])
+  .fe-ai-panel[data-mode='floating'][data-place='default'] {
+  --fe-ai-beside: calc(650px + 0.75rem);
+}
+
+.fe-ai-panel[data-mode='floating'] .fe-ai-header {
+  cursor: grab;
+  touch-action: none;
+}
+
+.fe-ai-moving .fe-ai-header {
+  cursor: grabbing;
+}
+
+/* The corners a window is resized by. */
+.fe-ai-grip {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  touch-action: none;
+}
+
+.fe-ai-grip-nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.fe-ai-grip-se {
+  right: 0;
+  bottom: 0;
+  cursor: nwse-resize;
+  background: linear-gradient(
+    135deg,
+    transparent 50%,
+    var(--border) 50%,
+    var(--border) 60%,
+    transparent 60%,
+    transparent 72%,
+    var(--border) 72%,
+    var(--border) 82%,
+    transparent 82%
+  );
+}
+
+.fe-ai-grip:focus-visible {
+  outline: 2px solid var(--ring);
+}
+
+/* A column at the right (in every language, as the rail is) that the page
+ * makes room for. */
+.fe-ai-panel[data-mode='docked'] {
+  top: 0;
+  bottom: 0;
+  right: 0;
+  border-width: 0;
+  border-left-width: 1px;
+  box-shadow: none;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+html[data-fe-ai-docked='push']
+  :is(
+    #mailbox-root,
+    #settings-root,
+    #profile-root,
+    #contacts-root,
+    #tasks-root,
+    #calendar-root,
+    #diagnostics-root
+  ) {
+  margin-right: var(--fe-ai-dock-width);
+}
+
+/* What is fixed to the window's right edge stops at the column instead. */
+html[data-fe-ai-docked='push'] body .fe-page-rails,
+html[data-fe-ai-docked] body :is([data-fe-compose='full'], [data-fe-compose='centered']) {
+  right: var(--fe-ai-dock-width);
+}
+
+/* Beside a column, in a window that is not wide, the title row of the list
+ * runs short: "Catch me up" keeps its icon (its words stay for a screen
+ * reader) and the search gives way further, so no button is cut off. */
+@media (max-width: 1599.98px) {
+  html[data-fe-ai-docked='push'] [data-testid='ai-catch-up-button'] > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  html[data-fe-ai-docked='push'][data-layout-preview] .fe-list-toolbar > .fe-list-search {
+    min-width: 96px;
+  }
+
+  html[data-fe-ai-docked='push'][data-layout-preview]
+    .fe-list-toolbar:has(> .fe-list-search)
+    > .fe-list-title {
+    min-width: 5rem;
+  }
+}
+
+/* In a window too narrow to give up the room, the column lies over the right
+ * of the page instead, and says so with a shadow. */
+.fe-ai-panel[data-mode='docked'][data-over] {
+  box-shadow: -8px 0 24px rgb(0 0 0 / 0.18);
+}
+
+/* A banner centred at the bottom is centred on the page that is left. */
+html[data-fe-ai-docked] .fe-bottom-overlay[class~='-translate-x-1/2'] {
+  left: calc((100vw - var(--fe-ai-dock-width)) / 2);
+  max-width: min(32rem, calc(100vw - var(--fe-ai-dock-width) - 10rem));
+}
+
+/* The handle between the page and the column, as between the other panes. */
+.fe-ai-dock-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+
+.fe-ai-dock-resizer::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 36px;
+  translate: -50% -50%;
+  border-radius: 9999px;
+  background: var(--border);
+  opacity: 0.9;
+  transition: background var(--motion-fast);
+}
+
+.fe-ai-dock-resizer:hover::after,
+.fe-ai-dock-resizer:focus-visible::after,
+.fe-ai-dock-resizer-active::after {
+  background: var(--primary);
+}
+
+.fe-ai-dock-resizer:focus-visible {
+  outline: none;
+}
+
+/* On a phone: a sheet over the whole screen, below the status bar. */
+.fe-ai-panel[data-mode='sheet'] {
+  inset: 0;
+  top: env(safe-area-inset-top, 0px);
+  border-width: 0;
+  border-top-width: 1px;
+}
+
+.fe-ai-panel[data-mode='sheet'] .fe-ai-form {
+  padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* While the panel is open beside the page, toasts come in at the top right:
+ * at the bottom they would land on the panel's box or, moved aside for the
+ * composer, on the composer's Send. */
+@media (min-width: 768px) {
+  body:has(.fe-ai-panel:not([data-mode='sheet']))
+    .fe-bottom-overlay:not([class~='-translate-x-1/2']) {
+    top: 1rem;
+    bottom: auto;
+    left: auto;
+    right: calc(1rem + var(--fe-ai-corner, 0px) + var(--fe-ai-dock-width, 0px));
+    max-width: min(32rem, calc(100vw - 2rem));
+  }
+}

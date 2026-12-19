@@ -1245,7 +1245,9 @@
       "layout": {
         "full": "Volledig scherm (aanbevolen)",
         "classic": "Klassieke weergave (verticaal gesplitst)",
+        "horizontal": "Horizontale weergave (horizontaal gesplitst)",
         "help": "Volledig scherm: compacte indeling met leesweergave op volledig scherm; Klassiek: berichtenlijst en leesweergave naast elkaar.",
+        "helpHorizontal": "Horizontaal: berichtenlijst boven, leesvenster eronder.",
         "customizeTitle": "Berichtweergave aanpassen",
         "customizeDescription": "Pas de knoppen voor snelle acties aan die verschijnen wanneer je een bericht bekijkt.",
         "customizePreviewNote": "Met het indelingsvoorbeeld aan toont de weergave met drie vensters de eerste drie en blijft de rest in het \"…\"-menu van het bericht.",
@@ -3369,10 +3371,30 @@
           "cannotReply": "Dit bericht kan niet worden beantwoord.",
           "stillEncrypted": "Dit bericht is nog versleuteld. Ontsleutel het eerst; de assistent leest alleen wat je hebt ontsleuteld.",
           "noTextYet": "Dit bericht heeft nog geen tekst om op te antwoorden. Wacht tot het is geladen.",
-          "returnedNothing": "Het model gaf niets terug. Probeer het opnieuw."
+          "returnedNothing": "Het model gaf niets terug. Probeer het opnieuw.",
+          "returnedNothingOtherModel": "Het model gaf geen antwoord. Probeer het opnieuw of kies een ander model.",
+          "notStoredForSummary": "Dit bericht staat nog niet op dit apparaat en kan daarom niet worden samengevat.",
+          "noSummary": "Het model gaf geen samenvatting. Probeer het opnieuw of kies een ander model.",
+          "noSearch": "Het model kon hier geen zoekopdracht van maken. Probeer andere woorden.",
+          "writeFirst": "Schrijf eerst een stuk van het bericht."
         },
         "chat": {
-          "noTools": "Dit model kan geen tools gebruiken, dus ik kan niet in de mailbox kijken. Kies een model met ondersteuning voor tools in Instellingen > AI-assistent."
+          "noTools": "Dit model kan geen tools gebruiken, dus ik kan niet in de mailbox kijken. Kies een model met ondersteuning voor tools in Instellingen > AI-assistent.",
+          "couldNotFinish": "Ik kon dit niet helemaal uitzoeken. Stel een specifiekere vraag.",
+          "suggestIntro": "Dit is mijn voorstel:",
+          "switchAccount": "Wissel naar {account} om dit te doen.",
+          "noMoveFolder": "Er is geen map om ze naartoe te verplaatsen.",
+          "nothingChanged": "Er kon niets worden gewijzigd.",
+          "result": {
+            "archivedOne": "Gearchiveerd: {count} bericht",
+            "archivedMany": "Gearchiveerd: {count} berichten",
+            "movedOne": "Verplaatst naar {folder}: {count} bericht",
+            "movedMany": "Verplaatst naar {folder}: {count} berichten",
+            "readOne": "Gemarkeerd als gelezen: {count} bericht",
+            "readMany": "Gemarkeerd als gelezen: {count} berichten",
+            "allDone": "{changed}.",
+            "withFailed": "{changed}, {failed} konden niet worden gewijzigd."
+          }
         },
         "voice": {
           "notAllowed": "De microfoon is geblokkeerd voor deze app. Sta hem toe in de browser om te dicteren.",
@@ -3389,6 +3411,17 @@
           "listedFolders": "Mappen opgesomd",
           "unknownTool": "Een onbekende tool geprobeerd",
           "proposedAction": "Stelde een wijziging voor die je moet bevestigen"
+        },
+        "catchUp": {
+          "groups": {
+            "reply": "Antwoord nodig",
+            "fyi": "Goed om te weten",
+            "bulk": "Nieuwsbrieven en meldingen"
+          },
+          "noSubject": "(geen onderwerp)"
+        },
+        "compose": {
+          "insertedInstead": "Je hebt die tekst gewijzigd terwijl de assistent aan het schrijven was, dus is zijn versie toegevoegd in plaats van de jouwe te vervangen"
         }
       },
       "aiProviders": {
@@ -3762,6 +3795,379 @@
         "serviceWorkerInactive": "De service worker is nog niet actief. Laad de pagina opnieuw en probeer het opnieuw.",
         "noKey": "Deze build heeft geen Web Push-sleutel.",
         "incompleteSubscription": "De browser gaf een onvolledig pushabonnement terug."
+      }
+    },
+    "aiSettings": {
+      "title": "AI-assistent",
+      "genericError": "Er is iets misgegaan. Probeer het opnieuw.",
+      "modelsFoundOne": "{count} model gevonden. Kies er een uit de lijst.",
+      "modelsFoundMany": "{count} modellen gevonden. Kies er een uit de lijst.",
+      "features": {
+        "summary": "Samenvattingen en Praat me bij",
+        "search": "Zoeken in gewone taal"
+      },
+      "featureHints": {
+        "compose": "Stel een concept op vanuit een prompt, begin met één klik aan een antwoord of selecteer tekst om die te verbeteren, in te korten, te corrigeren, van toon te veranderen of te vertalen. Elke wijziging zie je eerst in het bericht en blijft alleen staan als je die accepteert.",
+        "chat": "Een chatvenster dat de e-mail van dit account die op dit apparaat staat kan doorzoeken en lezen, en zijn antwoorden koppelt aan de berichten waaruit ze komen. Het kan voorstellen om berichten te archiveren, te verplaatsen of als gelezen te markeren; er verandert niets totdat je bevestigt. Het kan niets verzenden of verwijderen.",
+        "summary": "Een knop Samenvatten bij het bericht dat je leest, en Praat me bij in Postvak IN, dat je ongelezen e-mail groepeert. Beide werken alleen als je erop drukt.",
+        "search": "Stel het zoekvak een vraag zoals \"facturen van Acme van vorige maand\". Alleen wat je hebt getypt wordt verstuurd; het wordt omgezet in een zoekopdracht die je kunt zien en aanpassen en die zoals gewoonlijk in de app wordt uitgevoerd."
+      },
+      "keyHeldFor": "De opgeslagen sleutel is ingevoerd voor {address} en wordt niet naar dit adres gestuurd. Voer de sleutel van deze provider in om hem te vervangen.",
+      "keyStorageNote": "De sleutel blijft alleen op dit apparaat, versleuteld als Appvergrendeling aan staat, en wordt alleen verstuurd naar het adres waarvoor hij is ingevoerd.",
+      "typeModel": "Typ een modelnaam…",
+      "temperaturePlaceholder": "Standaard van de provider",
+      "temperatureHint": "Lager is voorspelbaarder, hoger gevarieerder. Laat leeg voor de standaardwaarde van de provider; sommige modellen weigeren elke andere waarde.",
+      "maxTokensPlaceholder": "Geen limiet",
+      "maxTokensHint": "Een token is ongeveer driekwart woord. Bij een model dat eerst nadenkt, tellen die gedachten ook mee, dus laat dit leeg tenzij de antwoorden te lang worden."
+    },
+    "aiPanels": {
+      "common": {
+        "noSubject": "(geen onderwerp)",
+        "dismiss": "Sluiten"
+      },
+      "tones": {
+        "friendly": "Vriendelijker",
+        "formal": "Formeler",
+        "direct": "Directer",
+        "confident": "Zelfverzekerder"
+      },
+      "chat": {
+        "suggest": {
+          "summarizeThread": "Vat dit gesprek samen",
+          "whatWanted": "Wat wordt er in deze e-mail van mij gevraagd?",
+          "findEarlier": "Zoek eerdere berichten hierover",
+          "needsReply": "Waarop moet ik nog antwoorden?",
+          "catchUp": "Praat me bij over mijn ongelezen e-mail",
+          "findInvoices": "Zoek facturen van vorige maand"
+        },
+        "openSource": "Bron {ref} openen: {subject}",
+        "sourceFallback": "bericht",
+        "actionArchiveOne": "{count} bericht archiveren",
+        "actionArchiveMany": "{count} berichten archiveren",
+        "actionMoveOne": "{count} bericht verplaatsen naar {folder}",
+        "actionMoveMany": "{count} berichten verplaatsen naar {folder}",
+        "actionMarkReadOne": "{count} bericht markeren als gelezen",
+        "actionMarkReadMany": "{count} berichten markeren als gelezen",
+        "confirmArchive": "{count} archiveren",
+        "confirmMove": "{count} verplaatsen",
+        "confirmMarkRead": "{count} markeren",
+        "notice": "Stel vragen over de e-mail van {account} die op dit apparaat staat. Wat de assistent leest om te antwoorden, wordt naar {destination} gestuurd. De assistent kan zoeken en lezen. Hij kan voorstellen om berichten te archiveren, te verplaatsen of als gelezen te markeren, wat alleen gebeurt als je bevestigt; hij kan niets verzenden of verwijderen.",
+        "sources": "Bronnen",
+        "suggestedChange": "Voorgestelde wijziging",
+        "andMore": "en nog {count}",
+        "nothingChangesUntil": "Er verandert niets totdat je op de knop drukt.",
+        "working": "Bezig…",
+        "cancelled": "Geannuleerd. Er is niets gewijzigd.",
+        "about": "Over:",
+        "removeFocus": "Niet over dit bericht vragen",
+        "placeholderFocused": "Vraag iets over dit bericht of je e-mail"
+      },
+      "composeMenu": {
+        "rewriteSelection": "Selectie herschrijven",
+        "promptRewrite": "Wat moet er veranderen in de geselecteerde tekst?",
+        "placeholderRewrite": "Bijvoorbeeld: maak hier een korte lijst van",
+        "toneLabel": "Toon wijzigen",
+        "toneOption": "Toon…",
+        "translateLabel": "Vertalen",
+        "translateOption": "Vertalen…",
+        "tokens": "Er worden ongeveer {count} tokens naar {destination} verstuurd.",
+        "whatToChange": "Wat er moet veranderen",
+        "adjustPlaceholder": "Pas aan: korter, warmer…"
+      },
+      "catchUp": {
+        "title": "Praat me bij",
+        "unreadNewest": "{count} ongelezen, nieuwste eerst",
+        "close": "Praat me bij sluiten",
+        "reading": "Onderwerpen en voorbeelden lezen…",
+        "empty": "Niets ongelezen in Postvak IN op dit apparaat.",
+        "sortFailed": "Je ongelezen e-mail kon niet worden gesorteerd.",
+        "archivedOne": "Gearchiveerd: {count} bericht{failed}.",
+        "archivedMany": "Gearchiveerd: {count} berichten{failed}.",
+        "markedReadOne": "Gemarkeerd als gelezen: {count} bericht{failed}.",
+        "markedReadMany": "Gemarkeerd als gelezen: {count} berichten{failed}.",
+        "failedSuffix": ", {count} mislukt",
+        "actionFailed": "Dat is niet gelukt. Probeer het opnieuw."
+      },
+      "reviewBar": {
+        "groupLabel": "AI-assistent: bekijk de wijziging. Er verandert niets in het bericht totdat je die behoudt; met Esc gooi je die weg.",
+        "toDestination": "naar {destination}",
+        "wordsOne": "{before} woord → {after}",
+        "wordsMany": "{before} woorden → {after}",
+        "changeLabel": "Wijzigen",
+        "adjustPlaceholder": "bijv. behoud de datum, noem de bijlage",
+        "quick": {
+          "shorterStill": "Nog korter",
+          "shorter": "Korter",
+          "warmer": "Hartelijker",
+          "moreFormal": "Formeler"
+        }
+      },
+      "summary": {
+        "label": "AI-samenvatting van het gesprek",
+        "title": "Samenvatting",
+        "messages": "{count} berichten",
+        "hide": "Samenvatting verbergen",
+        "reading": "Het gesprek lezen…",
+        "failed": "Dit gesprek kon niet worden samengevat.",
+        "openSource": "Het bericht van {from} openen: {subject}",
+        "theSender": "de afzender",
+        "noSubject": "geen onderwerp",
+        "needsYou": "Actie van jou nodig",
+        "by": "uiterlijk {date}",
+        "addToCalendar": "Toevoegen aan agenda…",
+        "again": "Opnieuw samenvatten",
+        "fromEmail": "Uit de e-mail \"{subject}\""
+      },
+      "subject": {
+        "suggest": "Onderwerp voorstellen",
+        "writing": "Onderwerp schrijven…",
+        "use": "Gebruiken"
+      },
+      "replyChips": {
+        "hint": "Begin een antwoord. Er wordt niets naar de AI gestuurd totdat je er een kiest.",
+        "groupLabel": "Een antwoord beginnen met AI",
+        "somethingElse": "Iets anders…",
+        "intents": {
+          "agree": "Akkoord gaan",
+          "decline": "Beleefd afwijzen",
+          "details": "Om details vragen",
+          "thanks": "Bedanken"
+        }
+      },
+      "selectionMenu": {
+        "toolbarLabel": "AI-assistent voor de geselecteerde tekst",
+        "fix": "Corrigeren",
+        "tone": "Toon ›",
+        "translate": "Vertalen ›",
+        "askAi": "Vraag het AI…"
+      }
+    },
+    "tasksPage": {
+      "title": "Taken",
+      "listFallback": "Lijst",
+      "searchTasks": "Taken zoeken",
+      "taskLists": "Takenlijsten",
+      "taskViews": "Taakweergaven",
+      "lists": "Lijsten",
+      "list": "Lijst",
+      "allLists": "Alle lijsten",
+      "listName": "Naam van de lijst",
+      "newListName": "Naam van de nieuwe lijst",
+      "newList": "Nieuwe lijst",
+      "quickAddPlaceholder": "Voeg een taak toe: “Send the deck friday 3pm !high”",
+      "addATask": "Een taak toevoegen",
+      "addTask": "Taak toevoegen",
+      "addsTo": "Wordt toegevoegd aan {list}. Druk op Enter.",
+      "loading": "Taken laden…",
+      "todayHint": "Voeg hierboven een taak toe of gebruik “Toevoegen aan taken” bij een e-mail.",
+      "reopenTask": "{title} heropenen",
+      "completeTask": "{title} voltooien",
+      "emailFallback": "E-mail",
+      "hasReminder": "Heeft een herinnering",
+      "repeats": "Wordt herhaald",
+      "taskDetails": "Taakdetails",
+      "somethingWentWrong": "Er is iets misgegaan.",
+      "nameRequired": "Geef de taak ook een naam.",
+      "due": "Vervalt",
+      "noDate": "Geen datum",
+      "views": {
+        "today": "Vandaag",
+        "upcoming": "Binnenkort",
+        "all": "Alle taken",
+        "email": "Uit e-mail",
+        "done": "Voltooid"
+      },
+      "viewsShort": {
+        "today": "Vandaag",
+        "upcoming": "Binnenkort",
+        "all": "Alle",
+        "email": "Uit e-mail",
+        "done": "Klaar"
+      },
+      "groups": {
+        "overdue": "Te laat",
+        "today": "Vandaag",
+        "tomorrow": "Morgen",
+        "week": "Komende 7 dagen",
+        "later": "Daarna",
+        "none": "Geen datum",
+        "done": "Voltooid"
+      },
+      "empty": {
+        "noMatch": "Geen taken gevonden voor “{query}”.",
+        "today": "Niets dat vandaag vervalt.",
+        "email": "Taken die uit een e-mail zijn gemaakt, verschijnen hier. Open een e-mail en kies “Toevoegen aan taken”.",
+        "done": "Taken die je voltooit, verschijnen hier.",
+        "upcoming": "Geen taken met een vervaldatum.",
+        "none": "Nog geen taken."
+      },
+      "priorityLabel": {
+        "high": "hoge prioriteit",
+        "medium": "gemiddelde prioriteit",
+        "low": "lage prioriteit"
+      },
+      "priorityChip": {
+        "high": "Hoge prioriteit",
+        "medium": "Gemiddelde prioriteit",
+        "low": "Lage prioriteit"
+      },
+      "editor": {
+        "reopen": "Heropenen",
+        "complete": "Voltooien",
+        "title": "Titel",
+        "dueOn": "Vervalt op",
+        "nextWeek": "Volgende week",
+        "dueDate": "Vervaldatum",
+        "dueTime": "Vervaltijd",
+        "reminder": "Herinnering",
+        "reminders": {
+          "none": "Geen herinnering",
+          "min10": "10 minuten ervoor",
+          "min30": "30 minuten ervoor",
+          "hour1": "1 uur ervoor",
+          "day1": "1 dag ervoor",
+          "minutes": "{count} minuten ervoor"
+        },
+        "reminderDayHint": "Als er geen tijd is ingesteld, telt de herinnering terug vanaf het begin van die dag.",
+        "priority": "Prioriteit",
+        "priorities": {
+          "none": "Geen",
+          "low": "Laag",
+          "medium": "Gemiddeld",
+          "high": "Hoog"
+        },
+        "notes": "Notities",
+        "addNotes": "Notities toevoegen",
+        "fromEmail": "Uit een e-mail",
+        "noSubject": "(geen onderwerp)",
+        "openEmail": "E-mail openen",
+        "repeatsHint": "Deze taak wordt herhaald. Wijzig de herhaling in de app waarin die is ingesteld.",
+        "readOnly": "Deze lijst is alleen-lezen met je gedeeld.",
+        "completedOn": "Voltooid op {date}",
+        "addedOn": "Toegevoegd op {date}",
+        "deleted": "Taak verwijderd.",
+        "emailNotOnDevice": "Die e-mail staat niet op dit apparaat. Zoek ernaar in de mailbox."
+      },
+      "add": {
+        "task": "Taak",
+        "placeholder": "Wat moet er gebeuren?",
+        "pickDate": "Kies een datum",
+        "emailSays": "In de e-mail staat “{phrase}”.",
+        "linkEmail": "Koppelen aan deze e-mail",
+        "archiveAfter": "De e-mail archiveren na het toevoegen",
+        "adding": "Toevoegen…",
+        "noList": "Er is nog geen takenlijst. Probeer het zo meteen opnieuw."
+      },
+      "strip": {
+        "changeFailed": "De taak kon niet worden gewijzigd.",
+        "openInTasks": "Openen in Taken"
+      },
+      "errors": {
+        "noServer": "Dit account heeft geen agendaserver voor taken.",
+        "loadFailed": "Je taken konden niet worden geladen.",
+        "demo": "Taken kunnen in de demo niet worden gewijzigd.",
+        "noListToAdd": "Er is geen lijst om de taak aan toe te voegen.",
+        "addFailed": "De taak kon niet worden toegevoegd.",
+        "gone": "Die taak bestaat niet meer.",
+        "stillAdding": "De taak wordt nog toegevoegd. Probeer het zo meteen opnieuw.",
+        "saveFailed": "De taak kon niet worden opgeslagen.",
+        "completeFailed": "De taak kon niet worden voltooid.",
+        "reopenFailed": "De taak kon niet worden heropend.",
+        "deleteFailed": "De taak kon niet worden verwijderd.",
+        "addListFailed": "De lijst kon niet worden toegevoegd."
+      }
+    },
+    "late2": {
+      "mailbox": {
+        "addedToTasks": "“{title}” is toegevoegd aan je taken.",
+        "noSubject": "(Geen onderwerp)",
+        "sortTooltip": "Sorteren: {label}",
+        "syncProgress": "{current} van {total} berichten",
+        "catchMeUp": "Praat me bij",
+        "summarizeWithAi": "Samenvatten met AI",
+        "addAsTask": "Toevoegen als taak",
+        "aiSearch": {
+          "aria": "Hier met AI een zoekopdracht van maken",
+          "tooltip": "Zoeken met AI (Ctrl+Enter). Alleen wat je hebt getypt wordt verstuurd.",
+          "asking": "Vragen…",
+          "ask": "Vraag het AI",
+          "searchFor": "AI-zoekopdracht voor \"{question}\"",
+          "asTyped": "Zoeken op de getypte woorden",
+          "hide": "Deze melding verbergen",
+          "failed": "Daar kon geen zoekopdracht van worden gemaakt."
+        }
+      },
+      "calendar": {
+        "invite": {
+          "invitedTo": "Je bent uitgenodigd voor:",
+          "when": "Wanneer:",
+          "where": "Waar:",
+          "organizer": "Organisator:",
+          "notes": "Notities:",
+          "attachmentNote": "Deze uitnodiging bevat een agendabijlage (.ics).",
+          "subject": "Uitnodiging: {title}"
+        },
+        "untitledEvent": "Afspraak zonder titel",
+        "untitledTask": "Taak zonder titel",
+        "eventReminder": "Herinnering voor afspraak",
+        "taskReminder": "Herinnering voor taak",
+        "defaultTaskTitle": "Taak",
+        "copyTitle": "{title} (kopie)"
+      },
+      "compose": {
+        "removeRecipient": "{address} verwijderen",
+        "removeAttachment": "{name} verwijderen"
+      }
+    },
+    "linkConfirm": {
+      "title": "Deze link openen?",
+      "description": "Controleer het adres voordat je het opent.",
+      "mismatch": "De tekst van de link noemt {host}, maar de link gaat naar een andere site.",
+      "userinfo": "De site is het deel na het @-teken, niet het deel ervoor.",
+      "idn": "Dit adres gebruikt internationale tekens, die hier gecodeerd worden weergegeven. Het kan een andere site nabootsen.",
+      "insecure": "Deze link gebruikt geen beveiligde verbinding (https).",
+      "copy": "Link kopiëren",
+      "copied": "Link gekopieerd",
+      "open": "Openen",
+      "setting": "Bevestigen voordat links worden geopend",
+      "settingHelp": "Toont het volledige adres van een link in een bericht voordat die wordt geopend. Helpt je phishing te herkennen en te voorkomen dat je per ongeluk trackinglinks opent.",
+      "settingOn": "Links vragen om bevestiging voordat ze openen",
+      "settingOff": "Links worden direct geopend",
+      "settingSaveFailed": "Instelling voor linkbevestiging kon niet worden bijgewerkt"
+    },
+    "searchUx": {
+      "editQuery": "Zoekopdracht bewerken: {query}",
+      "clear": "Zoekopdracht wissen"
+    },
+    "aiDock": {
+      "minimize": "Assistent minimaliseren",
+      "layout": "Paneelindeling",
+      "floating": "Zwevend venster",
+      "docked": "Rechts vastzetten",
+      "reset": "Positie en grootte herstellen",
+      "dragHint": "Sleep om te verplaatsen. Dubbelklik om te herstellen.",
+      "resize": "Grootte van de assistent wijzigen",
+      "resizeDock": "Grootte van het assistentpaneel wijzigen",
+      "clearConfirm": "Dit gesprek wissen? Het kan niet worden teruggehaald.",
+      "clearYes": "Wissen",
+      "copy": "Kopiëren",
+      "copied": "Gekopieerd",
+      "copyCode": "Code kopiëren",
+      "regenerate": "Opnieuw genereren",
+      "latest": "Naar het nieuwste",
+      "stopped": "Gestopt.",
+      "stopAsking": "Stoppen met vragen aan de assistent",
+      "aboutDraft": "je concept",
+      "aboutSelection": "de geselecteerde tekst",
+      "askAbout": "Vraag in plaats daarvan over {what}",
+      "insert": "In bericht invoegen",
+      "inserted": "Ingevoegd",
+      "placeholderDraft": "Vraag iets over je concept",
+      "dropAbout": "Hier niet naar vragen",
+      "suggest": {
+        "reviewDraft": "Bekijk mijn concept",
+        "shortenDraft": "Maak mijn concept korter",
+        "explainSelection": "Leg de geselecteerde tekst uit"
       }
     }
   }

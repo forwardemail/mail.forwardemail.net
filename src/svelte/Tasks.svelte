@@ -11,6 +11,7 @@
    */
   import { onDestroy, tick } from 'svelte';
   import { titlebarOverlay } from '../utils/titlebar';
+  import { t } from '../utils/i18n';
   import { currentAccount } from '../stores/mailboxActions';
   import {
     createTask,
@@ -24,7 +25,6 @@
   import type { TaskItem, TaskPriority } from '../utils/tasks/task-model';
   import {
     countViews,
-    emptyMessage,
     groupTasks,
     inView,
     matchesQuery,
@@ -102,13 +102,37 @@
 
   const viewTitle = $derived(
     view.startsWith('list:')
-      ? listById.get(view.slice(5))?.name || 'List'
-      : SMART_VIEWS.find((smart) => smart.id === view)?.label || 'Tasks',
+      ? listById.get(view.slice(5))?.name || $t('ui.tasksPage.listFallback')
+      : $t(`ui.tasksPage.views.${view}`),
   );
 
   const selected = $derived($tasksState.tasks.find((task) => task.id === selectedId) || null);
 
   const parsed = $derived(parseQuickTask(quick, now));
+
+  // "Today", "Tomorrow" and "Yesterday" in a due label, in the chosen language.
+  const DUE_WORDS: Record<string, string> = {
+    Today: 'time.today',
+    Tomorrow: 'ui.tasks.due.tomorrow',
+    Yesterday: 'time.yesterday',
+  };
+  const dueText = (label: string) =>
+    label.replace(/^(Today|Tomorrow|Yesterday)(?=,|$)/, (word) => $t(DUE_WORDS[word]));
+
+  // What the add field understood, in the chosen language.
+  const chipText = (chip: { kind: string; text: string }) =>
+    chip.kind === 'due'
+      ? dueText(chip.text)
+      : chip.kind === 'priority'
+        ? $t(`ui.tasksPage.priorityChip.${parsed.priority}`)
+        : chip.text;
+
+  const emptyText = (shown: string, search = '') => {
+    if (search.trim()) return $t('ui.tasksPage.empty.noMatch', { query: search.trim() });
+    return $t(
+      `ui.tasksPage.empty.${['today', 'email', 'done', 'upcoming'].includes(shown) ? shown : 'none'}`,
+    );
+  };
 
   // A new task goes in the list on screen, or the one named after #.
   const targetListId = $derived.by(() => {
@@ -130,7 +154,7 @@
   });
 
   const report = (err: unknown) => {
-    toasts?.show?.((err as Error)?.message || 'Something went wrong.', 'error');
+    toasts?.show?.((err as Error)?.message || $t('ui.tasksPage.somethingWentWrong'), 'error');
   };
 
   async function addQuick(event?: Event) {
@@ -139,7 +163,7 @@
     if (!text) return;
     const info = parseQuickTask(text, now);
     if (!info.title) {
-      toasts?.show?.('Give the task a name as well.', 'info');
+      toasts?.show?.($t('ui.tasksPage.nameRequired'), 'info');
       return;
     }
     // A task added in the Today view without a date is for today.
@@ -228,13 +252,13 @@
         variant="ghost"
         size="icon"
         onclick={() => navigate('/mailbox')}
-        aria-label="Back"
+        aria-label={$t('common.back')}
         data-fe-back
       >
         <ChevronLeft class="h-5 w-5" />
       </Button>
       <div class="flex flex-col">
-        <h1 class="text-lg font-semibold" data-testid="tasks-header">Tasks</h1>
+        <h1 class="text-lg font-semibold" data-testid="tasks-header">{$t('ui.tasksPage.title')}</h1>
         <span class="text-xs text-muted-foreground">{accountLabel}</span>
       </div>
     </div>
@@ -245,8 +269,8 @@
         />
         <Input
           class="h-8 w-56 pl-8"
-          placeholder="Search tasks"
-          aria-label="Search tasks"
+          placeholder={$t('ui.tasksPage.searchTasks')}
+          aria-label={$t('ui.tasksPage.searchTasks')}
           data-testid="tasks-search"
           bind:value={query}
         />
@@ -254,8 +278,8 @@
       <Button
         variant="ghost"
         size="icon"
-        aria-label="Refresh"
-        data-tooltip="Refresh"
+        aria-label={$t('actions.refresh')}
+        data-tooltip={$t('actions.refresh')}
         onclick={() => void loadTasks({ force: true })}
       >
         <RefreshCw class="h-4 w-4 {$tasksState.status === 'loading' ? 'animate-spin' : ''}" />
@@ -267,7 +291,7 @@
     <!-- Views and lists -->
     <nav
       class="flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border p-2"
-      aria-label="Task lists"
+      aria-label={$t('ui.tasksPage.taskLists')}
       data-testid="tasks-nav"
     >
       {#each SMART_VIEWS as smart (smart.id)}
@@ -280,7 +304,7 @@
           onclick={() => (view = smart.id)}
         >
           <Icon class="h-4 w-4 shrink-0" />
-          <span class="flex-1 truncate">{smart.label}</span>
+          <span class="flex-1 truncate">{$t(`ui.tasksPage.views.${smart.id}`)}</span>
           {#if counts[smart.id]}
             <span class="text-xs text-muted-foreground">{counts[smart.id]}</span>
           {/if}
@@ -288,7 +312,7 @@
       {/each}
 
       <div class="mt-4 px-2 pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        Lists
+        {$t('ui.tasksPage.lists')}
       </div>
       {#each lists as list (list.id)}
         <button
@@ -310,8 +334,8 @@
           <!-- svelte-ignore a11y_autofocus -->
           <Input
             class="h-8"
-            placeholder="List name"
-            aria-label="New list name"
+            placeholder={$t('ui.tasksPage.listName')}
+            aria-label={$t('ui.tasksPage.newListName')}
             data-testid="tasks-new-list-name"
             autofocus
             bind:value={newListName}
@@ -331,7 +355,7 @@
           onclick={() => (addingList = true)}
         >
           <Plus class="h-4 w-4" />
-          <span>New list</span>
+          <span>{$t('ui.tasksPage.newList')}</span>
         </button>
       {/if}
     </nav>
@@ -357,8 +381,8 @@
               bind:this={quickInput}
               bind:value={quick}
               class="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-              placeholder="Add a task: “Send the deck friday 3pm !high”"
-              aria-label="Add a task"
+              placeholder={$t('ui.tasksPage.quickAddPlaceholder')}
+              aria-label={$t('ui.tasksPage.addATask')}
               data-testid="tasks-quick-add"
               disabled={!writableLists.length}
             />
@@ -370,13 +394,15 @@
                 {chip.kind === 'list' &&
                 !writableLists.some((l) => l.name.toLowerCase() === chip.text.toLowerCase())
                   ? `#${chip.text}?`
-                  : chip.text}
+                  : chipText(chip)}
               </span>
             {/each}
           </div>
           {#if quick.trim() && writableLists.length > 1}
             <p class="mt-1 text-xs text-muted-foreground">
-              Adds to {listById.get(targetListId)?.name || 'Tasks'}. Press Enter.
+              {$t('ui.tasksPage.addsTo', {
+                list: listById.get(targetListId)?.name || $t('ui.tasksPage.title'),
+              })}
             </p>
           {/if}
         </form>
@@ -395,19 +421,21 @@
               size="sm"
               onclick={() => void loadTasks({ force: true })}
             >
-              Try again
+              {$t('common.tryAgain')}
             </Button>
           </div>
         {:else if $tasksState.status === 'loading' && !$tasksState.tasks.length}
-          <p class="px-2 py-10 text-center text-sm text-muted-foreground">Loading tasks…</p>
+          <p class="px-2 py-10 text-center text-sm text-muted-foreground">
+            {$t('ui.tasksPage.loading')}
+          </p>
         {:else if !groups.length}
           <div
             class="px-2 py-16 text-center text-sm text-muted-foreground"
             data-testid="tasks-empty"
           >
-            {emptyMessage(view, query)}
+            {emptyText(view, query)}
             {#if view === 'today' && !query.trim()}
-              Add a task above, or use “Add to tasks” on an email.
+              {$t('ui.tasksPage.todayHint')}
             {/if}
           </div>
         {:else}
@@ -419,7 +447,7 @@
                   ? 'text-destructive'
                   : 'text-muted-foreground'}"
               >
-                {group.label}
+                {$t(`ui.tasksPage.groups.${group.key}`)}
                 <span class="font-normal">{group.tasks.length}</span>
               </h3>
               <ul class="flex flex-col">
@@ -437,7 +465,12 @@
                       class="fe-task-check"
                       role="checkbox"
                       aria-checked={task.done}
-                      aria-label={task.done ? `Reopen ${task.title}` : `Complete ${task.title}`}
+                      aria-label={$t(
+                        task.done ? 'ui.tasksPage.reopenTask' : 'ui.tasksPage.completeTask',
+                        {
+                          title: task.title,
+                        },
+                      )}
                       data-testid="task-check"
                       disabled={list?.readOnly}
                       onclick={() => void toggle(task)}
@@ -460,17 +493,25 @@
                             class:text-destructive={!task.done && bucketOf(task, now) === 'overdue'}
                             data-testid="task-due"
                           >
-                            {dueLabel(task, now)}
+                            {dueText(dueLabel(task, now))}
                           </span>
                         {/if}
                         {#if task.email}
                           <span class="flex min-w-0 items-center gap-1">
                             <Mail class="h-3 w-3 shrink-0" />
-                            <span class="truncate">{task.email.subject || 'Email'}</span>
+                            <span class="truncate">
+                              {task.email.subject || $t('ui.tasksPage.emailFallback')}
+                            </span>
                           </span>
                         {/if}
-                        {#if task.reminder}<Bell class="h-3 w-3" aria-label="Has a reminder" />{/if}
-                        {#if task.recurring}<Repeat class="h-3 w-3" aria-label="Repeats" />{/if}
+                        {#if task.reminder}<Bell
+                            class="h-3 w-3"
+                            aria-label={$t('ui.tasksPage.hasReminder')}
+                          />{/if}
+                        {#if task.recurring}<Repeat
+                            class="h-3 w-3"
+                            aria-label={$t('ui.tasksPage.repeats')}
+                          />{/if}
                         {#if !view.startsWith('list:') && list && lists.length > 1}
                           <span class="flex items-center gap-1">
                             <span class="h-1.5 w-1.5 rounded-full" style="background: {list.color}"
@@ -483,7 +524,7 @@
                     {#if task.priority !== 'none'}
                       <Flag
                         class="h-3.5 w-3.5 shrink-0 {PRIORITY_CLASS[task.priority]}"
-                        aria-label="{task.priority} priority"
+                        aria-label={$t(`ui.tasksPage.priorityLabel.${task.priority}`)}
                       />
                     {/if}
                   </li>
@@ -499,7 +540,7 @@
     {#if selected}
       <aside
         class="flex w-80 shrink-0 flex-col overflow-y-auto border-l border-border p-4"
-        aria-label="Task details"
+        aria-label={$t('ui.tasksPage.taskDetails')}
       >
         <TaskEditor
           task={selected}

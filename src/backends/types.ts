@@ -206,6 +206,8 @@ export interface MailBackend extends MailMutations, FolderOps {
    * of a message in another 8-bit charset, so a saved .eml uses this.
    */
   sourceBytes?(id: MessageId): Promise<Uint8Array>;
+  /** Named header fields of messages, a header block for each (IMAP). */
+  headerFields?(ids: MessageId[], names: string[]): Promise<Map<string, string>>;
 
   readonly kind: BackendKind;
   /** The account this backend acts as. It never acts as another one. */

@@ -432,23 +432,30 @@ const createMailboxStore = () => {
   // The freshness key of a folder's first page (see loadMessages)
   const firstPageKey = () => `p1|${get(sortOrder)}|${getLimit()}`;
 
-  const selectFolder = (path) => {
+  const selectFolder = (path, { endSearch = false } = {}) => {
     // Re-selecting the same folder clears active filters so the user isn't stuck
     const reselecting = get(selectedFolder) === path;
     if (reselecting) {
-      query.set('');
       unreadOnly.set(false);
       hasAttachmentsOnly.set(false);
       starredOnly.set(false);
       filterByLabel.set([]);
+    }
+    selectedConversationIds.set([]);
+    selectedMessage.set(null);
+    // endSearch: a search still running must not land on the folder picked
+    if (reselecting || endSearch) {
+      if (endSearch) {
+        searchMessagesGeneration += 1;
+        searching.set(false);
+      }
+      query.set('');
       searchActive.set(false);
       searchResults.set([]);
     }
 
     selectedFolder.set(path);
     page.set(1);
-    selectedConversationIds.set([]);
-    selectedMessage.set(null);
     // The reader shows this thread while it is set; it belongs to the folder
     // being left.
     selectedConversation.set(null);
@@ -1487,7 +1494,8 @@ const createMailboxStore = () => {
     const autoSelectDisabled =
       Local.get('auto_select_first') === 'false' ||
       normalizeReaderAdvance(getEffectiveSettingValue('reader_advance')) === 'list';
-    const isClassicLayout = normalizeLayoutMode(get(effectiveLayoutMode)) === 'classic';
+    // (a layout with the reader in view: beside the list or under it)
+    const isClassicLayout = normalizeLayoutMode(get(effectiveLayoutMode)) !== 'full';
     const allowAutoSelect =
       !isMobileViewport() && !autoSelectDisabled && isClassicLayout && !holdAutoSelectForLink;
     // Append on every page after the first. Infinite scroll is the pagination

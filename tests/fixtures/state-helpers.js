@@ -348,16 +348,16 @@ function createMailServer({
       if (unreadOnly) list = list.filter(isUnread);
       // A search, as the real API runs it: `search` across subject, people
       // and text, `from` and `subject` on their own field, every word
-      // matching, case ignored.
-      const words = (value) =>
+      // matching, case and accents ignored.
+      const plain = (value) =>
         String(value || '')
-          .toLowerCase()
-          .split(/\s+/)
-          .filter(Boolean);
+          .normalize('NFKD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+      const words = (value) => plain(value).split(/\s+/).filter(Boolean);
       const people = (addresses) =>
         (addresses || []).map((p) => `${p.name || ''} ${p.address || ''}`);
-      const matches = (text, value) =>
-        words(value).every((word) => text.toLowerCase().includes(word));
+      const matches = (text, value) => words(value).every((word) => plain(text).includes(word));
       const text = url.searchParams.get('search');
       const from = url.searchParams.get('from');
       const subject = url.searchParams.get('subject');

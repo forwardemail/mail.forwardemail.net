@@ -210,6 +210,7 @@
   import {
     applyToTextarea,
     editorOwnTextEmpty,
+    insertIntoEditor,
     readEditor,
     readTextarea,
     textareaOwnTextEmpty,
@@ -217,6 +218,8 @@
     type EditorSnapshot,
   } from '../utils/ai/compose-edit';
   import { createComposeAi } from '../utils/ai/compose-session';
+  import { markdownToPlain } from '../utils/ai/format';
+  import { aiDock } from '../stores/aiDock';
   import { aiConfigVersion, aiFeatureOn } from '../utils/ai/config';
 
   interface ToastApi {
@@ -1074,7 +1077,7 @@
         minute: '2-digit',
       }),
       recipients: toRecipients.join(', '),
-      subject: subject || '(No subject)',
+      subject: subject || i18n.t('messages.noSubject'),
     };
   };
 
@@ -2563,6 +2566,45 @@
   });
   const aiState = aiSession.state;
 
+  // The assistant's panel reads the draft and puts an answer into it through
+  // this. A draft minimised to its chip is opened first.
+  const aiInsert = async (text: string): Promise<boolean> => {
+    if (!visible && minimizedDrafts.length) {
+      await restoreMinimizedDraft(minimizedDrafts.at(-1));
+      // (the editor is built once the window is drawn)
+      for (let waited = 0; waited < 60 && !editorReady; waited += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
+    if (isPlainText && plainTextInputEl) {
+      applyToTextarea(
+        plainTextInputEl,
+        readTextarea(plainTextInputEl),
+        markdownToPlain(text),
+        'insert',
+      );
+    } else if (isPlainText || !editorView || !insertIntoEditor(editorView, text)) {
+      return false;
+    }
+    markDraftDirty();
+    return true;
+  };
+  $effect(() => {
+    const open = visible && !minimized;
+    aiDock.state.compose.set(
+      !nativeWindow && (open || minimizedDrafts.length > 0)
+        ? {
+            open,
+            read: () => {
+              const now = aiRead();
+              return now && { subject: now.subject, text: now.snapshot.own.text };
+            },
+            insert: aiInsert,
+          }
+        : null,
+    );
+  });
+
   // A request belongs to the account it was made for.
   $effect(() => {
     void aiAccount;
@@ -2995,7 +3037,7 @@
     const payload: Record<string, unknown> = {
       from,
       to: toRecipients,
-      subject: subject || '(No subject)',
+      subject: subject || i18n.t('messages.noSubject'),
       save_sent: true,
       // Set here so the delivered message and the Sent copy share it.
       messageId: createMessageId(email),
@@ -3291,7 +3333,7 @@
         pending = persistPendingSend({
           account: sendOwnerAccount || activeAccount() || 'default',
           dueAt: sendAt,
-          subject: String(payload.subject || '(No subject)'),
+          subject: String(payload.subject || i18n.t('messages.noSubject')),
           emailData: payload as Record<string, unknown>,
           draftId,
           serverDraftId,
@@ -3326,7 +3368,7 @@
           outboxId: pending.id,
           undoWindowMs,
           archive: shouldArchive,
-          subject: payload.subject || '(No subject)',
+          subject: payload.subject || i18n.t('messages.noSubject'),
           pendingSend: pending,
           draftId,
           serverDraftId,
@@ -4091,6 +4133,7 @@
           : centered
             ? 'centered'
             : 'full'}
+      data-fe-compose-wide={floating && compact ? '' : undefined}
       onkeydowncapture={onComposeKeydown}
       data-attachment-bytes={attachmentBytes}
       ondragenter={onComposeDragEnter}
@@ -4515,7 +4558,7 @@
                     type="button"
                     class="hover:bg-muted-foreground/20 rounded-full p-0.5"
                     onclick={() => removeRecipient('to', rec)}
-                    aria-label={`Remove ${rec}`}
+                    aria-label={$t('ui.late2.compose.removeRecipient', { address: rec })}
                   >
                     <X class="h-3.5 w-3.5 md:h-3 md:w-3" />
                   </button>
@@ -4590,7 +4633,7 @@
                       type="button"
                       class="hover:bg-muted-foreground/20 rounded-full p-0.5"
                       onclick={() => removeRecipient('cc', rec)}
-                      aria-label={`Remove ${rec}`}
+                      aria-label={$t('ui.late2.compose.removeRecipient', { address: rec })}
                     >
                       <X class="h-3.5 w-3.5 md:h-3 md:w-3" />
                     </button>
@@ -4640,7 +4683,7 @@
                       type="button"
                       class="hover:bg-muted-foreground/20 rounded-full p-0.5"
                       onclick={() => removeRecipient('bcc', rec)}
-                      aria-label={`Remove ${rec}`}
+                      aria-label={$t('ui.late2.compose.removeRecipient', { address: rec })}
                     >
                       <X class="h-3.5 w-3.5 md:h-3 md:w-3" />
                     </button>
@@ -4781,7 +4824,7 @@
                 size="icon"
                 class="h-6 w-6"
                 onclick={() => removeAttachment(card.att)}
-                aria-label={`Remove ${card.name}`}
+                aria-label={$t('ui.late2.compose.removeAttachment', { name: card.name })}
               >
                 <X class="h-3 w-3" />
               </Button>
@@ -5562,7 +5605,7 @@
   {/if}
 
   {#if minimizedDrafts.length}
-    <div class="fixed bottom-4 right-4 z-40 flex flex-col gap-2">
+    <div class="fe-minimized-drafts fixed bottom-4 right-4 z-40 flex flex-col gap-2">
       {#each minimizedDrafts as draft ((draft as { key: string }).key)}
         <button
           type="button"

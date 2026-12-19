@@ -131,7 +131,7 @@ describe('<EmailIframe /> link preview status bar', () => {
     await screen.findByTestId('link-preview');
     postFromIframe({ type: 'link', payload: { url: 'https://example.org/', isMailto: false } });
     await waitFor(() => expect(screen.queryByTestId('link-preview')).toBeNull());
-    expect(onLinkClick).toHaveBeenCalledWith('https://example.org/', false);
+    expect(onLinkClick).toHaveBeenCalledWith('https://example.org/', false, '');
   });
 });
 

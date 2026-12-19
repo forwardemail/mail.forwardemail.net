@@ -1245,7 +1245,9 @@
       "layout": {
         "full": "Helskärm (rekommenderas)",
         "classic": "Klassisk vy (vertikal delning)",
+        "horizontal": "Horisontell vy (horisontell delning)",
         "help": "Helskärm: kompakt layout med läsvy i helskärm. Klassisk: meddelandelista och läsvy sida vid sida.",
+        "helpHorizontal": "Horisontell: meddelandelistan överst, läsaren under den.",
         "customizeTitle": "Anpassa meddelandevyn",
         "customizeDescription": "Anpassa snabbåtgärdsknapparna som visas när du läser ett meddelande.",
         "customizePreviewNote": "När layoutförhandsvisningen är på visar trepanelsvyn de tre första och behåller resten i meddelandets ”…”-meny.",
@@ -3369,10 +3371,30 @@
           "cannotReply": "Det här meddelandet går inte att svara på.",
           "stillEncrypted": "Det här meddelandet är fortfarande krypterat. Dekryptera det först, assistenten läser bara det du har dekrypterat.",
           "noTextYet": "Det här meddelandet har ännu ingen text att svara på. Vänta tills det har lästs in.",
-          "returnedNothing": "Modellen returnerade ingenting. Försök igen."
+          "returnedNothing": "Modellen returnerade ingenting. Försök igen.",
+          "returnedNothingOtherModel": "Modellen returnerade ingenting. Försök igen eller prova en annan modell.",
+          "notStoredForSummary": "Det här meddelandet är inte sparat på den här enheten än, så det går inte att sammanfatta.",
+          "noSummary": "Modellen returnerade ingen sammanfattning. Försök igen eller prova en annan modell.",
+          "noSearch": "Modellen gav ingen sökning för det. Prova andra ord.",
+          "writeFirst": "Skriv en del av meddelandet först."
         },
         "chat": {
-          "noTools": "Den här modellen kan inte använda verktyg, så jag kan inte söka i brevlådan. Välj en modell med stöd för verktyg i Inställningar > AI-assistent."
+          "noTools": "Den här modellen kan inte använda verktyg, så jag kan inte söka i brevlådan. Välj en modell med stöd för verktyg i Inställningar > AI-assistent.",
+          "couldNotFinish": "Jag kunde inte slutföra sökningen. Fråga igen om något mer avgränsat.",
+          "suggestIntro": "Det här föreslår jag:",
+          "switchAccount": "Byt till {account} för att göra detta.",
+          "noMoveFolder": "Det finns ingen mapp att flytta dem till.",
+          "nothingChanged": "Inget kunde ändras.",
+          "result": {
+            "archivedOne": "Arkiverat: {count} meddelande",
+            "archivedMany": "Arkiverat: {count} meddelanden",
+            "movedOne": "Flyttat till {folder}: {count} meddelande",
+            "movedMany": "Flyttat till {folder}: {count} meddelanden",
+            "readOne": "Markerat som läst: {count} meddelande",
+            "readMany": "Markerat som läst: {count} meddelanden",
+            "allDone": "{changed}.",
+            "withFailed": "{changed}, {failed} kunde inte ändras."
+          }
         },
         "voice": {
           "notAllowed": "Mikrofonen är blockerad för den här appen. Tillåt den i webbläsaren för att kunna diktera.",
@@ -3389,6 +3411,17 @@
           "listedFolders": "Listade mappar",
           "unknownTool": "Försökte använda ett okänt verktyg",
           "proposedAction": "Föreslog en ändring som du behöver bekräfta"
+        },
+        "catchUp": {
+          "groups": {
+            "reply": "Behöver svar",
+            "fyi": "Bra att veta",
+            "bulk": "Nyhetsbrev och aviseringar"
+          },
+          "noSubject": "(inget ämne)"
+        },
+        "compose": {
+          "insertedInstead": "Du ändrade texten medan assistenten skrev, så dess version lades till i stället för att ersätta din"
         }
       },
       "aiProviders": {
@@ -3762,6 +3795,379 @@
         "serviceWorkerInactive": "Service workern är inte aktiv än. Ladda om sidan och försök igen.",
         "noKey": "Den här versionen har ingen Web Push-nyckel.",
         "incompleteSubscription": "Webbläsaren returnerade en ofullständig push-prenumeration."
+      }
+    },
+    "aiSettings": {
+      "title": "AI-assistent",
+      "genericError": "Något gick fel. Försök igen.",
+      "modelsFoundOne": "{count} modell hittades. Välj en i listan.",
+      "modelsFoundMany": "{count} modeller hittades. Välj en i listan.",
+      "features": {
+        "summary": "Sammanfattningar och Kom ikapp",
+        "search": "Sök med vanliga ord"
+      },
+      "featureHints": {
+        "compose": "Skriv ett utkast utifrån en instruktion, påbörja ett svar med ett klick eller markera text för att förbättra, korta ned, rätta, ändra tonen eller översätta den. Varje ändring visas först i meddelandet och behålls bara om du godkänner den.",
+        "chat": "En chattpanel som kan söka i och läsa den e-post för det här kontot som finns på den här enheten, och som länkar sina svar till meddelandena de bygger på. Den kan föreslå att arkivera, flytta eller markera meddelanden som lästa; inget ändras förrän du bekräftar. Den kan inte skicka eller ta bort något.",
+        "summary": "En Sammanfatta-knapp på meddelandet du läser, och Kom ikapp i inkorgen, som grupperar din olästa e-post. Båda körs bara när du trycker på dem.",
+        "search": "Ställ en fråga i sökrutan, till exempel ”fakturor från Acme förra månaden”. Bara det du skrev skickas; det görs om till en sökning som du kan se och redigera och som körs i appen som vanligt."
+      },
+      "keyHeldFor": "Den sparade nyckeln angavs för {address} och skickas inte till den här adressen. Ange den här leverantörens nyckel för att ersätta den.",
+      "keyStorageNote": "Den sparas bara på den här enheten, krypteras när applåset är på och skickas bara till den adress den angavs för.",
+      "typeModel": "Skriv ett modellnamn…",
+      "temperaturePlaceholder": "Leverantörens standard",
+      "temperatureHint": "Lägre ger mer förutsägbara svar, högre mer varierade. Lämna tomt för leverantörens eget värde; vissa modeller godtar inget annat.",
+      "maxTokensPlaceholder": "Ingen gräns",
+      "maxTokensHint": "En token motsvarar ungefär tre fjärdedelar av ett ord. En modell som tänker innan den svarar räknar även sitt tänkande, så lämna tomt om inte svaren blir för långa."
+    },
+    "aiPanels": {
+      "common": {
+        "noSubject": "(inget ämne)",
+        "dismiss": "Stäng"
+      },
+      "tones": {
+        "friendly": "Vänligare",
+        "formal": "Mer formell",
+        "direct": "Rakare",
+        "confident": "Säkrare"
+      },
+      "chat": {
+        "suggest": {
+          "summarizeThread": "Sammanfatta den här tråden",
+          "whatWanted": "Vad förväntas jag göra med det här meddelandet?",
+          "findEarlier": "Hitta tidigare meddelanden om detta",
+          "needsReply": "Vad behöver jag svara på?",
+          "catchUp": "Sammanfatta min olästa e-post",
+          "findInvoices": "Hitta fakturor från förra månaden"
+        },
+        "openSource": "Öppna källa {ref}: {subject}",
+        "sourceFallback": "meddelande",
+        "actionArchiveOne": "Arkivera {count} meddelande",
+        "actionArchiveMany": "Arkivera {count} meddelanden",
+        "actionMoveOne": "Flytta {count} meddelande till {folder}",
+        "actionMoveMany": "Flytta {count} meddelanden till {folder}",
+        "actionMarkReadOne": "Markera {count} meddelande som läst",
+        "actionMarkReadMany": "Markera {count} meddelanden som lästa",
+        "confirmArchive": "Arkivera {count}",
+        "confirmMove": "Flytta {count}",
+        "confirmMarkRead": "Markera {count}",
+        "notice": "Fråga om e-posten för {account} som finns på den här enheten. Det assistenten läser för att svara skickas till {destination}. Den kan söka och läsa. Den kan föreslå att arkivera, flytta eller markera meddelanden som lästa, vilket bara sker när du bekräftar; den kan inte skicka eller ta bort något.",
+        "sources": "Källor",
+        "suggestedChange": "Föreslagen ändring",
+        "andMore": "och {count} till",
+        "nothingChangesUntil": "Inget ändras förrän du trycker på knappen.",
+        "working": "Arbetar…",
+        "cancelled": "Avbrutet. Inget ändrades.",
+        "about": "Om:",
+        "removeFocus": "Fråga inte om det här meddelandet",
+        "placeholderFocused": "Fråga om det här meddelandet eller din e-post"
+      },
+      "composeMenu": {
+        "rewriteSelection": "Skriv om markeringen",
+        "promptRewrite": "Vad ska ändras i den markerade texten?",
+        "placeholderRewrite": "Till exempel: gör om detta till en kort lista",
+        "toneLabel": "Ändra tonen",
+        "toneOption": "Ton…",
+        "translateLabel": "Översätt",
+        "translateOption": "Översätt…",
+        "tokens": "Cirka {count} tokens skickas till {destination}.",
+        "whatToChange": "Vad som ska ändras",
+        "adjustPlaceholder": "Ändra: kortare, varmare…"
+      },
+      "catchUp": {
+        "title": "Kom ikapp",
+        "unreadNewest": "{count} olästa, nyaste först",
+        "close": "Stäng Kom ikapp",
+        "reading": "Läser ämnen och förhandsvisningar…",
+        "empty": "Inget oläst i inkorgen på den här enheten.",
+        "sortFailed": "Det gick inte att sortera din olästa e-post.",
+        "archivedOne": "Arkiverat: {count} meddelande{failed}.",
+        "archivedMany": "Arkiverat: {count} meddelanden{failed}.",
+        "markedReadOne": "Markerat som läst: {count} meddelande{failed}.",
+        "markedReadMany": "Markerat som läst: {count} meddelanden{failed}.",
+        "failedSuffix": ", {count} misslyckades",
+        "actionFailed": "Det fungerade inte. Försök igen."
+      },
+      "reviewBar": {
+        "groupLabel": "AI-assistent: granska ändringen. Inget i meddelandet ändras förrän du behåller den; Esc förkastar den.",
+        "toDestination": "till {destination}",
+        "wordsOne": "{before} ord → {after}",
+        "wordsMany": "{before} ord → {after}",
+        "changeLabel": "Ändra",
+        "adjustPlaceholder": "t.ex. behåll datumet, nämn bilagan",
+        "quick": {
+          "shorterStill": "Ännu kortare",
+          "shorter": "Kortare",
+          "warmer": "Varmare",
+          "moreFormal": "Mer formell"
+        }
+      },
+      "summary": {
+        "label": "AI-sammanfattning av konversationen",
+        "title": "Sammanfattning",
+        "messages": "{count} meddelanden",
+        "hide": "Dölj sammanfattningen",
+        "reading": "Läser konversationen…",
+        "failed": "Det gick inte att sammanfatta konversationen.",
+        "openSource": "Öppna meddelandet från {from}: {subject}",
+        "theSender": "avsändaren",
+        "noSubject": "inget ämne",
+        "needsYou": "Kräver din åtgärd",
+        "by": "senast {date}",
+        "addToCalendar": "Lägg till i kalendern…",
+        "again": "Sammanfatta igen",
+        "fromEmail": "Från meddelandet ”{subject}”"
+      },
+      "subject": {
+        "suggest": "Föreslå ett ämne",
+        "writing": "Skriver ett ämne…",
+        "use": "Använd"
+      },
+      "replyChips": {
+        "hint": "Påbörja ett svar. Inget skickas till AI:n förrän du väljer ett alternativ.",
+        "groupLabel": "Påbörja ett svar med AI",
+        "somethingElse": "Något annat…",
+        "intents": {
+          "agree": "Håll med",
+          "decline": "Tacka nej artigt",
+          "details": "Be om detaljer",
+          "thanks": "Tacka"
+        }
+      },
+      "selectionMenu": {
+        "toolbarLabel": "AI-assistent för den markerade texten",
+        "fix": "Rätta",
+        "tone": "Ton ›",
+        "translate": "Översätt ›",
+        "askAi": "Fråga AI…"
+      }
+    },
+    "tasksPage": {
+      "title": "Uppgifter",
+      "listFallback": "Lista",
+      "searchTasks": "Sök uppgifter",
+      "taskLists": "Uppgiftslistor",
+      "taskViews": "Uppgiftsvyer",
+      "lists": "Listor",
+      "list": "Lista",
+      "allLists": "Alla listor",
+      "listName": "Listnamn",
+      "newListName": "Namn på ny lista",
+      "newList": "Ny lista",
+      "quickAddPlaceholder": "Lägg till en uppgift: ”Skicka presentationen friday 3pm !high”",
+      "addATask": "Lägg till en uppgift",
+      "addTask": "Lägg till uppgift",
+      "addsTo": "Läggs till i {list}. Tryck på Enter.",
+      "loading": "Läser in uppgifter…",
+      "todayHint": "Lägg till en uppgift ovan, eller använd ”Lägg till i uppgifter” på ett meddelande.",
+      "reopenTask": "Öppna {title} igen",
+      "completeTask": "Slutför {title}",
+      "emailFallback": "E-post",
+      "hasReminder": "Har en påminnelse",
+      "repeats": "Upprepas",
+      "taskDetails": "Uppgiftsdetaljer",
+      "somethingWentWrong": "Något gick fel.",
+      "nameRequired": "Ge uppgiften ett namn också.",
+      "due": "Förfaller",
+      "noDate": "Inget datum",
+      "views": {
+        "today": "I dag",
+        "upcoming": "Kommande",
+        "all": "Alla uppgifter",
+        "email": "Från e-post",
+        "done": "Slutförda"
+      },
+      "viewsShort": {
+        "today": "I dag",
+        "upcoming": "Kommande",
+        "all": "Alla",
+        "email": "Från e-post",
+        "done": "Klara"
+      },
+      "groups": {
+        "overdue": "Försenade",
+        "today": "I dag",
+        "tomorrow": "Imorgon",
+        "week": "Kommande 7 dagar",
+        "later": "Senare",
+        "none": "Inget datum",
+        "done": "Slutförda"
+      },
+      "empty": {
+        "noMatch": "Inga uppgifter matchar ”{query}”.",
+        "today": "Inget förfaller i dag.",
+        "email": "Uppgifter som skapats från ett meddelande visas här. Öppna ett meddelande och välj ”Lägg till i uppgifter”.",
+        "done": "Uppgifter du slutför visas här.",
+        "upcoming": "Inga uppgifter med förfallodatum.",
+        "none": "Inga uppgifter än."
+      },
+      "priorityLabel": {
+        "high": "hög prioritet",
+        "medium": "medelhög prioritet",
+        "low": "låg prioritet"
+      },
+      "priorityChip": {
+        "high": "Hög prioritet",
+        "medium": "Medelhög prioritet",
+        "low": "Låg prioritet"
+      },
+      "editor": {
+        "reopen": "Öppna igen",
+        "complete": "Slutför",
+        "title": "Titel",
+        "dueOn": "Förfaller den",
+        "nextWeek": "Nästa vecka",
+        "dueDate": "Förfallodatum",
+        "dueTime": "Förfallotid",
+        "reminder": "Påminnelse",
+        "reminders": {
+          "none": "Ingen påminnelse",
+          "min10": "10 minuter före",
+          "min30": "30 minuter före",
+          "hour1": "1 timme före",
+          "day1": "1 dag före",
+          "minutes": "{count} minuter före"
+        },
+        "reminderDayHint": "Om ingen tid är angiven räknas påminnelsen bakåt från dagens början.",
+        "priority": "Prioritet",
+        "priorities": {
+          "none": "Ingen",
+          "low": "Låg",
+          "medium": "Medel",
+          "high": "Hög"
+        },
+        "notes": "Anteckningar",
+        "addNotes": "Lägg till anteckningar",
+        "fromEmail": "Från ett meddelande",
+        "noSubject": "(inget ämne)",
+        "openEmail": "Öppna meddelandet",
+        "repeatsHint": "Den här uppgiften upprepas. Ändra upprepningen i appen där den skapades.",
+        "readOnly": "Den här listan har delats med dig med enbart läsbehörighet.",
+        "completedOn": "Slutförd {date}",
+        "addedOn": "Tillagd {date}",
+        "deleted": "Uppgiften har tagits bort.",
+        "emailNotOnDevice": "Det meddelandet finns inte på den här enheten. Sök efter det i brevlådan."
+      },
+      "add": {
+        "task": "Uppgift",
+        "placeholder": "Vad behöver göras?",
+        "pickDate": "Välj ett datum",
+        "emailSays": "I meddelandet står ”{phrase}”.",
+        "linkEmail": "Länka till det här meddelandet",
+        "archiveAfter": "Arkivera meddelandet när uppgiften har lagts till",
+        "adding": "Lägger till…",
+        "noList": "Det finns ingen uppgiftslista än. Försök igen om en stund."
+      },
+      "strip": {
+        "changeFailed": "Det gick inte att ändra uppgiften.",
+        "openInTasks": "Öppna i Uppgifter"
+      },
+      "errors": {
+        "noServer": "Det här kontot har ingen kalenderserver för uppgifter.",
+        "loadFailed": "Det gick inte att läsa in dina uppgifter.",
+        "demo": "Uppgifter kan inte ändras i demon.",
+        "noListToAdd": "Det finns ingen lista att lägga till uppgiften i.",
+        "addFailed": "Det gick inte att lägga till uppgiften.",
+        "gone": "Den uppgiften finns inte längre.",
+        "stillAdding": "Uppgiften håller fortfarande på att läggas till. Försök igen om en stund.",
+        "saveFailed": "Det gick inte att spara uppgiften.",
+        "completeFailed": "Det gick inte att slutföra uppgiften.",
+        "reopenFailed": "Det gick inte att öppna uppgiften igen.",
+        "deleteFailed": "Det gick inte att ta bort uppgiften.",
+        "addListFailed": "Det gick inte att lägga till listan."
+      }
+    },
+    "late2": {
+      "mailbox": {
+        "addedToTasks": "”{title}” har lagts till i dina uppgifter.",
+        "noSubject": "(Inget ämne)",
+        "sortTooltip": "Sortering: {label}",
+        "syncProgress": "{current} av {total} meddelanden",
+        "catchMeUp": "Kom ikapp",
+        "summarizeWithAi": "Sammanfatta med AI",
+        "addAsTask": "Lägg till som uppgift",
+        "aiSearch": {
+          "aria": "Gör om detta till en sökning med AI",
+          "tooltip": "Sök med AI (Ctrl+Enter). Bara det du skrev skickas.",
+          "asking": "Frågar…",
+          "ask": "Fråga AI",
+          "searchFor": "AI-sökning efter ”{question}”",
+          "asTyped": "Sök på orden som de skrevs",
+          "hide": "Dölj den här informationen",
+          "failed": "Det gick inte att göra om det till en sökning."
+        }
+      },
+      "calendar": {
+        "invite": {
+          "invitedTo": "Du är inbjuden till:",
+          "when": "När:",
+          "where": "Var:",
+          "organizer": "Organisatör:",
+          "notes": "Anteckningar:",
+          "attachmentNote": "Den här inbjudan innehåller en kalenderbilaga (.ics).",
+          "subject": "Inbjudan: {title}"
+        },
+        "untitledEvent": "Namnlös händelse",
+        "untitledTask": "Namnlös uppgift",
+        "eventReminder": "Påminnelse om händelse",
+        "taskReminder": "Påminnelse om uppgift",
+        "defaultTaskTitle": "Uppgift",
+        "copyTitle": "{title} (kopia)"
+      },
+      "compose": {
+        "removeRecipient": "Ta bort {address}",
+        "removeAttachment": "Ta bort {name}"
+      }
+    },
+    "linkConfirm": {
+      "title": "Öppna den här länken?",
+      "description": "Kontrollera adressen innan du öppnar den.",
+      "mismatch": "Länktexten säger {host}, men länken går till en annan webbplats.",
+      "userinfo": "Webbplatsen är delen efter @-tecknet, inte delen före.",
+      "idn": "Den här adressen använder internationella tecken, som här visas i kodad form. Den kan efterlikna en annan webbplats.",
+      "insecure": "Den här länken använder inte en säker anslutning (https).",
+      "copy": "Kopiera länk",
+      "copied": "Länken kopierad",
+      "open": "Öppna",
+      "setting": "Bekräfta innan länkar öppnas",
+      "settingHelp": "Visar hela adressen till en länk i ett meddelande innan den öppnas. Hjälper dig att upptäcka nätfiske och undvika att öppna spårningslänkar av misstag.",
+      "settingOn": "Länkar frågar innan de öppnas",
+      "settingOff": "Länkar öppnas direkt",
+      "settingSaveFailed": "Det gick inte att uppdatera inställningen för länkbekräftelse"
+    },
+    "searchUx": {
+      "editQuery": "Redigera sökning: {query}",
+      "clear": "Rensa sökning"
+    },
+    "aiDock": {
+      "minimize": "Minimera assistenten",
+      "layout": "Panellayout",
+      "floating": "Flytande fönster",
+      "docked": "Docka till höger",
+      "reset": "Återställ position och storlek",
+      "dragHint": "Dra för att flytta. Dubbelklicka för att återställa.",
+      "resize": "Ändra assistentens storlek",
+      "resizeDock": "Ändra storlek på assistentpanelen",
+      "clearConfirm": "Rensa den här konversationen? Den kan inte återställas.",
+      "clearYes": "Rensa",
+      "copy": "Kopiera",
+      "copied": "Kopierat",
+      "copyCode": "Kopiera kod",
+      "regenerate": "Generera igen",
+      "latest": "Gå till senaste",
+      "stopped": "Stoppad.",
+      "stopAsking": "Sluta fråga assistenten",
+      "aboutDraft": "ditt utkast",
+      "aboutSelection": "den markerade texten",
+      "askAbout": "Fråga om {what} i stället",
+      "insert": "Infoga i meddelandet",
+      "inserted": "Infogat",
+      "placeholderDraft": "Fråga om ditt utkast",
+      "dropAbout": "Fråga inte om detta",
+      "suggest": {
+        "reviewDraft": "Granska mitt utkast",
+        "shortenDraft": "Korta ner mitt utkast",
+        "explainSelection": "Förklara den markerade texten"
       }
     }
   }

@@ -1245,7 +1245,9 @@
       "layout": {
         "full": "Toàn màn hình (Khuyến nghị)",
         "classic": "Chế độ xem cổ điển (chia dọc)",
+        "horizontal": "Chế độ xem ngang (chia ngang)",
         "help": "Toàn màn hình: bố cục gọn với khung đọc toàn màn hình; Cổ điển: danh sách thư và khung đọc nằm cạnh nhau.",
+        "helpHorizontal": "Ngang: danh sách thư ở trên, khung đọc ở dưới.",
         "customizeTitle": "Tùy chỉnh chế độ xem thư",
         "customizeDescription": "Tùy chỉnh các nút thao tác nhanh hiển thị khi xem thư.",
         "customizePreviewNote": "Khi bật xem trước bố cục, chế độ ba khung hiển thị ba nút đầu và giữ phần còn lại trong menu \"…\" của thư.",
@@ -3369,10 +3371,30 @@
           "cannotReply": "Không thể trả lời thư này.",
           "stillEncrypted": "Thư này vẫn đang được mã hóa. Hãy giải mã trước; trợ lý chỉ đọc nội dung bạn đã giải mã.",
           "noTextYet": "Thư này chưa có văn bản để trả lời. Hãy đợi thư tải xong.",
-          "returnedNothing": "Mô hình không trả về gì. Hãy thử lại."
+          "returnedNothing": "Mô hình không trả về gì. Hãy thử lại.",
+          "returnedNothingOtherModel": "Mô hình không trả về gì. Hãy thử lại hoặc thử mô hình khác.",
+          "notStoredForSummary": "Thư này chưa được lưu trên thiết bị này nên không thể tóm tắt.",
+          "noSummary": "Mô hình không trả về bản tóm tắt. Hãy thử lại hoặc thử mô hình khác.",
+          "noSearch": "Mô hình không tạo được truy vấn tìm kiếm cho yêu cầu đó. Hãy thử từ khác.",
+          "writeFirst": "Hãy viết một phần thư trước."
         },
         "chat": {
-          "noTools": "Mô hình này không dùng được công cụ nên tôi không thể xem hộp thư. Hãy chọn mô hình hỗ trợ công cụ trong Cài đặt > Trợ lý AI."
+          "noTools": "Mô hình này không dùng được công cụ nên tôi không thể xem hộp thư. Hãy chọn mô hình hỗ trợ công cụ trong Cài đặt > Trợ lý AI.",
+          "couldNotFinish": "Tôi không thể hoàn tất việc tra cứu. Hãy hỏi lại về điều gì đó cụ thể hơn.",
+          "suggestIntro": "Đây là đề xuất của tôi:",
+          "switchAccount": "Chuyển sang {account} để thực hiện việc này.",
+          "noMoveFolder": "Không có thư mục nào để chuyển thư đến.",
+          "nothingChanged": "Không thay đổi được gì.",
+          "result": {
+            "archivedOne": "Đã lưu trữ: {count} thư",
+            "archivedMany": "Đã lưu trữ: {count} thư",
+            "movedOne": "Đã chuyển đến {folder}: {count} thư",
+            "movedMany": "Đã chuyển đến {folder}: {count} thư",
+            "readOne": "Đã đánh dấu đã đọc: {count} thư",
+            "readMany": "Đã đánh dấu đã đọc: {count} thư",
+            "allDone": "{changed}.",
+            "withFailed": "{changed}, {failed} thư không thay đổi được."
+          }
         },
         "voice": {
           "notAllowed": "Micrô đang bị chặn đối với ứng dụng này. Hãy cho phép trong trình duyệt để đọc chính tả bằng giọng nói.",
@@ -3389,6 +3411,17 @@
           "listedFolders": "Đã liệt kê các thư mục",
           "unknownTool": "Đã thử dùng một công cụ không xác định",
           "proposedAction": "Đã đề xuất một thay đổi để bạn xác nhận"
+        },
+        "catchUp": {
+          "groups": {
+            "reply": "Cần trả lời",
+            "fyi": "Nên biết",
+            "bulk": "Bản tin và thông báo"
+          },
+          "noSubject": "(không có tiêu đề)"
+        },
+        "compose": {
+          "insertedInstead": "Bạn đã sửa đoạn văn bản đó trong lúc trợ lý đang viết, nên bản của trợ lý được thêm vào thay vì thay thế bản của bạn"
         }
       },
       "aiProviders": {
@@ -3762,6 +3795,379 @@
         "serviceWorkerInactive": "Service worker chưa hoạt động. Hãy tải lại trang rồi thử lại.",
         "noKey": "Bản dựng này không có khóa Web Push.",
         "incompleteSubscription": "Trình duyệt trả về một đăng ký push chưa đầy đủ."
+      }
+    },
+    "aiSettings": {
+      "title": "Trợ lý AI",
+      "genericError": "Đã xảy ra lỗi. Hãy thử lại.",
+      "modelsFoundOne": "Tìm thấy {count} mô hình. Hãy chọn trong danh sách.",
+      "modelsFoundMany": "Tìm thấy {count} mô hình. Hãy chọn một mô hình trong danh sách.",
+      "features": {
+        "summary": "Tóm tắt và Cập nhật nhanh",
+        "search": "Tìm kiếm bằng ngôn ngữ thường ngày"
+      },
+      "featureHints": {
+        "compose": "Soạn nháp từ một yêu cầu, bắt đầu thư trả lời chỉ với một cú nhấp, hoặc chọn văn bản để cải thiện, rút gọn, sửa lỗi, đổi giọng điệu hay dịch. Mọi thay đổi đều được hiển thị trong thư trước và chỉ được giữ lại khi bạn chấp nhận.",
+        "chat": "Bảng trò chuyện có thể tìm kiếm và đọc thư của tài khoản này được lưu trên thiết bị này, đồng thời liên kết câu trả lời với các thư nguồn. Trợ lý có thể đề xuất lưu trữ, di chuyển hoặc đánh dấu thư là đã đọc; không có gì thay đổi cho đến khi bạn xác nhận. Trợ lý không thể gửi hay xóa bất cứ thứ gì.",
+        "summary": "Nút Tóm tắt trên thư bạn đang đọc và Cập nhật nhanh trong hộp thư đến, tính năng nhóm các thư chưa đọc của bạn. Mỗi tính năng chỉ chạy khi bạn nhấn.",
+        "search": "Đặt câu hỏi trong ô tìm kiếm, ví dụ \"hóa đơn từ Acme tháng trước\". Chỉ nội dung bạn nhập được gửi đi; nội dung đó được chuyển thành truy vấn tìm kiếm mà bạn có thể xem và chỉnh sửa, rồi chạy trong ứng dụng như bình thường."
+      },
+      "keyHeldFor": "Khóa đã lưu được nhập cho {address} và không được gửi đến địa chỉ này. Hãy nhập khóa của nhà cung cấp này để thay thế.",
+      "keyStorageNote": "Khóa chỉ được lưu trên thiết bị này, được mã hóa khi bật Khóa ứng dụng và chỉ được gửi đến địa chỉ mà khóa được nhập cho.",
+      "typeModel": "Nhập tên mô hình…",
+      "temperaturePlaceholder": "Mặc định của nhà cung cấp",
+      "temperatureHint": "Thấp hơn thì dễ đoán hơn, cao hơn thì đa dạng hơn. Để trống để dùng giá trị của nhà cung cấp; một số mô hình không chấp nhận giá trị khác.",
+      "maxTokensPlaceholder": "Không giới hạn",
+      "maxTokensHint": "Một token xấp xỉ ba phần tư một từ. Mô hình suy nghĩ trước khi trả lời cũng tính cả phần suy nghĩ, vì vậy hãy để trống trừ khi câu trả lời quá dài."
+    },
+    "aiPanels": {
+      "common": {
+        "noSubject": "(không có tiêu đề)",
+        "dismiss": "Bỏ qua"
+      },
+      "tones": {
+        "friendly": "Thân thiện hơn",
+        "formal": "Trang trọng hơn",
+        "direct": "Thẳng thắn hơn",
+        "confident": "Tự tin hơn"
+      },
+      "chat": {
+        "suggest": {
+          "summarizeThread": "Tóm tắt cuộc trò chuyện này",
+          "whatWanted": "Thư này muốn tôi làm gì?",
+          "findEarlier": "Tìm các thư trước đây về việc này",
+          "needsReply": "Tôi cần trả lời những gì?",
+          "catchUp": "Cập nhật nhanh thư chưa đọc cho tôi",
+          "findInvoices": "Tìm hóa đơn của tháng trước"
+        },
+        "openSource": "Mở nguồn {ref}: {subject}",
+        "sourceFallback": "thư",
+        "actionArchiveOne": "Lưu trữ {count} thư",
+        "actionArchiveMany": "Lưu trữ {count} thư",
+        "actionMoveOne": "Chuyển {count} thư đến {folder}",
+        "actionMoveMany": "Chuyển {count} thư đến {folder}",
+        "actionMarkReadOne": "Đánh dấu {count} thư là đã đọc",
+        "actionMarkReadMany": "Đánh dấu {count} thư là đã đọc",
+        "confirmArchive": "Lưu trữ {count}",
+        "confirmMove": "Chuyển {count}",
+        "confirmMarkRead": "Đánh dấu {count}",
+        "notice": "Hỏi về thư của {account} được lưu trên thiết bị này. Nội dung trợ lý đọc để trả lời sẽ được gửi đến {destination}. Trợ lý có thể tìm kiếm và đọc. Trợ lý có thể đề xuất lưu trữ, di chuyển hoặc đánh dấu thư là đã đọc, và việc đó chỉ diễn ra khi bạn xác nhận; trợ lý không thể gửi hay xóa bất cứ thứ gì.",
+        "sources": "Nguồn",
+        "suggestedChange": "Thay đổi được đề xuất",
+        "andMore": "và {count} mục khác",
+        "nothingChangesUntil": "Không có gì thay đổi cho đến khi bạn nhấn nút.",
+        "working": "Đang xử lý…",
+        "cancelled": "Đã hủy. Không có gì thay đổi.",
+        "about": "Về:",
+        "removeFocus": "Không hỏi về thư này",
+        "placeholderFocused": "Hỏi về thư này hoặc thư của bạn"
+      },
+      "composeMenu": {
+        "rewriteSelection": "Viết lại phần đã chọn",
+        "promptRewrite": "Cần thay đổi gì trong văn bản đã chọn?",
+        "placeholderRewrite": "Ví dụ: chuyển phần này thành danh sách ngắn",
+        "toneLabel": "Đổi giọng điệu",
+        "toneOption": "Giọng điệu…",
+        "translateLabel": "Dịch",
+        "translateOption": "Dịch…",
+        "tokens": "Khoảng {count} token sẽ được gửi đến {destination}.",
+        "whatToChange": "Nội dung cần thay đổi",
+        "adjustPlaceholder": "Chỉnh lại: ngắn hơn, ấm áp hơn…"
+      },
+      "catchUp": {
+        "title": "Cập nhật nhanh",
+        "unreadNewest": "{count} thư chưa đọc, mới nhất trước",
+        "close": "Đóng Cập nhật nhanh",
+        "reading": "Đang đọc tiêu đề và bản xem trước…",
+        "empty": "Không có thư chưa đọc trong hộp thư đến trên thiết bị này.",
+        "sortFailed": "Không thể sắp xếp thư chưa đọc của bạn.",
+        "archivedOne": "Đã lưu trữ: {count} thư{failed}.",
+        "archivedMany": "Đã lưu trữ: {count} thư{failed}.",
+        "markedReadOne": "Đã đánh dấu đã đọc: {count} thư{failed}.",
+        "markedReadMany": "Đã đánh dấu đã đọc: {count} thư{failed}.",
+        "failedSuffix": ", {count} thư không thành công",
+        "actionFailed": "Thao tác không thành công. Hãy thử lại."
+      },
+      "reviewBar": {
+        "groupLabel": "Trợ lý AI: xem lại thay đổi. Không có gì trong thư thay đổi cho đến khi bạn giữ lại; nhấn Esc để hủy bỏ.",
+        "toDestination": "đến {destination}",
+        "wordsOne": "{before} từ → {after}",
+        "wordsMany": "{before} từ → {after}",
+        "changeLabel": "Thay đổi",
+        "adjustPlaceholder": "ví dụ: giữ nguyên ngày, nhắc đến tệp đính kèm",
+        "quick": {
+          "shorterStill": "Ngắn hơn nữa",
+          "shorter": "Ngắn hơn",
+          "warmer": "Ấm áp hơn",
+          "moreFormal": "Trang trọng hơn"
+        }
+      },
+      "summary": {
+        "label": "Bản tóm tắt cuộc trò chuyện do AI tạo",
+        "title": "Tóm tắt",
+        "messages": "{count} thư",
+        "hide": "Ẩn bản tóm tắt",
+        "reading": "Đang đọc cuộc trò chuyện…",
+        "failed": "Không thể tóm tắt cuộc trò chuyện này.",
+        "openSource": "Mở thư từ {from}: {subject}",
+        "theSender": "người gửi",
+        "noSubject": "không có tiêu đề",
+        "needsYou": "Cần bạn xử lý",
+        "by": "trước {date}",
+        "addToCalendar": "Thêm vào lịch…",
+        "again": "Tóm tắt lại",
+        "fromEmail": "Từ thư \"{subject}\""
+      },
+      "subject": {
+        "suggest": "Gợi ý tiêu đề",
+        "writing": "Đang viết tiêu đề…",
+        "use": "Dùng"
+      },
+      "replyChips": {
+        "hint": "Bắt đầu thư trả lời. Không có gì được gửi đến AI cho đến khi bạn chọn một mục.",
+        "groupLabel": "Bắt đầu thư trả lời bằng AI",
+        "somethingElse": "Nội dung khác…",
+        "intents": {
+          "agree": "Đồng ý",
+          "decline": "Từ chối lịch sự",
+          "details": "Hỏi thêm chi tiết",
+          "thanks": "Cảm ơn"
+        }
+      },
+      "selectionMenu": {
+        "toolbarLabel": "Trợ lý AI cho văn bản đã chọn",
+        "fix": "Sửa",
+        "tone": "Giọng điệu ›",
+        "translate": "Dịch ›",
+        "askAi": "Hỏi AI…"
+      }
+    },
+    "tasksPage": {
+      "title": "Công việc",
+      "listFallback": "Danh sách",
+      "searchTasks": "Tìm công việc",
+      "taskLists": "Danh sách công việc",
+      "taskViews": "Chế độ xem công việc",
+      "lists": "Danh sách",
+      "list": "Danh sách",
+      "allLists": "Tất cả danh sách",
+      "listName": "Tên danh sách",
+      "newListName": "Tên danh sách mới",
+      "newList": "Danh sách mới",
+      "quickAddPlaceholder": "Thêm công việc: \"Gửi bản trình bày friday 3pm !high\"",
+      "addATask": "Thêm một công việc",
+      "addTask": "Thêm công việc",
+      "addsTo": "Thêm vào {list}. Nhấn Enter.",
+      "loading": "Đang tải công việc…",
+      "todayHint": "Thêm công việc ở trên, hoặc dùng \"Thêm vào việc cần làm\" trên một thư.",
+      "reopenTask": "Mở lại {title}",
+      "completeTask": "Hoàn thành {title}",
+      "emailFallback": "Thư",
+      "hasReminder": "Có lời nhắc",
+      "repeats": "Lặp lại",
+      "taskDetails": "Chi tiết công việc",
+      "somethingWentWrong": "Đã xảy ra lỗi.",
+      "nameRequired": "Hãy đặt tên cho công việc nữa.",
+      "due": "Hạn",
+      "noDate": "Không có ngày",
+      "views": {
+        "today": "Hôm nay",
+        "upcoming": "Sắp tới",
+        "all": "Tất cả công việc",
+        "email": "Từ thư",
+        "done": "Đã hoàn thành"
+      },
+      "viewsShort": {
+        "today": "Hôm nay",
+        "upcoming": "Sắp tới",
+        "all": "Tất cả",
+        "email": "Từ thư",
+        "done": "Đã xong"
+      },
+      "groups": {
+        "overdue": "Quá hạn",
+        "today": "Hôm nay",
+        "tomorrow": "Ngày mai",
+        "week": "7 ngày tới",
+        "later": "Sau này",
+        "none": "Không có ngày",
+        "done": "Đã hoàn thành"
+      },
+      "empty": {
+        "noMatch": "Không có công việc nào khớp với \"{query}\".",
+        "today": "Không có gì đến hạn hôm nay.",
+        "email": "Công việc tạo từ thư sẽ hiển thị ở đây. Mở một thư và chọn \"Thêm vào việc cần làm\".",
+        "done": "Công việc bạn hoàn thành sẽ hiển thị ở đây.",
+        "upcoming": "Không có công việc nào có hạn chót.",
+        "none": "Chưa có công việc nào."
+      },
+      "priorityLabel": {
+        "high": "ưu tiên cao",
+        "medium": "ưu tiên trung bình",
+        "low": "ưu tiên thấp"
+      },
+      "priorityChip": {
+        "high": "Ưu tiên cao",
+        "medium": "Ưu tiên trung bình",
+        "low": "Ưu tiên thấp"
+      },
+      "editor": {
+        "reopen": "Mở lại",
+        "complete": "Hoàn thành",
+        "title": "Tiêu đề",
+        "dueOn": "Đến hạn vào",
+        "nextWeek": "Tuần sau",
+        "dueDate": "Hạn chót",
+        "dueTime": "Giờ đến hạn",
+        "reminder": "Lời nhắc",
+        "reminders": {
+          "none": "Không nhắc",
+          "min10": "Trước 10 phút",
+          "min30": "Trước 30 phút",
+          "hour1": "Trước 1 giờ",
+          "day1": "Trước 1 ngày",
+          "minutes": "Trước {count} phút"
+        },
+        "reminderDayHint": "Khi chưa đặt giờ, lời nhắc được tính lùi từ đầu ngày đó.",
+        "priority": "Mức ưu tiên",
+        "priorities": {
+          "none": "Không có",
+          "low": "Thấp",
+          "medium": "Trung bình",
+          "high": "Cao"
+        },
+        "notes": "Ghi chú",
+        "addNotes": "Thêm ghi chú",
+        "fromEmail": "Từ một thư",
+        "noSubject": "(không có tiêu đề)",
+        "openEmail": "Mở thư",
+        "repeatsHint": "Công việc này lặp lại. Hãy thay đổi cách lặp lại trong ứng dụng đã thiết lập nó.",
+        "readOnly": "Danh sách này được chia sẻ với bạn ở chế độ chỉ đọc.",
+        "completedOn": "Hoàn thành {date}",
+        "addedOn": "Đã thêm {date}",
+        "deleted": "Đã xóa công việc.",
+        "emailNotOnDevice": "Thư đó không có trên thiết bị này. Hãy tìm trong hộp thư."
+      },
+      "add": {
+        "task": "Công việc",
+        "placeholder": "Cần làm gì?",
+        "pickDate": "Chọn ngày",
+        "emailSays": "Thư có ghi \"{phrase}\".",
+        "linkEmail": "Liên kết với thư này",
+        "archiveAfter": "Lưu trữ thư sau khi thêm",
+        "adding": "Đang thêm…",
+        "noList": "Chưa có danh sách công việc nào. Hãy thử lại sau giây lát."
+      },
+      "strip": {
+        "changeFailed": "Không thể thay đổi công việc.",
+        "openInTasks": "Mở trong Công việc"
+      },
+      "errors": {
+        "noServer": "Tài khoản này không có máy chủ lịch cho công việc.",
+        "loadFailed": "Không thể tải công việc của bạn.",
+        "demo": "Không thể thay đổi công việc trong bản demo.",
+        "noListToAdd": "Không có danh sách nào để thêm công việc vào.",
+        "addFailed": "Không thể thêm công việc.",
+        "gone": "Công việc đó không còn nữa.",
+        "stillAdding": "Công việc vẫn đang được thêm. Hãy thử lại sau giây lát.",
+        "saveFailed": "Không thể lưu công việc.",
+        "completeFailed": "Không thể hoàn thành công việc.",
+        "reopenFailed": "Không thể mở lại công việc.",
+        "deleteFailed": "Không thể xóa công việc.",
+        "addListFailed": "Không thể thêm danh sách."
+      }
+    },
+    "late2": {
+      "mailbox": {
+        "addedToTasks": "Đã thêm \"{title}\" vào công việc của bạn.",
+        "noSubject": "(Không có tiêu đề)",
+        "sortTooltip": "Sắp xếp: {label}",
+        "syncProgress": "{current}/{total} thư",
+        "catchMeUp": "Cập nhật nhanh",
+        "summarizeWithAi": "Tóm tắt bằng AI",
+        "addAsTask": "Thêm làm công việc",
+        "aiSearch": {
+          "aria": "Chuyển nội dung này thành truy vấn tìm kiếm bằng AI",
+          "tooltip": "Tìm kiếm bằng AI (Ctrl+Enter). Chỉ nội dung bạn nhập được gửi đi.",
+          "asking": "Đang hỏi…",
+          "ask": "Hỏi AI",
+          "searchFor": "Tìm kiếm bằng AI cho \"{question}\"",
+          "asTyped": "Tìm theo đúng từ đã nhập",
+          "hide": "Ẩn ghi chú này",
+          "failed": "Không thể chuyển nội dung đó thành truy vấn tìm kiếm."
+        }
+      },
+      "calendar": {
+        "invite": {
+          "invitedTo": "Bạn được mời tham gia:",
+          "when": "Thời gian:",
+          "where": "Địa điểm:",
+          "organizer": "Người tổ chức:",
+          "notes": "Ghi chú:",
+          "attachmentNote": "Lời mời này có kèm tệp lịch (.ics).",
+          "subject": "Lời mời: {title}"
+        },
+        "untitledEvent": "Sự kiện chưa đặt tên",
+        "untitledTask": "Công việc chưa đặt tên",
+        "eventReminder": "Lời nhắc sự kiện",
+        "taskReminder": "Lời nhắc công việc",
+        "defaultTaskTitle": "Công việc",
+        "copyTitle": "{title} (Bản sao)"
+      },
+      "compose": {
+        "removeRecipient": "Gỡ {address}",
+        "removeAttachment": "Gỡ {name}"
+      }
+    },
+    "linkConfirm": {
+      "title": "Mở liên kết này?",
+      "description": "Hãy kiểm tra địa chỉ trước khi mở.",
+      "mismatch": "Văn bản của liên kết ghi {host}, nhưng liên kết dẫn đến một trang khác.",
+      "userinfo": "Trang web là phần đứng sau dấu @, không phải phần đứng trước.",
+      "idn": "Địa chỉ này dùng ký tự quốc tế, được hiển thị ở đây dưới dạng mã hóa. Nó có thể giả mạo một trang khác.",
+      "insecure": "Liên kết này không dùng kết nối an toàn (https).",
+      "copy": "Sao chép liên kết",
+      "copied": "Đã sao chép liên kết",
+      "open": "Mở",
+      "setting": "Xác nhận trước khi mở liên kết",
+      "settingHelp": "Hiển thị địa chỉ đầy đủ của liên kết trong thư trước khi mở. Giúp bạn nhận ra lừa đảo và tránh vô tình mở liên kết theo dõi.",
+      "settingOn": "Liên kết sẽ hỏi trước khi mở",
+      "settingOff": "Liên kết sẽ mở ngay",
+      "settingSaveFailed": "Không cập nhật được cài đặt xác nhận liên kết"
+    },
+    "searchUx": {
+      "editQuery": "Sửa tìm kiếm: {query}",
+      "clear": "Xóa tìm kiếm"
+    },
+    "aiDock": {
+      "minimize": "Thu nhỏ trợ lý",
+      "layout": "Bố cục bảng",
+      "floating": "Cửa sổ nổi",
+      "docked": "Ghim sang phải",
+      "reset": "Đặt lại vị trí và kích thước",
+      "dragHint": "Kéo để di chuyển. Nhấp đúp để đặt lại.",
+      "resize": "Đổi kích thước trợ lý",
+      "resizeDock": "Đổi kích thước bảng trợ lý",
+      "clearConfirm": "Xóa cuộc trò chuyện này? Không thể khôi phục.",
+      "clearYes": "Xóa",
+      "copy": "Sao chép",
+      "copied": "Đã sao chép",
+      "copyCode": "Sao chép mã",
+      "regenerate": "Tạo lại",
+      "latest": "Đến tin mới nhất",
+      "stopped": "Đã dừng.",
+      "stopAsking": "Dừng hỏi trợ lý",
+      "aboutDraft": "bản nháp của bạn",
+      "aboutSelection": "văn bản đã chọn",
+      "askAbout": "Hỏi về {what} thay vào đó",
+      "insert": "Chèn vào thư",
+      "inserted": "Đã chèn",
+      "placeholderDraft": "Hỏi về bản nháp của bạn",
+      "dropAbout": "Không hỏi về nội dung này",
+      "suggest": {
+        "reviewDraft": "Xem lại bản nháp của tôi",
+        "shortenDraft": "Rút gọn bản nháp của tôi",
+        "explainSelection": "Giải thích văn bản đã chọn"
       }
     }
   }

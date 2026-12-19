@@ -1603,6 +1603,80 @@ async fn header_of(session: &mut Session, uid: u32) -> Result<Option<Vec<u8>>, M
         .find_map(|f| f.header().map(<[u8]>::to_vec)))
 }
 
+/// A message's named header fields, as the server holds them.
+#[derive(Serialize)]
+pub struct HeaderFields {
+    pub uid: u32,
+    /// The fields asked for that the message has, as a header block.
+    pub header: String,
+}
+
+/// The most header fields read in one go (the table view's header columns).
+const MAX_HEADER_NAMES: usize = 10;
+
+/// A header field's name as it may go into a command: a token of letters,
+/// digits and the punctuation RFC 5322 allows, never a space, a parenthesis
+/// or a quote, so it cannot add to the command.
+fn header_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'!' | b'#' | b'$' | b'&')
+        })
+}
+
+/// The FETCH that reads the named fields of a UID set, or None when there is
+/// nothing to ask for.
+fn header_fields_command(uids: &[u32], names: &[String]) -> Option<String> {
+    let names: Vec<&str> = names
+        .iter()
+        .map(String::as_str)
+        .filter(|name| header_name(name))
+        .take(MAX_HEADER_NAMES)
+        .collect();
+    let set = uid_set(uids)?;
+    if names.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "UID FETCH {set} (UID BODY.PEEK[HEADER.FIELDS ({})])",
+        names.join(" ")
+    ))
+}
+
+/// The named header fields of the given messages, for the table view's
+/// header columns. Only those fields are read, not the messages, and nothing
+/// is marked read.
+pub async fn header_fields(
+    session: &mut Session,
+    folder: &str,
+    uids: &[u32],
+    names: &[String],
+) -> Result<Vec<HeaderFields>, MailError> {
+    if uids.len() > MAX_UIDS {
+        return Err(MailError::input("Too many messages were asked for at once"));
+    }
+    let Some(command) = header_fields_command(uids, names) else {
+        return Ok(Vec::new());
+    };
+    select(session, folder).await?;
+    let fetches = timed(
+        COMMAND_TIMEOUT,
+        "reading the messages",
+        command::fetch(session, &command),
+    )
+    .await?;
+    Ok(fetches
+        .iter()
+        .filter_map(|f| {
+            Some(HeaderFields {
+                uid: f.uid()?,
+                header: String::from_utf8_lossy(f.header()?).into_owned(),
+            })
+        })
+        .collect())
+}
+
 /// One message's row, or None when the folder no longer has that UID.
 pub async fn row(session: &mut Session, folder: &str, uid: u32) -> Result<Option<Row>, MailError> {
     select(session, folder).await?;
@@ -2448,6 +2522,31 @@ mod tests {
         // The one row asked for, with the news first.
         assert_eq!(answer.iter().find_map(row_from).unwrap().uid, 42);
         assert_eq!(answer.iter().find_map(row_from).unwrap().size, Some(120));
+    }
+
+    #[test]
+    fn header_fields_are_asked_for_by_name_and_a_name_cannot_add_to_the_command() {
+        let names = |list: &[&str]| list.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            header_fields_command(&[7, 8, 9, 12], &names(&["X-Mailer", "List-Id"])).as_deref(),
+            Some("UID FETCH 7:9,12 (UID BODY.PEEK[HEADER.FIELDS (X-Mailer List-Id)])")
+        );
+        // What is not a field name is left out: nothing closes the list or
+        // starts another command.
+        assert_eq!(
+            header_fields_command(
+                &[7],
+                &names(&["X-Ok", "X) BODY[]", "a\r\nA1 DELETE INBOX", "\"q\"", ""])
+            )
+            .as_deref(),
+            Some("UID FETCH 7 (UID BODY.PEEK[HEADER.FIELDS (X-Ok)])")
+        );
+        assert_eq!(header_fields_command(&[7], &names(&["bad name"])), None);
+        assert_eq!(header_fields_command(&[], &names(&["X-Ok"])), None);
+        // No more than ten at once.
+        let many: Vec<String> = (0..30).map(|n| format!("X-{n}")).collect();
+        let command = header_fields_command(&[1], &many).unwrap();
+        assert_eq!(command.matches("X-").count(), MAX_HEADER_NAMES);
     }
 
     #[test]

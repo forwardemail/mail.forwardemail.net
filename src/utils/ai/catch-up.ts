@@ -8,7 +8,7 @@
  * leaves out, or puts in a group that does not exist, lands in "Worth
  * knowing", so nothing unread disappears from the overview.
  */
-import { AiError, chat, type AiEndpoint, type AiRequestOptions } from './client';
+import { AiError, aiText, chat, type AiEndpoint, type AiRequestOptions } from './client';
 import { systemMessage, UNTRUSTED_EMAIL_RULE } from './prompts';
 
 export type CatchUpGroupId = 'reply' | 'fyi' | 'bulk';
@@ -90,10 +90,14 @@ export function groupCatchUp(answer: string, rows: CatchUpRow[]): CatchUpGroup[]
       // Left unsorted below.
     }
   }
-  const groups = GROUPS.map((group) => ({ ...group, items: [] as CatchUpItem[] }));
+  const groups = GROUPS.map((group) => ({
+    ...group,
+    label: aiText(`catchUp.groups.${group.id}`),
+    items: [] as CatchUpItem[],
+  }));
   rows.forEach((row, index) => {
     const place = placed.get(index + 1);
-    const subject = clip(row.subject, 200) || '(no subject)';
+    const subject = clip(row.subject, 200) || aiText('catchUp.noSubject');
     groups
       .find((group) => group.id === (place?.group || 'fyi'))!
       .items.push({
@@ -127,7 +131,7 @@ export async function catchUp(
     request,
   );
   if (!result.text.trim()) {
-    throw new AiError('empty', 'The model returned nothing. Try again, or try another model.');
+    throw new AiError('empty', aiText('errors.returnedNothingOtherModel'));
   }
   return groupCatchUp(result.text, list);
 }

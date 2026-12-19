@@ -18,6 +18,7 @@ import {
   applyToTextarea,
   editorOwnEnd,
   editorOwnTextEmpty,
+  insertIntoEditor,
   proposalRange,
   readEditor,
   readTextarea,
@@ -312,5 +313,51 @@ describe('what is sent to the model', () => {
     expect(cleanOutput('Subject: "Quarterly report"\nmore', 'subject')).toBe('Quarterly report');
     expect(cleanOutput('```\nHello\n```')).toBe('Hello');
     expect(cleanOutput('  Plain answer.  ')).toBe('Plain answer.');
+  });
+});
+
+describe('an answer from the chat put into the message', () => {
+  it('goes in at the caret, as text, and one undo takes it out', () => {
+    make('<p></p>');
+    // (typed a moment before: not part of what Undo takes out)
+    editor.commands.insertContent('Hello Sam.');
+    editor.commands.splitBlock();
+    expect(
+      insertIntoEditor(
+        editor,
+        'Thanks **a lot**.\n\n- one\n- two\n\n<img src=x onerror=alert(1)> <script>x</script>',
+      ),
+    ).toBe(true);
+    const html = editor.getHTML();
+    expect(html).toContain('<p>Hello Sam.</p>');
+    expect(html).toContain('Thanks <strong>a lot</strong>.');
+    expect(html).toMatch(/<ul>.*one.*two.*<\/ul>/s);
+    expect(html).not.toMatch(/<(img|script)\b/);
+    expect(editor.getText()).toContain('<img src=x onerror=alert(1)>');
+    editor.commands.undo();
+    expect(editor.getHTML()).toBe('<p>Hello Sam.</p><p></p>');
+  });
+
+  it('joins a single line to the line the caret is in', () => {
+    make('<p>See you</p>');
+    editor.commands.setTextSelection(8);
+    insertIntoEditor(editor, 'on Friday.');
+    expect(editor.getHTML()).toBe('<p>See you on Friday.</p>');
+  });
+
+  it('never goes into the quoted original: it stops above it', () => {
+    make(`<p>My reply.</p>${QUOTE}`);
+    editor.commands.setTextSelection(editor.state.doc.content.size);
+    insertIntoEditor(editor, 'One more thing.');
+    const text = editor.getText();
+    expect(text.indexOf('One more thing.')).toBeGreaterThan(-1);
+    expect(text.indexOf('One more thing.')).toBeLessThan(text.indexOf('Sam Example wrote:'));
+    expect(readEditor(editor).quoted).toContain('report');
+  });
+
+  it('does nothing for an empty answer', () => {
+    make('<p>Hello</p>');
+    expect(insertIntoEditor(editor, '  \n ')).toBe(false);
+    expect(editor.getHTML()).toBe('<p>Hello</p>');
   });
 });

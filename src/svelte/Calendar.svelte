@@ -954,27 +954,39 @@
     const { title, start, end, allDay, location, url, description, organizer } = eventDetails;
     const dateRange = formatInviteDateRange(start, end, allDay);
     const safeDescription = (description || '').trim();
-    const textLines = [`You are invited to: ${title || 'Event'}`, '', `When: ${dateRange}`];
-    if (location) textLines.push(`Where: ${location}`);
+    const inviteText = (key: string) => i18n.t(`ui.late2.calendar.invite.${key}`);
+    const eventTitle = title || i18n.t('ui.calendar.defaultEventTitle');
+    const textLines = [
+      `${inviteText('invitedTo')} ${eventTitle}`,
+      '',
+      `${inviteText('when')} ${dateRange}`,
+    ];
+    if (location) textLines.push(`${inviteText('where')} ${location}`);
     if (url) textLines.push(`URL: ${url}`);
-    if (organizer) textLines.push(`Organizer: ${organizer}`);
+    if (organizer) textLines.push(`${inviteText('organizer')} ${organizer}`);
     if (safeDescription) {
-      textLines.push('', 'Notes:', safeDescription);
+      textLines.push('', inviteText('notes'), safeDescription);
     }
-    textLines.push('', 'This invite includes a calendar attachment (.ics).');
+    textLines.push('', inviteText('attachmentNote'));
 
     const htmlLines = [
-      `<p>You are invited to: <strong>${escapeHtml(title || 'Event')}</strong></p>`,
-      `<p><strong>When:</strong> ${escapeHtml(dateRange)}</p>`,
+      `<p>${escapeHtml(inviteText('invitedTo'))} <strong>${escapeHtml(eventTitle)}</strong></p>`,
+      `<p><strong>${escapeHtml(inviteText('when'))}</strong> ${escapeHtml(dateRange)}</p>`,
     ];
-    if (location) htmlLines.push(`<p><strong>Where:</strong> ${escapeHtml(location)}</p>`);
+    if (location)
+      htmlLines.push(
+        `<p><strong>${escapeHtml(inviteText('where'))}</strong> ${escapeHtml(location)}</p>`,
+      );
     if (url) htmlLines.push(`<p><strong>URL:</strong> ${escapeHtml(url)}</p>`);
-    if (organizer) htmlLines.push(`<p><strong>Organizer:</strong> ${escapeHtml(organizer)}</p>`);
+    if (organizer)
+      htmlLines.push(
+        `<p><strong>${escapeHtml(inviteText('organizer'))}</strong> ${escapeHtml(organizer)}</p>`,
+      );
     if (safeDescription) {
       const notes = escapeHtml(safeDescription).replace(/\r?\n/g, '<br>');
-      htmlLines.push(`<p><strong>Notes:</strong><br>${notes}</p>`);
+      htmlLines.push(`<p><strong>${escapeHtml(inviteText('notes'))}</strong><br>${notes}</p>`);
     }
-    htmlLines.push('<p>This invite includes a calendar attachment (.ics).</p>');
+    htmlLines.push(`<p>${escapeHtml(inviteText('attachmentNote'))}</p>`);
 
     return {
       text: textLines.join('\n'),
@@ -1201,7 +1213,7 @@
       `DTSTAMP:${dtstamp}`,
       dtstartLine,
       dtendLine,
-      `SUMMARY:${escape(summary || 'Untitled Event')}`,
+      `SUMMARY:${escape(summary || i18n.t('ui.late2.calendar.untitledEvent'))}`,
     );
     if (description) lines.push(`DESCRIPTION:${escape(description)}`);
     if (location) lines.push(`LOCATION:${escape(location)}`);
@@ -1239,7 +1251,7 @@
       lines.push(
         'BEGIN:VALARM',
         'ACTION:DISPLAY',
-        `DESCRIPTION:${escape(summary || 'Event reminder')}`,
+        `DESCRIPTION:${escape(summary || i18n.t('ui.late2.calendar.eventReminder'))}`,
         `TRIGGER:-PT${reminder}M`,
         'END:VALARM',
       );
@@ -1317,7 +1329,7 @@
       'BEGIN:VTODO',
       `UID:${todoUid}`,
       `DTSTAMP:${formatICalDate(new Date().toISOString())}`,
-      `SUMMARY:${escape(summary || 'Untitled Task')}`,
+      `SUMMARY:${escape(summary || i18n.t('ui.late2.calendar.untitledTask'))}`,
     );
     const tzParam = useTzid ? `;TZID=${escape(timezone as string)}` : '';
     // Prefer the literal wall-clock from the typed components so the time the
@@ -1347,7 +1359,7 @@
       lines.push(
         'BEGIN:VALARM',
         'ACTION:DISPLAY',
-        `DESCRIPTION:${escape(summary || 'Task reminder')}`,
+        `DESCRIPTION:${escape(summary || i18n.t('ui.late2.calendar.taskReminder'))}`,
         dueDate ? `TRIGGER;RELATED=END:-PT${minutes}M` : `TRIGGER:-PT${minutes}M`,
         'END:VALARM',
       );
@@ -1460,7 +1472,7 @@
     const organizer = getActiveFromAddress();
     if (!organizer) return { queued: 0 };
 
-    const inviteTitle = title || 'Event';
+    const inviteTitle = title || i18n.t('ui.calendar.defaultEventTitle');
     const inviteUid = uid || `${Date.now()}@forwardemail.net`;
     const { text, html } = buildInviteMessage({
       title: inviteTitle,
@@ -1498,7 +1510,7 @@
         const payload = {
           from: organizer,
           to: [email],
-          subject: `Invitation: ${inviteTitle}`,
+          subject: i18n.t('ui.late2.calendar.invite.subject', { title: inviteTitle }),
           text,
           html,
           attachments: [
@@ -1537,7 +1549,7 @@
     } = editEvent;
     newEvent = {
       calendarId: editEvent.calendarId || resolveActiveCalendarId(),
-      title: `${title} (Copy)`,
+      title: i18n.t('ui.late2.calendar.copyTitle', { title }),
       date,
       endDate: editEvent.endDate || date,
       startTime,
@@ -2097,7 +2109,13 @@
       const allDayInfo = parseAllDayFromIcal(e.ical);
       return {
         id: e.id || e.uid || e.event_id,
-        title: e.summary || e.title || e.name || (componentType === 'VTODO' ? 'Task' : 'Event'),
+        title:
+          e.summary ||
+          e.title ||
+          e.name ||
+          (componentType === 'VTODO'
+            ? i18n.t('ui.late2.calendar.defaultTaskTitle')
+            : i18n.t('ui.calendar.defaultEventTitle')),
         start,
         end,
         calendarId: e.calendar_id || e.calendarId || defaultCalendarId,
@@ -3324,7 +3342,11 @@
 
   const saveNewEvent = async () => {
     const isTodo = newEvent.componentType === 'VTODO';
-    const title = newEvent.title?.trim() || (isTodo ? 'Task' : 'Event');
+    const title =
+      newEvent.title?.trim() ||
+      (isTodo
+        ? i18n.t('ui.late2.calendar.defaultTaskTitle')
+        : i18n.t('ui.calendar.defaultEventTitle'));
 
     const calendarId = newEvent.calendarId || resolveActiveCalendarId(isTodo ? 'VTODO' : 'VEVENT');
     const calendar = getCalendarById(calendarId);
@@ -3951,7 +3973,7 @@
     let icalData: string;
     try {
       icalData = generateICalTodo({
-        summary: (task.title as string) || 'Task',
+        summary: (task.title as string) || i18n.t('ui.late2.calendar.defaultTaskTitle'),
         description: (task.description as string) || '',
         location: (task.location as string) || '',
         url: (task.url as string) || '',

@@ -1245,7 +1245,9 @@
       "layout": {
         "full": "Teljes képernyő (ajánlott)",
         "classic": "Klasszikus nézet (függőleges osztás)",
+        "horizontal": "Vízszintes nézet (vízszintes osztás)",
         "help": "Teljes képernyő: kompakt elrendezés teljes képernyős olvasóval; Klasszikus: egymás melletti üzenetlista és olvasó.",
+        "helpHorizontal": "Vízszintes: felül az üzenetlista, alatta az olvasó.",
         "customizeTitle": "Üzenetnézet testreszabása",
         "customizeDescription": "Szabja testre az üzenet megtekintésekor megjelenő gyorsműveleti gombokat.",
         "customizePreviewNote": "Bekapcsolt elrendezés-előnézetnél a hárompaneles nézet az első hármat mutatja, a többit pedig az üzenet „…” menüjében tartja.",
@@ -3369,10 +3371,30 @@
           "cannotReply": "Erre az üzenetre nem lehet válaszolni.",
           "stillEncrypted": "Ez az üzenet még titkosított. Először fejtse vissza; az asszisztens csak a visszafejtett tartalmat olvassa.",
           "noTextYet": "Az üzenetnek még nincs szövege, amelyre válaszolni lehetne. Várja meg, amíg betöltődik.",
-          "returnedNothing": "A modell nem adott vissza semmit. Próbálja újra."
+          "returnedNothing": "A modell nem adott vissza semmit. Próbálja újra.",
+          "returnedNothingOtherModel": "A modell nem adott választ. Próbálja újra, vagy próbáljon másik modellt.",
+          "notStoredForSummary": "Ez az üzenet még nincs ezen az eszközön tárolva, ezért nem foglalható össze.",
+          "noSummary": "A modell nem adott összefoglalót. Próbálja újra, vagy próbáljon másik modellt.",
+          "noSearch": "A modell ehhez nem adott keresést. Próbálja más szavakkal.",
+          "writeFirst": "Előbb írjon meg valamennyit az üzenetből."
         },
         "chat": {
-          "noTools": "Ez a modell nem tud eszközöket használni, ezért nem tudok a postafiókban keresni. Válasszon eszköztámogatással rendelkező modellt a Beállítások > MI-asszisztens részen."
+          "noTools": "Ez a modell nem tud eszközöket használni, ezért nem tudok a postafiókban keresni. Válasszon eszköztámogatással rendelkező modellt a Beállítások > MI-asszisztens részen.",
+          "couldNotFinish": "Nem sikerült a végére járnom. Kérdezzen újra valami szűkebb témáról.",
+          "suggestIntro": "A következőt javaslom:",
+          "switchAccount": "Ehhez váltson erre a fiókra: {account}.",
+          "noMoveFolder": "Nincs mappa, ahová át lehetne helyezni őket.",
+          "nothingChanged": "Semmit sem sikerült módosítani.",
+          "result": {
+            "archivedOne": "Archiválva: {count} üzenet",
+            "archivedMany": "Archiválva: {count} üzenet",
+            "movedOne": "Áthelyezve ide: {folder} – {count} üzenet",
+            "movedMany": "Áthelyezve ide: {folder} – {count} üzenet",
+            "readOne": "Olvasottként megjelölve: {count} üzenet",
+            "readMany": "Olvasottként megjelölve: {count} üzenet",
+            "allDone": "{changed}.",
+            "withFailed": "{changed}, {failed} módosítása nem sikerült."
+          }
         },
         "voice": {
           "notAllowed": "A mikrofon le van tiltva ennél az alkalmazásnál. A diktáláshoz engedélyezze a böngészőben.",
@@ -3389,6 +3411,17 @@
           "listedFolders": "Mappák listázva",
           "unknownTool": "Ismeretlen eszköz használatának kísérlete",
           "proposedAction": "Megerősítendő módosítást javasolt"
+        },
+        "catchUp": {
+          "groups": {
+            "reply": "Választ igényel",
+            "fyi": "Érdemes tudni",
+            "bulk": "Hírlevelek és értesítések"
+          },
+          "noSubject": "(nincs tárgy)"
+        },
+        "compose": {
+          "insertedInstead": "Ön módosította ezt a szöveget, miközben az asszisztens írt, ezért az ő változata nem felülírta az Önét, hanem mellé került"
         }
       },
       "aiProviders": {
@@ -3762,6 +3795,379 @@
         "serviceWorkerInactive": "A service worker még nem aktív. Töltse újra az oldalt, és próbálja újra.",
         "noKey": "Ez a build nem tartalmaz Web Push-kulcsot.",
         "incompleteSubscription": "A böngésző hiányos push-feliratkozást adott vissza."
+      }
+    },
+    "aiSettings": {
+      "title": "MI-asszisztens",
+      "genericError": "Hiba történt. Próbálja újra.",
+      "modelsFoundOne": "{count} modell található. Válassza ki a listából.",
+      "modelsFoundMany": "{count} modell található. Válasszon egyet a listából.",
+      "features": {
+        "summary": "Összefoglalók és Gyors áttekintés",
+        "search": "Keresés hétköznapi szavakkal"
+      },
+      "featureHints": {
+        "compose": "Írasson piszkozatot egy utasításból, kezdjen választ egy kattintással, vagy jelöljön ki szöveget, hogy az asszisztens jobbá tegye, rövidítse, kijavítsa, más hangnemre írja át vagy lefordítsa. Minden módosítás előbb megjelenik az üzenetben, és csak akkor marad meg, ha Ön elfogadja.",
+        "chat": "Csevegőpanel, amely keresni és olvasni tud a fiók ezen az eszközön tárolt levelei között, és a válaszaihoz hivatkozásokat ad a forrásul szolgáló üzenetekre. Javasolhatja üzenetek archiválását, áthelyezését vagy olvasottként való megjelölését; semmi sem változik, amíg Ön meg nem erősíti. Semmit sem tud elküldeni vagy törölni.",
+        "summary": "Összefoglalás gomb az éppen olvasott üzeneten, valamint Gyors áttekintés a beérkezett üzeneteknél, amely csoportosítja az olvasatlan leveleit. Mindkettő csak akkor fut le, amikor Ön megnyomja.",
+        "search": "Tegyen fel kérdést a keresőmezőben, például: „Acme számlák a múlt hónapból”. Csak a beírt szöveg kerül elküldésre; ebből olyan keresés lesz, amelyet láthat és szerkeszthet, és amely a szokott módon az alkalmazásban fut le."
+      },
+      "keyHeldFor": "A mentett kulcsot ehhez a címhez adták meg: {address}, ezért a mostani címre nem kerül elküldésre. A cseréhez adja meg ennek a szolgáltatónak a kulcsát.",
+      "keyStorageNote": "Csak ezen az eszközön tárolódik, bekapcsolt alkalmazászár mellett titkosítva, és csak arra a címre kerül elküldésre, amelyhez megadták.",
+      "typeModel": "Írja be a modell nevét…",
+      "temperaturePlaceholder": "A szolgáltató alapértéke",
+      "temperatureHint": "Az alacsonyabb érték kiszámíthatóbb, a magasabb változatosabb. Hagyja üresen a szolgáltató saját értékéhez; egyes modellek mást nem is fogadnak el.",
+      "maxTokensPlaceholder": "Nincs korlát",
+      "maxTokensHint": "Egy token nagyjából háromnegyed szó. A válasz előtt gondolkodó modell a gondolkodását is beleszámolja, ezért hagyja üresen, hacsak nem túl hosszúak a válaszok."
+    },
+    "aiPanels": {
+      "common": {
+        "noSubject": "(nincs tárgy)",
+        "dismiss": "Elvetés"
+      },
+      "tones": {
+        "friendly": "Barátságosabb",
+        "formal": "Hivatalosabb",
+        "direct": "Lényegre törőbb",
+        "confident": "Magabiztosabb"
+      },
+      "chat": {
+        "suggest": {
+          "summarizeThread": "A beszélgetés összefoglalása",
+          "whatWanted": "Mit kér tőlem ez az e-mail?",
+          "findEarlier": "Korábbi üzenetek keresése erről",
+          "needsReply": "Mire kell válaszolnom?",
+          "catchUp": "Gyors áttekintés az olvasatlan levelekről",
+          "findInvoices": "A múlt havi számlák keresése"
+        },
+        "openSource": "{ref}. forrás megnyitása: {subject}",
+        "sourceFallback": "üzenet",
+        "actionArchiveOne": "{count} üzenet archiválása",
+        "actionArchiveMany": "{count} üzenet archiválása",
+        "actionMoveOne": "{count} üzenet áthelyezése ide: {folder}",
+        "actionMoveMany": "{count} üzenet áthelyezése ide: {folder}",
+        "actionMarkReadOne": "{count} üzenet megjelölése olvasottként",
+        "actionMarkReadMany": "{count} üzenet megjelölése olvasottként",
+        "confirmArchive": "{count} archiválása",
+        "confirmMove": "{count} áthelyezése",
+        "confirmMarkRead": "{count} megjelölése",
+        "notice": "Kérdezzen a(z) {account} fiók ezen az eszközön tárolt leveleiről. Amit az asszisztens a válaszhoz elolvas, az ide kerül elküldésre: {destination}. Keresni és olvasni tud. Javasolhatja üzenetek archiválását, áthelyezését vagy olvasottként való megjelölését, de ez csak az Ön megerősítése után történik meg; semmit sem tud elküldeni vagy törölni.",
+        "sources": "Források",
+        "suggestedChange": "Javasolt módosítás",
+        "andMore": "és még {count}",
+        "nothingChangesUntil": "Semmi sem változik, amíg meg nem nyomja a gombot.",
+        "working": "Folyamatban…",
+        "cancelled": "Megszakítva. Semmi sem változott.",
+        "about": "Téma:",
+        "removeFocus": "Ne erről az üzenetről kérdezzen",
+        "placeholderFocused": "Kérdezzen erről az üzenetről vagy a leveleiről"
+      },
+      "composeMenu": {
+        "rewriteSelection": "Kijelölés átírása",
+        "promptRewrite": "Mi változzon a kijelölt szövegben?",
+        "placeholderRewrite": "Például: legyen ebből rövid lista",
+        "toneLabel": "Hangnem módosítása",
+        "toneOption": "Hangnem…",
+        "translateLabel": "Fordítás",
+        "translateOption": "Fordítás…",
+        "tokens": "Körülbelül {count} token kerül elküldésre ide: {destination}.",
+        "whatToChange": "Mi változzon",
+        "adjustPlaceholder": "Módosítás: rövidebb, melegebb…"
+      },
+      "catchUp": {
+        "title": "Gyors áttekintés",
+        "unreadNewest": "{count} olvasatlan, a legújabb elöl",
+        "close": "Gyors áttekintés bezárása",
+        "reading": "Tárgyak és előnézetek olvasása…",
+        "empty": "Ezen az eszközön nincs olvasatlan levél a beérkezett üzenetek között.",
+        "sortFailed": "Nem sikerült rendszerezni az olvasatlan leveleit.",
+        "archivedOne": "Archiválva: {count} üzenet{failed}.",
+        "archivedMany": "Archiválva: {count} üzenet{failed}.",
+        "markedReadOne": "Olvasottként megjelölve: {count} üzenet{failed}.",
+        "markedReadMany": "Olvasottként megjelölve: {count} üzenet{failed}.",
+        "failedSuffix": ", {count} sikertelen",
+        "actionFailed": "Ez nem sikerült. Próbálja újra."
+      },
+      "reviewBar": {
+        "groupLabel": "MI-asszisztens: nézze át a módosítást. Az üzenetben semmi sem változik, amíg meg nem tartja; az Esc elveti.",
+        "toDestination": "ide: {destination}",
+        "wordsOne": "{before} szó → {after}",
+        "wordsMany": "{before} szó → {after}",
+        "changeLabel": "Módosítás",
+        "adjustPlaceholder": "pl. maradjon a dátum, említse meg a mellékletet",
+        "quick": {
+          "shorterStill": "Még rövidebb",
+          "shorter": "Rövidebb",
+          "warmer": "Melegebb",
+          "moreFormal": "Hivatalosabb"
+        }
+      },
+      "summary": {
+        "label": "A beszélgetés MI-összefoglalója",
+        "title": "Összefoglaló",
+        "messages": "{count} üzenet",
+        "hide": "Összefoglaló elrejtése",
+        "reading": "A beszélgetés olvasása…",
+        "failed": "Nem sikerült összefoglalni ezt a beszélgetést.",
+        "openSource": "Üzenet megnyitása – feladó: {from}, tárgy: {subject}",
+        "theSender": "a feladó",
+        "noSubject": "nincs tárgy",
+        "needsYou": "Teendői",
+        "by": "határidő: {date}",
+        "addToCalendar": "Hozzáadás a naptárhoz…",
+        "again": "Összefoglalás újra",
+        "fromEmail": "A(z) „{subject}” tárgyú e-mailből"
+      },
+      "subject": {
+        "suggest": "Tárgy javaslása",
+        "writing": "Tárgy írása…",
+        "use": "Használat"
+      },
+      "replyChips": {
+        "hint": "Kezdjen el egy választ. Semmi sem kerül az MI-hez, amíg nem választ egyet.",
+        "groupLabel": "Válasz kezdése MI-vel",
+        "somethingElse": "Valami más…",
+        "intents": {
+          "agree": "Egyetértés",
+          "decline": "Udvarias elutasítás",
+          "details": "Részletek kérése",
+          "thanks": "Köszönet"
+        }
+      },
+      "selectionMenu": {
+        "toolbarLabel": "MI-asszisztens a kijelölt szöveghez",
+        "fix": "Javítás",
+        "tone": "Hangnem ›",
+        "translate": "Fordítás ›",
+        "askAi": "MI megkérdezése…"
+      }
+    },
+    "tasksPage": {
+      "title": "Feladatok",
+      "listFallback": "Lista",
+      "searchTasks": "Feladatok keresése",
+      "taskLists": "Feladatlisták",
+      "taskViews": "Feladatnézetek",
+      "lists": "Listák",
+      "list": "Lista",
+      "allLists": "Minden lista",
+      "listName": "Lista neve",
+      "newListName": "Új lista neve",
+      "newList": "Új lista",
+      "quickAddPlaceholder": "Feladat hozzáadása: „Prezentáció elküldése friday 3pm !high”",
+      "addATask": "Feladat hozzáadása",
+      "addTask": "Feladat hozzáadása",
+      "addsTo": "Ide kerül: {list}. Nyomja meg az Entert.",
+      "loading": "Feladatok betöltése…",
+      "todayHint": "Adjon hozzá feladatot fent, vagy használja egy e-mailen a „Hozzáadás a feladatokhoz” lehetőséget.",
+      "reopenTask": "Újranyitás: {title}",
+      "completeTask": "Befejezés: {title}",
+      "emailFallback": "E-mail",
+      "hasReminder": "Emlékeztetővel",
+      "repeats": "Ismétlődik",
+      "taskDetails": "Feladat részletei",
+      "somethingWentWrong": "Hiba történt.",
+      "nameRequired": "Adjon nevet is a feladatnak.",
+      "due": "Határidő",
+      "noDate": "Nincs dátum",
+      "views": {
+        "today": "Ma",
+        "upcoming": "Közelgő",
+        "all": "Minden feladat",
+        "email": "E-mailből",
+        "done": "Befejezett"
+      },
+      "viewsShort": {
+        "today": "Ma",
+        "upcoming": "Közelgő",
+        "all": "Mind",
+        "email": "E-mailből",
+        "done": "Kész"
+      },
+      "groups": {
+        "overdue": "Lejárt",
+        "today": "Ma",
+        "tomorrow": "Holnap",
+        "week": "Következő 7 nap",
+        "later": "Később",
+        "none": "Nincs dátum",
+        "done": "Befejezett"
+      },
+      "empty": {
+        "noMatch": "Nincs a következőnek megfelelő feladat: „{query}”.",
+        "today": "Mára nincs esedékes feladat.",
+        "email": "Itt jelennek meg az e-mailből készült feladatok. Nyisson meg egy e-mailt, és válassza a „Hozzáadás a feladatokhoz” lehetőséget.",
+        "done": "Itt jelennek meg a befejezett feladatai.",
+        "upcoming": "Nincs határidős feladat.",
+        "none": "Még nincsenek feladatok."
+      },
+      "priorityLabel": {
+        "high": "magas prioritás",
+        "medium": "közepes prioritás",
+        "low": "alacsony prioritás"
+      },
+      "priorityChip": {
+        "high": "Magas prioritás",
+        "medium": "Közepes prioritás",
+        "low": "Alacsony prioritás"
+      },
+      "editor": {
+        "reopen": "Újranyitás",
+        "complete": "Befejezés",
+        "title": "Cím",
+        "dueOn": "Esedékes",
+        "nextWeek": "Jövő héten",
+        "dueDate": "Határidő dátuma",
+        "dueTime": "Határidő időpontja",
+        "reminder": "Emlékeztető",
+        "reminders": {
+          "none": "Nincs emlékeztető",
+          "min10": "10 perccel előtte",
+          "min30": "30 perccel előtte",
+          "hour1": "1 órával előtte",
+          "day1": "1 nappal előtte",
+          "minutes": "{count} perccel előtte"
+        },
+        "reminderDayHint": "Ha nincs időpont megadva, az emlékeztető az adott nap kezdetétől számol vissza.",
+        "priority": "Prioritás",
+        "priorities": {
+          "none": "Nincs",
+          "low": "Alacsony",
+          "medium": "Közepes",
+          "high": "Magas"
+        },
+        "notes": "Jegyzetek",
+        "addNotes": "Jegyzetek hozzáadása",
+        "fromEmail": "E-mailből",
+        "noSubject": "(nincs tárgy)",
+        "openEmail": "E-mail megnyitása",
+        "repeatsHint": "Ez a feladat ismétlődik. Az ismétlődést abban az alkalmazásban módosíthatja, amelyben beállították.",
+        "readOnly": "Ezt a listát csak olvasásra osztották meg Önnel.",
+        "completedOn": "Befejezve: {date}",
+        "addedOn": "Hozzáadva: {date}",
+        "deleted": "Feladat törölve.",
+        "emailNotOnDevice": "Ez az e-mail nincs ezen az eszközön. Keressen rá a postafiókban."
+      },
+      "add": {
+        "task": "Feladat",
+        "placeholder": "Mi a teendő?",
+        "pickDate": "Dátum választása",
+        "emailSays": "Az e-mailben ez áll: „{phrase}”.",
+        "linkEmail": "Összekapcsolás ezzel az e-maillel",
+        "archiveAfter": "E-mail archiválása a hozzáadás után",
+        "adding": "Hozzáadás…",
+        "noList": "Még nincs feladatlista. Próbálja újra egy pillanat múlva."
+      },
+      "strip": {
+        "changeFailed": "Nem sikerült módosítani a feladatot.",
+        "openInTasks": "Megnyitás a Feladatokban"
+      },
+      "errors": {
+        "noServer": "Ennek a fióknak nincs naptárkiszolgálója a feladatokhoz.",
+        "loadFailed": "Nem sikerült betölteni a feladatait.",
+        "demo": "A demóban a feladatok nem módosíthatók.",
+        "noListToAdd": "Nincs lista, amelyhez a feladat hozzáadható lenne.",
+        "addFailed": "Nem sikerült hozzáadni a feladatot.",
+        "gone": "Ez a feladat már nem létezik.",
+        "stillAdding": "A feladat hozzáadása még tart. Próbálja újra egy pillanat múlva.",
+        "saveFailed": "Nem sikerült menteni a feladatot.",
+        "completeFailed": "Nem sikerült befejezni a feladatot.",
+        "reopenFailed": "Nem sikerült újranyitni a feladatot.",
+        "deleteFailed": "Nem sikerült törölni a feladatot.",
+        "addListFailed": "Nem sikerült hozzáadni a listát."
+      }
+    },
+    "late2": {
+      "mailbox": {
+        "addedToTasks": "„{title}” hozzáadva a feladataihoz.",
+        "noSubject": "(Nincs tárgy)",
+        "sortTooltip": "Rendezés: {label}",
+        "syncProgress": "{current} / {total} üzenet",
+        "catchMeUp": "Gyors áttekintés",
+        "summarizeWithAi": "Összefoglalás MI-vel",
+        "addAsTask": "Hozzáadás feladatként",
+        "aiSearch": {
+          "aria": "Kereséssé alakítás MI-vel",
+          "tooltip": "Keresés MI-vel (Ctrl+Enter). Csak a beírt szöveg kerül elküldésre.",
+          "asking": "Kérdezés…",
+          "ask": "MI megkérdezése",
+          "searchFor": "MI-keresés erre: „{question}”",
+          "asTyped": "Keresés a beírt szavakra",
+          "hide": "Megjegyzés elrejtése",
+          "failed": "Ebből nem sikerült keresést készíteni."
+        }
+      },
+      "calendar": {
+        "invite": {
+          "invitedTo": "Meghívást kapott erre:",
+          "when": "Időpont:",
+          "where": "Helyszín:",
+          "organizer": "Szervező:",
+          "notes": "Megjegyzések:",
+          "attachmentNote": "Ez a meghívó naptármellékletet (.ics) tartalmaz.",
+          "subject": "Meghívó: {title}"
+        },
+        "untitledEvent": "Névtelen esemény",
+        "untitledTask": "Névtelen feladat",
+        "eventReminder": "Eseményemlékeztető",
+        "taskReminder": "Feladatemlékeztető",
+        "defaultTaskTitle": "Feladat",
+        "copyTitle": "{title} (másolat)"
+      },
+      "compose": {
+        "removeRecipient": "Eltávolítás: {address}",
+        "removeAttachment": "Eltávolítás: {name}"
+      }
+    },
+    "linkConfirm": {
+      "title": "Megnyitja ezt a hivatkozást?",
+      "description": "Megnyitás előtt ellenőrizze a címet.",
+      "mismatch": "A hivatkozás szövege szerint {host}, de másik webhelyre vezet.",
+      "userinfo": "A webhely a @ jel utáni rész, nem az előtte álló.",
+      "idn": "Ez a cím nemzetközi karaktereket használ, amelyek itt kódolt formában láthatók. Lehet, hogy egy másik webhelyet utánoz.",
+      "insecure": "Ez a hivatkozás nem használ biztonságos (https) kapcsolatot.",
+      "copy": "Hivatkozás másolása",
+      "copied": "Hivatkozás másolva",
+      "open": "Megnyitás",
+      "setting": "Megerősítés hivatkozások megnyitása előtt",
+      "settingHelp": "Megnyitás előtt megmutatja az üzenetben lévő hivatkozás teljes címét. Segít felismerni az adathalászatot, és elkerülni a követő hivatkozások véletlen megnyitását.",
+      "settingOn": "A hivatkozások megnyitás előtt rákérdeznek",
+      "settingOff": "A hivatkozások azonnal megnyílnak",
+      "settingSaveFailed": "Nem sikerült frissíteni a hivatkozások megerősítésének beállítását"
+    },
+    "searchUx": {
+      "editQuery": "Keresés szerkesztése: {query}",
+      "clear": "Keresés törlése"
+    },
+    "aiDock": {
+      "minimize": "Asszisztens kis méretre",
+      "layout": "Panel elrendezése",
+      "floating": "Lebegő ablak",
+      "docked": "Rögzítés jobb oldalra",
+      "reset": "Hely és méret visszaállítása",
+      "dragHint": "Húzással mozgatható. Dupla kattintással visszaáll.",
+      "resize": "Asszisztens átméretezése",
+      "resizeDock": "Az asszisztens paneljének átméretezése",
+      "clearConfirm": "Törli ezt a beszélgetést? Nem állítható vissza.",
+      "clearYes": "Törlés",
+      "copy": "Másolás",
+      "copied": "Másolva",
+      "copyCode": "Kód másolása",
+      "regenerate": "Újragenerálás",
+      "latest": "Ugrás a legújabbhoz",
+      "stopped": "Leállítva.",
+      "stopAsking": "Az asszisztens kérdezésének leállítása",
+      "aboutDraft": "a piszkozatod",
+      "aboutSelection": "a kijelölt szöveg",
+      "askAbout": "Kérdezz inkább erről: {what}",
+      "insert": "Beszúrás az üzenetbe",
+      "inserted": "Beszúrva",
+      "placeholderDraft": "Kérdezz a piszkozatodról",
+      "dropAbout": "Ne erről kérdezzen",
+      "suggest": {
+        "reviewDraft": "Nézd át a piszkozatomat",
+        "shortenDraft": "Rövidítsd le a piszkozatomat",
+        "explainSelection": "Magyarázd el a kijelölt szöveget"
       }
     }
   }

@@ -114,6 +114,59 @@ describe('new in this release, in the desktop app', () => {
     });
   });
 
+  it('shows the table with its columns, and the reading pane under the list, from the View menu', async () => {
+    const click = (selector: string) =>
+      run(`document.querySelector(${JSON.stringify(selector)}).click()`);
+    await click('[data-testid="view-menu-toggle"]');
+    await browser.waitUntil(
+      async () => run<boolean>(`return !!document.querySelector('[data-testid="view-menu"]')`),
+      { timeout: 5_000, timeoutMsg: 'the View menu did not open' },
+    );
+    // every choice with its icon
+    expect(
+      await run<number>(
+        `return document.querySelectorAll('[data-testid="view-menu"] [role="menuitemradio"] svg').length`,
+      ),
+    ).toBeGreaterThanOrEqual(6);
+    await click('[data-list-style="table"]');
+    await browser.waitUntil(
+      async () =>
+        run<boolean>(`
+          const header = document.querySelector('[data-testid="message-table-header"]');
+          const columns = header ? [...header.querySelectorAll('[role="columnheader"]')] : [];
+          const cell = document.querySelector('[data-conversation-row] [data-cell="subject"]');
+          return columns.length >= 4 && columns.every((c) => c.getBoundingClientRect().width > 0) &&
+            !!cell && cell.textContent.trim().length > 0;`),
+      { timeout: 10_000, timeoutMsg: 'the table and its columns are not on screen' },
+    );
+
+    await click('[data-testid="view-menu-toggle"]');
+    await click('[data-reader-pane="below"]');
+    await run(
+      `[...document.querySelectorAll('[data-conversation-row]')].find((r) => r.offsetParent).click()`,
+    );
+    await browser.waitUntil(
+      async () =>
+        run<boolean>(`
+          const list = document.querySelector('[data-testid="message-list-pane"]').getBoundingClientRect();
+          const reader = document.querySelector('[data-testid="reader-pane"]').getBoundingClientRect();
+          const handle = document.querySelector('[data-testid="pane-resizer"]');
+          return reader.height > 100 && reader.top >= list.bottom - 2 &&
+            handle && handle.getAttribute('aria-orientation') === 'horizontal';`),
+      { timeout: 10_000, timeoutMsg: 'the reading pane is not under the list' },
+    );
+
+    // The same choice in Settings > Appearance > Layout.
+    await go('/mailbox/settings#appearance');
+    await browser.waitUntil(
+      async () =>
+        run<boolean>(
+          `return !!document.querySelector('[data-layout-option="horizontal"] input')?.checked`,
+        ),
+      { timeout: 10_000, timeoutMsg: 'Settings does not show the horizontal layout as chosen' },
+    );
+  });
+
   it('draws one tooltip layer above the panes', async () => {
     expect(await run<number>(`return document.querySelectorAll('.fe-tooltip-layer').length`)).toBe(
       1,

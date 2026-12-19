@@ -35,8 +35,14 @@
     type AiConfig,
     type AiFeature,
   } from '../../utils/ai/config';
-  import { AI_PROVIDERS, getAiProvider, isLoopbackUrl } from '../../utils/ai/providers';
+  import {
+    AI_PROVIDERS,
+    aiProviderText,
+    getAiProvider,
+    isLoopbackUrl,
+  } from '../../utils/ai/providers';
   import { voiceSupported } from '../../utils/ai/voice';
+  import { i18n, t } from '../../utils/i18n';
 
   interface Props {
     account: string;
@@ -58,6 +64,7 @@
   let pending: AbortController | null = null;
 
   const provider = $derived(getAiProvider(config.provider));
+  const providerText = $derived(aiProviderText(provider, $t));
   const local = $derived(isLoopbackUrl(config.baseUrl));
   const custom = $derived(config.provider === 'custom');
   const otherAccounts = $derived.by(() => {
@@ -68,42 +75,22 @@
   });
   const canDictate = voiceSupported();
 
-  const features: { id: AiFeature; label: string; hint: string }[] = [
-    {
-      id: 'compose',
-      label: 'Writing help in compose',
-      hint: 'Draft from a prompt, start a reply in one click, or select text to improve, shorten, fix, change the tone or translate it. Every change is shown in the message first and kept only when you accept it.',
-    },
-    {
-      id: 'chat',
-      label: 'Chat about this mailbox',
-      hint: 'A chat panel that can search and read the mail of this account that is stored on this device, and links its answers to the messages they come from. It can suggest archiving, moving or marking messages as read; nothing changes until you confirm. It cannot send or delete anything.',
-    },
-    {
-      id: 'summary',
-      label: 'Summaries and Catch me up',
-      hint: 'A Summarize button on the message you are reading, and Catch me up on the inbox, which groups your unread mail. Each runs only when you press it.',
-    },
-    {
-      id: 'search',
-      label: 'Search in plain words',
-      hint: 'Ask the search box a question such as "invoices from Acme last month". Only what you typed is sent; it is turned into a search you can see and edit, which runs in the app as usual.',
-    },
-    {
-      id: 'autoDraft',
-      label: 'Draft a reply to the open message',
-      hint: 'Adds "Draft reply with AI" to the message you are reading. The draft is saved for you to review. It is never sent for you.',
-    },
+  // Keys rather than text, so the list is drawn again in the new language.
+  const C = 'ui.cards.aiSettings.features';
+  const N = 'ui.aiSettings';
+  const featureKeys: { id: AiFeature; label: string; hint: string }[] = [
+    { id: 'compose', label: `${C}.compose`, hint: `${N}.featureHints.compose` },
+    { id: 'chat', label: `${C}.chat`, hint: `${N}.featureHints.chat` },
+    { id: 'summary', label: `${N}.features.summary`, hint: `${N}.featureHints.summary` },
+    { id: 'search', label: `${N}.features.search`, hint: `${N}.featureHints.search` },
+    { id: 'autoDraft', label: `${C}.autoDraft`, hint: `${C}.autoDraftHint` },
     ...(canDictate
-      ? [
-          {
-            id: 'voice' as AiFeature,
-            label: 'Dictation',
-            hint: 'A microphone button to speak a prompt. Your browser turns the speech into text, which usually means sending the audio to the browser maker\u2019s service.',
-          },
-        ]
+      ? [{ id: 'voice' as AiFeature, label: `${C}.voice`, hint: `${C}.voiceHint` }]
       : []),
   ];
+  const features = $derived(
+    featureKeys.map(({ id, label, hint }) => ({ id, label: $t(label), hint: $t(hint) })),
+  );
 
   // Another account's settings when the account being viewed changes.
   $effect(() => {
@@ -144,7 +131,7 @@
       keyInput = '';
       status = null;
     } else {
-      onToast?.('The API key could not be saved', 'error');
+      onToast?.(i18n.t('ui.cards.aiSettings.keySaveFailed'), 'error');
     }
   };
 
@@ -163,7 +150,7 @@
   };
 
   const messageOf = (error: unknown) =>
-    error instanceof AiError ? error.message : 'Something went wrong. Try again.';
+    error instanceof AiError ? error.message : i18n.t('ui.aiSettings.genericError');
 
   const run = async (kind: 'models' | 'test', work: (signal: AbortSignal) => Promise<string>) => {
     pending?.abort();
@@ -186,14 +173,26 @@
     }
   };
 
+  // A provider that does not answer is not waited out: the same button stops
+  // the request that is running.
+  const cancel = () => {
+    pending?.abort();
+    pending = null;
+    busy = '';
+    status = null;
+  };
+
   const fetchModels = () =>
     run('models', async (signal) => {
       const found = await listModels(endpoint(), { signal });
       models = found;
       typingModel = false;
-      if (!found.length) return 'The provider listed no models. Type the model name.';
+      if (!found.length) return i18n.t('ui.cards.aiSettings.noModels');
       if (!config.model) update({ model: found[0] });
-      return `${found.length} ${found.length === 1 ? 'model' : 'models'} found. Choose one from the list.`;
+      return i18n.t(
+        found.length === 1 ? 'ui.aiSettings.modelsFoundOne' : 'ui.aiSettings.modelsFoundMany',
+        { count: found.length },
+      );
     });
 
   // Once the models are listed, the model field is that list. A model the
@@ -219,7 +218,7 @@
       ? fetchModels()
       : run('test', async (signal) => {
           await testConnection(endpoint(), { signal });
-          return `Connected. ${config.model} answered.`;
+          return i18n.t('ui.cards.aiSettings.connected', { model: config.model });
         });
 
   const confirmCopy = () => {
@@ -230,8 +229,8 @@
     status = null;
     onToast?.(
       copyKey && hasKey
-        ? `Settings and API key copied from ${copyFrom}`
-        : `Settings copied from ${copyFrom}`,
+        ? i18n.t('ui.cards.aiSettings.copiedWithKey', { account: copyFrom })
+        : i18n.t('ui.cards.aiSettings.copied', { account: copyFrom }),
       'success',
     );
     copyFrom = '';
@@ -243,27 +242,22 @@
   <Card.Header>
     <Card.Title class="flex items-center gap-2">
       <Sparkles class="h-4 w-4" />
-      AI Assistant
+      {$t('ui.aiSettings.title')}
     </Card.Title>
     <Card.Description>
-      Optional help with writing and with finding things in {account}. It is off until you turn it
-      on, and each account has its own settings.
+      {$t('ui.cards.aiSettings.description', { account })}
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-5">
     <Alert.Root data-testid="ai-privacy-notice">
       <ShieldCheck class="h-4 w-4" />
-      <Alert.Title>What leaves this device</Alert.Title>
+      <Alert.Title>{$t('ui.cards.aiSettings.privacyTitle')}</Alert.Title>
       <Alert.Description>
         <p>
-          When you use the assistant, the text it works on is sent to the provider you choose below:
-          the message you are writing, the message you are replying to, or the messages the chat
-          reads. It goes straight from this app to that provider. Forward Email does not receive it
-          and does not see your API key.
+          {$t('ui.cards.aiSettings.privacyBody')}
         </p>
         <p class="mt-2">
-          A model running on this computer (Ollama or LM Studio) keeps everything on the device, and
-          is the recommended choice.
+          {$t('ui.cards.aiSettings.privacyLocal')}
         </p>
       </Alert.Description>
     </Alert.Root>
@@ -274,26 +268,25 @@
         onCheckedChange={(checked) => update({ enabled: checked === true })}
         data-testid="ai-enabled"
       />
-      <span>Use the AI Assistant with {account}</span>
+      <span>{$t('ui.cards.aiSettings.enable', { account })}</span>
     </label>
 
     <div class="space-y-2">
-      <Label for="ai-provider">Provider</Label>
+      <Label for="ai-provider">{$t('ui.cards.aiSettings.provider')}</Label>
       <Select.Root type="single" value={config.provider} onValueChange={chooseProvider}>
         <Select.Trigger id="ai-provider" class="w-full" data-testid="ai-provider">
-          {provider.label}
+          {providerText.label}
         </Select.Trigger>
         <Select.Content>
           {#each AI_PROVIDERS as option (option.id)}
-            <Select.Item value={option.id}>{option.label}</Select.Item>
+            <Select.Item value={option.id}>{aiProviderText(option, $t).label}</Select.Item>
           {/each}
         </Select.Content>
       </Select.Root>
-      <p class="text-sm text-muted-foreground">{provider.note}</p>
+      <p class="text-sm text-muted-foreground">{providerText.note}</p>
       {#if !local}
         <p class="text-sm text-muted-foreground" data-testid="ai-remote-warning">
-          This provider is a service on the internet. Message content you use the assistant on is
-          sent to it and handled under its terms.
+          {$t('ui.cards.aiSettings.remoteWarning')}
         </p>
       {/if}
     </div>
@@ -301,7 +294,7 @@
     {#if custom}
       <div class="grid gap-3 md:grid-cols-2">
         <div class="space-y-2">
-          <Label for="ai-api">Protocol</Label>
+          <Label for="ai-api">{$t('ui.cards.aiSettings.protocol')}</Label>
           <Select.Root
             type="single"
             value={config.api}
@@ -317,7 +310,7 @@
           </Select.Root>
         </div>
         <div class="space-y-2">
-          <Label for="ai-auth">API key is sent as</Label>
+          <Label for="ai-auth">{$t('ui.cards.aiSettings.authLabel')}</Label>
           <Select.Root
             type="single"
             value={config.auth}
@@ -328,12 +321,12 @@
                 ? 'Authorization: Bearer'
                 : config.auth === 'x-api-key'
                   ? 'x-api-key'
-                  : 'Not sent'}
+                  : $t('ui.cards.aiSettings.notSent')}
             </Select.Trigger>
             <Select.Content>
               <Select.Item value="bearer">Authorization: Bearer</Select.Item>
               <Select.Item value="x-api-key">x-api-key</Select.Item>
-              <Select.Item value="none">Not sent</Select.Item>
+              <Select.Item value="none">{$t('ui.cards.aiSettings.notSent')}</Select.Item>
             </Select.Content>
           </Select.Root>
         </div>
@@ -341,7 +334,7 @@
     {/if}
 
     <div class="space-y-2">
-      <Label for="ai-base-url">Base URL</Label>
+      <Label for="ai-base-url">{$t('ui.cards.aiSettings.baseUrl')}</Label>
       <Input
         id="ai-base-url"
         type="url"
@@ -354,58 +347,57 @@
         data-testid="ai-base-url"
       />
       <p class="text-sm text-muted-foreground">
-        An https:// address, or http://localhost (or 127.0.0.1) with a port for a model on this
-        computer, such as http://localhost:11434/v1.
+        {$t('ui.cards.aiSettings.baseUrlHelp')}
       </p>
     </div>
 
     {#if config.auth !== 'none'}
       <div class="space-y-2">
-        <Label for="ai-key">API key</Label>
+        <Label for="ai-key">{$t('ui.cards.aiSettings.apiKey')}</Label>
         <div class="flex gap-2">
           <Input
             id="ai-key"
             type="password"
             autocomplete="off"
             spellcheck={false}
-            placeholder={hasKey ? 'A key is saved. Type a new one to replace it.' : 'Paste the key'}
+            placeholder={hasKey
+              ? $t('ui.cards.aiSettings.keyPlaceholderSaved')
+              : $t('ui.cards.aiSettings.keyPlaceholder')}
             bind:value={keyInput}
             onchange={saveKey}
             data-testid="ai-key"
           />
           {#if hasKey}
             <Button variant="outline" onclick={removeKey} data-testid="ai-key-remove">
-              Remove
+              {$t('ui.cards.aiSettings.remove')}
             </Button>
           {/if}
         </div>
         <p class="text-sm text-muted-foreground" data-testid="ai-key-state">
           {#if hasKey}
-            A key is saved for this account.
+            {$t('ui.cards.aiSettings.keySaved')}
           {:else if keyHeldFor}
-            The saved key was entered for {keyHeldFor} and is not sent to this address. Enter this provider's
-            key to replace it.
+            {$t('ui.aiSettings.keyHeldFor', { address: keyHeldFor })}
           {:else}
-            No key saved.
+            {$t('ui.cards.aiSettings.noKey')}
           {/if}
-          It is kept on this device only, encrypted when App Lock is on, and sent only to the address
-          it was entered for.
+          {$t('ui.aiSettings.keyStorageNote')}
         </p>
       </div>
     {/if}
 
     <div class="space-y-2">
-      <Label for="ai-model">Model</Label>
+      <Label for="ai-model">{$t('ui.cards.aiSettings.model')}</Label>
       <div class="flex gap-2">
         {#if models.length && !typingModel}
           <Select.Root type="single" value={config.model} onValueChange={chooseModel}>
             <Select.Trigger
               id="ai-model"
               class="w-full min-w-0"
-              aria-label="Model"
+              aria-label={$t('ui.cards.aiSettings.model')}
               data-testid="ai-model-list"
             >
-              <span class="truncate">{config.model || 'Choose a model'}</span>
+              <span class="truncate">{config.model || $t('ui.cards.aiSettings.chooseModel')}</span>
             </Select.Trigger>
             <Select.Content class="max-h-72">
               {#each modelChoices as name (name)}
@@ -413,7 +405,7 @@
               {/each}
               <Select.Separator />
               <Select.Item value={TYPE_MODEL} data-testid="ai-model-type">
-                Type a model name…
+                {$t('ui.aiSettings.typeModel')}
               </Select.Item>
             </Select.Content>
           </Select.Root>
@@ -422,7 +414,7 @@
             id="ai-model"
             autocomplete="off"
             spellcheck={false}
-            placeholder="Model name"
+            placeholder={$t('ui.cards.aiSettings.modelPlaceholder')}
             value={config.model}
             oninput={(event) => update({ model: event.currentTarget.value })}
             data-testid="ai-model"
@@ -430,19 +422,23 @@
         {/if}
         <Button
           variant="outline"
-          onclick={fetchModels}
-          disabled={busy !== ''}
+          onclick={busy === 'models' ? cancel : fetchModels}
+          disabled={busy === 'test'}
           data-testid="ai-fetch-models"
         >
-          {#if busy === 'models'}<Loader2 class="h-4 w-4 animate-spin" />{/if}
-          Fetch models
+          {#if busy === 'models'}
+            <Loader2 class="h-4 w-4 animate-spin" />
+            {$t('common.cancel')}
+          {:else}
+            {$t('ui.cards.aiSettings.fetchModels')}
+          {/if}
         </Button>
       </div>
     </div>
 
     <div class="grid gap-3 md:grid-cols-2">
       <div class="space-y-2">
-        <Label for="ai-temperature">Temperature</Label>
+        <Label for="ai-temperature">{$t('ui.cards.aiSettings.temperature')}</Label>
         <Input
           id="ai-temperature"
           type="number"
@@ -450,7 +446,7 @@
           max={AI_LIMITS.temperature.max}
           step="0.1"
           value={config.temperature ?? ''}
-          placeholder="Provider's default"
+          placeholder={$t('ui.aiSettings.temperaturePlaceholder')}
           onchange={(event) =>
             update({
               temperature:
@@ -459,12 +455,11 @@
           data-testid="ai-temperature"
         />
         <p class="text-sm text-muted-foreground">
-          Lower is more predictable, higher more varied. Leave empty for the provider's own; some
-          models refuse any other.
+          {$t('ui.aiSettings.temperatureHint')}
         </p>
       </div>
       <div class="space-y-2">
-        <Label for="ai-max-tokens">Longest answer (tokens)</Label>
+        <Label for="ai-max-tokens">{$t('ui.cards.aiSettings.maxTokens')}</Label>
         <Input
           id="ai-max-tokens"
           type="number"
@@ -472,7 +467,7 @@
           max={AI_LIMITS.maxTokens.max}
           step="1"
           value={config.maxTokens ?? ''}
-          placeholder="No limit"
+          placeholder={$t('ui.aiSettings.maxTokensPlaceholder')}
           onchange={(event) =>
             update({
               maxTokens:
@@ -481,19 +476,18 @@
           data-testid="ai-max-tokens"
         />
         <p class="text-sm text-muted-foreground">
-          A token is about three quarters of a word. A model that thinks before it answers counts
-          its thinking too, so leave this empty unless answers run long.
+          {$t('ui.aiSettings.maxTokensHint')}
         </p>
       </div>
     </div>
 
     <div class="space-y-2">
-      <Label for="ai-system-prompt">Instructions for the assistant (optional)</Label>
+      <Label for="ai-system-prompt">{$t('ui.cards.aiSettings.systemPrompt')}</Label>
       <Textarea
         id="ai-system-prompt"
         rows={3}
         maxlength={AI_LIMITS.systemPrompt}
-        placeholder="For example: Write in British English and keep replies short."
+        placeholder={$t('ui.cards.aiSettings.systemPromptPlaceholder')}
         value={config.systemPrompt}
         oninput={(event) => update({ systemPrompt: event.currentTarget.value })}
         data-testid="ai-system-prompt"
@@ -501,9 +495,17 @@
     </div>
 
     <div class="flex flex-wrap items-center gap-3">
-      <Button onclick={test} disabled={busy !== ''} data-testid="ai-test">
-        {#if busy === 'test'}<Loader2 class="h-4 w-4 animate-spin" />{/if}
-        Test connection
+      <Button
+        onclick={busy === 'test' ? cancel : test}
+        disabled={busy === 'models'}
+        data-testid="ai-test"
+      >
+        {#if busy === 'test'}
+          <Loader2 class="h-4 w-4 animate-spin" />
+          {$t('common.cancel')}
+        {:else}
+          {$t('ui.cards.aiSettings.testConnection')}
+        {/if}
       </Button>
       <p
         class="min-w-0 flex-1 text-sm {status && !status.ok ? 'text-destructive' : ''}"
@@ -517,7 +519,7 @@
     </div>
 
     <fieldset class="space-y-3">
-      <legend class="text-sm font-medium">What the assistant may do</legend>
+      <legend class="text-sm font-medium">{$t('ui.cards.aiSettings.featuresLegend')}</legend>
       {#each features as feature (feature.id)}
         <div>
           <label class="flex items-center gap-3">
@@ -535,11 +537,11 @@
 
     {#if otherAccounts.length}
       <div class="space-y-2 border-t border-border pt-4">
-        <Label for="ai-copy-from">Copy settings from another signed-in account</Label>
+        <Label for="ai-copy-from">{$t('ui.cards.aiSettings.copyFrom')}</Label>
         <div class="flex gap-2">
           <Select.Root type="single" bind:value={copyFrom}>
             <Select.Trigger id="ai-copy-from" class="w-full" data-testid="ai-copy-from">
-              {copyFrom || 'Choose an account'}
+              {copyFrom || $t('ui.cards.aiSettings.chooseAccount')}
             </Select.Trigger>
             <Select.Content>
               {#each otherAccounts as email (email)}
@@ -556,7 +558,7 @@
             }}
             data-testid="ai-copy"
           >
-            Copy
+            {$t('ui.cards.aiSettings.copy')}
           </Button>
         </div>
       </div>
@@ -567,25 +569,27 @@
 <Dialog.Root bind:open={copyOpen}>
   <Dialog.Content class="sm:max-w-[440px]" data-testid="ai-copy-confirm">
     <Dialog.Header>
-      <Dialog.Title>Copy AI Assistant settings?</Dialog.Title>
+      <Dialog.Title>{$t('ui.cards.aiSettings.copyTitle')}</Dialog.Title>
     </Dialog.Header>
     <div class="space-y-3 py-2 text-sm text-muted-foreground">
       <p>
-        The provider, model and options of {copyFrom} replace the ones of {account}.
+        {$t('ui.cards.aiSettings.copyReplaces', { from: copyFrom, account })}
       </p>
       {#if copyFrom && getAiKey(copyFrom)}
         <label class="flex items-center gap-3 text-foreground">
           <Checkbox bind:checked={copyKey} data-testid="ai-copy-key" />
-          <span>Also copy the API key saved for {copyFrom}</span>
+          <span>{$t('ui.cards.aiSettings.copyKey', { from: copyFrom })}</span>
         </label>
-        <p>Without this, the API key is not copied and {account} keeps its own.</p>
+        <p>{$t('ui.cards.aiSettings.copyKeyNot', { account })}</p>
       {:else}
-        <p>{copyFrom} has no API key saved, so none is copied.</p>
+        <p>{$t('ui.cards.aiSettings.copyNoKey', { from: copyFrom })}</p>
       {/if}
     </div>
     <Dialog.Footer>
-      <Button variant="ghost" onclick={() => (copyOpen = false)}>Cancel</Button>
-      <Button onclick={confirmCopy} data-testid="ai-copy-yes">Copy</Button>
+      <Button variant="ghost" onclick={() => (copyOpen = false)}>{$t('common.cancel')}</Button>
+      <Button onclick={confirmCopy} data-testid="ai-copy-yes">
+        {$t('ui.cards.aiSettings.copy')}
+      </Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

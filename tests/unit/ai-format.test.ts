@@ -3,7 +3,13 @@
  * prompts for tone, translation and a revised answer.
  */
 import { describe, expect, it } from 'vitest';
-import { countWords, markdownToHtml, markdownToPlain } from '../../src/utils/ai/format';
+import {
+  answerHtml,
+  countWords,
+  markdownToHtml,
+  markdownToPlain,
+  tidyModelText,
+} from '../../src/utils/ai/format';
 import { composeMessages, resultLabel, reviseMessages } from '../../src/utils/ai/prompts';
 
 describe('markdownToHtml', () => {
@@ -36,6 +42,178 @@ describe('markdownToHtml', () => {
     expect(markdownToHtml('3 * 4 = 12 and file_name_here')).toBe(
       '<p>3 * 4 = 12 and file_name_here</p>',
     );
+  });
+});
+
+describe('text that arrives with noise in it', () => {
+  const words = 'The meeting moved to Friday at ten , bring the report .'.split(' ');
+
+  it('joins one word to a line back into a sentence', () => {
+    expect(tidyModelText(words.join('\n\n'))).toBe(
+      'The meeting moved to Friday at ten, bring the report.',
+    );
+    expect(tidyModelText(words.join('\r\n'))).toBe(
+      'The meeting moved to Friday at ten, bring the report.',
+    );
+    expect(markdownToHtml(words.join('\n\n'))).toBe(
+      '<p>The meeting moved to Friday at ten, bring the report.</p>',
+    );
+    expect(answerHtml(words.join(' \n\n')).trim()).toBe(
+      '<p>The meeting moved to Friday at ten, bring the report.</p>',
+    );
+  });
+
+  it('keeps the paragraph after such a run apart from it', () => {
+    const html = answerHtml(`${words.join('\n\n')}\n\nSee you there, and thanks.`);
+    expect(html.match(/<p>/g)).toHaveLength(2);
+    expect(html).toContain('<p>See you there, and thanks.</p>');
+  });
+
+  it('leaves lists, short answers, tables and code as they were written', () => {
+    const list = '- one\n- two\n- three\n- four\n- five\n- six\n- seven';
+    expect(tidyModelText(list)).toBe(list);
+    const numbered = '1.\nalpha\n2.\nbeta\n3.\ngamma';
+    expect(tidyModelText(numbered)).toBe(numbered);
+    expect(tidyModelText('Yes\n\nNo\n\nMaybe')).toBe('Yes\n\nNo\n\nMaybe');
+    const code = '```\na\nb\nc\nd\ne\nf\ng\n```';
+    expect(tidyModelText(code)).toBe(code);
+    expect(answerHtml(code)).toContain('a\nb\nc\nd\ne\nf\ng');
+    const table = '| a | b |\n|---|---|\n| 1 | 2 |';
+    expect(answerHtml(table)).toContain('<td>1</td>');
+  });
+
+  it('reads Windows line endings as line endings', () => {
+    expect(answerHtml('Hi Sam,\r\n\r\nSee you **Friday**.\r\n').replace(/\n/g, '')).toBe(
+      '<p>Hi Sam,</p><p>See you <strong>Friday</strong>.</p>',
+    );
+  });
+
+  it('drops a thinking block left in the text, finished or not', () => {
+    expect(answerHtml('<think>plan the reply</think>\n\nHello').trim()).toBe('<p>Hello</p>');
+    expect(answerHtml('Hello<think>still thinking', { streaming: true }).trim()).toBe(
+      '<p>Hello</p>',
+    );
+    expect(markdownToHtml('<think>x</think>Hello')).toBe('<p>Hello</p>');
+  });
+});
+
+describe('an answer in the panel', () => {
+  const inert = (html: string) => {
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    // Nothing that runs, loads, submits or styles; no attribute but a link's.
+    expect(
+      box.querySelector(
+        'script,img,iframe,object,embed,form,input,button,style,link,svg,math,video,audio,source,base,meta',
+      ),
+    ).toBeNull();
+    for (const node of box.querySelectorAll('*')) {
+      for (const attr of node.attributes) {
+        expect(['href', 'target', 'rel', 'start']).toContain(attr.name);
+        if (attr.name === 'href') expect(attr.value).toMatch(/^(https?:\/\/|mailto:)/i);
+      }
+    }
+    return box;
+  };
+
+  it('reads Markdown: headings, lists, tables, code, links', () => {
+    const box = inert(
+      answerHtml(
+        '## Plan\n\n1. **First**\n2. *Second*\n\n```js\nconst a = 1 < 2;\n```\n\nSee [the site](https://example.com/a?b=1) or <mailto:sam@example.com>.',
+      ),
+    );
+    expect(box.querySelector('h2')?.textContent).toBe('Plan');
+    expect(box.querySelectorAll('ol > li')).toHaveLength(2);
+    expect(box.querySelector('pre code')?.textContent).toBe('const a = 1 < 2;\n');
+    const [site, mail] = box.querySelectorAll('a');
+    expect(site.getAttribute('href')).toBe('https://example.com/a?b=1');
+    expect(site.getAttribute('target')).toBe('_blank');
+    expect(site.getAttribute('rel')).toBe('noopener noreferrer nofollow');
+    expect(mail.getAttribute('href')).toBe('mailto:sam@example.com');
+  });
+
+  it('shows markup a model writes as text, and runs or loads none of it', () => {
+    const nasty = [
+      '<script>alert(1)</script>',
+      '<img src=x onerror=alert(1)>',
+      '<img src="https://tracker.example.com/p.gif">',
+      '![pixel](https://tracker.example.com/p.gif)',
+      '<iframe src="https://example.com"></iframe>',
+      '<style>body{background:url(https://tracker.example.com/x)}</style>',
+      '<link rel="stylesheet" href="https://tracker.example.com/x.css">',
+      '<form action="https://example.com"><input name=q><button>go</button></form>',
+      '<svg><script>alert(1)</script><a xlink:href="javascript:alert(1)"><text>x</text></a></svg>',
+      '<svg onload=alert(1)>',
+      '<math><mtext><table><mglyph><style><img src=x onerror=alert(1)></style></mglyph></table></mtext></math>',
+      '<a href="javascript:alert(1)" onclick="alert(1)" style="position:fixed">x</a>',
+      '<p onmouseover="alert(1)" class="fe-ai-copy" data-ai-copy id="x">hover</p>',
+      '<base href="https://evil.example.com/">',
+      '<meta http-equiv="refresh" content="0;url=https://evil.example.com">',
+      '<video src="https://example.com/v.mp4" autoplay></video><audio src=x></audio>',
+      '<object data="https://example.com/x"></object><embed src="https://example.com/x">',
+      '<details open ontoggle=alert(1)>x</details>',
+      '[run](javascript:alert(1)) [data](data:text/html,<script>alert(1)</script>) [vb](vbscript:x)',
+      '[spaced]( javascript:alert(1)) [cased](JaVaScRiPt:alert(1)) [tab](java\tscript:alert(1))',
+      '[file](file:///etc/passwd) [blob](blob:https://example.com/1) [rel](/mailbox/settings)',
+      '<a href="jav&#x09;ascript:alert(1)">x</a> <a href="&#106;avascript:alert(1)">y</a>',
+      '```html\n<script>alert("in code")</script>\n```',
+      '<!-- comment --><![CDATA[x]]><?xml version="1.0"?>',
+      '<<script>script>alert(1)<</script>/script>',
+      '<noscript><p title="</noscript><img src=x onerror=alert(1)>">',
+    ];
+    for (const text of nasty) {
+      inert(answerHtml(text));
+      inert(answerHtml(text, { streaming: true }));
+      inert(answerHtml(text.split('').join('\n\n')));
+    }
+    inert(answerHtml(nasty.join('\n\n')));
+    inert(answerHtml(nasty.join(' ')));
+    // What was written is still there to read.
+    expect(answerHtml('Use <script>alert(1)</script> here')).toContain(
+      '&lt;script&gt;alert(1)&lt;/script&gt;',
+    );
+    expect(inert(answerHtml('![a cat](https://example.com/cat.png)')).textContent).toContain(
+      'a cat',
+    );
+  });
+
+  it('adds a copy button to a block of code, and only there', () => {
+    const html = answerHtml('Run:\n\n```\nnpm test\n```\n\n<pre>not code</pre>', {
+      copyLabel: 'Copy "code" <b>',
+    });
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    const buttons = box.querySelectorAll('button[data-ai-copy]');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].textContent).toBe('Copy "code" <b>');
+    expect(buttons[0].parentElement?.querySelector('pre')?.textContent).toBe('npm test\n');
+  });
+
+  it('closes what is still being written, at any cut', () => {
+    const whole =
+      'Here is **the plan** with `code` and [a link](https://example.com):\n\n- one\n- **two**\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```js\nlet x = "**not bold**";\n```\nDone.';
+    for (let cut = 0; cut <= whole.length; cut += 1) {
+      const box = inert(answerHtml(whole.slice(0, cut), { streaming: true }));
+      // No raw emphasis marks left showing outside code.
+      const copy = box.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll('pre,code').forEach((node) => node.remove());
+      expect(copy.textContent).not.toContain('**');
+      expect(copy.textContent).not.toContain('](');
+    }
+    expect(answerHtml('Half **bold', { streaming: true })).toContain('<strong>bold</strong>');
+    expect(answerHtml('```js\nconst a', { streaming: true })).toContain('<pre><code>const a');
+  });
+
+  it('stays fast on a very long answer', () => {
+    const long = `${'word '.repeat(20)}\n\n- item **bold** \`code\` <b>x</b>\n\n`.repeat(800);
+    // (about 100 kB: far longer than a model writes; jsdom is slower than a browser)
+    expect(long.length).toBeGreaterThan(100_000);
+    const noisy = 'tok\n\n'.repeat(20_000);
+    const started = performance.now();
+    expect(answerHtml(long).length).toBeGreaterThan(long.length / 2);
+    expect(answerHtml(noisy).trim()).toMatch(/^<p>tok tok tok/);
+    answerHtml(`${'<'.repeat(20_000)}${'['.repeat(20_000)}${'*'.repeat(20_000)}`);
+    expect(performance.now() - started).toBeLessThan(15_000);
   });
 });
 

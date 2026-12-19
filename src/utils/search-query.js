@@ -9,9 +9,9 @@ const SIZE_UNITS = {
   g: 1024 * 1024 * 1024,
 };
 
-const isOperator = (token) => ['AND', 'OR', 'NOT'].includes(token);
+export const isOperator = (token) => ['AND', 'OR', 'NOT'].includes(token);
 
-const tokenize = (raw = '') => {
+export const tokenize = (raw = '') => {
   const tokens = [];
   let current = '';
   let quote = null;
@@ -65,7 +65,7 @@ const parseSize = (value = '') => {
   return { op, bytes: Math.round(num * multiplier) };
 };
 
-const clauseFromToken = (token = '') => {
+export const clauseFromToken = (token = '') => {
   let raw = token;
   let negated = false;
   if (raw.startsWith('-') && raw.length > 1) {

@@ -6,6 +6,7 @@
   import { setTaskDone } from '../../stores/tasksStore';
   import { bucketOf, dueLabel } from '../../utils/tasks/task-dates';
   import type { TaskItem } from '../../utils/tasks/task-model';
+  import { t } from '../../utils/i18n';
   import ListTodo from '@lucide/svelte/icons/list-todo';
   import CheckCircle from '@lucide/svelte/icons/check-circle-2';
 
@@ -19,11 +20,20 @@
 
   const now = new Date();
 
+  // "Today", "Tomorrow" and "Yesterday" in a due label, in the chosen language.
+  const DUE_WORDS: Record<string, string> = {
+    Today: 'time.today',
+    Tomorrow: 'ui.tasks.due.tomorrow',
+    Yesterday: 'time.yesterday',
+  };
+  const dueText = (label: string) =>
+    label.replace(/^(Today|Tomorrow|Yesterday)(?=,|$)/, (word) => $t(DUE_WORDS[word]));
+
   async function toggle(task: TaskItem) {
     try {
       await setTaskDone(task.id, !task.done);
     } catch (err) {
-      onError((err as Error)?.message || 'Could not change the task.');
+      onError((err as Error)?.message || $t('ui.tasksPage.strip.changeFailed'));
     }
   }
 </script>
@@ -41,7 +51,9 @@
           class="fe-strip-check"
           role="checkbox"
           aria-checked={task.done}
-          aria-label={task.done ? `Reopen ${task.title}` : `Complete ${task.title}`}
+          aria-label={$t(task.done ? 'ui.tasksPage.reopenTask' : 'ui.tasksPage.completeTask', {
+            title: task.title,
+          })}
           data-testid="reader-task-check"
           disabled={task.id.startsWith('pending:')}
           onclick={() => void toggle(task)}
@@ -61,7 +73,7 @@
               ? 'text-destructive'
               : 'text-muted-foreground'}"
           >
-            {dueLabel(task, now)}
+            {dueText(dueLabel(task, now))}
           </span>
         {/if}
         <button
@@ -70,7 +82,7 @@
           data-testid="reader-task-open"
           onclick={() => navigate('/tasks')}
         >
-          Open in Tasks
+          {$t('ui.tasksPage.strip.openInTasks')}
         </button>
       </div>
     {/each}

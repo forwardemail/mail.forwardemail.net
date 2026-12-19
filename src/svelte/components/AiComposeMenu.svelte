@@ -29,6 +29,7 @@
     type ComposeTone,
   } from '../../utils/ai/prompts';
   import { startDictation, voiceSupported, type Dictation } from '../../utils/ai/voice';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     account: string;
@@ -70,14 +71,18 @@
   const tokens = $derived(estimateTokens(`${working}${quoted}${prompt}`));
   const scope = $derived(
     selected
-      ? 'Works on the text you selected.'
+      ? $t('ui.cards.aiCompose.scopeSelection')
       : working
-        ? 'Works on what you wrote, not on the quoted message or your signature.'
-        : 'Nothing is written yet.',
+        ? $t('ui.cards.aiCompose.scopeOwn')
+        : $t('ui.cards.aiCompose.scopeEmpty'),
   );
   const primary = $derived<ComposeAction>(selected ? 'rewrite' : quoted ? 'reply' : 'draft');
   const primaryLabel = $derived(
-    primary === 'rewrite' ? 'Rewrite selection' : primary === 'reply' ? 'Write reply' : 'Draft',
+    primary === 'rewrite'
+      ? $t('ui.aiPanels.composeMenu.rewriteSelection')
+      : primary === 'reply'
+        ? $t('ui.cards.aiCompose.writeReply')
+        : $t('ui.cards.aiCompose.draft'),
   );
   const busy = $derived($ai.status === 'running');
   const inPanel = $derived($ai.where === 'panel' && $ai.status !== 'idle');
@@ -169,7 +174,7 @@
           variant="ghost"
           size="icon"
           class={$panelOpen ? 'bg-accent' : ''}
-          aria-label="AI Assistant"
+          aria-label={$t('settingsNav.ai')}
           aria-haspopup="dialog"
           aria-expanded={$panelOpen}
           onclick={() => session.setPanelOpen(!$panelOpen)}
@@ -178,7 +183,7 @@
           <Sparkles class="h-4 w-4" />
         </Button>
       </Tooltip.Trigger>
-      <Tooltip.Content><p>{$withFixedShortcut('AI Assistant', 'ctrl+j')}</p></Tooltip.Content>
+      <Tooltip.Content><p>{$withFixedShortcut($t('settingsNav.ai'), 'ctrl+j')}</p></Tooltip.Content>
     </Tooltip.Root>
   </div>
   <Popover.Root open={$panelOpen} onOpenChange={(value) => session.setPanelOpen(value)}>
@@ -187,7 +192,7 @@
       align="start"
       side="top"
       customAnchor={anchor}
-      aria-label="AI Assistant"
+      aria-label={$t('settingsNav.ai')}
       onInteractOutside={(event) => {
         // The button toggles the panel itself.
         if (anchor?.contains(event.target as globalThis.Node)) event.preventDefault();
@@ -203,10 +208,10 @@
       >
         <label class="text-sm font-medium" for="compose-ai-prompt">
           {primary === 'rewrite'
-            ? 'What should change in the selected text?'
+            ? $t('ui.aiPanels.composeMenu.promptRewrite')
             : primary === 'reply'
-              ? 'What should the reply say?'
-              : 'What should the message say?'}
+              ? $t('ui.cards.aiCompose.promptReply')
+              : $t('ui.cards.aiCompose.promptMessage')}
         </label>
         <div class="flex items-start gap-2">
           <Textarea
@@ -214,10 +219,10 @@
             rows={2}
             class="min-h-0"
             placeholder={primary === 'rewrite'
-              ? 'For example: turn this into a short list'
+              ? $t('ui.aiPanels.composeMenu.placeholderRewrite')
               : primary === 'reply'
-                ? 'Optional. For example: accept, and ask for the agenda'
-                : 'For example: ask Sam to move the meeting to Thursday'}
+                ? $t('ui.cards.aiCompose.placeholderReply')
+                : $t('ui.cards.aiCompose.placeholderMessage')}
             bind:value={prompt}
             bind:ref={promptEl}
             disabled={busy}
@@ -235,7 +240,9 @@
               variant="ghost"
               size="icon"
               class={listening ? 'bg-accent text-destructive' : ''}
-              aria-label={listening ? 'Stop dictating' : 'Dictate'}
+              aria-label={listening
+                ? $t('ui.cards.aiCompose.stopDictating')
+                : $t('ui.cards.aiCompose.dictate')}
               aria-pressed={listening}
               disabled={busy}
               onclick={dictate}
@@ -263,29 +270,29 @@
               onclick={() => run(action.id)}
               data-testid={`compose-ai-${action.id}`}
             >
-              {action.label}
+              {$t(`ui.cards.aiCompose.actions.${action.id}`)}
             </Button>
           {/each}
           <select
             class={selectClass}
-            aria-label="Change the tone"
+            aria-label={$t('ui.aiPanels.composeMenu.toneLabel')}
             disabled={busy || !working}
             onchange={(event) => pick(event, (tone) => run('tone', { tone: tone as ComposeTone }))}
             data-testid="compose-ai-tone"
           >
-            <option value="">Tone…</option>
+            <option value="">{$t('ui.aiPanels.composeMenu.toneOption')}</option>
             {#each COMPOSE_TONES as tone (tone.id)}
-              <option value={tone.id}>{tone.label}</option>
+              <option value={tone.id}>{$t(`ui.aiPanels.tones.${tone.id}`)}</option>
             {/each}
           </select>
           <select
             class={selectClass}
-            aria-label="Translate"
+            aria-label={$t('ui.aiPanels.composeMenu.translateLabel')}
             disabled={busy || !working}
             onchange={(event) => pick(event, (language) => run('translate', { language }))}
             data-testid="compose-ai-translate"
           >
-            <option value="">Translate…</option>
+            <option value="">{$t('ui.aiPanels.composeMenu.translateOption')}</option>
             {#each TRANSLATE_LANGUAGES as language (language)}
               <option value={language}>{language}</option>
             {/each}
@@ -293,7 +300,10 @@
         </div>
         <p class="text-xs text-muted-foreground" data-testid="compose-ai-scope">
           {scope}
-          {#if working || quoted}About {tokens.toLocaleString()} tokens will be sent to {destination}.{/if}
+          {#if working || quoted}{$t('ui.aiPanels.composeMenu.tokens', {
+              count: tokens.toLocaleString(),
+              destination,
+            })}{/if}
         </p>
       </form>
 
@@ -306,7 +316,7 @@
             aria-busy={busy}
             data-testid="compose-ai-preview"
           >
-            {$ai.output ? markdownToPlain($ai.output) : 'Writing\u2026'}
+            {$ai.output ? markdownToPlain($ai.output) : $t('ui.cards.aiCompose.writing')}
           </div>
         {/if}
         {#if $ai.status === 'running'}
@@ -316,12 +326,12 @@
             onclick={session.cancel}
             data-testid="compose-ai-cancel"
           >
-            Cancel
+            {$t('common.cancel')}
           </Button>
         {:else if $ai.status === 'review'}
           <div class="flex flex-wrap gap-2">
             <Button size="sm" onclick={session.accept} data-testid="compose-ai-accept">
-              {$ai.rewrite ? 'Replace' : 'Insert'}
+              {$ai.rewrite ? $t('ui.cards.aiCompose.replace') : $t('ui.cards.aiCompose.insert')}
             </Button>
             <Button
               size="sm"
@@ -329,7 +339,7 @@
               onclick={session.discard}
               data-testid="compose-ai-discard"
             >
-              Discard
+              {$t('ui.cards.aiCompose.discard')}
             </Button>
             <Button
               size="sm"
@@ -337,7 +347,7 @@
               onclick={session.retry}
               data-testid="compose-ai-retry"
             >
-              Try again
+              {$t('common.tryAgain')}
             </Button>
           </div>
           <form
@@ -347,15 +357,17 @@
               adjust(instruction);
             }}
           >
-            <label for="compose-ai-panel-adjust" class="sr-only">What to change</label>
+            <label for="compose-ai-panel-adjust" class="sr-only">
+              {$t('ui.aiPanels.composeMenu.whatToChange')}
+            </label>
             <input
               id="compose-ai-panel-adjust"
               class="h-8 min-w-0 flex-1 border border-input bg-background px-2 text-sm"
-              placeholder="Change it: shorter, warmer…"
+              placeholder={$t('ui.aiPanels.composeMenu.adjustPlaceholder')}
               bind:value={instruction}
               data-testid="compose-ai-adjust"
             />
-            <Button size="sm" variant="outline" type="submit">Change</Button>
+            <Button size="sm" variant="outline" type="submit">{$t('common.change')}</Button>
           </form>
         {/if}
       {/if}

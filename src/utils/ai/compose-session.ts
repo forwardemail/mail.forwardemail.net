@@ -14,7 +14,8 @@
  */
 import type { Editor } from '@tiptap/core';
 import { writable, get, type Readable } from 'svelte/store';
-import { AiError, chat, isAiAbort, type AiMessage } from './client';
+import { i18n } from '../i18n';
+import { AiError, aiText, chat, isAiAbort, type AiMessage } from './client';
 import { aiEndpoint, loadAiConfig } from './config';
 import {
   acceptAiReview,
@@ -117,7 +118,7 @@ const streamingText = (raw: string) =>
     .trimStart();
 
 const errorText = (err: unknown) =>
-  err instanceof AiError ? err.message : 'Something went wrong. Try again.';
+  err instanceof AiError ? err.message : i18n.t('ui.cards.aiCompose.genericError');
 
 // One repaint per frame while text streams in, however fast it arrives.
 const nextFrame = (run: () => void) =>
@@ -196,7 +197,7 @@ export function createComposeAi(deps: ComposeAiDeps): ComposeAi {
         set({
           status: 'error',
           output: '',
-          error: 'The model returned nothing. Try again, or try another model.',
+          error: aiText('errors.returnedNothingOtherModel'),
         });
         return;
       }
@@ -318,10 +319,7 @@ export function createComposeAi(deps: ComposeAiDeps): ComposeAi {
     }
     deps.markDirty();
     if (current.rewrite && result === 'inserted') {
-      deps.toast?.(
-        'You changed that text while the assistant was writing, so its version was added instead of replacing yours',
-        'info',
-      );
+      deps.toast?.(aiText('compose.insertedInstead'), 'info');
     }
     state.set(IDLE);
   };
@@ -337,7 +335,7 @@ export function createComposeAi(deps: ComposeAiDeps): ComposeAi {
     const context = deps.read();
     const text = context?.snapshot.own.text || '';
     if (!context || !text) {
-      subject.set({ running: false, text: '', error: 'Write some of the message first.' });
+      subject.set({ running: false, text: '', error: aiText('errors.writeFirst') });
       return;
     }
     subjectController?.abort();
@@ -360,7 +358,7 @@ export function createComposeAi(deps: ComposeAiDeps): ComposeAi {
       subject.set({
         running: false,
         text: suggestion,
-        error: suggestion ? '' : 'The model returned nothing. Try again.',
+        error: suggestion ? '' : aiText('errors.returnedNothing'),
       });
     } catch (err) {
       if (subjectController !== request) return;

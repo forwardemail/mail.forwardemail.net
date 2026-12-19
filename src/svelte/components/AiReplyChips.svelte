@@ -7,6 +7,7 @@
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import type { ComposeAi } from '../../utils/ai/compose-session';
   import { REPLY_INTENTS } from '../../utils/ai/prompts';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     session: ComposeAi;
@@ -21,9 +22,13 @@
 <div class="flex flex-col gap-1.5 px-4 pb-2" data-testid="compose-ai-reply-chips">
   <div class="flex items-center gap-1.5 text-xs text-muted-foreground">
     <Sparkles class="h-3.5 w-3.5" aria-hidden="true" />
-    Start a reply. Nothing is sent to the AI until you pick one.
+    {$t('ui.aiPanels.replyChips.hint')}
   </div>
-  <div class="flex flex-wrap gap-2" role="group" aria-label="Start a reply with AI">
+  <div
+    class="flex flex-wrap gap-2"
+    role="group"
+    aria-label={$t('ui.aiPanels.replyChips.groupLabel')}
+  >
     {#each REPLY_INTENTS as intent (intent.id)}
       <button
         type="button"
@@ -31,11 +36,11 @@
         onclick={() => session.run('reply', { prompt: intent.prompt })}
         data-testid={`compose-ai-reply-${intent.id}`}
       >
-        {intent.label}
+        {$t(`ui.aiPanels.replyChips.intents.${intent.id}`)}
       </button>
     {/each}
     <button type="button" class={chip} onclick={() => session.setPanelOpen(true)}>
-      Something else…
+      {$t('ui.aiPanels.replyChips.somethingElse')}
     </button>
   </div>
 </div>

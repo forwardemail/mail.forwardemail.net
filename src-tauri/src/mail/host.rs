@@ -246,6 +246,15 @@ pub(super) async fn dispatch(
         "imap_rows_for" => answer(
             Box::pin(state.imap_rows_for(get!("handle"), get!("folder"), get!("uids"))).await?,
         ),
+        "imap_header_fields" => answer(
+            Box::pin(state.imap_header_fields(
+                get!("handle"),
+                get!("folder"),
+                get!("uids"),
+                get!("names"),
+            ))
+            .await?,
+        ),
         "imap_search" => answer(
             Box::pin(state.imap_search(get!("handle"), get!("folder"), get!("query"))).await?,
         ),

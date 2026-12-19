@@ -259,6 +259,12 @@
     true,
   );
 
+  // A link's visible text, shortened: the parent compares it with where the
+  // link really goes.
+  function linkText(link) {
+    return (link.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  }
+
   // Link click interception. Forwarded to parent for external open / compose.
   document.addEventListener(
     'click',
@@ -273,7 +279,7 @@
         parent.postMessage(
           {
             type: 'link',
-            payload: { url: url, isMailto: isMailto },
+            payload: { url: url, isMailto: isMailto, text: linkText(link) },
           },
           TARGET_ORIGIN,
         );
@@ -293,7 +299,7 @@
     function describe(link) {
       return {
         url: link.href,
-        text: (link.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200),
+        text: linkText(link),
       };
     }
 

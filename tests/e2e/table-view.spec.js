@@ -329,7 +329,6 @@ test.describe('table view', () => {
   });
 
   test('the reading pane goes below the list, with a handle to resize it', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('webmail_layout_mode', 'classic'));
     await openTable(page);
     await chooseView(page, '[data-reader-pane="below"]');
     const list = page.getByTestId('message-list-pane');
@@ -354,6 +353,31 @@ test.describe('table view', () => {
       .toBe(Math.round(grown));
     await chooseView(page, '[data-reader-pane="right"]');
     await expect(handle).toHaveAttribute('aria-orientation', 'vertical');
+  });
+
+  test('the layout in Settings and the View menu are one choice, with a horizontal split', async ({
+    page,
+  }) => {
+    await openTable(page);
+    await page.goto('/mailbox/settings#appearance');
+    const option = (mode) => page.locator(`[data-layout-option="${mode}"] input`);
+    await expect(option('full')).toBeChecked();
+    await option('horizontal').check();
+    await page.goto('/mailbox');
+    await page.locator('[data-conversation-row]', { hasText: 'Banana' }).click();
+    const [l, r] = [
+      await page.getByTestId('message-list-pane').boundingBox(),
+      await page.getByTestId('reader-pane').boundingBox(),
+    ];
+    expect(r.y).toBeGreaterThan(l.y + l.height - 2);
+    await expect(page.getByTestId('pane-resizer')).toHaveAttribute(
+      'aria-orientation',
+      'horizontal',
+    );
+    // chosen in the menu, shown in Settings
+    await chooseView(page, '[data-reader-pane="right"]');
+    await page.goto('/mailbox/settings#appearance');
+    await expect(option('classic')).toBeChecked();
   });
 
   test('a column sorts the whole folder, not only the newest page', async ({ page }) => {

@@ -634,7 +634,11 @@ export function isDbUsingMainThread() {
 export function terminateDbWorker() {
   const hadWorker = teardownWorker();
   initialized = false;
-  initPromise = null;
+  // An init that has not started its worker yet stays the one init. In
+  // development it waits for the app to boot, and the boot's cleanup calls
+  // this: forgetting it let a second init start beside it, each made a worker,
+  // one stopped the other's, and the database fell back to the main thread.
+  if (hadWorker) initPromise = null;
   if (hadWorker) notifyWorkerChange();
 }
 

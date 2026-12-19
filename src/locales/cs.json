@@ -1245,7 +1245,9 @@
       "layout": {
         "full": "Celá obrazovka (doporučeno)",
         "classic": "Klasické zobrazení (svislé rozdělení)",
+        "horizontal": "Vodorovné zobrazení (vodorovné rozdělení)",
         "help": "Celá obrazovka: kompaktní rozvržení se čtečkou na celou obrazovku; Klasické: seznam zpráv a čtečka vedle sebe.",
+        "helpHorizontal": "Vodorovné: seznam zpráv nahoře, čtení pod ním.",
         "customizeTitle": "Přizpůsobit zobrazení zprávy",
         "customizeDescription": "Přizpůsobte tlačítka rychlých akcí zobrazená při prohlížení zprávy.",
         "customizePreviewNote": "Když je zapnutý náhled rozvržení, třípanelové zobrazení ukazuje první tři a ostatní ponechává v nabídce „…“ zprávy.",
@@ -3369,10 +3371,30 @@
           "cannotReply": "Na tuto zprávu nelze odpovědět.",
           "stillEncrypted": "Tato zpráva je stále zašifrovaná. Nejprve ji dešifrujte; asistent čte jen to, co jste dešifrovali.",
           "noTextYet": "Tato zpráva zatím nemá text, na který by šlo odpovědět. Počkejte, až se načte.",
-          "returnedNothing": "Model nic nevrátil. Zkuste to znovu."
+          "returnedNothing": "Model nic nevrátil. Zkuste to znovu.",
+          "returnedNothingOtherModel": "Model nic nevrátil. Zkuste to znovu nebo vyzkoušejte jiný model.",
+          "notStoredForSummary": "Tato zpráva ještě není uložena v tomto zařízení, takže ji nelze shrnout.",
+          "noSummary": "Model nevrátil žádné shrnutí. Zkuste to znovu nebo vyzkoušejte jiný model.",
+          "noSearch": "Model k tomu nenavrhl žádné hledání. Zkuste jiná slova.",
+          "writeFirst": "Nejdřív napište část zprávy."
         },
         "chat": {
-          "noTools": "Tento model nepodporuje nástroje, takže nemohu prohledávat schránku. Vyberte model s podporou nástrojů v Nastavení > Asistent AI."
+          "noTools": "Tento model nepodporuje nástroje, takže nemohu prohledávat schránku. Vyberte model s podporou nástrojů v Nastavení > Asistent AI.",
+          "couldNotFinish": "Hledání se mi nepodařilo dokončit. Zeptejte se znovu na něco užšího.",
+          "suggestIntro": "Navrhuji toto:",
+          "switchAccount": "K tomu přepněte na účet {account}.",
+          "noMoveFolder": "Není žádná složka, kam by je šlo přesunout.",
+          "nothingChanged": "Nic se nepodařilo změnit.",
+          "result": {
+            "archivedOne": "Archivováno: {count} zpráva",
+            "archivedMany": "Archivováno zpráv: {count}",
+            "movedOne": "Přesunuto do složky {folder}: {count} zpráva",
+            "movedMany": "Přesunuto do složky {folder}, zpráv: {count}",
+            "readOne": "Označeno jako přečtené: {count} zpráva",
+            "readMany": "Označeno jako přečtené, zpráv: {count}",
+            "allDone": "{changed}.",
+            "withFailed": "{changed}, nepodařilo se změnit: {failed}."
+          }
         },
         "voice": {
           "notAllowed": "Mikrofon je pro tuto aplikaci zablokován. Pro diktování ho povolte v prohlížeči.",
@@ -3389,6 +3411,17 @@
           "listedFolders": "Zobrazeny složky",
           "unknownTool": "Zkoušen neznámý nástroj",
           "proposedAction": "Navrhl změnu k potvrzení"
+        },
+        "catchUp": {
+          "groups": {
+            "reply": "Čeká na odpověď",
+            "fyi": "Dobré vědět",
+            "bulk": "Newslettery a oznámení"
+          },
+          "noSubject": "(bez předmětu)"
+        },
+        "compose": {
+          "insertedInstead": "Během psaní asistenta jste text změnili, takže jeho verze byla přidána, místo aby nahradila tu vaši"
         }
       },
       "aiProviders": {
@@ -3762,6 +3795,379 @@
         "serviceWorkerInactive": "Service worker ještě není aktivní. Načtěte stránku znovu a zkuste to znovu.",
         "noKey": "Tato sestavená verze nemá klíč Web Push.",
         "incompleteSubscription": "Prohlížeč vrátil neúplný odběr push."
+      }
+    },
+    "aiSettings": {
+      "title": "Asistent AI",
+      "genericError": "Něco se pokazilo. Zkuste to znovu.",
+      "modelsFoundOne": "Nalezen {count} model. Vyberte ho ze seznamu.",
+      "modelsFoundMany": "Nalezeno modelů: {count}. Vyberte jeden ze seznamu.",
+      "features": {
+        "summary": "Shrnutí a Co je nového",
+        "search": "Hledání vlastními slovy"
+      },
+      "featureHints": {
+        "compose": "Napište koncept podle zadání, začněte odpověď jedním kliknutím nebo označte text a nechte ho vylepšit, zkrátit, opravit, změnit jeho tón nebo ho přeložit. Každá změna se nejdřív zobrazí ve zprávě a zůstane jen tehdy, když ji přijmete.",
+        "chat": "Panel chatu, který umí prohledávat a číst poštu tohoto účtu uloženou v tomto zařízení a své odpovědi propojuje se zprávami, ze kterých vychází. Může navrhnout archivaci, přesunutí nebo označení zpráv jako přečtených; nic se nezmění, dokud to nepotvrdíte. Nemůže nic odeslat ani smazat.",
+        "summary": "Tlačítko Shrnout u zprávy, kterou právě čtete, a Co je nového v doručené poště, které seskupí vaši nepřečtenou poštu. Obojí se spustí, jen když na ně kliknete.",
+        "search": "Položte vyhledávacímu poli otázku, například „faktury od Acme za minulý měsíc“. Odešle se jen to, co jste napsali; převede se to na hledání, které vidíte a můžete upravit a které proběhne v aplikaci jako obvykle."
+      },
+      "keyHeldFor": "Uložený klíč byl zadán pro adresu {address} a na tuto adresu se neodesílá. Chcete-li ho nahradit, zadejte klíč tohoto poskytovatele.",
+      "keyStorageNote": "Uchovává se jen v tomto zařízení, šifrovaně, pokud je zapnutý Zámek aplikace, a odesílá se jen na adresu, pro kterou byl zadán.",
+      "typeModel": "Zadejte název modelu…",
+      "temperaturePlaceholder": "Výchozí hodnota poskytovatele",
+      "temperatureHint": "Nižší hodnota je předvídatelnější, vyšší pestřejší. Ponechte prázdné pro hodnotu poskytovatele; některé modely jinou odmítají.",
+      "maxTokensPlaceholder": "Bez omezení",
+      "maxTokensHint": "Token je zhruba tři čtvrtiny slova. Model, který před odpovědí přemýšlí, počítá i své přemýšlení, takže pole ponechte prázdné, pokud nejsou odpovědi příliš dlouhé."
+    },
+    "aiPanels": {
+      "common": {
+        "noSubject": "(bez předmětu)",
+        "dismiss": "Zavřít"
+      },
+      "tones": {
+        "friendly": "Přátelštěji",
+        "formal": "Formálněji",
+        "direct": "Příměji",
+        "confident": "Sebejistěji"
+      },
+      "chat": {
+        "suggest": {
+          "summarizeThread": "Shrň toto vlákno",
+          "whatWanted": "Co po mně tento e-mail chce?",
+          "findEarlier": "Najdi dřívější zprávy na toto téma",
+          "needsReply": "Na co musím odpovědět?",
+          "catchUp": "Shrň mi nepřečtenou poštu",
+          "findInvoices": "Najdi faktury z minulého měsíce"
+        },
+        "openSource": "Otevřít zdroj {ref}: {subject}",
+        "sourceFallback": "zpráva",
+        "actionArchiveOne": "Archivovat {count} zprávu",
+        "actionArchiveMany": "Archivovat zprávy ({count})",
+        "actionMoveOne": "Přesunout {count} zprávu do složky {folder}",
+        "actionMoveMany": "Přesunout zprávy ({count}) do složky {folder}",
+        "actionMarkReadOne": "Označit {count} zprávu jako přečtenou",
+        "actionMarkReadMany": "Označit zprávy ({count}) jako přečtené",
+        "confirmArchive": "Archivovat {count}",
+        "confirmMove": "Přesunout {count}",
+        "confirmMarkRead": "Označit {count}",
+        "notice": "Ptejte se na poštu účtu {account} uloženou v tomto zařízení. To, co asistent kvůli odpovědi čte, se odesílá do {destination}. Umí hledat a číst. Může navrhnout archivaci, přesunutí nebo označení zpráv jako přečtených, k čemuž dojde, jen když to potvrdíte; nemůže nic odeslat ani smazat.",
+        "sources": "Zdroje",
+        "suggestedChange": "Navrhovaná změna",
+        "andMore": "a další ({count})",
+        "nothingChangesUntil": "Nic se nezmění, dokud nestisknete tlačítko.",
+        "working": "Pracuje se…",
+        "cancelled": "Zrušeno. Nic se nezměnilo.",
+        "about": "Týká se:",
+        "removeFocus": "Neptat se na tuto zprávu",
+        "placeholderFocused": "Zeptejte se na tuto zprávu nebo na svou poštu"
+      },
+      "composeMenu": {
+        "rewriteSelection": "Přepsat výběr",
+        "promptRewrite": "Co se má ve vybraném textu změnit?",
+        "placeholderRewrite": "Například: udělej z toho krátký seznam",
+        "toneLabel": "Změnit tón",
+        "toneOption": "Tón…",
+        "translateLabel": "Přeložit",
+        "translateOption": "Přeložit…",
+        "tokens": "Do {destination} bude odesláno přibližně {count} tokenů.",
+        "whatToChange": "Co změnit",
+        "adjustPlaceholder": "Upravit: kratší, vřelejší…"
+      },
+      "catchUp": {
+        "title": "Co je nového",
+        "unreadNewest": "Nepřečtených: {count}, od nejnovějších",
+        "close": "Zavřít Co je nového",
+        "reading": "Čtou se předměty a náhledy…",
+        "empty": "V doručené poště v tomto zařízení není nic nepřečteného.",
+        "sortFailed": "Nepřečtenou poštu se nepodařilo roztřídit.",
+        "archivedOne": "Archivováno: {count} zpráva{failed}.",
+        "archivedMany": "Archivováno zpráv: {count}{failed}.",
+        "markedReadOne": "Označeno jako přečtené: {count} zpráva{failed}.",
+        "markedReadMany": "Označeno jako přečtené, zpráv: {count}{failed}.",
+        "failedSuffix": ", nezdařilo se: {count}",
+        "actionFailed": "To se nepovedlo. Zkuste to znovu."
+      },
+      "reviewBar": {
+        "groupLabel": "Asistent AI: zkontrolujte změnu. Ve zprávě se nic nezmění, dokud změnu neponecháte; klávesa Esc ji zahodí.",
+        "toDestination": "do {destination}",
+        "wordsOne": "{before} slovo → {after}",
+        "wordsMany": "Slov: {before} → {after}",
+        "changeLabel": "Změna",
+        "adjustPlaceholder": "např. ponech datum, zmiň přílohu",
+        "quick": {
+          "shorterStill": "Ještě kratší",
+          "shorter": "Kratší",
+          "warmer": "Vřelejší",
+          "moreFormal": "Formálnější"
+        }
+      },
+      "summary": {
+        "label": "Shrnutí konverzace vytvořené AI",
+        "title": "Shrnutí",
+        "messages": "Zpráv: {count}",
+        "hide": "Skrýt shrnutí",
+        "reading": "Čte se konverzace…",
+        "failed": "Tuto konverzaci se nepodařilo shrnout.",
+        "openSource": "Otevřít zprávu ({from}): {subject}",
+        "theSender": "odesílatel",
+        "noSubject": "bez předmětu",
+        "needsYou": "Čeká na vás",
+        "by": "do {date}",
+        "addToCalendar": "Přidat do kalendáře…",
+        "again": "Shrnout znovu",
+        "fromEmail": "Z e-mailu „{subject}“"
+      },
+      "subject": {
+        "suggest": "Navrhnout předmět",
+        "writing": "Píše se předmět…",
+        "use": "Použít"
+      },
+      "replyChips": {
+        "hint": "Začněte odpověď. Do AI se nic neodešle, dokud si nevyberete.",
+        "groupLabel": "Začít odpověď pomocí AI",
+        "somethingElse": "Něco jiného…",
+        "intents": {
+          "agree": "Souhlasit",
+          "decline": "Zdvořile odmítnout",
+          "details": "Požádat o podrobnosti",
+          "thanks": "Poděkovat"
+        }
+      },
+      "selectionMenu": {
+        "toolbarLabel": "Asistent AI pro vybraný text",
+        "fix": "Opravit",
+        "tone": "Tón ›",
+        "translate": "Přeložit ›",
+        "askAi": "Zeptat se AI…"
+      }
+    },
+    "tasksPage": {
+      "title": "Úkoly",
+      "listFallback": "Seznam",
+      "searchTasks": "Hledat úkoly",
+      "taskLists": "Seznamy úkolů",
+      "taskViews": "Zobrazení úkolů",
+      "lists": "Seznamy",
+      "list": "Seznam",
+      "allLists": "Všechny seznamy",
+      "listName": "Název seznamu",
+      "newListName": "Název nového seznamu",
+      "newList": "Nový seznam",
+      "quickAddPlaceholder": "Přidejte úkol: „Poslat prezentaci friday 3pm !high“",
+      "addATask": "Přidat úkol",
+      "addTask": "Přidat úkol",
+      "addsTo": "Přidá se do seznamu {list}. Stiskněte Enter.",
+      "loading": "Načítání úkolů…",
+      "todayHint": "Přidejte úkol nahoře nebo u e-mailu použijte „Přidat do úkolů“.",
+      "reopenTask": "Znovu otevřít: {title}",
+      "completeTask": "Dokončit: {title}",
+      "emailFallback": "E-mail",
+      "hasReminder": "Má připomenutí",
+      "repeats": "Opakuje se",
+      "taskDetails": "Podrobnosti úkolu",
+      "somethingWentWrong": "Něco se pokazilo.",
+      "nameRequired": "Dejte úkolu také název.",
+      "due": "Termín",
+      "noDate": "Bez data",
+      "views": {
+        "today": "Dnes",
+        "upcoming": "Nadcházející",
+        "all": "Všechny úkoly",
+        "email": "Z e-mailů",
+        "done": "Dokončené"
+      },
+      "viewsShort": {
+        "today": "Dnes",
+        "upcoming": "Nadcházející",
+        "all": "Vše",
+        "email": "Z e-mailů",
+        "done": "Hotovo"
+      },
+      "groups": {
+        "overdue": "Po termínu",
+        "today": "Dnes",
+        "tomorrow": "Zítra",
+        "week": "Příštích 7 dní",
+        "later": "Později",
+        "none": "Bez data",
+        "done": "Dokončené"
+      },
+      "empty": {
+        "noMatch": "Výrazu „{query}“ neodpovídají žádné úkoly.",
+        "today": "Dnes nemá nic termín.",
+        "email": "Zde se zobrazí úkoly vytvořené z e-mailu. Otevřete e-mail a zvolte „Přidat do úkolů“.",
+        "done": "Zde se zobrazí úkoly, které dokončíte.",
+        "upcoming": "Žádné úkoly s termínem.",
+        "none": "Zatím žádné úkoly."
+      },
+      "priorityLabel": {
+        "high": "vysoká priorita",
+        "medium": "střední priorita",
+        "low": "nízká priorita"
+      },
+      "priorityChip": {
+        "high": "Vysoká priorita",
+        "medium": "Střední priorita",
+        "low": "Nízká priorita"
+      },
+      "editor": {
+        "reopen": "Znovu otevřít",
+        "complete": "Dokončit",
+        "title": "Název",
+        "dueOn": "Termín",
+        "nextWeek": "Příští týden",
+        "dueDate": "Datum termínu",
+        "dueTime": "Čas termínu",
+        "reminder": "Připomenutí",
+        "reminders": {
+          "none": "Bez připomenutí",
+          "min10": "10 minut předem",
+          "min30": "30 minut předem",
+          "hour1": "1 hodinu předem",
+          "day1": "1 den předem",
+          "minutes": "{count} minut předem"
+        },
+        "reminderDayHint": "Pokud není nastaven čas, připomenutí se počítá zpětně od začátku daného dne.",
+        "priority": "Priorita",
+        "priorities": {
+          "none": "Žádná",
+          "low": "Nízká",
+          "medium": "Střední",
+          "high": "Vysoká"
+        },
+        "notes": "Poznámky",
+        "addNotes": "Přidat poznámky",
+        "fromEmail": "Z e-mailu",
+        "noSubject": "(bez předmětu)",
+        "openEmail": "Otevřít e-mail",
+        "repeatsHint": "Tento úkol se opakuje. Opakování změňte v aplikaci, ve které byl nastaven.",
+        "readOnly": "Tento seznam je s vámi sdílen jen pro čtení.",
+        "completedOn": "Dokončeno {date}",
+        "addedOn": "Přidáno {date}",
+        "deleted": "Úkol smazán.",
+        "emailNotOnDevice": "Tento e-mail v tomto zařízení není. Vyhledejte ho v poštovní schránce."
+      },
+      "add": {
+        "task": "Úkol",
+        "placeholder": "Co je potřeba udělat?",
+        "pickDate": "Vybrat datum",
+        "emailSays": "V e-mailu stojí „{phrase}“.",
+        "linkEmail": "Propojit s tímto e-mailem",
+        "archiveAfter": "Po přidání e-mail archivovat",
+        "adding": "Přidává se…",
+        "noList": "Zatím neexistuje žádný seznam úkolů. Zkuste to za chvíli znovu."
+      },
+      "strip": {
+        "changeFailed": "Úkol se nepodařilo změnit.",
+        "openInTasks": "Otevřít v Úkolech"
+      },
+      "errors": {
+        "noServer": "Tento účet nemá kalendářový server pro úkoly.",
+        "loadFailed": "Úkoly se nepodařilo načíst.",
+        "demo": "V ukázce nelze úkoly měnit.",
+        "noListToAdd": "Není žádný seznam, do kterého by šlo úkol přidat.",
+        "addFailed": "Úkol se nepodařilo přidat.",
+        "gone": "Tento úkol už neexistuje.",
+        "stillAdding": "Úkol se ještě přidává. Zkuste to za chvíli znovu.",
+        "saveFailed": "Úkol se nepodařilo uložit.",
+        "completeFailed": "Úkol se nepodařilo dokončit.",
+        "reopenFailed": "Úkol se nepodařilo znovu otevřít.",
+        "deleteFailed": "Úkol se nepodařilo smazat.",
+        "addListFailed": "Seznam se nepodařilo přidat."
+      }
+    },
+    "late2": {
+      "mailbox": {
+        "addedToTasks": "Úkol „{title}“ byl přidán do vašich úkolů.",
+        "noSubject": "(Bez předmětu)",
+        "sortTooltip": "Řazení: {label}",
+        "syncProgress": "{current} z {total} zpráv",
+        "catchMeUp": "Co je nového",
+        "summarizeWithAi": "Shrnout pomocí AI",
+        "addAsTask": "Přidat jako úkol",
+        "aiSearch": {
+          "aria": "Převést na hledání pomocí AI",
+          "tooltip": "Hledat pomocí AI (Ctrl+Enter). Odešle se jen to, co jste napsali.",
+          "asking": "Probíhá dotaz…",
+          "ask": "Zeptat se AI",
+          "searchFor": "Hledání pomocí AI: „{question}“",
+          "asTyped": "Hledat slova tak, jak byla napsána",
+          "hide": "Skrýt tuto poznámku",
+          "failed": "Nepodařilo se to převést na hledání."
+        }
+      },
+      "calendar": {
+        "invite": {
+          "invitedTo": "Jste zváni na:",
+          "when": "Kdy:",
+          "where": "Kde:",
+          "organizer": "Organizátor:",
+          "notes": "Poznámky:",
+          "attachmentNote": "Tato pozvánka obsahuje kalendářovou přílohu (.ics).",
+          "subject": "Pozvánka: {title}"
+        },
+        "untitledEvent": "Událost bez názvu",
+        "untitledTask": "Úkol bez názvu",
+        "eventReminder": "Připomenutí události",
+        "taskReminder": "Připomenutí úkolu",
+        "defaultTaskTitle": "Úkol",
+        "copyTitle": "{title} (kopie)"
+      },
+      "compose": {
+        "removeRecipient": "Odebrat {address}",
+        "removeAttachment": "Odebrat {name}"
+      }
+    },
+    "linkConfirm": {
+      "title": "Otevřít tento odkaz?",
+      "description": "Před otevřením zkontrolujte adresu.",
+      "mismatch": "Text odkazu uvádí {host}, ale odkaz vede na jiný web.",
+      "userinfo": "Web je část za znakem @, ne část před ním.",
+      "idn": "Tato adresa používá mezinárodní znaky, zde zobrazené v kódované podobě. Může napodobovat jiný web.",
+      "insecure": "Tento odkaz nepoužívá zabezpečené připojení (https).",
+      "copy": "Kopírovat odkaz",
+      "copied": "Odkaz zkopírován",
+      "open": "Otevřít",
+      "setting": "Potvrzovat otevírání odkazů",
+      "settingHelp": "Před otevřením odkazu ve zprávě zobrazí jeho celou adresu. Pomáhá odhalit phishing a zabránit nechtěnému otevření sledovacích odkazů.",
+      "settingOn": "Odkazy se před otevřením zeptají",
+      "settingOff": "Odkazy se otevřou hned",
+      "settingSaveFailed": "Nastavení potvrzování odkazů se nepodařilo uložit"
+    },
+    "searchUx": {
+      "editQuery": "Upravit hledání: {query}",
+      "clear": "Zrušit hledání"
+    },
+    "aiDock": {
+      "minimize": "Minimalizovat asistenta",
+      "layout": "Rozložení panelu",
+      "floating": "Plovoucí okno",
+      "docked": "Ukotvit vpravo",
+      "reset": "Obnovit polohu a velikost",
+      "dragHint": "Tažením přesunete. Dvojklikem obnovíte.",
+      "resize": "Změnit velikost asistenta",
+      "resizeDock": "Změnit velikost panelu asistenta",
+      "clearConfirm": "Vymazat tuto konverzaci? Nelze ji obnovit.",
+      "clearYes": "Vymazat",
+      "copy": "Kopírovat",
+      "copied": "Zkopírováno",
+      "copyCode": "Kopírovat kód",
+      "regenerate": "Vygenerovat znovu",
+      "latest": "Přejít na nejnovější",
+      "stopped": "Zastaveno.",
+      "stopAsking": "Přestat se ptát asistenta",
+      "aboutDraft": "váš koncept",
+      "aboutSelection": "vybraný text",
+      "askAbout": "Zeptat se raději na: {what}",
+      "insert": "Vložit do zprávy",
+      "inserted": "Vloženo",
+      "placeholderDraft": "Zeptejte se na svůj koncept",
+      "dropAbout": "Neptat se na toto",
+      "suggest": {
+        "reviewDraft": "Zkontroluj můj koncept",
+        "shortenDraft": "Zkrať můj koncept",
+        "explainSelection": "Vysvětli vybraný text"
       }
     }
   }

@@ -24,6 +24,7 @@
   } from '../../utils/ai/summary';
   import type { ChatSource } from '../../utils/ai/tools';
   import { openNotificationTarget } from '../../utils/notification-open';
+  import { i18n, t } from '../../utils/i18n';
 
   interface Props {
     account: string;
@@ -53,6 +54,8 @@
   let summary = $state.raw<ThreadSummary | null>(null);
   let error = $state('');
   let running = $state(false);
+  // Stopped by the user before it finished.
+  let stopped = $state(false);
   let controller: AbortController | null = null;
 
   const key = $derived(summaryKey(account, messageId, version));
@@ -62,6 +65,7 @@
     const request = new AbortController();
     controller = request;
     running = true;
+    stopped = false;
     error = '';
     summary = null;
     try {
@@ -78,13 +82,20 @@
       summary = result;
     } catch (err) {
       if (controller !== request || isAiAbort(err)) return;
-      error = err instanceof AiError ? err.message : 'Could not summarize this conversation.';
+      error = err instanceof AiError ? err.message : i18n.t('ui.aiPanels.summary.failed');
     } finally {
       if (controller === request) {
         controller = null;
         running = false;
       }
     }
+  };
+
+  const stop = () => {
+    controller?.abort();
+    controller = null;
+    running = false;
+    stopped = true;
   };
 
   // A summary belongs to one conversation: another one, or Hide, stops it.
@@ -128,7 +139,9 @@
     calendarDraft.set({
       title: text.slice(0, 200),
       start: due,
-      description: subject ? `From the email "${subject.slice(0, 200)}"` : '',
+      description: subject
+        ? i18n.t('ui.aiPanels.summary.fromEmail', { subject: subject.slice(0, 200) })
+        : '',
       at: Date.now(),
     });
     navigate('/calendar');
@@ -138,14 +151,16 @@
 {#if open}
   <section
     class="mb-3 flex flex-col gap-3 border border-border bg-background p-4 text-sm"
-    aria-label="AI summary of the conversation"
+    aria-label={$t('ui.aiPanels.summary.label')}
     data-testid="ai-summary"
   >
     <div class="flex items-center gap-2">
       <Sparkles class="h-4 w-4 shrink-0 text-fg-link" aria-hidden="true" />
       <h2 class="text-sm font-semibold">
-        Summary{#if summary && summary.count > 1}
-          <span class="font-normal text-muted-foreground"> · {summary.count} messages</span>{/if}
+        {$t('ui.aiPanels.summary.title')}{#if summary && summary.count > 1}
+          <span class="font-normal text-muted-foreground">
+            · {$t('ui.aiPanels.summary.messages', { count: summary.count })}
+          </span>{/if}
       </h2>
       <span class="flex-1"></span>
       <span class="hidden text-xs text-muted-foreground sm:inline">
@@ -155,7 +170,7 @@
         variant="ghost"
         size="icon"
         class="h-7 w-7"
-        aria-label="Hide the summary"
+        aria-label={$t('ui.aiPanels.summary.hide')}
         onclick={onClose}
         data-testid="ai-summary-close"
       >
@@ -164,13 +179,25 @@
     </div>
 
     {#if running}
-      <p class="text-muted-foreground" role="status" aria-live="polite">
-        Reading the conversation…
-      </p>
+      <div class="flex flex-wrap items-center gap-2">
+        <p class="flex-1 text-muted-foreground" role="status" aria-live="polite">
+          {$t('ui.aiPanels.summary.reading')}
+        </p>
+        <Button size="sm" variant="destructive" onclick={stop} data-testid="ai-summary-stop">
+          {$t('ui.cards.aiChat.stop')}
+        </Button>
+      </div>
+    {:else if stopped}
+      <div class="flex flex-wrap items-center gap-2">
+        <p class="flex-1 text-muted-foreground" role="status" data-testid="ai-summary-stopped">
+          {$t('ui.aiDock.stopped')}
+        </p>
+        <Button size="sm" variant="outline" onclick={run}>{$t('ui.aiPanels.summary.again')}</Button>
+      </div>
     {:else if error}
       <div class="flex flex-wrap items-center gap-2">
         <p class="flex-1 text-destructive" role="alert" data-testid="ai-summary-error">{error}</p>
-        <Button size="sm" variant="outline" onclick={run}>Try again</Button>
+        <Button size="sm" variant="outline" onclick={run}>{$t('common.tryAgain')}</Button>
       </div>
     {:else if summary}
       {#if summary.points.length}
@@ -185,7 +212,10 @@
                 <button
                   type="button"
                   class="fe-cite"
-                  aria-label={`Open the message from ${source.from || 'the sender'}: ${source.subject || 'no subject'}`}
+                  aria-label={$t('ui.aiPanels.summary.openSource', {
+                    from: source.from || $t('ui.aiPanels.summary.theSender'),
+                    subject: source.subject || $t('ui.aiPanels.summary.noSubject'),
+                  })}
                   title={`${source.from} · ${source.subject}`}
                   onclick={() => openSource(source)}
                 >
@@ -199,13 +229,13 @@
       {#if summary.needs.length}
         <div class="flex flex-col gap-2 border-t border-border pt-3" data-testid="ai-summary-needs">
           <h3 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Needs you
+            {$t('ui.aiPanels.summary.needsYou')}
           </h3>
           {#each summary.needs as need, index (index)}
             <div class="flex flex-wrap items-center gap-2">
               <span class="min-w-[12rem] flex-1">
                 {need.text}{#if need.due}{' · '}<span class="font-medium">
-                    by {dueText(need.due)}
+                    {$t('ui.aiPanels.summary.by', { date: dueText(need.due) })}
                   </span>{/if}
               </span>
               {#if need.due}
@@ -215,7 +245,7 @@
                   onclick={() => addToCalendar(need.text, need.due!)}
                   data-testid="ai-summary-calendar"
                 >
-                  Add to calendar…
+                  {$t('ui.aiPanels.summary.addToCalendar')}
                 </Button>
               {/if}
             </div>
@@ -224,7 +254,9 @@
       {/if}
       <div class="flex flex-wrap gap-2">
         <Button size="sm" onclick={onReply} data-testid="ai-summary-reply">{replyLabel}</Button>
-        <Button size="sm" variant="ghost" onclick={run}>Summarize again</Button>
+        <Button size="sm" variant="ghost" onclick={run}>
+          {$t('ui.aiPanels.summary.again')}
+        </Button>
       </div>
     {/if}
   </section>

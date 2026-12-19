@@ -1245,7 +1245,9 @@
       "layout": {
         "full": "Full Screen (Recommended)",
         "classic": "Classic View (vertical split)",
+        "horizontal": "Horizontal View (horizontal split)",
         "help": "Full Screen: compact layout with full-screen reader; Classic: side-by-side message list and reader.",
+        "helpHorizontal": "Horizontal: message list on top, reader below it.",
         "customizeTitle": "Customize message view",
         "customizeDescription": "Customize the quick action buttons that appear when viewing a message.",
         "customizePreviewNote": "With the layout preview on, the three-pane view shows the first three and keeps the rest in the message's \"…\" menu.",
@@ -3369,10 +3371,30 @@
           "cannotReply": "This message cannot be replied to.",
           "stillEncrypted": "This message is still encrypted. Decrypt it first; the assistant only reads what you have decrypted.",
           "noTextYet": "This message has no text to answer yet. Wait for it to load.",
-          "returnedNothing": "The model returned nothing. Try again."
+          "returnedNothing": "The model returned nothing. Try again.",
+          "returnedNothingOtherModel": "The model returned nothing. Try again, or try another model.",
+          "notStoredForSummary": "This message is not stored on this device yet, so it cannot be summarized.",
+          "noSummary": "The model returned no summary. Try again, or try another model.",
+          "noSearch": "The model gave no search for that. Try other words.",
+          "writeFirst": "Write some of the message first."
         },
         "chat": {
-          "noTools": "This model cannot use tools, so I cannot look in the mailbox. Choose a model with tool support in Settings > AI Assistant."
+          "noTools": "This model cannot use tools, so I cannot look in the mailbox. Choose a model with tool support in Settings > AI Assistant.",
+          "couldNotFinish": "I could not finish looking this up. Ask again about something narrower.",
+          "suggestIntro": "Here is what I suggest:",
+          "switchAccount": "Switch to {account} to do this.",
+          "noMoveFolder": "There is no folder to move them to.",
+          "nothingChanged": "Nothing could be changed.",
+          "result": {
+            "archivedOne": "Archived: {count} message",
+            "archivedMany": "Archived: {count} messages",
+            "movedOne": "Moved to {folder}: {count} message",
+            "movedMany": "Moved to {folder}: {count} messages",
+            "readOne": "Marked as read: {count} message",
+            "readMany": "Marked as read: {count} messages",
+            "allDone": "{changed}.",
+            "withFailed": "{changed}, {failed} could not be changed."
+          }
         },
         "voice": {
           "notAllowed": "The microphone is blocked for this app. Allow it in the browser to dictate.",
@@ -3389,6 +3411,17 @@
           "listedFolders": "Listed folders",
           "unknownTool": "Tried an unknown tool",
           "proposedAction": "Suggested a change for you to confirm"
+        },
+        "catchUp": {
+          "groups": {
+            "reply": "Needs a reply",
+            "fyi": "Worth knowing",
+            "bulk": "Newsletters and notifications"
+          },
+          "noSubject": "(no subject)"
+        },
+        "compose": {
+          "insertedInstead": "You changed that text while the assistant was writing, so its version was added instead of replacing yours"
         }
       },
       "aiProviders": {
@@ -3762,6 +3795,379 @@
         "serviceWorkerInactive": "The service worker is not active yet. Reload the page and try again.",
         "noKey": "This build has no Web Push key.",
         "incompleteSubscription": "The browser returned an incomplete push subscription."
+      }
+    },
+    "aiSettings": {
+      "title": "AI Assistant",
+      "genericError": "Something went wrong. Try again.",
+      "modelsFoundOne": "{count} model found. Choose one from the list.",
+      "modelsFoundMany": "{count} models found. Choose one from the list.",
+      "features": {
+        "summary": "Summaries and Catch me up",
+        "search": "Search in plain words"
+      },
+      "featureHints": {
+        "compose": "Draft from a prompt, start a reply in one click, or select text to improve, shorten, fix, change the tone or translate it. Every change is shown in the message first and kept only when you accept it.",
+        "chat": "A chat panel that can search and read the mail of this account that is stored on this device, and links its answers to the messages they come from. It can suggest archiving, moving or marking messages as read; nothing changes until you confirm. It cannot send or delete anything.",
+        "summary": "A Summarize button on the message you are reading, and Catch me up on the inbox, which groups your unread mail. Each runs only when you press it.",
+        "search": "Ask the search box a question such as \"invoices from Acme last month\". Only what you typed is sent; it is turned into a search you can see and edit, which runs in the app as usual."
+      },
+      "keyHeldFor": "The saved key was entered for {address} and is not sent to this address. Enter this provider's key to replace it.",
+      "keyStorageNote": "It is kept on this device only, encrypted when App Lock is on, and sent only to the address it was entered for.",
+      "typeModel": "Type a model name…",
+      "temperaturePlaceholder": "Provider's default",
+      "temperatureHint": "Lower is more predictable, higher more varied. Leave empty for the provider's own; some models refuse any other.",
+      "maxTokensPlaceholder": "No limit",
+      "maxTokensHint": "A token is about three quarters of a word. A model that thinks before it answers counts its thinking too, so leave this empty unless answers run long."
+    },
+    "aiPanels": {
+      "common": {
+        "noSubject": "(no subject)",
+        "dismiss": "Dismiss"
+      },
+      "tones": {
+        "friendly": "Friendlier",
+        "formal": "More formal",
+        "direct": "More direct",
+        "confident": "More confident"
+      },
+      "chat": {
+        "suggest": {
+          "summarizeThread": "Summarize this thread",
+          "whatWanted": "What does this email want from me?",
+          "findEarlier": "Find earlier messages about this",
+          "needsReply": "What needs a reply from me?",
+          "catchUp": "Catch me up on unread mail",
+          "findInvoices": "Find invoices from last month"
+        },
+        "openSource": "Open source {ref}: {subject}",
+        "sourceFallback": "message",
+        "actionArchiveOne": "Archive {count} message",
+        "actionArchiveMany": "Archive {count} messages",
+        "actionMoveOne": "Move {count} message to {folder}",
+        "actionMoveMany": "Move {count} messages to {folder}",
+        "actionMarkReadOne": "Mark {count} message as read",
+        "actionMarkReadMany": "Mark {count} messages as read",
+        "confirmArchive": "Archive {count}",
+        "confirmMove": "Move {count}",
+        "confirmMarkRead": "Mark {count}",
+        "notice": "Ask about the mail of {account} that is stored on this device. What the assistant reads to answer is sent to {destination}. It can search and read. It can suggest archiving, moving or marking messages as read, which happens only when you confirm; it cannot send or delete anything.",
+        "sources": "Sources",
+        "suggestedChange": "Suggested change",
+        "andMore": "and {count} more",
+        "nothingChangesUntil": "Nothing changes until you press the button.",
+        "working": "Working…",
+        "cancelled": "Cancelled. Nothing was changed.",
+        "about": "About:",
+        "removeFocus": "Do not ask about this message",
+        "placeholderFocused": "Ask about this message or your mail"
+      },
+      "composeMenu": {
+        "rewriteSelection": "Rewrite selection",
+        "promptRewrite": "What should change in the selected text?",
+        "placeholderRewrite": "For example: turn this into a short list",
+        "toneLabel": "Change the tone",
+        "toneOption": "Tone…",
+        "translateLabel": "Translate",
+        "translateOption": "Translate…",
+        "tokens": "About {count} tokens will be sent to {destination}.",
+        "whatToChange": "What to change",
+        "adjustPlaceholder": "Change it: shorter, warmer…"
+      },
+      "catchUp": {
+        "title": "Catch me up",
+        "unreadNewest": "{count} unread, newest first",
+        "close": "Close Catch me up",
+        "reading": "Reading subjects and previews…",
+        "empty": "Nothing unread in the inbox on this device.",
+        "sortFailed": "Could not sort your unread mail.",
+        "archivedOne": "Archived: {count} message{failed}.",
+        "archivedMany": "Archived: {count} messages{failed}.",
+        "markedReadOne": "Marked as read: {count} message{failed}.",
+        "markedReadMany": "Marked as read: {count} messages{failed}.",
+        "failedSuffix": ", {count} failed",
+        "actionFailed": "That did not work. Try again."
+      },
+      "reviewBar": {
+        "groupLabel": "AI Assistant: review the change. Nothing in the message changes until you keep it; Esc discards it.",
+        "toDestination": "to {destination}",
+        "wordsOne": "{before} word → {after}",
+        "wordsMany": "{before} words → {after}",
+        "changeLabel": "Change",
+        "adjustPlaceholder": "e.g. keep the date, mention the attachment",
+        "quick": {
+          "shorterStill": "Shorter still",
+          "shorter": "Shorter",
+          "warmer": "Warmer",
+          "moreFormal": "More formal"
+        }
+      },
+      "summary": {
+        "label": "AI summary of the conversation",
+        "title": "Summary",
+        "messages": "{count} messages",
+        "hide": "Hide the summary",
+        "reading": "Reading the conversation…",
+        "failed": "Could not summarize this conversation.",
+        "openSource": "Open the message from {from}: {subject}",
+        "theSender": "the sender",
+        "noSubject": "no subject",
+        "needsYou": "Needs you",
+        "by": "by {date}",
+        "addToCalendar": "Add to calendar…",
+        "again": "Summarize again",
+        "fromEmail": "From the email \"{subject}\""
+      },
+      "subject": {
+        "suggest": "Suggest a subject",
+        "writing": "Writing a subject…",
+        "use": "Use"
+      },
+      "replyChips": {
+        "hint": "Start a reply. Nothing is sent to the AI until you pick one.",
+        "groupLabel": "Start a reply with AI",
+        "somethingElse": "Something else…",
+        "intents": {
+          "agree": "Agree",
+          "decline": "Decline politely",
+          "details": "Ask for details",
+          "thanks": "Say thanks"
+        }
+      },
+      "selectionMenu": {
+        "toolbarLabel": "AI Assistant on the selected text",
+        "fix": "Fix",
+        "tone": "Tone ›",
+        "translate": "Translate ›",
+        "askAi": "Ask AI…"
+      }
+    },
+    "tasksPage": {
+      "title": "Tasks",
+      "listFallback": "List",
+      "searchTasks": "Search tasks",
+      "taskLists": "Task lists",
+      "taskViews": "Task views",
+      "lists": "Lists",
+      "list": "List",
+      "allLists": "All lists",
+      "listName": "List name",
+      "newListName": "New list name",
+      "newList": "New list",
+      "quickAddPlaceholder": "Add a task: “Send the deck friday 3pm !high”",
+      "addATask": "Add a task",
+      "addTask": "Add task",
+      "addsTo": "Adds to {list}. Press Enter.",
+      "loading": "Loading tasks…",
+      "todayHint": "Add a task above, or use “Add to tasks” on an email.",
+      "reopenTask": "Reopen {title}",
+      "completeTask": "Complete {title}",
+      "emailFallback": "Email",
+      "hasReminder": "Has a reminder",
+      "repeats": "Repeats",
+      "taskDetails": "Task details",
+      "somethingWentWrong": "Something went wrong.",
+      "nameRequired": "Give the task a name as well.",
+      "due": "Due",
+      "noDate": "No date",
+      "views": {
+        "today": "Today",
+        "upcoming": "Upcoming",
+        "all": "All tasks",
+        "email": "From email",
+        "done": "Completed"
+      },
+      "viewsShort": {
+        "today": "Today",
+        "upcoming": "Upcoming",
+        "all": "All",
+        "email": "From email",
+        "done": "Done"
+      },
+      "groups": {
+        "overdue": "Overdue",
+        "today": "Today",
+        "tomorrow": "Tomorrow",
+        "week": "Next 7 days",
+        "later": "Later",
+        "none": "No date",
+        "done": "Completed"
+      },
+      "empty": {
+        "noMatch": "No tasks match “{query}”.",
+        "today": "Nothing due today.",
+        "email": "Tasks made from an email show here. Open an email and choose “Add to tasks”.",
+        "done": "Tasks you complete show here.",
+        "upcoming": "No tasks with a due date.",
+        "none": "No tasks yet."
+      },
+      "priorityLabel": {
+        "high": "high priority",
+        "medium": "medium priority",
+        "low": "low priority"
+      },
+      "priorityChip": {
+        "high": "High priority",
+        "medium": "Medium priority",
+        "low": "Low priority"
+      },
+      "editor": {
+        "reopen": "Reopen",
+        "complete": "Complete",
+        "title": "Title",
+        "dueOn": "Due on",
+        "nextWeek": "Next week",
+        "dueDate": "Due date",
+        "dueTime": "Due time",
+        "reminder": "Reminder",
+        "reminders": {
+          "none": "No reminder",
+          "min10": "10 minutes before",
+          "min30": "30 minutes before",
+          "hour1": "1 hour before",
+          "day1": "1 day before",
+          "minutes": "{count} minutes before"
+        },
+        "reminderDayHint": "With no time set, the reminder counts back from the start of that day.",
+        "priority": "Priority",
+        "priorities": {
+          "none": "None",
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        },
+        "notes": "Notes",
+        "addNotes": "Add notes",
+        "fromEmail": "From an email",
+        "noSubject": "(no subject)",
+        "openEmail": "Open email",
+        "repeatsHint": "This task repeats. Change how it repeats in the app that set it up.",
+        "readOnly": "This list is shared with you to read only.",
+        "completedOn": "Completed {date}",
+        "addedOn": "Added {date}",
+        "deleted": "Task deleted.",
+        "emailNotOnDevice": "That email is not on this device. Search the mailbox for it."
+      },
+      "add": {
+        "task": "Task",
+        "placeholder": "What needs doing?",
+        "pickDate": "Pick a date",
+        "emailSays": "The email says “{phrase}”.",
+        "linkEmail": "Link to this email",
+        "archiveAfter": "Archive the email after adding",
+        "adding": "Adding…",
+        "noList": "There is no task list yet. Try again in a moment."
+      },
+      "strip": {
+        "changeFailed": "Could not change the task.",
+        "openInTasks": "Open in Tasks"
+      },
+      "errors": {
+        "noServer": "This account has no calendar server for tasks.",
+        "loadFailed": "Could not load your tasks.",
+        "demo": "Tasks cannot be changed in the demo.",
+        "noListToAdd": "There is no list to add the task to.",
+        "addFailed": "Could not add the task.",
+        "gone": "That task is gone.",
+        "stillAdding": "The task is still being added. Try again in a moment.",
+        "saveFailed": "Could not save the task.",
+        "completeFailed": "Could not complete the task.",
+        "reopenFailed": "Could not reopen the task.",
+        "deleteFailed": "Could not delete the task.",
+        "addListFailed": "Could not add the list."
+      }
+    },
+    "late2": {
+      "mailbox": {
+        "addedToTasks": "Added “{title}” to your tasks.",
+        "noSubject": "(No Subject)",
+        "sortTooltip": "Sort: {label}",
+        "syncProgress": "{current} of {total} messages",
+        "catchMeUp": "Catch me up",
+        "summarizeWithAi": "Summarize with AI",
+        "addAsTask": "Add as task",
+        "aiSearch": {
+          "aria": "Turn this into a search with AI",
+          "tooltip": "Search with AI (Ctrl+Enter). Only what you typed is sent.",
+          "asking": "Asking…",
+          "ask": "Ask AI",
+          "searchFor": "AI search for \"{question}\"",
+          "asTyped": "Search words as typed",
+          "hide": "Hide this note",
+          "failed": "Could not turn that into a search."
+        }
+      },
+      "calendar": {
+        "invite": {
+          "invitedTo": "You are invited to:",
+          "when": "When:",
+          "where": "Where:",
+          "organizer": "Organizer:",
+          "notes": "Notes:",
+          "attachmentNote": "This invite includes a calendar attachment (.ics).",
+          "subject": "Invitation: {title}"
+        },
+        "untitledEvent": "Untitled Event",
+        "untitledTask": "Untitled Task",
+        "eventReminder": "Event reminder",
+        "taskReminder": "Task reminder",
+        "defaultTaskTitle": "Task",
+        "copyTitle": "{title} (Copy)"
+      },
+      "compose": {
+        "removeRecipient": "Remove {address}",
+        "removeAttachment": "Remove {name}"
+      }
+    },
+    "linkConfirm": {
+      "title": "Open this link?",
+      "description": "Check the address before you open it.",
+      "mismatch": "The link's text says {host}, but it goes to a different site.",
+      "userinfo": "The site is the part after the @ sign, not the part before it.",
+      "idn": "This address uses international characters, shown here in encoded form. It may imitate another site.",
+      "insecure": "This link does not use a secure (https) connection.",
+      "copy": "Copy link",
+      "copied": "Link copied",
+      "open": "Open",
+      "setting": "Confirm before opening links",
+      "settingHelp": "Shows the full address of a link in a message before it opens. Helps you spot phishing and avoid opening tracking links by accident.",
+      "settingOn": "Links will ask before they open",
+      "settingOff": "Links will open right away",
+      "settingSaveFailed": "Failed to update link confirmation setting"
+    },
+    "searchUx": {
+      "editQuery": "Edit search: {query}",
+      "clear": "Clear search"
+    },
+    "aiDock": {
+      "minimize": "Minimize the assistant",
+      "layout": "Panel layout",
+      "floating": "Floating window",
+      "docked": "Dock to the right",
+      "reset": "Reset position and size",
+      "dragHint": "Drag to move. Double-click to reset.",
+      "resize": "Resize the assistant",
+      "resizeDock": "Resize the assistant panel",
+      "clearConfirm": "Clear this conversation? It cannot be brought back.",
+      "clearYes": "Clear",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyCode": "Copy code",
+      "regenerate": "Regenerate",
+      "latest": "Jump to latest",
+      "stopped": "Stopped.",
+      "stopAsking": "Stop asking the assistant",
+      "aboutDraft": "your draft",
+      "aboutSelection": "the selected text",
+      "askAbout": "Ask about {what} instead",
+      "insert": "Insert into message",
+      "inserted": "Inserted",
+      "placeholderDraft": "Ask about your draft",
+      "dropAbout": "Do not ask about this",
+      "suggest": {
+        "reviewDraft": "Review my draft",
+        "shortenDraft": "Make my draft shorter",
+        "explainSelection": "Explain the selected text"
       }
     }
   }

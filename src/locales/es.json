@@ -1245,7 +1245,9 @@
       "layout": {
         "full": "Pantalla completa (recomendado)",
         "classic": "Vista clásica (división vertical)",
+        "horizontal": "Vista horizontal (división horizontal)",
         "help": "Pantalla completa: diseño compacto con lector a pantalla completa; Clásica: lista de mensajes y lector lado a lado.",
+        "helpHorizontal": "Horizontal: lista de mensajes arriba, lector debajo.",
         "customizeTitle": "Personalizar la vista de mensajes",
         "customizeDescription": "Personaliza los botones de acción rápida que aparecen al ver un mensaje.",
         "customizePreviewNote": "Con la vista previa del diseño activada, la vista de tres paneles muestra los tres primeros y deja el resto en el menú «…» del mensaje.",
@@ -3369,10 +3371,30 @@
           "cannotReply": "Este mensaje no se puede responder.",
           "stillEncrypted": "Este mensaje sigue cifrado. Descífralo primero; el asistente solo lee lo que has descifrado.",
           "noTextYet": "Este mensaje aún no tiene texto al que responder. Espera a que se cargue.",
-          "returnedNothing": "El modelo no devolvió nada. Inténtalo de nuevo."
+          "returnedNothing": "El modelo no devolvió nada. Inténtalo de nuevo.",
+          "returnedNothingOtherModel": "El modelo no devolvió nada. Vuelve a intentarlo o prueba con otro modelo.",
+          "notStoredForSummary": "Este mensaje aún no está guardado en este dispositivo, así que no se puede resumir.",
+          "noSummary": "El modelo no devolvió ningún resumen. Vuelve a intentarlo o prueba con otro modelo.",
+          "noSearch": "El modelo no propuso ninguna búsqueda para eso. Prueba con otras palabras.",
+          "writeFirst": "Escribe primero parte del mensaje."
         },
         "chat": {
-          "noTools": "Este modelo no puede usar herramientas, así que no puedo consultar el buzón. Elige un modelo compatible con herramientas en Configuración > Asistente de IA."
+          "noTools": "Este modelo no puede usar herramientas, así que no puedo consultar el buzón. Elige un modelo compatible con herramientas en Configuración > Asistente de IA.",
+          "couldNotFinish": "No pude terminar de buscarlo. Vuelve a preguntar algo más concreto.",
+          "suggestIntro": "Esto es lo que sugiero:",
+          "switchAccount": "Cambia a {account} para hacer esto.",
+          "noMoveFolder": "No hay ninguna carpeta a la que moverlos.",
+          "nothingChanged": "No se pudo cambiar nada.",
+          "result": {
+            "archivedOne": "Archivado: {count} mensaje",
+            "archivedMany": "Archivados: {count} mensajes",
+            "movedOne": "Movido a {folder}: {count} mensaje",
+            "movedMany": "Movidos a {folder}: {count} mensajes",
+            "readOne": "Marcado como leído: {count} mensaje",
+            "readMany": "Marcados como leídos: {count} mensajes",
+            "allDone": "{changed}.",
+            "withFailed": "{changed}; {failed} no se pudieron cambiar."
+          }
         },
         "voice": {
           "notAllowed": "El micrófono está bloqueado para esta aplicación. Permítelo en el navegador para dictar.",
@@ -3389,6 +3411,17 @@
           "listedFolders": "Lista de carpetas",
           "unknownTool": "Intento de usar una herramienta desconocida",
           "proposedAction": "Sugirió un cambio para que lo confirmes"
+        },
+        "catchUp": {
+          "groups": {
+            "reply": "Requiere respuesta",
+            "fyi": "Conviene saberlo",
+            "bulk": "Boletines y notificaciones"
+          },
+          "noSubject": "(sin asunto)"
+        },
+        "compose": {
+          "insertedInstead": "Cambiaste ese texto mientras el asistente escribía, así que su versión se añadió en lugar de sustituir la tuya"
         }
       },
       "aiProviders": {
@@ -3762,6 +3795,379 @@
         "serviceWorkerInactive": "El service worker todavía no está activo. Recarga la página e inténtalo de nuevo.",
         "noKey": "Esta compilación no tiene clave de Web Push.",
         "incompleteSubscription": "El navegador devolvió una suscripción push incompleta."
+      }
+    },
+    "aiSettings": {
+      "title": "Asistente de IA",
+      "genericError": "Algo salió mal. Vuelve a intentarlo.",
+      "modelsFoundOne": "Se encontró {count} modelo. Elige uno de la lista.",
+      "modelsFoundMany": "Se encontraron {count} modelos. Elige uno de la lista.",
+      "features": {
+        "summary": "Resúmenes y Ponme al día",
+        "search": "Búsqueda con tus propias palabras"
+      },
+      "featureHints": {
+        "compose": "Redacta a partir de una indicación, empieza una respuesta con un clic o selecciona texto para mejorarlo, acortarlo, corregirlo, cambiarle el tono o traducirlo. Cada cambio se muestra primero en el mensaje y solo se conserva si lo aceptas.",
+        "chat": "Un panel de chat que puede buscar y leer el correo de esta cuenta guardado en este dispositivo, y que enlaza sus respuestas con los mensajes de los que proceden. Puede sugerir archivar, mover o marcar mensajes como leídos; nada cambia hasta que lo confirmas. No puede enviar ni eliminar nada.",
+        "summary": "Un botón Resumir en el mensaje que estás leyendo, y Ponme al día en la bandeja de entrada, que agrupa tu correo no leído. Cada uno se ejecuta solo cuando lo pulsas.",
+        "search": "Hazle una pregunta al cuadro de búsqueda, como «facturas de Acme del mes pasado». Solo se envía lo que has escrito; se convierte en una búsqueda que puedes ver y editar, y que se ejecuta en la app como siempre."
+      },
+      "keyHeldFor": "La clave guardada se introdujo para {address} y no se envía a esta dirección. Introduce la clave de este proveedor para sustituirla.",
+      "keyStorageNote": "Se guarda solo en este dispositivo, cifrada cuando el Bloqueo de la app está activado, y solo se envía a la dirección para la que se introdujo.",
+      "typeModel": "Escribe el nombre de un modelo…",
+      "temperaturePlaceholder": "Valor predeterminado del proveedor",
+      "temperatureHint": "Más baja es más predecible; más alta, más variada. Déjala vacía para usar la del proveedor; algunos modelos rechazan cualquier otra.",
+      "maxTokensPlaceholder": "Sin límite",
+      "maxTokensHint": "Un token equivale a unas tres cuartas partes de una palabra. Un modelo que piensa antes de responder también cuenta lo que piensa, así que déjalo vacío salvo que las respuestas se alarguen demasiado."
+    },
+    "aiPanels": {
+      "common": {
+        "noSubject": "(sin asunto)",
+        "dismiss": "Descartar"
+      },
+      "tones": {
+        "friendly": "Más cercano",
+        "formal": "Más formal",
+        "direct": "Más directo",
+        "confident": "Más seguro"
+      },
+      "chat": {
+        "suggest": {
+          "summarizeThread": "Resume esta conversación",
+          "whatWanted": "¿Qué quiere de mí este correo?",
+          "findEarlier": "Busca mensajes anteriores sobre esto",
+          "needsReply": "¿Qué necesita una respuesta mía?",
+          "catchUp": "Ponme al día con el correo no leído",
+          "findInvoices": "Busca las facturas del mes pasado"
+        },
+        "openSource": "Abrir la fuente {ref}: {subject}",
+        "sourceFallback": "mensaje",
+        "actionArchiveOne": "Archivar {count} mensaje",
+        "actionArchiveMany": "Archivar {count} mensajes",
+        "actionMoveOne": "Mover {count} mensaje a {folder}",
+        "actionMoveMany": "Mover {count} mensajes a {folder}",
+        "actionMarkReadOne": "Marcar {count} mensaje como leído",
+        "actionMarkReadMany": "Marcar {count} mensajes como leídos",
+        "confirmArchive": "Archivar {count}",
+        "confirmMove": "Mover {count}",
+        "confirmMarkRead": "Marcar {count}",
+        "notice": "Pregunta sobre el correo de {account} guardado en este dispositivo. Lo que el asistente lee para responder se envía a {destination}. Puede buscar y leer. Puede sugerir archivar, mover o marcar mensajes como leídos, lo que solo ocurre cuando lo confirmas; no puede enviar ni eliminar nada.",
+        "sources": "Fuentes",
+        "suggestedChange": "Cambio sugerido",
+        "andMore": "y {count} más",
+        "nothingChangesUntil": "Nada cambia hasta que pulses el botón.",
+        "working": "Trabajando…",
+        "cancelled": "Cancelado. No se cambió nada.",
+        "about": "Sobre:",
+        "removeFocus": "No preguntar sobre este mensaje",
+        "placeholderFocused": "Pregunta sobre este mensaje o tu correo"
+      },
+      "composeMenu": {
+        "rewriteSelection": "Reescribir la selección",
+        "promptRewrite": "¿Qué debería cambiar en el texto seleccionado?",
+        "placeholderRewrite": "Por ejemplo: conviértelo en una lista corta",
+        "toneLabel": "Cambiar el tono",
+        "toneOption": "Tono…",
+        "translateLabel": "Traducir",
+        "translateOption": "Traducir…",
+        "tokens": "Se enviarán unos {count} tokens a {destination}.",
+        "whatToChange": "Qué cambiar",
+        "adjustPlaceholder": "Cámbialo: más corto, más cálido…"
+      },
+      "catchUp": {
+        "title": "Ponme al día",
+        "unreadNewest": "{count} no leídos, los más recientes primero",
+        "close": "Cerrar Ponme al día",
+        "reading": "Leyendo asuntos y vistas previas…",
+        "empty": "No hay nada sin leer en la bandeja de entrada de este dispositivo.",
+        "sortFailed": "No se pudo ordenar tu correo no leído.",
+        "archivedOne": "Archivado: {count} mensaje{failed}.",
+        "archivedMany": "Archivados: {count} mensajes{failed}.",
+        "markedReadOne": "Marcado como leído: {count} mensaje{failed}.",
+        "markedReadMany": "Marcados como leídos: {count} mensajes{failed}.",
+        "failedSuffix": "; {count} con error",
+        "actionFailed": "Eso no funcionó. Vuelve a intentarlo."
+      },
+      "reviewBar": {
+        "groupLabel": "Asistente de IA: revisa el cambio. Nada cambia en el mensaje hasta que lo conserves; Esc lo descarta.",
+        "toDestination": "a {destination}",
+        "wordsOne": "{before} palabra → {after}",
+        "wordsMany": "{before} palabras → {after}",
+        "changeLabel": "Cambiar",
+        "adjustPlaceholder": "p. ej., conserva la fecha, menciona el adjunto",
+        "quick": {
+          "shorterStill": "Aún más corto",
+          "shorter": "Más corto",
+          "warmer": "Más cálido",
+          "moreFormal": "Más formal"
+        }
+      },
+      "summary": {
+        "label": "Resumen de la conversación hecho con IA",
+        "title": "Resumen",
+        "messages": "{count} mensajes",
+        "hide": "Ocultar el resumen",
+        "reading": "Leyendo la conversación…",
+        "failed": "No se pudo resumir esta conversación.",
+        "openSource": "Abrir el mensaje de {from}: {subject}",
+        "theSender": "remitente desconocido",
+        "noSubject": "sin asunto",
+        "needsYou": "Te toca a ti",
+        "by": "antes del {date}",
+        "addToCalendar": "Añadir al calendario…",
+        "again": "Resumir de nuevo",
+        "fromEmail": "Del correo «{subject}»"
+      },
+      "subject": {
+        "suggest": "Sugerir un asunto",
+        "writing": "Escribiendo un asunto…",
+        "use": "Usar"
+      },
+      "replyChips": {
+        "hint": "Empieza una respuesta. No se envía nada a la IA hasta que elijas una opción.",
+        "groupLabel": "Empezar una respuesta con IA",
+        "somethingElse": "Otra cosa…",
+        "intents": {
+          "agree": "Decir que sí",
+          "decline": "Rechazar con cortesía",
+          "details": "Pedir detalles",
+          "thanks": "Dar las gracias"
+        }
+      },
+      "selectionMenu": {
+        "toolbarLabel": "Asistente de IA sobre el texto seleccionado",
+        "fix": "Corregir",
+        "tone": "Tono ›",
+        "translate": "Traducir ›",
+        "askAi": "Preguntar a la IA…"
+      }
+    },
+    "tasksPage": {
+      "title": "Tareas",
+      "listFallback": "Lista",
+      "searchTasks": "Buscar tareas",
+      "taskLists": "Listas de tareas",
+      "taskViews": "Vistas de tareas",
+      "lists": "Listas",
+      "list": "Lista",
+      "allLists": "Todas las listas",
+      "listName": "Nombre de la lista",
+      "newListName": "Nombre de la lista nueva",
+      "newList": "Lista nueva",
+      "quickAddPlaceholder": "Añade una tarea: «Enviar la presentación friday 3pm !high»",
+      "addATask": "Añadir una tarea",
+      "addTask": "Añadir tarea",
+      "addsTo": "Se añade a {list}. Pulsa Intro.",
+      "loading": "Cargando tareas…",
+      "todayHint": "Añade una tarea arriba o usa «Añadir a tareas» en un correo.",
+      "reopenTask": "Reabrir {title}",
+      "completeTask": "Completar {title}",
+      "emailFallback": "Correo",
+      "hasReminder": "Tiene un recordatorio",
+      "repeats": "Se repite",
+      "taskDetails": "Detalles de la tarea",
+      "somethingWentWrong": "Algo salió mal.",
+      "nameRequired": "Ponle también un nombre a la tarea.",
+      "due": "Vence",
+      "noDate": "Sin fecha",
+      "views": {
+        "today": "Hoy",
+        "upcoming": "Próximas",
+        "all": "Todas las tareas",
+        "email": "De correos",
+        "done": "Completadas"
+      },
+      "viewsShort": {
+        "today": "Hoy",
+        "upcoming": "Próximas",
+        "all": "Todas",
+        "email": "De correos",
+        "done": "Hechas"
+      },
+      "groups": {
+        "overdue": "Atrasadas",
+        "today": "Hoy",
+        "tomorrow": "Mañana",
+        "week": "Próximos 7 días",
+        "later": "Más adelante",
+        "none": "Sin fecha",
+        "done": "Completadas"
+      },
+      "empty": {
+        "noMatch": "Ninguna tarea coincide con «{query}».",
+        "today": "Nada vence hoy.",
+        "email": "Aquí aparecen las tareas creadas a partir de un correo. Abre un correo y elige «Añadir a tareas».",
+        "done": "Aquí aparecen las tareas que completas.",
+        "upcoming": "No hay tareas con fecha límite.",
+        "none": "Aún no hay tareas."
+      },
+      "priorityLabel": {
+        "high": "prioridad alta",
+        "medium": "prioridad media",
+        "low": "prioridad baja"
+      },
+      "priorityChip": {
+        "high": "Prioridad alta",
+        "medium": "Prioridad media",
+        "low": "Prioridad baja"
+      },
+      "editor": {
+        "reopen": "Reabrir",
+        "complete": "Completar",
+        "title": "Título",
+        "dueOn": "Vence el",
+        "nextWeek": "La semana que viene",
+        "dueDate": "Fecha límite",
+        "dueTime": "Hora límite",
+        "reminder": "Recordatorio",
+        "reminders": {
+          "none": "Sin recordatorio",
+          "min10": "10 minutos antes",
+          "min30": "30 minutos antes",
+          "hour1": "1 hora antes",
+          "day1": "1 día antes",
+          "minutes": "{count} minutos antes"
+        },
+        "reminderDayHint": "Si no hay hora fijada, el recordatorio se calcula hacia atrás desde el inicio de ese día.",
+        "priority": "Prioridad",
+        "priorities": {
+          "none": "Ninguna",
+          "low": "Baja",
+          "medium": "Media",
+          "high": "Alta"
+        },
+        "notes": "Notas",
+        "addNotes": "Añadir notas",
+        "fromEmail": "De un correo",
+        "noSubject": "(sin asunto)",
+        "openEmail": "Abrir el correo",
+        "repeatsHint": "Esta tarea se repite. Cambia cómo se repite en la app donde se configuró.",
+        "readOnly": "Esta lista se ha compartido contigo solo para lectura.",
+        "completedOn": "Completada el {date}",
+        "addedOn": "Añadida el {date}",
+        "deleted": "Tarea eliminada.",
+        "emailNotOnDevice": "Ese correo no está en este dispositivo. Búscalo en el buzón."
+      },
+      "add": {
+        "task": "Tarea",
+        "placeholder": "¿Qué hay que hacer?",
+        "pickDate": "Elige una fecha",
+        "emailSays": "El correo dice «{phrase}».",
+        "linkEmail": "Vincular con este correo",
+        "archiveAfter": "Archivar el correo después de añadirla",
+        "adding": "Añadiendo…",
+        "noList": "Todavía no hay ninguna lista de tareas. Vuelve a intentarlo en un momento."
+      },
+      "strip": {
+        "changeFailed": "No se pudo cambiar la tarea.",
+        "openInTasks": "Abrir en Tareas"
+      },
+      "errors": {
+        "noServer": "Esta cuenta no tiene servidor de calendario para tareas.",
+        "loadFailed": "No se pudieron cargar tus tareas.",
+        "demo": "Las tareas no se pueden cambiar en la demostración.",
+        "noListToAdd": "No hay ninguna lista a la que añadir la tarea.",
+        "addFailed": "No se pudo añadir la tarea.",
+        "gone": "Esa tarea ya no existe.",
+        "stillAdding": "La tarea todavía se está añadiendo. Vuelve a intentarlo en un momento.",
+        "saveFailed": "No se pudo guardar la tarea.",
+        "completeFailed": "No se pudo completar la tarea.",
+        "reopenFailed": "No se pudo reabrir la tarea.",
+        "deleteFailed": "No se pudo eliminar la tarea.",
+        "addListFailed": "No se pudo añadir la lista."
+      }
+    },
+    "late2": {
+      "mailbox": {
+        "addedToTasks": "Se añadió «{title}» a tus tareas.",
+        "noSubject": "(Sin asunto)",
+        "sortTooltip": "Orden: {label}",
+        "syncProgress": "{current} de {total} mensajes",
+        "catchMeUp": "Ponme al día",
+        "summarizeWithAi": "Resumir con IA",
+        "addAsTask": "Añadir como tarea",
+        "aiSearch": {
+          "aria": "Convertir esto en una búsqueda con IA",
+          "tooltip": "Buscar con IA (Ctrl+Enter). Solo se envía lo que has escrito.",
+          "asking": "Preguntando…",
+          "ask": "Preguntar a la IA",
+          "searchFor": "Búsqueda con IA de «{question}»",
+          "asTyped": "Buscar las palabras tal como se escribieron",
+          "hide": "Ocultar esta nota",
+          "failed": "No se pudo convertir eso en una búsqueda."
+        }
+      },
+      "calendar": {
+        "invite": {
+          "invitedTo": "Tienes una invitación a:",
+          "when": "Cuándo:",
+          "where": "Dónde:",
+          "organizer": "Organizador:",
+          "notes": "Notas:",
+          "attachmentNote": "Esta invitación incluye un adjunto de calendario (.ics).",
+          "subject": "Invitación: {title}"
+        },
+        "untitledEvent": "Evento sin título",
+        "untitledTask": "Tarea sin título",
+        "eventReminder": "Recordatorio del evento",
+        "taskReminder": "Recordatorio de la tarea",
+        "defaultTaskTitle": "Tarea",
+        "copyTitle": "{title} (copia)"
+      },
+      "compose": {
+        "removeRecipient": "Quitar {address}",
+        "removeAttachment": "Quitar {name}"
+      }
+    },
+    "linkConfirm": {
+      "title": "¿Abrir este enlace?",
+      "description": "Comprueba la dirección antes de abrirla.",
+      "mismatch": "El texto del enlace dice {host}, pero lleva a otro sitio.",
+      "userinfo": "El sitio es la parte que va después del signo @, no la que va antes.",
+      "idn": "Esta dirección usa caracteres internacionales, que aquí se muestran codificados. Podría imitar a otro sitio.",
+      "insecure": "Este enlace no usa una conexión segura (https).",
+      "copy": "Copiar enlace",
+      "copied": "Enlace copiado",
+      "open": "Abrir",
+      "setting": "Confirmar antes de abrir enlaces",
+      "settingHelp": "Muestra la dirección completa de un enlace de un mensaje antes de abrirlo. Te ayuda a detectar el phishing y a no abrir enlaces de seguimiento por accidente.",
+      "settingOn": "Los enlaces preguntarán antes de abrirse",
+      "settingOff": "Los enlaces se abrirán directamente",
+      "settingSaveFailed": "No se pudo actualizar el ajuste de confirmación de enlaces"
+    },
+    "searchUx": {
+      "editQuery": "Editar búsqueda: {query}",
+      "clear": "Borrar búsqueda"
+    },
+    "aiDock": {
+      "minimize": "Minimizar el asistente",
+      "layout": "Diseño del panel",
+      "floating": "Ventana flotante",
+      "docked": "Acoplar a la derecha",
+      "reset": "Restablecer posición y tamaño",
+      "dragHint": "Arrastra para mover. Doble clic para restablecer.",
+      "resize": "Cambiar el tamaño del asistente",
+      "resizeDock": "Cambiar el tamaño del panel del asistente",
+      "clearConfirm": "¿Borrar esta conversación? No se puede recuperar.",
+      "clearYes": "Borrar",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "copyCode": "Copiar código",
+      "regenerate": "Regenerar",
+      "latest": "Ir a lo más reciente",
+      "stopped": "Detenido.",
+      "stopAsking": "Dejar de preguntar al asistente",
+      "aboutDraft": "tu borrador",
+      "aboutSelection": "el texto seleccionado",
+      "askAbout": "Preguntar sobre {what} en su lugar",
+      "insert": "Insertar en el mensaje",
+      "inserted": "Insertado",
+      "placeholderDraft": "Pregunta sobre tu borrador",
+      "dropAbout": "No preguntar sobre esto",
+      "suggest": {
+        "reviewDraft": "Revisa mi borrador",
+        "shortenDraft": "Acorta mi borrador",
+        "explainSelection": "Explica el texto seleccionado"
       }
     }
   }

@@ -22,6 +22,21 @@ const isTerminalClient =
   typeof globalThis !== 'undefined' &&
   (globalThis as { __FORWARDEMAIL_TERMINAL__?: boolean }).__FORWARDEMAIL_TERMINAL__ === true;
 
+/**
+ * A phone or tablet: the Android and iOS apps, or a browser whose primary
+ * pointer is a finger (the same test as isTouchPrimary in utils/platform).
+ * A stray tap opens a link there and no hover shows where it goes, so links
+ * ask first by default (confirm_open_links).
+ */
+const fingerIsPrimary = ((): boolean => {
+  if (isTauriMobile) return true;
+  try {
+    return Boolean(globalThis.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches);
+  } catch {
+    return false;
+  }
+})();
+
 export const MESSAGE_FORMATS = ['html', 'text-first', 'text'] as const;
 export type MessageFormat = (typeof MESSAGE_FORMATS)[number];
 
@@ -89,12 +104,12 @@ export const normalizeLayoutMode = (value: unknown): string => {
     return 'classic';
   }
 
-  // Normalize horizontal to full (horizontal view removed)
-  if (mode === 'compact' || mode === 'productivity' || mode === 'horizontal') {
+  if (mode === 'compact' || mode === 'productivity') {
     return 'full';
   }
 
-  if (mode === 'classic' || mode === 'full') {
+  // classic: the reader beside the list; horizontal: the reader under it.
+  if (mode === 'classic' || mode === 'full' || mode === 'horizontal') {
     return mode;
   }
 
@@ -521,6 +536,20 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
     valueType: 'boolean',
     defaultValue: false,
     localParse: (raw) => parseBoolean(raw, false),
+    localSerialize: (value) => serializeBoolean(Boolean(value)),
+  },
+  // Ask before a link in a message opens, showing its whole address. On by
+  // default on phones and tablets, where a stray tap opens a link and no
+  // hover shows where it goes; off on a desktop. Not portable: each device
+  // keeps the default for its kind until the user chooses there.
+  confirm_open_links: {
+    id: 'confirm_open_links',
+    label: 'Confirm Before Opening Links',
+    scope: SETTING_SCOPES.DEVICE,
+    localKey: 'confirm_open_links',
+    valueType: 'boolean',
+    defaultValue: fingerIsPrimary,
+    localParse: (raw) => parseBoolean(raw, fingerIsPrimary),
     localSerialize: (value) => serializeBoolean(Boolean(value)),
   },
   block_tracking_pixels: {

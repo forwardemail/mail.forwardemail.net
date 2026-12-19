@@ -36,8 +36,8 @@
   import { Local } from '../../utils/storage';
   import { unifiedRowKey, type UnifiedRow } from '../../utils/unified-inbox';
   import { t } from '../../utils/i18n';
-  import Table2 from '@lucide/svelte/icons/table-2';
   import MessageTableHeader from './MessageTableHeader.svelte';
+  import ViewMenu from './ViewMenu.svelte';
   import {
     columnDef,
     formatSize,
@@ -62,8 +62,13 @@
     tableView?: boolean;
     columns?: ColumnState[];
     onColumnsChange?: (columns: ColumnState[]) => void;
-    /** Turns the table view on or off; left out where there is none (phones). */
-    onToggleTable?: () => void;
+    /**
+     * The mailbox's View menu, here too: cards or the table, and where the
+     * reading pane is. Left out where there is none (phones).
+     */
+    onListStyle?: (style: 'cards' | 'lines' | 'table') => void;
+    readerPane?: 'right' | 'below' | 'off';
+    onReaderPane?: (place: 'right' | 'below' | 'off') => void;
   }
 
   let {
@@ -73,7 +78,9 @@
     tableView = false,
     columns = [],
     onColumnsChange = () => {},
-    onToggleTable = undefined,
+    onListStyle = undefined,
+    readerPane = 'off',
+    onReaderPane = () => {},
   }: Props = $props();
 
   const selectedMessage = mailboxStore.state.selectedMessage;
@@ -197,20 +204,16 @@
         : $t('ui.mail.unified.manyAccounts', { count: $unifiedAccounts.length })}
     </span>
     <span class="flex-1"></span>
-    {#if onToggleTable}
-      <button
-        type="button"
-        class="fe-unified-button"
-        class:fe-unified-button-on={tableView}
-        aria-label={$t('columns.tableView')}
-        aria-pressed={tableView}
-        data-tooltip={$t('columns.tableView')}
-        data-tooltip-position="bottom"
-        data-testid="unified-table-toggle"
-        onclick={onToggleTable}
-      >
-        <Table2 class="h-4 w-4" />
-      </button>
+    {#if onListStyle}
+      <ViewMenu
+        listStyle={tableView ? 'table' : 'cards'}
+        styles={['cards', 'table']}
+        {readerPane}
+        {onListStyle}
+        {onReaderPane}
+        buttonClass="fe-unified-button"
+        iconClass="h-4 w-4"
+      />
     {/if}
     <button
       type="button"

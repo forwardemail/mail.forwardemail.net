@@ -2,14 +2,15 @@
   /**
    * Layout preview: the column at the far right of the mailbox, and of every
    * other page (PageRails). The app's sections at the top (SectionSwitcher),
-   * and the language, the theme and Lock at the bottom, where the account menu used to hold
-   * them.
+   * and the language, the theme, the AI Assistant's button and Lock at the
+   * bottom, where the account menu used to hold them.
    */
   import Lock from '@lucide/svelte/icons/lock';
   import Moon from '@lucide/svelte/icons/moon';
   import Sun from '@lucide/svelte/icons/sun';
   import SectionSwitcher from './SectionSwitcher.svelte';
   import LanguagePicker from './LanguagePicker.svelte';
+  import AiLauncher from './AiLauncher.svelte';
   import { t } from '../../utils/i18n';
 
   interface Props {
@@ -52,6 +53,7 @@
         <Moon class="h-4.5 w-4.5" />
       {/if}
     </button>
+    <AiLauncher placement="rail" />
     {#if lockVisible}
       <button
         type="button"

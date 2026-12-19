@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   describeLinkTarget,
+  describeLinkForConfirm,
   hostFromLinkText,
   truncateMiddle,
   LINK_PREVIEW_MAX_LENGTH,
@@ -93,5 +94,98 @@ describe('truncateMiddle', () => {
     const t = truncateMiddle('0123456789abcdefghij', 11);
     expect(t.length).toBe(11);
     expect(t).toBe('012345…ghij');
+  });
+});
+
+describe('describeLinkForConfirm', () => {
+  it('shows the whole address in three pieces that add up to it', () => {
+    const c = describeLinkForConfirm('https://forwardemail.net/docs/faq?x=1#top', 'FAQ');
+    expect(c).toMatchObject({
+      url: 'https://forwardemail.net/docs/faq?x=1#top',
+      before: 'https://',
+      host: 'forwardemail.net',
+      after: '/docs/faq?x=1#top',
+      isIdn: false,
+      mismatch: null,
+      insecure: false,
+      hasUserinfo: false,
+    });
+    expect(c.before + c.host + c.after).toBe(c.url);
+  });
+
+  it('keeps user:pass@ in view and marks the host that is really opened', () => {
+    const c = describeLinkForConfirm('https://paypal.com@evil.example/', 'Sign in');
+    expect(c.url).toBe('https://paypal.com@evil.example/');
+    expect(c.before).toBe('https://paypal.com@');
+    expect(c.host).toBe('evil.example');
+    expect(c.hasUserinfo).toBe(true);
+
+    const withPassword = describeLinkForConfirm('https://paypal.com:login@evil.example:8443/a');
+    expect(withPassword.before).toBe('https://paypal.com:login@');
+    expect(withPassword.host).toBe('evil.example');
+    expect(withPassword.after).toBe(':8443/a');
+  });
+
+  it('shows an internationalized host in its xn-- form, never decoded', () => {
+    // Cyrillic "а" in place of the Latin one
+    const c = describeLinkForConfirm('https://p\u0430ypal.com/login');
+    expect(c.host).toBe('xn--pypal-4ve.com');
+    expect(c.url).toBe('https://xn--pypal-4ve.com/login');
+    expect(c.isIdn).toBe(true);
+    expect(describeLinkForConfirm('https://xn--pypal-4ve.com/').isIdn).toBe(true);
+  });
+
+  it('does not decode percent-escapes that could disguise the address', () => {
+    const c = describeLinkForConfirm('https://example.com/a%2Fb/%40paypal.com?next=%68ttps');
+    expect(c.url).toBe('https://example.com/a%2Fb/%40paypal.com?next=%68ttps');
+  });
+
+  it('warns when the link text names another host than the destination', () => {
+    const c = describeLinkForConfirm('https://docs.example.com/review', 'https://paypal.com/login');
+    expect(c.mismatch).toEqual({ textHost: 'paypal.com' });
+    expect(describeLinkForConfirm('https://www.example.com/a', 'example.com').mismatch).toBeNull();
+    expect(describeLinkForConfirm('https://example.com/a', 'Click here').mismatch).toBeNull();
+    expect(describeLinkForConfirm('https://example.com/a', '').mismatch).toBeNull();
+  });
+
+  it('flags a web link that is not https', () => {
+    expect(describeLinkForConfirm('http://example.com/').insecure).toBe(true);
+    expect(describeLinkForConfirm('https://example.com/').insecure).toBe(false);
+  });
+
+  it('keeps a very long address whole', () => {
+    const href = `https://example.com/t?d=${'a'.repeat(20_000)}`;
+    const c = describeLinkForConfirm(href);
+    expect(c.url).toBe(href);
+    expect(c.before + c.host + c.after).toBe(href);
+    expect(c.url).not.toContain('…');
+  });
+
+  it('describes tel: with no host and nothing flagged', () => {
+    expect(describeLinkForConfirm('tel:+15555550100')).toMatchObject({
+      url: 'tel:+15555550100',
+      before: 'tel:+15555550100',
+      host: '',
+      after: '',
+      insecure: false,
+    });
+  });
+
+  it('never offers javascript:, data: or other schemes the app does not open', () => {
+    for (const href of [
+      'javascript:alert(1)',
+      'JaVaScRiPt:alert(1)',
+      ' javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'file:///etc/passwd',
+      'blob:https://example.com/1',
+      'vbscript:msgbox(1)',
+      'intent://example.com#Intent;scheme=http;end',
+      'not a url',
+      '',
+    ]) {
+      expect(describeLinkForConfirm(href), href).toBeNull();
+    }
+    expect(describeLinkForConfirm(null as unknown as string)).toBeNull();
   });
 });

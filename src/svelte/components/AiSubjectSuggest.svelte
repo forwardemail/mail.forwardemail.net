@@ -6,6 +6,7 @@
   import { Button } from '$lib/components/ui/button';
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import type { ComposeAi } from '../../utils/ai/compose-session';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     session: ComposeAi;
@@ -20,8 +21,8 @@
   variant="ghost"
   size="icon"
   class="shrink-0"
-  aria-label="Suggest a subject"
-  data-tooltip="Suggest a subject"
+  aria-label={$t('ui.aiPanels.subject.suggest')}
+  data-tooltip={$t('ui.aiPanels.subject.suggest')}
   disabled={$subject.running}
   onclick={session.suggestSubject}
   data-testid="compose-ai-suggest-subject"
@@ -36,20 +37,36 @@
     data-testid="compose-ai-subject-suggestion"
   >
     {#if $subject.running}
-      <span class="text-muted-foreground">Writing a subject…</span>
+      <div class="flex items-center gap-2">
+        <span class="flex-1 text-muted-foreground">{$t('ui.aiPanels.subject.writing')}</span>
+        <Button
+          size="sm"
+          variant="destructive"
+          onclick={session.dismissSubject}
+          data-testid="compose-ai-subject-stop"
+        >
+          {$t('ui.cards.aiChat.stop')}
+        </Button>
+      </div>
     {:else if $subject.error}
       <span class="text-destructive">{$subject.error}</span>
       <div class="flex gap-2">
-        <Button size="sm" variant="ghost" onclick={session.dismissSubject}>Dismiss</Button>
+        <Button size="sm" variant="ghost" onclick={session.dismissSubject}>
+          {$t('ui.aiPanels.common.dismiss')}
+        </Button>
       </div>
     {:else}
       <span class="font-medium" data-testid="compose-ai-subject-text">{$subject.text}</span>
       <div class="flex gap-2">
         <Button size="sm" onclick={session.useSubject} data-testid="compose-ai-subject-use">
-          Use
+          {$t('ui.aiPanels.subject.use')}
         </Button>
-        <Button size="sm" variant="outline" onclick={session.suggestSubject}>Try again</Button>
-        <Button size="sm" variant="ghost" onclick={session.dismissSubject}>Dismiss</Button>
+        <Button size="sm" variant="outline" onclick={session.suggestSubject}>
+          {$t('common.tryAgain')}
+        </Button>
+        <Button size="sm" variant="ghost" onclick={session.dismissSubject}>
+          {$t('ui.aiPanels.common.dismiss')}
+        </Button>
       </div>
     {/if}
   </div>

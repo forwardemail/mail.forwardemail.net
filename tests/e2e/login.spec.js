@@ -39,3 +39,15 @@ test('the sign-in form scrolls when the window is shorter than it', async ({ pag
   await page.mouse.wheel(0, -3000);
   await expect(address).toBeInViewport();
 });
+
+// Signed in without "Stay signed in", an account lives in that tab alone and
+// is asked for again after the browser or the app is closed. So the box is
+// checked until someone unchecks it, and that choice is kept.
+test('Stay signed in is checked until it is unchecked', async ({ page }) => {
+  await page.goto('/');
+  const box = page.locator('#stay-signed');
+  await expect(box).toBeChecked();
+  await page.evaluate(() => localStorage.setItem('webmail_signMe', '0'));
+  await page.reload();
+  await expect(box).not.toBeChecked();
+});

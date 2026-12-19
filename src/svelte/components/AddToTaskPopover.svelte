@@ -25,6 +25,7 @@
   import type { TaskItem } from '../../utils/tasks/task-model';
   import { emailLinkFor } from '../../utils/tasks/task-email';
   import { portal } from '../../utils/portal';
+  import { t } from '../../utils/i18n';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
 
@@ -98,19 +99,28 @@
     void hydrateTasks(account).then(() => loadTasks());
   });
 
+  // "Today", "Tomorrow" and "Yesterday" in a due label, in the chosen language.
+  const DUE_WORDS: Record<string, string> = {
+    Today: 'time.today',
+    Tomorrow: 'ui.tasks.due.tomorrow',
+    Yesterday: 'time.yesterday',
+  };
+  const dueText = (label: string) =>
+    label.replace(/^(Today|Tomorrow|Yesterday)(?=,|$)/, (word) => $t(DUE_WORDS[word]));
+
   const choices = $derived.by(() => {
     const out: { value: string; label: string; hint?: string }[] = [
-      { value: today, label: 'Today' },
-      { value: tomorrow, label: 'Tomorrow' },
+      { value: today, label: $t('time.today') },
+      { value: tomorrow, label: $t('ui.tasks.due.tomorrow') },
     ];
     if (suggestion && suggestion.due !== today && suggestion.due !== tomorrow) {
       out.push({
         value: suggestion.due,
-        label: dueLabel({ due: suggestion.due, dueHasTime: false }, now),
+        label: dueText(dueLabel({ due: suggestion.due, dueHasTime: false }, now)),
         hint: suggestion.phrase,
       });
     }
-    out.push({ value: '', label: 'No date' });
+    out.push({ value: '', label: $t('ui.tasksPage.noDate') });
     return out;
   });
 
@@ -129,11 +139,7 @@
       return;
     }
     if (!listId) {
-      onError(
-        $tasksState.status === 'error'
-          ? $tasksState.error
-          : 'There is no task list yet. Try again in a moment.',
-      );
+      onError($tasksState.status === 'error' ? $tasksState.error : $t('ui.tasksPage.add.noList'));
       return;
     }
     busy = true;
@@ -149,7 +155,7 @@
       );
       onAdded(task, { archive: canArchive && archive });
     } catch (err) {
-      onError((err as Error)?.message || 'Could not add the task.');
+      onError((err as Error)?.message || $t('ui.tasksPage.errors.addFailed'));
     } finally {
       busy = false;
     }
@@ -162,14 +168,14 @@
       bind:ref={titleInput}
       bind:value={title}
       class={sheet ? 'h-11 text-base' : ''}
-      aria-label="Task"
-      placeholder="What needs doing?"
+      aria-label={$t('ui.tasksPage.add.task')}
+      placeholder={$t('ui.tasksPage.add.placeholder')}
       data-testid="add-task-title"
     />
 
     <div class="flex flex-col gap-1">
-      <span class="text-xs text-muted-foreground">Due</span>
-      <div class="flex flex-wrap gap-1" role="radiogroup" aria-label="Due">
+      <span class="text-xs text-muted-foreground">{$t('ui.tasksPage.due')}</span>
+      <div class="flex flex-wrap gap-1" role="radiogroup" aria-label={$t('ui.tasksPage.due')}>
         {#each choices as choice (choice.value)}
           <button
             type="button"
@@ -186,21 +192,21 @@
         <input
           type="date"
           class="fe-tasks-chip {sheet ? 'fe-tasks-chip-lg' : ''}"
-          aria-label="Pick a date"
+          aria-label={$t('ui.tasksPage.add.pickDate')}
           value={choices.some((c) => c.value === due) ? '' : due}
           onchange={(event) => (due = event.currentTarget.value)}
         />
       </div>
       {#if suggestion}
         <span class="text-xs text-muted-foreground" data-testid="add-task-hint">
-          The email says “{suggestion.phrase}”.
+          {$t('ui.tasksPage.add.emailSays', { phrase: suggestion.phrase })}
         </span>
       {/if}
     </div>
 
     {#if writableLists.length > 1}
       <label class="flex flex-col gap-1 text-xs text-muted-foreground">
-        List
+        {$t('ui.tasksPage.list')}
         <select
           class="fe-tasks-select {sheet ? 'fe-tasks-select-lg' : ''}"
           bind:value={listId}
@@ -215,18 +221,18 @@
 
     <label class="flex items-center gap-2 {sheet ? 'min-h-10 text-sm' : 'text-xs'}">
       <input type="checkbox" bind:checked={linkEmail} data-testid="add-task-link" />
-      Link to this email
+      {$t('ui.tasksPage.add.linkEmail')}
     </label>
     {#if canArchive}
       <label class="flex items-center gap-2 {sheet ? 'min-h-10 text-sm' : 'text-xs'}">
         <input type="checkbox" bind:checked={archive} data-testid="add-task-archive" />
-        Archive the email after adding
+        {$t('ui.tasksPage.add.archiveAfter')}
       </label>
     {/if}
 
     <div class="flex justify-end gap-2">
       <Button type="button" variant="ghost" size={sheet ? 'default' : 'sm'} onclick={onClose}>
-        Cancel
+        {$t('common.cancel')}
       </Button>
       <Button
         type="submit"
@@ -234,7 +240,7 @@
         disabled={busy || !title.trim()}
         data-testid="add-task-submit"
       >
-        {busy ? 'Adding…' : 'Add task'}
+        {busy ? $t('ui.tasksPage.add.adding') : $t('ui.tasksPage.addTask')}
       </Button>
     </div>
   </form>
@@ -247,7 +253,7 @@
       class="fixed inset-x-0 bottom-0 z-[201] max-h-[88dvh] overflow-y-auto rounded-t-2xl border-t border-border bg-background px-4 pt-2 text-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="Add to tasks"
+      aria-label={$t('ui.mail.tasks.add')}
       tabindex="-1"
       data-testid="add-task-popover"
       data-layout="sheet"
@@ -258,7 +264,7 @@
         class="mx-auto mb-2 h-1 w-10 rounded-full bg-muted-foreground/30"
         aria-hidden="true"
       ></div>
-      <h2 class="pb-3 text-base font-semibold">Add to tasks</h2>
+      <h2 class="pb-3 text-base font-semibold">{$t('ui.mail.tasks.add')}</h2>
       {@render body()}
     </div>
   </div>
@@ -266,7 +272,7 @@
   <div
     class="fe-add-task absolute right-0 top-full z-[100] mt-1 w-80 border border-border bg-popover p-3 text-sm shadow-lg"
     role="dialog"
-    aria-label="Add to tasks"
+    aria-label={$t('ui.mail.tasks.add')}
     tabindex="-1"
     data-testid="add-task-popover"
     onkeydown={onKeydown}

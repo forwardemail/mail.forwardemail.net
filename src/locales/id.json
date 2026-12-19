@@ -1245,7 +1245,9 @@
       "layout": {
         "full": "Layar Penuh (Disarankan)",
         "classic": "Tampilan Klasik (pembagian vertikal)",
+        "horizontal": "Tampilan Horizontal (pembagian horizontal)",
         "help": "Layar Penuh: tata letak ringkas dengan pembaca layar penuh; Klasik: daftar pesan dan pembaca berdampingan.",
+        "helpHorizontal": "Horizontal: daftar pesan di atas, pembaca di bawahnya.",
         "customizeTitle": "Sesuaikan tampilan pesan",
         "customizeDescription": "Sesuaikan tombol tindakan cepat yang muncul saat melihat pesan.",
         "customizePreviewNote": "Saat pratinjau tata letak aktif, tampilan tiga panel menampilkan tiga yang pertama dan menyimpan sisanya di menu \"…\" pesan.",
@@ -3369,10 +3371,30 @@
           "cannotReply": "Pesan ini tidak dapat dibalas.",
           "stillEncrypted": "Pesan ini masih terenkripsi. Dekripsi dulu; asisten hanya membaca yang sudah Anda dekripsi.",
           "noTextYet": "Pesan ini belum memiliki teks untuk dijawab. Tunggu hingga selesai dimuat.",
-          "returnedNothing": "Model tidak mengembalikan apa pun. Coba lagi."
+          "returnedNothing": "Model tidak mengembalikan apa pun. Coba lagi.",
+          "returnedNothingOtherModel": "Model tidak memberikan hasil apa pun. Coba lagi, atau coba model lain.",
+          "notStoredForSummary": "Pesan ini belum tersimpan di perangkat ini, jadi tidak dapat diringkas.",
+          "noSummary": "Model tidak memberikan ringkasan. Coba lagi, atau coba model lain.",
+          "noSearch": "Model tidak memberikan pencarian untuk itu. Coba kata lain.",
+          "writeFirst": "Tulis sebagian pesan terlebih dahulu."
         },
         "chat": {
-          "noTools": "Model ini tidak dapat menggunakan alat, jadi saya tidak dapat melihat isi kotak surat. Pilih model yang mendukung alat di Pengaturan > Asisten AI."
+          "noTools": "Model ini tidak dapat menggunakan alat, jadi saya tidak dapat melihat isi kotak surat. Pilih model yang mendukung alat di Pengaturan > Asisten AI.",
+          "couldNotFinish": "Saya tidak dapat menyelesaikan pencarian ini. Tanyakan lagi hal yang lebih spesifik.",
+          "suggestIntro": "Berikut saran saya:",
+          "switchAccount": "Beralih ke {account} untuk melakukan ini.",
+          "noMoveFolder": "Tidak ada folder tujuan untuk memindahkannya.",
+          "nothingChanged": "Tidak ada yang dapat diubah.",
+          "result": {
+            "archivedOne": "Diarsipkan: {count} pesan",
+            "archivedMany": "Diarsipkan: {count} pesan",
+            "movedOne": "Dipindahkan ke {folder}: {count} pesan",
+            "movedMany": "Dipindahkan ke {folder}: {count} pesan",
+            "readOne": "Ditandai sudah dibaca: {count} pesan",
+            "readMany": "Ditandai sudah dibaca: {count} pesan",
+            "allDone": "{changed}.",
+            "withFailed": "{changed}, {failed} tidak dapat diubah."
+          }
         },
         "voice": {
           "notAllowed": "Mikrofon diblokir untuk aplikasi ini. Izinkan di browser untuk mendikte.",
@@ -3389,6 +3411,17 @@
           "listedFolders": "Mencantumkan folder",
           "unknownTool": "Mencoba alat yang tidak dikenal",
           "proposedAction": "Menyarankan perubahan untuk Anda konfirmasi"
+        },
+        "catchUp": {
+          "groups": {
+            "reply": "Perlu dibalas",
+            "fyi": "Perlu diketahui",
+            "bulk": "Newsletter dan notifikasi"
+          },
+          "noSubject": "(tanpa subjek)"
+        },
+        "compose": {
+          "insertedInstead": "Anda mengubah teks itu saat asisten sedang menulis, jadi versinya ditambahkan, bukan menggantikan versi Anda"
         }
       },
       "aiProviders": {
@@ -3762,6 +3795,379 @@
         "serviceWorkerInactive": "Service worker belum aktif. Muat ulang halaman lalu coba lagi.",
         "noKey": "Build ini tidak memiliki kunci Web Push.",
         "incompleteSubscription": "Browser mengembalikan langganan push yang tidak lengkap."
+      }
+    },
+    "aiSettings": {
+      "title": "Asisten AI",
+      "genericError": "Terjadi kesalahan. Coba lagi.",
+      "modelsFoundOne": "{count} model ditemukan. Pilih dari daftar.",
+      "modelsFoundMany": "{count} model ditemukan. Pilih salah satu dari daftar.",
+      "features": {
+        "summary": "Ringkasan dan Rangkum yang Terlewat",
+        "search": "Cari dengan bahasa sehari-hari"
+      },
+      "featureHints": {
+        "compose": "Buat draf dari perintah, mulai balasan dengan sekali klik, atau pilih teks untuk diperbaiki, dipersingkat, dikoreksi, diubah nadanya, atau diterjemahkan. Setiap perubahan ditampilkan dulu di pesan dan hanya disimpan jika Anda menerimanya.",
+        "chat": "Panel obrolan yang dapat mencari dan membaca email akun ini yang tersimpan di perangkat ini, serta menautkan jawabannya ke pesan sumbernya. Asisten dapat menyarankan untuk mengarsipkan, memindahkan, atau menandai pesan sudah dibaca; tidak ada yang berubah sampai Anda mengonfirmasi. Asisten tidak dapat mengirim atau menghapus apa pun.",
+        "summary": "Tombol Ringkas pada pesan yang sedang Anda baca, dan Rangkum yang Terlewat di kotak masuk, yang mengelompokkan email yang belum dibaca. Masing-masing hanya berjalan saat Anda menekannya.",
+        "search": "Ajukan pertanyaan di kotak pencarian, misalnya \"faktur dari Acme bulan lalu\". Hanya yang Anda ketik yang dikirim; pertanyaan itu diubah menjadi pencarian yang dapat Anda lihat dan edit, lalu dijalankan di aplikasi seperti biasa."
+      },
+      "keyHeldFor": "Kunci yang tersimpan dimasukkan untuk {address} dan tidak dikirim ke alamat ini. Masukkan kunci penyedia ini untuk menggantinya.",
+      "keyStorageNote": "Kunci hanya disimpan di perangkat ini, dienkripsi saat Kunci Aplikasi aktif, dan hanya dikirim ke alamat yang dituju saat kunci dimasukkan.",
+      "typeModel": "Ketik nama model…",
+      "temperaturePlaceholder": "Bawaan penyedia",
+      "temperatureHint": "Makin rendah makin mudah ditebak, makin tinggi makin bervariasi. Kosongkan untuk memakai nilai dari penyedia; beberapa model menolak nilai lain.",
+      "maxTokensPlaceholder": "Tanpa batas",
+      "maxTokensHint": "Satu token kira-kira tiga perempat kata. Model yang berpikir sebelum menjawab juga menghitung proses berpikirnya, jadi kosongkan kecuali jawabannya terlalu panjang."
+    },
+    "aiPanels": {
+      "common": {
+        "noSubject": "(tanpa subjek)",
+        "dismiss": "Tutup"
+      },
+      "tones": {
+        "friendly": "Lebih ramah",
+        "formal": "Lebih formal",
+        "direct": "Lebih lugas",
+        "confident": "Lebih percaya diri"
+      },
+      "chat": {
+        "suggest": {
+          "summarizeThread": "Ringkas percakapan ini",
+          "whatWanted": "Apa yang diminta email ini dari saya?",
+          "findEarlier": "Cari pesan sebelumnya tentang ini",
+          "needsReply": "Apa yang perlu saya balas?",
+          "catchUp": "Rangkum email yang belum saya baca",
+          "findInvoices": "Cari faktur bulan lalu"
+        },
+        "openSource": "Buka sumber {ref}: {subject}",
+        "sourceFallback": "pesan",
+        "actionArchiveOne": "Arsipkan {count} pesan",
+        "actionArchiveMany": "Arsipkan {count} pesan",
+        "actionMoveOne": "Pindahkan {count} pesan ke {folder}",
+        "actionMoveMany": "Pindahkan {count} pesan ke {folder}",
+        "actionMarkReadOne": "Tandai {count} pesan sudah dibaca",
+        "actionMarkReadMany": "Tandai {count} pesan sudah dibaca",
+        "confirmArchive": "Arsipkan {count}",
+        "confirmMove": "Pindahkan {count}",
+        "confirmMarkRead": "Tandai {count}",
+        "notice": "Tanyakan tentang email {account} yang tersimpan di perangkat ini. Apa yang dibaca asisten untuk menjawab akan dikirim ke {destination}. Asisten dapat mencari dan membaca. Asisten dapat menyarankan untuk mengarsipkan, memindahkan, atau menandai pesan sudah dibaca, yang hanya terjadi jika Anda mengonfirmasi; asisten tidak dapat mengirim atau menghapus apa pun.",
+        "sources": "Sumber",
+        "suggestedChange": "Perubahan yang disarankan",
+        "andMore": "dan {count} lainnya",
+        "nothingChangesUntil": "Tidak ada yang berubah sampai Anda menekan tombol.",
+        "working": "Sedang diproses…",
+        "cancelled": "Dibatalkan. Tidak ada yang diubah.",
+        "about": "Tentang:",
+        "removeFocus": "Jangan bertanya tentang pesan ini",
+        "placeholderFocused": "Tanyakan tentang pesan ini atau email Anda"
+      },
+      "composeMenu": {
+        "rewriteSelection": "Tulis ulang pilihan",
+        "promptRewrite": "Apa yang perlu diubah pada teks yang dipilih?",
+        "placeholderRewrite": "Misalnya: jadikan daftar singkat",
+        "toneLabel": "Ubah nada",
+        "toneOption": "Nada…",
+        "translateLabel": "Terjemahkan",
+        "translateOption": "Terjemahkan…",
+        "tokens": "Sekitar {count} token akan dikirim ke {destination}.",
+        "whatToChange": "Yang perlu diubah",
+        "adjustPlaceholder": "Ubah: lebih singkat, lebih hangat…"
+      },
+      "catchUp": {
+        "title": "Rangkum yang Terlewat",
+        "unreadNewest": "{count} belum dibaca, terbaru lebih dulu",
+        "close": "Tutup Rangkum yang Terlewat",
+        "reading": "Membaca subjek dan pratinjau…",
+        "empty": "Tidak ada pesan belum dibaca di kotak masuk pada perangkat ini.",
+        "sortFailed": "Tidak dapat mengelompokkan email yang belum dibaca.",
+        "archivedOne": "Diarsipkan: {count} pesan{failed}.",
+        "archivedMany": "Diarsipkan: {count} pesan{failed}.",
+        "markedReadOne": "Ditandai sudah dibaca: {count} pesan{failed}.",
+        "markedReadMany": "Ditandai sudah dibaca: {count} pesan{failed}.",
+        "failedSuffix": ", {count} gagal",
+        "actionFailed": "Itu tidak berhasil. Coba lagi."
+      },
+      "reviewBar": {
+        "groupLabel": "Asisten AI: tinjau perubahannya. Tidak ada yang berubah di pesan sampai Anda menyimpannya; Esc membuangnya.",
+        "toDestination": "ke {destination}",
+        "wordsOne": "{before} kata → {after}",
+        "wordsMany": "{before} kata → {after}",
+        "changeLabel": "Ubah",
+        "adjustPlaceholder": "mis. pertahankan tanggal, sebutkan lampirannya",
+        "quick": {
+          "shorterStill": "Lebih singkat lagi",
+          "shorter": "Lebih singkat",
+          "warmer": "Lebih hangat",
+          "moreFormal": "Lebih formal"
+        }
+      },
+      "summary": {
+        "label": "Ringkasan AI untuk percakapan",
+        "title": "Ringkasan",
+        "messages": "{count} pesan",
+        "hide": "Sembunyikan ringkasan",
+        "reading": "Membaca percakapan…",
+        "failed": "Tidak dapat meringkas percakapan ini.",
+        "openSource": "Buka pesan dari {from}: {subject}",
+        "theSender": "pengirim",
+        "noSubject": "tanpa subjek",
+        "needsYou": "Perlu tindakan Anda",
+        "by": "paling lambat {date}",
+        "addToCalendar": "Tambahkan ke kalender…",
+        "again": "Ringkas lagi",
+        "fromEmail": "Dari email \"{subject}\""
+      },
+      "subject": {
+        "suggest": "Sarankan subjek",
+        "writing": "Menulis subjek…",
+        "use": "Gunakan"
+      },
+      "replyChips": {
+        "hint": "Mulai balasan. Tidak ada yang dikirim ke AI sampai Anda memilih salah satu.",
+        "groupLabel": "Mulai balasan dengan AI",
+        "somethingElse": "Lainnya…",
+        "intents": {
+          "agree": "Setuju",
+          "decline": "Tolak dengan sopan",
+          "details": "Minta detail",
+          "thanks": "Ucapkan terima kasih"
+        }
+      },
+      "selectionMenu": {
+        "toolbarLabel": "Asisten AI untuk teks yang dipilih",
+        "fix": "Perbaiki",
+        "tone": "Nada ›",
+        "translate": "Terjemahkan ›",
+        "askAi": "Tanya AI…"
+      }
+    },
+    "tasksPage": {
+      "title": "Tugas",
+      "listFallback": "Daftar",
+      "searchTasks": "Cari tugas",
+      "taskLists": "Daftar tugas",
+      "taskViews": "Tampilan tugas",
+      "lists": "Daftar",
+      "list": "Daftar",
+      "allLists": "Semua daftar",
+      "listName": "Nama daftar",
+      "newListName": "Nama daftar baru",
+      "newList": "Daftar baru",
+      "quickAddPlaceholder": "Tambahkan tugas: “Kirim presentasi friday 3pm !high”",
+      "addATask": "Tambahkan tugas",
+      "addTask": "Tambah tugas",
+      "addsTo": "Ditambahkan ke {list}. Tekan Enter.",
+      "loading": "Memuat tugas…",
+      "todayHint": "Tambahkan tugas di atas, atau gunakan “Tambahkan ke tugas” pada email.",
+      "reopenTask": "Buka kembali {title}",
+      "completeTask": "Selesaikan {title}",
+      "emailFallback": "Email",
+      "hasReminder": "Ada pengingat",
+      "repeats": "Berulang",
+      "taskDetails": "Detail tugas",
+      "somethingWentWrong": "Terjadi kesalahan.",
+      "nameRequired": "Beri nama juga untuk tugasnya.",
+      "due": "Tenggat",
+      "noDate": "Tanpa tanggal",
+      "views": {
+        "today": "Hari ini",
+        "upcoming": "Mendatang",
+        "all": "Semua tugas",
+        "email": "Dari email",
+        "done": "Selesai"
+      },
+      "viewsShort": {
+        "today": "Hari ini",
+        "upcoming": "Mendatang",
+        "all": "Semua",
+        "email": "Dari email",
+        "done": "Selesai"
+      },
+      "groups": {
+        "overdue": "Terlambat",
+        "today": "Hari ini",
+        "tomorrow": "Besok",
+        "week": "7 hari ke depan",
+        "later": "Nanti",
+        "none": "Tanpa tanggal",
+        "done": "Selesai"
+      },
+      "empty": {
+        "noMatch": "Tidak ada tugas yang cocok dengan “{query}”.",
+        "today": "Tidak ada yang jatuh tempo hari ini.",
+        "email": "Tugas yang dibuat dari email muncul di sini. Buka email dan pilih “Tambahkan ke tugas”.",
+        "done": "Tugas yang Anda selesaikan muncul di sini.",
+        "upcoming": "Tidak ada tugas yang memiliki tenggat.",
+        "none": "Belum ada tugas."
+      },
+      "priorityLabel": {
+        "high": "prioritas tinggi",
+        "medium": "prioritas sedang",
+        "low": "prioritas rendah"
+      },
+      "priorityChip": {
+        "high": "Prioritas tinggi",
+        "medium": "Prioritas sedang",
+        "low": "Prioritas rendah"
+      },
+      "editor": {
+        "reopen": "Buka kembali",
+        "complete": "Selesaikan",
+        "title": "Judul",
+        "dueOn": "Tenggat pada",
+        "nextWeek": "Minggu depan",
+        "dueDate": "Tanggal tenggat",
+        "dueTime": "Waktu tenggat",
+        "reminder": "Pengingat",
+        "reminders": {
+          "none": "Tanpa pengingat",
+          "min10": "10 menit sebelumnya",
+          "min30": "30 menit sebelumnya",
+          "hour1": "1 jam sebelumnya",
+          "day1": "1 hari sebelumnya",
+          "minutes": "{count} menit sebelumnya"
+        },
+        "reminderDayHint": "Jika waktu tidak diatur, pengingat dihitung mundur dari awal hari tersebut.",
+        "priority": "Prioritas",
+        "priorities": {
+          "none": "Tidak ada",
+          "low": "Rendah",
+          "medium": "Sedang",
+          "high": "Tinggi"
+        },
+        "notes": "Catatan",
+        "addNotes": "Tambahkan catatan",
+        "fromEmail": "Dari sebuah email",
+        "noSubject": "(tanpa subjek)",
+        "openEmail": "Buka email",
+        "repeatsHint": "Tugas ini berulang. Ubah pengulangannya di aplikasi yang membuatnya.",
+        "readOnly": "Daftar ini dibagikan kepada Anda hanya untuk dibaca.",
+        "completedOn": "Selesai {date}",
+        "addedOn": "Ditambahkan {date}",
+        "deleted": "Tugas dihapus.",
+        "emailNotOnDevice": "Email itu tidak ada di perangkat ini. Cari di kotak surat."
+      },
+      "add": {
+        "task": "Tugas",
+        "placeholder": "Apa yang perlu dikerjakan?",
+        "pickDate": "Pilih tanggal",
+        "emailSays": "Email menyebutkan “{phrase}”.",
+        "linkEmail": "Tautkan ke email ini",
+        "archiveAfter": "Arsipkan email setelah ditambahkan",
+        "adding": "Menambahkan…",
+        "noList": "Belum ada daftar tugas. Coba lagi sebentar lagi."
+      },
+      "strip": {
+        "changeFailed": "Tidak dapat mengubah tugas.",
+        "openInTasks": "Buka di Tugas"
+      },
+      "errors": {
+        "noServer": "Akun ini tidak memiliki server kalender untuk tugas.",
+        "loadFailed": "Tidak dapat memuat tugas Anda.",
+        "demo": "Tugas tidak dapat diubah dalam demo.",
+        "noListToAdd": "Tidak ada daftar untuk menambahkan tugas.",
+        "addFailed": "Tidak dapat menambahkan tugas.",
+        "gone": "Tugas itu sudah tidak ada.",
+        "stillAdding": "Tugas masih ditambahkan. Coba lagi sebentar lagi.",
+        "saveFailed": "Tidak dapat menyimpan tugas.",
+        "completeFailed": "Tidak dapat menyelesaikan tugas.",
+        "reopenFailed": "Tidak dapat membuka kembali tugas.",
+        "deleteFailed": "Tidak dapat menghapus tugas.",
+        "addListFailed": "Tidak dapat menambahkan daftar."
+      }
+    },
+    "late2": {
+      "mailbox": {
+        "addedToTasks": "“{title}” ditambahkan ke tugas Anda.",
+        "noSubject": "(Tanpa Subjek)",
+        "sortTooltip": "Urutan: {label}",
+        "syncProgress": "{current} dari {total} pesan",
+        "catchMeUp": "Rangkum yang Terlewat",
+        "summarizeWithAi": "Ringkas dengan AI",
+        "addAsTask": "Tambahkan sebagai tugas",
+        "aiSearch": {
+          "aria": "Ubah ini menjadi pencarian dengan AI",
+          "tooltip": "Cari dengan AI (Ctrl+Enter). Hanya yang Anda ketik yang dikirim.",
+          "asking": "Bertanya…",
+          "ask": "Tanya AI",
+          "searchFor": "Pencarian AI untuk \"{question}\"",
+          "asTyped": "Cari kata seperti yang diketik",
+          "hide": "Sembunyikan catatan ini",
+          "failed": "Tidak dapat mengubahnya menjadi pencarian."
+        }
+      },
+      "calendar": {
+        "invite": {
+          "invitedTo": "Anda diundang ke:",
+          "when": "Waktu:",
+          "where": "Tempat:",
+          "organizer": "Penyelenggara:",
+          "notes": "Catatan:",
+          "attachmentNote": "Undangan ini menyertakan lampiran kalender (.ics).",
+          "subject": "Undangan: {title}"
+        },
+        "untitledEvent": "Acara Tanpa Judul",
+        "untitledTask": "Tugas Tanpa Judul",
+        "eventReminder": "Pengingat acara",
+        "taskReminder": "Pengingat tugas",
+        "defaultTaskTitle": "Tugas",
+        "copyTitle": "{title} (Salinan)"
+      },
+      "compose": {
+        "removeRecipient": "Hapus {address}",
+        "removeAttachment": "Hapus {name}"
+      }
+    },
+    "linkConfirm": {
+      "title": "Buka tautan ini?",
+      "description": "Periksa alamatnya sebelum Anda membukanya.",
+      "mismatch": "Teks tautan menyebut {host}, tetapi tautan ini menuju situs lain.",
+      "userinfo": "Situsnya adalah bagian setelah tanda @, bukan bagian sebelumnya.",
+      "idn": "Alamat ini memakai karakter internasional, yang di sini ditampilkan dalam bentuk terenkode. Alamat ini mungkin meniru situs lain.",
+      "insecure": "Tautan ini tidak memakai koneksi aman (https).",
+      "copy": "Salin tautan",
+      "copied": "Tautan disalin",
+      "open": "Buka",
+      "setting": "Konfirmasi sebelum membuka tautan",
+      "settingHelp": "Menampilkan alamat lengkap tautan dalam pesan sebelum dibuka. Membantu Anda mengenali phishing dan tidak membuka tautan pelacakan secara tidak sengaja.",
+      "settingOn": "Tautan akan meminta konfirmasi sebelum dibuka",
+      "settingOff": "Tautan akan langsung dibuka",
+      "settingSaveFailed": "Gagal memperbarui pengaturan konfirmasi tautan"
+    },
+    "searchUx": {
+      "editQuery": "Ubah pencarian: {query}",
+      "clear": "Hapus pencarian"
+    },
+    "aiDock": {
+      "minimize": "Kecilkan asisten",
+      "layout": "Tata letak panel",
+      "floating": "Jendela mengambang",
+      "docked": "Sematkan di kanan",
+      "reset": "Atur ulang posisi dan ukuran",
+      "dragHint": "Seret untuk memindahkan. Klik dua kali untuk mengatur ulang.",
+      "resize": "Ubah ukuran asisten",
+      "resizeDock": "Ubah ukuran panel asisten",
+      "clearConfirm": "Hapus percakapan ini? Tidak dapat dikembalikan.",
+      "clearYes": "Hapus",
+      "copy": "Salin",
+      "copied": "Disalin",
+      "copyCode": "Salin kode",
+      "regenerate": "Buat ulang",
+      "latest": "Lompat ke yang terbaru",
+      "stopped": "Dihentikan.",
+      "stopAsking": "Berhenti bertanya kepada asisten",
+      "aboutDraft": "draf Anda",
+      "aboutSelection": "teks yang dipilih",
+      "askAbout": "Tanyakan tentang {what} saja",
+      "insert": "Sisipkan ke pesan",
+      "inserted": "Disisipkan",
+      "placeholderDraft": "Tanyakan tentang draf Anda",
+      "dropAbout": "Jangan tanyakan tentang ini",
+      "suggest": {
+        "reviewDraft": "Tinjau draf saya",
+        "shortenDraft": "Persingkat draf saya",
+        "explainSelection": "Jelaskan teks yang dipilih"
       }
     }
   }

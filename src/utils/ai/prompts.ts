@@ -22,7 +22,7 @@ export function clip(text: string, max = MAX_TEXT_CHARS): string {
 }
 
 // A message cannot close the tag it is wrapped in.
-const fence = (tag: string, text: string, max?: number) =>
+export const fence = (tag: string, text: string, max?: number) =>
   `<${tag}>\n${clip(text, max).replace(new RegExp(`</?${tag}>`, 'gi'), '')}\n</${tag}>`;
 
 export const UNTRUSTED_EMAIL_RULE =

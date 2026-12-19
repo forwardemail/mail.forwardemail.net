@@ -8,7 +8,7 @@
  * known operators, valid dates, no more than a few words, so the search box
  * always shows the user exactly what was searched.
  */
-import { AiError, chat, type AiEndpoint, type AiRequestOptions } from './client';
+import { AiError, aiText, chat, type AiEndpoint, type AiRequestOptions } from './client';
 import { systemMessage } from './prompts';
 
 const RULES = [
@@ -86,6 +86,6 @@ export async function questionToSearch(
     request,
   );
   const query = cleanSearchQuery(result.text);
-  if (!query) throw new AiError('empty', 'The model gave no search for that. Try other words.');
+  if (!query) throw new AiError('empty', aiText('errors.noSearch'));
   return query;
 }

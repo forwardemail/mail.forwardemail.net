@@ -1245,7 +1245,9 @@
       "layout": {
         "full": "全屏（推荐）",
         "classic": "经典视图（垂直分栏）",
+        "horizontal": "水平视图（上下分栏）",
         "help": "全屏：紧凑布局，全屏阅读；经典：邮件列表与阅读窗格并排显示。",
+        "helpHorizontal": "水平：邮件列表在上，阅读窗格在下。",
         "customizeTitle": "自定义邮件视图",
         "customizeDescription": "自定义查看邮件时显示的快捷操作按钮。",
         "customizePreviewNote": "开启布局预览后，三栏视图显示前三个按钮，其余收在邮件的“…”菜单中。",
@@ -3369,10 +3371,30 @@
           "cannotReply": "无法回复此邮件。",
           "stillEncrypted": "此邮件仍处于加密状态。请先解密；助手只会读取你已解密的内容。",
           "noTextYet": "此邮件暂无可供回答的文本。请等待加载完成。",
-          "returnedNothing": "模型没有返回任何内容。请重试。"
+          "returnedNothing": "模型没有返回任何内容。请重试。",
+          "returnedNothingOtherModel": "模型没有返回任何内容。请重试，或换一个模型。",
+          "notStoredForSummary": "此邮件尚未存储在此设备上，因此无法生成摘要。",
+          "noSummary": "模型没有返回摘要。请重试，或换一个模型。",
+          "noSearch": "模型未能据此生成搜索。请换些词试试。",
+          "writeFirst": "请先写一部分邮件内容。"
         },
         "chat": {
-          "noTools": "此模型无法使用工具，因此我无法查看邮箱。请在设置 > AI 助手中选择支持工具的模型。"
+          "noTools": "此模型无法使用工具，因此我无法查看邮箱。请在设置 > AI 助手中选择支持工具的模型。",
+          "couldNotFinish": "我没能完成查找。请缩小范围后再问一次。",
+          "suggestIntro": "我的建议如下：",
+          "switchAccount": "请切换到 {account} 再执行此操作。",
+          "noMoveFolder": "没有可移入的文件夹。",
+          "nothingChanged": "未能更改任何内容。",
+          "result": {
+            "archivedOne": "已归档：{count} 封邮件",
+            "archivedMany": "已归档：{count} 封邮件",
+            "movedOne": "已移动到 {folder}：{count} 封邮件",
+            "movedMany": "已移动到 {folder}：{count} 封邮件",
+            "readOne": "已标为已读：{count} 封邮件",
+            "readMany": "已标为已读：{count} 封邮件",
+            "allDone": "{changed}。",
+            "withFailed": "{changed}，另有 {failed} 封未能更改。"
+          }
         },
         "voice": {
           "notAllowed": "此应用的麦克风已被禁用。请在浏览器中允许使用麦克风以进行听写。",
@@ -3389,6 +3411,17 @@
           "listedFolders": "已列出文件夹",
           "unknownTool": "尝试使用了未知工具",
           "proposedAction": "提出了一项更改，等待您确认"
+        },
+        "catchUp": {
+          "groups": {
+            "reply": "需要回复",
+            "fyi": "值得了解",
+            "bulk": "新闻通讯和通知"
+          },
+          "noSubject": "（无主题）"
+        },
+        "compose": {
+          "insertedInstead": "助手撰写期间您修改了那段文字，因此助手的版本已添加进来，而没有替换您的内容"
         }
       },
       "aiProviders": {
@@ -3762,6 +3795,379 @@
         "serviceWorkerInactive": "Service Worker 尚未激活。请重新加载页面后重试。",
         "noKey": "此版本没有 Web Push 密钥。",
         "incompleteSubscription": "浏览器返回了不完整的推送订阅。"
+      }
+    },
+    "aiSettings": {
+      "title": "AI 助手",
+      "genericError": "出了点问题。请重试。",
+      "modelsFoundOne": "找到 {count} 个模型。请从列表中选择。",
+      "modelsFoundMany": "找到 {count} 个模型。请从列表中选择一个。",
+      "features": {
+        "summary": "摘要和未读速览",
+        "search": "用日常语言搜索"
+      },
+      "featureHints": {
+        "compose": "根据提示起草邮件、一键开始回复，或选中文字进行润色、缩短、修正、调整语气或翻译。每项更改都会先显示在邮件中，只有您接受后才会保留。",
+        "chat": "聊天面板可以搜索和阅读此账户存储在此设备上的邮件，并将回答链接到所依据的邮件。它可以建议归档、移动邮件或将邮件标为已读；在您确认之前不会有任何更改。它不能发送或删除任何内容。",
+        "summary": "在您正在阅读的邮件上提供“摘要”按钮，并在收件箱提供“未读速览”，将未读邮件分组。两者都只在您点击时运行。",
+        "search": "在搜索框中提问，例如“上个月 Acme 的发票”。只会发送您输入的内容；它会被转换为您可以查看和编辑的搜索，并照常在应用内运行。"
+      },
+      "keyHeldFor": "已保存的密钥是为 {address} 输入的，不会发送到此地址。请输入此服务商的密钥以替换它。",
+      "keyStorageNote": "它仅保存在此设备上，开启应用锁后会加密，并且只会发送到输入密钥时对应的地址。",
+      "typeModel": "输入模型名称…",
+      "temperaturePlaceholder": "服务商默认值",
+      "temperatureHint": "数值越低，回答越稳定；越高，回答越多样。留空则使用服务商的默认值；有些模型不接受其他值。",
+      "maxTokensPlaceholder": "不限制",
+      "maxTokensHint": "一个 token 大约相当于四分之三个英文单词。会先思考再回答的模型也会把思考内容计入，因此除非回答过长，否则请留空。"
+    },
+    "aiPanels": {
+      "common": {
+        "noSubject": "（无主题）",
+        "dismiss": "忽略"
+      },
+      "tones": {
+        "friendly": "更友好",
+        "formal": "更正式",
+        "direct": "更直接",
+        "confident": "更自信"
+      },
+      "chat": {
+        "suggest": {
+          "summarizeThread": "总结此会话",
+          "whatWanted": "这封邮件需要我做什么？",
+          "findEarlier": "查找与此相关的早期邮件",
+          "needsReply": "哪些邮件需要我回复？",
+          "catchUp": "帮我梳理未读邮件",
+          "findInvoices": "查找上个月的发票"
+        },
+        "openSource": "打开来源 {ref}：{subject}",
+        "sourceFallback": "邮件",
+        "actionArchiveOne": "归档 {count} 封邮件",
+        "actionArchiveMany": "归档 {count} 封邮件",
+        "actionMoveOne": "将 {count} 封邮件移动到 {folder}",
+        "actionMoveMany": "将 {count} 封邮件移动到 {folder}",
+        "actionMarkReadOne": "将 {count} 封邮件标为已读",
+        "actionMarkReadMany": "将 {count} 封邮件标为已读",
+        "confirmArchive": "归档 {count} 封",
+        "confirmMove": "移动 {count} 封",
+        "confirmMarkRead": "标记 {count} 封",
+        "notice": "询问存储在此设备上的 {account} 的邮件。助手为回答而读取的内容会发送到{destination}。它可以搜索和阅读。它可以建议归档、移动邮件或将邮件标为已读，这些操作只有在您确认后才会执行；它不能发送或删除任何内容。",
+        "sources": "来源",
+        "suggestedChange": "建议的更改",
+        "andMore": "以及另外 {count} 项",
+        "nothingChangesUntil": "在您点击按钮之前不会有任何更改。",
+        "working": "正在处理…",
+        "cancelled": "已取消。未做任何更改。",
+        "about": "关于：",
+        "removeFocus": "不再针对此邮件提问",
+        "placeholderFocused": "询问此邮件或您的邮件"
+      },
+      "composeMenu": {
+        "rewriteSelection": "改写所选内容",
+        "promptRewrite": "所选文字需要怎样修改？",
+        "placeholderRewrite": "例如：把这段改成简短的列表",
+        "toneLabel": "调整语气",
+        "toneOption": "语气…",
+        "translateLabel": "翻译",
+        "translateOption": "翻译…",
+        "tokens": "大约将发送 {count} 个 token 到{destination}。",
+        "whatToChange": "要更改的内容",
+        "adjustPlaceholder": "调整：更短、更亲切…"
+      },
+      "catchUp": {
+        "title": "未读速览",
+        "unreadNewest": "{count} 封未读，最新的在前",
+        "close": "关闭未读速览",
+        "reading": "正在读取主题和预览…",
+        "empty": "此设备上的收件箱中没有未读邮件。",
+        "sortFailed": "无法整理您的未读邮件。",
+        "archivedOne": "已归档：{count} 封邮件{failed}。",
+        "archivedMany": "已归档：{count} 封邮件{failed}。",
+        "markedReadOne": "已标为已读：{count} 封邮件{failed}。",
+        "markedReadMany": "已标为已读：{count} 封邮件{failed}。",
+        "failedSuffix": "，{count} 封失败",
+        "actionFailed": "操作未成功。请重试。"
+      },
+      "reviewBar": {
+        "groupLabel": "AI 助手：请审阅更改。在您保留之前，邮件内容不会改变；按 Esc 可舍弃。",
+        "toDestination": "发送到{destination}",
+        "wordsOne": "{before} 词 → {after}",
+        "wordsMany": "{before} 词 → {after}",
+        "changeLabel": "更改",
+        "adjustPlaceholder": "例如：保留日期，提到附件",
+        "quick": {
+          "shorterStill": "再短一些",
+          "shorter": "更短",
+          "warmer": "更亲切",
+          "moreFormal": "更正式"
+        }
+      },
+      "summary": {
+        "label": "会话的 AI 摘要",
+        "title": "摘要",
+        "messages": "{count} 封邮件",
+        "hide": "隐藏摘要",
+        "reading": "正在阅读会话…",
+        "failed": "无法总结此会话。",
+        "openSource": "打开来自{from}的邮件：{subject}",
+        "theSender": "发件人",
+        "noSubject": "无主题",
+        "needsYou": "需要您处理",
+        "by": "截止 {date}",
+        "addToCalendar": "添加到日历…",
+        "again": "重新生成摘要",
+        "fromEmail": "来自邮件“{subject}”"
+      },
+      "subject": {
+        "suggest": "建议主题",
+        "writing": "正在撰写主题…",
+        "use": "使用"
+      },
+      "replyChips": {
+        "hint": "开始回复。在您选择之前，不会向 AI 发送任何内容。",
+        "groupLabel": "用 AI 开始回复",
+        "somethingElse": "其他…",
+        "intents": {
+          "agree": "同意",
+          "decline": "礼貌拒绝",
+          "details": "询问详情",
+          "thanks": "表示感谢"
+        }
+      },
+      "selectionMenu": {
+        "toolbarLabel": "针对所选文字的 AI 助手",
+        "fix": "修正",
+        "tone": "语气 ›",
+        "translate": "翻译 ›",
+        "askAi": "问 AI…"
+      }
+    },
+    "tasksPage": {
+      "title": "任务",
+      "listFallback": "列表",
+      "searchTasks": "搜索任务",
+      "taskLists": "任务列表",
+      "taskViews": "任务视图",
+      "lists": "列表",
+      "list": "列表",
+      "allLists": "所有列表",
+      "listName": "列表名称",
+      "newListName": "新列表名称",
+      "newList": "新建列表",
+      "quickAddPlaceholder": "添加任务：“发送演示文稿 friday 3pm !high”",
+      "addATask": "添加一项任务",
+      "addTask": "添加任务",
+      "addsTo": "将添加到 {list}。按 Enter 键。",
+      "loading": "正在加载任务…",
+      "todayHint": "在上方添加任务，或在邮件上使用“添加到任务”。",
+      "reopenTask": "重新打开 {title}",
+      "completeTask": "完成 {title}",
+      "emailFallback": "邮件",
+      "hasReminder": "有提醒",
+      "repeats": "重复",
+      "taskDetails": "任务详情",
+      "somethingWentWrong": "出了点问题。",
+      "nameRequired": "请再给任务起个名称。",
+      "due": "截止",
+      "noDate": "无日期",
+      "views": {
+        "today": "今天",
+        "upcoming": "即将到期",
+        "all": "所有任务",
+        "email": "来自邮件",
+        "done": "已完成"
+      },
+      "viewsShort": {
+        "today": "今天",
+        "upcoming": "即将到期",
+        "all": "全部",
+        "email": "来自邮件",
+        "done": "完成"
+      },
+      "groups": {
+        "overdue": "已逾期",
+        "today": "今天",
+        "tomorrow": "明天",
+        "week": "未来 7 天",
+        "later": "以后",
+        "none": "无日期",
+        "done": "已完成"
+      },
+      "empty": {
+        "noMatch": "没有与“{query}”匹配的任务。",
+        "today": "今天没有到期的任务。",
+        "email": "从邮件创建的任务会显示在这里。打开一封邮件并选择“添加到任务”。",
+        "done": "您完成的任务会显示在这里。",
+        "upcoming": "没有设置截止日期的任务。",
+        "none": "还没有任务。"
+      },
+      "priorityLabel": {
+        "high": "高优先级",
+        "medium": "中优先级",
+        "low": "低优先级"
+      },
+      "priorityChip": {
+        "high": "高优先级",
+        "medium": "中优先级",
+        "low": "低优先级"
+      },
+      "editor": {
+        "reopen": "重新打开",
+        "complete": "完成",
+        "title": "标题",
+        "dueOn": "截止于",
+        "nextWeek": "下周",
+        "dueDate": "截止日期",
+        "dueTime": "截止时间",
+        "reminder": "提醒",
+        "reminders": {
+          "none": "不提醒",
+          "min10": "提前 10 分钟",
+          "min30": "提前 30 分钟",
+          "hour1": "提前 1 小时",
+          "day1": "提前 1 天",
+          "minutes": "提前 {count} 分钟"
+        },
+        "reminderDayHint": "未设置时间时，提醒从当天开始时刻往前推算。",
+        "priority": "优先级",
+        "priorities": {
+          "none": "无",
+          "low": "低",
+          "medium": "中",
+          "high": "高"
+        },
+        "notes": "备注",
+        "addNotes": "添加备注",
+        "fromEmail": "来自邮件",
+        "noSubject": "（无主题）",
+        "openEmail": "打开邮件",
+        "repeatsHint": "此任务会重复。请在创建它的应用中更改重复方式。",
+        "readOnly": "此列表以只读方式与您共享。",
+        "completedOn": "完成于 {date}",
+        "addedOn": "添加于 {date}",
+        "deleted": "任务已删除。",
+        "emailNotOnDevice": "该邮件不在此设备上。请在邮箱中搜索。"
+      },
+      "add": {
+        "task": "任务",
+        "placeholder": "需要做什么？",
+        "pickDate": "选择日期",
+        "emailSays": "邮件中写着“{phrase}”。",
+        "linkEmail": "关联此邮件",
+        "archiveAfter": "添加后归档邮件",
+        "adding": "正在添加…",
+        "noList": "还没有任务列表。请稍后重试。"
+      },
+      "strip": {
+        "changeFailed": "无法更改任务。",
+        "openInTasks": "在“任务”中打开"
+      },
+      "errors": {
+        "noServer": "此账户没有用于任务的日历服务器。",
+        "loadFailed": "无法加载您的任务。",
+        "demo": "演示中无法更改任务。",
+        "noListToAdd": "没有可添加任务的列表。",
+        "addFailed": "无法添加任务。",
+        "gone": "该任务已不存在。",
+        "stillAdding": "任务仍在添加中。请稍后重试。",
+        "saveFailed": "无法保存任务。",
+        "completeFailed": "无法完成任务。",
+        "reopenFailed": "无法重新打开任务。",
+        "deleteFailed": "无法删除任务。",
+        "addListFailed": "无法添加列表。"
+      }
+    },
+    "late2": {
+      "mailbox": {
+        "addedToTasks": "已将“{title}”添加到您的任务。",
+        "noSubject": "（无主题）",
+        "sortTooltip": "排序：{label}",
+        "syncProgress": "{current}/{total} 封邮件",
+        "catchMeUp": "未读速览",
+        "summarizeWithAi": "用 AI 总结",
+        "addAsTask": "添加为任务",
+        "aiSearch": {
+          "aria": "用 AI 将其转换为搜索",
+          "tooltip": "用 AI 搜索（Ctrl+Enter）。只会发送您输入的内容。",
+          "asking": "正在询问…",
+          "ask": "问 AI",
+          "searchFor": "AI 搜索“{question}”",
+          "asTyped": "按输入的词搜索",
+          "hide": "隐藏此提示",
+          "failed": "无法将其转换为搜索。"
+        }
+      },
+      "calendar": {
+        "invite": {
+          "invitedTo": "您受邀参加：",
+          "when": "时间：",
+          "where": "地点：",
+          "organizer": "组织者：",
+          "notes": "备注：",
+          "attachmentNote": "此邀请包含日历附件（.ics）。",
+          "subject": "邀请：{title}"
+        },
+        "untitledEvent": "未命名事件",
+        "untitledTask": "未命名任务",
+        "eventReminder": "事件提醒",
+        "taskReminder": "任务提醒",
+        "defaultTaskTitle": "任务",
+        "copyTitle": "{title}（副本）"
+      },
+      "compose": {
+        "removeRecipient": "移除 {address}",
+        "removeAttachment": "移除 {name}"
+      }
+    },
+    "linkConfirm": {
+      "title": "要打开此链接吗?",
+      "description": "打开前请检查地址。",
+      "mismatch": "链接文字显示为 {host},但它指向另一个网站。",
+      "userinfo": "网站是 @ 符号之后的部分,而不是之前的部分。",
+      "idn": "此地址使用了国际化字符,这里以编码形式显示。它可能在仿冒其他网站。",
+      "insecure": "此链接未使用安全连接 (https)。",
+      "copy": "复制链接",
+      "copied": "链接已复制",
+      "open": "打开",
+      "setting": "打开链接前先确认",
+      "settingHelp": "在打开邮件中的链接之前显示其完整地址。有助于识别钓鱼邮件,避免误开跟踪链接。",
+      "settingOn": "打开链接前会先询问",
+      "settingOff": "链接将直接打开",
+      "settingSaveFailed": "无法更新链接确认设置"
+    },
+    "searchUx": {
+      "editQuery": "编辑搜索：{query}",
+      "clear": "清除搜索"
+    },
+    "aiDock": {
+      "minimize": "最小化助手",
+      "layout": "面板布局",
+      "floating": "浮动窗口",
+      "docked": "停靠在右侧",
+      "reset": "重置位置和大小",
+      "dragHint": "拖动可移动，双击可重置。",
+      "resize": "调整助手大小",
+      "resizeDock": "调整助手面板大小",
+      "clearConfirm": "要清除此对话吗？清除后无法恢复。",
+      "clearYes": "清除",
+      "copy": "复制",
+      "copied": "已复制",
+      "copyCode": "复制代码",
+      "regenerate": "重新生成",
+      "latest": "跳到最新",
+      "stopped": "已停止。",
+      "stopAsking": "停止询问助手",
+      "aboutDraft": "你的草稿",
+      "aboutSelection": "所选文字",
+      "askAbout": "改为询问：{what}",
+      "insert": "插入到邮件",
+      "inserted": "已插入",
+      "placeholderDraft": "就你的草稿提问",
+      "dropAbout": "不就此提问",
+      "suggest": {
+        "reviewDraft": "检查我的草稿",
+        "shortenDraft": "把我的草稿改短",
+        "explainSelection": "解释所选文字"
       }
     }
   }

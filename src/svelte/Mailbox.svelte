@@ -30,6 +30,11 @@
     normalizeEmail,
   } from '../utils/address.ts';
   import { truncatePreview } from '../utils/preview';
+  import {
+    highlightSegments,
+    highlightTerms,
+    type HighlightField,
+  } from '../utils/search-highlight';
   import { describeFolderRetention } from '../utils/retention';
   import { validateLabelName } from '../utils/label-validation.ts';
   import DOMPurify from 'dompurify';
@@ -94,7 +99,7 @@
   import { getSyncSettings } from '../utils/sync-settings.js';
   import { parseMailto, mailtoToPrefill } from '../utils/mailto';
   import MailtoPrompt from './components/MailtoPrompt.svelte';
-  import AiChatPanel from './components/AiChatPanel.svelte';
+  import { aiDock } from '../stores/aiDock';
   import AiSummaryCard from './components/AiSummaryCard.svelte';
   import AddToTaskPopover from './components/AddToTaskPopover.svelte';
   import ReaderTaskStrip from './components/ReaderTaskStrip.svelte';
@@ -106,6 +111,7 @@
   import { isTauriMobile, isTouchPrimary, nativePlatform } from '../utils/platform.js';
   import { getLayoutWidth, onLayoutWidthChange } from '../utils/viewport-guard';
   import { openExternalUrl } from '../utils/external-links.js';
+  import LinkConfirmDialog from './components/LinkConfirmDialog.svelte';
   import { thumbnailSrc } from '../utils/attachment-thumbnail';
   import { onBackButton, triggerHaptic } from '../utils/tauri-bridge.js';
   import {
@@ -217,6 +223,8 @@
     unifiedAccounts,
     unifiedAvailable,
     unifiedOpen,
+    unifiedTree,
+    keepUnifiedTreeFor,
   } from '../stores/unifiedInbox';
   import { unifiedUnread } from '../utils/unified-inbox';
   import AppRail from './components/AppRail.svelte';
@@ -286,11 +294,9 @@
   import EyeOff from '@lucide/svelte/icons/eye-off';
   import StarOff from '@lucide/svelte/icons/star-off';
   import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical';
-  import LayoutList from '@lucide/svelte/icons/layout-list';
-  import Rows3 from '@lucide/svelte/icons/rows-3';
-  import Table2 from '@lucide/svelte/icons/table-2';
   import { setLayoutMode as setLayoutModeAction } from '../stores/mailboxActions';
   import MessageTableHeader from './components/MessageTableHeader.svelte';
+  import ViewMenu from './components/ViewMenu.svelte';
   import {
     LIST_VIEW_KEY,
     columnDef,
@@ -752,7 +758,6 @@
   }
   const rowCardView = $derived(cardView && !powerDensity && !tableView);
   // View menu: how the list draws messages, and where the reader goes.
-  let viewMenuOpen = $state(false);
   const listStyle = $derived(tableView ? 'table' : cardView ? 'cards' : 'lines');
   function setListStyle(style: 'cards' | 'lines' | 'table') {
     if ((style === 'table') !== tableViewOn) toggleTableView();
@@ -760,14 +765,12 @@
   }
   // The reader beside the list (right) or under it (below, as Thunderbird's
   // "Wide" layout); "off" opens a message in place of the list.
-  let readerBelow = $state(localStorage.getItem('fe:reader-below') === 'true');
+  // It is the layout setting (Settings > Appearance > Layout), so the choice
+  // here and the one there are the same one.
+  const readerBelow = $derived(layoutModeValue === 'horizontal');
   const readerPane = $derived(layoutModeValue === 'full' ? 'off' : readerBelow ? 'below' : 'right');
   function setReaderPane(place: 'right' | 'below' | 'off') {
-    if (place !== 'off') {
-      readerBelow = place === 'below';
-      localStorage.setItem('fe:reader-below', String(readerBelow));
-    }
-    const mode = place === 'off' ? 'full' : 'classic';
+    const mode = place === 'off' ? 'full' : place === 'below' ? 'horizontal' : 'classic';
     if (layoutModeValue !== mode) {
       Promise.resolve(setLayoutModeAction(mode)).catch(() => {});
     }
@@ -1022,6 +1025,12 @@
   let labelPaletteIndex = 0;
   const layoutModeValue = $derived($layoutModeStore || 'full');
   const isProductivityLayout = $derived(layoutModeValue === 'full');
+  // (An earlier version kept "below" beside the layout, on this device.)
+  if (localStorage.getItem('fe:reader-below')) {
+    const wasBelow = localStorage.getItem('fe:reader-below') === 'true';
+    localStorage.removeItem('fe:reader-below');
+    if (wasBelow && untrack(() => layoutModeValue) === 'classic') setReaderPane('below');
+  }
   let lastLayoutMode = $state('full');
   // Share of the list + reader width the message list takes in the classic
   // layout. Saved so it is the same after a restart or an app update.
@@ -1956,7 +1965,7 @@
     }
   };
   $effect(() => {
-    if (!$unifiedOpen) return;
+    if (!$unifiedTree) return;
     const wanted = $unifiedAccounts.filter((a) => a !== $currentAccount);
     let cancelled = false;
     void Promise.all(
@@ -1986,8 +1995,11 @@
   const unifiedFoldersOf = (account: string) =>
     account === $currentAccount ? $folders : unifiedFolderLists[account] || [];
 
+  // The folder opens in its own account and the sidebar stays as it is, every
+  // account with its folders: picking one does not leave that view.
   const openUnifiedFolder = async (account: string, path: string) => {
     if (account !== $currentAccount) {
+      keepUnifiedTreeFor(account);
       await mailboxView?.switchAccount?.(account);
     }
     handleSelectFolder(path);
@@ -2337,8 +2349,15 @@
     onSearch(STARRED_SEARCH);
   };
 
+  // A phone leaves the search for the folder picked (the search has its own
+  // screen there); with a search field on screen the search carries over.
+  const leavesSearch = () => {
+    const ends = isMobile && Boolean(activeSearchQuery);
+    if (ends) clearTimeout(searchDebounceTimer);
+    return ends;
+  };
   const handleSelectFolder = (path) => {
-    closeUnified();
+    closeUnified({ keepTree: true });
     outboxSelected = false;
     selectedOutboxItem = null;
     // Reset selection tracking so the auto-selected first message in the new
@@ -2352,7 +2371,7 @@
       closeReaderFullscreen({ updateUrl: false }); // URL updated by folder subscription
     }
     if (mailboxStore?.actions?.selectFolder) {
-      mailboxStore.actions.selectFolder(path);
+      mailboxStore.actions.selectFolder(path, { endSearch: leavesSearch() });
     } else {
       mailboxView?.selectFolder?.(path);
     }
@@ -6054,6 +6073,12 @@
   const openMobileSearch = () => {
     mobileSearchOpen = true;
   };
+  // The search in effect, as typed. On a phone the list shows it in a bar of
+  // its own (the search field is a separate screen there), and every list
+  // marks its words in the rows.
+  const activeSearchQuery = $derived(String($query || '').trim());
+  const searchMarks = $derived(highlightTerms(activeSearchQuery));
+  const clearSearch = () => onSearch('');
   const closeMobileSearch = () => {
     mobileSearchOpen = false;
   };
@@ -6380,11 +6405,14 @@
     rect: { top: number; left: number; width: number; height: number } | null,
   ) => {
     taskSelection = selectionTasksOn && text && rect ? { text, rect } : null;
+    // (the assistant can be asked about the selected text)
+    aiDock.state.selection.set(text);
   };
   $effect(() => {
     void $selectedMessage?.id;
     taskSelection = null;
     addTaskText = '';
+    aiDock.state.selection.set('');
   });
   $effect(() => {
     if (!addTaskOpen) addTaskText = '';
@@ -6426,9 +6454,12 @@
   const onTaskAdded = (task: TaskItem, { archive }: { archive: boolean }) => {
     const message = $selectedMessage;
     addTaskOpen = false;
-    showToast(`Added “${task.title}” to your tasks.`, 'success', {
+    showToast(i18n.t('ui.late2.mailbox.addedToTasks', { title: task.title }), 'success', {
       duration: 5000,
-      action: { label: 'View', callback: () => navigate('/tasks') },
+      action: {
+        label: i18n.t('ui.messages.notifications.view'),
+        callback: () => navigate('/tasks'),
+      },
     });
     if (archive && message) void archiveMessage(message);
   };
@@ -6464,13 +6495,19 @@
       onSearch(converted);
     } catch (err) {
       if (aiSearchRequest !== request || isAiAbort(err)) return;
-      aiSearchError = err instanceof AiError ? err.message : 'Could not turn that into a search.';
+      aiSearchError =
+        err instanceof AiError ? err.message : i18n.t('ui.late2.mailbox.aiSearch.failed');
     } finally {
       if (aiSearchRequest === request) {
         aiSearchRequest = null;
         aiSearchBusy = false;
       }
     }
+  };
+  const stopAiSearch = () => {
+    aiSearchRequest?.abort();
+    aiSearchRequest = null;
+    aiSearchBusy = false;
   };
   const searchAsTyped = () => {
     const question = aiSearch?.question || '';
@@ -6529,6 +6566,12 @@
       subject: String(msg.subject || ''),
       from: String(from || ''),
     };
+  });
+
+  // (the panel is mounted once for the whole app; away from the mailbox no
+  // message is "this email")
+  $effect(() => {
+    aiDock.state.focus.set(isActive ? aiChatFocus : null);
   });
 
   let aiDraftRequest: AbortController | null = null;
@@ -7305,12 +7348,20 @@
     }, 0);
   };
 
+  // The "open this link?" dialog, and what it is tied to: it closes when the
+  // message or the account on screen changes.
+  let linkConfirm: { ask: (url: string, text?: string) => boolean } | undefined = $state();
+  const linkConfirmKey = $derived(
+    `${$currentAccount || ''}:${activeMsgId || ''}:${$selectedConversation?.id || ''}:${selectedOutboxItem?.id || ''}`,
+  );
+
   // Handler for iframe link clicks
-  const handleIframeLinkClick = async (url: string, isMailto: boolean) => {
+  const handleIframeLinkClick = async (url: string, isMailto: boolean, text = '') => {
     if (isMailto) {
       const parsed = parseMailto(url);
       mailboxView?.composeModal?.open?.(mailtoToPrefill(parsed));
-    } else {
+    } else if (!linkConfirm?.ask(url, text)) {
+      // With "Confirm before opening links" on, the dialog opens it instead.
       // `window.open` in WKWebView creates a child frame blocked by our
       // CSP frame-src. Route desktop and mobile Tauri links through the
       // shared helper so Windows browser overrides and safe fallbacks apply.
@@ -7358,6 +7409,7 @@
       }
       if (link && link.href) {
         e.preventDefault();
+        if (linkConfirm?.ask(link.href, (link.textContent || '').trim().slice(0, 200))) return;
         openExternalUrl(link.href, {
           log: (...args: unknown[]) => console.warn('[Mailbox]', ...args),
         }).catch((err) => console.warn('[Mailbox] opener failed:', err));
@@ -7943,6 +7995,18 @@
   };
 </script>
 
+{#snippet marked(text: string, field: HighlightField)}
+  <!-- A row's text, with the words of the search in effect marked. Text nodes
+       only: a subject or preview is never read as markup. -->
+  {#if searchMarks?.[field].length}
+    {#each highlightSegments(text, searchMarks[field]) as part}
+      {#if part.match}<mark class="fe-search-mark">{part.text}</mark>{:else}{part.text}{/if}
+    {/each}
+  {:else}
+    {text}
+  {/if}
+{/snippet}
+
 {#snippet tableCells(item, isConv: boolean)}
   <!-- A row of the table view: one cell per column, in the header's grid. -->
   {@const last = isConv && item.messages?.length ? item.messages[item.messages.length - 1] : item}
@@ -7996,7 +8060,11 @@
           {/if}
         {:else if column.id === 'subject'}
           <span class="truncate">
-            {(isConv ? item.displaySubject || item.subject : item.subject) || '(No Subject)'}
+            {@render marked(
+              (isConv ? item.displaySubject || item.subject : item.subject) ||
+                $t('ui.late2.mailbox.noSubject'),
+              'subject',
+            )}
           </span>
           {#if isConv && item.messageCount > 1 && !tableShows.has('count')}
             <span class="shrink-0 text-[11px] font-normal text-muted-foreground">
@@ -8005,15 +8073,21 @@
           {/if}
         {:else if column.id === 'sender'}
           <span class="truncate">
-            {isConv ? getConversationFromName(item) : getMessageFromName(item)}
+            {@render marked(
+              isConv ? getConversationFromName(item) : getMessageFromName(item),
+              'from',
+            )}
           </span>
         {:else if column.id === 'recipient'}
           <span class="truncate">
-            {(isConv ? getConversationToName(item) : getMessageToName(item)) ||
-              addressNames(last?.to)}
+            {@render marked(
+              (isConv ? getConversationToName(item) : getMessageToName(item)) ||
+                addressNames(last?.to),
+              'to',
+            )}
           </span>
         {:else if column.id === 'cc'}
-          <span class="truncate">{addressNames(last?.cc)}</span>
+          <span class="truncate">{@render marked(addressNames(last?.cc), 'to')}</span>
         {:else if column.id === 'replyTo'}
           <span class="truncate">{addressNames(last?.reply_to ?? last?.replyTo)}</span>
         {:else if column.id === 'date'}
@@ -8126,12 +8200,13 @@
   <!-- All inboxes: every included account with its own folders, each
        collapsible, under the entry that shows them all together. -->
   <ul class="space-y-0.5 p-2" data-testid="unified-sidebar" aria-label={$t('unified.title')}>
-    <li class="relative bg-accent ring-1 ring-border">
+    <li class={`relative ${$unifiedOpen ? 'bg-accent ring-1 ring-border' : ''}`}>
       <button
         type="button"
-        class="flex items-center justify-between w-full px-3 py-2 text-sm text-fg-link font-medium"
-        aria-current="true"
+        class={`flex items-center justify-between w-full px-3 py-2 text-sm ${$unifiedOpen ? 'text-fg-link font-medium' : 'hover:bg-accent'}`}
+        aria-current={$unifiedOpen ? 'true' : undefined}
         data-testid="unified-sidebar-all"
+        onclick={showUnified}
       >
         <span class="flex items-center gap-1.5 min-w-0">
           <Inbox class="h-5 w-5 shrink-0" />
@@ -8166,11 +8241,17 @@
         {#if !collapsed}
           <ul class="space-y-0.5" role="group">
             {#each unifiedFoldersOf(account) as folder (folder.path)}
-              <li>
+              {@const shown =
+                !$unifiedOpen &&
+                !outboxSelected &&
+                account === $currentAccount &&
+                $selectedFolder === folder.path}
+              <li class={shown ? 'bg-accent ring-1 ring-border' : ''}>
                 <button
                   type="button"
-                  class="flex items-center justify-between w-full px-3 py-1.5 text-sm hover:bg-accent"
+                  class={`flex items-center justify-between w-full px-3 py-1.5 text-sm ${shown ? 'text-fg-link font-medium' : 'hover:bg-accent'}`}
                   data-testid="unified-sidebar-folder"
+                  aria-current={shown ? 'true' : undefined}
                   onclick={() => openUnifiedFolder(account, String(folder.path))}
                 >
                   <span
@@ -8268,17 +8349,24 @@
     {#if aiSearchOffer || aiSearchBusy}
       <button
         type="button"
-        class="absolute right-7 top-1/2 -translate-y-1/2 inline-flex h-7 items-center gap-1 px-2 text-xs font-medium text-fg-link hover:bg-accent disabled:opacity-60"
-        disabled={aiSearchBusy}
-        aria-label="Turn this into a search with AI"
-        data-tooltip="Search with AI (Ctrl+Enter). Only what you typed is sent."
+        class="absolute right-7 top-1/2 -translate-y-1/2 inline-flex h-7 items-center gap-1 px-2 text-xs font-medium text-fg-link hover:bg-accent"
+        aria-label={aiSearchBusy
+          ? $t('ui.aiDock.stopAsking')
+          : $t('ui.late2.mailbox.aiSearch.aria')}
+        data-tooltip={aiSearchBusy ? undefined : $t('ui.late2.mailbox.aiSearch.tooltip')}
         data-tooltip-position="bottom"
         onmousedown={(e) => e.preventDefault()}
-        onclick={askAiSearch}
-        data-testid="search-ai"
+        onclick={aiSearchBusy ? stopAiSearch : askAiSearch}
+        data-testid={aiSearchBusy ? 'search-ai-stop' : 'search-ai'}
       >
-        <Sparkles class="h-3.5 w-3.5" />
-        <span>{aiSearchBusy ? 'Asking…' : 'Ask AI'}</span>
+        <!-- While the model is asked, the same button stops asking. -->
+        {#if aiSearchBusy}
+          <span role="status">{$t('ui.late2.mailbox.aiSearch.asking')}</span>
+          <span class="text-destructive">{$t('ui.cards.aiChat.stop')}</span>
+        {:else}
+          <Sparkles class="h-3.5 w-3.5" />
+          <span>{$t('ui.late2.mailbox.aiSearch.ask')}</span>
+        {/if}
       </button>
     {/if}
     {#if aiSearch || aiSearchError}
@@ -8292,7 +8380,7 @@
         {:else if aiSearch}
           <Sparkles class="h-3 w-3 shrink-0 text-fg-link" aria-hidden="true" />
           <span class="min-w-0 flex-1 truncate text-muted-foreground" title={aiSearch.question}>
-            AI search for "{aiSearch.question}"
+            {$t('ui.late2.mailbox.aiSearch.searchFor', { question: aiSearch.question })}
           </span>
           <button
             type="button"
@@ -8300,12 +8388,12 @@
             onclick={searchAsTyped}
             data-testid="search-ai-as-typed"
           >
-            Search words as typed
+            {$t('ui.late2.mailbox.aiSearch.asTyped')}
           </button>
           <button
             type="button"
             class="shrink-0 text-muted-foreground hover:text-foreground"
-            aria-label="Hide this note"
+            aria-label={$t('ui.late2.mailbox.aiSearch.hide')}
             onclick={() => (aiSearch = null)}
           >
             <X class="h-3.5 w-3.5" />
@@ -8685,7 +8773,7 @@
               <!-- Layout preview: accounts are on the rail to the left, so
                    the sidebar only says which one is on screen. -->
               <div class="fe-sidebar-account" data-testid="sidebar-account">
-                {#if $unifiedOpen}
+                {#if $unifiedTree}
                   <!-- All inboxes is of every account, not the one on screen. -->
                   <span class="truncate">{$t('unified.title')}</span>
                   <small>{$unifiedAccounts.join(', ')}</small>
@@ -8842,7 +8930,7 @@
             </div>
 
             <div class="flex-1 overflow-y-auto">
-              {#if $unifiedOpen}
+              {#if $unifiedTree}
                 {@render unifiedSidebar()}
               {:else}
                 {#if nativeShell}
@@ -9088,8 +9176,10 @@
                   ></div>
                 </div>
                 <p class="mt-1.5 tabular-nums text-muted-foreground">
-                  {$syncProgress.current.toLocaleString()} of {$syncProgress.total.toLocaleString()}
-                  messages
+                  {$t('ui.late2.mailbox.syncProgress', {
+                    current: $syncProgress.current.toLocaleString(),
+                    total: $syncProgress.total.toLocaleString(),
+                  })}
                 </p>
                 <p class="text-muted-foreground">{$t('sidebar.searchScope')}</p>
               </div>
@@ -9214,7 +9304,10 @@
                   ></div>
                 </div>
                 <small class="text-xs text-muted-foreground mt-1">
-                  {formatStorage($storageUsed)} of {formatStorage($storageTotal)}
+                  {$t('ui.settings.storage.usedOfTotal', {
+                    used: formatStorage($storageUsed),
+                    total: formatStorage($storageTotal),
+                  })}
                 </small>
               </svelte:element>
             {/if}
@@ -9255,7 +9348,9 @@
                 {tableView}
                 columns={tableColumns}
                 onColumnsChange={setTableColumns}
-                onToggleTable={isMobile ? undefined : toggleTableView}
+                onListStyle={isMobile ? undefined : setListStyle}
+                {readerPane}
+                onReaderPane={setReaderPane}
               />
             {/if}
             {#if nativeShell}
@@ -9336,78 +9431,13 @@
                     <RefreshCw class={`h-5 w-5 ${refreshAnimating ? 'animate-spin' : ''}`} />
                   </button>
                   {#if !isMobile}
-                    <div class="relative hidden sm:block" data-view-toggle>
-                      <button
-                        class="fe-list-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
-                        type="button"
-                        data-tooltip={$t('view.title')}
-                        data-tooltip-position="bottom"
-                        aria-label={$t('view.title')}
-                        aria-expanded={viewMenuOpen}
-                        data-testid="view-menu-toggle"
-                        onclick={() => (viewMenuOpen = !viewMenuOpen)}
-                      >
-                        {#if tableView}
-                          <Table2 class="h-5 w-5" />
-                        {:else if cardView}
-                          <LayoutList class="h-5 w-5" />
-                        {:else}
-                          <Rows3 class="h-5 w-5" />
-                        {/if}
-                      </button>
-                      {#if viewMenuOpen}
-                        <div
-                          class="min-w-[220px] border border-border bg-popover p-1 shadow-md"
-                          role="menu"
-                          data-testid="view-menu"
-                          use:floatingMenu={{ close: () => (viewMenuOpen = false) }}
-                        >
-                          <div
-                            class="px-2 py-1 text-xs font-medium text-muted-foreground uppercase tracking-wider"
-                          >
-                            {$t('view.list')}
-                          </div>
-                          {#each [['cards', 'view.cards'], ['lines', 'view.lines'], ['table', 'view.table']] as [style, label] (style)}
-                            <button
-                              type="button"
-                              role="menuitemradio"
-                              aria-checked={listStyle === style}
-                              data-list-style={style}
-                              class={`flex items-center w-full px-3 py-2 text-sm ${listStyle === style ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'}`}
-                              onclick={() => {
-                                setListStyle(style as 'cards' | 'lines' | 'table');
-                                viewMenuOpen = false;
-                              }}
-                            >
-                              <span>{$t(label)}</span>
-                              {#if listStyle === style}<Check class="ml-auto h-4 w-4" />{/if}
-                            </button>
-                          {/each}
-                          <div class="my-1 h-px bg-border"></div>
-                          <div
-                            class="px-2 py-1 text-xs font-medium text-muted-foreground uppercase tracking-wider"
-                          >
-                            {$t('view.reader')}
-                          </div>
-                          {#each [['right', 'view.readerRight'], ['below', 'view.readerBelow'], ['off', 'view.readerOff']] as [place, label] (place)}
-                            <button
-                              type="button"
-                              role="menuitemradio"
-                              aria-checked={readerPane === place}
-                              data-reader-pane={place}
-                              class={`flex items-center w-full px-3 py-2 text-sm ${readerPane === place ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'}`}
-                              onclick={() => {
-                                setReaderPane(place as 'right' | 'below' | 'off');
-                                viewMenuOpen = false;
-                              }}
-                            >
-                              <span>{$t(label)}</span>
-                              {#if readerPane === place}<Check class="ml-auto h-4 w-4" />{/if}
-                            </button>
-                          {/each}
-                        </div>
-                      {/if}
-                    </div>
+                    <ViewMenu
+                      {listStyle}
+                      {readerPane}
+                      onListStyle={setListStyle}
+                      onReaderPane={setReaderPane}
+                      buttonClass="fe-list-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                    />
                   {/if}
                   <div class="relative" data-sort-toggle>
                     <button
@@ -9415,7 +9445,9 @@
                       type="button"
                       aria-label={$t('list.sort')}
                       aria-expanded={sortMenuOpen}
-                      data-tooltip={`Sort: ${getSortLabel($sortOrder)}`}
+                      data-tooltip={$t('ui.late2.mailbox.sortTooltip', {
+                        label: getSortLabel($sortOrder),
+                      })}
                       data-tooltip-position="bottom"
                       onclick={() => (sortMenuOpen = !sortMenuOpen)}
                     >
@@ -9663,11 +9695,12 @@
                       ? 'bg-accent'
                       : ''}"
                     aria-pressed={aiCatchUpOpen}
+                    title={$t('ui.late2.mailbox.catchMeUp')}
                     onclick={() => (aiCatchUpOpen = !aiCatchUpOpen)}
                     data-testid="ai-catch-up-button"
                   >
                     <Sparkles class="h-3.5 w-3.5" />
-                    <span>Catch me up</span>
+                    <span>{$t('ui.late2.mailbox.catchMeUp')}</span>
                   </button>
                 {/if}
                 {#if searchInTitleRow}
@@ -9700,6 +9733,35 @@
                   onclick={() => promptEmptyFolder(selectedFolderObject)}
                 >
                   {emptyingFolder ? $t('list.emptying') : $t('list.emptyNow')}
+                </button>
+              </div>
+            {/if}
+
+            {#if isMobile && activeSearchQuery && !mobileSearchOpen && !outboxSelected && !$unifiedOpen}
+              <!-- Phone: the search the list is showing. A tap on it opens
+                   the search screen again with the query, to change it. -->
+              <div
+                class="flex shrink-0 items-center gap-1 border-b border-border bg-muted/40 ps-2 pe-1"
+                data-testid="mobile-search-bar"
+              >
+                <button
+                  type="button"
+                  class="flex h-11 min-w-0 flex-1 items-center gap-2 px-2 text-start text-sm"
+                  aria-label={$t('ui.searchUx.editQuery', { query: activeSearchQuery })}
+                  data-testid="mobile-search-bar-query"
+                  onclick={openMobileSearch}
+                >
+                  <Search class="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span class="truncate" dir="auto">{activeSearchQuery}</span>
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex h-11 w-11 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground active:bg-accent"
+                  aria-label={$t('ui.searchUx.clear')}
+                  data-testid="mobile-search-bar-clear"
+                  onclick={clearSearch}
+                >
+                  <X class="h-4 w-4" />
                 </button>
               </div>
             {/if}
@@ -10195,13 +10257,16 @@
                                     <span
                                       class={`truncate text-sm ${conv.hasUnread || conv.is_unread ? 'font-semibold' : ''}`}
                                     >
-                                      {listIsSentFolder
-                                        ? $t('ui.mail.mailbox.toName', {
-                                            name:
-                                              getConversationToName(conv) ||
-                                              getConversationFromName(conv),
-                                          })
-                                        : getConversationFromName(conv)}
+                                      {@render marked(
+                                        listIsSentFolder
+                                          ? $t('ui.mail.mailbox.toName', {
+                                              name:
+                                                getConversationToName(conv) ||
+                                                getConversationFromName(conv),
+                                            })
+                                          : getConversationFromName(conv),
+                                        listIsSentFolder ? 'to' : 'from',
+                                      )}
                                     </span>
                                     {#if conv.messageCount > 1}
                                       <span
@@ -10229,15 +10294,21 @@
                                     <span
                                       class={`truncate ${conv.hasUnread || conv.is_unread ? 'font-medium' : 'text-muted-foreground'}`}
                                     >
-                                      {conv.displaySubject || conv.subject}
+                                      {@render marked(
+                                        conv.displaySubject || conv.subject,
+                                        'subject',
+                                      )}
                                     </span>
                                     {#if truncatePreview(mailboxView?.getConversationPreview?.(conv) || conv.snippet || '', 60)}
                                       <span class="text-muted-foreground text-xs truncate">
-                                        &mdash; {truncatePreview(
-                                          mailboxView?.getConversationPreview?.(conv) ||
-                                            conv.snippet ||
-                                            '',
-                                          60,
+                                        &mdash; {@render marked(
+                                          truncatePreview(
+                                            mailboxView?.getConversationPreview?.(conv) ||
+                                              conv.snippet ||
+                                              '',
+                                            60,
+                                          ),
+                                          'snippet',
                                         )}
                                       </span>
                                     {/if}
@@ -10303,13 +10374,16 @@
                                       <span
                                         class={`fe-row-sender truncate text-[14px] ${conv.hasUnread || conv.is_unread ? 'font-bold' : 'font-semibold'}`}
                                       >
-                                        {listIsSentFolder
-                                          ? $t('ui.mail.mailbox.toName', {
-                                              name:
-                                                getConversationToName(conv) ||
-                                                getConversationFromName(conv),
-                                            })
-                                          : getConversationFromName(conv)}
+                                        {@render marked(
+                                          listIsSentFolder
+                                            ? $t('ui.mail.mailbox.toName', {
+                                                name:
+                                                  getConversationToName(conv) ||
+                                                  getConversationFromName(conv),
+                                              })
+                                            : getConversationFromName(conv),
+                                          listIsSentFolder ? 'to' : 'from',
+                                        )}
                                       </span>
                                       {#if conv.messageCount > 1}
                                         <span
@@ -10351,16 +10425,24 @@
                                       ? 'font-medium text-foreground'
                                       : 'text-foreground'}"
                                   >
-                                    {conv.displaySubject || conv.subject || '(No Subject)'}
+                                    {@render marked(
+                                      conv.displaySubject ||
+                                        conv.subject ||
+                                        $t('ui.late2.mailbox.noSubject'),
+                                      'subject',
+                                    )}
                                   </div>
                                   <!-- Line 3: Preview (muted, smaller) -->
                                   {#if truncatePreview(mailboxView?.getConversationPreview?.(conv) || conv.snippet || '', 120)}
                                     <div class="truncate text-[12px] text-muted-foreground">
-                                      {truncatePreview(
-                                        mailboxView?.getConversationPreview?.(conv) ||
-                                          conv.snippet ||
-                                          '',
-                                        120,
+                                      {@render marked(
+                                        truncatePreview(
+                                          mailboxView?.getConversationPreview?.(conv) ||
+                                            conv.snippet ||
+                                            '',
+                                          120,
+                                        ),
+                                        'snippet',
                                       )}
                                     </div>
                                   {/if}
@@ -10406,13 +10488,16 @@
                                       <span
                                         class={`truncate ${conv.hasUnread || conv.is_unread ? 'font-semibold' : ''}`}
                                       >
-                                        {listIsSentFolder
-                                          ? $t('ui.mail.mailbox.toName', {
-                                              name:
-                                                getConversationToName(conv) ||
-                                                getConversationFromName(conv),
-                                            })
-                                          : getConversationFromName(conv)}
+                                        {@render marked(
+                                          listIsSentFolder
+                                            ? $t('ui.mail.mailbox.toName', {
+                                                name:
+                                                  getConversationToName(conv) ||
+                                                  getConversationFromName(conv),
+                                              })
+                                            : getConversationFromName(conv),
+                                          listIsSentFolder ? 'to' : 'from',
+                                        )}
                                       </span>
                                       {#if conv.messageCount > 1}
                                         <span
@@ -10434,17 +10519,23 @@
                                       <span
                                         class={`truncate ${conv.hasUnread || conv.is_unread ? 'font-medium' : ''}`}
                                       >
-                                        {conv.displaySubject || conv.subject}
+                                        {@render marked(
+                                          conv.displaySubject || conv.subject,
+                                          'subject',
+                                        )}
                                       </span>
                                       {#if truncatePreview(mailboxView?.getConversationPreview?.(conv) || conv.snippet || '', 80)}
                                         <span
                                           class="text-muted-foreground font-normal text-xs truncate"
                                         >
-                                          &mdash; {truncatePreview(
-                                            mailboxView?.getConversationPreview?.(conv) ||
-                                              conv.snippet ||
-                                              '',
-                                            80,
+                                          &mdash; {@render marked(
+                                            truncatePreview(
+                                              mailboxView?.getConversationPreview?.(conv) ||
+                                                conv.snippet ||
+                                                '',
+                                              80,
+                                            ),
+                                            'snippet',
                                           )}
                                         </span>
                                       {/if}
@@ -10592,11 +10683,15 @@
                                     <span
                                       class={`fe-row-sender truncate text-[14px] ${msg.is_unread ? 'font-bold' : 'font-semibold'}`}
                                     >
-                                      {listIsSentFolder
-                                        ? $t('ui.mail.mailbox.toName', {
-                                            name: getMessageToName(msg) || getMessageFromName(msg),
-                                          })
-                                        : getMessageFromName(msg)}
+                                      {@render marked(
+                                        listIsSentFolder
+                                          ? $t('ui.mail.mailbox.toName', {
+                                              name:
+                                                getMessageToName(msg) || getMessageFromName(msg),
+                                            })
+                                          : getMessageFromName(msg),
+                                        listIsSentFolder ? 'to' : 'from',
+                                      )}
                                     </span>
                                   </div>
                                   <div
@@ -10621,12 +10716,18 @@
                                     ? 'font-medium text-foreground'
                                     : 'text-foreground'}"
                                 >
-                                  {msg.subject || '(No Subject)'}
+                                  {@render marked(
+                                    msg.subject || $t('ui.late2.mailbox.noSubject'),
+                                    'subject',
+                                  )}
                                 </div>
                                 <!-- Line 3: Preview (muted, smaller) -->
                                 {#if truncatePreview(msg.snippet || '', 120)}
                                   <div class="truncate text-[12px] text-muted-foreground">
-                                    {truncatePreview(msg.snippet || '', 120)}
+                                    {@render marked(
+                                      truncatePreview(msg.snippet || '', 120),
+                                      'snippet',
+                                    )}
                                   </div>
                                 {/if}
                                 {#if Array.isArray(msg.labels) && msg.labels.length}
@@ -10665,24 +10766,31 @@
                                     <span
                                       class={`truncate ${msg.is_unread ? 'font-semibold' : ''}`}
                                     >
-                                      {listIsSentFolder
-                                        ? $t('ui.mail.mailbox.toName', {
-                                            name: getMessageToName(msg) || getMessageFromName(msg),
-                                          })
-                                        : getMessageFromName(msg)}
+                                      {@render marked(
+                                        listIsSentFolder
+                                          ? $t('ui.mail.mailbox.toName', {
+                                              name:
+                                                getMessageToName(msg) || getMessageFromName(msg),
+                                            })
+                                          : getMessageFromName(msg),
+                                        listIsSentFolder ? 'to' : 'from',
+                                      )}
                                     </span>
                                   </div>
                                   <div
                                     class="flex-1 min-w-0 flex items-baseline gap-1 overflow-hidden"
                                   >
                                     <span class={`truncate ${msg.is_unread ? 'font-medium' : ''}`}>
-                                      {msg.subject}
+                                      {@render marked(msg.subject, 'subject')}
                                     </span>
                                     {#if truncatePreview(msg.snippet || '', 80)}
                                       <span
                                         class="text-muted-foreground font-normal text-xs truncate"
                                       >
-                                        &mdash; {truncatePreview(msg.snippet || '', 80)}
+                                        &mdash; {@render marked(
+                                          truncatePreview(msg.snippet || '', 80),
+                                          'snippet',
+                                        )}
                                       </span>
                                     {/if}
                                   </div>
@@ -11639,9 +11747,9 @@
                             ? 'bg-accent'
                             : ''}"
                           type="button"
-                          aria-label="Summarize with AI"
+                          aria-label={$t('ui.late2.mailbox.summarizeWithAi')}
                           aria-pressed={aiSummaryOpen}
-                          data-tooltip="Summarize with AI"
+                          data-tooltip={$t('ui.late2.mailbox.summarizeWithAi')}
                           onclick={() => (aiSummaryOpen = !aiSummaryOpen)}
                           data-testid="reader-ai-summarize"
                         >
@@ -12061,7 +12169,9 @@
                       version={String($selectedMessage.date || $selectedMessage.dateMs || '')}
                       open={aiSummaryOpen}
                       onClose={() => (aiSummaryOpen = false)}
-                      replyLabel={aiAutoDraftOn ? 'Draft reply with AI' : 'Reply'}
+                      replyLabel={aiAutoDraftOn
+                        ? $t('ui.mail.mailbox.ai.draftReply')
+                        : $t('actions.reply')}
                       onReply={() =>
                         aiAutoDraftOn
                           ? aiDraftReply($selectedMessage)
@@ -12080,7 +12190,8 @@
                       onpointerdown={(event) => event.preventDefault()}
                       onclick={addSelectionAsTask}
                     >
-                      <Plus class="h-3.5 w-3.5" /> Add as task
+                      <Plus class="h-3.5 w-3.5" />
+                      {$t('ui.late2.mailbox.addAsTask')}
                     </button>
                   {/if}
                   {#if readerTasks.length}
@@ -12749,9 +12860,11 @@
                       >
                         <Paperclip class="h-4 w-4" />
                         <span>
-                          {totalThreadAttachmentCount} attachment{totalThreadAttachmentCount === 1
-                            ? ''
-                            : 's'}
+                          {totalThreadAttachmentCount === 1
+                            ? $t('ui.mail.messageTab.oneAttachment')
+                            : $t('ui.mail.messageTab.manyAttachments', {
+                                count: totalThreadAttachmentCount,
+                              })}
                         </span>
                         <ChevronRight
                           class={`h-4 w-4 transition-transform ${attachmentStripExpanded ? 'rotate-90' : ''}`}
@@ -13079,6 +13192,7 @@
           bind:visible={shortcutsHelpOpen}
           onClose={() => (shortcutsHelpOpen = false)}
         />
+        <LinkConfirmDialog bind:this={linkConfirm} resetKey={linkConfirmKey} />
 
         <!-- Confirmation Dialog -->
         {#if confirmDialogVisible}
@@ -13179,7 +13293,10 @@
               <Dialog.Footer class="flex-row items-center justify-between gap-2 sm:justify-between">
                 <span class="text-xs text-muted-foreground">
                   {#if previewImages.length > 1}
-                    {previewIndex + 1} of {previewImages.length}
+                    {$t('ui.mail.findBar.position', {
+                      current: previewIndex + 1,
+                      total: previewImages.length,
+                    })}
                   {/if}
                   {#if previewCurrent.size}
                     <span class="ml-2">{formatAttachmentSize(previewCurrent.size)}</span>
@@ -13328,7 +13445,6 @@
 {/if}
 
 <!-- AI Assistant chat (draws nothing unless it is on for this account) -->
-<AiChatPanel account={$currentAccount || ''} focus={aiChatFocus} />
 
 <style>
   /* Reader body while a message loads: the skeleton sits on top and the
@@ -13921,6 +14037,18 @@
   :global(body.dragging) {
     user-select: none;
     -webkit-user-select: none;
+  }
+
+  /* A word of the search in a result row: the row's own text colour on a
+     yellow wash, light enough to read in the light and the dark theme. */
+  .fe-search-mark {
+    background: color-mix(in srgb, #facc15 45%, transparent);
+    color: inherit;
+    font: inherit;
+    border-radius: 2px;
+  }
+  :global(.dark) .fe-search-mark {
+    background: color-mix(in srgb, #facc15 32%, transparent);
   }
 
   /* Active / selected message highlight */

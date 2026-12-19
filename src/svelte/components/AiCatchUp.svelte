@@ -19,6 +19,7 @@
   import { runChatAction } from '../../utils/ai/chat-actions';
   import { aiDestinationLabel, aiEndpoint, loadAiConfig } from '../../utils/ai/config';
   import { openNotificationTarget } from '../../utils/notification-open';
+  import { i18n, t } from '../../utils/i18n';
 
   interface Props {
     account: string;
@@ -33,6 +34,8 @@
   let total = $state(0);
   let error = $state('');
   let running = $state(false);
+  // Stopped by the user before it finished.
+  let stopped = $state(false);
   let results = $state<Record<string, string>>({});
   let busyGroup = $state('');
   let controller: AbortController | null = null;
@@ -42,6 +45,7 @@
     const request = new AbortController();
     controller = request;
     running = true;
+    stopped = false;
     error = '';
     groups = null;
     results = {};
@@ -57,13 +61,20 @@
         : [];
     } catch (err) {
       if (controller !== request || isAiAbort(err)) return;
-      error = err instanceof AiError ? err.message : 'Could not sort your unread mail.';
+      error = err instanceof AiError ? err.message : i18n.t('ui.aiPanels.catchUp.sortFailed');
     } finally {
       if (controller === request) {
         controller = null;
         running = false;
       }
     }
+  };
+
+  const stop = () => {
+    controller?.abort();
+    controller = null;
+    running = false;
+    stopped = true;
   };
 
   // Once per account: a new account starts over.
@@ -83,15 +94,18 @@
         reason: group.label,
         sample: [],
       });
-      const verb = action === 'archive' ? 'Archived' : 'Marked as read';
+      const verb = action === 'archive' ? 'archived' : 'markedRead';
       results = {
         ...results,
         [group.id]:
           message ||
-          `${verb}: ${done} ${done === 1 ? 'message' : 'messages'}${failed ? `, ${failed} failed` : ''}.`,
+          i18n.t(`ui.aiPanels.catchUp.${verb}${done === 1 ? 'One' : 'Many'}`, {
+            count: done,
+            failed: failed ? i18n.t('ui.aiPanels.catchUp.failedSuffix', { count: failed }) : '',
+          }),
       };
     } catch {
-      results = { ...results, [group.id]: 'That did not work. Try again.' };
+      results = { ...results, [group.id]: i18n.t('ui.aiPanels.catchUp.actionFailed') };
     } finally {
       busyGroup = '';
     }
@@ -100,14 +114,18 @@
 
 <section
   class="flex max-h-[60vh] flex-col gap-3 overflow-y-auto border-b border-border bg-muted/30 px-4 py-3 text-sm"
-  aria-label="Catch me up"
+  aria-label={$t('ui.aiPanels.catchUp.title')}
   data-testid="ai-catch-up"
 >
   <div class="flex items-center gap-2">
     <Sparkles class="h-4 w-4 shrink-0 text-fg-link" aria-hidden="true" />
     <h2 class="text-sm font-semibold">
-      Catch me up{#if groups && total}{' · '}<span class="font-normal text-muted-foreground">
-          {total} unread{total >= CATCH_UP_LIMIT ? ', newest first' : ''}
+      {$t('ui.aiPanels.catchUp.title')}{#if groups && total}{' · '}<span
+          class="font-normal text-muted-foreground"
+        >
+          {total >= CATCH_UP_LIMIT
+            ? $t('ui.aiPanels.catchUp.unreadNewest', { count: total })
+            : $t('sidebar.unreadCount', { count: total })}
         </span>{/if}
     </h2>
     <span class="flex-1"></span>
@@ -118,7 +136,7 @@
       variant="ghost"
       size="icon"
       class="h-7 w-7"
-      aria-label="Close Catch me up"
+      aria-label={$t('ui.aiPanels.catchUp.close')}
       onclick={onClose}
       data-testid="ai-catch-up-close"
     >
@@ -127,17 +145,29 @@
   </div>
 
   {#if running}
-    <p class="text-muted-foreground" role="status" aria-live="polite">
-      Reading subjects and previews…
-    </p>
+    <div class="flex flex-wrap items-center gap-2">
+      <p class="flex-1 text-muted-foreground" role="status" aria-live="polite">
+        {$t('ui.aiPanels.catchUp.reading')}
+      </p>
+      <Button size="sm" variant="destructive" onclick={stop} data-testid="ai-catch-up-stop">
+        {$t('ui.cards.aiChat.stop')}
+      </Button>
+    </div>
+  {:else if stopped}
+    <div class="flex flex-wrap items-center gap-2">
+      <p class="flex-1 text-muted-foreground" role="status" data-testid="ai-catch-up-stopped">
+        {$t('ui.aiDock.stopped')}
+      </p>
+      <Button size="sm" variant="outline" onclick={run}>{$t('common.tryAgain')}</Button>
+    </div>
   {:else if error}
     <div class="flex flex-wrap items-center gap-2">
       <p class="flex-1 text-destructive" role="alert">{error}</p>
-      <Button size="sm" variant="outline" onclick={run}>Try again</Button>
+      <Button size="sm" variant="outline" onclick={run}>{$t('common.tryAgain')}</Button>
     </div>
   {:else if groups && !groups.length}
     <p class="text-muted-foreground" data-testid="ai-catch-up-empty">
-      Nothing unread in the inbox on this device.
+      {$t('ui.aiPanels.catchUp.empty')}
     </p>
   {:else if groups}
     {#each groups as group (group.id)}
@@ -164,7 +194,7 @@
               onclick={() => act(group, 'mark_read')}
               data-testid="ai-catch-up-read"
             >
-              Mark read
+              {$t('actions.markRead')}
             </Button>
             {#if group.id !== 'reply'}
               <Button
@@ -175,7 +205,7 @@
                 onclick={() => act(group, 'archive')}
                 data-testid="ai-catch-up-archive"
               >
-                Archive
+                {$t('actions.archive')}
               </Button>
             {/if}
           {/if}
@@ -191,7 +221,7 @@
                 data-testid="ai-catch-up-item"
               >
                 <span class="w-32 shrink-0 truncate font-medium">
-                  {item.from || 'Unknown sender'}
+                  {item.from || $t('ui.messages.notifications.unknownSender')}
                 </span>
                 <span class="min-w-0 flex-1 truncate">{item.line}</span>
               </button>

@@ -907,6 +907,21 @@ pub async fn imap_row(
     state.imap_row(handle, folder, uid, uid_validity).await
 }
 
+/// Named header fields of messages in a folder (the table view's header
+/// columns), without reading the messages.
+#[tauri::command]
+pub async fn imap_header_fields(
+    window: WebviewWindow,
+    state: State<'_, MailState>,
+    handle: String,
+    folder: String,
+    uids: Vec<u32>,
+    names: Vec<String>,
+) -> Result<Vec<imap::HeaderFields>, MailError> {
+    main_only(&window)?;
+    state.imap_header_fields(handle, folder, uids, names).await
+}
+
 /// The whole message, as bytes. Rejects with kind "missing" when the folder
 /// no longer has it.
 #[tauri::command]
@@ -1608,6 +1623,17 @@ impl MailState {
     ) -> Result<imap::Page, MailError> {
         let account = self.account(&handle).await?;
         with_session!(account, |s| imap::rows_for(s, &folder, &uids))
+    }
+
+    pub(super) async fn imap_header_fields(
+        &self,
+        handle: String,
+        folder: String,
+        uids: Vec<u32>,
+        names: Vec<String>,
+    ) -> Result<Vec<imap::HeaderFields>, MailError> {
+        let account = self.account(&handle).await?;
+        with_session!(account, |s| imap::header_fields(s, &folder, &uids, &names))
     }
 
     pub(super) async fn imap_search(

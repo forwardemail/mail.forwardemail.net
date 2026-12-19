@@ -104,4 +104,21 @@ describe('email iframe link hover relay', () => {
     mouse(window, 'mouseover', window.document.getElementById('l'));
     expect(hovers()[0].payload.text).toHaveLength(200);
   });
+
+  it('sends the link text with a click, cut to 200 characters, for links and image links', () => {
+    const { window, posted } = boot(
+      `<a id="t" href="https://evil.example/x">  https://paypal.com/login\n </a>` +
+        `<a id="long" href="https://example.com/">${'x'.repeat(500)}</a>` +
+        `<a id="img" href="https://example.com/i"><img id="pic" alt="logo"></a>`,
+    );
+    const clicks = () => posted.filter((m) => m.type === 'link').map((m) => m.payload);
+    mouse(window, 'click', window.document.getElementById('t'));
+    mouse(window, 'click', window.document.getElementById('long'));
+    mouse(window, 'click', window.document.getElementById('pic'));
+    expect(clicks()).toEqual([
+      { url: 'https://evil.example/x', isMailto: false, text: 'https://paypal.com/login' },
+      { url: 'https://example.com/', isMailto: false, text: 'x'.repeat(200) },
+      { url: 'https://example.com/i', isMailto: false, text: '' },
+    ]);
+  });
 });

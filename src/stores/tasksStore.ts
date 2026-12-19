@@ -17,6 +17,7 @@ import { derived, get, writable } from 'svelte/store';
 import { calendarBackendFor, type CalendarBackend } from '../backends/calendar';
 import { db } from '../utils/db';
 import { isDemoBlockedError } from '../utils/demo-mode';
+import { i18n } from '../utils/i18n';
 import { currentAccount } from './mailboxActions';
 import {
   bareMessageId,
@@ -136,7 +137,7 @@ const overlay = (tasks: TaskItem[]) => {
 
 const backend = (account: string): CalendarBackend => {
   const found = calendarBackendFor(account);
-  if (!found) throw new Error('This account has no calendar server for tasks.');
+  if (!found) throw new Error(i18n.t('ui.tasksPage.errors.noServer'));
   return found;
 };
 
@@ -217,7 +218,7 @@ export async function loadTasks({ force = false }: { force?: boolean } = {}): Pr
       tasksState.update((state) => ({
         ...state,
         status: 'error',
-        error: (err as Error)?.message || 'Could not load your tasks.',
+        error: (err as Error)?.message || i18n.t('ui.tasksPage.errors.loadFailed'),
       }));
     }
   })();
@@ -288,7 +289,7 @@ const replaceTask = (id: string, task: TaskItem | null) =>
 const findTask = (id: string) => get(tasksState).tasks.find((task) => task.id === id) || null;
 
 const failure = (err: unknown, fallback: string) => {
-  if (isDemoBlockedError(err)) return new Error('Tasks cannot be changed in the demo.');
+  if (isDemoBlockedError(err)) return new Error(i18n.t('ui.tasksPage.errors.demo'));
   return err instanceof Error && err.message ? err : new Error(fallback);
 };
 
@@ -310,7 +311,7 @@ export function defaultListId(state: TasksState, wanted = ''): string {
 export async function createTask(fields: TaskFields, listId: string): Promise<TaskItem> {
   const state = get(tasksState);
   const account = state.account;
-  if (!listId) throw new Error('There is no list to add the task to.');
+  if (!listId) throw new Error(i18n.t('ui.tasksPage.errors.noListToAdd'));
   const uid = newTaskUid();
   const ical = buildTaskIcal(fields, { uid });
   const provisional = taskFromRecord({
@@ -346,7 +347,7 @@ export async function createTask(fields: TaskFields, listId: string): Promise<Ta
   } catch (err) {
     pending.delete(provisional.id);
     replaceTask(provisional.id, null);
-    throw failure(err, 'Could not add the task.');
+    throw failure(err, i18n.t('ui.tasksPage.errors.addFailed'));
   }
 }
 
@@ -379,24 +380,25 @@ async function write(task: TaskItem, ical: string, fallback: string): Promise<Ta
 
 export async function updateTask(id: string, fields: TaskFields): Promise<TaskItem> {
   const task = findTask(id);
-  if (!task) throw new Error('That task is gone.');
-  if (id.startsWith('pending:'))
-    throw new Error('The task is still being added. Try again in a moment.');
+  if (!task) throw new Error(i18n.t('ui.tasksPage.errors.gone'));
+  if (id.startsWith('pending:')) throw new Error(i18n.t('ui.tasksPage.errors.stillAdding'));
   return write(
     task,
     buildTaskIcal(fields, { uid: task.uid, stored: task.ical }),
-    'Could not save the task.',
+    i18n.t('ui.tasksPage.errors.saveFailed'),
   );
 }
 
 export async function setTaskDone(id: string, done: boolean): Promise<TaskItem> {
   const task = findTask(id);
-  if (!task) throw new Error('That task is gone.');
+  if (!task) throw new Error(i18n.t('ui.tasksPage.errors.gone'));
   if (task.done === done) return task;
   return write(
     task,
     completionIcal(task, done),
-    done ? 'Could not complete the task.' : 'Could not reopen the task.',
+    done
+      ? i18n.t('ui.tasksPage.errors.completeFailed')
+      : i18n.t('ui.tasksPage.errors.reopenFailed'),
   );
 }
 
@@ -416,14 +418,14 @@ export async function deleteTask(id: string): Promise<void> {
       pending.delete(id);
       if (account === get(tasksState).account) replaceTask(id, task);
     }
-    throw failure(err, 'Could not delete the task.');
+    throw failure(err, i18n.t('ui.tasksPage.errors.deleteFailed'));
   }
 }
 
 /** Put a task in another list: added there, then removed from this one. */
 export async function moveTask(id: string, listId: string): Promise<TaskItem> {
   const task = findTask(id);
-  if (!task) throw new Error('That task is gone.');
+  if (!task) throw new Error(i18n.t('ui.tasksPage.errors.gone'));
   if (task.calendarId === listId) return task;
   const moved = await createTask(
     {
@@ -450,7 +452,7 @@ export async function createTaskList(name: string): Promise<void> {
   try {
     await backend(account).createCalendar({ name: name.trim(), color });
   } catch (err) {
-    throw failure(err, 'Could not add the list.');
+    throw failure(err, i18n.t('ui.tasksPage.errors.addListFailed'));
   }
   await loadTasks({ force: true });
 }

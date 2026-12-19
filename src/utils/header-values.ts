@@ -72,7 +72,24 @@ export async function loadHeaderValues(
   let refused = false;
 
   const backend = getMailBackend(account);
-  if (backend && backend.kind !== 'imap' && folder) {
+  if (backend && typeof backend.headerFields === 'function') {
+    // IMAP: the server is asked for those fields of those messages.
+    try {
+      const found = await backend.headerFields(missing, names);
+      for (const [id, header] of found) {
+        missingSet.delete(id);
+        const fields: Values = {};
+        for (const name of names) {
+          const value = headerValue(header, name);
+          if (value) fields[name] = value;
+        }
+        values.set(key(account, id), fields);
+        changed = true;
+      }
+    } catch {
+      refused = true; // offline, or an engine from before this: what is saved here, below
+    }
+  } else if (backend && backend.kind !== 'imap' && folder) {
     // The list again from the page the first of them is on (not from the
     // top: far down a long list that was a request for every page above),
     // until every one is found.

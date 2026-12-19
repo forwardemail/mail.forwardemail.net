@@ -413,10 +413,36 @@ test.describe('All inboxes', () => {
     await accounts.nth(0).getByRole('button', { name: ALEX.email }).click();
     await expect(accounts.nth(0).getByTestId('unified-sidebar-folder')).toHaveCount(0);
 
-    // A folder opens in its own account, and the list gives way to it.
-    await supportFolders.filter({ hasText: /Inbox/i }).first().click();
+    // A folder opens in its own account and the list gives way to it. The
+    // sidebar stays: every account with its folders, the one picked marked.
+    const supportInbox = supportFolders.filter({ hasText: /Inbox/i }).first();
+    await supportInbox.click();
     await expectCurrentAccount(page, SUPPORT.email);
     await expect(panel(page)).toBeHidden();
+    await expect(row(page, 'Support 2')).toBeVisible({ timeout: 15_000 });
+    await expect(sidebar).toBeVisible();
+    await expect(accounts).toHaveCount(2);
+    await expect(supportInbox).toHaveAttribute('aria-current', 'true');
+    await expect(sidebar.getByTestId('unified-sidebar-all')).not.toHaveAttribute('aria-current');
+
+    // Another account's folder from there, without leaving the sidebar.
+    await accounts.nth(0).getByRole('button', { name: ALEX.email }).click();
+    await accounts
+      .nth(0)
+      .getByTestId('unified-sidebar-folder')
+      .filter({ hasText: /Inbox/i })
+      .first()
+      .click();
+    await expectCurrentAccount(page, ALEX.email);
+    await expect(row(page, 'Alex 1')).toBeVisible({ timeout: 15_000 });
+    await expect(sidebar).toBeVisible();
+
+    // All inboxes is one click away in the same sidebar...
+    await sidebar.getByTestId('unified-sidebar-all').click();
+    await expect.poll(() => subjects(page), { timeout: 15_000 }).toEqual(MERGED);
+    // ...and closing it goes back to the one account's own folders.
+    await panel(page).getByTestId('unified-close').click();
+    await expect(sidebar).toHaveCount(0);
     await expect(page.getByTestId('folder-list')).toBeVisible();
   });
 
@@ -428,7 +454,8 @@ test.describe('All inboxes', () => {
     await page.getByTestId('account-rail-unified').click();
     await expect.poll(() => subjects(page), { timeout: 15_000 }).toEqual(MERGED);
 
-    await panel(page).getByTestId('unified-table-toggle').click();
+    await panel(page).getByTestId('view-menu-toggle').click();
+    await page.getByTestId('view-menu').locator('[data-list-style="table"]').click();
     const header = panel(page).getByTestId('message-table-header');
     await expect(header).toBeVisible();
     const cellSubjects = () => panel(page).locator('[data-cell="subject"]').allTextContents();
@@ -459,9 +486,39 @@ test.describe('All inboxes', () => {
     // Back to the list, still a table; and back to the cards.
     await backToList(page);
     await expect(panel(page).getByTestId('message-table-header')).toBeVisible();
-    await panel(page).getByTestId('unified-table-toggle').click();
+    await panel(page).getByTestId('view-menu-toggle').click();
+    await page.getByTestId('view-menu').locator('[data-list-style="cards"]').click();
     await expect(panel(page).getByTestId('message-table-header')).toHaveCount(0);
     await expect.poll(() => subjects(page)).toEqual(MERGED);
+  });
+
+  test('has the View menu too: the reading pane goes under the list, and beside it', async ({
+    page,
+  }) => {
+    await twoAccounts(page);
+    await openMailbox(page, 'Alex 1');
+    await page.getByTestId('account-rail-unified').click();
+    await expect.poll(() => subjects(page), { timeout: 15_000 }).toEqual(MERGED);
+    const list = page.getByTestId('message-list-pane');
+    const pane = page.getByTestId('reader-pane');
+
+    await panel(page).getByTestId('view-menu-toggle').click();
+    await page.getByTestId('view-menu').locator('[data-reader-pane="below"]').click();
+    await unifiedRow(page, 'Support 4').click();
+    await expect(pane).toContainText('Support 4');
+    // still All inboxes, the message under it
+    await expect(panel(page)).toBeVisible();
+    let [l, r] = [await list.boundingBox(), await pane.boundingBox()];
+    expect(r.y).toBeGreaterThan(l.y + l.height - 2);
+    expect(Math.abs(r.x - l.x)).toBeLessThan(2);
+
+    await panel(page).getByTestId('view-menu-toggle').click();
+    await page.getByTestId('view-menu').locator('[data-reader-pane="right"]').click();
+    await expect
+      .poll(async () => (await pane.boundingBox()).x)
+      .toBeGreaterThan((await list.boundingBox()).x + 100);
+    [l, r] = [await list.boundingBox(), await pane.boundingBox()];
+    expect(Math.abs(r.y - l.y)).toBeLessThan(80);
   });
 
   test('beside the reader, the list stays and follows what is done to a message', async ({

@@ -51,6 +51,9 @@
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import Plus from '@lucide/svelte/icons/plus';
   import Info from '@lucide/svelte/icons/info';
+  import Maximize from '@lucide/svelte/icons/maximize';
+  import PanelBottom from '@lucide/svelte/icons/panel-bottom';
+  import PanelRight from '@lucide/svelte/icons/panel-right';
   import User from '@lucide/svelte/icons/user';
   import Pencil from '@lucide/svelte/icons/pencil';
   import QrCodeIcon from '@lucide/svelte/icons/qr-code';
@@ -304,6 +307,7 @@
   let notifyAppUpdates = $state(true);
   let blockTrackingPixels = $state(true);
   let stripLinkTracking = $state(false);
+  let confirmOpenLinks = $state(false);
   let messageFormat = $state<MessageFormat>('html');
   const messageFormatOptions: { value: MessageFormat; label: string; description: string }[] =
     $derived([
@@ -1025,6 +1029,9 @@
     );
     stripLinkTracking = Boolean(
       getEffectiveSettingValue('strip_link_tracking', { account: currentAcct }),
+    );
+    confirmOpenLinks = Boolean(
+      getEffectiveSettingValue('confirm_open_links', { account: currentAcct }),
     );
     messageFormat = getMessageFormat({ account: currentAcct });
     previewUnlocked = getEffectiveSettingValue('notification_preview_unlocked', {
@@ -1804,6 +1811,18 @@
       );
     } catch (err) {
       showMutationError(err, i18n.t('ui.settings.privacy.linkTrackingSaveFailed'));
+    }
+  };
+
+  const toggleConfirmOpenLinks = () => {
+    try {
+      setSettingValue('confirm_open_links', confirmOpenLinks, { account: getAccountId() });
+      toasts?.show?.(
+        confirmOpenLinks ? i18n.t('ui.linkConfirm.settingOn') : i18n.t('ui.linkConfirm.settingOff'),
+        'success',
+      );
+    } catch (err) {
+      showMutationError(err, i18n.t('ui.linkConfirm.settingSaveFailed'));
     }
   };
 
@@ -2977,31 +2996,24 @@
           </Card.Header>
           <Card.Content class="space-y-3">
             <div class="flex flex-col gap-2">
-              <label class="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="layout"
-                  value="full"
-                  bind:group={layoutModeChoice}
-                  onchange={saveLayoutMode}
-                  class="accent-primary"
-                />
-                <span>{$t('ui.settings.layout.full')}</span>
-              </label>
-              <label class="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="layout"
-                  value="classic"
-                  bind:group={layoutModeChoice}
-                  onchange={saveLayoutMode}
-                  class="accent-primary"
-                />
-                <span>{$t('ui.settings.layout.classic')}</span>
-              </label>
+              {#each [['full', Maximize], ['classic', PanelRight], ['horizontal', PanelBottom]] as [mode, Icon] (mode)}
+                <label class="flex items-center gap-2" data-layout-option={mode}>
+                  <input
+                    type="radio"
+                    name="layout"
+                    value={mode}
+                    bind:group={layoutModeChoice}
+                    onchange={saveLayoutMode}
+                    class="accent-primary"
+                  />
+                  <Icon class="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span>{$t(`ui.settings.layout.${mode}`)}</span>
+                </label>
+              {/each}
             </div>
             <p class="text-sm text-muted-foreground">
               {$t('ui.settings.layout.help')}
+              {$t('ui.settings.layout.helpHorizontal')}
             </p>
 
             <div class="border-t border-border pt-3 space-y-3">
@@ -3671,6 +3683,17 @@
             </label>
             <p class="text-sm text-muted-foreground">
               {$t('ui.settings.privacy.stripLinksHelp')}
+            </p>
+            <label class="flex items-center gap-3">
+              <Checkbox
+                bind:checked={confirmOpenLinks}
+                onCheckedChange={toggleConfirmOpenLinks}
+                data-testid="confirm-open-links"
+              />
+              <span>{$t('ui.linkConfirm.setting')}</span>
+            </label>
+            <p class="text-sm text-muted-foreground">
+              {$t('ui.linkConfirm.settingHelp')}
             </p>
             <p class="text-sm text-muted-foreground">
               {$t('ui.settings.privacy.plainTextHint')}

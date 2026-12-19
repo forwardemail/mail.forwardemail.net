@@ -46,6 +46,7 @@
   import { extractDisplayName } from '../../utils/address.ts';
   import { openComposeWindow } from '../../utils/compose-window';
   import { openExternalUrl } from '../../utils/external-links.js';
+  import LinkConfirmDialog from './LinkConfirmDialog.svelte';
   import { parseMailto, mailtoToPrefill } from '../../utils/mailto';
   import { closeTab } from '../../stores/tabStore';
   import { normalizeEmail, extractAddressList, recipientsToList } from '../../utils/address.ts';
@@ -107,6 +108,7 @@
   let showAllRecipients = $state(false);
   let showAllCc = $state(false);
   let error = $state('');
+  let linkConfirm: { ask: (url: string, text?: string) => boolean } | undefined = $state();
 
   // The parsed message the API returned, once onMeta has added it
   const messageNodemailer = $derived(
@@ -315,11 +317,13 @@
   // Links inside the body: mailto opens a compose window, everything else
   // goes to the system browser through the shared helper (never navigates
   // the webview). Mirrors handleIframeLinkClick in Mailbox.svelte.
-  async function handleLinkClick(url: string, isMailto: boolean) {
+  async function handleLinkClick(url: string, isMailto: boolean, text = '') {
     if (isMailto) {
       await openComposeWindow({ action: 'open', prefill: mailtoToPrefill(parseMailto(url)) });
       return;
     }
+    // With "Confirm before opening links" on, the dialog opens it instead.
+    if (linkConfirm?.ask(url, text)) return;
     try {
       await openExternalUrl(linkToOpen(url), {
         log: (...args: unknown[]) => console.warn('[MessageTab]', ...args),
@@ -617,3 +621,5 @@
     {/if}
   </div>
 </div>
+
+<LinkConfirmDialog bind:this={linkConfirm} resetKey={messageId} />

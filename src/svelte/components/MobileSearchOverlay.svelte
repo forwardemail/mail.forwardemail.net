@@ -52,8 +52,12 @@
 
   onMount(async () => {
     await tick();
-    // Auto-focus with delay for mobile keyboard
-    setTimeout(() => inputEl?.focus(), 150);
+    // Auto-focus with delay for mobile keyboard. Opened on a search already
+    // made, the caret goes after it, ready to add to or correct it.
+    setTimeout(() => {
+      inputEl?.focus();
+      inputEl?.setSelectionRange(localQuery.length, localQuery.length);
+    }, 150);
   });
 
   const handleInput = (e: Event) => {

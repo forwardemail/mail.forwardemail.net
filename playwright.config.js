@@ -89,8 +89,12 @@ export default defineConfig({
         /mobile-reader-history\.spec/,
         /mobile-reader-toolbar\.spec/,
         /mobile-search\.spec/,
+        /link-confirm\.spec/,
+        /search-ux\.spec/,
         /unified-inbox\.spec/,
         /compose-recipient-suggestions\.spec/,
+        // The assistant's sheet on a phone; the desktop tests skip here.
+        /ai-dock\.spec/,
         // The phone view of tasks; the desktop page's tests skip here.
         /tasks(-demo)?\.spec/,
         /adapters\/web\//,
@@ -108,6 +112,7 @@ export default defineConfig({
         /smoke\//,
         /adapters\/web\//,
         /compose-recipient-suggestions\.spec/,
+        /search-ux\.spec/,
         /tasks(-demo)?\.spec/,
         // Search on a phone, in WebKit as on an iPhone
         /mobile-search\.spec/,

@@ -1245,7 +1245,9 @@
       "layout": {
         "full": "Fuld skærm (anbefales)",
         "classic": "Klassisk visning (lodret opdeling)",
+        "horizontal": "Vandret visning (vandret opdeling)",
         "help": "Fuld skærm: kompakt layout med læser i fuld skærm. Klassisk: meddelelsesliste og læser side om side.",
+        "helpHorizontal": "Vandret: meddelelseslisten øverst, læseren under den.",
         "customizeTitle": "Tilpas meddelelsesvisning",
         "customizeDescription": "Tilpas de knapper til hurtige handlinger, der vises, når du ser en meddelelse.",
         "customizePreviewNote": "Når layoutforhåndsvisning er slået til, viser visningen med tre ruder de første tre og beholder resten i meddelelsens \"…\"-menu.",
@@ -3369,10 +3371,30 @@
           "cannotReply": "Denne meddelelse kan ikke besvares.",
           "stillEncrypted": "Denne meddelelse er stadig krypteret. Dekryptér den først; assistenten læser kun det, du har dekrypteret.",
           "noTextYet": "Denne meddelelse har endnu ingen tekst at svare på. Vent, til den er indlæst.",
-          "returnedNothing": "Modellen returnerede ingenting. Prøv igen."
+          "returnedNothing": "Modellen returnerede ingenting. Prøv igen.",
+          "returnedNothingOtherModel": "Modellen returnerede ingenting. Prøv igen, eller prøv en anden model.",
+          "notStoredForSummary": "Denne meddelelse er endnu ikke gemt på denne enhed, så den kan ikke opsummeres.",
+          "noSummary": "Modellen returnerede intet resumé. Prøv igen, eller prøv en anden model.",
+          "noSearch": "Modellen gav ingen søgning til det. Prøv med andre ord.",
+          "writeFirst": "Skriv først noget af meddelelsen."
         },
         "chat": {
-          "noTools": "Denne model kan ikke bruge værktøjer, så jeg kan ikke søge i postkassen. Vælg en model med understøttelse af værktøjer i Indstillinger > AI-assistent."
+          "noTools": "Denne model kan ikke bruge værktøjer, så jeg kan ikke søge i postkassen. Vælg en model med understøttelse af værktøjer i Indstillinger > AI-assistent.",
+          "couldNotFinish": "Jeg kunne ikke blive færdig med at slå det op. Spørg igen om noget mere afgrænset.",
+          "suggestIntro": "Her er mit forslag:",
+          "switchAccount": "Skift til {account} for at gøre dette.",
+          "noMoveFolder": "Der er ingen mappe at flytte dem til.",
+          "nothingChanged": "Intet kunne ændres.",
+          "result": {
+            "archivedOne": "Arkiveret: {count} meddelelse",
+            "archivedMany": "Arkiveret: {count} meddelelser",
+            "movedOne": "Flyttet til {folder}: {count} meddelelse",
+            "movedMany": "Flyttet til {folder}: {count} meddelelser",
+            "readOne": "Markeret som læst: {count} meddelelse",
+            "readMany": "Markeret som læst: {count} meddelelser",
+            "allDone": "{changed}.",
+            "withFailed": "{changed}, {failed} kunne ikke ændres."
+          }
         },
         "voice": {
           "notAllowed": "Mikrofonen er blokeret for denne app. Tillad den i browseren for at kunne diktere.",
@@ -3389,6 +3411,17 @@
           "listedFolders": "Viste mapper",
           "unknownTool": "Forsøgte at bruge et ukendt værktøj",
           "proposedAction": "Foreslog en ændring, som du skal bekræfte"
+        },
+        "catchUp": {
+          "groups": {
+            "reply": "Kræver svar",
+            "fyi": "Værd at vide",
+            "bulk": "Nyhedsbreve og notifikationer"
+          },
+          "noSubject": "(intet emne)"
+        },
+        "compose": {
+          "insertedInstead": "Du ændrede teksten, mens assistenten skrev, så dens version blev tilføjet i stedet for at erstatte din"
         }
       },
       "aiProviders": {
@@ -3762,6 +3795,379 @@
         "serviceWorkerInactive": "Service worker er ikke aktiv endnu. Genindlæs siden, og prøv igen.",
         "noKey": "Denne build har ingen Web Push-nøgle.",
         "incompleteSubscription": "Browseren returnerede et ufuldstændigt push-abonnement."
+      }
+    },
+    "aiSettings": {
+      "title": "AI-assistent",
+      "genericError": "Noget gik galt. Prøv igen.",
+      "modelsFoundOne": "{count} model fundet. Vælg en på listen.",
+      "modelsFoundMany": "{count} modeller fundet. Vælg en på listen.",
+      "features": {
+        "summary": "Resuméer og Giv mig et overblik",
+        "search": "Søgning med dine egne ord"
+      },
+      "featureHints": {
+        "compose": "Lav en kladde ud fra en instruktion, start et svar med ét klik, eller markér tekst for at forbedre, forkorte, rette, ændre tonen eller oversætte den. Hver ændring vises først i meddelelsen og beholdes kun, når du accepterer den.",
+        "chat": "Et chatpanel, der kan søge i og læse den post fra denne konto, som er gemt på denne enhed, og som linker sine svar til de meddelelser, de stammer fra. Det kan foreslå at arkivere, flytte eller markere meddelelser som læst; intet ændres, før du bekræfter. Det kan ikke sende eller slette noget.",
+        "summary": "En Opsummer-knap på den meddelelse, du læser, og Giv mig et overblik i indbakken, som grupperer din ulæste post. De kører kun, når du trykker på dem.",
+        "search": "Stil søgefeltet et spørgsmål som \"fakturaer fra Acme sidste måned\". Kun det, du har skrevet, sendes; det bliver til en søgning, du kan se og redigere, og som kører i appen som normalt."
+      },
+      "keyHeldFor": "Den gemte nøgle blev indtastet til {address} og sendes ikke til denne adresse. Indtast denne udbyders nøgle for at erstatte den.",
+      "keyStorageNote": "Den opbevares kun på denne enhed, krypteret når Applås er slået til, og sendes kun til den adresse, den blev indtastet til.",
+      "typeModel": "Skriv et modelnavn…",
+      "temperaturePlaceholder": "Udbyderens standard",
+      "temperatureHint": "Lavere er mere forudsigelig, højere mere varieret. Lad feltet stå tomt for at bruge udbyderens egen; nogle modeller afviser alle andre værdier.",
+      "maxTokensPlaceholder": "Ingen grænse",
+      "maxTokensHint": "En token svarer til cirka tre fjerdedele af et ord. En model, der tænker, før den svarer, tæller også sin tænkning med, så lad feltet stå tomt, medmindre svarene bliver for lange."
+    },
+    "aiPanels": {
+      "common": {
+        "noSubject": "(intet emne)",
+        "dismiss": "Afvis"
+      },
+      "tones": {
+        "friendly": "Venligere",
+        "formal": "Mere formel",
+        "direct": "Mere direkte",
+        "confident": "Mere selvsikker"
+      },
+      "chat": {
+        "suggest": {
+          "summarizeThread": "Opsummer denne tråd",
+          "whatWanted": "Hvad vil denne e-mail have fra mig?",
+          "findEarlier": "Find tidligere meddelelser om dette",
+          "needsReply": "Hvad skal jeg svare på?",
+          "catchUp": "Giv mig et overblik over ulæst post",
+          "findInvoices": "Find fakturaer fra sidste måned"
+        },
+        "openSource": "Åbn kilde {ref}: {subject}",
+        "sourceFallback": "meddelelse",
+        "actionArchiveOne": "Arkivér {count} meddelelse",
+        "actionArchiveMany": "Arkivér {count} meddelelser",
+        "actionMoveOne": "Flyt {count} meddelelse til {folder}",
+        "actionMoveMany": "Flyt {count} meddelelser til {folder}",
+        "actionMarkReadOne": "Markér {count} meddelelse som læst",
+        "actionMarkReadMany": "Markér {count} meddelelser som læst",
+        "confirmArchive": "Arkivér {count}",
+        "confirmMove": "Flyt {count}",
+        "confirmMarkRead": "Markér {count}",
+        "notice": "Spørg om den post fra {account}, som er gemt på denne enhed. Det, assistenten læser for at svare, sendes til {destination}. Den kan søge og læse. Den kan foreslå at arkivere, flytte eller markere meddelelser som læst, hvilket kun sker, når du bekræfter; den kan ikke sende eller slette noget.",
+        "sources": "Kilder",
+        "suggestedChange": "Foreslået ændring",
+        "andMore": "og {count} mere",
+        "nothingChangesUntil": "Intet ændres, før du trykker på knappen.",
+        "working": "Arbejder…",
+        "cancelled": "Annulleret. Intet blev ændret.",
+        "about": "Om:",
+        "removeFocus": "Spørg ikke om denne meddelelse",
+        "placeholderFocused": "Spørg om denne meddelelse eller din post"
+      },
+      "composeMenu": {
+        "rewriteSelection": "Omskriv det markerede",
+        "promptRewrite": "Hvad skal ændres i den markerede tekst?",
+        "placeholderRewrite": "For eksempel: lav det om til en kort liste",
+        "toneLabel": "Skift tone",
+        "toneOption": "Skift tone…",
+        "translateLabel": "Oversæt",
+        "translateOption": "Oversæt…",
+        "tokens": "Ca. {count} tokens sendes til {destination}.",
+        "whatToChange": "Hvad skal ændres",
+        "adjustPlaceholder": "Ændr det: kortere, varmere…"
+      },
+      "catchUp": {
+        "title": "Giv mig et overblik",
+        "unreadNewest": "{count} ulæste, nyeste først",
+        "close": "Luk Giv mig et overblik",
+        "reading": "Læser emner og forhåndsvisninger…",
+        "empty": "Intet ulæst i indbakken på denne enhed.",
+        "sortFailed": "Din ulæste post kunne ikke sorteres.",
+        "archivedOne": "Arkiveret: {count} meddelelse{failed}.",
+        "archivedMany": "Arkiveret: {count} meddelelser{failed}.",
+        "markedReadOne": "Markeret som læst: {count} meddelelse{failed}.",
+        "markedReadMany": "Markeret som læst: {count} meddelelser{failed}.",
+        "failedSuffix": ", {count} mislykkedes",
+        "actionFailed": "Det virkede ikke. Prøv igen."
+      },
+      "reviewBar": {
+        "groupLabel": "AI-assistent: gennemse ændringen. Intet i meddelelsen ændres, før du beholder den; Esc kasserer den.",
+        "toDestination": "til {destination}",
+        "wordsOne": "{before} ord → {after}",
+        "wordsMany": "{before} ord → {after}",
+        "changeLabel": "Ændr",
+        "adjustPlaceholder": "f.eks. behold datoen, nævn den vedhæftede fil",
+        "quick": {
+          "shorterStill": "Endnu kortere",
+          "shorter": "Kortere",
+          "warmer": "Varmere",
+          "moreFormal": "Mere formel"
+        }
+      },
+      "summary": {
+        "label": "AI-resumé af samtalen",
+        "title": "Resumé",
+        "messages": "{count} meddelelser",
+        "hide": "Skjul resuméet",
+        "reading": "Læser samtalen…",
+        "failed": "Samtalen kunne ikke opsummeres.",
+        "openSource": "Åbn meddelelsen fra {from}: {subject}",
+        "theSender": "afsenderen",
+        "noSubject": "intet emne",
+        "needsYou": "Kræver noget af dig",
+        "by": "senest {date}",
+        "addToCalendar": "Føj til kalender…",
+        "again": "Opsummer igen",
+        "fromEmail": "Fra e-mailen \"{subject}\""
+      },
+      "subject": {
+        "suggest": "Foreslå et emne",
+        "writing": "Skriver et emne…",
+        "use": "Brug"
+      },
+      "replyChips": {
+        "hint": "Start et svar. Intet sendes til AI'en, før du vælger et.",
+        "groupLabel": "Start et svar med AI",
+        "somethingElse": "Noget andet…",
+        "intents": {
+          "agree": "Sig ja",
+          "decline": "Afslå høfligt",
+          "details": "Bed om detaljer",
+          "thanks": "Sig tak"
+        }
+      },
+      "selectionMenu": {
+        "toolbarLabel": "AI-assistent til den markerede tekst",
+        "fix": "Ret",
+        "tone": "Skift tone ›",
+        "translate": "Oversæt ›",
+        "askAi": "Spørg AI…"
+      }
+    },
+    "tasksPage": {
+      "title": "Opgaver",
+      "listFallback": "Liste",
+      "searchTasks": "Søg i opgaver",
+      "taskLists": "Opgavelister",
+      "taskViews": "Opgavevisninger",
+      "lists": "Lister",
+      "list": "Liste",
+      "allLists": "Alle lister",
+      "listName": "Listenavn",
+      "newListName": "Navn på ny liste",
+      "newList": "Ny liste",
+      "quickAddPlaceholder": "Tilføj en opgave: “Send præsentationen friday 3pm !high”",
+      "addATask": "Tilføj en opgave",
+      "addTask": "Tilføj opgave",
+      "addsTo": "Føjes til {list}. Tryk på Enter.",
+      "loading": "Indlæser opgaver…",
+      "todayHint": "Tilføj en opgave ovenfor, eller brug “Føj til opgaver” på en e-mail.",
+      "reopenTask": "Genåbn {title}",
+      "completeTask": "Udfør {title}",
+      "emailFallback": "E-mail",
+      "hasReminder": "Har en påmindelse",
+      "repeats": "Gentages",
+      "taskDetails": "Opgavedetaljer",
+      "somethingWentWrong": "Noget gik galt.",
+      "nameRequired": "Giv også opgaven et navn.",
+      "due": "Forfalder",
+      "noDate": "Ingen dato",
+      "views": {
+        "today": "I dag",
+        "upcoming": "Kommende",
+        "all": "Alle opgaver",
+        "email": "Fra e-mail",
+        "done": "Udført"
+      },
+      "viewsShort": {
+        "today": "I dag",
+        "upcoming": "Kommende",
+        "all": "Alle",
+        "email": "Fra e-mail",
+        "done": "Udført"
+      },
+      "groups": {
+        "overdue": "Forfalden",
+        "today": "I dag",
+        "tomorrow": "I morgen",
+        "week": "Næste 7 dage",
+        "later": "Senere",
+        "none": "Ingen dato",
+        "done": "Udført"
+      },
+      "empty": {
+        "noMatch": "Ingen opgaver matcher “{query}”.",
+        "today": "Intet forfalder i dag.",
+        "email": "Opgaver oprettet fra en e-mail vises her. Åbn en e-mail, og vælg “Føj til opgaver”.",
+        "done": "Opgaver, du udfører, vises her.",
+        "upcoming": "Ingen opgaver med forfaldsdato.",
+        "none": "Ingen opgaver endnu."
+      },
+      "priorityLabel": {
+        "high": "høj prioritet",
+        "medium": "mellem prioritet",
+        "low": "lav prioritet"
+      },
+      "priorityChip": {
+        "high": "Høj prioritet",
+        "medium": "Mellem prioritet",
+        "low": "Lav prioritet"
+      },
+      "editor": {
+        "reopen": "Genåbn",
+        "complete": "Udfør",
+        "title": "Titel",
+        "dueOn": "Forfalder den",
+        "nextWeek": "Næste uge",
+        "dueDate": "Forfaldsdato",
+        "dueTime": "Forfaldstidspunkt",
+        "reminder": "Påmindelse",
+        "reminders": {
+          "none": "Ingen påmindelse",
+          "min10": "10 minutter før",
+          "min30": "30 minutter før",
+          "hour1": "1 time før",
+          "day1": "1 dag før",
+          "minutes": "{count} minutter før"
+        },
+        "reminderDayHint": "Når der ikke er angivet et klokkeslæt, regnes påmindelsen tilbage fra dagens begyndelse.",
+        "priority": "Prioritet",
+        "priorities": {
+          "none": "Ingen",
+          "low": "Lav",
+          "medium": "Mellem",
+          "high": "Høj"
+        },
+        "notes": "Noter",
+        "addNotes": "Tilføj noter",
+        "fromEmail": "Fra en e-mail",
+        "noSubject": "(intet emne)",
+        "openEmail": "Åbn e-mail",
+        "repeatsHint": "Denne opgave gentages. Ændr gentagelsen i den app, hvor den blev oprettet.",
+        "readOnly": "Denne liste er delt med dig som skrivebeskyttet.",
+        "completedOn": "Udført {date}",
+        "addedOn": "Tilføjet {date}",
+        "deleted": "Opgaven er slettet.",
+        "emailNotOnDevice": "Den e-mail findes ikke på denne enhed. Søg efter den i postkassen."
+      },
+      "add": {
+        "task": "Opgave",
+        "placeholder": "Hvad skal gøres?",
+        "pickDate": "Vælg en dato",
+        "emailSays": "I e-mailen står der “{phrase}”.",
+        "linkEmail": "Link til denne e-mail",
+        "archiveAfter": "Arkivér e-mailen efter tilføjelse",
+        "adding": "Tilføjer…",
+        "noList": "Der er endnu ingen opgaveliste. Prøv igen om et øjeblik."
+      },
+      "strip": {
+        "changeFailed": "Opgaven kunne ikke ændres.",
+        "openInTasks": "Åbn i Opgaver"
+      },
+      "errors": {
+        "noServer": "Denne konto har ingen kalenderserver til opgaver.",
+        "loadFailed": "Dine opgaver kunne ikke indlæses.",
+        "demo": "Opgaver kan ikke ændres i demoen.",
+        "noListToAdd": "Der er ingen liste at føje opgaven til.",
+        "addFailed": "Opgaven kunne ikke tilføjes.",
+        "gone": "Den opgave findes ikke længere.",
+        "stillAdding": "Opgaven er stadig ved at blive tilføjet. Prøv igen om et øjeblik.",
+        "saveFailed": "Opgaven kunne ikke gemmes.",
+        "completeFailed": "Opgaven kunne ikke udføres.",
+        "reopenFailed": "Opgaven kunne ikke genåbnes.",
+        "deleteFailed": "Opgaven kunne ikke slettes.",
+        "addListFailed": "Listen kunne ikke tilføjes."
+      }
+    },
+    "late2": {
+      "mailbox": {
+        "addedToTasks": "“{title}” er føjet til dine opgaver.",
+        "noSubject": "(Intet emne)",
+        "sortTooltip": "Sortering: {label}",
+        "syncProgress": "{current} af {total} meddelelser",
+        "catchMeUp": "Giv mig et overblik",
+        "summarizeWithAi": "Opsummer med AI",
+        "addAsTask": "Tilføj som opgave",
+        "aiSearch": {
+          "aria": "Lav dette om til en søgning med AI",
+          "tooltip": "Søg med AI (Ctrl+Enter). Kun det, du har skrevet, sendes.",
+          "asking": "Spørger…",
+          "ask": "Spørg AI",
+          "searchFor": "AI-søgning efter \"{question}\"",
+          "asTyped": "Søg på ordene, som de er skrevet",
+          "hide": "Skjul denne note",
+          "failed": "Det kunne ikke laves om til en søgning."
+        }
+      },
+      "calendar": {
+        "invite": {
+          "invitedTo": "Du er inviteret til:",
+          "when": "Hvornår:",
+          "where": "Hvor:",
+          "organizer": "Arrangør:",
+          "notes": "Noter:",
+          "attachmentNote": "Denne invitation indeholder en vedhæftet kalenderfil (.ics).",
+          "subject": "Invitation til: {title}"
+        },
+        "untitledEvent": "Begivenhed uden titel",
+        "untitledTask": "Opgave uden titel",
+        "eventReminder": "Påmindelse om begivenhed",
+        "taskReminder": "Påmindelse om opgave",
+        "defaultTaskTitle": "Opgave",
+        "copyTitle": "{title} (kopi)"
+      },
+      "compose": {
+        "removeRecipient": "Fjern {address}",
+        "removeAttachment": "Fjern {name}"
+      }
+    },
+    "linkConfirm": {
+      "title": "Åbn dette link?",
+      "description": "Tjek adressen, før du åbner den.",
+      "mismatch": "Linkets tekst siger {host}, men det fører til et andet websted.",
+      "userinfo": "Webstedet er den del, der står efter @-tegnet, ikke delen før.",
+      "idn": "Denne adresse bruger internationale tegn, som her vises i kodet form. Den kan efterligne et andet websted.",
+      "insecure": "Dette link bruger ikke en sikker forbindelse (https).",
+      "copy": "Kopiér link",
+      "copied": "Link kopieret",
+      "open": "Åbn",
+      "setting": "Bekræft, før links åbnes",
+      "settingHelp": "Viser hele adressen på et link i en besked, før det åbnes. Hjælper dig med at opdage phishing og undgå at åbne sporingslinks ved en fejl.",
+      "settingOn": "Links spørger, før de åbnes",
+      "settingOff": "Links åbnes med det samme",
+      "settingSaveFailed": "Indstillingen for bekræftelse af links kunne ikke opdateres"
+    },
+    "searchUx": {
+      "editQuery": "Rediger søgning: {query}",
+      "clear": "Ryd søgning"
+    },
+    "aiDock": {
+      "minimize": "Minimer assistenten",
+      "layout": "Panellayout",
+      "floating": "Flydende vindue",
+      "docked": "Fastgør til højre",
+      "reset": "Nulstil placering og størrelse",
+      "dragHint": "Træk for at flytte. Dobbeltklik for at nulstille.",
+      "resize": "Tilpas assistentens størrelse",
+      "resizeDock": "Tilpas størrelsen på assistentpanelet",
+      "clearConfirm": "Ryd denne samtale? Den kan ikke gendannes.",
+      "clearYes": "Ryd",
+      "copy": "Kopiér",
+      "copied": "Kopieret",
+      "copyCode": "Kopiér kode",
+      "regenerate": "Generér igen",
+      "latest": "Gå til nyeste",
+      "stopped": "Stoppet.",
+      "stopAsking": "Stop med at spørge assistenten",
+      "aboutDraft": "din kladde",
+      "aboutSelection": "den markerede tekst",
+      "askAbout": "Spørg om {what} i stedet",
+      "insert": "Indsæt i beskeden",
+      "inserted": "Indsat",
+      "placeholderDraft": "Spørg om din kladde",
+      "dropAbout": "Spørg ikke om dette",
+      "suggest": {
+        "reviewDraft": "Gennemgå min kladde",
+        "shortenDraft": "Gør min kladde kortere",
+        "explainSelection": "Forklar den markerede tekst"
       }
     }
   }

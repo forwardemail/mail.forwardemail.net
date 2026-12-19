@@ -74,6 +74,13 @@ export const unifiedAvailable: Readable<boolean> = derived(
 );
 
 export const unifiedOpen = writable(false);
+/**
+ * The sidebar lists every included account with its folders. On with All
+ * inboxes, and kept while a folder picked from that sidebar is on screen, so
+ * choosing a folder there does not swap the sidebar for one account's. Off
+ * when All inboxes is closed or an account is chosen on its own.
+ */
+export const unifiedTree = writable(false);
 export const unifiedLoading = writable(false);
 /** The key (unifiedRowKey) of the row being opened in another account. */
 export const unifiedOpening = writable('');
@@ -286,16 +293,27 @@ const load = (list: string[], { force = false }: { force?: boolean } = {}) =>
 
 export function openUnified(): void {
   if (!get(unifiedAvailable) || isVaultLocked()) return;
+  unifiedTree.set(true);
   if (get(unifiedOpen)) return;
   unifiedOpen.set(true);
   void load(get(unifiedAccounts));
 }
 
-export function closeUnified(): void {
+/**
+ * The combined list gives way to something else. `keepTree`: to a folder
+ * picked in the sidebar of every account, which stays as it is.
+ */
+export function closeUnified({ keepTree = false } = {}): void {
+  if (!keepTree) unifiedTree.set(false);
   if (!get(unifiedOpen)) return;
   unifiedOpen.set(false);
   unifiedOpening.set('');
   parts.set({});
+}
+
+/** A folder of `account` is about to be opened from the sidebar of every account. */
+export function keepUnifiedTreeFor(account: string): void {
+  if (!sameAccount(account, get(currentAccount))) expectedSwitch = normalizeAccount(account);
 }
 
 /** Ask every included account again. */
@@ -378,11 +396,12 @@ mailbox.selectedMessage.subscribe((message) => {
 });
 
 // Another folder or a search takes the list's place.
+// (The sidebar of every account stays: the folder may have been picked there.)
 mailbox.selectedFolder.subscribe((folder: string) => {
-  if (folder && !sameFolderPath(folder, UNIFIED_FOLDER)) closeUnified();
+  if (folder && !sameFolderPath(folder, UNIFIED_FOLDER)) closeUnified({ keepTree: true });
 });
 mailbox.searchActive.subscribe((active: boolean) => {
-  if (active) closeUnified();
+  if (active) closeUnified({ keepTree: true });
 });
 
 // The account left behind stops being laid over by the mailbox's list, and
@@ -402,11 +421,12 @@ currentAccount.subscribe((email: string) => {
 // Accounts signed out leave the list; ones newly included are loaded. With
 // one account left there is nothing to combine.
 derived([accounts, unifiedAccounts], (values) => values).subscribe(([$accounts, $included]) => {
-  if (!get(unifiedOpen)) return;
+  if (!get(unifiedOpen) && !get(unifiedTree)) return;
   if (!accountsAllowUnified($accounts)) {
     closeUnified();
     return;
   }
+  if (!get(unifiedOpen)) return;
   const signedIn = new Set(includedAccounts($accounts, []).map(normalizeAccount));
   const all = get(parts);
   for (const key of [...heads.keys()]) if (!signedIn.has(key)) heads.delete(key);

@@ -7,6 +7,7 @@
    */
   import { onDestroy } from 'svelte';
   import { currentAccount } from '../../../stores/mailboxActions';
+  import { t } from '../../../utils/i18n';
   import {
     createTask,
     defaultListId,
@@ -20,7 +21,6 @@
   import type { TaskItem } from '../../../utils/tasks/task-model';
   import {
     countViews,
-    emptyMessage,
     groupTasks,
     inView,
     SMART_VIEWS,
@@ -94,6 +94,28 @@
   );
   const selected = $derived($tasksState.tasks.find((task) => task.id === selectedId) || null);
   const parsed = $derived(parseQuickTask(quick, now));
+
+  // "Today", "Tomorrow" and "Yesterday" in a due label, in the chosen language.
+  const DUE_WORDS: Record<string, string> = {
+    Today: 'time.today',
+    Tomorrow: 'ui.tasks.due.tomorrow',
+    Yesterday: 'time.yesterday',
+  };
+  const dueText = (label: string) =>
+    label.replace(/^(Today|Tomorrow|Yesterday)(?=,|$)/, (word) => $t(DUE_WORDS[word]));
+
+  // What the add field understood, in the chosen language.
+  const chipText = (chip: { kind: string; text: string }) =>
+    chip.kind === 'due'
+      ? dueText(chip.text)
+      : chip.kind === 'priority'
+        ? $t(`ui.tasksPage.priorityChip.${parsed.priority}`)
+        : chip.text;
+
+  const emptyText = (shown: string) =>
+    $t(
+      `ui.tasksPage.empty.${['today', 'email', 'done', 'upcoming'].includes(shown) ? shown : 'none'}`,
+    );
   const targetListId = $derived.by(() => {
     const named = parsed.list
       ? writableLists.find((list) => list.name.toLowerCase() === parsed.list.toLowerCase())
@@ -102,7 +124,7 @@
   });
 
   const report = (err: unknown) => {
-    toasts?.show?.((err as Error)?.message || 'Something went wrong.', 'error');
+    toasts?.show?.((err as Error)?.message || $t('ui.tasksPage.somethingWentWrong'), 'error');
   };
 
   async function add(event?: Event) {
@@ -111,7 +133,7 @@
     if (!text) return;
     const info = parseQuickTask(text, now);
     if (!info.title) {
-      toasts?.show?.('Give the task a name as well.', 'info');
+      toasts?.show?.($t('ui.tasksPage.nameRequired'), 'info');
       return;
     }
     const due = info.due || (view === 'today' ? dayOf(now) : null);
@@ -155,7 +177,7 @@
   <div
     class="-mx-4 flex shrink-0 gap-2 overflow-x-auto px-4 pb-3"
     role="tablist"
-    aria-label="Task views"
+    aria-label={$t('ui.tasksPage.taskViews')}
   >
     {#each SMART_VIEWS as smart (smart.id)}
       <button
@@ -167,7 +189,7 @@
         data-testid="tasks-view-{smart.id}"
         onclick={() => (view = smart.id)}
       >
-        {smart.short}
+        {$t(`ui.tasksPage.viewsShort.${smart.id}`)}
         {#if counts[smart.id]}
           <span class="ml-1 opacity-70">{counts[smart.id]}</span>
         {/if}
@@ -177,13 +199,13 @@
 
   {#if lists.length > 1}
     <label class="flex shrink-0 items-center gap-2 pb-2 text-xs text-muted-foreground">
-      List
+      {$t('ui.tasksPage.list')}
       <select
         class="fe-tasks-select fe-tasks-select-lg flex-1"
         bind:value={listFilter}
         data-testid="tasks-list-filter"
       >
-        <option value="">All lists</option>
+        <option value="">{$t('ui.tasksPage.allLists')}</option>
         {#each lists as list (list.id)}
           <option value={list.id}>{list.name}</option>
         {/each}
@@ -196,14 +218,16 @@
       <div class="py-10 text-center text-sm text-muted-foreground" data-testid="tasks-error">
         <p>{$tasksState.error}</p>
         <Button class="mt-3" variant="outline" onclick={() => void loadTasks({ force: true })}>
-          Try again
+          {$t('common.tryAgain')}
         </Button>
       </div>
     {:else if $tasksState.status === 'loading' && !$tasksState.tasks.length}
-      <p class="py-10 text-center text-sm text-muted-foreground">Loading tasks…</p>
+      <p class="py-10 text-center text-sm text-muted-foreground">
+        {$t('ui.tasksPage.loading')}
+      </p>
     {:else if !groups.length}
       <p class="py-12 text-center text-sm text-muted-foreground" data-testid="tasks-empty">
-        {emptyMessage(view)}
+        {emptyText(view)}
       </p>
     {:else}
       {#each groups as group (group.key)}
@@ -213,7 +237,7 @@
               ? 'text-destructive'
               : 'text-muted-foreground'}"
           >
-            {group.label}
+            {$t(`ui.tasksPage.groups.${group.key}`)}
           </h3>
           <ul>
             {#each group.tasks as task (task.id)}
@@ -229,7 +253,12 @@
                   class="-m-2.5 shrink-0 p-2.5"
                   role="checkbox"
                   aria-checked={task.done}
-                  aria-label={task.done ? `Reopen ${task.title}` : `Complete ${task.title}`}
+                  aria-label={$t(
+                    task.done ? 'ui.tasksPage.reopenTask' : 'ui.tasksPage.completeTask',
+                    {
+                      title: task.title,
+                    },
+                  )}
                   data-testid="task-check"
                   disabled={list?.readOnly}
                   onclick={() => void toggle(task)}
@@ -256,20 +285,25 @@
                           class:text-destructive={!task.done && bucketOf(task, now) === 'overdue'}
                           data-testid="task-due"
                         >
-                          {dueLabel(task, now)}
+                          {dueText(dueLabel(task, now))}
                         </span>
                       {/if}
                       {#if task.email}
                         <span class="flex min-w-0 items-center gap-1">
                           <Mail class="h-3 w-3 shrink-0" />
-                          <span class="truncate">{task.email.subject || 'Email'}</span>
+                          <span class="truncate">
+                            {task.email.subject || $t('ui.tasksPage.emailFallback')}
+                          </span>
                         </span>
                       {/if}
                     </span>
                   {/if}
                 </button>
                 {#if task.priority === 'high'}
-                  <Flag class="h-4 w-4 shrink-0 text-destructive" aria-label="High priority" />
+                  <Flag
+                    class="h-4 w-4 shrink-0 text-destructive"
+                    aria-label={$t('ui.tasksPage.priorityChip.high')}
+                  />
                 {/if}
                 {#if list && lists.length > 1}
                   <span
@@ -295,7 +329,7 @@
               class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
               data-testid="tasks-quick-chip"
             >
-              {chip.text}
+              {chipText(chip)}
             </span>
           {/each}
         </div>
@@ -306,8 +340,8 @@
         <input
           bind:value={quick}
           class="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
-          placeholder="Add a task"
-          aria-label="Add a task"
+          placeholder={$t('ui.tasksPage.addATask')}
+          aria-label={$t('ui.tasksPage.addATask')}
           enterkeyhint="done"
           autocomplete="off"
           data-testid="tasks-quick-add"
@@ -318,7 +352,7 @@
           size="sm"
           class="h-9"
           disabled={!quick.trim()}
-          aria-label="Add task"
+          aria-label={$t('ui.tasksPage.addTask')}
           data-testid="tasks-quick-submit"
         >
           <Plus class="h-4 w-4" />
@@ -338,7 +372,7 @@
     class="fe-task-sheet fixed inset-x-0 bottom-0 z-[71] max-h-[88dvh] overflow-y-auto rounded-t-2xl border-t border-border bg-background px-4 pt-2"
     role="dialog"
     aria-modal="true"
-    aria-label="Task details"
+    aria-label={$t('ui.tasksPage.taskDetails')}
     style="padding-bottom: calc(1rem + var(--sai-bottom, env(safe-area-inset-bottom, 0px)))"
   >
     <div class="mx-auto mb-2 h-1 w-10 rounded-full bg-muted-foreground/30" aria-hidden="true"></div>

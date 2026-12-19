@@ -558,7 +558,11 @@
     };
   });
 
-  let signMe = $state(Local.get('signMe') === '1');
+  // Checked until someone unchecks it (kept as '0'): an account signed in
+  // without it lives in this tab or window alone, and closing the browser or
+  // the app asked for the password again the next time, which on one's own
+  // computer or phone read as the app forgetting the account.
+  let signMe = $state(Local.get('signMe') !== '0');
   let submitRequest = $state(false);
   let submitError = $state('');
   let submitErrorAdditional = $state('');

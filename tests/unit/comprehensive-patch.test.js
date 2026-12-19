@@ -377,8 +377,8 @@ describe('UX features — source code verification', () => {
     });
 
     it('should offer the list styles in a View menu', () => {
-      expect(mailboxSrc).toContain('data-testid="view-menu-toggle"');
-      expect(mailboxSrc).toContain('data-list-style={style}');
+      expect(mailboxSrc).toContain('<ViewMenu');
+      expect(mailboxSrc).toContain('onListStyle={setListStyle}');
     });
 
     it('should have classic single-row layout as alternative', () => {
@@ -414,8 +414,7 @@ describe('UX features — source code verification', () => {
     });
 
     it('should name the list styles in the View menu', () => {
-      expect(mailboxSrc).toContain("['cards', 'view.cards']");
-      expect(mailboxSrc).toContain("['lines', 'view.lines']");
+      expect(mailboxSrc).toContain("'cards' | 'lines' | 'table'");
     });
   });
 
@@ -935,7 +934,7 @@ describe('Mailbox and calendar UI coverage', () => {
   });
 
   it('should hide the View menu in the mobile mailbox toolbar', () => {
-    expect(mailboxSrc).toMatch(/\{#if !isMobile\}[\s\S]{0,800}data-testid="view-menu-toggle"/);
+    expect(mailboxSrc).toMatch(/\{#if !isMobile\}\s*<ViewMenu/);
   });
 
   it('should keep shared toasts above dialog overlays', () => {

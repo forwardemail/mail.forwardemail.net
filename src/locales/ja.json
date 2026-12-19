@@ -1245,7 +1245,9 @@
       "layout": {
         "full": "フルスクリーン（推奨）",
         "classic": "クラシック表示（左右分割）",
+        "horizontal": "水平表示（上下分割）",
         "help": "フルスクリーン: コンパクトなレイアウトで、リーダーを全画面表示します。クラシック: メッセージ一覧とリーダーを横に並べて表示します。",
+        "helpHorizontal": "水平：メッセージ一覧が上、その下に閲覧ウィンドウ。",
         "customizeTitle": "メッセージ表示のカスタマイズ",
         "customizeDescription": "メッセージの表示中に表示されるクイックアクションボタンをカスタマイズします。",
         "customizePreviewNote": "レイアウトプレビューがオンの場合、3 ペイン表示では最初の 3 つが表示され、残りはメッセージの「…」メニューにまとめられます。",
@@ -3369,10 +3371,30 @@
           "cannotReply": "このメッセージには返信できません。",
           "stillEncrypted": "このメッセージはまだ暗号化されています。先に復号してください。アシスタントは復号済みの内容のみ読み取ります。",
           "noTextYet": "このメッセージには、まだ返信できるテキストがありません。読み込みが完了するまでお待ちください。",
-          "returnedNothing": "モデルから何も返されませんでした。もう一度お試しください。"
+          "returnedNothing": "モデルから何も返されませんでした。もう一度お試しください。",
+          "returnedNothingOtherModel": "モデルから何も返されませんでした。もう一度試すか、別のモデルをお試しください。",
+          "notStoredForSummary": "このメッセージはまだこのデバイスに保存されていないため、要約できません。",
+          "noSummary": "モデルから要約が返されませんでした。もう一度試すか、別のモデルをお試しください。",
+          "noSearch": "モデルが検索条件を作れませんでした。別の言葉でお試しください。",
+          "writeFirst": "先にメッセージを少し書いてください。"
         },
         "chat": {
-          "noTools": "このモデルはツールを使用できないため、メールボックスを調べられません。設定 > AI アシスタントで、ツールに対応したモデルを選択してください。"
+          "noTools": "このモデルはツールを使用できないため、メールボックスを調べられません。設定 > AI アシスタントで、ツールに対応したモデルを選択してください。",
+          "couldNotFinish": "調べきれませんでした。範囲を絞ってもう一度質問してください。",
+          "suggestIntro": "次のように提案します:",
+          "switchAccount": "この操作を行うには {account} に切り替えてください。",
+          "noMoveFolder": "移動先のフォルダーがありません。",
+          "nothingChanged": "何も変更できませんでした。",
+          "result": {
+            "archivedOne": "アーカイブ: メッセージ {count} 件",
+            "archivedMany": "アーカイブ: メッセージ {count} 件",
+            "movedOne": "{folder} に移動: メッセージ {count} 件",
+            "movedMany": "{folder} に移動: メッセージ {count} 件",
+            "readOne": "既読にしました: メッセージ {count} 件",
+            "readMany": "既読にしました: メッセージ {count} 件",
+            "allDone": "{changed}。",
+            "withFailed": "{changed}、{failed} 件は変更できませんでした。"
+          }
         },
         "voice": {
           "notAllowed": "このアプリのマイクがブロックされています。音声入力するには、ブラウザーで許可してください。",
@@ -3389,6 +3411,17 @@
           "listedFolders": "フォルダーの一覧を取得しました",
           "unknownTool": "不明なツールを使おうとしました",
           "proposedAction": "確認待ちの変更を提案しました"
+        },
+        "catchUp": {
+          "groups": {
+            "reply": "返信が必要",
+            "fyi": "知っておきたい",
+            "bulk": "ニュースレターと通知"
+          },
+          "noSubject": "（件名なし）"
+        },
+        "compose": {
+          "insertedInstead": "アシスタントの作成中にそのテキストが変更されたため、アシスタントの文章は置き換えずに追加しました"
         }
       },
       "aiProviders": {
@@ -3762,6 +3795,379 @@
         "serviceWorkerInactive": "サービスワーカーがまだ有効になっていません。ページを再読み込みして、もう一度お試しください。",
         "noKey": "このビルドには Web プッシュ鍵がありません。",
         "incompleteSubscription": "ブラウザーから不完全なプッシュ購読が返されました。"
+      }
+    },
+    "aiSettings": {
+      "title": "AI アシスタント",
+      "genericError": "問題が発生しました。もう一度お試しください。",
+      "modelsFoundOne": "{count} 個のモデルが見つかりました。リストから選択してください。",
+      "modelsFoundMany": "{count} 個のモデルが見つかりました。リストから 1 つ選択してください。",
+      "features": {
+        "summary": "要約と「未読のまとめ」",
+        "search": "ふだんの言葉で検索"
+      },
+      "featureHints": {
+        "compose": "指示から下書きを作成したり、ワンクリックで返信を書き始めたり、選択したテキストを改善、短縮、修正、トーン変更、翻訳したりできます。変更はまずメッセージ内に表示され、承認したものだけが残ります。",
+        "chat": "このデバイスに保存されたこのアカウントのメールを検索して読めるチャットパネルです。回答には元のメッセージへのリンクが付きます。メッセージのアーカイブ、移動、既読化を提案できますが、確認するまで何も変更されません。送信や削除はできません。",
+        "summary": "閲覧中のメッセージに「要約」ボタンを、受信トレイに未読メールをグループ分けする「未読のまとめ」を追加します。どちらも押したときだけ実行されます。",
+        "search": "検索ボックスに「先月の Acme からの請求書」のように質問を入力します。送信されるのは入力した内容だけです。質問は確認・編集できる検索条件に変換され、通常どおりアプリ内で実行されます。"
+      },
+      "keyHeldFor": "保存済みのキーは {address} 用に入力されたもので、このアドレスには送信されません。置き換えるには、このプロバイダーのキーを入力してください。",
+      "keyStorageNote": "キーはこのデバイスにのみ保存され、アプリロックがオンのときは暗号化されます。入力時に指定したアドレスにのみ送信されます。",
+      "typeModel": "モデル名を入力…",
+      "temperaturePlaceholder": "プロバイダーの既定値",
+      "temperatureHint": "低いほど安定し、高いほど多様になります。空欄にするとプロバイダーの既定値を使います。ほかの値を受け付けないモデルもあります。",
+      "maxTokensPlaceholder": "制限なし",
+      "maxTokensHint": "1 トークンはおよそ 4 分の 3 単語です。回答前に思考するモデルは思考分もカウントするため、回答が長すぎる場合を除き空欄にしてください。"
+    },
+    "aiPanels": {
+      "common": {
+        "noSubject": "（件名なし）",
+        "dismiss": "閉じる"
+      },
+      "tones": {
+        "friendly": "より親しみやすく",
+        "formal": "よりフォーマルに",
+        "direct": "より率直に",
+        "confident": "より自信を持って"
+      },
+      "chat": {
+        "suggest": {
+          "summarizeThread": "このスレッドを要約",
+          "whatWanted": "このメールは私に何を求めていますか？",
+          "findEarlier": "この件に関する以前のメッセージを探す",
+          "needsReply": "返信が必要なものは？",
+          "catchUp": "未読メールをまとめて",
+          "findInvoices": "先月の請求書を探す"
+        },
+        "openSource": "出典 {ref} を開く: {subject}",
+        "sourceFallback": "メッセージ",
+        "actionArchiveOne": "メッセージ {count} 件をアーカイブ",
+        "actionArchiveMany": "メッセージ {count} 件をアーカイブ",
+        "actionMoveOne": "メッセージ {count} 件を {folder} に移動",
+        "actionMoveMany": "メッセージ {count} 件を {folder} に移動",
+        "actionMarkReadOne": "メッセージ {count} 件を既読にする",
+        "actionMarkReadMany": "メッセージ {count} 件を既読にする",
+        "confirmArchive": "{count} 件をアーカイブ",
+        "confirmMove": "{count} 件を移動",
+        "confirmMarkRead": "{count} 件を既読にする",
+        "notice": "このデバイスに保存された {account} のメールについて質問できます。回答のためにアシスタントが読んだ内容は {destination} に送信されます。アシスタントは検索と閲覧ができます。メッセージのアーカイブ、移動、既読化を提案できますが、実行されるのは確認したときだけです。送信や削除はできません。",
+        "sources": "出典",
+        "suggestedChange": "変更の提案",
+        "andMore": "ほか {count} 件",
+        "nothingChangesUntil": "ボタンを押すまで何も変更されません。",
+        "working": "処理中…",
+        "cancelled": "キャンセルしました。何も変更されていません。",
+        "about": "対象:",
+        "removeFocus": "このメッセージについて質問しない",
+        "placeholderFocused": "このメッセージやメールについて質問"
+      },
+      "composeMenu": {
+        "rewriteSelection": "選択範囲を書き換え",
+        "promptRewrite": "選択したテキストの何を変えますか？",
+        "placeholderRewrite": "例: 短い箇条書きにする",
+        "toneLabel": "トーンを変更",
+        "toneOption": "トーン…",
+        "translateLabel": "翻訳",
+        "translateOption": "翻訳…",
+        "tokens": "約 {count} トークンが {destination} に送信されます。",
+        "whatToChange": "変更内容",
+        "adjustPlaceholder": "変更の指示: もっと短く、もっと温かく…"
+      },
+      "catchUp": {
+        "title": "未読のまとめ",
+        "unreadNewest": "未読 {count} 件（新しい順）",
+        "close": "「未読のまとめ」を閉じる",
+        "reading": "件名とプレビューを読んでいます…",
+        "empty": "このデバイスの受信トレイに未読はありません。",
+        "sortFailed": "未読メールを整理できませんでした。",
+        "archivedOne": "アーカイブ: メッセージ {count} 件{failed}。",
+        "archivedMany": "アーカイブ: メッセージ {count} 件{failed}。",
+        "markedReadOne": "既読にしました: メッセージ {count} 件{failed}。",
+        "markedReadMany": "既読にしました: メッセージ {count} 件{failed}。",
+        "failedSuffix": "、失敗 {count} 件",
+        "actionFailed": "うまくいきませんでした。もう一度お試しください。"
+      },
+      "reviewBar": {
+        "groupLabel": "AI アシスタント: 変更を確認してください。保持するまでメッセージは変更されません。Esc で破棄します。",
+        "toDestination": "{destination} へ",
+        "wordsOne": "{before} 語 → {after}",
+        "wordsMany": "{before} 語 → {after}",
+        "changeLabel": "変更",
+        "adjustPlaceholder": "例: 日付は残す、添付ファイルに触れる",
+        "quick": {
+          "shorterStill": "さらに短く",
+          "shorter": "短く",
+          "warmer": "温かく",
+          "moreFormal": "よりフォーマルに"
+        }
+      },
+      "summary": {
+        "label": "AI によるスレッドの要約",
+        "title": "要約",
+        "messages": "メッセージ {count} 件",
+        "hide": "要約を隠す",
+        "reading": "スレッドを読んでいます…",
+        "failed": "このスレッドを要約できませんでした。",
+        "openSource": "{from} からのメッセージを開く: {subject}",
+        "theSender": "送信者",
+        "noSubject": "件名なし",
+        "needsYou": "あなたの対応が必要",
+        "by": "期限: {date}",
+        "addToCalendar": "カレンダーに追加…",
+        "again": "もう一度要約",
+        "fromEmail": "メール「{subject}」より"
+      },
+      "subject": {
+        "suggest": "件名を提案",
+        "writing": "件名を作成中…",
+        "use": "使用"
+      },
+      "replyChips": {
+        "hint": "返信を書き始めます。選択するまで AI には何も送信されません。",
+        "groupLabel": "AI で返信を書き始める",
+        "somethingElse": "その他…",
+        "intents": {
+          "agree": "同意する",
+          "decline": "丁寧に断る",
+          "details": "詳細を尋ねる",
+          "thanks": "お礼を伝える"
+        }
+      },
+      "selectionMenu": {
+        "toolbarLabel": "選択したテキストに AI アシスタントを使用",
+        "fix": "修正",
+        "tone": "トーン ›",
+        "translate": "翻訳 ›",
+        "askAi": "AI に質問…"
+      }
+    },
+    "tasksPage": {
+      "title": "タスク",
+      "listFallback": "リスト",
+      "searchTasks": "タスクを検索",
+      "taskLists": "タスクリスト",
+      "taskViews": "タスクの表示",
+      "lists": "リスト",
+      "list": "リスト",
+      "allLists": "すべてのリスト",
+      "listName": "リスト名",
+      "newListName": "新しいリスト名",
+      "newList": "新しいリスト",
+      "quickAddPlaceholder": "タスクを追加: 「資料を送る friday 3pm !high」",
+      "addATask": "タスクを追加",
+      "addTask": "タスクを追加",
+      "addsTo": "{list} に追加します。Enter を押してください。",
+      "loading": "タスクを読み込み中…",
+      "todayHint": "上でタスクを追加するか、メールの「タスクに追加」を使ってください。",
+      "reopenTask": "{title} を未完了に戻す",
+      "completeTask": "{title} を完了にする",
+      "emailFallback": "メール",
+      "hasReminder": "リマインダーあり",
+      "repeats": "繰り返し",
+      "taskDetails": "タスクの詳細",
+      "somethingWentWrong": "問題が発生しました。",
+      "nameRequired": "タスクの名前も入力してください。",
+      "due": "期限",
+      "noDate": "日付なし",
+      "views": {
+        "today": "今日",
+        "upcoming": "今後の予定",
+        "all": "すべてのタスク",
+        "email": "メールから",
+        "done": "完了済み"
+      },
+      "viewsShort": {
+        "today": "今日",
+        "upcoming": "今後",
+        "all": "すべて",
+        "email": "メールから",
+        "done": "完了"
+      },
+      "groups": {
+        "overdue": "期限切れ",
+        "today": "今日",
+        "tomorrow": "明日",
+        "week": "今後 7 日間",
+        "later": "それ以降",
+        "none": "日付なし",
+        "done": "完了済み"
+      },
+      "empty": {
+        "noMatch": "「{query}」に一致するタスクはありません。",
+        "today": "今日が期限のタスクはありません。",
+        "email": "メールから作成したタスクがここに表示されます。メールを開いて「タスクに追加」を選択してください。",
+        "done": "完了したタスクがここに表示されます。",
+        "upcoming": "期限のあるタスクはありません。",
+        "none": "タスクはまだありません。"
+      },
+      "priorityLabel": {
+        "high": "優先度 高",
+        "medium": "優先度 中",
+        "low": "優先度 低"
+      },
+      "priorityChip": {
+        "high": "優先度: 高",
+        "medium": "優先度: 中",
+        "low": "優先度: 低"
+      },
+      "editor": {
+        "reopen": "未完了に戻す",
+        "complete": "完了",
+        "title": "タイトル",
+        "dueOn": "期限日",
+        "nextWeek": "来週",
+        "dueDate": "期限の日付",
+        "dueTime": "期限の時刻",
+        "reminder": "リマインダー",
+        "reminders": {
+          "none": "リマインダーなし",
+          "min10": "10 分前",
+          "min30": "30 分前",
+          "hour1": "1 時間前",
+          "day1": "1 日前",
+          "minutes": "{count} 分前"
+        },
+        "reminderDayHint": "時刻が未設定の場合、リマインダーはその日の始まりからさかのぼって計算されます。",
+        "priority": "優先度",
+        "priorities": {
+          "none": "なし",
+          "low": "低",
+          "medium": "中",
+          "high": "高"
+        },
+        "notes": "メモ",
+        "addNotes": "メモを追加",
+        "fromEmail": "メールから作成",
+        "noSubject": "（件名なし）",
+        "openEmail": "メールを開く",
+        "repeatsHint": "このタスクは繰り返されます。繰り返しの設定は、作成したアプリで変更してください。",
+        "readOnly": "このリストは読み取り専用で共有されています。",
+        "completedOn": "完了: {date}",
+        "addedOn": "追加: {date}",
+        "deleted": "タスクを削除しました。",
+        "emailNotOnDevice": "そのメールはこのデバイスにありません。メールボックスで検索してください。"
+      },
+      "add": {
+        "task": "タスク",
+        "placeholder": "何をしますか？",
+        "pickDate": "日付を選択",
+        "emailSays": "メールには「{phrase}」とあります。",
+        "linkEmail": "このメールにリンクする",
+        "archiveAfter": "追加後にメールをアーカイブ",
+        "adding": "追加中…",
+        "noList": "タスクリストがまだありません。しばらくしてからもう一度お試しください。"
+      },
+      "strip": {
+        "changeFailed": "タスクを変更できませんでした。",
+        "openInTasks": "タスクで開く"
+      },
+      "errors": {
+        "noServer": "このアカウントにはタスク用のカレンダーサーバーがありません。",
+        "loadFailed": "タスクを読み込めませんでした。",
+        "demo": "デモではタスクを変更できません。",
+        "noListToAdd": "タスクを追加できるリストがありません。",
+        "addFailed": "タスクを追加できませんでした。",
+        "gone": "そのタスクはもうありません。",
+        "stillAdding": "タスクをまだ追加中です。しばらくしてからもう一度お試しください。",
+        "saveFailed": "タスクを保存できませんでした。",
+        "completeFailed": "タスクを完了にできませんでした。",
+        "reopenFailed": "タスクを未完了に戻せませんでした。",
+        "deleteFailed": "タスクを削除できませんでした。",
+        "addListFailed": "リストを追加できませんでした。"
+      }
+    },
+    "late2": {
+      "mailbox": {
+        "addedToTasks": "「{title}」をタスクに追加しました。",
+        "noSubject": "（件名なし）",
+        "sortTooltip": "並べ替え: {label}",
+        "syncProgress": "メッセージ {current} / {total} 件",
+        "catchMeUp": "未読のまとめ",
+        "summarizeWithAi": "AI で要約",
+        "addAsTask": "タスクとして追加",
+        "aiSearch": {
+          "aria": "AI で検索条件に変換",
+          "tooltip": "AI で検索（Ctrl+Enter）。送信されるのは入力した内容だけです。",
+          "asking": "質問中…",
+          "ask": "AI に質問",
+          "searchFor": "「{question}」の AI 検索",
+          "asTyped": "入力した言葉のまま検索",
+          "hide": "このメモを隠す",
+          "failed": "検索条件に変換できませんでした。"
+        }
+      },
+      "calendar": {
+        "invite": {
+          "invitedTo": "次の予定に招待されています:",
+          "when": "日時:",
+          "where": "場所:",
+          "organizer": "主催者:",
+          "notes": "メモ:",
+          "attachmentNote": "この招待にはカレンダーの添付ファイル（.ics）が含まれています。",
+          "subject": "招待: {title}"
+        },
+        "untitledEvent": "無題の予定",
+        "untitledTask": "無題のタスク",
+        "eventReminder": "予定のリマインダー",
+        "taskReminder": "タスクのリマインダー",
+        "defaultTaskTitle": "タスク",
+        "copyTitle": "{title}（コピー）"
+      },
+      "compose": {
+        "removeRecipient": "{address} を削除",
+        "removeAttachment": "{name} を削除"
+      }
+    },
+    "linkConfirm": {
+      "title": "このリンクを開きますか?",
+      "description": "開く前にアドレスを確認してください。",
+      "mismatch": "リンクの文字は {host} となっていますが、別のサイトに移動します。",
+      "userinfo": "サイトは @ 記号の前ではなく、後ろの部分です。",
+      "idn": "このアドレスには国際化文字が使われており、ここではエンコードされた形式で表示しています。別のサイトを装っている可能性があります。",
+      "insecure": "このリンクは安全な接続 (https) を使用していません。",
+      "copy": "リンクをコピー",
+      "copied": "リンクをコピーしました",
+      "open": "開く",
+      "setting": "リンクを開く前に確認する",
+      "settingHelp": "メッセージ内のリンクを開く前に、その完全なアドレスを表示します。フィッシングに気づきやすくなり、トラッキングリンクを誤って開くのを防げます。",
+      "settingOn": "リンクを開く前に確認します",
+      "settingOff": "リンクをすぐに開きます",
+      "settingSaveFailed": "リンク確認の設定を更新できませんでした"
+    },
+    "searchUx": {
+      "editQuery": "検索を編集: {query}",
+      "clear": "検索をクリア"
+    },
+    "aiDock": {
+      "minimize": "アシスタントを最小化",
+      "layout": "パネルのレイアウト",
+      "floating": "フローティングウィンドウ",
+      "docked": "右側に固定",
+      "reset": "位置とサイズをリセット",
+      "dragHint": "ドラッグで移動、ダブルクリックでリセットします。",
+      "resize": "アシスタントのサイズを変更",
+      "resizeDock": "アシスタントパネルのサイズを変更",
+      "clearConfirm": "この会話を消去しますか？元に戻せません。",
+      "clearYes": "消去",
+      "copy": "コピー",
+      "copied": "コピーしました",
+      "copyCode": "コードをコピー",
+      "regenerate": "再生成",
+      "latest": "最新へ移動",
+      "stopped": "停止しました。",
+      "stopAsking": "アシスタントへの質問を中止",
+      "aboutDraft": "作成中の下書き",
+      "aboutSelection": "選択したテキスト",
+      "askAbout": "代わりに「{what}」について質問",
+      "insert": "メッセージに挿入",
+      "inserted": "挿入しました",
+      "placeholderDraft": "下書きについて質問",
+      "dropAbout": "これについては質問しない",
+      "suggest": {
+        "reviewDraft": "下書きを見直して",
+        "shortenDraft": "下書きを短くして",
+        "explainSelection": "選択したテキストを説明して"
       }
     }
   }

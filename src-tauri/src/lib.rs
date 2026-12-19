@@ -1542,6 +1542,7 @@ pub fn run() {
             mail::oauth_sign_in,
             mail::oauth_refresh,
             mail::imap_row,
+            mail::imap_header_fields,
             mail::imap_raw,
             mail::imap_message,
             mail::imap_part,

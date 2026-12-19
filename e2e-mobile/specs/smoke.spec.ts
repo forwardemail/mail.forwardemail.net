@@ -255,6 +255,88 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
       );
     });
 
+    // A finger opens links by accident, so a phone asks first unless told not to.
+    it('asks before opening links by default on a phone', async () => {
+      await go('/mailbox/settings#privacy');
+      await waitFor(
+        () => Boolean(document.querySelector('[data-testid="confirm-open-links"]')),
+        'the link setting',
+      );
+      const state = await browser.execute(() => {
+        const box = document.querySelector('[data-testid="confirm-open-links"]') as HTMLElement;
+        return {
+          on: box.getAttribute('aria-checked') === 'true' || box.dataset.state === 'checked',
+          finger: matchMedia('(hover: none) and (pointer: coarse)').matches,
+        };
+      });
+      expect(state.on).toBe(state.finger);
+      await go('/mailbox');
+      await waitFor(
+        () => document.querySelectorAll('[data-conversation-row]').length > 0,
+        'the inbox again',
+      );
+    });
+
+    // The search screen closes on a search; the list then says what was asked
+    // for, and a tap on it opens the search again with the words in it.
+    it('keeps the search words above the results, to change or clear', async () => {
+      const opened = await browser.execute(() => {
+        const tab = document.querySelector<HTMLElement>('[data-testid="mobile-tab-search"]');
+        if (!tab || !tab.offsetParent) return false;
+        tab.click();
+        return true;
+      });
+      // (a tablet has the search field in its header instead)
+      if (!opened) return;
+      await waitFor(
+        () => Boolean(document.querySelector('[data-testid="mobile-search-input"]')),
+        'the search screen',
+      );
+      await browser.execute(() => {
+        const input = document.querySelector<HTMLInputElement>(
+          '[data-testid="mobile-search-input"]',
+        )!;
+        input.value = 'welcome';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      await waitFor(
+        () =>
+          document
+            .querySelector('[data-testid="mobile-search-bar-query"]')
+            ?.textContent?.includes('welcome') === true,
+        'the words above the list',
+      );
+      await browser.execute(() =>
+        document.querySelector<HTMLElement>('[data-testid="mobile-search-bar-query"]')?.click(),
+      );
+      await waitFor(
+        () =>
+          document.querySelector<HTMLInputElement>('[data-testid="mobile-search-input"]')?.value ===
+          'welcome',
+        'the search screen with the words in it',
+      );
+      await browser.execute(() => {
+        const input = document.querySelector<HTMLInputElement>(
+          '[data-testid="mobile-search-input"]',
+        )!;
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      await waitFor(
+        () => Boolean(document.querySelector('[data-testid="mobile-search-bar-clear"]')),
+        'the bar again',
+      );
+      await browser.execute(() =>
+        document.querySelector<HTMLElement>('[data-testid="mobile-search-bar-clear"]')?.click(),
+      );
+      await waitFor(
+        () =>
+          !document.querySelector('[data-testid="mobile-search-bar"]') &&
+          document.querySelectorAll('[data-conversation-row]').length > 0,
+        'the inbox without the bar',
+      );
+    });
+
     // Tasks on a phone live in Calendar's tasks tab, in one column. The demo
     // has a few and refuses changes, so a tick is taken back and it says why.
     // tests/e2e/tasks-demo.spec.js walks the same steps in a browser.

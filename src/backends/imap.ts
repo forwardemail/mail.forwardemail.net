@@ -634,6 +634,35 @@ export class ImapBackend implements MailBackend, MailReads {
     };
   }
 
+  /**
+   * Named header fields of messages (the table view's header columns), as a
+   * header block for each: only those fields are read, not the messages.
+   */
+  async headerFields(ids: MessageId[], names: string[]): Promise<Map<string, string>> {
+    const byFolder = new Map<string, Array<{ id: string; uid: number }>>();
+    for (const id of ids) {
+      const ref = parseImapMessageId(id);
+      if (!ref) continue;
+      const list = byFolder.get(ref.folder) ?? [];
+      list.push({ id: String(id), uid: ref.uid });
+      byFolder.set(ref.folder, list);
+    }
+    const out = new Map<string, string>();
+    for (const [folder, list] of byFolder) {
+      const found = await this.run<Array<{ uid: number; header: string }>>('imap_header_fields', {
+        folder: await this.serverPath(folder),
+        uids: list.map((entry) => entry.uid),
+        names,
+      });
+      const headers = new Map((found || []).map((entry) => [entry.uid, entry.header]));
+      for (const { id, uid } of list) {
+        const header = headers.get(uid);
+        if (header !== undefined) out.set(id, header);
+      }
+    }
+    return out;
+  }
+
   /** The message's source exactly as the server stores it, for saving as .eml. */
   async sourceBytes(id: MessageId): Promise<Uint8Array> {
     return this.messageBytes(id, true);

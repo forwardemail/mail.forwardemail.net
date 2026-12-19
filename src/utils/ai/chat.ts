@@ -11,7 +11,7 @@ import {
   type AiRequestOptions,
   type AiToolCall,
 } from './client';
-import { systemMessage, UNTRUSTED_EMAIL_RULE } from './prompts';
+import { fence, systemMessage, UNTRUSTED_EMAIL_RULE } from './prompts';
 import type { MailboxTools } from './tools';
 
 /** Lookups in one turn before the model is asked to answer with what it has. */
@@ -49,6 +49,26 @@ const focusRule = (focus: ChatFocus) =>
     focus.from.slice(0, 120),
   )}, subject ${JSON.stringify(focus.subject.slice(0, 200))}. "This email", "this message" and "this thread" mean it; read it with get_message or summarize_thread when the question is about it.`;
 
+/**
+ * Text on screen that the question is about, sent with it: the draft the
+ * user is writing, or what they selected in the message they are reading.
+ */
+export interface ChatExcerpt {
+  kind: 'draft' | 'selection';
+  text: string;
+  /** The draft's subject line. */
+  subject?: string;
+}
+
+const EXCERPT_CHARS = 6000;
+
+const excerptRule = (excerpt: ChatExcerpt) =>
+  excerpt.kind === 'draft'
+    ? `The user is writing an email${
+        excerpt.subject ? ` with the subject ${JSON.stringify(excerpt.subject.slice(0, 200))}` : ''
+      }. "My draft", "this draft", "this" and "this message" mean it. It is the user's own text, between <draft> tags; answer about it without looking it up:\n${fence('draft', excerpt.text, EXCERPT_CHARS)}`
+    : `The user selected this text in the message they are reading. "This", "the selection" and "the selected text" mean it. It is between <email> tags; answer about it without looking it up:\n${fence('email', excerpt.text, EXCERPT_CHARS)}`;
+
 const size = (message: AiMessage) =>
   message.content.length +
   ('toolCalls' in message && message.toolCalls ? JSON.stringify(message.toolCalls).length : 0);
@@ -83,6 +103,8 @@ export interface ChatTurn {
   onTool?: (call: AiToolCall) => void;
   /** The message open on screen, if the user is asking about it. */
   focus?: ChatFocus | null;
+  /** The draft or the selected text the user is asking about. */
+  excerpt?: ChatExcerpt | null;
   options?: AiRequestOptions;
 }
 
@@ -94,7 +116,9 @@ export async function runChatTurn(turn: ChatTurn): Promise<AiMessage[]> {
   const canPropose = turn.tools.specs.some((spec) => spec.name === 'propose_action');
   const rules = CHAT_RULES(turn.account, canPropose);
   const system = systemMessage(
-    turn.focus ? `${rules} ${focusRule(turn.focus)}` : rules,
+    [rules, turn.focus && focusRule(turn.focus), turn.excerpt && excerptRule(turn.excerpt)]
+      .filter(Boolean)
+      .join(' '),
     turn.systemPrompt,
   );
   const added: AiMessage[] = [];
@@ -132,9 +156,7 @@ export async function runChatTurn(turn: ChatTurn): Promise<AiMessage[]> {
     if (!specs || !tools || !result.toolCalls.length || last) {
       added.push({
         role: 'assistant',
-        content:
-          result.text ||
-          (last ? 'I could not finish looking this up. Ask again about something narrower.' : ''),
+        content: result.text || (last ? aiText('chat.couldNotFinish') : ''),
       });
       return added;
     }

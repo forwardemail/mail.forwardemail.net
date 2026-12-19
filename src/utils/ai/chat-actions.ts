@@ -13,6 +13,8 @@ import { db } from '../db';
 import { activeAccount, sameAccount } from '../account-scope';
 import { mailboxStore } from '../../stores/mailboxStore';
 import { toggleRead } from '../../stores/mailboxActions';
+import { i18n } from '../i18n';
+import { aiText } from './client';
 import type { ChatProposal } from './tools';
 
 type Row = Record<string, unknown>;
@@ -22,7 +24,11 @@ export async function runChatAction(
   action: ChatProposal,
 ): Promise<{ done: number; failed: number; message?: string }> {
   if (!sameAccount(account, activeAccount())) {
-    return { done: 0, failed: action.ids.length, message: `Switch to ${account} to do this.` };
+    return {
+      done: 0,
+      failed: action.ids.length,
+      message: aiText('chat.switchAccount', { account }),
+    };
   }
   const rows: Row[] = [];
   for (const id of action.ids) {
@@ -46,10 +52,9 @@ export async function runChatAction(
     action.action === 'archive'
       ? mailboxStore.actions.getArchiveFolderPath()
       : String(action.folder || '');
-  if (!target)
-    return { done: 0, failed: action.ids.length, message: 'There is no folder to move them to.' };
+  if (!target) return { done: 0, failed: action.ids.length, message: aiText('chat.noMoveFolder') };
   const result = await mailboxStore.actions.bulkMoveMessages(rows, target, {
-    demoAction: action.action === 'archive' ? 'Archive' : 'Move',
+    demoAction: i18n.t(action.action === 'archive' ? 'actions.archive' : 'actions.move'),
   });
   // Messages already in that folder are left where they are, which is what was asked.
   const already = rows.filter((row) => row.folder === target).length;

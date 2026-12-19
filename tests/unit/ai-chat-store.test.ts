@@ -294,3 +294,69 @@ describe('locking the app', () => {
     expect(get(state.turns)).toEqual([{ role: 'user', content: 'before the lock' }]);
   });
 });
+
+describe('asking again', () => {
+  const bodyOf = (fetch: ReturnType<typeof vi.fn>, call: number) =>
+    JSON.parse((fetch.mock.calls[call][1] as { body: string }).body);
+  const roles = (body: { messages: { role: string }[] }) =>
+    body.messages.map((message) => message.role);
+
+  it('regenerates the last answer without repeating the question', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(json({ content: 'First answer.' }))
+      .mockResolvedValueOnce(json({ content: 'Second answer.' }));
+    actions.setAccount(ADA);
+    await actions.send('What is new?', { reader, options: { fetch } });
+    await actions.again({ reader, options: { fetch } });
+
+    expect(get(state.turns)).toEqual([
+      { role: 'user', content: 'What is new?' },
+      { role: 'assistant', content: 'Second answer.' },
+    ]);
+    // The model was asked the same thing, not shown its first answer.
+    expect(roles(bodyOf(fetch, 1))).toEqual(['system', 'user']);
+    expect(loadAiChat(ADA)).toEqual(get(state.turns));
+  });
+
+  it('tries a failed question again, keeping what came before it', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(json({ content: 'Hello.' }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'boom' } }), { status: 500 }),
+      )
+      .mockResolvedValueOnce(json({ content: 'Here it is.' }));
+    actions.setAccount(ADA);
+    await actions.send('Hi', { reader, options: { fetch } });
+    await actions.send('And the report?', { reader, options: { fetch } });
+    expect(get(state.error)).not.toBe('');
+    expect(get(state.turns)).toHaveLength(3);
+
+    await actions.again({ reader, options: { fetch } });
+    expect(get(state.error)).toBe('');
+    expect(get(state.turns).map((turn) => turn.content)).toEqual([
+      'Hi',
+      'Hello.',
+      'And the report?',
+      'Here it is.',
+    ]);
+    expect(roles(bodyOf(fetch, 2))).toEqual(['system', 'user', 'assistant', 'user']);
+  });
+
+  it('does nothing while an answer is being written, or with nothing asked', async () => {
+    actions.setAccount(ADA);
+    const idle = vi.fn();
+    await actions.again({ reader, options: { fetch: idle } });
+    expect(idle).not.toHaveBeenCalled();
+
+    const held = heldAnswer('Late.');
+    const pending = actions.send('Slow one', { reader, options: { fetch: held.fetch } });
+    await actions.again({ reader, options: { fetch: held.fetch } });
+    await vi.waitFor(() => expect(held.fetch).toHaveBeenCalledTimes(1));
+    held.release();
+    await pending;
+    expect(held.fetch).toHaveBeenCalledTimes(1);
+    expect(get(state.turns)).toHaveLength(2);
+  });
+});

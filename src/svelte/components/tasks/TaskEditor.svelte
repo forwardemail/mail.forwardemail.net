@@ -15,6 +15,7 @@
   import { addDays, dayOf, nextWeekday } from '../../../utils/tasks/task-dates';
   import type { TaskItem, TaskPriority } from '../../../utils/tasks/task-model';
   import { mailboxPathFor } from '../../../utils/tasks/task-email';
+  import { t } from '../../../utils/i18n';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Textarea } from '$lib/components/ui/textarea';
@@ -40,20 +41,20 @@
 
   let { task, lists, layout = 'pane', navigate, toasts = null, onClose, onMoved }: Props = $props();
 
-  const REMINDERS = [
-    { value: 0, label: 'No reminder' },
-    { value: 10, label: '10 minutes before' },
-    { value: 30, label: '30 minutes before' },
-    { value: 60, label: '1 hour before' },
-    { value: 1440, label: '1 day before' },
-  ];
+  const REMINDERS = $derived([
+    { value: 0, label: $t('ui.tasksPage.editor.reminders.none') },
+    { value: 10, label: $t('ui.tasksPage.editor.reminders.min10') },
+    { value: 30, label: $t('ui.tasksPage.editor.reminders.min30') },
+    { value: 60, label: $t('ui.tasksPage.editor.reminders.hour1') },
+    { value: 1440, label: $t('ui.tasksPage.editor.reminders.day1') },
+  ]);
 
-  const PRIORITIES: { value: TaskPriority; label: string }[] = [
-    { value: 'none', label: 'None' },
-    { value: 'low', label: 'Low' },
-    { value: 'medium', label: 'Medium' },
-    { value: 'high', label: 'High' },
-  ];
+  const PRIORITIES: { value: TaskPriority; label: string }[] = $derived([
+    { value: 'none', label: $t('ui.tasksPage.editor.priorities.none') },
+    { value: 'low', label: $t('ui.tasksPage.editor.priorities.low') },
+    { value: 'medium', label: $t('ui.tasksPage.editor.priorities.medium') },
+    { value: 'high', label: $t('ui.tasksPage.editor.priorities.high') },
+  ]);
 
   const sheet = $derived(layout === 'sheet');
   const list = $derived(lists.find((l) => l.id === task.calendarId));
@@ -61,7 +62,7 @@
   const locked = $derived(Boolean(list?.readOnly) || task.id.startsWith('pending:'));
 
   const report = (err: unknown) => {
-    toasts?.show?.((err as Error)?.message || 'Something went wrong.', 'error');
+    toasts?.show?.((err as Error)?.message || $t('ui.tasksPage.somethingWentWrong'), 'error');
   };
 
   async function toggle() {
@@ -126,11 +127,15 @@
 
   // Moving a task on keeps the time it had.
   const now = new Date();
-  const QUICK_DAYS = [
-    { label: 'Today', day: dayOf(now) },
-    { label: 'Tomorrow', day: dayOf(addDays(now, 1)) },
-    { label: 'Next week', day: dayOf(nextWeekday(now, 1)) },
-  ];
+  const QUICK_DAYS = $derived([
+    { id: 'today', label: $t('time.today'), day: dayOf(now) },
+    { id: 'tomorrow', label: $t('ui.tasks.due.tomorrow'), day: dayOf(addDays(now, 1)) },
+    {
+      id: 'next-week',
+      label: $t('ui.tasksPage.editor.nextWeek'),
+      day: dayOf(nextWeekday(now, 1)),
+    },
+  ]);
 
   async function changeList(listId: string) {
     if (listId === task.calendarId) return;
@@ -147,7 +152,7 @@
     onClose();
     try {
       await deleteTask(id);
-      toasts?.show?.('Task deleted.', 'success');
+      toasts?.show?.($t('ui.tasksPage.editor.deleted'), 'success');
     } catch (err) {
       report(err);
     }
@@ -157,7 +162,7 @@
     if (!task.email) return;
     const path = await mailboxPathFor($currentAccount, task.email);
     if (path) navigate(path);
-    else toasts?.show?.('That email is not on this device. Search the mailbox for it.', 'info');
+    else toasts?.show?.($t('ui.tasksPage.editor.emailNotOnDevice'), 'info');
   }
 
   const field = $derived(sheet ? 'h-10 text-base' : 'h-8');
@@ -170,7 +175,7 @@
       class="fe-task-check {sheet ? 'fe-task-check-lg mt-2' : 'mt-1.5'}"
       role="checkbox"
       aria-checked={task.done}
-      aria-label={task.done ? 'Reopen' : 'Complete'}
+      aria-label={task.done ? $t('ui.tasksPage.editor.reopen') : $t('ui.tasksPage.editor.complete')}
       data-testid="task-detail-check"
       disabled={locked}
       onclick={() => void toggle()}
@@ -184,7 +189,7 @@
           : 'text-base'}"
         rows={2}
         value={task.title}
-        aria-label="Title"
+        aria-label={$t('ui.tasksPage.editor.title')}
         data-testid="task-detail-title"
         disabled={locked}
         onkeydown={(event: KeyboardEvent) => {
@@ -200,7 +205,7 @@
     <Button
       variant="ghost"
       size="icon"
-      aria-label="Close"
+      aria-label={$t('common.close')}
       data-testid="task-detail-close"
       onclick={onClose}
     >
@@ -209,16 +214,16 @@
   </div>
 
   <div class="flex flex-col gap-1.5 text-xs text-muted-foreground">
-    <span>Due</span>
-    <div class="flex flex-wrap gap-1.5" role="group" aria-label="Due on">
-      {#each QUICK_DAYS as quick (quick.label)}
+    <span>{$t('ui.tasksPage.due')}</span>
+    <div class="flex flex-wrap gap-1.5" role="group" aria-label={$t('ui.tasksPage.editor.dueOn')}>
+      {#each QUICK_DAYS as quick (quick.id)}
         <button
           type="button"
           class="fe-tasks-chip {sheet ? 'fe-tasks-chip-lg' : ''}"
           role="radio"
           aria-checked={dateField === quick.day}
           disabled={locked}
-          data-testid="task-due-{quick.label.toLowerCase().replace(' ', '-')}"
+          data-testid="task-due-{quick.id}"
           onclick={() => setDue(quick.day, timeField)}
         >
           {quick.label}
@@ -232,7 +237,7 @@
           data-testid="task-due-clear"
           onclick={() => setDue('', '')}
         >
-          No date
+          {$t('ui.tasksPage.noDate')}
         </button>
       {/if}
     </div>
@@ -242,7 +247,7 @@
         class="{field} flex-1"
         value={dateField}
         disabled={locked}
-        aria-label="Due date"
+        aria-label={$t('ui.tasksPage.editor.dueDate')}
         data-testid="task-detail-date"
         data-native-picker
         onchange={(event: Event) =>
@@ -253,7 +258,7 @@
         class="{field} w-28"
         value={timeField}
         disabled={locked || !task.due}
-        aria-label="Due time"
+        aria-label={$t('ui.tasksPage.editor.dueTime')}
         data-testid="task-detail-time"
         data-native-picker
         onchange={(event: Event) =>
@@ -263,7 +268,7 @@
   </div>
 
   <label class="flex flex-col gap-1 text-xs text-muted-foreground">
-    Reminder
+    {$t('ui.tasksPage.editor.reminder')}
     <select
       class="fe-tasks-select {sheet ? 'fe-tasks-select-lg' : ''}"
       value={task.reminder}
@@ -275,17 +280,23 @@
         <option value={option.value}>{option.label}</option>
       {/each}
       {#if task.reminder && !REMINDERS.some((r) => r.value === task.reminder)}
-        <option value={task.reminder}>{task.reminder} minutes before</option>
+        <option value={task.reminder}>
+          {$t('ui.tasksPage.editor.reminders.minutes', { count: task.reminder })}
+        </option>
       {/if}
     </select>
     {#if task.due && !task.dueHasTime && task.reminder}
-      <span>With no time set, the reminder counts back from the start of that day.</span>
+      <span>{$t('ui.tasksPage.editor.reminderDayHint')}</span>
     {/if}
   </label>
 
   <div class="flex flex-col gap-1 text-xs text-muted-foreground">
-    Priority
-    <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Priority">
+    {$t('ui.tasksPage.editor.priority')}
+    <div
+      class="flex flex-wrap gap-1.5"
+      role="radiogroup"
+      aria-label={$t('ui.tasksPage.editor.priority')}
+    >
       {#each PRIORITIES as option (option.value)}
         <button
           type="button"
@@ -303,7 +314,7 @@
   </div>
 
   <label class="flex flex-col gap-1 text-xs text-muted-foreground">
-    List
+    {$t('ui.tasksPage.list')}
     <select
       class="fe-tasks-select {sheet ? 'fe-tasks-select-lg' : ''}"
       value={task.calendarId}
@@ -318,12 +329,12 @@
   </label>
 
   <label class="flex flex-col gap-1 text-xs text-muted-foreground">
-    Notes
+    {$t('ui.tasksPage.editor.notes')}
     {#key task.id}
       <Textarea
         class="min-h-24 {sheet ? 'text-base' : 'text-sm'}"
         value={task.notes}
-        placeholder="Add notes"
+        placeholder={$t('ui.tasksPage.editor.addNotes')}
         disabled={locked}
         data-testid="task-detail-notes"
         onblur={(event: FocusEvent) =>
@@ -335,10 +346,11 @@
   {#if task.email}
     <div class="rounded-lg border border-border p-3" data-testid="task-detail-email">
       <div class="flex items-center gap-2 text-xs text-muted-foreground">
-        <Mail class="h-3.5 w-3.5" /> From an email
+        <Mail class="h-3.5 w-3.5" />
+        {$t('ui.tasksPage.editor.fromEmail')}
       </div>
       <div class="mt-1 truncate text-sm font-medium">
-        {task.email.subject || '(no subject)'}
+        {task.email.subject || $t('ui.tasksPage.editor.noSubject')}
       </div>
       {#if task.email.from}
         <div class="truncate text-xs text-muted-foreground">{task.email.from}</div>
@@ -350,26 +362,28 @@
         data-testid="task-open-email"
         onclick={() => void openEmail()}
       >
-        Open email
+        {$t('ui.tasksPage.editor.openEmail')}
       </Button>
     </div>
   {/if}
 
   {#if task.recurring}
     <p class="text-xs text-muted-foreground">
-      This task repeats. Change how it repeats in the app that set it up.
+      {$t('ui.tasksPage.editor.repeatsHint')}
     </p>
   {/if}
   {#if list?.readOnly}
-    <p class="text-xs text-muted-foreground">This list is shared with you to read only.</p>
+    <p class="text-xs text-muted-foreground">{$t('ui.tasksPage.editor.readOnly')}</p>
   {/if}
 
   <div class="flex items-center justify-between pt-2 text-xs text-muted-foreground">
     <span>
       {#if task.done && task.completedAt}
-        Completed {new Date(task.completedAt).toLocaleDateString()}
+        {$t('ui.tasksPage.editor.completedOn', {
+          date: new Date(task.completedAt).toLocaleDateString(),
+        })}
       {:else if task.created}
-        Added {new Date(task.created).toLocaleDateString()}
+        {$t('ui.tasksPage.editor.addedOn', { date: new Date(task.created).toLocaleDateString() })}
       {/if}
     </span>
     <Button
@@ -380,7 +394,8 @@
       data-testid="task-delete"
       onclick={() => void remove()}
     >
-      <Trash2 class="mr-1 h-4 w-4" /> Delete
+      <Trash2 class="mr-1 h-4 w-4" />
+      {$t('actions.delete')}
     </Button>
   </div>
 </div>

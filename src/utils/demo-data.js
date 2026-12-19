@@ -677,6 +677,8 @@ export function generateAccountInfo() {
     created_at: daysAgo(60),
     locale: 'en',
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York',
+    // The demo signs in as a mailbox, and a mailbox's account has settings
+    settings: {},
   };
 }
 

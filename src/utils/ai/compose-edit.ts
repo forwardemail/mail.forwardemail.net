@@ -9,7 +9,9 @@
  * proposalRange() gives; the plain-text field is written here.
  */
 import type { Editor } from '@tiptap/core';
+import { closeHistory } from '@tiptap/pm/history';
 import { htmlToPlainText } from '../sanitize.js';
+import { markdownToHtml } from './format';
 
 export type ApplyTarget = 'selection' | 'own' | 'insert';
 
@@ -128,6 +130,37 @@ export function editorOwnEnd(editor: Editor): number {
     }
   });
   return end;
+}
+
+/**
+ * Put a model's text into the message at the caret, or at the end of the
+ * user's own text when the caret is in the signature or the quote. The text
+ * is escaped and read by markdownToHtml, as every proposal is, and goes in
+ * as one step of its own that Undo takes back.
+ */
+export function insertIntoEditor(editor: Editor, text: string): boolean {
+  const html = markdownToHtml(text);
+  if (!html) return false;
+  const at = Math.min(editor.state.selection.to, editorOwnEnd(editor));
+  const parent = editor.state.doc.resolve(at).parent;
+  // One paragraph into a line that holds text already: part of that line.
+  const single = !/<\/p>[^]*<p>/.test(html) && /^<p>[^]*<\/p>$/.test(html);
+  const inline = single && parent.isTextblock && parent.content.size > 0;
+  // (after a word, a space first)
+  const before = inline ? editor.state.doc.textBetween(Math.max(0, at - 1), at) : '';
+  const lead = before && !/\s/.test(before) ? ' ' : '';
+  return (
+    editor
+      .chain()
+      .focus()
+      // (a step of its own: Undo takes out the answer, not what was typed just before)
+      .command(({ tr }) => {
+        closeHistory(tr);
+        return true;
+      })
+      .insertContentAt(at, inline ? `${lead}${html.slice(3, -4)}` : html)
+      .run()
+  );
 }
 
 /** Whether nothing is written above the signature and the quote. */

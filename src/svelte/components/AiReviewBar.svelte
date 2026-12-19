@@ -10,6 +10,7 @@
   import { tick } from 'svelte';
   import type { ComposeAi } from '../../utils/ai/compose-session';
   import { aiDestinationLabel } from '../../utils/ai/config';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     session: ComposeAi;
@@ -30,8 +31,11 @@
   let left = $state(0);
   let width = $state(480);
 
-  const QUICK_REWRITE = ['Shorter still', 'Warmer', 'More formal'];
-  const QUICK_NEW = ['Shorter', 'Warmer', 'More formal'];
+  // `ask` is what is asked of the model; the label shown is translated.
+  const WARMER = { key: 'warmer', ask: 'Warmer' };
+  const MORE_FORMAL = { key: 'moreFormal', ask: 'More formal' };
+  const QUICK_REWRITE = [{ key: 'shorterStill', ask: 'Shorter still' }, WARMER, MORE_FORMAL];
+  const QUICK_NEW = [{ key: 'shorter', ask: 'Shorter' }, WARMER, MORE_FORMAL];
   const quick = $derived($ai.rewrite ? QUICK_REWRITE : QUICK_NEW);
 
   const place = () => {
@@ -103,7 +107,7 @@
   <div
     bind:this={bar}
     role="group"
-    aria-label="AI Assistant: review the change. Nothing in the message changes until you keep it; Esc discards it."
+    aria-label={$t('ui.aiPanels.reviewBar.groupLabel')}
     class="fixed z-[60] flex flex-col gap-2 border border-border bg-popover p-3 text-sm text-popover-foreground shadow-lg"
     style="top: {top}px; left: {left}px; width: {width}px"
     onkeydown={onKeydown}
@@ -112,16 +116,18 @@
     {#if $ai.status === 'running'}
       <div class="flex flex-wrap items-center gap-2" role="status" aria-live="polite">
         <span class="font-medium">{$ai.label}</span>
-        <span class="text-muted-foreground">Writing…</span>
+        <span class="text-muted-foreground">{$t('ui.cards.aiCompose.writing')}</span>
         <span class="flex-1"></span>
-        <span class="text-xs text-muted-foreground">to {destination}</span>
+        <span class="text-xs text-muted-foreground">
+          {$t('ui.aiPanels.reviewBar.toDestination', { destination })}
+        </span>
         <Button
           size="sm"
           variant="outline"
           onclick={session.cancel}
           data-testid="compose-ai-cancel"
         >
-          Stop
+          {$t('ui.cards.aiChat.stop')}
         </Button>
       </div>
     {:else if $ai.status === 'error'}
@@ -129,16 +135,22 @@
         <span class="flex-1 text-destructive" role="alert" data-testid="compose-ai-error">
           {$ai.error}
         </span>
-        <Button size="sm" variant="outline" onclick={session.retry}>Try again</Button>
-        <Button size="sm" variant="ghost" onclick={session.discard}>Dismiss</Button>
+        <Button size="sm" variant="outline" onclick={session.retry}>
+          {$t('common.tryAgain')}
+        </Button>
+        <Button size="sm" variant="ghost" onclick={session.discard}>
+          {$t('ui.aiPanels.common.dismiss')}
+        </Button>
       </div>
     {:else}
       <div class="flex flex-wrap items-center gap-2">
         <span class="font-medium" data-testid="compose-ai-label">{$ai.label}</span>
         {#if $ai.rewrite}
           <span class="text-muted-foreground">
-            {$ai.wordsBefore}
-            {$ai.wordsBefore === 1 ? 'word' : 'words'} → {$ai.wordsAfter}
+            {$t(`ui.aiPanels.reviewBar.words${$ai.wordsBefore === 1 ? 'One' : 'Many'}`, {
+              before: $ai.wordsBefore,
+              after: $ai.wordsAfter,
+            })}
           </span>
         {/if}
         <span class="flex-1"></span>
@@ -148,7 +160,7 @@
           onclick={session.accept}
           data-testid="compose-ai-accept"
         >
-          {$ai.rewrite ? 'Replace' : 'Insert'}
+          {$ai.rewrite ? $t('ui.cards.aiCompose.replace') : $t('ui.cards.aiCompose.insert')}
         </Button>
         <Button
           size="sm"
@@ -156,10 +168,10 @@
           onclick={session.discard}
           data-testid="compose-ai-discard"
         >
-          Discard
+          {$t('ui.cards.aiCompose.discard')}
         </Button>
         <Button size="sm" variant="outline" onclick={session.retry} data-testid="compose-ai-retry">
-          Try again
+          {$t('common.tryAgain')}
         </Button>
       </div>
       <form
@@ -169,17 +181,19 @@
           adjust(instruction);
         }}
       >
-        <label for="compose-ai-adjust" class="text-muted-foreground">Change</label>
+        <label for="compose-ai-adjust" class="text-muted-foreground">
+          {$t('ui.aiPanels.reviewBar.changeLabel')}
+        </label>
         <input
           id="compose-ai-adjust"
           class="h-8 min-w-0 flex-[1_1_12rem] border border-input bg-background px-2 text-sm"
-          placeholder="e.g. keep the date, mention the attachment"
+          placeholder={$t('ui.aiPanels.reviewBar.adjustPlaceholder')}
           bind:value={instruction}
           data-testid="compose-ai-adjust"
         />
-        {#each quick as option (option)}
-          <Button size="sm" variant="outline" type="button" onclick={() => adjust(option)}>
-            {option}
+        {#each quick as option (option.key)}
+          <Button size="sm" variant="outline" type="button" onclick={() => adjust(option.ask)}>
+            {$t(`ui.aiPanels.reviewBar.quick.${option.key}`)}
           </Button>
         {/each}
       </form>

@@ -121,3 +121,73 @@ export function describeLinkTarget(href: string, linkText?: string | null): Link
 
   return { kind: 'http', display, prefix, host, suffix, isIdn, mismatch };
 }
+
+export interface LinkConfirm {
+  /** The address as the URL parser writes it: what is shown, copied and opened. */
+  url: string;
+  /** `url` in three pieces, so the host can stand out: before + host + after === url. */
+  before: string;
+  /** Hostname (punycode for IDN, never decoded). Empty for tel: and mailto:. */
+  host: string;
+  after: string;
+  isIdn: boolean;
+  /** The link's visible text names a different host than the one it goes to. */
+  mismatch: { textHost: string } | null;
+  /** A web link that is not https. */
+  insecure: boolean;
+  /** The address carries user:pass@ before the host, a way to fake a host. */
+  hasUserinfo: boolean;
+}
+
+/**
+ * What the "open this link?" dialog shows for a link in a message, or null
+ * when the link is not one the app opens (javascript:, data:, anything not in
+ * SUPPORTED_SCHEMES). Unlike the status bar, the address is shown whole:
+ * nothing is cut, decoded or stripped, and the credentials stay in view with
+ * the real host marked. Works from the string alone; nothing is fetched.
+ */
+export function describeLinkForConfirm(href: string, linkText?: string | null): LinkConfirm | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(String(href ?? '').trim());
+  } catch {
+    return null;
+  }
+  if (!SUPPORTED_SCHEMES.has(parsed.protocol)) return null;
+
+  const url = parsed.href;
+  const plain: LinkConfirm = {
+    url,
+    before: url,
+    host: '',
+    after: '',
+    isIdn: false,
+    mismatch: null,
+    insecure: false,
+    hasUserinfo: false,
+  };
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return plain;
+
+  const host = parsed.hostname;
+  const hasUserinfo = Boolean(parsed.username || parsed.password);
+  const userinfo = hasUserinfo
+    ? `${parsed.username}${parsed.password ? `:${parsed.password}` : ''}@`
+    : '';
+  const before = `${parsed.protocol}//${userinfo}`;
+  const insecure = parsed.protocol !== 'https:';
+  // The pieces must add up to the address exactly; if they would not, the
+  // address is shown whole with no part marked.
+  if (!host || !url.startsWith(before + host)) return { ...plain, insecure, hasUserinfo };
+
+  const textHost = hostFromLinkText(linkText);
+  return {
+    url,
+    before,
+    host,
+    after: url.slice(before.length + host.length),
+    isIdn: host.split('.').some((label) => label.startsWith('xn--')),
+    mismatch: textHost && stripWww(textHost) !== stripWww(host.toLowerCase()) ? { textHost } : null,
+    insecure,
+    hasUserinfo,
+  };
+}

@@ -49,7 +49,8 @@
      * it, plain text is made from the HTML.
      */
     text?: string;
-    onLinkClick?: (url: string, isMailto: boolean) => void;
+    /** `text` is the link's visible text, cut to 200 characters by the frame. */
+    onLinkClick?: (url: string, isMailto: boolean, text: string) => void;
     onHeightChange?: (height: number) => void;
     onFormSubmit?: (action: string, method: string, data: Record<string, unknown>) => void;
     onSwipe?: (phase: 'start' | 'move' | 'end', detail: Record<string, unknown>) => void;
@@ -447,7 +448,11 @@
       case 'link':
         linkPreview = null;
         if (typeof data.payload?.url === 'string') {
-          onLinkClick?.(data.payload.url, data.payload.isMailto === true);
+          onLinkClick?.(
+            data.payload.url,
+            data.payload.isMailto === true,
+            typeof data.payload.text === 'string' ? data.payload.text.slice(0, 200) : '',
+          );
         }
         break;
 

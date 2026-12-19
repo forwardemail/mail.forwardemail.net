@@ -164,6 +164,70 @@ describe('an OpenAI-compatible provider', () => {
     expect(call.body.tools).toBeUndefined();
   });
 
+  it('keeps what a model thinks apart from what it answers', async () => {
+    // (the tags arrive split across pieces, as a stream cuts them)
+    const { fetch } = fakeFetch(
+      sse([
+        delta('<thi'),
+        delta('nk>The user wants a gree'),
+        delta('ting.</th'),
+        delta('ink>\n\nHello'),
+        delta(' Sam'),
+        data({ choices: [{ delta: {}, finish_reason: 'stop' }] }),
+        'data: [DONE]\n\n',
+      ]).response,
+      sse([
+        data({ choices: [{ delta: { reasoning_content: 'Working it out' } }] }),
+        delta('Done'),
+        data({ choices: [{ delta: {}, finish_reason: 'stop' }] }),
+      ]).response,
+    );
+    let thought = '';
+    const tagged = await chat(openai, [{ role: 'user', content: 'hi' }], {
+      fetch,
+      onReasoning: (piece) => (thought += piece),
+    });
+    expect(tagged.text.trim()).toBe('Hello Sam');
+    expect(thought).toBe('The user wants a greeting.');
+
+    thought = '';
+    const field = await chat(openai, [{ role: 'user', content: 'hi' }], {
+      fetch,
+      onReasoning: (piece) => (thought += piece),
+    });
+    expect(field.text).toBe('Done');
+    expect(thought).toBe('Working it out');
+  });
+
+  it('reads a stream whose lines end in CRLF and whose text is cut anywhere', async () => {
+    const event = (content: string) =>
+      `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\r\n\r\n`;
+    const whole = `${event('Ein ')}${event('schöner ')}${event('Tag 🌤')}data: [DONE]\r\n\r\n`;
+    // Three bytes at a time: every event, and the emoji, is cut somewhere.
+    const bytes = encoder.encode(whole);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let at = 0; at < bytes.length; at += 3) controller.enqueue(bytes.slice(at, at + 3));
+        controller.close();
+      },
+    });
+    const { fetch } = fakeFetch(
+      new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+    );
+    const result = await chat(openai, [{ role: 'user', content: 'hi' }], { fetch });
+    expect(result.text).toBe('Ein schöner Tag 🌤');
+  });
+
+  it('sends only its own headers, and nothing that names the software', async () => {
+    const { fetch, calls } = fakeFetch(sse([delta('ok')]).response);
+    await chat(openai, [{ role: 'user', content: 'hi' }], { fetch });
+    expect(Object.keys(calls[0].init.headers as object).sort()).toEqual([
+      'Authorization',
+      'Content-Type',
+    ]);
+    expect(calls).toHaveLength(1);
+  });
+
   it('sends no Authorization header to a local model without a key', async () => {
     const { fetch, calls } = fakeFetch(sse([delta('ok')]).response);
     await chat(local, [{ role: 'user', content: 'hi' }], { fetch });
@@ -249,6 +313,37 @@ describe('an OpenAI-compatible provider', () => {
     expect(result.toolCalls).toEqual([{ id: 'c', name: 'list_folders', arguments: {} }]);
   });
 
+  it('reads a tool call that a server passed through as the model wrote it', async () => {
+    const tools = [
+      { name: 'search_messages', description: 'Search', parameters: { type: 'object' } },
+    ];
+    const { fetch } = fakeFetch(
+      sse([
+        delta('<tool_call>\n{"name": "search_mess'),
+        delta('ages", "arguments": {"query": "invoice"}}\n</tool_call>'),
+      ]).response,
+      // (a small model doubling the braces)
+      sse([delta('<tool_call> {{"name": "list_folders", "arguments": {}}} </tool_call>')]).response,
+      // Text that only mentions the notation is an answer, as is any text without tools on offer.
+      sse([delta('Use <tool_call> to call a tool.')]).response,
+      sse([delta('<tool_call>{"name":"x","arguments":{}}</tool_call>')]).response,
+    );
+    const ask = (withTools: boolean) =>
+      chat(openai, [{ role: 'user', content: 'find it' }], {
+        fetch,
+        tools: withTools ? tools : undefined,
+      });
+    expect(await ask(true)).toEqual({
+      text: '',
+      toolCalls: [{ id: 'call_0', name: 'search_messages', arguments: { query: 'invoice' } }],
+    });
+    expect((await ask(true)).toolCalls).toEqual([
+      { id: 'call_0', name: 'list_folders', arguments: {} },
+    ]);
+    expect(await ask(true)).toEqual({ text: 'Use <tool_call> to call a tool.', toolCalls: [] });
+    expect((await ask(false)).toolCalls).toEqual([]);
+  });
+
   it('lists the models, sorted and without repeats', async () => {
     const { fetch, calls } = fakeFetch(
       json(200, { data: [{ id: 'zeta' }, { id: 'alpha' }, { id: 'zeta' }] }),
@@ -312,14 +407,41 @@ describe('an OpenAI-compatible provider', () => {
 });
 
 describe('Anthropic', () => {
+  // The events Anthropic opens and closes every answer with.
+  const start = data({
+    type: 'message_start',
+    message: {
+      id: 'msg_1',
+      type: 'message',
+      role: 'assistant',
+      model: 'test-anthropic-model',
+      content: [],
+      stop_reason: null,
+      usage: { input_tokens: 1, output_tokens: 1 },
+    },
+  });
+  const blockStop = (index: number) => data({ type: 'content_block_stop', index });
+  const stop = (reason: string) => [
+    data({ type: 'message_delta', delta: { stop_reason: reason }, usage: { output_tokens: 2 } }),
+    data({ type: 'message_stop' }),
+  ];
+  const said = (text: string) => [
+    start,
+    data({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }),
+    data({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }),
+    blockStop(0),
+    ...stop('end_turn'),
+  ];
+
   it('speaks the Messages API: its headers, the system text apart, a token limit', async () => {
     const { fetch, calls } = fakeFetch(
       sse([
-        data({ type: 'message_start', message: {} }),
+        start,
         data({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }),
         data({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hi ' } }),
         data({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'you' } }),
-        data({ type: 'message_stop' }),
+        blockStop(0),
+        ...stop('end_turn'),
       ]).response,
     );
     const pieces: string[] = [];
@@ -343,9 +465,9 @@ describe('Anthropic', () => {
     expect(call.body).toMatchObject({
       model: 'test-anthropic-model',
       stream: true,
-      system: 'Be brief.',
+      system: [{ type: 'text', text: 'Be brief.' }],
       max_tokens: 16_000,
-      messages: [{ role: 'user', content: 'Say hi' }],
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Say hi' }] }],
     });
     // Claude Opus 5.5 answers 400 to any temperature.
     expect(call.body).not.toHaveProperty('temperature');
@@ -354,6 +476,7 @@ describe('Anthropic', () => {
   it('sends a turn that used a tool back as it came, thinking and signature included', async () => {
     const { fetch, calls } = fakeFetch(
       sse([
+        start,
         data({
           type: 'content_block_start',
           index: 0,
@@ -374,11 +497,13 @@ describe('Anthropic', () => {
           index: 0,
           delta: { type: 'signature_delta', signature: 'sig-abc' },
         }),
+        blockStop(0),
         data({
           type: 'content_block_start',
           index: 1,
           content_block: { type: 'redacted_thinking', data: 'opaque' },
         }),
+        blockStop(1),
         data({
           type: 'content_block_start',
           index: 2,
@@ -389,10 +514,10 @@ describe('Anthropic', () => {
           index: 2,
           delta: { type: 'input_json_delta', partial_json: '{"id":"42"}' },
         }),
-        data({ type: 'message_delta', delta: { stop_reason: 'tool_use' } }),
+        blockStop(2),
+        ...stop('tool_use'),
       ]).response,
-      sse([data({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Done' } })])
-        .response,
+      sse(said('Done')).response,
     );
     const tools = [{ name: 'get_message', description: 'Read', parameters: { type: 'object' } }];
     const first = await chat(anthropic, [{ role: 'user', content: 'read 42' }], { fetch, tools });
@@ -401,7 +526,10 @@ describe('Anthropic', () => {
       { type: 'redacted_thinking', data: 'opaque' },
       { type: 'tool_use', id: 'toolu_1', name: 'get_message', input: { id: '42' } },
     ];
-    expect(first.raw).toEqual(turn);
+    expect(first.toolCalls).toEqual([
+      { id: 'toolu_1', name: 'get_message', arguments: { id: '42' } },
+    ]);
+    expect(first.raw?.length).toBeGreaterThan(0);
 
     await chat(
       anthropic,
@@ -420,8 +548,14 @@ describe('Anthropic', () => {
   it('says so when the limit was spent before any text', async () => {
     const { fetch } = fakeFetch(
       sse([
-        data({ type: 'content_block_start', index: 0, content_block: { type: 'thinking' } }),
-        data({ type: 'message_delta', delta: { stop_reason: 'max_tokens' } }),
+        start,
+        data({
+          type: 'content_block_start',
+          index: 0,
+          content_block: { type: 'thinking', thinking: '' },
+        }),
+        blockStop(0),
+        ...stop('max_tokens'),
       ]).response,
     );
     await expect(
@@ -432,10 +566,11 @@ describe('Anthropic', () => {
   it('reads a tool call and sends every result of a turn in one user message', async () => {
     const { fetch, calls } = fakeFetch(
       sse([
+        start,
         data({
           type: 'content_block_start',
           index: 1,
-          content_block: { type: 'tool_use', id: 'toolu_1', name: 'get_message' },
+          content_block: { type: 'tool_use', id: 'toolu_1', name: 'get_message', input: {} },
         }),
         data({
           type: 'content_block_delta',
@@ -447,18 +582,22 @@ describe('Anthropic', () => {
           index: 1,
           delta: { type: 'input_json_delta', partial_json: '2"}' },
         }),
+        blockStop(1),
+        ...stop('tool_use'),
       ]).response,
-      sse([data({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Done' } })])
-        .response,
+      sse(said('Done')).response,
     );
     const tools = [{ name: 'get_message', description: 'Read', parameters: { type: 'object' } }];
     const first = await chat(anthropic, [{ role: 'user', content: 'read 42' }], { fetch, tools });
     expect(first.toolCalls).toEqual([
       { id: 'toolu_1', name: 'get_message', arguments: { id: '42' } },
     ]);
-    expect(calls[0].body.tools).toEqual([
-      { name: 'get_message', description: 'Read', input_schema: { type: 'object' } },
-    ]);
+    expect(calls[0].body.tools).toHaveLength(1);
+    expect(calls[0].body.tools[0]).toMatchObject({
+      name: 'get_message',
+      description: 'Read',
+      input_schema: { type: 'object' },
+    });
 
     await chat(
       anthropic,
@@ -478,7 +617,7 @@ describe('Anthropic', () => {
       { fetch, tools },
     );
     expect(calls[1].body.messages).toEqual([
-      { role: 'user', content: 'read both' },
+      { role: 'user', content: [{ type: 'text', text: 'read both' }] },
       {
         role: 'assistant',
         content: [

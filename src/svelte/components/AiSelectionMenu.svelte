@@ -9,6 +9,7 @@
   import type { ComposeAi } from '../../utils/ai/compose-session';
   import { editorOwnEnd } from '../../utils/ai/compose-edit';
   import { COMPOSE_TONES, TRANSLATE_LANGUAGES } from '../../utils/ai/prompts';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     session: ComposeAi;
@@ -134,7 +135,7 @@
   <div
     bind:this={menu}
     role="toolbar"
-    aria-label="AI Assistant on the selected text"
+    aria-label={$t('ui.aiPanels.selectionMenu.toolbarLabel')}
     tabindex="-1"
     class="fixed z-[60] flex max-w-[calc(100vw-1rem)] flex-wrap items-center gap-0.5 bg-[var(--surface-inverse)] p-1 shadow-lg"
     style="top: {top}px; left: {left}px"
@@ -149,7 +150,7 @@
         onclick={() => run('improve')}
         data-testid="compose-ai-sel-improve"
       >
-        Improve
+        {$t('ui.cards.aiCompose.actions.improve')}
       </button>
       <button
         type="button"
@@ -157,7 +158,7 @@
         onclick={() => run('shorten')}
         data-testid="compose-ai-sel-shorten"
       >
-        Shorten
+        {$t('ui.cards.aiCompose.actions.shorten')}
       </button>
       <button
         type="button"
@@ -165,10 +166,10 @@
         onclick={() => run('fix')}
         data-testid="compose-ai-sel-fix"
       >
-        Fix
+        {$t('ui.aiPanels.selectionMenu.fix')}
       </button>
       <button type="button" class={itemClass} aria-haspopup="true" onclick={() => (mode = 'tone')}>
-        Tone ›
+        {$t('ui.aiPanels.selectionMenu.tone')}
       </button>
       <button
         type="button"
@@ -177,20 +178,25 @@
         onclick={() => (mode = 'translate')}
         data-testid="compose-ai-sel-translate"
       >
-        Translate ›
+        {$t('ui.aiPanels.selectionMenu.translate')}
       </button>
       <span class="mx-1 h-5 w-px bg-white/25" aria-hidden="true"></span>
       <button type="button" class={itemClass} onclick={() => session.setPanelOpen(true)}>
-        Ask AI…
+        {$t('ui.aiPanels.selectionMenu.askAi')}
       </button>
     {:else}
-      <button type="button" class={itemClass} aria-label="Back" onclick={() => (mode = 'main')}>
+      <button
+        type="button"
+        class={itemClass}
+        aria-label={$t('common.back')}
+        onclick={() => (mode = 'main')}
+      >
         ‹
       </button>
       {#if mode === 'tone'}
         {#each COMPOSE_TONES as tone (tone.id)}
           <button type="button" class={itemClass} onclick={() => run('tone', { tone: tone.id })}>
-            {tone.label}
+            {$t(`ui.aiPanels.tones.${tone.id}`)}
           </button>
         {/each}
       {:else}

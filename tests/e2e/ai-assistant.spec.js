@@ -103,6 +103,18 @@ const enableAssistant = (page, overrides = {}) =>
     },
   );
 
+/** Empty the chat, if it holds anything: Clear, then its confirmation. */
+async function clearChat(page) {
+  await page
+    .getByTestId('ai-chat-clear')
+    .click({ timeout: 1000 })
+    .catch(() => {});
+  await page
+    .getByTestId('ai-chat-clear-yes')
+    .click({ timeout: 1000 })
+    .catch(() => {});
+}
+
 async function openSettings(page) {
   await navigateToMailbox(page);
   await page.goto('/mailbox/settings#ai');
@@ -201,6 +213,19 @@ test.describe('setting up a provider', () => {
     await page.getByTestId('ai-test').click();
     await expect(page.getByTestId('ai-status')).toContainText(`Connected. ${MODEL} answered.`);
     await expect(page.getByTestId('ai-status')).toHaveAttribute('data-ok', 'true');
+
+    // A provider that never answers is not waited out: the button that
+    // started the test stops it.
+    const never = () => new Promise(() => {});
+    await page.route(`${BASE_URL}/chat/completions`, never);
+    await page.getByTestId('ai-test').click();
+    await expect(page.getByTestId('ai-test')).toHaveText(/Cancel/);
+    await expect(page.getByTestId('ai-fetch-models')).toBeDisabled();
+    await page.getByTestId('ai-test').click();
+    await expect(page.getByTestId('ai-test')).toHaveText(/Test connection/);
+    await expect(page.getByTestId('ai-status')).toHaveText('');
+    await expect(page.getByTestId('ai-fetch-models')).toBeEnabled();
+    await page.unroute(`${BASE_URL}/chat/completions`, never);
 
     await page.getByTestId('ai-enabled').click();
     await expect(page.getByTestId('ai-enabled')).toHaveAttribute('aria-checked', 'true');
@@ -720,10 +745,7 @@ test.describe('the chat panel', () => {
     // The search index fills in the background after the mailbox loads, so
     // ask until the lookup finds the message.
     await expect(async () => {
-      await page
-        .getByTestId('ai-chat-clear')
-        .click({ timeout: 1000 })
-        .catch(() => {});
+      await clearChat(page);
       requests.length = 0;
       await page.getByTestId('ai-chat-input').fill('What did the team write to me?');
       await page.getByTestId('ai-chat-input').press('Enter');
@@ -754,7 +776,9 @@ test.describe('the chat panel', () => {
     await page.reload();
     await page.getByTestId('ai-chat-button').click();
     await expect(page.getByTestId('ai-chat-assistant')).toHaveText(/Welcome to Webmail/);
+    // (Clear asks first: a conversation cannot be brought back)
     await page.getByTestId('ai-chat-clear').click();
+    await page.getByTestId('ai-chat-clear-yes').click();
     await expect(page.getByTestId('ai-chat-assistant')).toHaveCount(0);
     expect(
       await page.evaluate(() => localStorage.getItem('webmail_ai_chat_test@example.com')),
@@ -786,10 +810,7 @@ test.describe('the chat panel', () => {
 
   async function askUntilFound(page, question, expectation) {
     await expect(async () => {
-      await page
-        .getByTestId('ai-chat-clear')
-        .click({ timeout: 1000 })
-        .catch(() => {});
+      await clearChat(page);
       await page.getByTestId('ai-chat-input').fill(question);
       await page.getByTestId('ai-chat-input').press('Enter');
       await expectation();
@@ -865,6 +886,73 @@ test.describe('the chat panel', () => {
     await navigateToMailbox(page);
     await expect(page.locator('[data-conversation-row]').first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('ai-chat-button')).toHaveCount(0);
+  });
+});
+
+test.describe('an answer that keeps coming', () => {
+  // A local model that pads its answer with runs of spaces and blank lines
+  // and never finishes, as a small or badly set up one can.
+  let server;
+  let baseUrl;
+
+  test.beforeEach(async ({ page }) => {
+    server = http.createServer((request, response) => {
+      const cors = {
+        'Access-Control-Allow-Origin': request.headers.origin || '*',
+        'Access-Control-Allow-Headers': 'content-type, authorization',
+      };
+      if (request.method === 'OPTIONS') {
+        response.writeHead(204, cors);
+        return response.end();
+      }
+      response.writeHead(200, { ...cors, 'Content-Type': 'text/event-stream' });
+      const pad = ' '.repeat(300);
+      response.write(
+        sse('The', pad, 'report', pad, 'is', '\n\n\n\n\n', 'ready', pad, 'today.').replace(
+          'data: [DONE]\n\n',
+          '',
+        ),
+      );
+      return undefined;
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
+    await page.route(`${baseUrl}/**`, (route) => route.continue());
+  });
+
+  test.afterEach(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  test('reads as sentences while it is written, and Stop is a button that says so', async ({
+    page,
+  }) => {
+    await enableAssistant(page, {
+      key: '',
+      config: { provider: 'ollama', baseUrl, model: 'local-model' },
+    });
+    await navigateToMailbox(page);
+    await page.getByTestId('ai-chat-button').click();
+    await page.getByTestId('ai-chat-input').fill('Is the report ready?');
+    await page.getByTestId('ai-chat-send').click();
+
+    const streaming = page.getByTestId('ai-chat-streaming');
+    await expect(streaming).toContainText('today.');
+    // Two paragraphs, not a word to a line with blank lines between.
+    expect((await streaming.innerText()).split('\n').filter((line) => line.trim())).toEqual([
+      'The report is',
+      'ready today.',
+    ]);
+    const box = await streaming.boundingBox();
+    expect(box.height).toBeLessThan(120);
+
+    const stop = page.getByTestId('ai-chat-stop');
+    await expect(stop).toHaveText(/Stop/);
+    await stop.click();
+    await expect(page.getByTestId('ai-chat-send')).toBeVisible();
+    await expect(streaming).toHaveCount(0);
+    await expect(page.getByTestId('ai-chat-assistant').last()).toContainText('ready today.');
   });
 });
 

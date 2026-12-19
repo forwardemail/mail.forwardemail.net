@@ -1,9 +1,13 @@
 /**
- * The AI Assistant's only network code: one client for the OpenAI chat
- * completions protocol, and a small adapter for Anthropic's Messages API.
+ * The AI Assistant's only network code. Requests are built and answers read
+ * by the Vercel AI SDK (`ai`, Apache-2.0): its OpenAI-compatible provider
+ * for almost every endpoint, and its Anthropic provider for the Messages API.
+ * The network call itself is made here (`send`), and handed to the SDK as
+ * its fetch.
  *
  * Requests go from this page straight to the address the user chose. They
- * carry no cookies and no referrer, and nothing is sent anywhere else.
+ * carry no cookies and no referrer, and nothing is sent anywhere else: the
+ * SDK has no telemetry turned on and is never given the key.
  *
  * The API key is sent in a header, never in the address, and is removed
  * from any text a provider sends back before that text reaches an error
@@ -12,6 +16,7 @@
 import { exponentialBackoff } from '../backoff.js';
 import { i18n } from '../i18n';
 import { isLoopbackUrl, type AiApi, type AiAuth } from './providers';
+import type { ModelMessage } from './sdk';
 
 export interface AiEndpoint {
   api: AiApi;
@@ -36,7 +41,7 @@ export type AiMessage =
       content: string;
       toolCalls?: AiToolCall[];
       /**
-       * The turn exactly as Anthropic sent it, thinking included. It goes
+       * The turn as it was read from Anthropic, thinking included. It goes
        * back unchanged with the tool results, which that API requires.
        */
       raw?: unknown[];
@@ -53,7 +58,7 @@ export interface AiTool {
 export interface AiResult {
   text: string;
   toolCalls: AiToolCall[];
-  /** Anthropic's own blocks of this answer, to send back with tool results. */
+  /** The parts of an Anthropic answer, to send back with tool results. */
   raw?: unknown[];
 }
 
@@ -106,6 +111,8 @@ export interface AiRequestOptions {
   signal?: AbortSignal;
   /** Called with each piece of text as it arrives. */
   onText?: (delta: string) => void;
+  /** Called while the model thinks before it answers; that text is not part of the answer. */
+  onReasoning?: (delta: string) => void;
   tools?: AiTool[];
   /** 'none' keeps the tools in the request but asks for an answer without them. */
   toolChoice?: 'none';
@@ -295,7 +302,8 @@ interface Sent {
 async function send(
   endpoint: AiEndpoint,
   path: string,
-  body: unknown,
+  /** The request body, already written out; none for a GET. */
+  body: string | undefined,
   options: AiRequestOptions,
 ): Promise<Sent> {
   const url = endpointUrl(endpoint.baseUrl, path);
@@ -341,7 +349,7 @@ async function send(
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
           ...authHeaders(endpoint),
         },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body,
         signal: controller.signal,
         credentials: 'omit',
         cache: 'no-store',
@@ -374,279 +382,195 @@ async function send(
   }
 }
 
-// ── Request bodies ───────────────────────────────────────────────────────
+// ── The request, as the AI SDK's fetch ───────────────────────────────────
 
-function openAiBody(
-  endpoint: AiEndpoint,
-  messages: AiMessage[],
-  tools?: AiTool[],
-  toolChoice?: 'none',
-) {
-  return {
-    model: endpoint.model,
-    stream: true,
-    ...(typeof endpoint.temperature === 'number' ? { temperature: endpoint.temperature } : {}),
-    ...(endpoint.maxTokens ? { max_tokens: endpoint.maxTokens } : {}),
-    messages: messages.map((message) => {
-      if (message.role === 'tool') {
-        return { role: 'tool', tool_call_id: message.toolCallId, content: message.content };
-      }
-      if (message.role === 'assistant' && message.toolCalls?.length) {
-        return {
-          role: 'assistant',
-          content: message.content || null,
-          tool_calls: message.toolCalls.map((call) => ({
-            id: call.id,
-            type: 'function',
-            function: { name: call.name, arguments: JSON.stringify(call.arguments) },
-          })),
-        };
-      }
-      return { role: message.role, content: message.content };
-    }),
-    ...(tools?.length
-      ? {
-          tools: tools.map((tool) => ({
-            type: 'function',
-            function: {
-              name: tool.name,
-              description: tool.description,
-              parameters: tool.parameters,
-            },
-          })),
-          ...(toolChoice ? { tool_choice: toolChoice } : {}),
-        }
-      : {}),
-  };
-}
+const eventStream = (events: unknown[]): Response =>
+  new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  });
 
-function anthropicBody(
-  endpoint: AiEndpoint,
-  messages: AiMessage[],
-  tools?: AiTool[],
-  toolChoice?: 'none',
-) {
-  const system = messages
-    .filter((message) => message.role === 'system')
-    .map((message) => message.content)
-    .join('\n\n');
-  const turns: { role: 'user' | 'assistant'; content: unknown }[] = [];
-  for (const message of messages) {
-    if (message.role === 'system') continue;
-    if (message.role === 'tool') {
-      const block = {
-        type: 'tool_result',
-        tool_use_id: message.toolCallId,
-        content: message.content,
-      };
-      // Every result of one turn goes back in a single user message.
-      const last = turns[turns.length - 1];
-      const lastBlocks = last?.role === 'user' && Array.isArray(last.content) ? last.content : null;
-      if (lastBlocks?.[0]?.type === 'tool_result') lastBlocks.push(block);
-      else turns.push({ role: 'user', content: [block] });
-      continue;
-    }
-    if (message.role === 'assistant' && message.toolCalls?.length) {
-      turns.push({
-        role: 'assistant',
-        content: message.raw?.length
-          ? message.raw
-          : [
-              ...(message.content ? [{ type: 'text', text: message.content }] : []),
-              ...message.toolCalls.map((call) => ({
-                type: 'tool_use',
-                id: call.id,
-                name: call.name,
-                input: call.arguments,
+/**
+ * A whole answer, from a server that ignores `stream`, as the events it
+ * would have streamed, so there is one way of reading an answer.
+ */
+function wholeAnswerAsStream(doc: Json, anthropic: boolean): Response {
+  if (doc?.error || doc?.type === 'error') throw doc.error || doc;
+  if (!anthropic) {
+    const choice = doc?.choices?.[0] || {};
+    const message = choice.message || {};
+    return eventStream([
+      {
+        choices: [
+          {
+            index: 0,
+            delta: {
+              ...message,
+              tool_calls: message.tool_calls?.map((call: Json, index: number) => ({
+                index,
+                ...call,
               })),
-            ],
-      });
-      continue;
-    }
-    turns.push({ role: message.role, content: message.content });
+            },
+            finish_reason: choice.finish_reason || 'stop',
+          },
+        ],
+      },
+    ]);
   }
-  return {
-    model: endpoint.model,
-    stream: true,
-    max_tokens: endpoint.maxTokens || ANTHROPIC_DEFAULT_MAX_TOKENS,
-    // Only when the user set one: the newest models refuse a temperature.
-    ...(typeof endpoint.temperature === 'number'
-      ? { temperature: Math.min(endpoint.temperature, 1) }
-      : {}),
-    ...(system ? { system } : {}),
-    messages: turns,
-    ...(tools?.length
-      ? {
-          tools: tools.map((tool) => ({
-            name: tool.name,
-            description: tool.description,
-            input_schema: tool.parameters,
-          })),
-          ...(toolChoice ? { tool_choice: { type: toolChoice } } : {}),
-        }
-      : {}),
-  };
+  const events: unknown[] = [
+    {
+      type: 'message_start',
+      message: { ...doc, content: [], stop_reason: null, usage: doc?.usage || {} },
+    },
+  ];
+  for (const [index, block] of (Array.isArray(doc?.content) ? doc.content : []).entries()) {
+    const tool = block?.type === 'tool_use';
+    const text = block?.type === 'text';
+    events.push({
+      type: 'content_block_start',
+      index,
+      content_block: { ...block, ...(tool ? { input: {} } : {}), ...(text ? { text: '' } : {}) },
+    });
+    if (text) {
+      events.push({
+        type: 'content_block_delta',
+        index,
+        delta: { type: 'text_delta', text: block.text || '' },
+      });
+    }
+    if (tool) {
+      events.push({
+        type: 'content_block_delta',
+        index,
+        delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input || {}) },
+      });
+    }
+    events.push({ type: 'content_block_stop', index });
+  }
+  events.push(
+    {
+      type: 'message_delta',
+      delta: { stop_reason: doc?.stop_reason || 'end_turn' },
+      usage: { output_tokens: doc?.usage?.output_tokens || 0 },
+    },
+    { type: 'message_stop' },
+  );
+  return eventStream(events);
 }
 
-// ── Reading the answer ───────────────────────────────────────────────────
+/**
+ * The provider's answer as the SDK reads it: the same stream, with the
+ * silence timer restarted by each piece and the connection closed as soon
+ * as the request is cancelled.
+ */
+async function answerStream(sent: Sent, anthropic: boolean): Promise<Response> {
+  const { response, signal, alive } = sent;
+  if (/json/i.test(response.headers.get('content-type') || '') || !response.body) {
+    return wholeAnswerAsStream(JSON.parse(await response.text()), anthropic);
+  }
+  const reader = response.body.getReader();
+  // Not every fetch fails a read in progress when its signal aborts.
+  const stop = () => reader.cancel().catch(() => {});
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      signal.addEventListener(
+        'abort',
+        () => {
+          void stop();
+          try {
+            controller.error(new DOMException('Aborted', 'AbortError'));
+          } catch {
+            // already closed
+          }
+        },
+        { once: true },
+      );
+    },
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (signal.aborted) return;
+      if (done) controller.close();
+      else {
+        alive();
+        controller.enqueue(value);
+      }
+    },
+    cancel: stop,
+  });
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
 
-const parseArguments = (raw: string): Record<string, unknown> => {
+const parseArguments = (input: unknown): Record<string, unknown> => {
+  let parsed = input;
+  if (typeof input === 'string') {
+    try {
+      parsed = JSON.parse(input || '{}');
+    } catch {
+      return {};
+    }
+  }
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : {};
+};
+
+/** A tool call a model wrote out as JSON, if that is what the text is. */
+const writtenCall = (
+  json: string,
+): { name: string; arguments?: unknown; parameters?: unknown } | null => {
   try {
-    const parsed = JSON.parse(raw || '{}');
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    const parsed = JSON.parse(json);
+    return parsed && typeof parsed.name === 'string' && parsed.name ? parsed : null;
   } catch {
-    return {};
+    return null;
   }
 };
 
-/** Collects an answer from the pieces either protocol streams. */
-class Answer {
-  text = '';
-
-  /** The model stopped because it reached the limit on its answer. */
-  cutOff = false;
-
-  private calls = new Map<number, { id: string; name: string; json: string }>();
-
-  /** Anthropic's content blocks by position, as they were sent. */
-  private blocks = new Map<number, Json>();
-
-  constructor(private onText?: (delta: string) => void) {}
-
-  addText(delta: unknown) {
-    if (typeof delta !== 'string' || !delta) return;
-    this.text += delta;
-    this.onText?.(delta);
-  }
-
-  addCall(index: number, part: { id?: string; name?: string; json?: string }) {
-    const call = this.calls.get(index) || { id: '', name: '', json: '' };
-    if (part.id) call.id = part.id;
-    if (part.name) call.name = part.name;
-    if (part.json) call.json += part.json;
-    this.calls.set(index, call);
-  }
-
-  /** One event of an OpenAI stream, or a whole OpenAI response. */
-  openAi(event: Json) {
-    if (event?.error) throw event.error;
-    const choice = event?.choices?.[0];
-    if (choice?.finish_reason === 'length') this.cutOff = true;
-    const part = choice?.delta || choice?.message;
-    if (!part) return;
-    this.addText(part.content);
-    for (const [position, call] of (part.tool_calls || []).entries()) {
-      this.addCall(call.index ?? position, {
-        id: call.id,
-        name: call.function?.name,
-        json: call.function?.arguments,
-      });
+/** The conversation in the SDK's own shape. */
+function sdkMessages(messages: AiMessage[]): ModelMessage[] {
+  return messages.map((message): ModelMessage => {
+    if (message.role === 'tool') {
+      return {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: message.toolCallId,
+            toolName: message.name,
+            output: { type: 'text', value: message.content },
+          },
+        ],
+      };
     }
-  }
-
-  /** One event of an Anthropic stream, or a whole Anthropic response. */
-  anthropic(event: Json) {
-    if (event?.type === 'error' || event?.error) throw event.error || event;
-    const stop = event?.delta?.stop_reason || event?.stop_reason;
-    if (stop === 'max_tokens') this.cutOff = true;
-    if (event?.type === 'content_block_start' && event.content_block) {
-      const block = { ...event.content_block };
-      this.blocks.set(event.index, block);
-      if (block.type === 'tool_use') this.addCall(event.index, { id: block.id, name: block.name });
-    } else if (event?.type === 'content_block_delta') {
-      const block = this.blocks.get(event.index);
-      const { delta } = event;
-      if (delta?.type === 'text_delta') {
-        this.addText(delta.text);
-        if (block) block.text = `${block.text || ''}${delta.text || ''}`;
-      }
-      if (delta?.type === 'thinking_delta' && block) {
-        block.thinking = `${block.thinking || ''}${delta.thinking || ''}`;
-      }
-      if (delta?.type === 'signature_delta' && block) block.signature = delta.signature;
-      if (delta?.type === 'input_json_delta') {
-        this.addCall(event.index, { json: delta.partial_json });
-      }
-    } else if (event?.type === 'message' && Array.isArray(event.content)) {
-      for (const [index, block] of event.content.entries()) {
-        this.blocks.set(index, block);
-        if (block?.type === 'text') this.addText(block.text);
-        if (block?.type === 'tool_use') {
-          this.addCall(index, {
-            id: block.id,
-            name: block.name,
-            json: JSON.stringify(block.input || {}),
-          });
-        }
-      }
+    if (message.role === 'assistant' && message.toolCalls?.length) {
+      return {
+        role: 'assistant',
+        content: message.raw?.length
+          ? (message.raw as Extract<ModelMessage, { role: 'assistant' }>['content'])
+          : [
+              ...(message.content ? [{ type: 'text' as const, text: message.content }] : []),
+              ...message.toolCalls.map((call) => ({
+                type: 'tool-call' as const,
+                toolCallId: call.id,
+                toolName: call.name,
+                input: call.arguments,
+              })),
+            ],
+      };
     }
-  }
-
-  result(): AiResult {
-    const toolCalls = [...this.calls.entries()]
-      .sort(([a], [b]) => a - b)
-      .filter(([, call]) => call.name)
-      .map(([index, call]) => ({
-        id: call.id || `call_${index}`,
-        name: call.name,
-        arguments: parseArguments(call.json),
-      }));
-    const raw = [...this.blocks.entries()]
-      .sort(([a], [b]) => a - b)
-      .map(([index, block]) =>
-        block?.type === 'tool_use' && this.calls.has(index)
-          ? { ...block, input: parseArguments(this.calls.get(index)!.json) }
-          : block,
-      );
-    return { text: this.text, toolCalls, ...(raw.length ? { raw } : {}) };
-  }
-}
-
-/** Read a server-sent event stream, calling back with each event's JSON. */
-async function readEvents(
-  { response, signal, alive }: Sent,
-  onEvent: (event: unknown) => void,
-): Promise<void> {
-  const reader = response.body!.getReader();
-  // Not every fetch fails a read in progress when its signal aborts.
-  const stop = () => reader.cancel().catch(() => {});
-  signal.addEventListener('abort', stop, { once: true });
-  const decoder = new TextDecoder();
-  let buffer = '';
-  const take = (line: string) => {
-    if (!line.startsWith('data:')) return;
-    const data = line.slice(5).trim();
-    if (!data || data === '[DONE]') return;
-    let event: unknown;
-    try {
-      event = JSON.parse(data);
-    } catch {
-      return; // a keep-alive or a line this client does not know
-    }
-    onEvent(event);
-  };
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      alive();
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop() || '';
-      for (const line of lines) take(line);
-    }
-    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-    take(buffer);
-  } finally {
-    signal.removeEventListener('abort', stop);
-    stop();
-  }
+    return { role: message.role, content: message.content };
+  });
 }
 
 /**
  * Ask the model. Text is handed to `onText` as it arrives, and the whole
  * answer (with any tool calls the model made) is returned at the end.
  * Aborting `signal` stops the request and rejects with code `aborted`.
+ *
+ * The request is built and the answer read by the Vercel AI SDK; the
+ * network call itself stays `send` above, so the address, the headers, the
+ * retries and the errors are this app's own. The SDK is given no key and
+ * reports nothing to anyone (its telemetry is off).
  */
 export async function chat(
   endpoint: AiEndpoint,
@@ -657,52 +581,185 @@ export async function chat(
     throw new AiError('not_configured', aiText('errors.chooseModel'));
   }
   const anthropic = endpoint.api === 'anthropic';
-  const sent = await send(
-    endpoint,
-    anthropic ? '/messages' : '/chat/completions',
-    anthropic
-      ? anthropicBody(endpoint, messages, options.tools, options.toolChoice)
-      : openAiBody(endpoint, messages, options.tools, options.toolChoice),
-    options,
-  );
-  const answer = new Answer(options.onText);
-  const take = (event: unknown) => {
+  const path = anthropic ? '/messages' : '/chat/completions';
+  endpointUrl(endpoint.baseUrl, path);
+  if (options.signal?.aborted) throw new AiError('aborted', aiText('errors.cancelled'));
+
+  const sdk = await import('./sdk');
+  let sent: Sent | undefined;
+  // What went wrong before or while the answer was read, as an AiError.
+  let failed: AiError | undefined;
+  const fetchAnswer = async (_input: unknown, init?: { body?: unknown }): Promise<Response> => {
     try {
-      if (anthropic) answer.anthropic(event);
-      else answer.openAi(event);
+      sent = await send(endpoint, path, String(init?.body ?? ''), options);
+      return await answerStream(sent, anthropic);
     } catch (error) {
-      // An error the provider reports inside a stream it began with 200.
-      const status = Number((error as { status?: number })?.status) || 500;
-      throw errorFromResponse(status, JSON.stringify({ error }), endpoint);
+      if (error instanceof AiError) failed = error;
+      else if (error instanceof SyntaxError) {
+        failed = new AiError(
+          'bad_response',
+          aiText('errors.unreadableAnswer', { host: hostOf(endpoint.baseUrl) }),
+        );
+      } else if (sent && !options.signal?.aborted && !sent.signal.aborted) {
+        // An error the provider reports in an answer it began with 200.
+        const status = Number((error as { status?: number })?.status) || 500;
+        failed = errorFromResponse(status, JSON.stringify({ error }), endpoint);
+      } else failed = sent ? sent.failure(error) : networkError(endpoint);
+      sent?.done();
+      throw failed;
     }
   };
+  const base = endpoint.baseUrl.trim().replace(/\/+$/, '');
+  const provider = anthropic
+    ? (await import('@ai-sdk/anthropic')).createAnthropic({
+        baseURL: base,
+        // (never sent: `send` writes the headers, with the real key)
+        apiKey: 'unused',
+        fetch: fetchAnswer as typeof fetch,
+      })(endpoint.model)
+    : sdk.createOpenAICompatible({
+        name: 'endpoint',
+        baseURL: base,
+        fetch: fetchAnswer as typeof fetch,
+      })(endpoint.model);
+
+  // The SDK prints its warnings to the console by default.
+  (globalThis as { AI_SDK_LOG_WARNINGS?: boolean }).AI_SDK_LOG_WARNINGS = false;
+  const system = messages.filter((message) => message.role === 'system');
+  const result = sdk.streamText({
+    // A model that thinks inside <think> tags: that part is not the answer.
+    model: sdk.wrapLanguageModel({
+      model: provider,
+      middleware: sdk.extractReasoningMiddleware({ tagName: 'think' }),
+    }),
+    ...(anthropic
+      ? {
+          instructions: system.map((message) => message.content).join('\n\n') || undefined,
+          messages: sdkMessages(messages.filter((message) => message.role !== 'system')),
+        }
+      : { allowSystemInMessages: true, messages: sdkMessages(messages) }),
+    ...(options.tools?.length
+      ? {
+          tools: Object.fromEntries(
+            options.tools.map((item) => [
+              item.name,
+              sdk.tool({
+                description: item.description,
+                inputSchema: sdk.jsonSchema(item.parameters),
+              }),
+            ]),
+          ),
+          ...(options.toolChoice ? { toolChoice: options.toolChoice } : {}),
+        }
+      : {}),
+    // Only when the user set one: the newest models refuse a temperature.
+    ...(typeof endpoint.temperature === 'number'
+      ? { temperature: anthropic ? Math.min(endpoint.temperature, 1) : endpoint.temperature }
+      : {}),
+    ...(endpoint.maxTokens || anthropic
+      ? { maxOutputTokens: endpoint.maxTokens || ANTHROPIC_DEFAULT_MAX_TOKENS }
+      : {}),
+    // `send` tries again itself, and nothing is reported to anyone.
+    maxRetries: 0,
+    telemetry: { isEnabled: false },
+    abortSignal: options.signal,
+    onError: () => {},
+  });
+
+  let text = '';
+  let cutOff = false;
+  const toolCalls: AiToolCall[] = [];
+  const addCall = (call: { toolCallId?: string; toolName: string; input: unknown }) =>
+    toolCalls.push({
+      id: call.toolCallId || `call_${toolCalls.length}`,
+      name: call.toolName,
+      arguments: parseArguments(call.input),
+    });
+  let problem: unknown;
   try {
-    // A server that ignores `stream` answers with one JSON document.
-    if (/json/i.test(sent.response.headers.get('content-type') || '') || !sent.response.body) {
-      take(JSON.parse(await sent.response.text()));
-    } else {
-      await readEvents(sent, take);
+    for await (const part of result.fullStream) {
+      if (part.type === 'text-delta' && part.text) {
+        text += part.text;
+        options.onText?.(part.text);
+      } else if (part.type === 'reasoning-delta' && part.text) {
+        options.onReasoning?.(part.text);
+      } else if (part.type === 'tool-call') {
+        addCall(part);
+      } else if (part.type === 'finish-step' && part.finishReason === 'length') {
+        cutOff = true;
+      } else if (part.type === 'error') {
+        const refused = part.error as { name?: string; content?: Json[] };
+        if (/ToolChoiceViolation/.test(String(refused?.name))) {
+          // The model asked for a tool although told to answer without one.
+          // Its calls are returned as they are: the caller decides.
+          for (const item of refused.content || []) if (item?.type === 'tool-call') addCall(item);
+        } else problem ??= part.error;
+      }
     }
   } catch (error) {
-    if (error instanceof SyntaxError) {
-      sent.done();
+    problem ??= error;
+  }
+  sent?.done();
+
+  if (options.signal?.aborted) throw new AiError('aborted', aiText('errors.cancelled'));
+  if (failed) throw failed;
+  if (problem !== undefined) {
+    const wrote = Boolean(text.trim() || toolCalls.length);
+    const name = String((problem as { name?: string }).name || '');
+    const status = Number((problem as { statusCode?: number }).statusCode);
+    if (/StreamProvider|APICall/.test(name) || status) {
+      // An error the provider reports inside a stream it began with 200.
+      const said = (problem as { data?: Json; message?: string }).data || {
+        message: (problem as Error).message,
+      };
+      throw errorFromResponse(
+        status || 500,
+        JSON.stringify({ error: said?.error || said }),
+        endpoint,
+      );
+    }
+    // The connection failed, or the provider went silent, part way.
+    if (problem instanceof TypeError || problem instanceof DOMException || sent?.signal.aborted) {
+      throw sent?.failure(problem) || networkError(endpoint);
+    }
+    // Anything else is a line the SDK could not read, or a stream that just
+    // ends: not held against an answer that did arrive.
+    if (!wrote && !cutOff) {
       throw new AiError(
         'bad_response',
         aiText('errors.unreadableAnswer', { host: hostOf(endpoint.baseUrl) }),
       );
     }
-    throw sent.failure(error);
   }
-  sent.done();
-  const result = answer.result();
-  if (answer.cutOff && !result.text.trim() && !result.toolCalls.length) {
+  if (options.tools?.length && !toolCalls.length) {
+    // A server that does not read tool calls hands the model's own notation
+    // for one through as text. Read it, so the lookup happens instead of
+    // the notation being shown as the answer.
+    const written = /^\s*<tool_call>\s*([\s\S]*?)\s*<\/tool_call>\s*$/.exec(text);
+    const call = written && (writtenCall(written[1]) || writtenCall(written[1].slice(1, -1)));
+    if (call) {
+      addCall({ toolName: call.name, input: call.arguments ?? call.parameters ?? {} });
+      text = '';
+    }
+  }
+  if (cutOff && !text.trim() && !toolCalls.length) {
     // A model that thinks first can spend the whole limit before it writes.
     throw new AiError(
       'empty',
       'The model reached the limit on its answer before writing anything. Raise "Longest answer" in Settings > AI Assistant, or leave it empty.',
     );
   }
-  return result;
+  let raw: unknown[] | undefined;
+  if (anthropic && toolCalls.length) {
+    // The turn as the SDK holds it, thinking and its signature included.
+    try {
+      const turn = (await result.response).messages.find((message) => message.role === 'assistant');
+      if (Array.isArray(turn?.content)) raw = turn.content;
+    } catch {
+      raw = undefined;
+    }
+  }
+  return { text, toolCalls, ...(raw?.length ? { raw } : {}) };
 }
 
 /** The names of the models the endpoint offers, sorted. */

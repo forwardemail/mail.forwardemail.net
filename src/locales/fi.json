@@ -1245,7 +1245,9 @@
       "layout": {
         "full": "Koko näyttö (suositus)",
         "classic": "Perinteinen näkymä (pystyjako)",
+        "horizontal": "Vaakanäkymä (vaakajako)",
         "help": "Koko näyttö: tiivis asettelu ja koko näytön lukija. Perinteinen: viestilista ja lukija vierekkäin.",
+        "helpHorizontal": "Vaaka: viestiluettelo ylhäällä, lukunäkymä sen alla.",
         "customizeTitle": "Mukauta viestinäkymää",
         "customizeDescription": "Mukauta pikatoimintopainikkeita, jotka näkyvät viestiä katsottaessa.",
         "customizePreviewNote": "Kun asettelun esikatselu on käytössä, kolmen ruudun näkymä näyttää kolme ensimmäistä ja pitää loput viestin ”…”-valikossa.",
@@ -3369,10 +3371,30 @@
           "cannotReply": "Tähän viestiin ei voi vastata.",
           "stillEncrypted": "Tämä viesti on yhä salattu. Pura salaus ensin; avustaja lukee vain sen, minkä olet purkanut.",
           "noTextYet": "Tässä viestissä ei ole vielä tekstiä, johon vastata. Odota, että se latautuu.",
-          "returnedNothing": "Malli ei palauttanut mitään. Yritä uudelleen."
+          "returnedNothing": "Malli ei palauttanut mitään. Yritä uudelleen.",
+          "returnedNothingOtherModel": "Malli ei palauttanut mitään. Yritä uudelleen tai kokeile toista mallia.",
+          "notStoredForSummary": "Tätä viestiä ei ole vielä tallennettu tälle laitteelle, joten sitä ei voi tiivistää.",
+          "noSummary": "Malli ei palauttanut yhteenvetoa. Yritä uudelleen tai kokeile toista mallia.",
+          "noSearch": "Malli ei antanut tälle hakua. Kokeile muita sanoja.",
+          "writeFirst": "Kirjoita ensin osa viestistä."
         },
         "chat": {
-          "noTools": "Tämä malli ei voi käyttää työkaluja, joten en voi etsiä postilaatikosta. Valitse työkaluja tukeva malli kohdasta Asetukset > Tekoälyavustaja."
+          "noTools": "Tämä malli ei voi käyttää työkaluja, joten en voi etsiä postilaatikosta. Valitse työkaluja tukeva malli kohdasta Asetukset > Tekoälyavustaja.",
+          "couldNotFinish": "En saanut hakua valmiiksi. Kysy uudelleen jotain tarkemmin rajattua.",
+          "suggestIntro": "Ehdotan tätä:",
+          "switchAccount": "Vaihda tiliin {account}, jotta voit tehdä tämän.",
+          "noMoveFolder": "Ei ole kansiota, johon ne voisi siirtää.",
+          "nothingChanged": "Mitään ei voitu muuttaa.",
+          "result": {
+            "archivedOne": "Arkistoitu: {count} viesti",
+            "archivedMany": "Arkistoitu: {count} viestiä",
+            "movedOne": "Siirretty kansioon {folder}: {count} viesti",
+            "movedMany": "Siirretty kansioon {folder}: {count} viestiä",
+            "readOne": "Merkitty luetuksi: {count} viesti",
+            "readMany": "Merkitty luetuksi: {count} viestiä",
+            "allDone": "{changed}.",
+            "withFailed": "{changed}, {failed} jäi muuttamatta."
+          }
         },
         "voice": {
           "notAllowed": "Mikrofoni on estetty tältä sovellukselta. Salli se selaimessa, jotta voit sanella.",
@@ -3389,6 +3411,17 @@
           "listedFolders": "Listattu kansiot",
           "unknownTool": "Yritetty käyttää tuntematonta työkalua",
           "proposedAction": "Ehdotti muutosta vahvistettavaksi"
+        },
+        "catchUp": {
+          "groups": {
+            "reply": "Odottaa vastausta",
+            "fyi": "Hyvä tietää",
+            "bulk": "Uutiskirjeet ja ilmoitukset"
+          },
+          "noSubject": "(ei aihetta)"
+        },
+        "compose": {
+          "insertedInstead": "Muutit tekstiä avustajan kirjoittaessa, joten sen versio lisättiin sen sijaan, että se olisi korvannut omasi"
         }
       },
       "aiProviders": {
@@ -3762,6 +3795,379 @@
         "serviceWorkerInactive": "Service worker ei ole vielä aktiivinen. Lataa sivu uudelleen ja yritä uudelleen.",
         "noKey": "Tässä koontiversiossa ei ole Web Push -avainta.",
         "incompleteSubscription": "Selain palautti puutteellisen push-tilauksen."
+      }
+    },
+    "aiSettings": {
+      "title": "Tekoälyavustaja",
+      "genericError": "Jokin meni vikaan. Yritä uudelleen.",
+      "modelsFoundOne": "{count} malli löytyi. Valitse se luettelosta.",
+      "modelsFoundMany": "{count} mallia löytyi. Valitse yksi luettelosta.",
+      "features": {
+        "summary": "Yhteenvedot ja Tilannekatsaus",
+        "search": "Haku omin sanoin"
+      },
+      "featureHints": {
+        "compose": "Luonnostele kehotteen pohjalta, aloita vastaus yhdellä napsautuksella tai valitse tekstiä, jota haluat parantaa, lyhentää, korjata, muuttaa sävyltään tai kääntää. Jokainen muutos näytetään ensin viestissä ja säilytetään vain, jos hyväksyt sen.",
+        "chat": "Chat-paneeli, joka voi hakea ja lukea tämän tilin tälle laitteelle tallennettuja viestejä ja linkittää vastauksensa viesteihin, joihin ne perustuvat. Se voi ehdottaa viestien arkistointia, siirtämistä tai merkitsemistä luetuiksi; mikään ei muutu ennen kuin vahvistat. Se ei voi lähettää eikä poistaa mitään.",
+        "summary": "Tiivistä-painike lukemassasi viestissä ja Saapuneet-kansion Tilannekatsaus, joka ryhmittelee lukemattomat viestisi. Kumpikin toimii vain, kun painat sitä.",
+        "search": "Kysy hakukentässä esimerkiksi ”Acmen laskut viime kuulta”. Vain kirjoittamasi lähetetään; siitä muodostetaan haku, jonka näet ja jota voit muokata, ja se suoritetaan sovelluksessa tavalliseen tapaan."
+      },
+      "keyHeldFor": "Tallennettu avain on annettu osoitteelle {address}, eikä sitä lähetetä tähän osoitteeseen. Korvaa se antamalla tämän palveluntarjoajan avain.",
+      "keyStorageNote": "Se säilytetään vain tällä laitteella, salattuna kun Sovelluslukitus on käytössä, ja lähetetään vain siihen osoitteeseen, jolle se annettiin.",
+      "typeModel": "Kirjoita mallin nimi…",
+      "temperaturePlaceholder": "Palveluntarjoajan oletus",
+      "temperatureHint": "Matalampi on ennustettavampi, korkeampi vaihtelevampi. Jätä tyhjäksi, jos haluat käyttää palveluntarjoajan omaa arvoa; jotkin mallit eivät hyväksy muita.",
+      "maxTokensPlaceholder": "Ei rajaa",
+      "maxTokensHint": "Token on noin kolme neljäsosaa sanasta. Ennen vastaamista ajatteleva malli laskee mukaan myös ajattelunsa, joten jätä tämä tyhjäksi, elleivät vastaukset veny liian pitkiksi."
+    },
+    "aiPanels": {
+      "common": {
+        "noSubject": "(ei aihetta)",
+        "dismiss": "Ohita"
+      },
+      "tones": {
+        "friendly": "Ystävällisempi",
+        "formal": "Muodollisempi",
+        "direct": "Suorempi",
+        "confident": "Varmempi"
+      },
+      "chat": {
+        "suggest": {
+          "summarizeThread": "Tiivistä tämä viestiketju",
+          "whatWanted": "Mitä tämä sähköposti haluaa minulta?",
+          "findEarlier": "Etsi aiempia viestejä tästä aiheesta",
+          "needsReply": "Mihin minun pitää vastata?",
+          "catchUp": "Kerro, mitä lukemattomissa viesteissä on",
+          "findInvoices": "Etsi viime kuun laskut"
+        },
+        "openSource": "Avaa lähde {ref}: {subject}",
+        "sourceFallback": "viesti",
+        "actionArchiveOne": "Arkistoi {count} viesti",
+        "actionArchiveMany": "Arkistoi {count} viestiä",
+        "actionMoveOne": "Siirrä {count} viesti kansioon {folder}",
+        "actionMoveMany": "Siirrä {count} viestiä kansioon {folder}",
+        "actionMarkReadOne": "Merkitse {count} viesti luetuksi",
+        "actionMarkReadMany": "Merkitse {count} viestiä luetuiksi",
+        "confirmArchive": "Arkistoi {count}",
+        "confirmMove": "Siirrä {count}",
+        "confirmMarkRead": "Merkitse {count}",
+        "notice": "Kysy tilin {account} viesteistä, jotka on tallennettu tälle laitteelle. Se, mitä avustaja lukee vastatakseen, lähetetään kohteeseen {destination}. Se voi hakea ja lukea. Se voi ehdottaa viestien arkistointia, siirtämistä tai merkitsemistä luetuiksi, mikä tapahtuu vain, kun vahvistat; se ei voi lähettää eikä poistaa mitään.",
+        "sources": "Lähteet",
+        "suggestedChange": "Ehdotettu muutos",
+        "andMore": "ja {count} muuta",
+        "nothingChangesUntil": "Mikään ei muutu ennen kuin painat painiketta.",
+        "working": "Työstetään…",
+        "cancelled": "Peruutettu. Mitään ei muutettu.",
+        "about": "Koskee:",
+        "removeFocus": "Älä kysy tästä viestistä",
+        "placeholderFocused": "Kysy tästä viestistä tai sähköposteistasi"
+      },
+      "composeMenu": {
+        "rewriteSelection": "Kirjoita valinta uudelleen",
+        "promptRewrite": "Mitä valitussa tekstissä pitäisi muuttaa?",
+        "placeholderRewrite": "Esimerkiksi: tee tästä lyhyt luettelo",
+        "toneLabel": "Muuta sävyä",
+        "toneOption": "Sävy…",
+        "translateLabel": "Käännä",
+        "translateOption": "Käännä…",
+        "tokens": "Noin {count} tokenia lähetetään kohteeseen {destination}.",
+        "whatToChange": "Mitä muutetaan",
+        "adjustPlaceholder": "Muuta: lyhyempi, lämpimämpi…"
+      },
+      "catchUp": {
+        "title": "Tilannekatsaus",
+        "unreadNewest": "{count} lukematonta, uusin ensin",
+        "close": "Sulje Tilannekatsaus",
+        "reading": "Luetaan aiheita ja esikatseluja…",
+        "empty": "Tämän laitteen Saapuneet-kansiossa ei ole lukemattomia viestejä.",
+        "sortFailed": "Lukemattomien viestien lajittelu ei onnistunut.",
+        "archivedOne": "Arkistoitu: {count} viesti{failed}.",
+        "archivedMany": "Arkistoitu: {count} viestiä{failed}.",
+        "markedReadOne": "Merkitty luetuksi: {count} viesti{failed}.",
+        "markedReadMany": "Merkitty luetuksi: {count} viestiä{failed}.",
+        "failedSuffix": ", {count} epäonnistui",
+        "actionFailed": "Se ei onnistunut. Yritä uudelleen."
+      },
+      "reviewBar": {
+        "groupLabel": "Tekoälyavustaja: tarkista muutos. Mikään viestissä ei muutu ennen kuin säilytät muutoksen; Esc hylkää sen.",
+        "toDestination": "kohteeseen {destination}",
+        "wordsOne": "{before} sana → {after}",
+        "wordsMany": "{before} sanaa → {after}",
+        "changeLabel": "Muuta",
+        "adjustPlaceholder": "esim. säilytä päivämäärä, mainitse liite",
+        "quick": {
+          "shorterStill": "Vielä lyhyempi",
+          "shorter": "Lyhyempi",
+          "warmer": "Lämpimämpi",
+          "moreFormal": "Muodollisempi"
+        }
+      },
+      "summary": {
+        "label": "Tekoälyn yhteenveto keskustelusta",
+        "title": "Yhteenveto",
+        "messages": "{count} viestiä",
+        "hide": "Piilota yhteenveto",
+        "reading": "Luetaan keskustelua…",
+        "failed": "Keskustelun tiivistäminen ei onnistunut.",
+        "openSource": "Avaa viesti ({from}): {subject}",
+        "theSender": "lähettäjä",
+        "noSubject": "ei aihetta",
+        "needsYou": "Vaatii toimiasi",
+        "by": "viimeistään {date}",
+        "addToCalendar": "Lisää kalenteriin…",
+        "again": "Tiivistä uudelleen",
+        "fromEmail": "Sähköpostista ”{subject}”"
+      },
+      "subject": {
+        "suggest": "Ehdota aihetta",
+        "writing": "Kirjoitetaan aihetta…",
+        "use": "Käytä"
+      },
+      "replyChips": {
+        "hint": "Aloita vastaus. Tekoälylle ei lähetetä mitään ennen kuin valitset vaihtoehdon.",
+        "groupLabel": "Aloita vastaus tekoälyllä",
+        "somethingElse": "Jotain muuta…",
+        "intents": {
+          "agree": "Suostu",
+          "decline": "Kieltäydy kohteliaasti",
+          "details": "Pyydä lisätietoja",
+          "thanks": "Kiitä"
+        }
+      },
+      "selectionMenu": {
+        "toolbarLabel": "Tekoälyavustaja valitulle tekstille",
+        "fix": "Korjaa",
+        "tone": "Sävy ›",
+        "translate": "Käännä ›",
+        "askAi": "Kysy tekoälyltä…"
+      }
+    },
+    "tasksPage": {
+      "title": "Tehtävät",
+      "listFallback": "Luettelo",
+      "searchTasks": "Hae tehtäviä",
+      "taskLists": "Tehtäväluettelot",
+      "taskViews": "Tehtävänäkymät",
+      "lists": "Luettelot",
+      "list": "Luettelo",
+      "allLists": "Kaikki luettelot",
+      "listName": "Luettelon nimi",
+      "newListName": "Uuden luettelon nimi",
+      "newList": "Uusi luettelo",
+      "quickAddPlaceholder": "Lisää tehtävä: ”Lähetä esitys friday 3pm !high”",
+      "addATask": "Lisää tehtävä",
+      "addTask": "Lisää tehtävä",
+      "addsTo": "Lisätään luetteloon {list}. Paina Enter.",
+      "loading": "Ladataan tehtäviä…",
+      "todayHint": "Lisää tehtävä yllä tai valitse sähköpostissa ”Lisää tehtäviin”.",
+      "reopenTask": "Avaa uudelleen: {title}",
+      "completeTask": "Merkitse valmiiksi: {title}",
+      "emailFallback": "Sähköposti",
+      "hasReminder": "Sisältää muistutuksen",
+      "repeats": "Toistuu",
+      "taskDetails": "Tehtävän tiedot",
+      "somethingWentWrong": "Jokin meni vikaan.",
+      "nameRequired": "Anna tehtävälle myös nimi.",
+      "due": "Erääntyy",
+      "noDate": "Ei päivämäärää",
+      "views": {
+        "today": "Tänään",
+        "upcoming": "Tulevat",
+        "all": "Kaikki tehtävät",
+        "email": "Sähköpostista",
+        "done": "Valmiit"
+      },
+      "viewsShort": {
+        "today": "Tänään",
+        "upcoming": "Tulevat",
+        "all": "Kaikki",
+        "email": "Sähköpostista",
+        "done": "Valmiit"
+      },
+      "groups": {
+        "overdue": "Myöhässä",
+        "today": "Tänään",
+        "tomorrow": "Huomenna",
+        "week": "Seuraavat 7 päivää",
+        "later": "Myöhemmin",
+        "none": "Ei päivämäärää",
+        "done": "Valmiit"
+      },
+      "empty": {
+        "noMatch": "Mikään tehtävä ei vastaa hakua ”{query}”.",
+        "today": "Tänään ei eräänny mitään.",
+        "email": "Sähköpostista luodut tehtävät näkyvät täällä. Avaa sähköposti ja valitse ”Lisää tehtäviin”.",
+        "done": "Valmiiksi merkitsemäsi tehtävät näkyvät täällä.",
+        "upcoming": "Ei tehtäviä, joilla on eräpäivä.",
+        "none": "Ei vielä tehtäviä."
+      },
+      "priorityLabel": {
+        "high": "korkea prioriteetti",
+        "medium": "keskitason prioriteetti",
+        "low": "matala prioriteetti"
+      },
+      "priorityChip": {
+        "high": "Korkea prioriteetti",
+        "medium": "Keskitason prioriteetti",
+        "low": "Matala prioriteetti"
+      },
+      "editor": {
+        "reopen": "Avaa uudelleen",
+        "complete": "Merkitse valmiiksi",
+        "title": "Otsikko",
+        "dueOn": "Erääntyy",
+        "nextWeek": "Ensi viikolla",
+        "dueDate": "Eräpäivä",
+        "dueTime": "Eräaika",
+        "reminder": "Muistutus",
+        "reminders": {
+          "none": "Ei muistutusta",
+          "min10": "10 minuuttia ennen",
+          "min30": "30 minuuttia ennen",
+          "hour1": "1 tunti ennen",
+          "day1": "1 päivä ennen",
+          "minutes": "{count} minuuttia ennen"
+        },
+        "reminderDayHint": "Jos kellonaikaa ei ole asetettu, muistutus lasketaan taaksepäin kyseisen päivän alusta.",
+        "priority": "Prioriteetti",
+        "priorities": {
+          "none": "Ei mitään",
+          "low": "Matala",
+          "medium": "Keskitaso",
+          "high": "Korkea"
+        },
+        "notes": "Muistiinpanot",
+        "addNotes": "Lisää muistiinpanoja",
+        "fromEmail": "Sähköpostista",
+        "noSubject": "(ei aihetta)",
+        "openEmail": "Avaa sähköposti",
+        "repeatsHint": "Tämä tehtävä toistuu. Muuta toistumista sovelluksessa, jossa se määritettiin.",
+        "readOnly": "Tämä luettelo on jaettu sinulle vain luettavaksi.",
+        "completedOn": "Valmistunut {date}",
+        "addedOn": "Lisätty {date}",
+        "deleted": "Tehtävä poistettu.",
+        "emailNotOnDevice": "Sähköposti ei ole tällä laitteella. Hae sitä postilaatikosta."
+      },
+      "add": {
+        "task": "Tehtävä",
+        "placeholder": "Mitä pitää tehdä?",
+        "pickDate": "Valitse päivämäärä",
+        "emailSays": "Sähköpostissa lukee ”{phrase}”.",
+        "linkEmail": "Linkitä tähän sähköpostiin",
+        "archiveAfter": "Arkistoi sähköposti lisäämisen jälkeen",
+        "adding": "Lisätään…",
+        "noList": "Tehtäväluetteloa ei vielä ole. Yritä hetken kuluttua uudelleen."
+      },
+      "strip": {
+        "changeFailed": "Tehtävän muuttaminen ei onnistunut.",
+        "openInTasks": "Avaa Tehtävissä"
+      },
+      "errors": {
+        "noServer": "Tällä tilillä ei ole kalenteripalvelinta tehtäviä varten.",
+        "loadFailed": "Tehtävien lataaminen ei onnistunut.",
+        "demo": "Tehtäviä ei voi muuttaa demossa.",
+        "noListToAdd": "Ei ole luetteloa, johon tehtävän voisi lisätä.",
+        "addFailed": "Tehtävän lisääminen ei onnistunut.",
+        "gone": "Tehtävää ei enää ole.",
+        "stillAdding": "Tehtävän lisääminen on vielä kesken. Yritä hetken kuluttua uudelleen.",
+        "saveFailed": "Tehtävän tallentaminen ei onnistunut.",
+        "completeFailed": "Tehtävän merkitseminen valmiiksi ei onnistunut.",
+        "reopenFailed": "Tehtävän avaaminen uudelleen ei onnistunut.",
+        "deleteFailed": "Tehtävän poistaminen ei onnistunut.",
+        "addListFailed": "Luettelon lisääminen ei onnistunut."
+      }
+    },
+    "late2": {
+      "mailbox": {
+        "addedToTasks": "”{title}” lisättiin tehtäviisi.",
+        "noSubject": "(Ei aihetta)",
+        "sortTooltip": "Lajittelu: {label}",
+        "syncProgress": "{current} / {total} viestiä",
+        "catchMeUp": "Tilannekatsaus",
+        "summarizeWithAi": "Tiivistä tekoälyllä",
+        "addAsTask": "Lisää tehtäväksi",
+        "aiSearch": {
+          "aria": "Muunna tämä hauksi tekoälyllä",
+          "tooltip": "Hae tekoälyllä (Ctrl+Enter). Vain kirjoittamasi lähetetään.",
+          "asking": "Kysytään…",
+          "ask": "Kysy tekoälyltä",
+          "searchFor": "Tekoälyhaku: ”{question}”",
+          "asTyped": "Hae sanoilla sellaisinaan",
+          "hide": "Piilota tämä huomautus",
+          "failed": "Tästä ei voitu muodostaa hakua."
+        }
+      },
+      "calendar": {
+        "invite": {
+          "invitedTo": "Sinut on kutsuttu tapahtumaan:",
+          "when": "Milloin:",
+          "where": "Missä:",
+          "organizer": "Järjestäjä:",
+          "notes": "Muistiinpanot:",
+          "attachmentNote": "Tämä kutsu sisältää kalenteriliitteen (.ics).",
+          "subject": "Kutsu: {title}"
+        },
+        "untitledEvent": "Nimetön tapahtuma",
+        "untitledTask": "Nimetön tehtävä",
+        "eventReminder": "Tapahtuman muistutus",
+        "taskReminder": "Tehtävän muistutus",
+        "defaultTaskTitle": "Tehtävä",
+        "copyTitle": "{title} (kopio)"
+      },
+      "compose": {
+        "removeRecipient": "Poista {address}",
+        "removeAttachment": "Poista {name}"
+      }
+    },
+    "linkConfirm": {
+      "title": "Avataanko tämä linkki?",
+      "description": "Tarkista osoite ennen kuin avaat sen.",
+      "mismatch": "Linkin tekstissä lukee {host}, mutta linkki vie toiselle sivustolle.",
+      "userinfo": "Sivusto on @-merkin jälkeinen osa, ei sitä edeltävä osa.",
+      "idn": "Osoitteessa on kansainvälisiä merkkejä, jotka näytetään tässä koodatussa muodossa. Se voi jäljitellä toista sivustoa.",
+      "insecure": "Tämä linkki ei käytä suojattua yhteyttä (https).",
+      "copy": "Kopioi linkki",
+      "copied": "Linkki kopioitu",
+      "open": "Avaa",
+      "setting": "Vahvista ennen linkkien avaamista",
+      "settingHelp": "Näyttää viestissä olevan linkin koko osoitteen ennen sen avaamista. Auttaa huomaamaan tietojenkalastelun ja välttämään seurantalinkkien avaamisen vahingossa.",
+      "settingOn": "Linkit kysyvät ennen avaamista",
+      "settingOff": "Linkit avautuvat heti",
+      "settingSaveFailed": "Linkkien vahvistusasetuksen päivitys epäonnistui"
+    },
+    "searchUx": {
+      "editQuery": "Muokkaa hakua: {query}",
+      "clear": "Tyhjennä haku"
+    },
+    "aiDock": {
+      "minimize": "Pienennä avustaja",
+      "layout": "Paneelin asettelu",
+      "floating": "Kelluva ikkuna",
+      "docked": "Kiinnitä oikealle",
+      "reset": "Palauta sijainti ja koko",
+      "dragHint": "Siirrä vetämällä. Palauta kaksoisnapsauttamalla.",
+      "resize": "Muuta avustajan kokoa",
+      "resizeDock": "Muuta avustajapaneelin kokoa",
+      "clearConfirm": "Tyhjennetäänkö tämä keskustelu? Sitä ei voi palauttaa.",
+      "clearYes": "Tyhjennä",
+      "copy": "Kopioi",
+      "copied": "Kopioitu",
+      "copyCode": "Kopioi koodi",
+      "regenerate": "Luo uudelleen",
+      "latest": "Siirry uusimpaan",
+      "stopped": "Pysäytetty.",
+      "stopAsking": "Lopeta avustajalta kysyminen",
+      "aboutDraft": "luonnoksesi",
+      "aboutSelection": "valittu teksti",
+      "askAbout": "Kysy sen sijaan aiheesta: {what}",
+      "insert": "Lisää viestiin",
+      "inserted": "Lisätty",
+      "placeholderDraft": "Kysy luonnoksestasi",
+      "dropAbout": "Älä kysy tästä",
+      "suggest": {
+        "reviewDraft": "Tarkista luonnokseni",
+        "shortenDraft": "Lyhennä luonnostani",
+        "explainSelection": "Selitä valittu teksti"
       }
     }
   }

@@ -5,10 +5,26 @@ const h = vi.hoisted(() => ({
   pages: [] as number[],
   fail: false,
   raws: {} as Record<string, string>,
+  imap: null as null | { asked: unknown[][]; fail: boolean },
 }));
 
 vi.mock('../../src/backends', () => ({
-  getMailBackend: () => ({
+  getMailBackend: () =>
+    h.imap
+      ? {
+          kind: 'imap',
+          headerFields: async (ids: string[], names: string[]) => {
+            h.imap!.asked.push([ids, names]);
+            if (h.imap!.fail) throw new Error('unknown command');
+            return new Map(
+              ids.map((id) => [id, `X-Mailer: From ${id}\r\nList-Id: <l.example.test>\r\n\r\n`]),
+            );
+          },
+        }
+      : fe,
+}));
+const fe = {
+  ...{
     kind: 'forwardemail',
     requestMessageList: async ({ page, limit }: { page: number; limit: number }) => {
       h.pages.push(page);
@@ -18,8 +34,8 @@ vi.mock('../../src/backends', () => ({
         .filter((n) => n < 400)
         .map((n) => ({ id: `m${n}`, header_fields: { 'x-mailer': `Mailer ${n}` } }));
     },
-  }),
-}));
+  },
+};
 vi.mock('../../src/utils/db', () => ({
   db: {
     messageBodies: {
@@ -37,6 +53,7 @@ beforeEach(() => {
   h.pages = [];
   h.fail = false;
   h.raws = {};
+  h.imap = null;
 });
 
 describe('header column values', () => {
@@ -70,5 +87,29 @@ describe('header column values', () => {
     h.fail = false;
     await loadHeaderValues('me@example.test', 'INBOX', ids(3), ['x-mailer']);
     expect(headerValueOf('me@example.test', 'm0', 'x-mailer')).toBe('Mailer 0');
+  });
+
+  it('asks an IMAP server for those fields of those messages', async () => {
+    h.imap = { asked: [], fail: false };
+    await loadHeaderValues('me@example.test', 'INBOX', ['a', 'b'], ['x-mailer', 'list-id']);
+    expect(h.imap.asked).toEqual([
+      [
+        ['a', 'b'],
+        ['x-mailer', 'list-id'],
+      ],
+    ]);
+    expect(headerValueOf('me@example.test', 'b', 'x-mailer')).toBe('From b');
+    expect(headerValueOf('me@example.test', 'a', 'list-id')).toBe('<l.example.test>');
+    // a name the message has no field for, and one every object has
+    expect(headerValueOf('me@example.test', 'a', 'x-other')).toBe('');
+    expect(headerValueOf('me@example.test', 'a', 'constructor')).toBe('');
+  });
+
+  it('falls back to what is saved here when the engine cannot answer', async () => {
+    h.imap = { asked: [], fail: true };
+    h.raws.a = 'X-Mailer: Saved\r\n\r\nbody';
+    await loadHeaderValues('me@example.test', 'INBOX', ['a', 'b'], ['x-mailer']);
+    expect(headerValueOf('me@example.test', 'a', 'x-mailer')).toBe('Saved');
+    expect(headerValueOf('me@example.test', 'b', 'x-mailer')).toBe('');
   });
 });
