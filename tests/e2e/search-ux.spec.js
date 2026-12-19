@@ -12,6 +12,11 @@ import {
 } from '../fixtures/state-helpers.js';
 import { setupAuthenticatedMailbox } from '../fixtures/mailbox-helpers.js';
 
+// The app's service worker fetches API requests itself once it controls the
+// page, and WebKit's routes do not see those, so a search could reach the real
+// API and come back 401. Without it every request goes through the mocks.
+test.use({ serviceWorkers: 'block' });
+
 // A search stays in view: on a phone the list shows the query in a bar that
 // opens it for editing, and every list marks the words searched for in the
 // rows it found.
@@ -180,6 +185,61 @@ test.describe('the search in effect, on a phone', () => {
     await installMockSocket(page);
     await installAccountServers(page, {
       [ACCOUNT]: { password: PASSWORD, messages: MESSAGES },
+      [OTHER.email]: {
+        password: OTHER.password,
+        messages: [
+          buildMessage(1, { subject: 'Their invoice' }),
+          buildMessage(2, { subject: 'Their newsletter' }),
+        ],
+      },
+    });
+    await page.addInitScript(
+      ({ first, second }) => {
+        try {
+          localStorage.setItem(
+            'webmail_accounts',
+            JSON.stringify([
+              { email: first.email, aliasAuth: `${first.email}:${first.password}` },
+              { email: second.email, aliasAuth: `${second.email}:${second.password}` },
+            ]),
+          );
+          if (!localStorage.getItem('webmail_email')) {
+            localStorage.setItem('webmail_email', first.email);
+            localStorage.setItem('webmail_alias_auth', `${first.email}:${first.password}`);
+          }
+        } catch {
+          // sandboxed frame
+        }
+      },
+      { first: { email: ACCOUNT, password: PASSWORD }, second: OTHER },
+    );
+    await openMailbox(page, 'Invoice for March');
+    await search(page, true, 'invoice');
+    await expect(bar(page)).toBeVisible();
+
+    await page.getByLabel('Toggle sidebar').click();
+    const sidebar = page.getByTestId('mailbox-sidebar');
+    await sidebar.getByRole('button', { name: ACCOUNT }).first().click();
+    await sidebar.getByRole('button', { name: OTHER.email }).click();
+
+    await expect(row(page, 'Their newsletter')).toBeVisible({ timeout: 15_000 });
+    await expect(bar(page)).toHaveCount(0);
+    await expect(marks(page)).toHaveCount(0);
+  });
+
+  // The account switch clears the search, but a search still waiting on the
+  // server used to finish afterwards and turn it back on, with nothing found,
+  // over the new account's inbox (seen on CI WebKit, where searches are slow).
+  test('a search still running when the account switches does not come back', async ({ page }) => {
+    const OTHER = { email: 'other@example.net', password: 'other-Pa55word' };
+    await mockApi(page);
+    await installMockSocket(page);
+    await installAccountServers(page, {
+      [ACCOUNT]: {
+        password: PASSWORD,
+        messages: MESSAGES,
+        listDelay: (params) => (params.search ? 2_500 : 0),
+      },
       [OTHER.email]: {
         password: OTHER.password,
         messages: [

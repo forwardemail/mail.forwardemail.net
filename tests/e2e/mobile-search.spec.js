@@ -8,6 +8,11 @@ import {
 } from '../fixtures/state-helpers.js';
 import { setupAuthenticatedMailbox } from '../fixtures/mailbox-helpers.js';
 
+// The app's service worker fetches API requests itself once it controls the
+// page, and WebKit's routes do not see those, so a search could reach the real
+// API and come back 401. Without it every request goes through the mocks.
+test.use({ serviceWorkers: 'block' });
+
 // Search on a phone is its own screen, opened from the Search tab. It used to
 // show only suggestions: the messages found went to the list it covers, so a
 // search typed there showed a blank page until the keyboard's Search key

@@ -639,6 +639,14 @@ const createMailboxStore = () => {
     const searchQuery = buildSearchQuery(q);
     query.set(rawTerm);
     const generation = ++searchMessagesGeneration;
+    const account = Local.get('email') || '';
+    // The search was ended while it ran: the account switched (which clears
+    // the query and the search), or the words were cleared or changed. Its
+    // results must not turn the search back on over the new list.
+    const superseded = () =>
+      generation !== searchMessagesGeneration ||
+      (Local.get('email') || '') !== account ||
+      get(query) !== rawTerm;
 
     if (!searchQuery) {
       searchResults.set([]);
@@ -661,7 +669,7 @@ const createMailboxStore = () => {
           candidates: [],
         })) || [];
 
-      if (generation !== searchMessagesGeneration) return;
+      if (superseded()) return;
 
       searchResults.set(projectRows(results));
       searchActive.set(true);
@@ -675,6 +683,7 @@ const createMailboxStore = () => {
         selectedMessage.set(null);
       }
     } catch (err) {
+      if (superseded()) return;
       console.error('[mailboxStore] search failed', err);
       const toasts = get(toastsRef);
       toasts?.show?.(i18n.t('ui.messages.mailboxStore.searchFailed'), 'error');
