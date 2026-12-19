@@ -278,3 +278,58 @@ describe('the connection check', () => {
     expect(toasts).toContain('Report copied');
   });
 });
+
+// Google's calendar takes no app password: a Gmail account signed in with
+// one is offered Google's sign-in page for its calendar.
+describe('a Gmail account with an app password', () => {
+  const GMAIL_IMAP = { ...IMAP, host: 'imap.gmail.com' };
+  const showGmail = async () => {
+    h.accounts = [{ email: KIM, kind: 'imap', imap: { ...GMAIL_IMAP } }];
+    card = mount(ServersCard, {
+      target: document.body,
+      props: { account: KIM, incoming: GMAIL_IMAP, onToast: (m: string) => toasts.push(m) },
+    });
+    await settle();
+  };
+
+  it('signs in with Google for the calendar and turns it on', async () => {
+    engine = (cmd, args) => {
+      if (cmd === 'oauth_providers') return ['google'];
+      if (cmd === 'oauth_sign_in') {
+        return { accessToken: 'at', refreshToken: 'rt', expiresIn: 3600, email: KIM };
+      }
+      if (cmd === 'dav_test') {
+        const url = (args.dav as { url: string }).url;
+        return {
+          calendars: url.includes('caldav'),
+          contacts: url.includes('carddav'),
+          calendarHome: null,
+          contactsHome: null,
+        };
+      }
+      return null;
+    };
+    await showGmail();
+    const button = document.querySelector(
+      '[data-testid="servers-calendar-oauth"]',
+    ) as HTMLButtonElement;
+    expect(button.textContent?.trim()).toBe('Sign in with Google');
+    button.click();
+    await settle();
+    await settle();
+    expect(calls.find((c) => c.cmd === 'oauth_sign_in')?.args).toEqual({
+      provider: 'google',
+      access: ['calendar', 'contacts'],
+    });
+    expect(h.accounts[0].caldav).toMatchObject({ auth: 'bearer' });
+    expect(status('calendar')).toBe('Set up');
+    expect(document.querySelector('[data-testid="servers-calendar-oauth"]')).toBeNull();
+    expect(toasts.join(' ')).toMatch(/Calendar and Contacts are now available/);
+  });
+
+  it('is not offered in a build without Google sign-in', async () => {
+    engine = (cmd) => (cmd === 'oauth_providers' ? [] : null);
+    await showGmail();
+    expect(document.querySelector('[data-testid="servers-calendar-oauth"]')).toBeNull();
+  });
+});

@@ -19,6 +19,7 @@ import { isTauri, isTauriMobile } from './platform.js';
 import { notificationDataToTarget, openNotificationTarget } from './notification-open.ts';
 import { sameAccount } from './account-scope.ts';
 import { Local } from './storage.js';
+import { i18n } from './i18n';
 
 // Android-specific detection. tauri-plugin-notification @ 2.3.x has known
 // breakage on Android (tauri-apps/plugins-workspace#2341): cancelAll throws,
@@ -312,8 +313,8 @@ export async function initNotificationChannels() {
   try {
     await mod.createChannel({
       id: 'new-mail',
-      name: 'New Mail',
-      description: 'Notifications for new email messages',
+      name: i18n.t('ui.messages.notificationChannels.newMailName'),
+      description: i18n.t('ui.messages.notificationChannels.newMailDescription'),
       importance: 4,
       visibility: 0,
       vibration: true,
@@ -321,8 +322,8 @@ export async function initNotificationChannels() {
     });
     await mod.createChannel({
       id: 'sync-status',
-      name: 'Sync Status',
-      description: 'Background sync status notifications',
+      name: i18n.t('ui.messages.notificationChannels.syncStatusName'),
+      description: i18n.t('ui.messages.notificationChannels.syncStatusDescription'),
       importance: 2,
       visibility: 0,
       vibration: false,
@@ -356,7 +357,13 @@ export async function initTauriNotificationClickHandler() {
         await mod.registerActionTypes([
           {
             id: 'default-mail',
-            actions: [{ id: 'open', title: 'Open', foreground: true }],
+            actions: [
+              {
+                id: 'open',
+                title: i18n.t('ui.messages.notifications.open'),
+                foreground: true,
+              },
+            ],
           },
         ]);
       }

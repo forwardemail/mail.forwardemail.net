@@ -18,7 +18,7 @@
   import '@schedule-x/theme-default/dist/index.css';
   import DOMPurify from 'dompurify';
   import { sanitizeQuotedHtml } from '../utils/sanitize.js';
-  import { i18n } from '../utils/i18n';
+  import { i18n, t } from '../utils/i18n';
   import { Local } from '../utils/storage';
   import { calendarBackendFor, type CalendarBackend } from '../backends/calendar';
   import { isDemoBlockedError } from '../utils/demo-mode';
@@ -221,8 +221,11 @@
   const activeEmail = $derived($currentAccount || Local.get('email') || '');
   const calendarFilterLabel = $derived(
     calendars.length > 1
-      ? `Calendars (${selectedCalendarIds.length}/${calendars.length})`
-      : 'Calendar',
+      ? $t('ui.calendar.filterLabel', {
+          selected: selectedCalendarIds.length,
+          total: calendars.length,
+        })
+      : $t('nav.calendar'),
   );
 
   const getAccountKey = () => $currentAccount || Local.get('email') || 'default';
@@ -245,7 +248,7 @@
   // A task changed here is changed in the tasks view too (tasksStore.ts).
   const calendarBackend = (): CalendarBackend => {
     const backend = calendarBackendFor(getAccountKey());
-    if (!backend) throw new Error('This account has no calendar');
+    if (!backend) throw new Error(i18n.t('ui.calendar.errors.noCalendarAccount'));
     return watchCalendarWrites(backend);
   };
 
@@ -267,16 +270,16 @@
   // Map Apple CalDAV internal constants to user-friendly display names
   // These are static variable names that Apple iOS/macOS CalDAV uses internally
   const mapCalendarDisplayName = (name: string): string => {
-    if (!name) return 'Calendar';
-    if (name === 'DEFAULT_TASK_CALENDAR_NAME') return 'Tasks';
-    if (name === 'DEFAULT_CALENDAR_NAME') return 'Calendar';
+    if (!name) return i18n.t('nav.calendar');
+    if (name === 'DEFAULT_TASK_CALENDAR_NAME') return i18n.t('nav.tasks');
+    if (name === 'DEFAULT_CALENDAR_NAME') return i18n.t('nav.calendar');
     return name;
   };
 
   const getCalendarLabel = (cal: unknown) => {
     const rawName =
       (cal as Record<string, unknown>)?.name || (cal as Record<string, unknown>)?.displayName || '';
-    return mapCalendarDisplayName(String(rawName)) || 'Calendar';
+    return mapCalendarDisplayName(String(rawName)) || i18n.t('nav.calendar');
   };
 
   const normalizeHexColor = (value: unknown) => {
@@ -495,7 +498,7 @@
       let sentFolder: string | null = null;
       try {
         const { mailboxStore } = await import('../stores/mailboxStore');
-        sentFolder = (mailboxStore.actions.getSentFolderPath?.() as string) || null;
+        sentFolder = (mailboxStore.actions.getKnownSentFolderPath?.() as string) || null;
       } catch {
         sentFolder = null;
       }
@@ -563,7 +566,7 @@
       list.push(email);
     }
     attendeeError = invalid.length
-      ? `Not an email address: ${invalid.join(', ')}. Fix it or remove it to save.`
+      ? i18n.t('ui.calendar.errors.invalidAttendee', { emails: invalid.join(', ') })
       : '';
     return { attendees: list.join(', '), remaining: invalid.join(', ') };
   };
@@ -1421,7 +1424,12 @@
           });
     const filename = ((event.title as string) || 'event').replace(/[^a-z0-9]/gi, '_');
     downloadFile(icalContent, `${filename}.ics`, 'text/calendar;charset=utf-8');
-    toasts?.show?.(isTaskEvent(event) ? 'Task exported' : 'Event exported', 'success');
+    toasts?.show?.(
+      isTaskEvent(event)
+        ? i18n.t('ui.calendar.toasts.taskExported')
+        : i18n.t('ui.calendar.toasts.eventExported'),
+      'success',
+    );
   };
 
   const queueEventInvites = async ({
@@ -1558,7 +1566,7 @@
     modalDirty = false;
     lastDurationMinutes = getDurationMinutes(startTime, startMeridiem, endTime, endMeridiem);
     titleError = '';
-    announceModal('New event dialog opened');
+    announceModal(i18n.t('ui.calendar.a11y.newEventDialog'));
     focusTitleInput();
   };
 
@@ -1575,7 +1583,7 @@
 
     const maxSize = 5 * 1024 * 1024;
     if (file.size > maxSize) {
-      toasts?.show?.('File too large. Maximum size is 5MB.', 'error');
+      toasts?.show?.(i18n.t('ui.calendar.toasts.fileTooLarge'), 'error');
       if (target) target.value = '';
       return;
     }
@@ -1588,12 +1596,12 @@
       let updated = 0;
       const calendar = activeCalendar();
       if (!calendar) {
-        toasts?.show?.('No calendar selected.', 'error');
+        toasts?.show?.(i18n.t('ui.calendar.toasts.noCalendarSelected'), 'error');
         return;
       }
       const calendarId = getCalendarId(calendar);
       if (!eventBlocks.length) {
-        toasts?.show?.('No events found in calendar file.', 'error');
+        toasts?.show?.(i18n.t('ui.calendar.toasts.noEventsInFile'), 'error');
         return;
       }
       const calendarShell = content.replace(/BEGIN:VEVENT[\s\S]*?END:VEVENT\r?\n?/gi, '');
@@ -1656,16 +1664,22 @@
 
       const msg =
         imported > 0 && updated > 0
-          ? `Imported ${imported} and updated ${updated} events`
+          ? i18n.t('ui.calendar.toasts.importedAndUpdated', { imported, updated })
           : imported > 0
-            ? `Imported ${imported} event${imported > 1 ? 's' : ''}`
+            ? imported > 1
+              ? i18n.t('ui.calendar.toasts.importedMany', { count: imported })
+              : i18n.t('ui.calendar.toasts.importedOne', { count: imported })
             : updated > 0
-              ? `Updated ${updated} event${updated > 1 ? 's' : ''}`
-              : 'No events imported';
+              ? updated > 1
+                ? i18n.t('ui.calendar.toasts.updatedMany', { count: updated })
+                : i18n.t('ui.calendar.toasts.updatedOne', { count: updated })
+              : i18n.t('ui.calendar.toasts.noEventsImported');
       toasts?.show?.(msg, 'success');
     } catch (err) {
       toasts?.show?.(
-        'Failed to import calendar: ' + ((err as Error)?.message || 'Unknown error'),
+        i18n.t('ui.calendar.toasts.importFailed', {
+          error: (err as Error)?.message || i18n.t('ui.calendar.errors.unknown'),
+        }),
         'error',
       );
     } finally {
@@ -1688,8 +1702,8 @@
 
   const getNoCalendarMessage = () =>
     calendars.length > 0
-      ? 'Select a calendar before adding an event.'
-      : 'Create a calendar before adding an event.';
+      ? i18n.t('ui.calendar.errors.selectCalendarFirst')
+      : i18n.t('ui.calendar.errors.createCalendarFirst');
 
   const ensureEventCalendarSelected = () => {
     const calendar = activeCalendar();
@@ -1743,12 +1757,29 @@
   const isReadOnlyCalendar = (cal: unknown) =>
     (cal as Record<string, unknown> | null)?.read_only === true;
 
-  // Where a new event goes. Not a calendar that cannot take one, while
-  // there is another that can.
-  const resolveActiveCalendarId = () => {
+  // What a calendar takes, where the server says: iCloud keeps tasks in
+  // calendars of their own that refuse events (and the other way round).
+  const calendarTakes = (cal: unknown, componentType: string) => {
+    const list = (cal as Record<string, unknown> | null)?.components;
+    return !Array.isArray(list) || !list.length || list.includes(componentType);
+  };
+  const cannotTake = (cal: unknown, componentType: string) =>
+    isReadOnlyCalendar(cal) || !calendarTakes(cal, componentType);
+  const calendarNote = (cal: unknown, componentType: string) =>
+    isReadOnlyCalendar(cal)
+      ? i18n.t('ui.calendar.calendarNote.readOnly')
+      : calendarTakes(cal, componentType)
+        ? ''
+        : componentType === 'VTODO'
+          ? i18n.t('ui.calendar.calendarNote.eventsOnly')
+          : i18n.t('ui.calendar.calendarNote.tasksOnly');
+
+  // Where a new event (or task) goes. Not a calendar that cannot take one,
+  // while there is another that can.
+  const resolveActiveCalendarId = (componentType = 'VEVENT') => {
     const wanted = activeCalendarId || selectedCalendarIds[0] || getCalendarId(calendars[0]) || '';
-    if (!isReadOnlyCalendar(getCalendarById(wanted))) return wanted;
-    const writable = calendars.find((cal) => !isReadOnlyCalendar(cal));
+    if (!cannotTake(getCalendarById(wanted), componentType)) return wanted;
+    const writable = calendars.find((cal) => !cannotTake(cal, componentType));
     return (writable && getCalendarId(writable)) || wanted;
   };
 
@@ -1838,8 +1869,15 @@
     // Always default to the "Calendar" calendar (not Tasks or other custom calendars)
     const defaultId = selectedIds.find((id) => {
       const cal = list.find((c) => getCalendarId(c) === id);
-      const label = cal ? getCalendarLabel(cal) : '';
-      return label === 'Calendar';
+      // Compare the raw name, not the translated label.
+      const raw = cal
+        ? String(
+            (cal as Record<string, unknown>)?.name ||
+              (cal as Record<string, unknown>)?.displayName ||
+              '',
+          )
+        : null;
+      return raw !== null && (!raw || raw === 'Calendar' || raw === 'DEFAULT_CALENDAR_NAME');
     });
     const activeId = defaultId || selectedIds[0] || '';
     if (activeId && !selectedIds.includes(activeId))
@@ -2108,7 +2146,7 @@
         return fetchAllEvents(requestId, accountKey, attempt + 1);
       }
       if (requestId !== loadRequestId) return;
-      setError((err as Error)?.message || 'Unable to load events.');
+      setError((err as Error)?.message || i18n.t('ui.calendar.errors.loadEvents'));
       const cached = await db.meta.get(getAllEventsCacheKey(accountKey));
       if (requestId !== loadRequestId) return;
       if (cached?.value) {
@@ -2151,7 +2189,7 @@
       }
       if (requestId !== loadRequestId) return;
       if (!isClientError) {
-        setError((err as Error)?.message || 'Unable to load events.');
+        setError((err as Error)?.message || i18n.t('ui.calendar.errors.loadEvents'));
       }
       const cached = await db.meta.get(getEventsCacheKey(accountKey, calendarId));
       if (requestId !== loadRequestId) return;
@@ -2211,12 +2249,12 @@
     const calendarId = calendarIdParam || resolveActiveCalendarId();
     const calendar = calendarIdParam ? getCalendarById(calendarIdParam) : activeCalendar();
     if (!calendar || !calendarId) {
-      toasts?.show?.('Select a calendar to delete.', 'error');
+      toasts?.show?.(i18n.t('ui.calendar.toasts.selectCalendarToDelete'), 'error');
       return;
     }
 
     deleteCalendarId = calendarId;
-    deleteCalendarLabel = getCalendarLabel(calendar) || 'Calendar';
+    deleteCalendarLabel = getCalendarLabel(calendar) || i18n.t('nav.calendar');
     deleteCalendarConfirmName = '';
     filterMenuOpen = false;
     deleteCalendarModal = true;
@@ -2235,7 +2273,7 @@
         ((createdResponse as { Result?: unknown })?.Result as Record<string, unknown>) ||
         (createdResponse as Record<string, unknown>);
       const createdCalendarId = getCalendarId(createdCalendar);
-      toasts?.show?.('Calendar created', 'success');
+      toasts?.show?.(i18n.t('ui.calendar.toasts.calendarCreated'), 'success');
       newCalendarModal = false;
       newCalendarName = '';
       newCalendarColor = DEFAULT_CALENDAR_COLOR;
@@ -2255,7 +2293,10 @@
         newCalendarModal = false;
         return;
       }
-      toasts?.show?.((err as Error)?.message || 'Failed to create calendar', 'error');
+      toasts?.show?.(
+        (err as Error)?.message || i18n.t('ui.calendar.toasts.createCalendarFailed'),
+        'error',
+      );
     } finally {
       savingCalendar = false;
     }
@@ -2264,7 +2305,7 @@
   const deleteCalendar = async () => {
     if (!deleteCalendarId) return;
     if (deleteCalendarConfirmName.trim() !== deleteCalendarLabel.trim()) {
-      toasts?.show?.('Type the full calendar name to confirm deletion.', 'error');
+      toasts?.show?.(i18n.t('ui.calendar.toasts.typeNameToConfirm'), 'error');
       return;
     }
 
@@ -2289,7 +2330,7 @@
     deleteCalendarId = '';
     deleteCalendarLabel = '';
     deleteCalendarConfirmName = '';
-    toasts?.show?.('Calendar deleted', 'success');
+    toasts?.show?.(i18n.t('ui.calendar.toasts.calendarDeleted'), 'success');
 
     db.meta
       .put({ key: getCalendarsCacheKey(getAccountKey()), value: calendars, updatedAt: Date.now() })
@@ -2316,7 +2357,10 @@
       await fetchCalendars();
       await loadEventsForSelection(true);
       if (!isDemoBlockedError(err)) {
-        toasts?.show?.((err as Error)?.message || 'Failed to delete calendar', 'error');
+        toasts?.show?.(
+          (err as Error)?.message || i18n.t('ui.calendar.toasts.deleteCalendarFailed'),
+          'error',
+        );
       }
     }
   };
@@ -2384,7 +2428,7 @@
         return fetchCalendars(attempt + 1);
       }
       if (!isClientError) {
-        setError((err as Error)?.message || 'Unable to load calendars.');
+        setError((err as Error)?.message || i18n.t('ui.calendar.errors.loadCalendars'));
       }
       // Don't create a fake 'default' calendar — it doesn't exist on the server
       // and fetching events for it causes 400 errors. Show empty state instead.
@@ -2423,7 +2467,7 @@
       ? selectedCalendarIds.filter((id) => id !== calendarId)
       : [...selectedCalendarIds, calendarId];
     if (!nextSelected.length) {
-      toasts?.show?.('Select at least one calendar.', 'error');
+      toasts?.show?.(i18n.t('ui.calendar.toasts.selectAtLeastOne'), 'error');
       return;
     }
     const nextActive = nextSelected.includes(activeCalendarId) ? activeCalendarId : nextSelected[0];
@@ -2589,22 +2633,22 @@
     });
   });
 
-  const TASK_SORT_OPTIONS: { value: TasksSortKey; label: string }[] = [
-    { value: 'due', label: 'Due date' },
-    { value: 'title', label: 'Title' },
-    { value: 'created', label: 'Created (newest)' },
-  ];
+  const TASK_SORT_OPTIONS: { value: TasksSortKey; label: string }[] = $derived([
+    { value: 'due', label: $t('ui.tasks.sort.due') },
+    { value: 'title', label: $t('ui.tasks.sort.title') },
+    { value: 'created', label: $t('ui.tasks.sort.created') },
+  ]);
 
   // Minutes before due. 0 = no reminder (no VALARM emitted).
   // Stored as VALARM TRIGGER;RELATED=END:-PT{N}M on the VTODO.
-  const REMINDER_OPTIONS: { value: number; label: string }[] = [
-    { value: 0, label: 'None' },
-    { value: 15, label: '15 min' },
-    { value: 60, label: '1 hour' },
-    { value: 1440, label: '1 day' },
-  ];
+  const REMINDER_OPTIONS: { value: number; label: string }[] = $derived([
+    { value: 0, label: $t('ui.tasks.reminder.none') },
+    { value: 15, label: $t('ui.tasks.reminder.min15') },
+    { value: 60, label: $t('ui.tasks.reminder.hour1') },
+    { value: 1440, label: $t('ui.tasks.reminder.day1') },
+  ]);
   const taskSortLabel = $derived(
-    TASK_SORT_OPTIONS.find((o) => o.value === $tasksSort)?.label || 'Due date',
+    TASK_SORT_OPTIONS.find((o) => o.value === $tasksSort)?.label || $t('ui.tasks.sort.due'),
   );
   const handleTaskSortChange = (value: string | undefined) => {
     if (!value) return;
@@ -2652,7 +2696,7 @@
         .map((ev) => {
           const e = ev as Record<string, unknown>;
           const range = formatRangeForScheduleX(e);
-          const title = e.title || e.summary || e.name || 'Event';
+          const title = e.title || e.summary || e.name || i18n.t('ui.calendar.defaultEventTitle');
           return {
             id: e.id || e.uid,
             title,
@@ -2760,7 +2804,7 @@
       }
     } catch (err) {
       if (requestId !== loadRequestId) return;
-      setError((err as Error)?.message || 'Unable to load calendar.');
+      setError((err as Error)?.message || i18n.t('ui.calendar.errors.loadCalendar'));
     } finally {
       if (requestId === loadRequestId) {
         loading = false;
@@ -2815,7 +2859,9 @@
     const componentType = opts.componentType || 'VEVENT';
 
     newEvent = {
-      calendarId: getCalendarId(calendar),
+      calendarId: cannotTake(calendar, componentType)
+        ? resolveActiveCalendarId(componentType)
+        : getCalendarId(calendar),
       title: '',
       date: datePart,
       endDate: endDatePart,
@@ -2844,7 +2890,11 @@
     modalDirty = false;
     lastDurationMinutes = 60;
     titleError = '';
-    announceModal(componentType === 'VTODO' ? 'New task dialog opened' : 'New event dialog opened');
+    announceModal(
+      componentType === 'VTODO'
+        ? i18n.t('ui.calendar.a11y.newTaskDialog')
+        : i18n.t('ui.calendar.a11y.newEventDialog'),
+    );
     focusTitleInput();
   };
 
@@ -2962,12 +3012,12 @@
         : newEvent.date
           ? new Date(`${newEvent.date}T00:00:00`)
           : null;
-    return describeRecurrenceSpec(newEvent.recurrence, dt);
+    return describeRecurrenceSpec(newEvent.recurrence, dt, $t);
   });
   const editRecurrenceDescription = $derived.by(() => {
     if (!editEvent.recurrence || editEvent.recurrence.mode === 'none') return '';
     const dt = editEvent.date ? new Date(`${editEvent.date}T00:00:00`) : null;
-    return describeRecurrenceSpec(editEvent.recurrence, dt);
+    return describeRecurrenceSpec(editEvent.recurrence, dt, $t);
   });
 
   // Chip set covering ~95% of real recurring events. A future "Custom…"
@@ -2976,13 +3026,13 @@
   const RECURRENCE_OPTIONS: {
     value: 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
     label: string;
-  }[] = [
-    { value: 'none', label: "Doesn't repeat" },
-    { value: 'daily', label: 'Daily' },
-    { value: 'weekly', label: 'Weekly' },
-    { value: 'monthly', label: 'Monthly' },
-    { value: 'yearly', label: 'Yearly' },
-  ];
+  }[] = $derived([
+    { value: 'none', label: $t('ui.calendar.recurrence.none') },
+    { value: 'daily', label: $t('ui.calendar.recurrence.daily') },
+    { value: 'weekly', label: $t('ui.calendar.recurrence.weekly') },
+    { value: 'monthly', label: $t('ui.calendar.recurrence.monthly') },
+    { value: 'yearly', label: $t('ui.calendar.recurrence.yearly') },
+  ]);
 
   // When the user clicks Save or Delete on an expanded recurring
   // instance, surface the 3-button choice (this / this and following /
@@ -3071,7 +3121,7 @@
       return;
     }
     if (!newEvent.title?.trim()) {
-      titleError = 'Title is required.';
+      titleError = i18n.t('ui.calendar.errors.titleRequired');
       const input = document.getElementById('event-title') as HTMLInputElement | null;
       input?.focus();
       return;
@@ -3094,7 +3144,9 @@
     const endSplit = to12Hour(endTimePart);
     newEvent = {
       calendarId: getCalendarId(calendar),
-      title: email ? `Meeting with ${email}` : 'New event',
+      title: email
+        ? i18n.t('ui.calendar.meetingWith', { email })
+        : i18n.t('ui.calendar.defaultNewEventTitle'),
       date: datePart,
       endDate: endDatePart,
       startTime: startSplit.time,
@@ -3102,7 +3154,7 @@
       endTime: endSplit.time,
       endMeridiem: endSplit.meridiem,
       allDay: false,
-      description: email ? `Follow up with ${email}` : '',
+      description: email ? i18n.t('ui.calendar.followUpWith', { email }) : '',
       location: '',
       url: '',
       timezone: getDefaultTimezone(),
@@ -3117,7 +3169,7 @@
     newEventModal = true;
     lastDurationMinutes = 60;
     titleError = '';
-    announceModal('New event dialog opened');
+    announceModal(i18n.t('ui.calendar.a11y.newEventDialog'));
     focusTitleInput();
   };
 
@@ -3213,9 +3265,9 @@
       const endDateStr = recurringSingleDay ? form.date : form.endDate || form.date;
       // Plain 'YYYY-MM-DD' comparison — lexicographic order is chronological.
       if (endDateStr < startDateStr)
-        return { ok: false, error: 'End date must be on or after start date.' };
+        return { ok: false, error: i18n.t('ui.calendar.errors.endDateBeforeStart') };
       const allDayRange = buildAllDayRange(startDateStr, endDateStr);
-      if (!allDayRange) return { ok: false, error: 'Invalid date.' };
+      if (!allDayRange) return { ok: false, error: i18n.t('ui.calendar.errors.invalidDate') };
       const [sY, sM, sD] = startDateStr.split('-').map(Number);
       const [eY, eM, eD] = endDateStr.split('-').map(Number);
       const startDate = new Date(sY, sM - 1, sD, 0, 0, 0, 0);
@@ -3238,7 +3290,7 @@
     // Timed event.
     const { date, endDate, startTime, startMeridiem, endTime, endMeridiem } = form;
     if (!date || !startTime || !endTime || !startMeridiem || !endMeridiem) {
-      return { ok: false, error: 'Start and end times are required.' };
+      return { ok: false, error: i18n.t('ui.calendar.errors.timesRequired') };
     }
     // Simple recurring events are single-day per occurrence (see above)
     const endDateForEvent = recurringSingleDay ? date : endDate || date;
@@ -3250,7 +3302,7 @@
       endMeridiem,
       endDateForEvent,
     );
-    if (!range) return { ok: false, error: 'End must be after start.' };
+    if (!range) return { ok: false, error: i18n.t('ui.calendar.errors.endAfterStart') };
     const start24 = to24Hour(startTime, startMeridiem);
     const end24 = to24Hour(endTime, endMeridiem);
     const startUtc = zonedWallClockToUTC(date, start24, selTz);
@@ -3274,7 +3326,7 @@
     const isTodo = newEvent.componentType === 'VTODO';
     const title = newEvent.title?.trim() || (isTodo ? 'Task' : 'Event');
 
-    const calendarId = newEvent.calendarId || resolveActiveCalendarId();
+    const calendarId = newEvent.calendarId || resolveActiveCalendarId(isTodo ? 'VTODO' : 'VEVENT');
     const calendar = getCalendarById(calendarId);
     if (!calendarId || !calendar) {
       const message = getNoCalendarMessage();
@@ -3286,7 +3338,7 @@
     }
 
     if (!isTodo && !newEvent.date) {
-      setError('Date is required.');
+      setError(i18n.t('ui.calendar.errors.dateRequired'));
       return;
     }
 
@@ -3344,7 +3396,10 @@
           });
     } catch (err) {
       setError(
-        (err as Error)?.message || (isTodo ? 'Unable to create task.' : 'Unable to create event.'),
+        (err as Error)?.message ||
+          (isTodo
+            ? i18n.t('ui.calendar.errors.createTask')
+            : i18n.t('ui.calendar.errors.createEvent')),
       );
       savingEvent = false;
       return;
@@ -3389,7 +3444,9 @@
     newEventModal = false;
     modalDirty = false;
     setError('');
-    setSuccess(isTodo ? 'Task created successfully' : 'Event created successfully');
+    setSuccess(
+      isTodo ? i18n.t('ui.calendar.toasts.taskCreated') : i18n.t('ui.calendar.toasts.eventCreated'),
+    );
     persistEventsCache(resolvedCalendarId);
     savingEvent = false;
 
@@ -3417,7 +3474,9 @@
       if (!isDemoBlockedError(err)) {
         setError(
           (err as Error)?.message ||
-            (isTodo ? 'Unable to create task.' : 'Unable to create event.'),
+            (isTodo
+              ? i18n.t('ui.calendar.errors.createTask')
+              : i18n.t('ui.calendar.errors.createEvent')),
         );
       }
       return;
@@ -3463,17 +3522,16 @@
           if (inviteResult?.queued) {
             const count = inviteResult.queued;
             toasts?.show?.(
-              `Invite${count === 1 ? '' : 's'} queued for ${count} attendee${count === 1 ? '' : 's'}.`,
+              count === 1
+                ? i18n.t('ui.calendar.toasts.inviteQueuedOne', { count })
+                : i18n.t('ui.calendar.toasts.invitesQueuedMany', { count }),
               'success',
             );
           }
         })
         .catch((inviteErr) => {
           console.error('[Calendar] Failed to queue invites:', inviteErr);
-          toasts?.show?.(
-            'Failed to queue invites. You can export the event and share the .ics.',
-            'warning',
-          );
+          toasts?.show?.(i18n.t('ui.calendar.toasts.queueInvitesFailed'), 'warning');
         });
     }
   };
@@ -3647,7 +3705,11 @@
       percentComplete,
     } = editEvent;
     if (!title) {
-      setError(isTodo ? 'Title is required.' : 'Title, date, and times are required.');
+      setError(
+        isTodo
+          ? i18n.t('ui.calendar.errors.titleRequired')
+          : i18n.t('ui.calendar.errors.titleDateTimesRequired'),
+      );
       return;
     }
     const dateResult = computeEventDateValues(editEvent);
@@ -3713,7 +3775,7 @@
             endValue: icalEndValue,
           });
     } catch (err) {
-      setError((err as Error)?.message || 'Unable to update event.');
+      setError((err as Error)?.message || i18n.t('ui.calendar.errors.updateEvent'));
       return;
     }
     const persistId = id.includes('::') ? id.split('::')[0] : id;
@@ -3774,7 +3836,9 @@
     );
     applySelectedEvents();
     setError('');
-    setSuccess(isTodo ? 'Task updated successfully' : 'Event updated successfully');
+    setSuccess(
+      isTodo ? i18n.t('ui.calendar.toasts.taskUpdated') : i18n.t('ui.calendar.toasts.eventUpdated'),
+    );
     editEventModal = false;
     persistEventsCache(calendarId);
     if (previousCalendarId && previousCalendarId !== calendarId) {
@@ -3805,7 +3869,7 @@
         }
       }
       if (!isDemoBlockedError(err)) {
-        setError((err as Error)?.message || 'Unable to update event.');
+        setError((err as Error)?.message || i18n.t('ui.calendar.errors.updateEvent'));
       }
     }
   };
@@ -3869,7 +3933,7 @@
   ) => {
     const task = taskOverride || findCalendarItemById(editEvent.id);
     if (!task || !isTaskEvent(task)) {
-      setError('No task selected.');
+      setError(i18n.t('ui.calendar.errors.noTaskSelected'));
       return;
     }
     const alreadyDone = isCompletedTask(task);
@@ -3902,7 +3966,9 @@
     } catch (err) {
       setError(
         (err as Error)?.message ||
-          (completed ? 'Unable to complete task.' : 'Unable to reopen task.'),
+          (completed
+            ? i18n.t('ui.calendar.errors.completeTask')
+            : i18n.t('ui.calendar.errors.reopenTask')),
       );
       return;
     }
@@ -3945,7 +4011,12 @@
     }
     persistEventsCache(calendarId);
     setError('');
-    toasts?.show?.(completed ? 'Task completed' : 'Task reopened', 'success');
+    toasts?.show?.(
+      completed
+        ? i18n.t('ui.calendar.toasts.taskCompleted')
+        : i18n.t('ui.calendar.toasts.taskReopened'),
+      'success',
+    );
 
     try {
       await serializeEventWrite(taskId, () =>
@@ -3978,7 +4049,9 @@
       if (!isDemoBlockedError(err)) {
         setError(
           (err as Error)?.message ||
-            (completed ? 'Unable to complete task.' : 'Unable to reopen task.'),
+            (completed
+              ? i18n.t('ui.calendar.errors.completeTask')
+              : i18n.t('ui.calendar.errors.reopenTask')),
         );
       }
     }
@@ -3992,7 +4065,7 @@
   const deleteEvent = async () => {
     const { id, calendarId } = editEvent;
     if (!id) {
-      setError('No event selected.');
+      setError(i18n.t('ui.calendar.errors.noEventSelected'));
       return;
     }
     // The "all events" branch deletes the entire series. Strip the
@@ -4008,7 +4081,7 @@
     allEvents = allEvents.filter((ev) => (ev as Record<string, unknown>).id !== persistId);
     applySelectedEvents();
     setError('');
-    setSuccess('Event deleted successfully');
+    setSuccess(i18n.t('ui.calendar.toasts.eventDeleted'));
     editEventModal = false;
     showDeleteConfirm = false;
     persistEventsCache(calendarId);
@@ -4035,7 +4108,7 @@
         persistEventsCache(calendarId);
       }
       if (!isDemoBlockedError(err)) {
-        setError((err as Error)?.message || 'Unable to delete event.');
+        setError((err as Error)?.message || i18n.t('ui.calendar.errors.deleteEvent'));
       }
     }
   };
@@ -4074,17 +4147,22 @@
   const deleteOccurrenceOnly = async () => {
     const ctx = resolveRecurrenceContext();
     if (!ctx) {
-      setError('Could not resolve recurring event context.');
+      setError(i18n.t('ui.calendar.errors.recurringContext'));
       return;
     }
     let newIcal: string;
     try {
       newIcal = addExdateToMaster(ctx.masterIcal, ctx.occurrence);
     } catch (err) {
-      setError((err as Error)?.message || 'Unable to delete occurrence.');
+      setError((err as Error)?.message || i18n.t('ui.calendar.errors.deleteOccurrence'));
       return;
     }
-    await rewriteMaster(ctx, newIcal, 'Occurrence deleted', 'Unable to delete occurrence.');
+    await rewriteMaster(
+      ctx,
+      newIcal,
+      i18n.t('ui.calendar.toasts.occurrenceDeleted'),
+      i18n.t('ui.calendar.errors.deleteOccurrence'),
+    );
   };
 
   // "Delete this and following events" ends the series before this
@@ -4092,7 +4170,7 @@
   const deleteOccurrenceAndFollowing = async () => {
     const ctx = resolveRecurrenceContext();
     if (!ctx) {
-      setError('Could not resolve recurring event context.');
+      setError(i18n.t('ui.calendar.errors.recurringContext'));
       return;
     }
     const newIcal = endMasterBefore(ctx.masterIcal, ctx.occurrence);
@@ -4100,7 +4178,12 @@
       recurrenceEditPrompt = { open: false, action: null };
       return deleteEvent();
     }
-    await rewriteMaster(ctx, newIcal, 'Events deleted', 'Unable to delete events.');
+    await rewriteMaster(
+      ctx,
+      newIcal,
+      i18n.t('ui.calendar.toasts.eventsDeleted'),
+      i18n.t('ui.calendar.errors.deleteEvents'),
+    );
   };
 
   // "This and following events": the series ends before this occurrence and
@@ -4111,7 +4194,7 @@
   const saveOccurrenceAndFollowing = async () => {
     const ctx = resolveRecurrenceContext();
     if (!ctx) {
-      setError('Could not resolve recurring event context.');
+      setError(i18n.t('ui.calendar.errors.recurringContext'));
       return;
     }
     const id = String(editEvent.id || '');
@@ -4122,7 +4205,7 @@
       return updateEvent();
     }
     if (!editEvent.title?.trim()) {
-      setError('Title is required.');
+      setError(i18n.t('ui.calendar.errors.titleRequired'));
       return;
     }
     const dateResult = computeEventDateValues(editEvent);
@@ -4137,7 +4220,7 @@
         : `${Date.now()}-${Math.random().toString(36).slice(2)}@forwardemail.net`;
     const tail = startSeriesAt(ctx.masterIcal, ctx.occurrence, uid);
     if (!tail) {
-      setError('Unable to update events.');
+      setError(i18n.t('ui.calendar.errors.updateEvents'));
       return;
     }
     // The rule as the rest of the series has it (what is left of a COUNT),
@@ -4188,7 +4271,7 @@
         },
       );
     } catch (err) {
-      setError((err as Error)?.message || 'Unable to update events.');
+      setError((err as Error)?.message || i18n.t('ui.calendar.errors.updateEvents'));
       return;
     }
 
@@ -4260,7 +4343,7 @@
     } catch (err) {
       if (pendingEventMutations.get(tempId)?.token === token) showBefore();
       if (!isDemoBlockedError(err)) {
-        setError((err as Error)?.message || 'Unable to update events.');
+        setError((err as Error)?.message || i18n.t('ui.calendar.errors.updateEvents'));
       }
       return;
     }
@@ -4281,7 +4364,7 @@
         .catch((cleanupErr) => console.warn('[Calendar] could not remove the split', cleanupErr));
       if (pendingEventMutations.get(tempId)?.token === token) showBefore();
       if (!isDemoBlockedError(err)) {
-        setError((err as Error)?.message || 'Unable to update events.');
+        setError((err as Error)?.message || i18n.t('ui.calendar.errors.updateEvents'));
       }
       return;
     }
@@ -4297,7 +4380,7 @@
     applySelectedEvents();
     persistEventsCache(ctx.calendarId);
     if (calendarId !== ctx.calendarId) persistEventsCache(calendarId);
-    setSuccess('Events updated');
+    setSuccess(i18n.t('ui.calendar.toasts.eventsUpdated'));
   };
 
   // Replace the master in allEvents with the updated ICS so re-expansion
@@ -4357,17 +4440,17 @@
   const saveOccurrenceOverride = async () => {
     const ctx = resolveRecurrenceContext();
     if (!ctx) {
-      setError('Could not resolve recurring event context.');
+      setError(i18n.t('ui.calendar.errors.recurringContext'));
       return;
     }
     const isTodo = editEvent.componentType === 'VTODO';
     if (isTodo) {
       // VTODO recurrence overrides aren't yet supported.
-      setError('Per-instance edits for tasks coming soon.');
+      setError(i18n.t('ui.calendar.errors.taskInstanceEdits'));
       return;
     }
     if (!editEvent.title?.trim()) {
-      setError('Title is required.');
+      setError(i18n.t('ui.calendar.errors.titleRequired'));
       return;
     }
     // A day of an all-day series stays whole days, as long as it was (the End
@@ -4375,7 +4458,7 @@
     let wholeDays: { start: string; end: string } | undefined;
     if (editEvent.allDay) {
       if (!editEvent.date) {
-        setError('Date is required.');
+        setError(i18n.t('ui.calendar.errors.dateRequired'));
         return;
       }
       const span = (() => {
@@ -4394,7 +4477,7 @@
       const lastDay = new Date(Date.UTC(y, m - 1, d + span)).toISOString().slice(0, 10);
       const range = buildAllDayRange(editEvent.date, lastDay);
       if (!range) {
-        setError('Invalid date.');
+        setError(i18n.t('ui.calendar.errors.invalidDate'));
         return;
       }
       wholeDays = { start: range.dtstart, end: range.dtend };
@@ -4409,7 +4492,7 @@
         !editEvent.startMeridiem ||
         !editEvent.endMeridiem
       ) {
-        setError('Date and times are required.');
+        setError(i18n.t('ui.calendar.errors.dateTimesRequired'));
         return;
       }
       times = ensureEndAfterStart(
@@ -4423,7 +4506,7 @@
         editEvent.date,
       );
       if (!times) {
-        setError('End time must be after start time.');
+        setError(i18n.t('ui.calendar.errors.endTimeAfterStart'));
         return;
       }
     }
@@ -4454,10 +4537,10 @@
       });
       applySelectedEvents();
       setError('');
-      setSuccess('Occurrence updated');
+      setSuccess(i18n.t('ui.calendar.toasts.occurrenceUpdated'));
     } catch (err) {
       if (!isDemoBlockedError(err)) {
-        setError((err as Error)?.message || 'Unable to update occurrence.');
+        setError((err as Error)?.message || i18n.t('ui.calendar.errors.updateOccurrence'));
       }
     }
   };
@@ -4491,7 +4574,7 @@
 
   const closeModals = (force = false) => {
     if (!force && modalDirty && newEventModal) {
-      if (!confirm('Discard changes?')) {
+      if (!confirm(i18n.t('ui.calendar.confirmDiscard'))) {
         return;
       }
     }
@@ -4775,16 +4858,18 @@
           variant="ghost"
           size="icon"
           onclick={() => navigate?.('/mailbox')}
-          aria-label="Back"
+          aria-label={$t('common.back')}
           data-fe-back
         >
           <ChevronLeft class="h-5 w-5" />
         </Button>
         <div class="min-w-0">
-          <h1 class="text-lg font-semibold truncate" data-testid="calendar-header">Calendar</h1>
+          <h1 class="text-lg font-semibold truncate" data-testid="calendar-header">
+            {$t('nav.calendar')}
+          </h1>
           <span
             class="text-xs text-muted-foreground truncate block"
-            title="Events stored privately for this account"
+            title={$t('ui.calendar.storedPrivately')}
           >
             {activeEmail || getCalendarLabel(activeCalendar())}
           </span>
@@ -4819,7 +4904,9 @@
                     <button
                       type="button"
                       class="ml-2 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                      aria-label="Delete {getCalendarLabel(cal)}"
+                      aria-label={$t('ui.calendar.deleteCalendarNamed', {
+                        name: getCalendarLabel(cal),
+                      })}
                       onpointerdown={(e) => e.stopPropagation()}
                       onclick={(e) => {
                         e.stopPropagation();
@@ -4841,9 +4928,9 @@
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Calendar menu"
+                aria-label={$t('ui.calendar.menu.label')}
                 {...props}
-                data-tooltip="Calendar menu"
+                data-tooltip={$t('ui.calendar.menu.label')}
                 data-tooltip-position="bottom"
               >
                 <MoreVertical class="h-5 w-5" />
@@ -4856,12 +4943,12 @@
               onclick={() => openNewEvent(new Date())}
             >
               <Plus class="mr-2 h-4 w-4" />
-              <span>New Event</span>
+              <span>{$t('ui.calendar.menu.newEvent')}</span>
             </DropdownMenu.Item>
             {#if isMobile && calendars.length > 0}
               <DropdownMenu.Item onclick={() => (calendarsModalOpen = true)}>
                 <CalendarIcon class="mr-2 h-4 w-4" />
-                <span>Calendars</span>
+                <span>{$t('ui.calendar.calendars')}</span>
               </DropdownMenu.Item>
             {/if}
             <DropdownMenu.Item
@@ -4871,7 +4958,7 @@
               }}
             >
               <CalendarIcon class="mr-2 h-4 w-4" />
-              <span>Create Calendar</span>
+              <span>{$t('ui.calendar.createCalendar')}</span>
             </DropdownMenu.Item>
             <DropdownMenu.Item
               onclick={async () => {
@@ -4879,10 +4966,7 @@
                   // The native macOS picker can return nil (see file-picker.ts).
                   // Surface a toast and do NOT fall through to the HTML <input>
                   // below — on Tauri that can SIGABRT the WKWebView the same way.
-                  toasts?.show?.(
-                    'Could not open the file picker (a known macOS issue we are working on).',
-                    'error',
-                  );
+                  toasts?.show?.(i18n.t('ui.calendar.filePickerFailed'), 'error');
                   console.error('[calendar] ICS picker failed', err);
                   return 'picker-error' as const;
                 });
@@ -4895,7 +4979,7 @@
               }}
             >
               <Import class="mr-2 h-4 w-4" />
-              <span>Import Calendar</span>
+              <span>{$t('ui.calendar.menu.importCalendar')}</span>
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Root>
@@ -4925,7 +5009,7 @@
           : 'border-transparent text-muted-foreground hover:text-foreground'}"
         onclick={() => (currentSection = 'calendar')}
       >
-        Calendar
+        {$t('nav.calendar')}
       </button>
       <button
         type="button"
@@ -4935,7 +5019,7 @@
           : 'border-transparent text-muted-foreground hover:text-foreground'}"
         onclick={() => (currentSection = 'tasks')}
       >
-        Tasks
+        {$t('nav.tasks')}
       </button>
     </div>
 
@@ -4946,7 +5030,7 @@
         <TasksCompact active={isActive} {navigate} {toasts} />
       {:else if loading}
         <div class="flex items-center justify-center h-64 text-muted-foreground">
-          Loading calendar...
+          {$t('ui.calendar.loading')}
         </div>
       {:else if currentSection === 'tasks'}
         <div class="flex items-center justify-between gap-2 pb-3 shrink-0">
@@ -4955,8 +5039,8 @@
             value={$tasksSort}
             onValueChange={(v) => handleTaskSortChange(v)}
           >
-            <Select.Trigger class="h-8 w-[180px] text-xs" aria-label="Sort tasks">
-              <span class="truncate">Sort: {taskSortLabel}</span>
+            <Select.Trigger class="h-8 w-[180px] text-xs" aria-label={$t('ui.tasks.sortLabel')}>
+              <span class="truncate">{$t('ui.tasks.sortValue', { label: taskSortLabel })}</span>
             </Select.Trigger>
             <Select.Content>
               {#each TASK_SORT_OPTIONS as opt}
@@ -4971,7 +5055,7 @@
             disabled={!activeCalendar()}
           >
             <Plus class="h-4 w-4 mr-1" />
-            New Task
+            {$t('ui.tasks.newTask')}
           </Button>
         </div>
         <div
@@ -5001,9 +5085,9 @@
       {:else if calendarsLoaded && !calendars.length}
         <div class="flex flex-col items-center justify-center h-64 text-muted-foreground gap-3">
           <CalendarIcon class="h-10 w-10 opacity-50" />
-          <p class="text-sm">No calendars found for this account.</p>
+          <p class="text-sm">{$t('ui.calendar.empty.title')}</p>
           <p class="text-xs">
-            Create a calendar to get started, or import one using a CalDAV client.
+            {$t('ui.calendar.empty.hint')}
           </p>
           <Button
             variant="outline"
@@ -5012,12 +5096,12 @@
             }}
           >
             <Plus class="mr-2 h-4 w-4" />
-            Create Calendar
+            {$t('ui.calendar.createCalendar')}
           </Button>
         </div>
       {:else}
         <div class="flex items-center justify-center h-64 text-muted-foreground">
-          Initializing calendar...
+          {$t('ui.calendar.initializing')}
         </div>
       {/if}
     </div>
@@ -5028,7 +5112,7 @@
       style="padding-bottom: calc(0.5rem + var(--sai-bottom, env(safe-area-inset-bottom, 0px)))"
     >
       <Info class="h-3.5 w-3.5 shrink-0" />
-      <span>Privacy: Your calendar data is stored privately and never shared.</span>
+      <span>{$t('ui.calendar.privacyNote')}</span>
     </div>
   </div>
   <datalist id="attendee-suggestions">
@@ -5044,12 +5128,16 @@
     >
       <div class="sr-only" aria-live="polite" aria-atomic="true">{modalAnnouncement}</div>
       <Dialog.Header>
-        <Dialog.Title>{newEvent.componentType === 'VTODO' ? 'New task' : 'New event'}</Dialog.Title>
+        <Dialog.Title>
+          {newEvent.componentType === 'VTODO'
+            ? $t('ui.calendar.modal.newTask')
+            : $t('ui.calendar.modal.newEvent')}
+        </Dialog.Title>
       </Dialog.Header>
       <div class="space-y-4 py-4" bind:this={newEventModalRef}>
         {#if calendars.length > 1}
           <div class="space-y-2">
-            <Label>Calendar</Label>
+            <Label>{$t('nav.calendar')}</Label>
             <Select.Root
               type="single"
               value={newEvent.calendarId}
@@ -5062,14 +5150,18 @@
               }}
             >
               <Select.Trigger class="w-full">
-                {getCalendarLabel(getCalendarById(newEvent.calendarId)) || 'Select calendar'}
+                {getCalendarLabel(getCalendarById(newEvent.calendarId)) ||
+                  $t('ui.calendar.modal.selectCalendar')}
               </Select.Trigger>
               <Select.Content>
                 {#each calendars as cal}
                   {@const calId = getCalendarId(cal)}
                   {#if calId}
-                    <Select.Item value={calId as string} disabled={isReadOnlyCalendar(cal)}>
-                      {getCalendarLabel(cal)}{isReadOnlyCalendar(cal) ? ' (read-only)' : ''}
+                    <Select.Item
+                      value={calId as string}
+                      disabled={cannotTake(cal, newEvent.componentType)}
+                    >
+                      {getCalendarLabel(cal)}{calendarNote(cal, newEvent.componentType)}
                     </Select.Item>
                   {/if}
                 {/each}
@@ -5078,11 +5170,11 @@
           </div>
         {/if}
         <div class="space-y-2">
-          <Label for="event-title">Title</Label>
+          <Label for="event-title">{$t('ui.calendar.modal.title')}</Label>
           <Input
             id="event-title"
             type="text"
-            placeholder="e.g., Lunch with Alex tomorrow 12-1"
+            placeholder={$t('ui.calendar.modal.titlePlaceholder')}
             bind:value={newEvent.title}
             onblur={handleTitleBlur}
             oninput={() => {
@@ -5106,11 +5198,11 @@
                 modalDirty = true;
               }}
             >
-              + Add due date
+              {$t('ui.calendar.modal.addDueDate')}
             </button>
           {:else}
             <div class="space-y-2">
-              <Label for="event-date">Due date</Label>
+              <Label for="event-date">{$t('ui.calendar.modal.dueDate')}</Label>
               <div class="flex items-center gap-2">
                 <Input
                   id="event-date"
@@ -5127,13 +5219,13 @@
                 <button
                   type="button"
                   class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-                  aria-label="Remove due date"
+                  aria-label={$t('ui.calendar.modal.removeDueDate')}
                   onclick={() => {
                     newEvent.hasDate = false;
                     newEvent.hasTime = false;
                     modalDirty = true;
                   }}
-                  data-tooltip="Remove due date"
+                  data-tooltip={$t('ui.calendar.modal.removeDueDate')}
                 >
                   <X class="h-4 w-4" />
                 </button>
@@ -5148,7 +5240,7 @@
                   modalDirty = true;
                 }}
               >
-                + Add time
+                {$t('ui.calendar.modal.addTime')}
               </button>
             {/if}
           {/if}
@@ -5157,13 +5249,14 @@
             <div
               class="rounded-md border border-state-caution/30 bg-state-caution/10 px-3 py-2 text-xs text-state-caution"
             >
-              Times shown in your local zone (<span class="font-mono">{viewerZone}</span>). Event
-              time zone: <span class="font-mono">{newEvent.timezone}</span>.
+              {$t('ui.calendar.tzNotice.before')}<span class="font-mono">{viewerZone}</span>{$t(
+                'ui.calendar.tzNotice.middle',
+              )}<span class="font-mono">{newEvent.timezone}</span>{$t('ui.calendar.tzNotice.after')}
             </div>
           {/if}
           <div class="grid grid-cols-2 gap-4">
             <div class="space-y-2">
-              <Label for="event-date">Start date</Label>
+              <Label for="event-date">{$t('ui.calendar.modal.startDate')}</Label>
               <Input
                 id="event-date"
                 type="date"
@@ -5176,8 +5269,8 @@
             <div class="space-y-2">
               <Label for="event-end-date">
                 {newEvent.recurrence.mode !== 'none' && newEvent.recurrence.mode !== 'custom'
-                  ? 'Repeat until (optional)'
-                  : 'End date'}
+                  ? $t('ui.calendar.modal.repeatUntil')
+                  : $t('ui.calendar.modal.endDate')}
               </Label>
               <Input
                 id="event-end-date"
@@ -5205,12 +5298,12 @@
                 modalDirty = true;
               }}
             />
-            <span>All-day</span>
+            <span>{$t('ui.calendar.modal.allDay')}</span>
           </label>
         {/if}
         {#if newEvent.componentType === 'VTODO' && newEvent.hasDate && newEvent.hasTime}
           <div class="space-y-2">
-            <Label>Time</Label>
+            <Label>{$t('common.time')}</Label>
             <div class="flex items-center gap-2">
               <Input
                 type="time"
@@ -5228,12 +5321,12 @@
               <button
                 type="button"
                 class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-                aria-label="Remove time"
+                aria-label={$t('ui.calendar.modal.removeTime')}
                 onclick={() => {
                   newEvent.hasTime = false;
                   modalDirty = true;
                 }}
-                data-tooltip="Remove time"
+                data-tooltip={$t('ui.calendar.modal.removeTime')}
               >
                 <X class="h-4 w-4" />
               </button>
@@ -5242,7 +5335,7 @@
         {/if}
         {#if newEvent.componentType === 'VTODO' && newEvent.hasDate}
           <div class="space-y-2">
-            <Label>Remind me</Label>
+            <Label>{$t('ui.calendar.modal.remindMe')}</Label>
             <div class="flex flex-wrap gap-1.5">
               {#each REMINDER_OPTIONS as opt (opt.value)}
                 <button
@@ -5266,7 +5359,7 @@
         {#if newEvent.componentType !== 'VTODO' && !newEvent.allDay}
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div class="space-y-2">
-              <Label>Start time</Label>
+              <Label>{$t('ui.calendar.modal.startTime')}</Label>
               <Input
                 type="time"
                 data-native-picker
@@ -5282,7 +5375,7 @@
               />
             </div>
             <div class="space-y-2">
-              <Label>End time</Label>
+              <Label>{$t('ui.calendar.modal.endTime')}</Label>
               <Input
                 type="time"
                 data-native-picker
@@ -5301,7 +5394,7 @@
         {/if}
         {#if newEvent.componentType !== 'VTODO' && newEvent.date}
           <div class="space-y-2">
-            <Label>Repeats</Label>
+            <Label>{$t('ui.calendar.modal.repeats')}</Label>
             <div class="flex flex-wrap gap-1.5">
               {#each RECURRENCE_OPTIONS as opt (opt.value)}
                 <button
@@ -5329,7 +5422,7 @@
             {/if}
           </div>
           <div class="space-y-2">
-            <Label>Remind me</Label>
+            <Label>{$t('ui.calendar.modal.remindMe')}</Label>
             <div class="flex flex-wrap gap-1.5">
               {#each REMINDER_OPTIONS as opt (opt.value)}
                 <button
@@ -5351,7 +5444,7 @@
           </div>
         {/if}
         <div class="space-y-2">
-          <Label for="event-description">Description</Label>
+          <Label for="event-description">{$t('ui.calendar.modal.description')}</Label>
           {#if containsHtml(newEvent.description) && !newEvent._editingRawDescription}
             <div
               class="prose prose-sm dark:prose-invert max-w-none min-w-0 p-3 border border-border rounded-md bg-muted/30 max-h-[200px] overflow-y-auto overflow-x-hidden break-words wrap-anywhere [overflow-wrap:anywhere] [&_pre]:whitespace-pre-wrap [&_pre]:break-all [&_img]:max-w-full [&_table]:block [&_table]:overflow-x-auto"
@@ -5365,13 +5458,13 @@
                 newEvent._editingRawDescription = true;
               }}
             >
-              Edit source
+              {$t('ui.calendar.modal.editSource')}
             </button>
           {:else}
             <Textarea
               id="event-description"
               rows={3}
-              placeholder="Add notes or details"
+              placeholder={$t('ui.calendar.modal.descriptionPlaceholder')}
               bind:value={newEvent.description}
               bind:this={descriptionRef}
               oninput={(e) => {
@@ -5396,7 +5489,7 @@
             {:else}
               <ChevronRight class="h-4 w-4" />
             {/if}
-            <span>More details</span>
+            <span>{$t('ui.calendar.modal.moreDetails')}</span>
             {#if !optionalFieldsExpanded && (newEvent.location || newEvent.url || newEvent.timezone || newEvent.attendees)}
               <span class="ml-1 text-fg-link">•</span>
             {/if}
@@ -5405,16 +5498,16 @@
           {#if optionalFieldsExpanded}
             <div class="space-y-4 pl-6">
               <div class="space-y-2">
-                <Label>Location</Label>
+                <Label>{$t('ui.calendar.modal.location')}</Label>
                 <Input
                   type="text"
-                  placeholder="Add location"
+                  placeholder={$t('ui.calendar.modal.locationPlaceholder')}
                   bind:value={newEvent.location}
                   oninput={() => (modalDirty = true)}
                 />
               </div>
               <div class="space-y-2">
-                <Label>URL / Video link</Label>
+                <Label>{$t('ui.calendar.modal.url')}</Label>
                 <Input
                   type="url"
                   placeholder="https://"
@@ -5423,7 +5516,7 @@
                 />
               </div>
               <div class="space-y-2">
-                <Label for="new-event-timezone">Time zone</Label>
+                <Label for="new-event-timezone">{$t('ui.calendar.modal.timezone')}</Label>
                 <TimezoneCombobox
                   id="new-event-timezone"
                   bind:value={newEvent.timezone}
@@ -5431,7 +5524,7 @@
                 />
               </div>
               <div class="space-y-2">
-                <Label for="new-event-attendee-input">Attendees</Label>
+                <Label for="new-event-attendee-input">{$t('ui.calendar.modal.attendees')}</Label>
                 <div class="flex gap-2">
                   <Input
                     id="new-event-attendee-input"
@@ -5460,8 +5553,8 @@
                     size="sm"
                     disabled={!newAttendeeDraft.trim()}
                     onclick={addAttendeeToNewEvent}
-                    aria-label="Add attendee"
-                    data-tooltip="Add attendee"
+                    aria-label={$t('ui.calendar.modal.addAttendee')}
+                    data-tooltip={$t('ui.calendar.modal.addAttendee')}
                   >
                     <Plus class="h-4 w-4" />
                   </Button>
@@ -5486,8 +5579,8 @@
                       variant="ghost"
                       size="icon"
                       onclick={() => removeAttendeeFromNewEvent(email)}
-                      aria-label="Remove {email}"
-                      data-tooltip="Remove {email}"
+                      aria-label={$t('ui.calendar.modal.removeAttendee', { email })}
+                      data-tooltip={$t('ui.calendar.modal.removeAttendee', { email })}
                     >
                       <X class="h-4 w-4" />
                     </Button>
@@ -5499,9 +5592,11 @@
         {/if}
       </div>
       <Dialog.Footer>
-        <Button variant="ghost" onclick={() => closeModals()} disabled={savingEvent}>Cancel</Button>
+        <Button variant="ghost" onclick={() => closeModals()} disabled={savingEvent}>
+          {$t('common.cancel')}
+        </Button>
         <Button onclick={attemptSaveNewEvent} disabled={!isNewEventValid || savingEvent}>
-          {savingEvent ? 'Saving...' : 'Save'}
+          {savingEvent ? $t('ui.calendar.modal.saving') : $t('ui.calendar.modal.save')}
         </Button>
       </Dialog.Footer>
     </Dialog.Content>
@@ -5511,7 +5606,9 @@
     <Dialog.Content class="sm:max-w-[520px] overflow-x-hidden [&>*]:min-w-0">
       <Dialog.Header>
         <Dialog.Title>
-          {editEvent.componentType === 'VTODO' ? 'Edit task' : 'Edit event'}
+          {editEvent.componentType === 'VTODO'
+            ? $t('ui.calendar.modal.editTask')
+            : $t('ui.calendar.modal.editEvent')}
         </Dialog.Title>
       </Dialog.Header>
 
@@ -5522,22 +5619,24 @@
           >
             <div class="flex items-center gap-1.5 font-medium text-foreground">
               <span aria-hidden="true">↻</span>
-              <span>Recurring event{editRecurrenceText ? ` · ${editRecurrenceText}` : ''}</span>
+              <span>
+                {$t('ui.calendar.modal.recurringEvent')}{editRecurrenceText
+                  ? ` · ${editRecurrenceText}`
+                  : ''}
+              </span>
             </div>
             <div class="mt-1">
               {#if isCustomRecurrence}
-                This repeat rule can't be changed here. You can still edit or delete this event,
-                delete it and the events after it, or change the title, place or notes of the whole
-                series as long as its date and time stay the same.
+                {$t('ui.calendar.modal.customRuleNote')}
               {:else}
-                Saving asks whether to change only this occurrence or every event in the series.
+                {$t('ui.calendar.modal.savingAsksNote')}
               {/if}
             </div>
           </div>
         {/if}
         {#if calendars.length > 1}
           <div class="space-y-2">
-            <Label>Calendar</Label>
+            <Label>{$t('nav.calendar')}</Label>
             <Select.Root
               type="single"
               value={editEvent.calendarId}
@@ -5550,14 +5649,21 @@
               }}
             >
               <Select.Trigger class="w-full">
-                {getCalendarLabel(getCalendarById(editEvent.calendarId)) || 'Select calendar'}
+                {getCalendarLabel(getCalendarById(editEvent.calendarId)) ||
+                  $t('ui.calendar.modal.selectCalendar')}
               </Select.Trigger>
               <Select.Content>
                 {#each calendars as cal}
                   {@const calId = getCalendarId(cal)}
                   {#if calId}
-                    <Select.Item value={calId as string} disabled={isReadOnlyCalendar(cal)}>
-                      {getCalendarLabel(cal)}{isReadOnlyCalendar(cal) ? ' (read-only)' : ''}
+                    <Select.Item
+                      value={calId as string}
+                      disabled={cannotTake(cal, editEvent.componentType || 'VEVENT')}
+                    >
+                      {getCalendarLabel(cal)}{calendarNote(
+                        cal,
+                        editEvent.componentType || 'VEVENT',
+                      )}
                     </Select.Item>
                   {/if}
                 {/each}
@@ -5566,7 +5672,7 @@
           </div>
         {/if}
         <div class="space-y-2">
-          <Label>Title</Label>
+          <Label>{$t('ui.calendar.modal.title')}</Label>
           <Input type="text" bind:value={editEvent.title} />
         </div>
         {#if editEvent.componentType === 'VTODO'}
@@ -5579,11 +5685,11 @@
                 modalDirty = true;
               }}
             >
-              + Add due date
+              {$t('ui.calendar.modal.addDueDate')}
             </button>
           {:else}
             <div class="space-y-2">
-              <Label>Due date</Label>
+              <Label>{$t('ui.calendar.modal.dueDate')}</Label>
               <div class="flex items-center gap-2">
                 <Input
                   type="date"
@@ -5599,13 +5705,13 @@
                 <button
                   type="button"
                   class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-                  aria-label="Remove due date"
+                  aria-label={$t('ui.calendar.modal.removeDueDate')}
                   onclick={() => {
                     editEvent.hasDate = false;
                     editEvent.hasTime = false;
                     modalDirty = true;
                   }}
-                  data-tooltip="Remove due date"
+                  data-tooltip={$t('ui.calendar.modal.removeDueDate')}
                 >
                   <X class="h-4 w-4" />
                 </button>
@@ -5620,11 +5726,11 @@
                   modalDirty = true;
                 }}
               >
-                + Add time
+                {$t('ui.calendar.modal.addTime')}
               </button>
             {:else}
               <div class="space-y-2">
-                <Label>Time</Label>
+                <Label>{$t('common.time')}</Label>
                 <div class="flex items-center gap-2">
                   <Input
                     type="time"
@@ -5646,12 +5752,12 @@
                   <button
                     type="button"
                     class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-                    aria-label="Remove time"
+                    aria-label={$t('ui.calendar.modal.removeTime')}
                     onclick={() => {
                       editEvent.hasTime = false;
                       modalDirty = true;
                     }}
-                    data-tooltip="Remove time"
+                    data-tooltip={$t('ui.calendar.modal.removeTime')}
                   >
                     <X class="h-4 w-4" />
                   </button>
@@ -5661,7 +5767,7 @@
           {/if}
           {#if editEvent.hasDate}
             <div class="space-y-2">
-              <Label>Remind me</Label>
+              <Label>{$t('ui.calendar.modal.remindMe')}</Label>
               <div class="flex flex-wrap gap-1.5">
                 {#each REMINDER_OPTIONS as opt (opt.value)}
                   <button
@@ -5687,13 +5793,16 @@
             <div
               class="rounded-md border border-state-caution/30 bg-state-caution/10 px-3 py-2 text-xs text-state-caution"
             >
-              Times shown in your local zone (<span class="font-mono">{viewerZone}</span>). Event
-              time zone: <span class="font-mono">{editEvent.timezone}</span>.
+              {$t('ui.calendar.tzNotice.before')}<span class="font-mono">{viewerZone}</span>{$t(
+                'ui.calendar.tzNotice.middle',
+              )}<span class="font-mono">{editEvent.timezone}</span>{$t(
+                'ui.calendar.tzNotice.after',
+              )}
             </div>
           {/if}
           <div class="grid grid-cols-2 gap-4">
             <div class="space-y-2">
-              <Label>Start date</Label>
+              <Label>{$t('ui.calendar.modal.startDate')}</Label>
               <Input
                 type="date"
                 data-native-picker
@@ -5705,8 +5814,8 @@
             <div class="space-y-2">
               <Label>
                 {editEvent.recurrence.mode !== 'none' && editEvent.recurrence.mode !== 'custom'
-                  ? 'Repeat until (optional)'
-                  : 'End date'}
+                  ? $t('ui.calendar.modal.repeatUntil')
+                  : $t('ui.calendar.modal.endDate')}
               </Label>
               <Input
                 type="date"
@@ -5730,12 +5839,12 @@
                 modalDirty = true;
               }}
             />
-            <span>All-day</span>
+            <span>{$t('ui.calendar.modal.allDay')}</span>
           </label>
           {#if !editEvent.allDay}
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div class="space-y-2">
-                <Label>Start time</Label>
+                <Label>{$t('ui.calendar.modal.startTime')}</Label>
                 <Input
                   type="time"
                   data-native-picker
@@ -5750,7 +5859,7 @@
                 />
               </div>
               <div class="space-y-2">
-                <Label>End time</Label>
+                <Label>{$t('ui.calendar.modal.endTime')}</Label>
                 <Input
                   type="time"
                   data-native-picker
@@ -5769,7 +5878,7 @@
         {/if}
         {#if editEvent.componentType !== 'VTODO' && editEvent.date}
           <div class="space-y-2">
-            <Label>Repeats</Label>
+            <Label>{$t('ui.calendar.modal.repeats')}</Label>
             <div class="flex flex-wrap gap-1.5">
               {#each RECURRENCE_OPTIONS as opt (opt.value)}
                 <button
@@ -5793,7 +5902,7 @@
                 <span
                   class="inline-flex h-8 items-center px-3 text-xs rounded-full border border-border bg-muted text-muted-foreground"
                 >
-                  Custom (read-only)
+                  {$t('ui.calendar.modal.customReadOnly')}
                 </span>
               {/if}
             </div>
@@ -5802,7 +5911,7 @@
             {/if}
           </div>
           <div class="space-y-2">
-            <Label>Remind me</Label>
+            <Label>{$t('ui.calendar.modal.remindMe')}</Label>
             <div class="flex flex-wrap gap-1.5">
               {#each REMINDER_OPTIONS as opt (opt.value)}
                 <button
@@ -5824,7 +5933,7 @@
           </div>
         {/if}
         <div class="space-y-2">
-          <Label>Description</Label>
+          <Label>{$t('ui.calendar.modal.description')}</Label>
           {#if containsHtml(editEvent.description) && !editEvent._editingRawDescription}
             <div
               class="prose prose-sm dark:prose-invert max-w-none min-w-0 p-3 border border-border rounded-md bg-muted/30 max-h-[200px] overflow-y-auto overflow-x-hidden break-words wrap-anywhere [overflow-wrap:anywhere] [&_pre]:whitespace-pre-wrap [&_pre]:break-all [&_img]:max-w-full [&_table]:block [&_table]:overflow-x-auto"
@@ -5838,7 +5947,7 @@
                 editEvent._editingRawDescription = true;
               }}
             >
-              Edit source
+              {$t('ui.calendar.modal.editSource')}
             </button>
           {:else}
             <Textarea rows={5} bind:value={editEvent.description} />
@@ -5858,7 +5967,7 @@
             {:else}
               <ChevronRight class="h-4 w-4" />
             {/if}
-            <span>More details</span>
+            <span>{$t('ui.calendar.modal.moreDetails')}</span>
             {#if !optionalFieldsExpanded && (editEvent.location || editEvent.url || editEvent.timezone || editEvent.attendees)}
               <span class="ml-1 text-fg-link">•</span>
             {/if}
@@ -5867,19 +5976,23 @@
           {#if optionalFieldsExpanded}
             <div class="space-y-4 pl-6">
               <div class="space-y-2">
-                <Label>Location</Label>
-                <Input type="text" placeholder="Add location" bind:value={editEvent.location} />
+                <Label>{$t('ui.calendar.modal.location')}</Label>
+                <Input
+                  type="text"
+                  placeholder={$t('ui.calendar.modal.locationPlaceholder')}
+                  bind:value={editEvent.location}
+                />
               </div>
               <div class="space-y-2">
-                <Label>URL / Video link</Label>
+                <Label>{$t('ui.calendar.modal.url')}</Label>
                 <Input type="url" placeholder="https://" bind:value={editEvent.url} />
               </div>
               <div class="space-y-2">
-                <Label for="edit-event-timezone">Time zone</Label>
+                <Label for="edit-event-timezone">{$t('ui.calendar.modal.timezone')}</Label>
                 <TimezoneCombobox id="edit-event-timezone" bind:value={editEvent.timezone} />
               </div>
               <div class="space-y-2">
-                <Label for="edit-event-attendee-input">Attendees</Label>
+                <Label for="edit-event-attendee-input">{$t('ui.calendar.modal.attendees')}</Label>
                 <div class="flex gap-2">
                   <Input
                     id="edit-event-attendee-input"
@@ -5908,8 +6021,8 @@
                     size="sm"
                     disabled={!editAttendeeDraft.trim()}
                     onclick={addAttendeeToEditEvent}
-                    aria-label="Add attendee"
-                    data-tooltip="Add attendee"
+                    aria-label={$t('ui.calendar.modal.addAttendee')}
+                    data-tooltip={$t('ui.calendar.modal.addAttendee')}
                   >
                     <Plus class="h-4 w-4" />
                   </Button>
@@ -5934,8 +6047,8 @@
                       variant="ghost"
                       size="icon"
                       onclick={() => removeAttendeeFromEditEvent(email)}
-                      aria-label="Remove {email}"
-                      data-tooltip="Remove {email}"
+                      aria-label={$t('ui.calendar.modal.removeAttendee', { email })}
+                      data-tooltip={$t('ui.calendar.modal.removeAttendee', { email })}
                     >
                       <X class="h-4 w-4" />
                     </Button>
@@ -5953,14 +6066,14 @@
               <Button
                 variant="outline"
                 size="icon"
-                aria-label="Duplicate"
+                aria-label={$t('ui.calendar.modal.duplicate')}
                 onclick={() => duplicateEvent()}
               >
                 <Copy class="h-4 w-4" />
               </Button>
             </Tooltip.Trigger>
             <Tooltip.Content>
-              <p>Duplicate</p>
+              <p>{$t('ui.calendar.modal.duplicate')}</p>
             </Tooltip.Content>
           </Tooltip.Root>
           {#if editEvent.componentType !== 'VTODO'}
@@ -5969,7 +6082,7 @@
                 <Button
                   variant="outline"
                   size="icon"
-                  aria-label="Export as .ics"
+                  aria-label={$t('ui.calendar.modal.exportIcs')}
                   onclick={() =>
                     exportEventAsICS(
                       events.find((e) => (e as Record).id === editEvent.id) as Record,
@@ -5979,7 +6092,7 @@
                 </Button>
               </Tooltip.Trigger>
               <Tooltip.Content>
-                <p>Export as .ics</p>
+                <p>{$t('ui.calendar.modal.exportIcs')}</p>
               </Tooltip.Content>
             </Tooltip.Root>
           {/if}
@@ -5989,7 +6102,7 @@
                 variant="outline"
                 size="icon"
                 class="text-destructive hover:text-destructive"
-                aria-label="Delete"
+                aria-label={$t('actions.delete')}
                 onclick={() => promptRecurrenceEdit('delete')}
               >
                 <Trash2 class="h-4 w-4" />
@@ -5997,31 +6110,37 @@
             </Tooltip.Trigger>
             <Tooltip.Content>
               <p>
-                {isEditingRecurringEvent ? 'Delete (choose this / all)' : 'Delete'}
+                {isEditingRecurringEvent
+                  ? $t('ui.calendar.modal.deleteChoose')
+                  : $t('actions.delete')}
               </p>
             </Tooltip.Content>
           </Tooltip.Root>
         </div>
         <div class="flex gap-2">
-          <Button variant="ghost" onclick={() => closeModals()}>Cancel</Button>
+          <Button variant="ghost" onclick={() => closeModals()}>{$t('common.cancel')}</Button>
           {#if editEvent.componentType === 'VTODO'}
             {#if editEvent.status?.toUpperCase?.() === 'COMPLETED' || editEvent.completedAt || Number(editEvent.percentComplete || 0) >= 100}
-              <Button variant="outline" onclick={() => uncompleteTask()}>Mark incomplete</Button>
+              <Button variant="outline" onclick={() => uncompleteTask()}>
+                {$t('ui.calendar.modal.markIncomplete')}
+              </Button>
             {:else}
-              <Button variant="outline" onclick={() => completeTask()}>Complete</Button>
+              <Button variant="outline" onclick={() => completeTask()}>
+                {$t('ui.calendar.modal.complete')}
+              </Button>
             {/if}
             <Button
               onclick={() => promptRecurrenceEdit('save')}
               disabled={seriesSaveBlocked && !isEditingRecurringEvent}
             >
-              Update
+              {$t('ui.calendar.modal.update')}
             </Button>
           {:else}
             <Button
               onclick={() => promptRecurrenceEdit('save')}
               disabled={seriesSaveBlocked && !isEditingRecurringEvent}
             >
-              Update
+              {$t('ui.calendar.modal.update')}
             </Button>
           {/if}
         </div>
@@ -6032,14 +6151,16 @@
   <Dialog.Root bind:open={showDeleteConfirm}>
     <Dialog.Content class="sm:max-w-[400px]">
       <Dialog.Header>
-        <Dialog.Title class="text-destructive">Delete event?</Dialog.Title>
+        <Dialog.Title class="text-destructive">{$t('ui.calendar.deleteEvent.title')}</Dialog.Title>
       </Dialog.Header>
       <p class="text-sm text-muted-foreground py-4">
-        This event will be permanently removed. This can't be undone.
+        {$t('ui.calendar.deleteEvent.body')}
       </p>
       <Dialog.Footer>
-        <Button variant="ghost" onclick={() => (showDeleteConfirm = false)}>Cancel</Button>
-        <Button variant="destructive" onclick={deleteEvent}>Delete</Button>
+        <Button variant="ghost" onclick={() => (showDeleteConfirm = false)}>
+          {$t('common.cancel')}
+        </Button>
+        <Button variant="destructive" onclick={deleteEvent}>{$t('actions.delete')}</Button>
       </Dialog.Footer>
     </Dialog.Content>
   </Dialog.Root>
@@ -6055,34 +6176,37 @@
       <Dialog.Header>
         <Dialog.Title>
           {recurrenceEditPrompt.action === 'delete'
-            ? 'Delete recurring event'
-            : 'Edit recurring event'}
+            ? $t('ui.calendar.recurringPrompt.deleteTitle')
+            : $t('ui.calendar.recurringPrompt.editTitle')}
         </Dialog.Title>
       </Dialog.Header>
       <p class="text-sm text-muted-foreground py-3">
-        This event is part of a recurring series. What do you want to {recurrenceEditPrompt.action ===
-        'delete'
-          ? 'delete'
-          : 'change'}?
+        {recurrenceEditPrompt.action === 'delete'
+          ? $t('ui.calendar.recurringPrompt.deleteQuestion')
+          : $t('ui.calendar.recurringPrompt.changeQuestion')}
       </p>
       <div class="flex flex-col gap-2 pb-2">
         <Button variant="outline" onclick={() => applyRecurrenceChoice('this')}>
-          {recurrenceEditPrompt.action === 'delete' ? 'Only this event' : 'This event'}
+          {recurrenceEditPrompt.action === 'delete'
+            ? $t('ui.calendar.recurringPrompt.onlyThis')
+            : $t('ui.calendar.recurringPrompt.this')}
         </Button>
         {#if recurrenceEditPrompt.action === 'delete' || (!isCustomRecurrence && editEvent.componentType !== 'VTODO')}
           <Button variant="outline" onclick={() => applyRecurrenceChoice('following')}>
-            This and following events
+            {$t('ui.calendar.recurringPrompt.following')}
           </Button>
         {:else}
           <Tooltip.Root>
             <Tooltip.Trigger class="w-full">
-              <Button variant="outline" disabled class="w-full">This and following events</Button>
+              <Button variant="outline" disabled class="w-full">
+                {$t('ui.calendar.recurringPrompt.following')}
+              </Button>
             </Tooltip.Trigger>
             <Tooltip.Content>
               <p>
                 {isCustomRecurrence
-                  ? 'This repeat rule can only be changed in the app that created it.'
-                  : 'A task is changed one occurrence or the whole series at a time.'}
+                  ? $t('ui.calendar.recurringPrompt.customRuleTip')
+                  : $t('ui.calendar.recurringPrompt.taskTip')}
               </p>
             </Tooltip.Content>
           </Tooltip.Root>
@@ -6090,12 +6214,11 @@
         {#if recurrenceEditPrompt.action === 'save' && seriesSaveBlocked}
           <Tooltip.Root>
             <Tooltip.Trigger class="w-full">
-              <Button disabled class="w-full">All events in the series</Button>
+              <Button disabled class="w-full">{$t('ui.calendar.recurringPrompt.all')}</Button>
             </Tooltip.Trigger>
             <Tooltip.Content>
               <p>
-                This repeat rule comes from another app. The whole series can get a new title, place
-                or notes here, but moving it has to be done in that app.
+                {$t('ui.calendar.recurringPrompt.seriesBlockedTip')}
               </p>
             </Tooltip.Content>
           </Tooltip.Root>
@@ -6104,7 +6227,7 @@
             variant={recurrenceEditPrompt.action === 'delete' ? 'destructive' : 'default'}
             onclick={() => applyRecurrenceChoice('all')}
           >
-            All events in the series
+            {$t('ui.calendar.recurringPrompt.all')}
           </Button>
         {/if}
       </div>
@@ -6113,7 +6236,7 @@
           variant="ghost"
           onclick={() => (recurrenceEditPrompt = { open: false, action: null })}
         >
-          Cancel
+          {$t('common.cancel')}
         </Button>
       </Dialog.Footer>
     </Dialog.Content>
@@ -6122,21 +6245,25 @@
   <Dialog.Root bind:open={deleteCalendarModal}>
     <Dialog.Content class="sm:max-w-[420px]">
       <Dialog.Header>
-        <Dialog.Title class="text-destructive">Delete calendar?</Dialog.Title>
+        <Dialog.Title class="text-destructive">
+          {$t('ui.calendar.deleteCalendar.title')}
+        </Dialog.Title>
       </Dialog.Header>
       <div class="space-y-4 py-2">
         <p class="text-sm text-muted-foreground">
-          Are you sure you want to delete
-          <span class="font-medium text-foreground">{deleteCalendarLabel}</span>? This permanently
-          deletes the calendar and all of its events. This can't be undone. To confirm, type the
-          full calendar name below.
+          {$t('ui.calendar.deleteCalendar.before')}
+          <span class="font-medium text-foreground">{deleteCalendarLabel}</span>{$t(
+            'ui.calendar.deleteCalendar.after',
+          )}
         </p>
         <div class="space-y-2">
-          <Label for="delete-calendar-confirm-name">Calendar name</Label>
+          <Label for="delete-calendar-confirm-name">
+            {$t('ui.calendar.deleteCalendar.nameLabel')}
+          </Label>
           <Input
             id="delete-calendar-confirm-name"
             bind:value={deleteCalendarConfirmName}
-            placeholder={deleteCalendarLabel || 'Calendar name'}
+            placeholder={deleteCalendarLabel || $t('ui.calendar.deleteCalendar.nameLabel')}
             autocapitalize="off"
             autocomplete="off"
             autocorrect="off"
@@ -6154,14 +6281,14 @@
             deleteCalendarConfirmName = '';
           }}
         >
-          Cancel
+          {$t('common.cancel')}
         </Button>
         <Button
           variant="destructive"
           disabled={deleteCalendarConfirmName.trim() !== deleteCalendarLabel.trim()}
           onclick={deleteCalendar}
         >
-          Delete Calendar
+          {$t('ui.calendar.deleteCalendar.confirm')}
         </Button>
       </Dialog.Footer>
     </Dialog.Content>
@@ -6171,7 +6298,7 @@
   <Dialog.Root bind:open={calendarsModalOpen}>
     <Dialog.Content class="sm:max-w-[420px]">
       <Dialog.Header>
-        <Dialog.Title>Calendars</Dialog.Title>
+        <Dialog.Title>{$t('ui.calendar.calendars')}</Dialog.Title>
       </Dialog.Header>
       <div class="space-y-1 py-2 max-h-[60vh] overflow-y-auto">
         {#each calendars as cal, index}
@@ -6206,7 +6333,7 @@
               <button
                 type="button"
                 class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                aria-label="Delete {getCalendarLabel(cal)}"
+                aria-label={$t('ui.calendar.deleteCalendarNamed', { name: getCalendarLabel(cal) })}
                 onclick={() => {
                   calendarsModalOpen = false;
                   openDeleteCalendarModal(calId as string);
@@ -6219,7 +6346,9 @@
         {/each}
       </div>
       <Dialog.Footer>
-        <Button variant="ghost" onclick={() => (calendarsModalOpen = false)}>Done</Button>
+        <Button variant="ghost" onclick={() => (calendarsModalOpen = false)}>
+          {$t('ui.calendar.done')}
+        </Button>
       </Dialog.Footer>
     </Dialog.Content>
   </Dialog.Root>
@@ -6228,14 +6357,14 @@
   <Dialog.Root bind:open={newCalendarModal}>
     <Dialog.Content class="sm:max-w-[400px]">
       <Dialog.Header>
-        <Dialog.Title>Create Calendar</Dialog.Title>
+        <Dialog.Title>{$t('ui.calendar.createCalendar')}</Dialog.Title>
       </Dialog.Header>
       <div class="space-y-4 py-4">
         <div class="space-y-2">
-          <Label for="new-cal-name">Name</Label>
+          <Label for="new-cal-name">{$t('ui.calendar.newCalendar.name')}</Label>
           <Input
             id="new-cal-name"
-            placeholder="My Calendar"
+            placeholder={$t('ui.calendar.newCalendar.namePlaceholder')}
             bind:value={newCalendarName}
             onkeydown={(e: KeyboardEvent) => {
               if (e.key === 'Enter' && newCalendarName.trim()) createNewCalendar();
@@ -6243,7 +6372,7 @@
           />
         </div>
         <div class="space-y-2">
-          <Label for="new-cal-color">Color</Label>
+          <Label for="new-cal-color">{$t('ui.calendar.newCalendar.color')}</Label>
           <div class="flex items-center gap-3">
             <input
               id="new-cal-color"
@@ -6262,7 +6391,7 @@
                   onclick={() => {
                     newCalendarColor = color;
                   }}
-                  aria-label="Select color {color}"
+                  aria-label={$t('ui.calendar.newCalendar.selectColor', { color })}
                 ></button>
               {/each}
             </div>
@@ -6276,10 +6405,12 @@
             newCalendarModal = false;
           }}
         >
-          Cancel
+          {$t('common.cancel')}
         </Button>
         <Button disabled={!newCalendarName.trim() || savingCalendar} onclick={createNewCalendar}>
-          {savingCalendar ? 'Creating...' : 'Create Calendar'}
+          {savingCalendar
+            ? $t('ui.calendar.newCalendar.creating')
+            : $t('ui.calendar.createCalendar')}
         </Button>
       </Dialog.Footer>
     </Dialog.Content>

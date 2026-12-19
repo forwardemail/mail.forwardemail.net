@@ -5,6 +5,7 @@
   import CheckCircle from '@lucide/svelte/icons/check-circle';
   import Circle from '@lucide/svelte/icons/circle';
   import { Local } from '../../utils/storage.js';
+  import { t } from '../../utils/i18n';
   import { isTauri } from '../../utils/platform.js';
   import { isDemoMode } from '../../utils/demo-mode.js';
   import { getPushNotificationStatus } from '../../utils/push-notifications.js';
@@ -54,14 +55,14 @@
   const steps = $derived([
     {
       id: 'notifications' as const,
-      label: 'Enable notifications',
-      description: 'Get notified when new mail arrives on this device.',
+      label: $t('ui.mail.getStarted.notificationsLabel'),
+      description: $t('ui.mail.getStarted.notificationsDescription'),
       complete: notificationsComplete,
     },
     {
       id: 'appearance' as const,
-      label: 'Personalize appearance',
-      description: 'Pick a theme, layout, and density that suit you.',
+      label: $t('ui.mail.getStarted.appearanceLabel'),
+      description: $t('ui.mail.getStarted.appearanceDescription'),
       complete: themeComplete,
     },
   ]);
@@ -98,8 +99,8 @@
 {#if show}
   <Card.Root data-testid="get-started-card">
     <Card.Header>
-      <Card.Title>Get started</Card.Title>
-      <Card.Description>A couple of quick steps to make Forward Email yours.</Card.Description>
+      <Card.Title>{$t('ui.mail.getStarted.title')}</Card.Title>
+      <Card.Description>{$t('ui.mail.getStarted.description')}</Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
       {#each steps as step (step.id)}
@@ -117,14 +118,14 @@
           </div>
           {#if !step.complete}
             <Button variant="outline" size="sm" onclick={() => onNavigate(step.id)}>
-              Open settings
+              {$t('ui.mail.getStarted.openSettings')}
             </Button>
           {/if}
         </div>
       {/each}
     </Card.Content>
     <Card.Footer>
-      <Button variant="ghost" size="sm" onclick={dismiss}>Dismiss</Button>
+      <Button variant="ghost" size="sm" onclick={dismiss}>{$t('ui.mail.toasts.dismiss')}</Button>
     </Card.Footer>
   </Card.Root>
 {/if}

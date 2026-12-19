@@ -310,6 +310,9 @@ All builds are handled by public [GitHub Actions](https://github.com/features/ac
 - **All inboxes**: With more than one account signed in, one list with the inbox of every account you choose, newest first. A message opens, and is acted on, in the account it belongs to.
 - **Any mail provider**: Sign in to an account on any IMAP and SMTP server, in the desktop app or, with the [browser extension](./docs/browser-extension.md), in webmail. Mail goes from your computer straight to your provider.
 - **Mailbox**: Folders, message threading, bulk actions, keyboard shortcuts, attachment handling, PGP decryption.
+- **Views**: Cards, single lines, or a table with the columns you pick (any header too), dragged into order, resized and sorted by any column across the whole folder. The reading pane goes to the right, below the list, or away.
+- **Import and export**: Export chosen folders or everything as `.mbox` or `.eml` files (a ZIP when there are several). Import `.mbox`, `.eml`, Outlook `.pst` and exports from Gmail, Yahoo, Outlook and Proton; a message already in the folder is not added twice.
+- **AI assistant (opt-in)**: Off until you turn it on. Writing help and questions about your mail, sent straight from the app to the provider you choose or a local model ([details](docs/ai-assistant.md)).
 - **Compose**: Rich text editor (TipTap), CC/BCC, emoji picker, attachments, draft autosave, offline outbox queue.
 - **Search**: Full-text search with FlexSearch, optional body indexing, saved searches, background indexing.
 - **Offline Support**: A custom main-thread sync engine provides offline access and queues outgoing actions, replacing the need for a Service Worker and ensuring functionality on all platforms including Ionic/Capacitor mobile.

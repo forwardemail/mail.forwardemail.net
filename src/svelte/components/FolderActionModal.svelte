@@ -4,6 +4,7 @@
   import { Input } from '$lib/components/ui/input';
   import { Label } from '$lib/components/ui/label';
   import { validateFolderName } from '../../utils/folder-validation.ts';
+  import { t } from '../../utils/i18n';
   import type { Folder } from '$types';
 
   interface Props {
@@ -57,9 +58,17 @@
   };
 
   const title = $derived(
-    action === 'create' ? (folder ? 'Create Subfolder' : 'Create Folder') : 'Rename Folder',
+    action === 'create'
+      ? folder
+        ? $t('ui.mail.folderAction.createSubfolder')
+        : $t('ui.mail.folderAction.createFolder')
+      : $t('ui.mail.folderAction.renameFolder'),
   );
-  const placeholder = $derived(action === 'create' ? 'Folder name' : 'New folder name');
+  const placeholder = $derived(
+    action === 'create'
+      ? $t('ui.mail.folderAction.folderName')
+      : $t('ui.mail.folderAction.newFolderName'),
+  );
 </script>
 
 <Dialog.Root open={true} onOpenChange={(open) => !open && onClose()}>
@@ -68,14 +77,14 @@
       <Dialog.Title>{title}</Dialog.Title>
       {#if action === 'create' && folder}
         <Dialog.Description>
-          in: <strong>{folder.name || folder.path}</strong>
+          {$t('ui.mail.folderAction.in')} <strong>{folder.name || folder.path}</strong>
         </Dialog.Description>
       {/if}
     </Dialog.Header>
 
     <div class="grid gap-4 py-4">
       <div class="grid gap-2">
-        <Label for="folder-name">Folder name</Label>
+        <Label for="folder-name">{$t('ui.mail.folderAction.folderName')}</Label>
         <Input
           id="folder-name"
           type="text"
@@ -93,9 +102,9 @@
     </div>
 
     <Dialog.Footer>
-      <Button variant="ghost" onclick={onClose}>Cancel</Button>
+      <Button variant="ghost" onclick={onClose}>{$t('common.cancel')}</Button>
       <Button onclick={handleSubmit}>
-        {action === 'create' ? 'Create' : 'Rename'}
+        {action === 'create' ? $t('ui.mail.folderAction.create') : $t('common.rename')}
       </Button>
     </Dialog.Footer>
   </Dialog.Content>

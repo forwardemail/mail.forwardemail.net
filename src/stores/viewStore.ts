@@ -1,13 +1,25 @@
 import { writable } from 'svelte/store';
 import type { Writable } from 'svelte/store';
+import { normalizeSortOrder } from '../utils/sort-order';
 
-export type SortOrderValue =
-  'newest' | 'oldest' | 'from-asc' | 'from-desc' | 'subject-asc' | 'subject-desc';
+/** 'newest', 'oldest', 'subject', 'sender' or another order of utils/sort-order.ts. */
+export type SortOrderValue = string;
 
 export const threadingEnabled: Writable<boolean> = writable(true);
 export const sidebarOpen: Writable<boolean> = writable(true);
 export const showFilters: Writable<boolean> = writable(false);
-export const sortOrder: Writable<SortOrderValue> = writable('newest');
+/** Where the list's sort order is kept, so it comes back as it was left. */
+export const SORT_ORDER_KEY = 'webmail_list_sort_order';
+
+const storedSortOrder = (): string => {
+  try {
+    return normalizeSortOrder(globalThis.localStorage?.getItem(SORT_ORDER_KEY));
+  } catch {
+    return 'newest';
+  }
+};
+
+export const sortOrder: Writable<SortOrderValue> = writable(storedSortOrder());
 export const query: Writable<string> = writable('');
 export const unreadOnly: Writable<boolean> = writable(false);
 export const hasAttachmentsOnly: Writable<boolean> = writable(false);

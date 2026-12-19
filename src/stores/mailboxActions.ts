@@ -1,3 +1,4 @@
+import { isRealQuota } from '../utils/format-storage';
 import { writable, derived, get } from 'svelte/store';
 import Dexie from 'dexie';
 import type { Message, PgpSignatureCheck } from '../types';
@@ -175,9 +176,10 @@ export const setToasts = (toasts) => {
   toastsRef = toasts;
 };
 let missingMessageIdToastShown = false;
-const showMissingMessageIdToast = (action) => {
+// messageKey: the full text, one per action, under ui.messages.mailboxActions
+const showMissingMessageIdToast = (messageKey) => {
   if (missingMessageIdToastShown) return;
-  toastsRef?.show?.(`Unable to ${action}: missing server message id.`, 'error');
+  toastsRef?.show?.(i18n.t(`ui.messages.mailboxActions.${messageKey}`), 'error');
   missingMessageIdToastShown = true;
 };
 
@@ -394,7 +396,7 @@ export const load = async () => {
       const hasFolders = get(mailboxStore.state.folders)?.length > 0;
       if (!hasFolders) {
         mailboxStore.state.loading.set(false);
-        mailboxStore.state.error.set('Failed to load folders. Please try again.');
+        mailboxStore.state.error.set(i18n.t('ui.messages.mailboxActions.failedToLoadFolders'));
         warn('load() bailing: loadFolders failed with no cached folders', foldersResult.reason);
         return;
       }
@@ -436,7 +438,7 @@ export const load = async () => {
     if (listStuck()) {
       mailboxStore.state.loading.set(false);
       if (!get(mailboxStore.state.error)) {
-        mailboxStore.state.error.set('Unable to load messages.');
+        mailboxStore.state.error.set(i18n.t('errors.loadMessages'));
       }
     }
 
@@ -477,6 +479,14 @@ export const load = async () => {
       // Reconcile connections in case accounts changed
       const mgr = getWebSocketManager();
       mgr.reconcile();
+    }
+
+    // An account on another provider signed in before the app knew its
+    // provider's contacts and calendar servers gets them now (once a session).
+    if (imapSettingsFor(nextAccount)) {
+      import('../backends/account-setup')
+        .then(({ connectKnownProviderDav }) => connectKnownProviderDav(nextAccount))
+        .catch(() => {});
     }
 
     // Show this account's last-known storage immediately, then refresh live.
@@ -606,7 +616,7 @@ export const toggleRead = async (msg) => {
   if (!apiId) {
     warn('toggleRead failed: missing message id');
     mailboxStore.state.messages.set(messages);
-    showMissingMessageIdToast('update read status');
+    showMissingMessageIdToast('missingIdReadStatus');
     return;
   }
 
@@ -707,7 +717,7 @@ export const toggleStar = async (msg) => {
     if (currentSelected?.id === msg.id) {
       mailboxStore.state.selectedMessage.set(currentSelected);
     }
-    showMissingMessageIdToast('update star');
+    showMissingMessageIdToast('missingIdStar');
     return;
   }
 
@@ -930,7 +940,7 @@ export const getForwardAttachments = async (msg) => {
   if (!msgId) return [];
 
   const folder = msg?.folder_path || msg?.folder || '';
-  const clearNotice = showDelayedNotice('Preparing forward…');
+  const clearNotice = showDelayedNotice(i18n.t('ui.messages.mailboxActions.preparingForward'));
 
   try {
     const result = await fetchMessageDetail(msg, msgId, folder);
@@ -1070,7 +1080,7 @@ export const openServerDraft = async (msg) => {
   const needsDetail = !html || messageReportsAttachments(msg) || !rowHasRecipients;
 
   if (needsDetail) {
-    const clearNotice = showDelayedNotice('Opening draft…');
+    const clearNotice = showDelayedNotice(i18n.t('ui.messages.mailboxActions.openingDraft'));
     try {
       detail = await fetchMessageDetail(msg, apiId, folder);
       if (!html) {
@@ -1090,7 +1100,7 @@ export const openServerDraft = async (msg) => {
       }
     } catch (err) {
       warn('[openServerDraft] Failed to load the draft from the server:', err);
-      toastsRef?.show?.("Couldn't load the whole draft. Opening what is cached", 'warning');
+      toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.draftPartiallyLoaded'), 'warning');
     } finally {
       clearNotice();
     }
@@ -1406,10 +1416,13 @@ export const bulkMoveTo = async (target) => {
   bulkMoveOpen.set(false);
 
   if (successCount > 0) {
-    toastsRef?.show?.(`Moved ${successCount} message(s)`, 'success');
+    toastsRef?.show?.(
+      i18n.t('ui.messages.mailboxActions.movedMessages', { count: successCount }),
+      'success',
+    );
     await mailboxStore.actions.loadMessages();
   } else {
-    toastsRef?.show?.('Failed to move messages', 'error');
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.failedToMoveMessages'), 'error');
   }
 };
 
@@ -1420,12 +1433,22 @@ export const contextMoveTo = async (msg, target) => {
   if (!msg || !target) return;
   const result = await mailboxStore.actions.moveMessage(msg, target, { stayInFolder: true });
   if (result.success) {
-    toastsRef?.show?.('Message moved', 'success');
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.messageMoved'), 'success');
     await mailboxStore.actions.loadMessages();
   } else {
-    toastsRef?.show?.('Failed to move message', 'error');
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.failedToMoveMessage'), 'error');
   }
 };
+
+// verb is 'Applied' or 'Removed'; queued says it waits to sync when online.
+const labelChangeToast = (verb, label, queued) =>
+  verb === 'Removed'
+    ? queued
+      ? i18n.t('ui.messages.mailboxActions.removedLabelQueued', { label })
+      : i18n.t('ui.messages.mailboxActions.removedLabel', { label })
+    : queued
+      ? i18n.t('ui.messages.mailboxActions.appliedLabelQueued', { label })
+      : i18n.t('ui.messages.mailboxActions.appliedLabel', { label });
 
 /**
  * Context menu: label message (placeholder)
@@ -1485,7 +1508,7 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
       mailboxStore.state.selectedMessage.set(selectedMsg);
     }
     if (!silent) {
-      showMissingMessageIdToast('update labels');
+      showMissingMessageIdToast('missingIdLabels');
     }
     return;
   }
@@ -1559,7 +1582,7 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
             : hasLabel
               ? 'Removed'
               : 'Applied';
-      toastsRef?.show?.(`${verb} label ${labelName}`, 'success');
+      toastsRef?.show?.(labelChangeToast(verb, labelName, false), 'success');
     }
     return;
   }
@@ -1582,10 +1605,7 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
             : hasLabel
               ? 'Removed'
               : 'Applied';
-      toastsRef?.show?.(
-        sent ? `${verb} label ${labelName}` : `${verb} label ${labelName} (will sync when online)`,
-        'success',
-      );
+      toastsRef?.show?.(labelChangeToast(verb, labelName, !sent), 'success');
     }
   } catch (err) {
     warn('contextLabel failed, queuing for retry', err);
@@ -1599,7 +1619,7 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
             : hasLabel
               ? 'Removed'
               : 'Applied';
-      toastsRef?.show?.(`${verb} label ${labelName} (will sync when online)`, 'success');
+      toastsRef?.show?.(labelChangeToast(verb, labelName, true), 'success');
     }
   }
 };
@@ -1933,17 +1953,20 @@ export const createLabel = async (name, color = '') => {
     });
     if (!res?.success) {
       if (res?.blocked) return { success: false, blocked: true };
-      const msg = res?.error || 'Failed to create label';
+      const msg = res?.error || i18n.t('ui.messages.mailboxActions.failedToCreateLabel');
       toastsRef?.show?.(msg, 'error');
       return { success: false, error: msg };
     }
     await loadLabels();
-    toastsRef?.show?.(`Created label ${trimmed}`, 'success');
+    toastsRef?.show?.(
+      i18n.t('ui.messages.mailboxActions.createdLabel', { label: trimmed }),
+      'success',
+    );
     return { success: true, label: res.label };
   } catch (err) {
     warn('createLabel failed', err);
     if (isDemoBlockedError(err)) return { success: false, blocked: true };
-    const msg = err?.message || 'Failed to create label';
+    const msg = err?.message || i18n.t('ui.messages.mailboxActions.failedToCreateLabel');
     toastsRef?.show?.(msg, 'error');
     return { success: false, error: msg };
   }
@@ -1965,17 +1988,17 @@ export const updateLabel = async (keyword, updates = {}) => {
     const res = await updateSettingsLabel(keyword, updates);
     if (!res?.success) {
       if (res?.blocked) return { success: false, blocked: true };
-      const msg = res?.error || 'Failed to update label';
+      const msg = res?.error || i18n.t('ui.messages.mailboxActions.failedToUpdateLabel');
       toastsRef?.show?.(msg, 'error');
       return { success: false, error: msg };
     }
     await loadLabels();
-    toastsRef?.show?.('Label updated', 'success');
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.labelUpdated'), 'success');
     return { success: true };
   } catch (err) {
     warn('updateLabel failed', err);
     if (isDemoBlockedError(err)) return { success: false, blocked: true };
-    const msg = err?.message || 'Failed to update label';
+    const msg = err?.message || i18n.t('ui.messages.mailboxActions.failedToUpdateLabel');
     toastsRef?.show?.(msg, 'error');
     return { success: false, error: msg };
   }
@@ -1989,17 +2012,17 @@ export const deleteLabel = async (keyword) => {
     const res = await deleteSettingsLabel(keyword);
     if (!res?.success) {
       if (res?.blocked) return { success: false, blocked: true };
-      const msg = res?.error || 'Failed to delete label';
+      const msg = res?.error || i18n.t('ui.messages.mailboxActions.failedToDeleteLabel');
       toastsRef?.show?.(msg, 'error');
       return { success: false, error: msg };
     }
     await loadLabels();
-    toastsRef?.show?.('Label deleted', 'success');
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.labelDeleted'), 'success');
     return { success: true };
   } catch (err) {
     warn('deleteLabel failed', err);
     if (isDemoBlockedError(err)) return { success: false, blocked: true };
-    const msg = err?.message || 'Failed to delete label';
+    const msg = err?.message || i18n.t('ui.messages.mailboxActions.failedToDeleteLabel');
     toastsRef?.show?.(msg, 'error');
     return { success: false, error: msg };
   }
@@ -2034,19 +2057,22 @@ export const adoptDiscoveredLabel = async (
     });
     if (!res?.success) {
       if (res?.blocked) return { success: false, blocked: true };
-      const msg = res?.error || 'Failed to add label';
+      const msg = res?.error || i18n.t('ui.messages.mailboxActions.failedToAddLabel');
       toastsRef?.show?.(msg, 'error');
       return { success: false, error: msg };
     }
     if (reload) {
       await loadLabels();
-      toastsRef?.show?.(`Added label ${nameCheck.value}`, 'success');
+      toastsRef?.show?.(
+        i18n.t('ui.messages.mailboxActions.addedLabel', { label: nameCheck.value }),
+        'success',
+      );
     }
     return { success: true, label: res.label };
   } catch (err: unknown) {
     warn('adoptDiscoveredLabel failed', err);
     if (isDemoBlockedError(err)) return { success: false, blocked: true };
-    const msg = (err as Error)?.message || 'Failed to add label';
+    const msg = (err as Error)?.message || i18n.t('ui.messages.mailboxActions.failedToAddLabel');
     toastsRef?.show?.(msg, 'error');
     return { success: false, error: msg };
   }
@@ -2067,7 +2093,14 @@ export const DISCOVERED_LABEL_REMOVE_CONCURRENCY = 4;
 export const removeDiscoveredLabel = async (keyword: string) => {
   const account = Local.get('email') || 'default';
   const target = canonicalizeLabelKeyword(keyword);
-  if (!target) return { success: false, error: 'Label is required', removed: 0, failed: 0 };
+  if (!target) {
+    return {
+      success: false,
+      error: i18n.t('ui.messages.mailboxActions.labelRequired'),
+      removed: 0,
+      failed: 0,
+    };
+  }
   type CachedMessage = { id?: string | number; labels?: unknown[] };
   let carriers: CachedMessage[] = [];
   try {
@@ -2104,7 +2137,12 @@ export const removeDiscoveredLabel = async (keyword: string) => {
   await Promise.all(Array.from({ length: workers }, next));
 
   if ((Local.get('email') || 'default') !== account) {
-    return { success: false, error: 'Account changed', removed, failed };
+    return {
+      success: false,
+      error: i18n.t('ui.messages.mailboxActions.accountChanged'),
+      removed,
+      failed,
+    };
   }
 
   if (failed === 0) {
@@ -2129,11 +2167,16 @@ export const removeDiscoveredLabel = async (keyword: string) => {
       warn('removeDiscoveredLabel cache prune failed', err);
     }
     toastsRef?.show?.(
-      removed === 1 ? `Removed label from 1 message` : `Removed label from ${removed} messages`,
+      removed === 1
+        ? i18n.t('ui.messages.mailboxActions.removedLabelFromOne')
+        : i18n.t('ui.messages.mailboxActions.removedLabelFromMany', { count: removed }),
       'success',
     );
   } else {
-    toastsRef?.show?.(`Removed label from ${removed} messages, ${failed} failed`, 'error');
+    toastsRef?.show?.(
+      i18n.t('ui.messages.mailboxActions.removedLabelPartial', { count: removed, failed }),
+      'error',
+    );
   }
   return { success: failed === 0, removed, failed };
 };
@@ -2152,7 +2195,7 @@ export const seedStorageStats = (requestedAccount?: string | null) => {
     const raw = Local.get(`${STORAGE_STATS_PREFIX}${account}`);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed?.total > 0) {
+      if (isRealQuota(parsed?.total)) {
         storageUsed.set(parsed.used || 0);
         storageTotal.set(parsed.total);
         return;
@@ -2201,7 +2244,12 @@ export const updateStorageStats = async (requestedAccount, { force = false } = {
       storageTotal.set(0);
       Local.remove?.(`${STORAGE_STATS_PREFIX}${account}`);
     }
-    if (total) {
+    if (total && !isRealQuota(total)) {
+      // A limit no mailbox has: the server sets none (Workspace pooling).
+      storageUsed.set(0);
+      storageTotal.set(0);
+      Local.remove?.(`${STORAGE_STATS_PREFIX}${account}`);
+    } else if (total) {
       storageUsed.set(used);
       storageTotal.set(total);
       try {
@@ -2256,21 +2304,26 @@ export const toggleBodyIndexing = () => {
   searchStore.actions.setIncludeBody(next).catch(() => {
     // Search worker re-init is best-effort.
   });
-  toastsRef?.show?.(`Body indexing ${next ? 'enabled' : 'disabled'}`, 'info');
+  toastsRef?.show?.(
+    next
+      ? i18n.t('ui.messages.mailboxActions.bodyIndexingEnabled')
+      : i18n.t('ui.messages.mailboxActions.bodyIndexingDisabled'),
+    'info',
+  );
 };
 
 /**
  * Rebuild search index (placeholder)
  */
 export const rebuildFullSearchIndex = async () => {
-  toastsRef?.show?.('Rebuilding search index...', 'info');
+  toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.rebuildingIndex'), 'info');
   try {
     await searchStore.actions.rebuildFromCache();
     await updateStorageStats();
-    toastsRef?.show?.('Index rebuild complete', 'success');
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.indexRebuildComplete'), 'success');
   } catch (err) {
     warn('rebuildFullSearchIndex failed', err);
-    toastsRef?.show?.('Failed to rebuild index', 'error');
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.failedToRebuildIndex'), 'error');
   }
 };
 
@@ -2467,7 +2520,13 @@ export const signOut = async () => {
     const nextAccount = remainingAccounts[0];
 
     if (toastsRef) {
-      toastsRef.show(`Signed out of ${currentEmail}. Switched to ${nextAccount.email}`, 'success');
+      toastsRef.show(
+        i18n.t('ui.messages.mailboxActions.signedOutSwitched', {
+          email: currentEmail,
+          next: nextAccount.email,
+        }),
+        'success',
+      );
     }
 
     // performAccountSwitch lands on the next account's inbox. Navigating
@@ -2476,7 +2535,10 @@ export const signOut = async () => {
   } else {
     // Show toast before clearing storage/navigation
     if (toastsRef && currentEmail) {
-      toastsRef.show(`Signed out of ${currentEmail}`, 'success');
+      toastsRef.show(
+        i18n.t('ui.messages.mailboxActions.signedOut', { email: currentEmail }),
+        'success',
+      );
     }
 
     // No other accounts, clear everything and go to login
@@ -2677,6 +2739,14 @@ const preloadAccountCache = async (account) => {
   };
 };
 
+// A switch made by opening a message in All inboxes: the list is of every
+// account already, and a "Switched to …" notice on each message opened was
+// noise (and a toast drawn on every click).
+let quietSwitchTo = '';
+export const switchQuietlyNextTo = (email: string) => {
+  quietSwitchTo = (email || '').toLowerCase();
+};
+
 const performAccountSwitch = async (requestedEmail, { stay = false } = {}) => {
   // Per-account push: NO teardown on switch. All accounts keep their
   // registrations alive so push notifications arrive for every account.
@@ -2689,7 +2759,7 @@ const performAccountSwitch = async (requestedEmail, { stay = false } = {}) => {
   accountMenuOpen.set(false);
 
   if (!switched) {
-    toastsRef?.show?.(`Failed to switch to ${email}`, 'error');
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.failedToSwitch', { email }), 'error');
     return;
   }
 
@@ -2810,7 +2880,11 @@ const performAccountSwitch = async (requestedEmail, { stay = false } = {}) => {
     resetTabs(cached.defaultFolder || 'INBOX');
   }
 
-  toastsRef?.show?.(`Switched to ${email}`, 'info');
+  if (quietSwitchTo && quietSwitchTo === String(email).toLowerCase()) {
+    quietSwitchTo = '';
+  } else {
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.switchedTo', { email }), 'info');
+  }
 
   // Land on the new account's inbox, from the mailbox, Profile or Settings,
   // without a history entry back into the previous account's mail. The hash
@@ -2889,7 +2963,7 @@ function openInNewTab(content, mime = 'text/html') {
   if (isTauri) {
     openInNewTabTauri(content, mime).catch((err) => {
       console.warn('[openInNewTab] Tauri open failed:', err);
-      toastsRef?.show?.('Unable to open original message', 'error');
+      toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.unableToOpenOriginal'), 'error');
     });
     return true;
   }
@@ -3139,7 +3213,7 @@ const loadOriginal = async (target, { decrypt = true } = {}) => {
 export const downloadOriginal = async (msg) => {
   const target = msg || get(mailboxStore.state.selectedMessage);
   if (!target) {
-    toastsRef?.show?.('Original message not available to download', 'error');
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.originalNotAvailableToDownload'), 'error');
     return;
   }
   // A body that was never cached (one still encrypted, or not opened on
@@ -3152,11 +3226,15 @@ export const downloadOriginal = async (msg) => {
   // 8-bit charset other than UTF-8 is not damaged by a round trip as text.
   const backend = requireMailBackend(accountOfMessage(target));
   const apiId = getMessageApiId(target);
-  if (!decryptedRaw && apiId && typeof backend.sourceBytes === 'function') {
+  // (From the API only when the text here is missing or lost bytes on its way
+  // as text, shown by replacement characters: no second request otherwise.)
+  const asText =
+    backend.kind !== 'imap' && typeof eml === 'string' && eml !== '' && !eml.includes('\uFFFD');
+  if (!decryptedRaw && apiId && !asText && typeof backend.sourceBytes === 'function') {
     eml = await backend.sourceBytes(apiId).catch(() => eml);
   }
   if (!eml) {
-    toastsRef?.show?.('Original message not available to download', 'error');
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.originalNotAvailableToDownload'), 'error');
     return;
   }
   const success = downloadFile(
@@ -3168,7 +3246,7 @@ export const downloadOriginal = async (msg) => {
     'message/rfc822',
   );
   if (!success) {
-    toastsRef?.show?.('Unable to download original message', 'error');
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.unableToDownloadOriginal'), 'error');
   }
 };
 
@@ -3219,7 +3297,7 @@ export const reportSpamMessage = async (msg) => {
     '';
 
   if (!eml && !fallbackText) {
-    throw new Error('Original message is not available to report');
+    throw new Error(i18n.t('ui.messages.mailboxActions.originalNotAvailableToReport'));
   }
 
   const payload = buildSpamReportEmail({
@@ -3240,7 +3318,7 @@ export const reportSpamMessage = async (msg) => {
 export const viewOriginal = async (msg) => {
   const target = msg || get(mailboxStore.state.selectedMessage);
   if (!target) {
-    toastsRef?.show?.('Original message not available', 'error');
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.originalNotAvailable'), 'error');
     return;
   }
   // As for downloadOriginal: without a cached body, the server's copy.
@@ -3256,14 +3334,11 @@ export const viewOriginal = async (msg) => {
   // The server copy was the last chance at the source. Nothing at all to
   // show is one error; a cached part alone says the rest is missing.
   if (!raw && !decrypted) {
-    toastsRef?.show?.('Original message not available', 'error');
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.originalNotAvailable'), 'error');
     return;
   }
   if (fetched && !raw) {
-    toastsRef?.show?.(
-      "Couldn't load the full original message from the server. Showing what's cached",
-      'warning',
-    );
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.originalPartiallyLoaded'), 'warning');
   }
 
   // The terminal client has no browser tab to open the viewer page in; it
@@ -3292,10 +3367,11 @@ export const viewOriginal = async (msg) => {
     decrypted,
     subject: target?.subject || '',
     isLightMode,
+    translate: (key) => i18n.t(key),
   });
   const ok = openInNewTab(viewerPage, 'text/html');
   if (!ok) {
-    toastsRef?.show?.('Unable to open original message', 'error');
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.unableToOpenOriginal'), 'error');
   }
 };
 

@@ -1,7 +1,12 @@
 import DOMPurify from 'dompurify';
+import { i18n } from './i18n';
 import { Local } from './storage';
 import { REMOTE_IMAGES_BLOCKED_MARKER } from './remote-images-marker.ts';
 import { replaceUpToLast } from './linear-replace.js';
+
+// The alt text of an image that was not loaded, in the interface language.
+const blockedImageAlt = (isPixel) =>
+  i18n.t(isPixel ? 'ui.utils.sanitize.trackingPixelBlocked' : 'ui.utils.sanitize.imageBlocked');
 
 /**
  * Detect if an image is likely a tracking pixel
@@ -426,7 +431,7 @@ emailPurify.addHook('afterSanitizeAttributes', (node) => {
       node.setAttribute('data-original-src', src);
       if (originalStyle) node.setAttribute('data-original-style', originalStyle);
       if (!node.getAttribute('alt')) {
-        node.setAttribute('alt', isPixel ? 'Tracking pixel blocked' : 'Image blocked for privacy');
+        node.setAttribute('alt', blockedImageAlt(isPixel));
       }
       if (isPixel) {
         node.removeAttribute('srcset');
@@ -572,8 +577,7 @@ export function sanitizeHtml(html, { blockRemoteImages, blockTrackingPixels } = 
 
           // Extract alt text if present
           const altMatch = attributes.match(/\salt\s*=\s*["']([^"']*)["']/i);
-          const alt =
-            altMatch?.[1] || (isPixel ? 'Tracking pixel blocked' : 'Image blocked for privacy');
+          const alt = altMatch?.[1] || blockedImageAlt(isPixel);
 
           // Values stay HTML-encoded exactly once to prevent attribute injection
           // before DOMPurify (the source is already encoded: &amp; stays &amp;)

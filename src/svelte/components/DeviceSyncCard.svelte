@@ -38,6 +38,7 @@
     sealBundle,
     wrapSealKey,
   } from '../../utils/device-sync';
+  import { i18n, t } from '../../utils/i18n';
 
   let {
     account = '',
@@ -138,6 +139,21 @@
   $effect(() => {
     const recommended = protectionRecommended;
     if (!requireCodeTouched) requireCode = recommended;
+  });
+
+  // Sentences with a part in bold or in its own element: the text around it.
+  const unprotectedParts = $derived(
+    $t(
+      codeAccounts.length > 1
+        ? 'ui.account.deviceSync.unprotectedMany'
+        : 'ui.account.deviceSync.unprotectedOne',
+    ).split('{accounts}'),
+  );
+  const frameParts = $derived($t('ui.account.deviceSync.animates').split('{count}'));
+  const phoneText = $derived.by(() => {
+    const [before, rest = ''] = $t('ui.account.deviceSync.onYourPhone').split('{scan}');
+    const [middle, after = ''] = rest.split('{addFrom}');
+    return { before, middle, after };
   });
 
   const countdownLabel = $derived.by(() => {
@@ -242,7 +258,10 @@
         if (secondsLeft <= 0) stopPairing('expired');
       }, 1000);
     } catch (cause) {
-      error = cause instanceof DeviceSyncError ? cause.message : 'Could not build a pairing code.';
+      error =
+        cause instanceof DeviceSyncError
+          ? cause.message
+          : i18n.t('ui.account.deviceSync.buildFailed');
       phase = 'idle';
     } finally {
       busy = false;
@@ -286,11 +305,11 @@
       // already-unlocked vault simply unlocks again.
       const ok = await unlockWithPin(pin);
       if (!ok) {
-        error = 'That PIN did not match.';
+        error = i18n.t('ui.account.deviceSync.pinMismatch');
         return;
       }
     } catch {
-      error = 'That PIN did not match.';
+      error = i18n.t('ui.account.deviceSync.pinMismatch');
       return;
     } finally {
       busy = false;
@@ -323,7 +342,7 @@
         });
       })
       .catch(() => {
-        if (!cancelled) error = 'Could not render the pairing code.';
+        if (!cancelled) error = i18n.t('ui.account.deviceSync.renderFailed');
       });
 
     return () => {
@@ -341,12 +360,10 @@
   <Card.Header>
     <Card.Title class="flex items-center gap-2">
       <QrCodeIcon class="h-4 w-4" />
-      Sync to another device
+      {$t('ui.account.deviceSync.title')}
     </Card.Title>
     <Card.Description>
-      Move your accounts, their PGP keys and app settings to your phone by scanning a code. Works
-      for Forward Email and for any other provider. Nothing is sent over the internet. The code
-      itself carries everything.
+      {$t('ui.account.deviceSync.description')}
     </Card.Description>
   </Card.Header>
 
@@ -361,65 +378,69 @@
     {#if phase === 'idle' || phase === 'expired'}
       {#if phase === 'expired'}
         <p class="text-sm text-muted-foreground">
-          That code expired. Generate a new one when your phone is ready.
+          {$t('ui.account.deviceSync.expired')}
         </p>
         {#if expiredUnprotected}
           <p class="text-sm">
-            That code carried the password for <strong>{codeAccounts.join(', ')}</strong> with no
-            pairing code. If anyone could see your screen, change the password for
-            {codeAccounts.length > 1 ? 'those accounts' : 'that account'}. Rotating it is the only
-            way to revoke what was shown.
+            {unprotectedParts[0]}<strong>{codeAccounts.join(', ')}</strong>{unprotectedParts[1]}
           </p>
         {/if}
       {/if}
 
       <fieldset class="space-y-2" data-testid="pairing-accounts">
         <legend class="mb-2 text-sm text-muted-foreground">
-          Accounts ({chosen.length} of {rows.length})
+          {$t('ui.account.deviceSync.accounts', { chosen: chosen.length, total: rows.length })}
         </legend>
         {#each rows as row (row.email)}
           <label class="flex items-start gap-3 text-sm">
             <Checkbox
               checked={!excluded.includes(row.email)}
               onCheckedChange={(value) => toggleAccount(row.email, value === true)}
-              aria-label={`Include ${row.email}`}
+              aria-label={$t('ui.account.deviceSync.includeAccount', { email: row.email })}
               class="mt-0.5"
             />
             <span class="min-w-0">
               <span class="break-all font-medium">{row.email}</span>
               <span class="block text-xs text-muted-foreground">
-                {row.service}{row.signIn ? '' : ' · sign-in not included'}
+                {row.signIn
+                  ? row.service
+                  : $t('ui.account.deviceSync.noSignIn', { service: row.service })}
               </span>
             </span>
           </label>
         {/each}
         {#if withoutSignIn.length > 0}
           <p class="text-xs text-muted-foreground">
-            {withoutSignIn.map((row) => row.email).join(', ')} signs in through its provider's own page,
-            and that sign-in belongs to this device alone. Sign in to it on your phone first; its keys
-            and settings are then added by the code.
+            {$t('ui.account.deviceSync.withoutSignIn', {
+              accounts: withoutSignIn.map((row) => row.email).join(', '),
+            })}
           </p>
         {/if}
       </fieldset>
 
       <fieldset class="space-y-2">
-        <legend class="mb-2 text-sm text-muted-foreground">Include</legend>
+        <legend class="mb-2 text-sm text-muted-foreground">
+          {$t('ui.account.deviceSync.include')}
+        </legend>
 
         <label class="flex items-center gap-3 text-sm">
-          <Checkbox bind:checked={includeAccount} aria-label="Include sign-in credentials" />
-          <span>Sign-in (passwords and server settings)</span>
+          <Checkbox
+            bind:checked={includeAccount}
+            aria-label={$t('ui.account.deviceSync.includeSignInAria')}
+          />
+          <span>{$t('ui.account.deviceSync.includeSignIn')}</span>
         </label>
 
         <label class="flex items-center gap-3 text-sm">
           <Checkbox
             bind:checked={includePgp}
             disabled={pgpKeyCount === 0}
-            aria-label="Include PGP keys and passphrases"
+            aria-label={$t('ui.account.deviceSync.includePgpAria')}
           />
           <span>
-            PGP keys and passphrases
+            {$t('ui.account.deviceSync.includePgp')}
             {#if pgpKeyCount === 0}
-              <span class="text-muted-foreground">(none saved)</span>
+              <span class="text-muted-foreground">{$t('ui.account.deviceSync.noneSaved')}</span>
             {:else}
               <span class="text-muted-foreground">({pgpKeyCount})</span>
             {/if}
@@ -427,8 +448,11 @@
         </label>
 
         <label class="flex items-center gap-3 text-sm">
-          <Checkbox bind:checked={includeSettings} aria-label="Include app settings" />
-          <span>App settings, signature and saved searches</span>
+          <Checkbox
+            bind:checked={includeSettings}
+            aria-label={$t('ui.account.deviceSync.includeSettingsAria')}
+          />
+          <span>{$t('ui.account.deviceSync.includeSettings')}</span>
         </label>
       </fieldset>
 
@@ -436,34 +460,32 @@
         <Checkbox
           bind:checked={requireCode}
           onCheckedChange={() => (requireCodeTouched = true)}
-          aria-label="Require a pairing code"
+          aria-label={$t('ui.account.deviceSync.requireCode')}
           class="mt-0.5"
         />
         <span>
-          Require a pairing code
+          {$t('ui.account.deviceSync.requireCode')}
           <span class="block text-xs text-muted-foreground">
-            You type a short code on your phone as well as scanning. Without it, a photo of the code
-            is enough to use it.
+            {$t('ui.account.deviceSync.requireCodeHelp')}
           </span>
         </span>
       </label>
 
       <Button onclick={beginReveal} disabled={busy || !anythingSelected}>
-        {busy ? 'Preparing…' : 'Show pairing code'}
+        {busy ? $t('ui.account.deviceSync.preparing') : $t('ui.account.deviceSync.show')}
       </Button>
 
       <p class="text-xs text-muted-foreground">
-        Anyone who photographs the code gets everything in it. Show it only when you can see who is
-        around you, and never on a shared or projected screen.
+        {$t('ui.account.deviceSync.warning')}
       </p>
     {:else if phase === 'pin'}
       <div class="space-y-3">
-        <p class="text-sm">Enter your app lock PIN to continue.</p>
+        <p class="text-sm">{$t('ui.account.deviceSync.enterPin')}</p>
         <Input
           type="password"
           inputmode="numeric"
           autocomplete="current-password"
-          placeholder="PIN"
+          placeholder={$t('ui.account.deviceSync.pinPlaceholder')}
           bind:value={pin}
           onkeydown={(event: KeyboardEvent) => event.key === 'Enter' && confirmPin()}
         />
@@ -476,10 +498,10 @@
               error = '';
             }}
           >
-            Cancel
+            {$t('common.cancel')}
           </Button>
           <Button onclick={confirmPin} disabled={busy || pin.length === 0}>
-            {busy ? 'Checking…' : 'Continue'}
+            {busy ? $t('common.checking') : $t('common.continue')}
           </Button>
         </div>
       </div>
@@ -504,45 +526,53 @@
               onpointerdown={beginHold}
             >
               <EyeIcon class="h-5 w-5" />
-              Press and hold to reveal
+              {$t('ui.account.deviceSync.holdToReveal')}
             </button>
           {/if}
         </div>
 
         <label class="flex items-center gap-3 text-sm">
-          <Checkbox bind:checked={keepVisible} aria-label="Keep the code visible while I scan" />
-          <span>Keep the code visible while I scan</span>
+          <Checkbox
+            bind:checked={keepVisible}
+            aria-label={$t('ui.account.deviceSync.keepVisible')}
+          />
+          <span>{$t('ui.account.deviceSync.keepVisible')}</span>
         </label>
 
         <p class="text-sm text-muted-foreground" aria-live="polite">
-          Expires in {countdownLabel}
+          {$t('ui.account.deviceSync.expiresIn', { time: countdownLabel })}
           {#if multiFrame}
-            · this code animates through
-            <span data-testid="pairing-frame-count">{frames.length}</span> frames, keep your phone pointed
-            at it
+            {frameParts[0]}<span data-testid="pairing-frame-count">
+              {frames.length}
+            </span>{frameParts[1]}
           {/if}
         </p>
 
         {#if pairingCode}
           <div class="border border-border p-3">
-            <p class="text-xs text-muted-foreground">Pairing code: type this on your phone</p>
+            <p class="text-xs text-muted-foreground">
+              {$t('ui.account.deviceSync.pairingCodeLabel')}
+            </p>
             <p class="font-mono text-2xl tracking-widest">{pairingCode}</p>
             <p class="mt-1 text-xs text-muted-foreground">
-              Keep it separate from the code itself. A photo of the QR is useless without it.
+              {$t('ui.account.deviceSync.pairingCodeHelp')}
             </p>
           </div>
         {/if}
 
         <p class="text-sm">
-          On your phone: <strong>Scan a setup code</strong> on the sign-in screen, or
-          <strong>Settings → Add from another device</strong>
+          {phoneText.before}<strong>
+            {$t('ui.account.deviceSync.scanStep')}
+          </strong>{phoneText.middle}<strong>
+            {$t('ui.account.deviceSync.addFromStep')}
+          </strong>{phoneText.after}
         </p>
 
         <div class="flex gap-2">
-          <Button variant="ghost" onclick={() => stopPairing('idle')}>Cancel</Button>
+          <Button variant="ghost" onclick={() => stopPairing('idle')}>{$t('common.cancel')}</Button>
           <Button variant="ghost" onclick={startPairing} disabled={busy}>
             <RefreshIcon class="mr-2 h-4 w-4" />
-            Regenerate
+            {$t('ui.account.deviceSync.regenerate')}
           </Button>
         </div>
       </div>

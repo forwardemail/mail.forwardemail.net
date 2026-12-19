@@ -20,6 +20,7 @@
     type BackgroundStatus,
   } from '../../backends/mail-background';
   import type { NotificationToastHost } from '../../utils/notification-manager.js';
+  import { t } from '../../utils/i18n';
 
   let { toasts }: { toasts?: NotificationToastHost | null } = $props();
 
@@ -45,18 +46,16 @@
     return () => document.removeEventListener('visibilitychange', onVisible);
   });
 
-  const WAYS: Record<Exclude<BackgroundMode, 'off'>, { label: string; detail: string }> = {
+  const WAYS: Record<Exclude<BackgroundMode, 'off'>, { label: string; detail: string }> = $derived({
     periodic: {
-      label: 'Check on a timer',
-      detail:
-        'Your phone looks for new mail in the background as often as you choose below, when it sees fit. Uses little battery.',
+      label: $t('ui.cards.backgroundMail.periodicLabel'),
+      detail: $t('ui.cards.backgroundMail.periodicDetail'),
     },
     watch: {
-      label: 'Keep a connection open',
-      detail:
-        'New mail shows within seconds. Android keeps a notification in place while the connection is open, and it uses more battery.',
+      label: $t('ui.cards.backgroundMail.watchLabel'),
+      detail: $t('ui.cards.backgroundMail.watchDetail'),
     },
-  };
+  });
 
   const on = $derived(Boolean(status && status.mode !== 'off'));
   const canConnect = $derived(Boolean(status?.modes.includes('watch')));
@@ -70,7 +69,7 @@
       await change();
     } catch (err) {
       toasts?.show?.(
-        (err as Error)?.message || 'Could not change how new mail is checked.',
+        (err as Error)?.message || $t('ui.cards.backgroundMail.changeFailed'),
         'error',
       );
     } finally {
@@ -93,23 +92,32 @@
     attempt(() => setBackgroundOptions({ ...options, ...change }));
 
   const every = (minutes: number) =>
-    minutes < 60 ? `${minutes} minutes` : minutes === 60 ? 'hour' : `${minutes / 60} hours`;
+    minutes < 60
+      ? $t('ui.cards.backgroundMail.everyMinutes', { count: minutes })
+      : minutes === 60
+        ? $t('ui.cards.backgroundMail.everyHour')
+        : $t('ui.cards.backgroundMail.everyHours', { count: minutes / 60 });
 
   const openBatterySettings = () => {
     invokeEngine<void>('mail_background_battery', {}).catch(() => {
-      toasts?.show?.('Open your phone’s battery settings and allow Forward Email.', 'info');
+      toasts?.show?.($t('ui.cards.backgroundMail.openBatterySettings'), 'info');
     });
   };
 
   // What the phone is doing right now, in a sentence.
   const now = $derived.by(() => {
     if (!status || status.mode === 'off') return '';
-    const battery = status.batteryLevel ? `Battery at ${status.batteryLevel}%` : 'Battery';
-    if (status.paused) return `${battery} is low: not checking until it is charging or higher.`;
+    const battery = status.batteryLevel
+      ? $t('ui.cards.backgroundMail.batteryAt', { level: status.batteryLevel })
+      : $t('ui.cards.backgroundMail.battery');
+    if (status.paused) return $t('ui.cards.backgroundMail.lowPaused', { battery });
     if (status.low && status.minutes) {
-      return `${battery} is low: checking every ${every(status.minutes)}${
-        status.mode === 'watch' ? ', with the connection closed' : ''
-      }.`;
+      return $t(
+        status.mode === 'watch'
+          ? 'ui.cards.backgroundMail.lowCheckingClosed'
+          : 'ui.cards.backgroundMail.lowChecking',
+        { battery, every: every(status.minutes) },
+      );
     }
     return '';
   });
@@ -117,10 +125,22 @@
   const lastCheck = $derived.by(() => {
     if (!status || status.mode === 'off' || !status.lastCheck) return '';
     const minutes = Math.max(0, Math.round((Date.now() - status.lastCheck) / 60000));
-    if (minutes < 1) return 'Last checked just now.';
-    if (minutes < 60) return `Last checked ${minutes} minute${minutes === 1 ? '' : 's'} ago.`;
+    if (minutes < 1) return $t('ui.cards.backgroundMail.lastCheckedNow');
+    if (minutes < 60) {
+      return $t(
+        minutes === 1
+          ? 'ui.cards.backgroundMail.lastCheckedMinute'
+          : 'ui.cards.backgroundMail.lastCheckedMinutes',
+        { count: minutes },
+      );
+    }
     const hours = Math.round(minutes / 60);
-    return `Last checked ${hours} hour${hours === 1 ? '' : 's'} ago.`;
+    return $t(
+      hours === 1
+        ? 'ui.cards.backgroundMail.lastCheckedHour'
+        : 'ui.cards.backgroundMail.lastCheckedHours',
+      { count: hours },
+    );
   });
 
   // The look of the app's text fields, for the native dropdowns here.
@@ -131,11 +151,9 @@
 {#if status && status.modes.length > 0}
   <Card.Root data-testid="background-mail">
     <Card.Header>
-      <Card.Title>New mail in the background</Card.Title>
+      <Card.Title>{$t('ui.cards.backgroundMail.title')}</Card.Title>
       <Card.Description>
-        For accounts on other mail providers. Your phone signs in to them itself, so nothing goes
-        through Forward Email. To do that with the app closed, it keeps their sign-in in its own
-        protected storage, outside App Lock.
+        {$t('ui.cards.backgroundMail.description')}
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
@@ -147,12 +165,16 @@
             disabled={busy}
             onchange={(e) => turn((e.currentTarget as HTMLInputElement).checked)}
           />
-          <span>Look for new mail in the background</span>
+          <span>{$t('ui.cards.backgroundMail.enable')}</span>
         </label>
 
         {#if on}
           {#if canConnect}
-            <div role="radiogroup" aria-label="How to look for new mail" class="space-y-3">
+            <div
+              role="radiogroup"
+              aria-label={$t('ui.cards.backgroundMail.howLabel')}
+              class="space-y-3"
+            >
               {#each status.modes as mode (mode)}
                 {#if mode !== 'off'}
                   <label class="flex items-start gap-3">
@@ -177,7 +199,9 @@
 
           <div class="space-y-1.5">
             <label class="block text-sm font-medium" for="background-mail-interval">
-              {status.mode === 'watch' ? 'With the connection closed, check every' : 'Check every'}
+              {status.mode === 'watch'
+                ? $t('ui.cards.backgroundMail.checkEveryClosed')
+                : $t('ui.cards.backgroundMail.checkEvery')}
             </label>
             <select
               id="background-mail-interval"
@@ -189,18 +213,17 @@
             >
               {#each BACKGROUND_INTERVALS as minutes (minutes)}
                 <option value={String(minutes)}>
-                  {minutes === 60 ? '1 hour' : every(minutes)}
+                  {minutes === 60 ? $t('ui.cards.backgroundMail.oneHour') : every(minutes)}
                 </option>
               {/each}
             </select>
             <p class="text-sm text-muted-foreground">
               {#if systemDecides}
-                The soonest your phone may check again. iOS decides the moment, and waits longer
-                when the app is used little.
+                {$t('ui.cards.backgroundMail.intervalIos')}
               {:else if status.mode === 'watch'}
-                Used while the connection is closed to save battery, or when Android has ended it.
+                {$t('ui.cards.backgroundMail.intervalWatch')}
               {:else}
-                Android may wait longer while the phone sleeps.
+                {$t('ui.cards.backgroundMail.intervalAndroid')}
               {/if}
             </p>
           </div>
@@ -214,11 +237,13 @@
               onchange={(e) => set({ battery: (e.currentTarget as HTMLInputElement).checked })}
             />
             <span>
-              <span class="block">Go easier on a low battery</span>
+              <span class="block">{$t('ui.cards.backgroundMail.lowBattery')}</span>
               <span class="block text-sm text-muted-foreground">
-                While the battery is low and the phone is not charging. {systemDecides
-                  ? 'Low Power Mode'
-                  : 'Battery Saver'} counts as low at any level.
+                {$t('ui.cards.backgroundMail.lowBatteryHelp', {
+                  mode: systemDecides
+                    ? $t('ui.cards.backgroundMail.lowPowerMode')
+                    : $t('ui.cards.backgroundMail.batterySaver'),
+                })}
               </span>
             </span>
           </label>
@@ -227,7 +252,7 @@
             <div class="grid gap-3 sm:grid-cols-2">
               <div class="space-y-1.5">
                 <label class="block text-sm font-medium" for="background-mail-threshold">
-                  The battery is low below
+                  {$t('ui.cards.backgroundMail.thresholdLabel')}
                 </label>
                 <select
                   id="background-mail-threshold"
@@ -244,7 +269,7 @@
               </div>
               <div class="space-y-1.5">
                 <label class="block text-sm font-medium" for="background-mail-low">
-                  While it is low
+                  {$t('ui.cards.backgroundMail.whileLow')}
                 </label>
                 <select
                   id="background-mail-low"
@@ -259,8 +284,8 @@
                           : 'slower',
                     })}
                 >
-                  <option value="slower">Check a quarter as often</option>
-                  <option value="pause">Do not check</option>
+                  <option value="slower">{$t('ui.cards.backgroundMail.slower')}</option>
+                  <option value="pause">{$t('ui.cards.backgroundMail.pause')}</option>
                 </select>
               </div>
             </div>
@@ -274,24 +299,21 @@
         {/if}
         {#if !status.notifications}
           <p class="text-sm text-destructive" data-testid="background-mail-notifications">
-            Notifications are off for Forward Email, so new mail found in the background cannot be
-            shown. Allow them above or in your phone’s settings.
+            {$t('ui.cards.backgroundMail.notificationsOff')}
           </p>
         {/if}
         {#if status.refresh === 'denied' || status.refresh === 'restricted'}
           <p class="text-sm text-destructive" data-testid="background-mail-refresh">
-            Background App Refresh is off for Forward Email, so your phone will not check. Turn it
-            on under Settings, General, Background App Refresh.
+            {$t('ui.cards.backgroundMail.refreshOff')}
           </p>
         {/if}
         {#if status.mode === 'watch' && status.unrestricted === false}
           <div class="space-y-2" data-testid="background-mail-battery">
             <p class="text-sm text-muted-foreground">
-              Your phone may still close the connection while it sleeps, and new mail then shows
-              when it next wakes. To prevent that, let Forward Email run without battery limits.
+              {$t('ui.cards.backgroundMail.batteryLimits')}
             </p>
             <Button variant="outline" size="sm" onclick={openBatterySettings}>
-              Battery settings
+              {$t('ui.cards.backgroundMail.batterySettings')}
             </Button>
           </div>
         {/if}
@@ -300,10 +322,9 @@
         {/if}
         {#if status.lastFailed}
           <p class="text-sm text-destructive" data-testid="background-mail-failed">
-            The last check could not read {status.lastFailed === 1
-              ? 'one account'
-              : `${status.lastFailed} accounts`}. Open that account here to see why: it may need its
-            password again.
+            {status.lastFailed === 1
+              ? $t('ui.cards.backgroundMail.lastFailedOne')
+              : $t('ui.cards.backgroundMail.lastFailedMany', { count: status.lastFailed })}
           </p>
         {/if}
       {/if}

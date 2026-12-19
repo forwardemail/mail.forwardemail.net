@@ -17,6 +17,7 @@
 import Dexie, { type IndexableType, type Table, type TransactionMode } from 'dexie';
 import { DB_NAME, DEXIE_VERSION } from './db-constants.ts';
 import { capIndexedBody, indexableBodyText } from './search-body-text.js';
+import { compareBy } from './sort-order';
 import { cachedBodyStatus, type CachedBodyLike, type CachedBodyStatus } from '../workers/sync-pure';
 import {
   armCryptoGate,
@@ -539,10 +540,10 @@ async function sortedPage(
 }
 
 /**
- * The same orders as sortMessages in message-sort.ts. That module cannot be
- * loaded here: it reaches localStorage through date.ts and i18n. The list
- * re-sorts the page with sortMessages anyway, so this only has to agree on
- * which rows make up a page.
+ * The same orders as sortMessages in message-sort.ts, from the shared
+ * sort-order.ts (message-sort.ts itself reaches localStorage through date.ts
+ * and i18n, which this worker has not). The list re-sorts the page with
+ * sortMessages anyway, so this only has to agree on which rows make up a page.
  */
 function rowComparator(order: string) {
   const time = (row: Record<string, unknown>) => {
@@ -550,29 +551,11 @@ function rowComparator(order: string) {
     const ms = typeof value === 'number' ? value : Date.parse(String(value ?? ''));
     return Number.isFinite(ms) ? ms : 0;
   };
-  const text = (row: Record<string, unknown>, ...fields: string[]) => {
-    for (const field of fields) {
-      const value = row[field];
-      if (typeof value === 'string' && value) return value;
-    }
-    return '';
+  const uid = (row: Record<string, unknown>) => {
+    const value = Number(row.uid);
+    return row.uid != null && Number.isFinite(value) ? value : null;
   };
-  const newestFirst = (a: Record<string, unknown>, b: Record<string, unknown>) => time(b) - time(a);
-  const byText =
-    (...fields: string[]) =>
-    (a: Record<string, unknown>, b: Record<string, unknown>) =>
-      text(a, ...fields).localeCompare(text(b, ...fields), undefined, { sensitivity: 'base' }) ||
-      newestFirst(a, b);
-  switch (order) {
-    case 'oldest':
-      return (a: Record<string, unknown>, b: Record<string, unknown>) => time(a) - time(b);
-    case 'subject':
-      return byText('normalizedSubject', 'subject');
-    case 'sender':
-      return byText('from', 'From');
-    default:
-      return newestFirst;
-  }
+  return compareBy(order, time, uid);
 }
 
 async function tablePut(table: string, record: unknown): Promise<unknown> {

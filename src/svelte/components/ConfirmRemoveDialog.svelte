@@ -6,6 +6,7 @@
    */
   import * as Dialog from '$lib/components/ui/dialog';
   import { Button } from '$lib/components/ui/button';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     open: boolean;
@@ -25,10 +26,10 @@
     </Dialog.Header>
     <div class="space-y-2 py-2 text-sm text-muted-foreground">
       <p>{consequence}</p>
-      <p>This removes the settings from this device. Nothing on the server is deleted.</p>
+      <p>{$t('ui.mail.confirmRemove.body')}</p>
     </div>
     <Dialog.Footer>
-      <Button variant="ghost" onclick={() => (open = false)}>Cancel</Button>
+      <Button variant="ghost" onclick={() => (open = false)}>{$t('common.cancel')}</Button>
       <Button
         variant="destructive"
         data-testid="confirm-remove-yes"
@@ -37,7 +38,7 @@
           onConfirm();
         }}
       >
-        Remove
+        {$t('ui.mail.confirmRemove.remove')}
       </Button>
     </Dialog.Footer>
   </Dialog.Content>

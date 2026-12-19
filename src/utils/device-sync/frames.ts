@@ -34,6 +34,7 @@
  * missed frame simply comes back on the next pass, and indexed chunks are far
  * easier to reason about when a scan misbehaves in the field.
  */
+import { deviceSyncText } from './text';
 import { decodeBase45, encodeBase45 } from './base45';
 import { DeviceSyncError, SEAL_KEY_BYTES, concatBytes, randomBytes } from './seal';
 
@@ -114,7 +115,11 @@ export function encodeFrames(options: {
   if (total > MAX_FRAMES) {
     throw new DeviceSyncError(
       'TOO_LARGE',
-      `That is too much for one code: it needs ${total} frames and the limit is ${MAX_FRAMES}. Choose fewer accounts, or leave out PGP keys or settings.`,
+      deviceSyncText(
+        'tooLarge',
+        'That is too much for one code: it needs {total} frames and the limit is {limit}. Choose fewer accounts, or leave out PGP keys or settings.',
+        { total, limit: MAX_FRAMES },
+      ),
     );
   }
 

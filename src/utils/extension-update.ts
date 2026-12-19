@@ -21,6 +21,7 @@ import { ENGINE_DOWNLOAD_URL } from '../backends/engine-bridge';
 import { extensionVersion, invokeExtension, onExtensionEvent } from '../backends/engine-extension';
 import { getLatestDesktopRelease } from './desktop-download.js';
 import { compareSemver } from './web-updater.js';
+import { i18n } from './i18n';
 
 export type ExtensionUpdate = {
   installed: string;
@@ -161,10 +162,10 @@ export async function offerExtensionUpdate({
   if (update.how === 'browser') return update;
   dismissExtensionUpdate(update.latest);
   if (update.how === 'ready') {
-    toasts.show(`Forward Email extension ${update.latest} is ready to install.`, 'info', {
+    toasts.show(i18n.t('ui.messages.main.extensionReady', { version: update.latest }), 'info', {
       duration: 0,
       action: {
-        label: 'Update now',
+        label: i18n.t('ui.messages.main.updateNow'),
         callback: () => {
           void applyExtensionUpdate().then(() => setTimeout(reload, 1500));
         },
@@ -176,27 +177,26 @@ export async function offerExtensionUpdate({
   // files, so the newer archive is downloaded, the user unzips it over the
   // extension's folder, and "Apply update" restarts the extension from it.
   toasts.show(
-    `A newer Forward Email extension is available (${update.latest}, you have ${update.installed}).`,
+    i18n.t('ui.messages.extensionUpdate.newerAvailable', {
+      latest: update.latest,
+      installed: update.installed,
+    }),
     'info',
     {
       duration: 0,
       action: {
-        label: 'Download update',
+        label: i18n.t('ui.messages.extensionUpdate.downloadUpdate'),
         callback: () => {
           open(update.url);
-          toasts.show(
-            `Unzip the download over the extension's folder, replacing its files, then apply it.`,
-            'info',
-            {
-              duration: 0,
-              action: {
-                label: 'Apply update',
-                callback: () => {
-                  void applyExtensionUpdate({ reload: true }).then(() => setTimeout(reload, 1500));
-                },
+          toasts.show(i18n.t('ui.messages.extensionUpdate.unzipThenApply'), 'info', {
+            duration: 0,
+            action: {
+              label: i18n.t('ui.messages.extensionUpdate.applyUpdate'),
+              callback: () => {
+                void applyExtensionUpdate({ reload: true }).then(() => setTimeout(reload, 1500));
               },
             },
-          );
+          });
         },
       },
     },

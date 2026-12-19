@@ -4,6 +4,7 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Check from '@lucide/svelte/icons/check';
   import { cn } from '$lib/utils.js';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     value?: string;
@@ -13,13 +14,7 @@
     disabled?: boolean;
   }
 
-  let {
-    value = $bindable(''),
-    onChange,
-    id,
-    placeholder = 'Select a time zone',
-    disabled = false,
-  }: Props = $props();
+  let { value = $bindable(''), onChange, id, placeholder, disabled = false }: Props = $props();
 
   // Source the full IANA list when the runtime supports it. Fall back to a
   // hand-curated short list for older browsers / web views so the dropdown
@@ -124,7 +119,7 @@
     )}
   >
     <span class={cn('truncate', !value && 'text-muted-foreground')}>
-      {value || placeholder}
+      {value || placeholder || $t('ui.calendar.timezone.placeholder')}
     </span>
     <ChevronDown class="ml-2 size-4 shrink-0 opacity-50" />
   </PopoverTrigger>
@@ -134,7 +129,7 @@
       <Input
         bind:ref={searchInputEl}
         type="text"
-        placeholder="Search time zones…"
+        placeholder={$t('ui.calendar.timezone.search')}
         bind:value={query}
         class="h-8"
       />
@@ -150,7 +145,8 @@
           onclick={() => select(localZone)}
         >
           <span class="truncate">
-            {localZone} <span class="text-muted-foreground text-xs">(local)</span>
+            {localZone}
+            <span class="text-muted-foreground text-xs">{$t('ui.calendar.timezone.local')}</span>
           </span>
           {#if value === localZone}
             <Check class="size-3.5 shrink-0" />
@@ -177,7 +173,7 @@
 
       {#if filtered.length === 0}
         <div class="px-3 py-4 text-center text-xs text-muted-foreground">
-          No matching time zones
+          {$t('ui.calendar.timezone.noMatches')}
         </div>
       {/if}
     </div>

@@ -22,8 +22,9 @@
  * Nothing here is asked of Forward Email for an account that is not on it.
  */
 
+import { i18n } from '../utils/i18n';
 import { writable } from 'svelte/store';
-import { Local } from '../utils/storage';
+import { Accounts, Local } from '../utils/storage';
 import { normalizeAccount } from '../utils/account-scope';
 import { imapSettingsFor } from './imap-account';
 import {
@@ -38,6 +39,16 @@ import { findDavServers, testDavServer } from './dav-engine';
 import { davErrorText } from './dav-errors';
 import { imapSignInErrorText } from './imap-errors';
 import { providerForHost } from './providers';
+import { MailEngineError } from './engine-bridge';
+import {
+  accessTokenFor,
+  DAV_OVER_OAUTH,
+  OAUTH_SERVERS,
+  oauthLinkFor,
+  rememberAccessToken,
+  startOAuthSignIn,
+  type OAuthProvider,
+} from './oauth';
 
 export type SetupKind = 'smtp' | DavKind;
 
@@ -146,10 +157,7 @@ export function dismissSetup(account: string): void {
 async function outgoingServerWorks(smtp: SmtpSettings): Promise<string | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tooSlow = new Promise<string>((resolve) => {
-    timer = setTimeout(
-      () => resolve('The outgoing server did not answer in time.'),
-      SMTP_CHECK_MAX_MS,
-    );
+    timer = setTimeout(() => resolve(i18n.t('ui.utils.backends.smtpTimeout')), SMTP_CHECK_MAX_MS);
   });
   try {
     return await Promise.race([testSmtpSettings(smtp).then(() => null), tooSlow]);
@@ -197,7 +205,7 @@ async function finishSending(
     progressSet(account, 'smtp', {
       state: 'failed',
       host: candidate.host,
-      message: 'The settings could not be saved. Unlock the app and try again.',
+      message: i18n.t('ui.utils.backends.unlockToSaveSettings'),
     });
     return;
   }
@@ -221,7 +229,7 @@ export async function turnOnDavServer(
     progressSet(account, kind, {
       state: 'failed',
       host,
-      message: 'This account has no password to sign in with. Set the server up in Settings.',
+      message: i18n.t('ui.utils.backends.noPassword'),
     });
     return false;
   }
@@ -242,8 +250,8 @@ export async function turnOnDavServer(
         host,
         message:
           kind === 'calendar'
-            ? 'The server has no calendars for this account.'
-            : 'The server has no address book for this account.',
+            ? i18n.t('ui.utils.backends.noCalendars')
+            : i18n.t('ui.utils.backends.noAddressBook'),
       });
       return false;
     }
@@ -256,7 +264,7 @@ export async function turnOnDavServer(
     progressSet(account, kind, {
       state: 'failed',
       host,
-      message: 'The settings could not be saved. Unlock the app and try again.',
+      message: i18n.t('ui.utils.backends.unlockToSaveSettings'),
     });
     return false;
   }
@@ -264,12 +272,122 @@ export async function turnOnDavServer(
   return true;
 }
 
+/**
+ * Calendar and contacts at a provider that takes only its own sign-in page
+ * for them (Google's calendar takes no app password). With `signIn`, the
+ * provider's page opens in the user's browser and asks for them; otherwise
+ * the account's saved sign-in is used (a Google account signed in through
+ * Google's page was asked for them with its mail). Each server is checked
+ * with the token and saved to sign in with one (`auth: 'bearer'`); no
+ * password is kept. Resolves with the kinds turned on.
+ */
+export async function connectDavOverOAuth(
+  account: string,
+  provider: OAuthProvider,
+  { signIn = true }: { signIn?: boolean } = {},
+): Promise<DavKind[]> {
+  const urls = DAV_OVER_OAUTH[provider];
+  const wanted = (['calendar', 'contacts'] as DavKind[]).filter(
+    (kind) => urls[kind] && !storedDavServerFor(account, kind),
+  );
+  if (!wanted.length) return [];
+  const label = OAUTH_SERVERS[provider].label;
+  let token: string;
+  if (signIn) {
+    const tokens = await startOAuthSignIn(provider, wanted);
+    if (tokens.email && normalizeAccount(tokens.email) !== normalizeAccount(account)) {
+      throw new MailEngineError(
+        'auth',
+        `You signed in to ${label} as ${tokens.email}. Sign in as ${account} instead.`,
+      );
+    }
+    if (!tokens.refreshToken) {
+      throw new MailEngineError(
+        'auth',
+        i18n.t('ui.utils.backends.signInNotFinished', { provider: label }),
+      );
+    }
+    if (!Accounts.setField(account, 'davOAuth', { provider, refreshToken: tokens.refreshToken })) {
+      throw new MailEngineError('auth', i18n.t('ui.utils.backends.unlockToSaveSignIn'));
+    }
+    rememberAccessToken(account, tokens, 'dav');
+    token = tokens.accessToken;
+  } else {
+    token = await accessTokenFor(account, 'dav');
+  }
+  const turnedOn: DavKind[] = [];
+  for (const kind of wanted) {
+    const url = String(urls[kind]).replace('{email}', encodeURIComponent(account));
+    const host = hostOf(url);
+    progressSet(account, kind, { state: 'checking', host });
+    try {
+      const found = await testDavServer({
+        url,
+        username: account,
+        password: token,
+        auth: 'bearer',
+      });
+      if (!found[kind === 'calendar' ? 'calendars' : 'contacts']) {
+        progressSet(account, kind, {
+          state: 'failed',
+          host,
+          message:
+            kind === 'calendar'
+              ? i18n.t('ui.utils.backends.calendarAccessDenied', { provider: label })
+              : i18n.t('ui.utils.backends.contactsAccessDenied', { provider: label }),
+        });
+        continue;
+      }
+      if (
+        !saveDavServer(account, kind, { url: found.url || url, username: account, auth: 'bearer' })
+      ) {
+        progressSet(account, kind, {
+          state: 'failed',
+          host,
+          message: i18n.t('ui.utils.backends.unlockToSaveSettings'),
+        });
+        continue;
+      }
+      progressSet(account, kind, { state: 'done', host });
+      turnedOn.push(kind);
+    } catch (error) {
+      progressSet(account, kind, { state: 'failed', host, message: davErrorText(error, kind) });
+    }
+  }
+  return turnedOn;
+}
+
 async function finishCalendarsAndContacts(account: string) {
+  // Done at sign-in: connectKnownProviderDav leaves the account alone, so a
+  // server the user removes later stays removed.
+  const tried = knownDavTried();
+  if (!tried.includes(keyOf(account))) {
+    Local.set(KNOWN_DAV_TRIED, JSON.stringify([...tried, keyOf(account)]));
+  }
   const wanted = (['calendar', 'contacts'] as DavKind[]).filter(
     (kind) => !storedDavServerFor(account, kind),
   );
   if (!wanted.length) return;
   for (const kind of wanted) progressSet(account, kind, { state: 'checking' });
+  // Signed in through the provider's page: its calendar and contacts were
+  // asked for with the mail, and are signed in to with the same grant.
+  const link = imapSettingsFor(account)?.auth === 'xoauth2' ? oauthLinkFor(account, 'dav') : null;
+  if (link) {
+    let turnedOn: DavKind[];
+    try {
+      turnedOn = await connectDavOverOAuth(account, link.provider, { signIn: false });
+    } catch {
+      // No token: the mail sign-in says so, there is nothing to set up here.
+      for (const kind of wanted) progressSet(account, kind, { state: 'none' });
+      return;
+    }
+    for (const kind of wanted) {
+      if (!turnedOn.includes(kind) && !DAV_OVER_OAUTH[link.provider][kind]) {
+        progressSet(account, kind, { state: 'none' });
+      }
+    }
+    return;
+  }
   // A provider known by the server the account signed in to. Its calendar
   // and contacts servers take the same password (same provider, as with
   // Forward Email's above), so they are tried and turned on. Where it has
@@ -300,6 +418,50 @@ async function finishCalendarsAndContacts(account: string) {
       }
     }),
   );
+}
+
+// Accounts already given their provider's servers this way (or tried), so
+// a server the user removed in Settings is not put back.
+const KNOWN_DAV_TRIED = 'known_provider_dav_tried';
+const knownDavTried = (): string[] => {
+  try {
+    const list = JSON.parse(Local.get(KNOWN_DAV_TRIED) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * For an account signed in before its provider's calendar and contacts
+ * servers were known to the app (Gmail's contacts, iCloud, Fastmail, Yahoo),
+ * try them once with the mail password, without the set-up card: those
+ * accounts never had Contacts turned on, and nothing said why. Once per
+ * account, ever. Resolves with the kinds turned on.
+ */
+export async function connectKnownProviderDav(account: string): Promise<DavKind[]> {
+  const key = keyOf(account);
+  const tried = knownDavTried();
+  if (tried.includes(key)) return [];
+  const imap = imapSettingsFor(account);
+  const provider = providerForHost(imap?.host);
+  if (!imap?.password || !provider?.dav) return [];
+  Local.set(KNOWN_DAV_TRIED, JSON.stringify([...tried, key]));
+  const turnedOn: DavKind[] = [];
+  for (const kind of ['calendar', 'contacts'] as DavKind[]) {
+    const url = provider.dav[kind]?.replace('{email}', encodeURIComponent(account));
+    if (!url || storedDavServerFor(account, kind)) continue;
+    try {
+      const found = await testDavServer({ url, username: imap.username, password: imap.password });
+      if (!found[kind === 'calendar' ? 'calendars' : 'contacts']) continue;
+      if (saveDavServer(account, kind, { url: found.url || url, username: imap.username })) {
+        turnedOn.push(kind);
+      }
+    } catch {
+      // Not offered with this password: left as it was, as after sign-in.
+    }
+  }
+  return turnedOn;
 }
 
 /**

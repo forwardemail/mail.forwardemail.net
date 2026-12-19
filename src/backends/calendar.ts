@@ -9,6 +9,7 @@
  * screen reads them the same way.
  */
 
+import { i18n } from '../utils/i18n';
 import ICAL from 'ical.js';
 import { Remote } from '../utils/remote';
 import { zonedWallClockToUTC } from '../utils/ical-datetime';
@@ -335,6 +336,8 @@ export class DavCalendar implements CalendarBackend {
         order: c.order,
         href: c.href,
         read_only: c.readOnly === true,
+        // (iCloud keeps tasks in calendars of their own that refuse events)
+        components: Array.isArray(c.components) ? c.components : [],
       }));
   }
 
@@ -344,7 +347,7 @@ export class DavCalendar implements CalendarBackend {
    */
   private mustTakeChanges(calendarHref: string): void {
     if (this.readOnly.has(calendarHref)) {
-      throw new MailEngineError('readonly', 'This calendar can be read but not changed');
+      throw new MailEngineError('readonly', i18n.t('ui.utils.backends.calendarReadOnly'));
     }
   }
 
@@ -461,7 +464,7 @@ export class DavCalendar implements CalendarBackend {
   async createCalendar({ name, color }: { name: string; color?: string }) {
     const calendarHome = await davHome(this.account, 'calendar');
     if (!calendarHome) {
-      throw new MailEngineError('unsupported', 'This server has no calendars for this account');
+      throw new MailEngineError('unsupported', i18n.t('ui.utils.backends.serverNoCalendars'));
     }
     const slug =
       name

@@ -269,6 +269,7 @@ test.describe('Layout preview — on', () => {
   test('the reader band shows the actions that fit on one line and leaves the rest to the menu', async ({
     page,
   }) => {
+    test.setTimeout(60_000);
     // Three-pane only: that is where the band sits beside the list's actions.
     // In the default layout the reader replaces the list and keeps its bar.
     await page.evaluate(() => localStorage.setItem('webmail_layout_mode', 'classic'));
@@ -294,27 +295,44 @@ test.describe('Layout preview — on', () => {
         return Math.max(...middles) - Math.min(...middles);
       });
 
-    // A wide window has room for every chosen action (it used to stop at three).
+    // A wide window has room for every action but Report spam (it used to
+    // stop at three, then at the six chosen by default, in Sent at two).
     await page.setViewportSize({ width: 1900, height: 900 });
     await open();
-    await expect(actions).toHaveCount(6);
+    await expect(actions).toHaveCount(8);
     await expect(reader.getByTestId('reader-header-move')).toBeVisible();
+    await expect(reader.getByTestId('reader-header-forward')).toBeVisible();
+    await expect(reader.getByTestId('reader-header-reportSpam')).toHaveCount(0);
     expect(await spread()).toBeLessThan(10);
 
     // A narrow one shows fewer, still on one line.
     await page.setViewportSize({ width: 1000, height: 900 });
     await open();
-    await expect.poll(() => actions.count()).toBeLessThan(6);
+    await expect.poll(() => actions.count()).toBeLessThan(8);
     expect(await actions.count()).toBeGreaterThanOrEqual(1);
     await expect(reader.getByTestId('reader-header-reply')).toBeVisible();
     expect(await spread()).toBeLessThan(10);
 
     // Nothing is lost: the menu has what left the band, and Report spam.
-    await reader.locator('[data-action-menu] button').first().click();
-    const menu = reader.locator('[data-action-menu]');
+    // (the menu is drawn over the page, outside the reader, so nothing clips it)
+    const more = reader.getByRole('button', { name: 'Message actions' });
+    const menu = page.locator('[role="menu"][data-action-menu]');
+    await more.click();
     await expect(menu.getByText(/Move to/)).toBeVisible();
     await expect(menu.getByText('Report spam')).toBeVisible();
     await expect(menu.getByText('Delete', { exact: true })).toBeVisible();
+
+    // It closes and opens again as often as asked.
+    for (let i = 0; i < 2; i++) {
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await more.click();
+      await expect(menu).toBeVisible();
+    }
+    // A press outside closes it too.
+    await page.mouse.click(5, 5);
+    await expect(menu).toHaveCount(0);
+    await expect(more).toBeVisible();
   });
 
   test('a label made in the sidebar can be filtered by, renamed and offered for deletion there', async ({

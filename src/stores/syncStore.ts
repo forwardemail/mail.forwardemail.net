@@ -1,6 +1,7 @@
 import { writable } from 'svelte/store';
 import type { Writable } from 'svelte/store';
 import { db } from '../utils/db.js';
+import { i18n } from '../utils/i18n';
 import { accountKey } from '../utils/sync-helpers.ts';
 
 export interface SyncManifest {
@@ -23,7 +24,8 @@ async function refresh(account: string): Promise<void> {
     const list = await db.syncManifests?.where?.('account')?.equals?.(acct)?.toArray?.();
     manifests.set(Array.isArray(list) ? list : []);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to load sync manifests';
+    const message =
+      err instanceof Error ? err.message : i18n.t('ui.messages.syncStore.failedToLoadManifests');
     error.set(message);
   } finally {
     loading.set(false);

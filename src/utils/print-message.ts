@@ -12,6 +12,7 @@
  * sanitized for the reader) sits in a shadow root, where its CSS cannot
  * restyle the header or the page. The app calls print() itself.
  */
+import { i18n } from './i18n';
 import { REMOTE_IMAGES_BLOCKED_MARKER } from './remote-images-marker';
 
 export interface PrintableAttachment {
@@ -310,7 +311,7 @@ export async function printMessage(
     target = frame.contentWindow;
     if (!target) {
       frame.remove();
-      throw new Error('Could not open the print view');
+      throw new Error(i18n.t('ui.utils.system.printUnavailable'));
     }
   }
 

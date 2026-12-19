@@ -19,7 +19,18 @@
   import { capabilitiesVersion } from '../../backends/capabilities';
   import { findMailSettings, type SuggestedServer } from '../../backends/autoconfig';
   import { mailText, orList } from '../../backends/mail-text';
+  import { i18n, t } from '../../utils/i18n';
+  import { providerForHost } from '../../backends/providers';
   import {
+    DAV_OVER_OAUTH,
+    OAUTH_SERVERS,
+    isOAuthProvider,
+    listOAuthProviders,
+    type OAuthProvider,
+  } from '../../backends/oauth';
+  import { davErrorText } from '../../backends/dav-errors';
+  import {
+    connectDavOverOAuth,
     finishAccountSetup,
     setupFor,
     setupProgress,
@@ -38,11 +49,23 @@
 
   type Row = 'incoming' | SetupKind;
 
-  const ROWS: Record<SetupKind, { label: string; protocol: string }> = {
-    smtp: { label: 'Sending', protocol: 'SMTP' },
-    calendar: { label: 'Calendar', protocol: 'CalDAV' },
-    contacts: { label: 'Contacts', protocol: 'CardDAV' },
-  };
+  const ROWS: Record<SetupKind, { label: string; kind: string; protocol: string }> = $derived({
+    smtp: {
+      label: $t('mail.diagnose.sending'),
+      kind: $t('mail.servers.kinds.smtp'),
+      protocol: 'SMTP',
+    },
+    calendar: {
+      label: $t('nav.calendar'),
+      kind: $t('mail.servers.kinds.calendar'),
+      protocol: 'CalDAV',
+    },
+    contacts: {
+      label: $t('nav.contacts'),
+      kind: $t('mail.servers.kinds.contacts'),
+      protocol: 'CardDAV',
+    },
+  });
   const KINDS: SetupKind[] = ['smtp', 'calendar', 'contacts'];
 
   let open = $state<Row | null>(null);
@@ -126,8 +149,45 @@
     busy = kind;
     try {
       if (await turnOnDavServer(account, kind, item.url)) {
-        onToast?.(`${ROWS[kind].label} is now available for this account.`, 'success');
+        onToast?.(i18n.t('ui.mail.servers.nowAvailableOne', { what: ROWS[kind].label }), 'success');
       }
+    } finally {
+      busy = '';
+    }
+  };
+
+  // A provider whose calendar or contacts take only its own sign-in page
+  // (Google's calendar takes no app password): offered where this build can
+  // open that page (docs/SECRETS.md, OAuth).
+  let oauthAvailable = $state<OAuthProvider[]>([]);
+  listOAuthProviders()
+    .then((names) => {
+      oauthAvailable = names;
+    })
+    .catch(() => {});
+  const oauthProvider = $derived.by((): OAuthProvider | null => {
+    const id = providerForHost(incoming?.host)?.id;
+    return isOAuthProvider(id) && oauthAvailable.includes(id) ? id : null;
+  });
+  const offersOAuth = (kind: SetupKind) =>
+    kind !== 'smtp' && oauthProvider !== null && Boolean(DAV_OVER_OAUTH[oauthProvider][kind]);
+
+  const signInForDav = async (kind: SetupKind) => {
+    if (!oauthProvider || kind === 'smtp' || busy) return;
+    busy = kind;
+    try {
+      const on = await connectDavOverOAuth(account, oauthProvider);
+      if (on.length) {
+        onToast?.(
+          i18n.t(
+            on.length > 1 ? 'ui.mail.servers.nowAvailableMany' : 'ui.mail.servers.nowAvailableOne',
+            { what: on.map((k) => ROWS[k].label).join(i18n.t('ui.mail.servers.and')) },
+          ),
+          'success',
+        );
+      }
+    } catch (error) {
+      onToast?.(davErrorText(error, kind), 'error');
     } finally {
       busy = '';
     }
@@ -162,59 +222,63 @@
 
 <Card.Root data-testid="servers">
   <Card.Header>
-    <Card.Title>Servers</Card.Title>
+    <Card.Title>{$t('settingsNav.server')}</Card.Title>
     <Card.Description>
-      Where {account} reads and sends mail, and keeps its calendars and contacts. Kept on this device
-      only, protected by App Lock; nothing about them goes to Forward Email.
+      {$t('ui.mail.servers.description', { account })}
     </Card.Description>
   </Card.Header>
   <Card.Content class="divide-y divide-border p-0">
     <section data-testid="servers-incoming">
       <div class="flex items-center gap-3 px-6 py-3">
         <div class="w-28 shrink-0">
-          <p class="text-sm font-medium">Incoming mail</p>
+          <p class="text-sm font-medium">{$t('mail.diagnose.incoming')}</p>
           <p class="text-xs text-muted-foreground">IMAP</p>
         </div>
         <div class="min-w-0 flex-1">
           <p class="truncate font-mono text-sm">{incoming.host}:{incoming.port}</p>
-          <p class="truncate text-xs text-muted-foreground">Signed in as {incoming.username}</p>
+          <p class="truncate text-xs text-muted-foreground">
+            {$t('ui.mail.servers.signedInAs', { username: incoming.username })}
+          </p>
         </div>
         <Button
           variant="outline"
           size="sm"
-          aria-label={`${open === 'incoming' ? 'Close' : 'Details for'} incoming mail server`}
+          aria-label={open === 'incoming'
+            ? $t('ui.mail.servers.closeIncoming')
+            : $t('ui.mail.servers.detailsIncoming')}
           aria-expanded={open === 'incoming'}
           aria-controls="servers-incoming-details"
           onclick={() => toggle('incoming')}
         >
-          {open === 'incoming' ? 'Close' : 'Details'}
+          {open === 'incoming' ? $t('common.close') : $t('ui.mail.servers.details')}
         </Button>
       </div>
       {#if open === 'incoming'}
         <div class="space-y-3 px-6 pb-4" id="servers-incoming-details">
           <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
-            <dt class="text-muted-foreground">Server</dt>
+            <dt class="text-muted-foreground">{$t('ui.mail.servers.server')}</dt>
             <dd class="break-all">{incoming.host}</dd>
-            <dt class="text-muted-foreground">Port</dt>
+            <dt class="text-muted-foreground">{$t('login.port')}</dt>
             <dd>{incoming.port}</dd>
-            <dt class="text-muted-foreground">Security</dt>
+            <dt class="text-muted-foreground">{$t('login.security')}</dt>
             <dd>{incoming.security === 'starttls' ? 'STARTTLS' : 'SSL/TLS'}</dd>
-            <dt class="text-muted-foreground">Username</dt>
+            <dt class="text-muted-foreground">{$t('ui.mail.servers.username')}</dt>
             <dd class="break-all">{incoming.username}</dd>
-            <dt class="text-muted-foreground">Sign-in</dt>
-            <dd>{incoming.auth === 'xoauth2' ? "The provider's sign-in page" : 'Password'}</dd>
+            <dt class="text-muted-foreground">{$t('ui.mail.servers.signIn')}</dt>
+            <dd>
+              {incoming.auth === 'xoauth2'
+                ? $t('ui.mail.servers.providerSignInPage')
+                : $t('login.password')}
+            </dd>
             {#if incoming.trustedCert}
-              <dt class="text-muted-foreground">Certificate</dt>
+              <dt class="text-muted-foreground">{$t('mail.diagnose.certificate')}</dt>
               <dd class="break-all font-mono text-xs" data-testid="servers-incoming-cert">
-                Trusted by you: SHA-256 {incoming.trustedCert}
+                {$t('ui.mail.servers.trustedByYou', { fingerprint: incoming.trustedCert })}
               </dd>
             {/if}
           </dl>
           <p class="text-sm text-muted-foreground">
-            When the password changes, the mailbox asks for the new one; you do not need to sign
-            out. To use another server or username, sign out of this account under General and sign
-            in again. Settings and labels for this account are kept on this device. Filters are kept
-            on the server, where it offers them.
+            {$t('ui.mail.servers.passwordHelp')}
           </p>
         </div>
       {/if}
@@ -239,40 +303,58 @@
               {statusText(item)}
             </p>
           </div>
+          {#if offersOAuth(kind) && item.state !== 'done' && open !== kind}
+            <Button
+              size="sm"
+              data-testid={`servers-${kind}-oauth`}
+              disabled={busy !== ''}
+              onclick={() => signInForDav(kind)}
+            >
+              {busy === kind
+                ? $t('ui.mail.servers.waitingBrowser')
+                : $t('login.signInWith', {
+                    provider: OAUTH_SERVERS[oauthProvider as OAuthProvider].label,
+                  })}
+            </Button>
+          {/if}
           {#if item.state === 'found' && open !== kind}
             <Button
               size="sm"
-              aria-label={`Turn on ${ROWS[kind].label.toLowerCase()} at ${hostText(item)}`}
+              aria-label={$t('ui.mail.servers.turnOnAt', {
+                kind: ROWS[kind].kind,
+                host: hostText(item),
+              })}
               disabled={busy !== ''}
               onclick={() => turnOn(kind)}
             >
-              {busy === kind ? 'Turning on…' : 'Turn on'}
+              {busy === kind ? $t('ui.mail.servers.turningOn') : $t('ui.mail.servers.turnOn')}
             </Button>
           {/if}
           <Button
             variant="outline"
             size="sm"
             disabled={item.state === 'checking' || busy === kind}
-            aria-label={`${
+            aria-label={$t(
               open === kind
-                ? 'Close'
+                ? 'ui.mail.servers.closeServer'
                 : item.state === 'done'
-                  ? 'Change'
+                  ? 'ui.mail.servers.changeServer'
                   : item.state === 'failed'
-                    ? 'Fix'
-                    : 'Set up'
-            } ${ROWS[kind].label.toLowerCase()} server`}
+                    ? 'ui.mail.servers.fixServer'
+                    : 'ui.mail.servers.setUpServer',
+              { kind: ROWS[kind].kind },
+            )}
             aria-expanded={open === kind}
             aria-controls={`servers-${kind}-details`}
             onclick={() => toggle(kind)}
           >
             {open === kind
-              ? 'Close'
+              ? $t('common.close')
               : item.state === 'done'
-                ? 'Change'
+                ? $t('common.change')
                 : item.state === 'failed'
-                  ? 'Fix'
-                  : 'Set up'}
+                  ? $t('ui.mail.servers.fix')
+                  : $t('ui.mail.servers.setUp')}
           </Button>
         </div>
         {#if open === kind}
@@ -302,11 +384,10 @@
     {#if missing.length}
       <div class="flex flex-wrap items-center gap-3 px-6 py-3">
         <Button variant="outline" size="sm" disabled={busy !== ''} onclick={lookUp}>
-          {busy === 'lookup' ? 'Looking up…' : 'Look up servers'}
+          {busy === 'lookup' ? $t('ui.mail.servers.lookingUp') : $t('ui.mail.servers.lookUp')}
         </Button>
         <p class="min-w-0 flex-1 text-xs text-muted-foreground" role="status">
-          {lookupNote ||
-            "Asks your domain's DNS records and settings file, and Thunderbird's public directory, which is sent your domain only."}
+          {lookupNote || $t('ui.mail.servers.lookUpHelp')}
         </p>
       </div>
     {/if}

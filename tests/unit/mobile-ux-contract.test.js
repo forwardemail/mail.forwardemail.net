@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { withEnglish } from './helpers/with-english.js';
 
-const readSource = (relativePath) => readFileSync(path.join(process.cwd(), relativePath), 'utf8');
+const readSource = (relativePath) =>
+  withEnglish(readFileSync(path.join(process.cwd(), relativePath), 'utf8'));
 
 describe('mobile viewport stability contract', () => {
   it('locks the mobile viewport width and disables accidental page scaling', () => {

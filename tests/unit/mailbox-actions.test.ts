@@ -160,9 +160,15 @@ vi.mock('../../src/utils/sync-helpers', () => ({
   getMessageApiId: vi.fn((m: { id?: string; apiId?: string }) => m?.apiId ?? m?.id ?? null),
 }));
 
-vi.mock('../../src/utils/i18n', () => ({
-  i18n: { getFormattingLocale: () => 'en-US' },
-}));
+vi.mock('../../src/utils/i18n', async () => {
+  // English, as the app shows it
+  const en = (await import('../../src/locales/en.json')).default as Record<string, unknown>;
+  const t = (key: string, params: Record<string, unknown> = {}) =>
+    String(
+      key.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown>)?.[k], en) ?? key,
+    ).replace(/\{(\w+)\}/g, (m, n) => (n in params ? String(params[n]) : m));
+  return { i18n: { getFormattingLocale: () => 'en-US', t } };
+});
 
 vi.mock('../../src/utils/labels.js', () => ({
   LABEL_PALETTE: ['#fff'],

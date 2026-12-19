@@ -19,6 +19,7 @@ import { requireMailBackend } from '../backends';
 import { imapSettingsFor } from '../backends/imap-account';
 import { mailCommand } from '../backends/imap-engine';
 import { Local } from '../utils/storage';
+import { i18n } from '../utils/i18n';
 import { getAuthHeaderForAccount } from '../utils/auth';
 import { canonicalizeLabelKeyword } from '../utils/labels';
 import { extractAddressList, normalizeEmail, recipientsToList } from '../utils/address';
@@ -82,12 +83,16 @@ export const managedScriptUnreadable: Writable<boolean> = writable(false);
 const errorMessage = (err: unknown): string => {
   if ((err as { kind?: unknown })?.kind === 'conflict') {
     // A mail server runs one filter script at a time (ManageSieve).
-    return `${(err as { message?: string }).message || 'Another filter script is running on this server'}. A server runs one script at a time, so saving here would stop that one. Turn it off in the app that made it, then save again.`;
+    return i18n.t('ui.messages.filtersStore.conflict', {
+      reason:
+        (err as { message?: string }).message ||
+        i18n.t('ui.messages.filtersStore.anotherScriptRunning'),
+    });
   }
   const raw =
     (err as { message?: string })?.message ||
     (err as { error?: string })?.error ||
-    'Something went wrong';
+    i18n.t('ui.messages.filtersStore.somethingWentWrong');
   return String(raw);
 };
 
@@ -234,18 +239,18 @@ export interface ApplyExistingOptions {
  */
 export function existingFilterUnsupportedReason(rule: FilterRule | null | undefined): string {
   if (!rule) return '';
-  if (rule.enabled === false) return 'Turn this filter on first.';
+  if (rule.enabled === false) return i18n.t('ui.messages.filtersStore.turnOnFirst');
   if (rule.actions?.delete || rule.actions?.redirect) {
-    return 'Delete and forward apply to new mail only.';
+    return i18n.t('ui.messages.filtersStore.newMailOnly');
   }
   const conditions = (rule.conditions || []).filter((c) => c.value?.trim());
   if (conditions.some((c) => c.field === 'body' && c.op !== 'contains')) {
-    return 'For existing mail, a Body condition can only use "contains".';
+    return i18n.t('ui.messages.filtersStore.bodyContainsOnly');
   }
-  if (!conditions.length) return 'Add a condition first.';
+  if (!conditions.length) return i18n.t('ui.messages.filtersStore.addConditionFirst');
   const a = rule.actions || {};
   if (!a.fileinto && !a.label && !a.markRead && !a.star) {
-    return 'Choose a folder, label, mark read or star first.';
+    return i18n.t('ui.messages.filtersStore.chooseActionFirst');
   }
   return '';
 }
@@ -393,7 +398,7 @@ export async function applyFilterToExisting(
 
   const activeAccount = () => (Local.get('email') || '') === account;
   if (!account || !activeAccount()) {
-    return finish({ error: 'Switch to this account to apply the filter to its mail.' });
+    return finish({ error: i18n.t('ui.messages.filtersStore.switchToApply') });
   }
 
   const conditions = rule.conditions.filter((c) => c.value?.trim());
@@ -443,7 +448,7 @@ export async function applyFilterToExisting(
 
     // Checked before every change: the mailbox actions act on whichever
     // account is active when they run.
-    const switched = new Error('You switched accounts, so the rest was not changed.');
+    const switched = new Error(i18n.t('ui.messages.filtersStore.switchedAccounts'));
     const stillThisAccount = () => {
       if (signal?.aborted) throw cancelledError();
       if (!activeAccount()) throw switched;
@@ -548,8 +553,7 @@ async function fetchServerState(
   return { scripts, managed, content: detail?.content || '' };
 }
 
-const CHANGED_ELSEWHERE =
-  'Filters were changed on another device or on the website, so they have been reloaded. Make your changes again and save.';
+const changedElsewhere = () => i18n.t('ui.messages.filtersStore.changedElsewhere');
 
 export async function loadFilters(): Promise<void> {
   const account = Local.get('email') || '';
@@ -629,9 +633,7 @@ async function changedSinceLoad(account: string): Promise<boolean> {
  */
 export async function saveFilters(rules: FilterRule[]): Promise<boolean> {
   if (get(managedScriptUnreadable)) {
-    filtersError.set(
-      'This account has a filter script that was edited outside the app. Delete or rename it before saving filters here.',
-    );
+    filtersError.set(i18n.t('ui.messages.filtersStore.editedOutside'));
     return false;
   }
 
@@ -644,7 +646,7 @@ export async function saveFilters(rules: FilterRule[]): Promise<boolean> {
     const content = rulesToSieve(rules, await dialectFor(account, rules));
     if (await changedSinceLoad(account)) {
       await loadFilters();
-      filtersError.set(CHANGED_ELSEWHERE);
+      filtersError.set(changedElsewhere());
       return false;
     }
 
@@ -711,7 +713,7 @@ export async function deleteAllFilters(): Promise<boolean> {
   try {
     if (await changedSinceLoad(account)) {
       await loadFilters();
-      filtersError.set(CHANGED_ELSEWHERE);
+      filtersError.set(changedElsewhere());
       return false;
     }
     if (onOwnServer(account)) {
@@ -803,32 +805,31 @@ export async function blockSender(address: string, junkFolder: string): Promise<
     .trim()
     .toLowerCase();
   if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(target)) {
-    return { ok: false, message: 'This sender has no address that can be blocked.' };
+    return { ok: false, message: i18n.t('ui.messages.filtersStore.noBlockableAddress') };
   }
-  if (!junkFolder) return { ok: false, message: 'No junk folder is set up for this account.' };
+  if (!junkFolder) return { ok: false, message: i18n.t('ui.messages.filtersStore.noJunkFolder') };
 
   await loadFilters();
   const blocked = get(filtersBlocked);
   if (blocked === 'imap') {
-    return { ok: false, message: 'Filters need IMAP turned on for this alias.' };
+    return { ok: false, message: i18n.t('ui.messages.filtersStore.needImap') };
   }
   if (blocked === 'catchall') {
-    return { ok: false, message: 'Filters are not available when signed in with a catch-all.' };
+    return { ok: false, message: i18n.t('ui.messages.filtersStore.notWithCatchAll') };
   }
   const loadError = get(filtersError);
   if (loadError) return { ok: false, message: loadError };
   if (get(managedScriptUnreadable)) {
     return {
       ok: false,
-      message:
-        'This account has a filter script that was edited outside the app, so blocking cannot be added to it.',
+      message: i18n.t('ui.messages.filtersStore.editedOutsideBlock'),
     };
   }
   const activeForeign = get(foreignScripts).find((s) => s.is_active);
   if (activeForeign) {
     return {
       ok: false,
-      message: `Your filter script "${activeForeign.name}" is active. Blocking here would turn it off, so add the rule to that script instead.`,
+      message: i18n.t('ui.messages.filtersStore.foreignScriptActive', { name: activeForeign.name }),
     };
   }
 
@@ -836,14 +837,17 @@ export async function blockSender(address: string, junkFolder: string): Promise<
   if (rules.some((rule) => isBlockRuleFor(rule, target))) return { ok: true, already: true };
 
   const rule = createRule({
-    name: `Block ${target}`,
+    name: i18n.t('ui.utils.filtersStore.blockRuleName', { address: target }),
     match: 'any',
     conditions: blockConditions(target),
     actions: { fileinto: junkFolder, stop: true },
   });
   const saved = await saveFilters([rule, ...rules]);
   if (!saved) {
-    return { ok: false, message: get(filtersError) || 'Could not save the filter.' };
+    return {
+      ok: false,
+      message: get(filtersError) || i18n.t('ui.messages.filtersStore.couldNotSave'),
+    };
   }
   return { ok: true, already: false };
 }

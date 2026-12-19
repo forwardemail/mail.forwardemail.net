@@ -393,6 +393,8 @@ const localeStore = writable('en');
 
 // Export singleton instance
 export const i18n = new I18n();
+// For modules that must not import this one (see utils/device-sync/text.ts)
+globalThis.__feTranslate = (key, params) => i18n.t(key, params);
 
 /** The language on screen, as a store. */
 export const locale = { subscribe: localeStore.subscribe };

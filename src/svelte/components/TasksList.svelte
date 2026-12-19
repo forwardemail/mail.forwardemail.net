@@ -2,6 +2,7 @@
   import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
   import Clock from '@lucide/svelte/icons/clock';
   import Check from '@lucide/svelte/icons/check';
+  import { t } from '../../utils/i18n';
 
   type Task = Record<string, unknown>;
 
@@ -29,11 +30,11 @@
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const due = new Date(d.getFullYear(), d.getMonth(), d.getDate());
     const diffDays = Math.round((due.getTime() - today.getTime()) / 86400000);
-    if (diffDays === 0) return 'Today';
-    if (diffDays === 1) return 'Tomorrow';
-    if (diffDays === -1) return 'Yesterday';
-    if (diffDays < 0) return `${-diffDays} days ago`;
-    if (diffDays <= 7) return `In ${diffDays} days`;
+    if (diffDays === 0) return $t('time.today');
+    if (diffDays === 1) return $t('ui.tasks.due.tomorrow');
+    if (diffDays === -1) return $t('time.yesterday');
+    if (diffDays < 0) return $t('ui.tasks.due.daysAgo', { count: -diffDays });
+    if (diffDays <= 7) return $t('ui.tasks.due.inDays', { count: diffDays });
     const sameYear = due.getFullYear() === today.getFullYear();
     return d.toLocaleDateString(undefined, {
       month: 'short',
@@ -50,14 +51,14 @@
   };
 
   const taskTitle = (task: Task): string =>
-    (task.title as string) || (task.summary as string) || 'Untitled task';
+    (task.title as string) || (task.summary as string) || $t('ui.tasks.untitled');
 </script>
 
 {#if tasks.length === 0}
   <div class="flex flex-col items-center justify-center h-64 text-muted-foreground gap-2">
     <CheckCircle2 class="h-10 w-10 opacity-40" />
-    <p class="text-sm">No tasks</p>
-    <p class="text-xs">Tasks (VTODO) from your calendars will appear here.</p>
+    <p class="text-sm">{$t('ui.tasks.empty')}</p>
+    <p class="text-xs">{$t('ui.tasks.emptyHint')}</p>
   </div>
 {:else}
   <div class="flex flex-col gap-1">
@@ -84,7 +85,7 @@
             {completed
             ? 'border-primary bg-primary text-primary-foreground'
             : 'border-muted-foreground/50 bg-transparent hover:border-foreground'}"
-          aria-label={completed ? 'Mark task incomplete' : 'Mark task complete'}
+          aria-label={completed ? $t('ui.tasks.markIncomplete') : $t('ui.tasks.markComplete')}
           aria-pressed={completed}
           onclick={(e) => {
             e.stopPropagation();

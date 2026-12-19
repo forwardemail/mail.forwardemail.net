@@ -335,6 +335,7 @@ pub(super) async fn dispatch(
                 get!("folder"),
                 get!("flags"),
                 get!("message"),
+                arg::<Option<i64>>(a, "received")?,
             ))
             .await?,
         ),

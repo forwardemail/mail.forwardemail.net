@@ -9,6 +9,7 @@
     setCloseToTray,
     setStartAtLogin,
   } from '../../utils/background-running';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     onToast?: (message: string, type: string) => void;
@@ -37,10 +38,10 @@
     saving = true;
     try {
       startAtLogin = await setStartAtLogin(next);
-      if (startAtLogin !== next) onToast?.('The system did not accept the change', 'error');
+      if (startAtLogin !== next) onToast?.($t('ui.cards.background.notAccepted'), 'error');
     } catch {
       startAtLogin = await getStartAtLogin();
-      onToast?.('Could not change whether the app starts with the computer', 'error');
+      onToast?.($t('ui.cards.background.startAtLoginFailed'), 'error');
     } finally {
       saving = false;
     }
@@ -50,9 +51,9 @@
 {#if supported}
   <Card.Root data-testid="background-settings">
     <Card.Header>
-      <Card.Title>Running in the background</Card.Title>
+      <Card.Title>{$t('ui.cards.background.title')}</Card.Title>
       <Card.Description>
-        New mail, reminders and scheduled messages only work while the app is running.
+        {$t('ui.cards.background.description')}
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
@@ -62,11 +63,10 @@
           onCheckedChange={(value) => changeCloseToTray(value === true)}
           data-testid="close-to-tray"
         />
-        <span>Keep running when the window is closed</span>
+        <span>{$t('ui.cards.background.closeToTray')}</span>
       </label>
       <p class="text-sm text-muted-foreground">
-        The app stays in the system tray or menu bar. Use Quit there, or in the menu, to stop it.
-        When this is off, closing the window quits the app.
+        {$t('ui.cards.background.closeToTrayHelp')}
       </p>
       {#if startAtLogin !== null}
         <label class="flex items-center gap-3">
@@ -76,10 +76,10 @@
             onCheckedChange={(value) => changeStartAtLogin(value === true)}
             data-testid="start-at-login"
           />
-          <span>Start when I sign in to this computer</span>
+          <span>{$t('ui.cards.background.startAtLogin')}</span>
         </label>
         <p class="text-sm text-muted-foreground">
-          It starts in the tray, without opening a window.
+          {$t('ui.cards.background.startAtLoginHelp')}
         </p>
       {/if}
     </Card.Content>

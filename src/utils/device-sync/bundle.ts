@@ -8,6 +8,7 @@
  * what actually lands on disk cannot drift apart.
  */
 import { db } from '../db';
+import { i18n } from '../i18n';
 import { Accounts, Local } from '../storage.js';
 import { readPgpKeys, readPgpPassphrases } from '../pgp-local';
 import { sameAccount } from '../account-scope';
@@ -214,7 +215,10 @@ async function collectEntry(
       // Reached when the App Lock vault is locked: the credential read comes
       // back empty and a bundle that silently omits sign-in would look like it
       // worked right up until the phone could not fetch mail.
-      throw new DeviceSyncError('BAD_KEY', `No sign-in credentials available for ${account}`);
+      throw new DeviceSyncError(
+        'BAD_KEY',
+        i18n.t('ui.utils.deviceSync.noCredentials', { account }),
+      );
     }
     // An account that uses its provider's sign-in page sends its keys and
     // settings only. The other device signs in on that page itself.
@@ -240,7 +244,8 @@ async function collectEntry(
 export async function collectBundle(options: CollectBundleOptions): Promise<DeviceSyncBundle> {
   const { include, source } = options;
   const accounts = (options.accounts ?? [options.account ?? '']).filter(Boolean);
-  if (accounts.length === 0) throw new DeviceSyncError('BAD_FORMAT', 'No account to share');
+  if (accounts.length === 0)
+    throw new DeviceSyncError('BAD_FORMAT', i18n.t('ui.utils.deviceSync.noAccount'));
 
   const now = options.now ?? Date.now();
   const iat = Math.floor(now / 1000);
@@ -375,9 +380,9 @@ export function planImport(
 
       // Same name, different key material. Keep both rather than silently
       // dropping one - losing a private key is unrecoverable.
-      let name = incoming.name || 'Imported key';
+      let name = incoming.name || i18n.t('ui.utils.deviceSync.importedKey');
       if (takenNames.has(name)) {
-        const base = `${name} (imported)`;
+        const base = i18n.t('ui.utils.deviceSync.importedCopy', { name });
         let candidate = base;
         let counter = 2;
         while (takenNames.has(candidate)) {
@@ -473,17 +478,14 @@ export async function applyPlan(
   if (plan.account?.isNew && bundle.account) {
     const credentials = accountCredentials(bundle.account);
     if (!credentials) {
-      throw new DeviceSyncError('BAD_FORMAT', 'The server settings in the code are incomplete.');
+      throw new DeviceSyncError('BAD_FORMAT', i18n.t('ui.utils.deviceSync.incompleteSettings'));
     }
     const ok = Accounts.add(bundle.account.email, credentials, options.staySignedIn !== false);
     // Accounts.add refuses while the vault is locked rather than clobbering the
     // encrypted account list. Surfacing that is the difference between "unlock
     // and scan again" and a pairing that looked fine and did nothing.
     if (!ok) {
-      throw new DeviceSyncError(
-        'BAD_KEY',
-        'Could not save the account. Unlock the app first, then scan again.',
-      );
+      throw new DeviceSyncError('BAD_KEY', i18n.t('ui.utils.deviceSync.unlockToSave'));
     }
     if (options.activate) {
       Accounts.setActive(bundle.account.email);
@@ -583,15 +585,15 @@ export async function planBundleImport(
 
     if (!current.knownAccount) {
       if (!entry.account) {
-        skip('The code does not carry its sign-in. Sign in to it on this device, then scan again.');
+        skip(i18n.t('ui.utils.deviceSync.noSignIn'));
         continue;
       }
       if (!accountCredentials(entry.account)) {
-        skip('The sign-in in the code is incomplete.');
+        skip(i18n.t('ui.utils.deviceSync.incompleteSignIn'));
         continue;
       }
       if (imap && options.imapSupported === false) {
-        skip('This device cannot sign in to other email providers yet.');
+        skip(i18n.t('ui.utils.deviceSync.noOtherProviders'));
         continue;
       }
     }
@@ -640,7 +642,9 @@ export async function applyBundleImport(
         ok: false,
         added: false,
         error:
-          cause instanceof DeviceSyncError ? cause.message : 'This account could not be saved.',
+          cause instanceof DeviceSyncError
+            ? cause.message
+            : i18n.t('ui.utils.deviceSync.accountNotSaved'),
       });
     }
   }

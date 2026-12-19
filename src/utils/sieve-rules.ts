@@ -15,6 +15,7 @@
  * hand-written rules.
  */
 import { normalizeEmail } from './address';
+import { i18n } from './i18n';
 
 export type ConditionField = 'from' | 'to' | 'cc' | 'subject' | 'body' | 'any';
 export type ConditionOp = 'contains' | 'is' | 'not_contains';
@@ -346,23 +347,46 @@ export function createRule(partial: Partial<FilterRule> = {}): FilterRule {
   };
 }
 
-/** One-line plain-English summary of a rule, for the list view. */
-export function describeRule(rule: FilterRule): string {
+type Translate = (key: string, params?: Record<string, unknown>) => string;
+
+/**
+ * One-line summary of a rule, for the list view, in the interface language.
+ * A component passes `$t` so the line is drawn again when the language changes.
+ */
+export function describeRule(
+  rule: FilterRule,
+  translate: Translate = (key, params) => i18n.t(key, params),
+): string {
+  const tr = (key: string, params?: Record<string, unknown>) =>
+    translate(`ui.utils.sieveRules.${key}`, params);
   const conditions = (rule.conditions || [])
     .filter((c) => (c.value || '').trim())
-    .map((c) => `${CONDITION_FIELD_LABELS[c.field]} ${CONDITION_OP_LABELS[c.op]} "${c.value}"`);
-  const joiner = rule.match === 'any' ? ' or ' : ' and ';
-  const when = conditions.length ? conditions.join(joiner) : 'Anything';
+    .map((c) =>
+      tr('condition', {
+        field: translate(`ui.cards.filters.fields.${c.field}`),
+        op: translate(`ui.cards.filters.ops.${c.op}`),
+        value: c.value,
+      }),
+    );
+  const joiner = rule.match === 'any' ? 'orJoin' : 'andJoin';
+  const when = conditions.length
+    ? conditions.reduce((first, next) => tr(joiner, { first, next }))
+    : tr('anything');
 
   const a = rule.actions || {};
   const actions: string[] = [];
-  if (a.fileinto) actions.push(`move to ${a.fileinto}`);
-  if (a.label) actions.push(`label ${a.label}`);
-  if (a.markRead) actions.push('mark read');
-  if (a.star) actions.push('star');
-  if (a.redirect) actions.push(`forward to ${a.redirect}`);
-  if (a.delete) actions.push('delete');
-  if (a.stop) actions.push('stop processing');
+  if (a.fileinto) actions.push(tr('moveTo', { folder: a.fileinto }));
+  if (a.label) actions.push(tr('label', { label: a.label }));
+  if (a.markRead) actions.push(tr('markRead'));
+  if (a.star) actions.push(tr('star'));
+  if (a.redirect) actions.push(tr('forwardTo', { address: a.redirect }));
+  if (a.delete) actions.push(tr('delete'));
+  if (a.stop) actions.push(tr('stopProcessing'));
 
-  return `${when} → ${actions.length ? actions.join(', ') : 'do nothing'}`;
+  return tr('summary', {
+    when,
+    actions: actions.length
+      ? actions.reduce((first, next) => tr('actionJoin', { first, next }))
+      : tr('doNothing'),
+  });
 }

@@ -17,6 +17,7 @@ import { hasMorePages } from '../utils/pagination.js';
 import { isDemoBlockedError, isDemoMode } from '../utils/demo-mode';
 import { db } from '../utils/db';
 import { Local } from '../utils/storage';
+import { i18n } from '../utils/i18n';
 import { searchStore } from './searchStore';
 import { cacheManager } from '../utils/cache-manager';
 import { normalizeSubject, parseReferences } from '../utils/threading';
@@ -36,6 +37,7 @@ import { memoize } from '../utils/store-utils.ts';
 import { getEffectiveSettingValue } from './settingsStore';
 import { normalizeReaderAdvance } from '../utils/reader-advance';
 import { sortMessages, normalizeSortDate, getMessageUidValue } from '../utils/message-sort.ts';
+import { compareBy, normalizeSortOrder } from '../utils/sort-order';
 import { decodeMimeHeader } from '../utils/mime-utils.js';
 import { validateFolderName } from '../utils/folder-validation.ts';
 import { detectJunkFolder } from '../utils/junk-folder';
@@ -70,6 +72,7 @@ import {
   sidebarOpen,
   showFilters,
   sortOrder,
+  SORT_ORDER_KEY,
   query,
   unreadOnly,
   hasAttachmentsOnly,
@@ -550,7 +553,7 @@ const createMailboxStore = () => {
 
   const refreshReplyTargets = async ({ account: overrideAccount, force = false } = {}) => {
     const account = overrideAccount || Local.get('email') || 'default';
-    const sentFolder = getSentFolderPath();
+    const sentFolder = getKnownSentFolderPath(account);
     if (!sentFolder) return;
     const now = Date.now();
     const state = replyIndexState.get(account) || { at: 0, folder: '' };
@@ -667,7 +670,7 @@ const createMailboxStore = () => {
     } catch (err) {
       console.error('[mailboxStore] search failed', err);
       const toasts = get(toastsRef);
-      toasts?.show?.('Search failed. Please try again.', 'error');
+      toasts?.show?.(i18n.t('ui.messages.mailboxStore.searchFailed'), 'error');
     } finally {
       if (generation === searchMessagesGeneration) searching.set(false);
     }
@@ -1386,7 +1389,81 @@ const createMailboxStore = () => {
   // whether the cached page was used that way, as soon as that is known and
   // before any request; a caller that wants to know on every path also has to
   // treat the returned promise settling as false.
+  /**
+   * A list sorted by anything but date (a column of the table view, or the
+   * sort menu) covers the whole folder: its rows come from the local cache,
+   * which the db worker sorts, the pages read so far at once. The server
+   * lists newest first and nothing else, so its page alone would only sort
+   * the newest messages. The cache holds the folder as far as the sync has
+   * reached (the open folder's history is fetched first). Filtered lists and
+   * searches are the server's answer, and stay as it gave them.
+   */
+  const showWholeFolderSorted = async () => {
+    const order = get(sortOrder);
+    const account = Local.get('email') || 'default';
+    const folder = get(selectedFolder);
+    const isBasicQuery =
+      !(get(query) || '').trim() &&
+      !get(unreadOnly) &&
+      !get(hasAttachmentsOnly) &&
+      !get(starredOnly);
+    if (order === 'newest' || order === 'oldest' || !isBasicQuery || isDemoMode() || !folder)
+      return;
+    const currentPage = get(page);
+    const limit = getLimit();
+    if (typeof db.messages.sortedPage !== 'function') return;
+    const wanted = Math.max(1, currentPage) * limit;
+    let rows: Array<Record<string, unknown>>;
+    try {
+      rows = (await withDeadline(
+        db.messages.sortedPage('[account+folder]', [account, folder], {
+          order,
+          offset: 0,
+          limit: wanted + 1,
+        }),
+        CACHE_READ_DEADLINE_MS,
+        'sorted folder read',
+      )) as Array<Record<string, unknown>>;
+    } catch {
+      return; // the server's page stays on screen
+    }
+    // Still the list on screen?
+    if (
+      (Local.get('email') || 'default') !== account ||
+      !sameFolderPath(get(selectedFolder), folder) ||
+      get(sortOrder) !== order ||
+      !rows?.length
+    ) {
+      return;
+    }
+    const shown = rows.slice(0, wanted).map((msg) => {
+      const subject = decodeMimeHeader(
+        (msg.subject as string) || (msg.Subject as string) || '(No subject)',
+      );
+      return {
+        ...msg,
+        subject,
+        normalizedSubject: msg.normalizedSubject || normalizeSubjectMemoized(subject),
+        is_starred:
+          msg.is_starred ??
+          (Array.isArray(msg.flags) ? (msg.flags as string[]).includes('\\Flagged') : false),
+      };
+    });
+    messages.set(shown as never);
+    if (rows.length > wanted) hasNextPage.set(true);
+  };
+
+  // Every list load, then the whole folder in the sort order when that is
+  // not by date (showWholeFolderSorted).
   const loadMessages = async (
+    options: { refresh?: boolean; preferCache?: boolean; onFresh?: (fresh: boolean) => void } = {},
+  ) => {
+    const result = await loadMessageList(options);
+    await showWholeFolderSorted();
+    return result;
+  };
+
+  const loadMessageList = async (
     options: { refresh?: boolean; preferCache?: boolean; onFresh?: (fresh: boolean) => void } = {},
   ) => {
     const refresh = options?.refresh === true;
@@ -1985,10 +2062,18 @@ const createMailboxStore = () => {
       // branch above already short-circuits that case to guard against a flaky
       // API returning [] for a non-empty folder. A filtered query returns a
       // subset of the folder, so its absence proves nothing: prune only when
-      // the query is unfiltered.
+      // the query is unfiltered. Only by date, too: sorted by subject or
+      // sender, the cached first page and the server's need not agree (the
+      // server may not sort by that field, or collates differently), so a row
+      // missing from the server's page is no sign it is gone.
       const pruneCandidates = headRefresh && headMerge ? removedRows : cachedPage;
+      const dateOrder = currentSort === 'newest' || currentSort === 'oldest';
       const shouldPrune =
-        !shouldAppend && isBasicQuery && pruneCandidates.length > 0 && merged.length > 0;
+        !shouldAppend &&
+        isBasicQuery &&
+        dateOrder &&
+        pruneCandidates.length > 0 &&
+        merged.length > 0;
 
       if (!isStaleRequest) {
         let nextMessages =
@@ -2126,7 +2211,7 @@ const createMailboxStore = () => {
         // opened. After the list has loaded, so it never delays it.
         cacheSentRecipients({
           account,
-          sentFolder: getSentFolderPath(),
+          sentFolder: getKnownSentFolderPath(account),
           skipIds: getPendingDeleteIds().map(String),
         }).catch(() => {});
       }
@@ -2137,10 +2222,7 @@ const createMailboxStore = () => {
           console.error('[mailboxStore] Quota check failed:', err);
           const toasts = get(toastsRef);
           if (err.name === 'QuotaExceededError' || err.message?.includes('quota')) {
-            toasts?.show?.(
-              'Storage full. Some emails may not be cached. Please clear old emails.',
-              'warning',
-            );
+            toasts?.show?.(i18n.t('ui.messages.mailboxStore.storageFull'), 'warning');
           }
         });
       }, 0);
@@ -2191,7 +2273,7 @@ const createMailboxStore = () => {
         tracer.end({ status: 'stale_request_error' });
         return;
       }
-      error.set(err?.message || 'Unable to load messages.');
+      error.set(err?.message || i18n.t('errors.loadMessages'));
       loading.set(false);
       // Resolve (not reject) the dedup promise to avoid unhandled rejections
       // from concurrent callers — the error is already set in the store.
@@ -2869,6 +2951,20 @@ const createMailboxStore = () => {
     return match?.path || 'Sent';
   };
 
+  /**
+   * The Sent folder to read from the server, or null while it is not known:
+   * the folders of the account on screen are not loaded yet (getSentFolderPath
+   * then guesses "Sent"), or the path is not among them. Asking a server for a
+   * folder it does not have failed with "Unknown Mailbox" (Gmail keeps Sent
+   * at "[Gmail]/Sent Mail").
+   */
+  const getKnownSentFolderPath = (account?: string | null): string | null => {
+    if (account && account !== (Local.get('email') || 'default')) return null;
+    const path = getSentFolderPath();
+    const list = get(folders) || [];
+    return list.some((f) => f.path === path) ? path : null;
+  };
+
   // Surface a just-sent message in Sent immediately, without waiting for the
   // backend indexer (10-30s) to make it queryable. `raw` is the MessageCreate
   // response merged with the compose payload (id + envelope fields). We
@@ -2972,7 +3068,7 @@ const createMailboxStore = () => {
     if (!msg?.id) return;
     const target = getArchiveFolderPath();
     if (!target) return;
-    return moveMessage(msg, target, { stayInFolder: true, demoAction: 'Archive' });
+    return moveMessage(msg, target, { stayInFolder: true, demoAction: i18n.t('actions.archive') });
   };
 
   const deleteMessage = async (msg, { permanent = false } = {}) => {
@@ -2992,7 +3088,7 @@ const createMailboxStore = () => {
       if (trashPath) {
         return moveMessage(msg, trashPath, {
           stayInFolder: true,
-          demoAction: 'Delete message',
+          demoAction: i18n.t('ui.messages.demo.actions.MessageDelete'),
         });
       }
     }
@@ -3107,7 +3203,7 @@ const createMailboxStore = () => {
       let moveResults = { success: 0, failed: 0 };
       if (notInTrash.length) {
         moveResults = await bulkMoveMessages(notInTrash, trashPath, {
-          demoAction: 'Delete message',
+          demoAction: i18n.t('ui.messages.demo.actions.MessageDelete'),
         });
       }
 
@@ -3326,7 +3422,12 @@ const createMailboxStore = () => {
   const moveMessage = async (
     msg,
     targetOverride,
-    { stayInFolder = true, allowFromSent = false, demoAction = 'Move', offerUndo = true } = {},
+    {
+      stayInFolder = true,
+      allowFromSent = false,
+      demoAction = i18n.t('actions.move'),
+      offerUndo = true,
+    } = {},
   ) => {
     const apiId = getMessageApiId(msg);
     if (!apiId) return { success: false };
@@ -3343,7 +3444,7 @@ const createMailboxStore = () => {
         const trashUpper = (trashPath || '').toUpperCase();
         if (target.toUpperCase() !== trashUpper) {
           const toasts = get(toastsRef);
-          toasts?.show?.('Cannot move messages from Sent folder', 'info');
+          toasts?.show?.(i18n.t('ui.messages.mailboxStore.cannotMoveFromSent'), 'info');
           return { success: false };
         }
       }
@@ -3514,7 +3615,7 @@ const createMailboxStore = () => {
   const bulkMoveMessages = async (
     messagesToMove,
     target,
-    { demoAction = 'Move', offerUndo = true, queueFailed = true } = {},
+    { demoAction = i18n.t('actions.move'), offerUndo = true, queueFailed = true } = {},
   ) => {
     if (!target || !messagesToMove?.length) return { success: 0, failed: 0 };
 
@@ -3722,7 +3823,7 @@ const createMailboxStore = () => {
   const restoreMoved = async (batch: UndoBatch) => {
     const toasts = get(toastsRef);
     if ((Local.get('email') || 'default') !== batch.account) {
-      toasts?.show?.('Switch back to the account the messages are in to undo this', 'info');
+      toasts?.show?.(i18n.t('ui.messages.mailboxStore.switchBackToUndo'), 'info');
       return false;
     }
     const byFolder = new Map<string, Record<string, unknown>[]>();
@@ -3735,7 +3836,7 @@ const createMailboxStore = () => {
     let failed = 0;
     for (const [from, rows] of byFolder) {
       const result = await bulkMoveMessages(rows, from, {
-        demoAction: 'Undo',
+        demoAction: i18n.t('ui.messages.common.undo'),
         offerUndo: false,
         queueFailed: false,
       });
@@ -3746,12 +3847,17 @@ const createMailboxStore = () => {
     if (failed) {
       toasts?.show?.(
         restored
-          ? `Moved ${restored} back, ${failed} could not be moved`
-          : 'Could not undo the move',
+          ? i18n.t('ui.messages.mailboxStore.movedBackPartial', { count: restored, failed })
+          : i18n.t('ui.messages.mailboxStore.couldNotUndoMove'),
         'error',
       );
     } else if (restored) {
-      toasts?.show?.(restored === 1 ? 'Moved back' : `${restored} messages moved back`, 'info');
+      toasts?.show?.(
+        restored === 1
+          ? i18n.t('ui.messages.mailboxStore.movedBackOne')
+          : i18n.t('ui.messages.mailboxStore.movedBackMany', { count: restored }),
+        'info',
+      );
     }
     return restored > 0;
   };
@@ -3795,7 +3901,9 @@ const createMailboxStore = () => {
     const account = payload.account || Local.get('email') || 'default';
     const id = payload.internalId ?? payload.messageId;
     if (id == null) return;
-    const subjectLabel = payload.subject ? `"${payload.subject}"` : 'a message';
+    const subjectLabel = payload.subject
+      ? `"${payload.subject}"`
+      : i18n.t('ui.messages.mailboxStore.aMessage');
     const toasts = get(toastsRef);
 
     try {
@@ -3832,7 +3940,9 @@ const createMailboxStore = () => {
         }
 
         toasts?.show?.(
-          `Couldn't ${type === 'delete' ? 'delete' : 'move'} ${subjectLabel} (restored)`,
+          type === 'delete'
+            ? i18n.t('ui.messages.mailboxStore.couldNotDeleteRestored', { subject: subjectLabel })
+            : i18n.t('ui.messages.mailboxStore.couldNotMoveRestored', { subject: subjectLabel }),
           'error',
         );
         return;
@@ -3862,7 +3972,10 @@ const createMailboxStore = () => {
           if (type === 'toggleRead') void updateFolderUnreadCounts();
         }
 
-        toasts?.show?.(`Couldn't sync a change to ${subjectLabel} (reverted)`, 'error');
+        toasts?.show?.(
+          i18n.t('ui.messages.mailboxStore.couldNotSyncReverted', { subject: subjectLabel }),
+          'error',
+        );
       }
     } catch (err) {
       warn('revertFailedMutation failed', err);
@@ -3877,63 +3990,27 @@ const createMailboxStore = () => {
     if (!Array.isArray(list) || list.length === 0) return null;
     if (list.length === 1) return list[0];
 
-    const dateValue = (msg) => normalizeSortDate(msg?.dateMs ?? msg?.date ?? msg?.Date);
-    const compareByDate = (a, b, direction) => {
-      const aDate = dateValue(a);
-      const bDate = dateValue(b);
-      if (aDate !== bDate) return direction * (aDate - bDate);
-      const aUid = getMessageUidValue(a);
-      const bUid = getMessageUidValue(b);
-      if (aUid != null && bUid != null) return direction * (aUid - bUid);
-      if (aUid != null) return -1;
-      if (bUid != null) return 1;
-      return 0;
-    };
-
+    const compare = compareBy(
+      order,
+      (msg) => normalizeSortDate(msg?.dateMs ?? msg?.date ?? msg?.Date),
+      getMessageUidValue,
+    );
     let first = list[0];
     for (let i = 1; i < list.length; i++) {
-      const current = list[i];
-      let shouldReplace = false;
-
-      switch (order) {
-        case 'oldest':
-          shouldReplace = compareByDate(current, first, 1) < 0;
-          break;
-        case 'subject': {
-          const sub = (current.normalizedSubject || current.subject || '').localeCompare(
-            first.normalizedSubject || first.subject || '',
-            undefined,
-            { sensitivity: 'base' },
-          );
-          shouldReplace = sub < 0 || (sub === 0 && compareByDate(current, first, -1) < 0);
-          break;
-        }
-        case 'sender': {
-          const fromCmp = (current.normalizedFrom || current.from || '').localeCompare(
-            first.normalizedFrom || first.from || '',
-            undefined,
-            { sensitivity: 'base' },
-          );
-          shouldReplace = fromCmp < 0 || (fromCmp === 0 && compareByDate(current, first, -1) < 0);
-          break;
-        }
-        case 'newest':
-        default:
-          shouldReplace = compareByDate(current, first, -1) < 0;
-          break;
-      }
-
-      if (shouldReplace) {
-        first = current;
-      }
+      if (compare(list[i], first) < 0) first = list[i];
     }
     return first;
   }
 
   const changeSortOrder = (order) => {
-    const allowed = ['newest', 'oldest', 'subject', 'sender'];
-    const next = allowed.includes(order) ? order : 'newest';
+    const next = normalizeSortOrder(order);
     sortOrder.set(next);
+    try {
+      if (next === 'newest') localStorage.removeItem(SORT_ORDER_KEY);
+      else localStorage.setItem(SORT_ORDER_KEY, next);
+    } catch {
+      // Storage blocked: the order holds for this session.
+    }
     page.set(1);
     loadMessages({ preferCache: true });
   };
@@ -4049,7 +4126,7 @@ const createMailboxStore = () => {
 
     // Check if system folder
     if (isSystemFolder(oldPath)) {
-      throw new Error('Cannot rename system folders');
+      throw new Error(i18n.t('ui.messages.mailboxStore.cannotRenameSystemFolders'));
     }
 
     const account = Local.get('email') || 'default';
@@ -4063,7 +4140,7 @@ const createMailboxStore = () => {
       const folderList = get(folders);
       const folder = folderList.find((f) => f.path === oldPath);
       if (!folder?.id) {
-        throw new Error('Folder not found');
+        throw new Error(i18n.t('ui.messages.mailboxStore.folderNotFound'));
       }
 
       await requireMailBackend(account).renameFolder(folder.id, newPath);
@@ -4102,7 +4179,7 @@ const createMailboxStore = () => {
   const deleteFolder = async (folderPath) => {
     // Check if system folder
     if (isSystemFolder(folderPath)) {
-      throw new Error('Cannot delete system folders');
+      throw new Error(i18n.t('ui.messages.mailboxStore.cannotDeleteSystemFolders'));
     }
     forgetUndo(folderPath);
 
@@ -4112,7 +4189,7 @@ const createMailboxStore = () => {
     const folderList = get(folders);
     const folder = folderList.find((f) => f.path === folderPath);
     if (!folder?.id) {
-      throw new Error('Folder not found');
+      throw new Error(i18n.t('ui.messages.mailboxStore.folderNotFound'));
     }
 
     // Remove the folder locally first so the sidebar updates instantly.
@@ -4397,7 +4474,13 @@ const createMailboxStore = () => {
   };
 
   const emptyFolder = async (folderPath: string) => {
-    if (!folderPath) return { success: false, count: 0, error: 'No folder specified' };
+    if (!folderPath) {
+      return {
+        success: false,
+        count: 0,
+        error: i18n.t('ui.messages.mailboxStore.noFolderSpecified'),
+      };
+    }
     // An undo of a move into or out of this folder has nothing left to move
     forgetUndo(folderPath);
 
@@ -4412,7 +4495,11 @@ const createMailboxStore = () => {
       if (!folderMessages.length) {
         return complete
           ? { success: true, count: 0 }
-          : { success: false, count: 0, error: 'Could not list the folder contents' };
+          : {
+              success: false,
+              count: 0,
+              error: i18n.t('ui.messages.mailboxStore.couldNotListFolder'),
+            };
       }
 
       // Optimistic UI update - clear all messages if viewing this folder
@@ -4427,7 +4514,11 @@ const createMailboxStore = () => {
       // for even if another is switched to meanwhile.
       const backend = getMailBackend(account);
       if (!backend || !backend.isReady()) {
-        return { success: false, count: 0, error: 'Account changed' };
+        return {
+          success: false,
+          count: 0,
+          error: i18n.t('ui.messages.mailboxActions.accountChanged'),
+        };
       }
       for (const msg of folderMessages) noteUnreadMove(account, msg, null);
       const CONCURRENCY = capabilitiesFor(account).changesAtOnce;
@@ -4495,7 +4586,11 @@ const createMailboxStore = () => {
       };
     } catch (err) {
       console.error('emptyFolder failed', err);
-      return { success: false, count: 0, error: err?.message || 'Failed to empty folder' };
+      return {
+        success: false,
+        count: 0,
+        error: err?.message || i18n.t('ui.messages.mailboxStore.failedToEmptyFolder'),
+      };
     }
   };
 
@@ -4505,7 +4600,7 @@ const createMailboxStore = () => {
   const emptyTrash = async () => {
     const trashPath = getTrashFolderPath();
     if (!trashPath) {
-      return { success: false, count: 0, error: 'Trash folder not found' };
+      return { success: false, count: 0, error: i18n.t('ui.messages.mailboxStore.trashNotFound') };
     }
     return emptyFolder(trashPath);
   };
@@ -4516,7 +4611,7 @@ const createMailboxStore = () => {
   const emptySpam = async () => {
     const spamPath = getSpamFolderPath();
     if (!spamPath) {
-      return { success: false, count: 0, error: 'Spam folder not found' };
+      return { success: false, count: 0, error: i18n.t('ui.messages.mailboxStore.spamNotFound') };
     }
     return emptyFolder(spamPath);
   };
@@ -4611,6 +4706,7 @@ const createMailboxStore = () => {
       getArchiveFolderPath,
       getTrashFolderPath,
       getSentFolderPath,
+      getKnownSentFolderPath,
       applyOptimisticSentMessage,
       getDraftsFolderPath,
       updateSelectedMessage,

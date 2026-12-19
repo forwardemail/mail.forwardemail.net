@@ -32,6 +32,12 @@ export interface DavServer {
    * host `url` names, when the system does not trust it (a home server).
    */
   trustedCert?: string;
+  /**
+   * 'bearer': signed in through the provider's own page (Google's calendar
+   * takes no password from apps). `password` is then an access token, fetched
+   * when the server is opened (dav-engine.ts), never saved.
+   */
+  auth?: 'bearer';
 }
 
 /** What is kept on the account record. */
@@ -42,6 +48,8 @@ export interface StoredDavServer {
   password?: string;
   /** Missing: the one trusted for incoming mail, when it is the same host. */
   trustedCert?: string;
+  /** 'bearer': the provider's sign-in page (oauth.ts), no password. */
+  auth?: 'bearer';
 }
 
 const hostOf = (url: string) => {
@@ -85,10 +93,18 @@ export function cleanDavServer(input: unknown): DavServer | null {
   const raw = (input || {}) as Record<string, unknown>;
   const url = cleanUrl(raw.url);
   const username = String(raw.username ?? '').trim();
+  const bearer = raw.auth === 'bearer';
+  // (a token stands in for the password, and is fetched when it is needed)
   const password = typeof raw.password === 'string' ? raw.password : '';
-  if (!url || !username || !password) return null;
+  if (!url || !username || (!password && !bearer)) return null;
   const trustedCert = cleanFingerprint(raw.trustedCert);
-  return { url, username, password, ...(trustedCert ? { trustedCert } : {}) };
+  return {
+    url,
+    username,
+    password,
+    ...(trustedCert ? { trustedCert } : {}),
+    ...(bearer ? { auth: 'bearer' as const } : {}),
+  };
 }
 
 function cleanStored(input: unknown): StoredDavServer | null {
@@ -100,8 +116,11 @@ function cleanStored(input: unknown): StoredDavServer | null {
   return {
     url,
     username,
-    ...(typeof raw.password === 'string' && raw.password ? { password: raw.password } : {}),
+    ...(typeof raw.password === 'string' && raw.password && raw.auth !== 'bearer'
+      ? { password: raw.password }
+      : {}),
     ...(trustedCert ? { trustedCert } : {}),
+    ...(raw.auth === 'bearer' ? { auth: 'bearer' as const } : {}),
   };
 }
 
@@ -158,7 +177,7 @@ export function davServerFor(account: string | null | undefined, kind: DavKind):
   const mailPassword = typeof record.imap?.password === 'string' ? record.imap.password : '';
   return cleanDavServer({
     ...stored,
-    password: stored.password || mailPassword,
+    password: stored.auth === 'bearer' ? '' : stored.password || mailPassword,
     trustedCert: stored.trustedCert || mailCertFor(stored.url, record.imap),
   });
 }

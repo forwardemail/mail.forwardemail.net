@@ -1,3 +1,5 @@
+import { i18n } from './i18n';
+
 const INVALID_FOLDER_CHARS = /[/\\:*?"<>|]/;
 
 export interface FolderValidationResult {
@@ -9,10 +11,15 @@ export interface FolderValidationResult {
 export const validateFolderName = (name: string | null | undefined): FolderValidationResult => {
   const trimmed = (name || '').trim();
   if (!trimmed) {
-    return { ok: false, error: 'Folder name is required' };
+    return { ok: false, error: i18n.t('ui.utils.folderValidation.required') };
   }
   if (INVALID_FOLDER_CHARS.test(trimmed)) {
-    return { ok: false, error: 'Folder name contains invalid characters (/ \\ : * ? " < > |)' };
+    return {
+      ok: false,
+      error: i18n.t('ui.utils.folderValidation.invalidCharacters', {
+        characters: '/ \\ : * ? " < > |',
+      }),
+    };
   }
   return { ok: true, value: trimmed };
 };

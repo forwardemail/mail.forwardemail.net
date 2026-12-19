@@ -23,6 +23,7 @@
   } from '../../utils/list-unsubscribe';
   import { openExternalUrl } from '../../utils/external-links.js';
   import { Local } from '../../utils/storage';
+  import { i18n, t } from '../../utils/i18n';
 
   interface Props {
     nodemailer?: unknown;
@@ -71,13 +72,13 @@
       if (oneClick && options.url) {
         const host = destination;
         if (await sendOneClickUnsubscribe(options.url)) {
-          done = 'Unsubscribe request sent';
-          onToast?.(`Unsubscribe request sent to ${host}`, 'success');
+          done = i18n.t('ui.mail.unsubscribe.requestSent');
+          onToast?.(i18n.t('ui.mail.unsubscribe.requestSentTo', { target: host }), 'success');
           confirming = false;
         } else {
           // (the dialog now offers the email or the page instead)
           oneClickFailed = true;
-          onToast?.(`Could not send the unsubscribe request to ${host}`, 'error');
+          onToast?.(i18n.t('ui.mail.unsubscribe.requestFailed', { target: host }), 'error');
         }
         return;
       }
@@ -93,18 +94,21 @@
           // Not something to keep in Sent
           save_sent: false,
         });
-        done = 'Unsubscribe request sent';
-        onToast?.(`Unsubscribe request sent to ${options.mail.to}`, 'success');
+        done = i18n.t('ui.mail.unsubscribe.requestSent');
+        onToast?.(
+          i18n.t('ui.mail.unsubscribe.requestSentTo', { target: options.mail.to }),
+          'success',
+        );
       } else if (options.url) {
         await openExternalUrl(options.url);
-        done = 'Unsubscribe page opened';
-        onToast?.(`Opened the unsubscribe page on ${destination}`, 'success');
+        done = i18n.t('ui.mail.unsubscribe.pageOpened');
+        onToast?.(i18n.t('ui.mail.unsubscribe.pageOpenedOn', { host: destination }), 'success');
       }
       confirming = false;
     } catch (err) {
       // queueEmail has already shown the demo-mode notice
       if (!(err as { isDemo?: boolean })?.isDemo) {
-        onToast?.((err as Error)?.message || 'Could not unsubscribe', 'error');
+        onToast?.((err as Error)?.message || i18n.t('ui.mail.unsubscribe.failed'), 'error');
       }
     } finally {
       working = false;
@@ -123,40 +127,45 @@
     data-testid="reader-unsubscribe"
   >
     <MailMinus class="h-3.5 w-3.5" />
-    Unsubscribe
+    {$t('ui.mail.unsubscribe.button')}
   </Button>
 
   <Dialog.Root bind:open={confirming}>
     <Dialog.Content class="sm:max-w-[420px]">
       <Dialog.Header>
-        <Dialog.Title>Unsubscribe from this list?</Dialog.Title>
+        <Dialog.Title>{$t('ui.mail.unsubscribe.title')}</Dialog.Title>
       </Dialog.Header>
       <div class="py-2 text-sm text-muted-foreground">
         {#if oneClick}
           <p>
-            An unsubscribe request will be sent to
-            <strong class="text-foreground">{destination}</strong> from this device, without your cookies.
+            {$t('ui.mail.unsubscribe.oneClickBefore')}
+            <strong class="text-foreground">{destination}</strong>
+            {$t('ui.mail.unsubscribe.oneClickAfter')}
           </p>
         {:else if options.mail}
           <p>
-            An unsubscribe email will be sent from {account || 'your account'} to
-            <strong class="text-foreground">{options.mail.to}</strong>. It is not saved to Sent.
+            {$t('ui.mail.unsubscribe.mailBefore', {
+              account: account || $t('ui.mail.unsubscribe.yourAccount'),
+            })}
+            <strong class="text-foreground">{options.mail.to}</strong>{$t(
+              'ui.mail.unsubscribe.mailAfter',
+            )}
           </p>
         {:else}
           <p>
-            The sender's unsubscribe page on <strong class="text-foreground">{destination}</strong>
-            will open in your browser.
+            {$t('ui.mail.unsubscribe.pageBefore')}
+            <strong class="text-foreground">{destination}</strong>
+            {$t('ui.mail.unsubscribe.pageAfter')}
           </p>
         {/if}
         <p class="mt-2">
-          Only unsubscribe from mail you signed up for. For spam, use Report spam or Block sender
-          instead: unsubscribing tells a spammer the address is read.
+          {$t('ui.mail.unsubscribe.warning')}
         </p>
       </div>
       <Dialog.Footer>
-        <Button variant="ghost" onclick={() => (confirming = false)}>Cancel</Button>
+        <Button variant="ghost" onclick={() => (confirming = false)}>{$t('common.cancel')}</Button>
         <Button onclick={unsubscribe} disabled={working} data-testid="reader-unsubscribe-confirm">
-          {working ? 'Unsubscribing…' : 'Unsubscribe'}
+          {working ? $t('ui.mail.unsubscribe.working') : $t('ui.mail.unsubscribe.button')}
         </Button>
       </Dialog.Footer>
     </Dialog.Content>

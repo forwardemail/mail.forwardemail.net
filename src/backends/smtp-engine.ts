@@ -6,6 +6,7 @@
  * else.
  */
 
+import { i18n } from '../utils/i18n';
 import {
   invokeAskingForLocal,
   invokeEngine,
@@ -30,7 +31,9 @@ function handleFor(account: string): Promise<string> {
   if (!pending) {
     const smtp = smtpSettingsFor(account);
     if (!smtp) {
-      return Promise.reject(new MailEngineError('input', 'This account has no outgoing server'));
+      return Promise.reject(
+        new MailEngineError('input', i18n.t('ui.utils.backends.noOutgoingServer')),
+      );
     }
     pending = withCredentials(account, smtp).then((settings) =>
       invokeEngine<string>('smtp_open', { smtp: settings }),

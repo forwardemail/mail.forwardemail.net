@@ -460,6 +460,48 @@ body.light-mode .fe-reader {
 }
 
 /* ============================================
+   TABLE VIEW
+   One line per message under the column header (MessageTableHeader.svelte),
+   lower than a list row as in Thunderbird. The header lines its leading cell
+   up with the rows' checkbox, so in power density it narrows with it.
+   ============================================ */
+@media (min-width: 641px) {
+  .fe-row-list[data-table-view] [data-conversation-row] {
+    min-height: 34px;
+    padding-block: 0;
+  }
+
+  [data-density='comfortable'] .fe-row-list[data-table-view] [data-conversation-row] {
+    min-height: 42px;
+  }
+
+  [data-density='power'] .fe-row-list[data-table-view] [data-conversation-row] {
+    min-height: var(--row-height);
+  }
+
+  [data-density='power'] .fe-table-header {
+    gap: var(--fe-space-2);
+    padding-inline: var(--fe-space-2);
+    font-size: 11px;
+  }
+
+  [data-density='power'] .fe-table-header > :first-child,
+  [data-density='power'] .fe-table-header > :first-child > button {
+    width: 16px;
+    height: 16px;
+    align-self: center;
+  }
+
+  [data-density='power'] .fe-table-header [data-sort-button] {
+    height: 22px;
+  }
+
+  [data-density='power'] .fe-row-table {
+    font-size: 12px;
+  }
+}
+
+/* ============================================
    POWER DENSITY
    One 22px line per message and a 22px folder row, in parity with
    Thunderbird's table view. Desktop only: the mobile rule in fe-tokens.css

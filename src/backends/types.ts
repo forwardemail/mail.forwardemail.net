@@ -168,12 +168,18 @@ export interface ListRequestOptions {
 
 export interface MessageRequestOptions {
   folder?: string;
-  /** The message's source as well as (or, for some servers, instead of) the parsed parts. */
+  /**
+   * The message's source as well as (or, for some servers, instead of) the
+   * parsed parts.
+   */
   raw?: boolean;
   /** The source as a downloadable .eml. */
   eml?: boolean;
-  /** 'text' for the source as plain text, not wrapped in an answer. */
-  responseAs?: 'text';
+  /**
+   * 'text' for the source as plain text, not wrapped in an answer; 'bytes'
+   * for it byte for byte (a backup).
+   */
+  responseAs?: 'text' | 'bytes';
   signal?: AbortSignal;
 }
 

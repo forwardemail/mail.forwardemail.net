@@ -16,6 +16,7 @@
   import { clearPasswordRefusal, passwordRefused } from '../../backends/imap-engine';
   import { updateImapPassword } from '../../backends/password-update';
   import { imapSignInErrorText } from '../../backends/imap-errors';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     account: string;
@@ -26,6 +27,8 @@
   const { account, onSignedIn }: Props = $props();
 
   const refusal = $derived($passwordRefused[account?.toLowerCase?.() ?? '']);
+  // The sentence around the server's name, which is shown in a monospace font.
+  const refusedParts = $derived($t('ui.account.passwordRefused.message').split('{host}'));
 
   let open = $state(false);
   let password = $state('');
@@ -79,8 +82,7 @@
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       <KeyRound class="h-4 w-4 shrink-0 text-state-caution" aria-hidden="true" />
       <span role="alert">
-        <span class="font-mono text-xs">{refusal.host}</span> stopped accepting the password for this
-        account. Nothing is checked or sent until you enter it again.
+        {refusedParts[0]}<span class="font-mono text-xs">{refusal.host}</span>{refusedParts[1]}
       </span>
       {#if !open}
         <span class="ml-auto flex items-center gap-3">
@@ -90,14 +92,14 @@
             onclick={showForm}
             data-testid="password-refused-enter"
           >
-            Enter password
+            {$t('ui.account.passwordRefused.enterPassword')}
           </button>
           <button
             type="button"
             class="text-muted-foreground underline underline-offset-2 hover:no-underline"
             onclick={tryAgain}
           >
-            Try again
+            {$t('common.tryAgain')}
           </button>
         </span>
       {/if}
@@ -105,7 +107,9 @@
     {#if open}
       <form class="mt-2 flex flex-wrap items-end gap-2" onsubmit={save}>
         <div class="grid gap-1">
-          <Label for="password-refused-input" class="text-xs">Password for {account}</Label>
+          <Label for="password-refused-input" class="text-xs">
+            {$t('ui.account.passwordRefused.passwordFor', { account })}
+          </Label>
           <Input
             id="password-refused-input"
             type="password"
@@ -119,7 +123,7 @@
           />
         </div>
         <Button type="submit" size="sm" disabled={saving || !password}>
-          {saving ? 'Checking…' : 'Save'}
+          {saving ? $t('common.checking') : $t('ui.account.passwordRefused.save')}
         </Button>
         <Button
           type="button"
@@ -132,7 +136,7 @@
             error = '';
           }}
         >
-          Cancel
+          {$t('common.cancel')}
         </Button>
         {#if error}
           <p id="password-refused-error" class="basis-full text-xs text-state-danger" role="alert">

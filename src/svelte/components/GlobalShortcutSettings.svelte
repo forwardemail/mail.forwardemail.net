@@ -19,6 +19,7 @@
     type GlobalShortcutStatus,
     type ShortcutPlatform,
   } from '../../utils/global-shortcut';
+  import { t } from '../../utils/i18n';
 
   let {
     onToast,
@@ -65,11 +66,11 @@
     try {
       shortcut = await getGlobalShortcut();
       if (!shortcut) {
-        message = "Couldn't read the global shortcut.";
+        message = $t('ui.cards.globalShortcut.readFailed');
         messageTone = 'error';
       }
     } catch (err) {
-      message = err instanceof Error ? err.message : "Couldn't read the global shortcut.";
+      message = err instanceof Error ? err.message : $t('ui.cards.globalShortcut.readFailed');
       messageTone = 'error';
     } finally {
       loading = false;
@@ -88,13 +89,15 @@
       const next = await setGlobalShortcut(input);
       shortcut = next;
       const text = next.enabled
-        ? `Global shortcut set to ${formatAccelerator(next.accelerator, platform)}.`
-        : 'Global shortcut turned off. Other apps can use that combination again.';
+        ? $t('ui.cards.globalShortcut.setTo', {
+            combo: formatAccelerator(next.accelerator, platform),
+          })
+        : $t('ui.cards.globalShortcut.turnedOff');
       message = text;
       messageTone = 'success';
       onToast?.(text, 'success');
     } catch (err) {
-      const text = err instanceof Error ? err.message : "Couldn't update the global shortcut.";
+      const text = err instanceof Error ? err.message : $t('ui.cards.globalShortcut.updateFailed');
       message = text;
       messageTone = 'error';
       onToast?.(text, 'error');
@@ -149,25 +152,23 @@
 
 <Card.Root data-testid="global-shortcut-card">
   <Card.Header>
-    <Card.Title>Show Forward Email</Card.Title>
+    <Card.Title>{$t('ui.cards.globalShortcut.title')}</Card.Title>
     <Card.Description>
-      A system-wide shortcut that opens or focuses this app from any other program. The default is
-      Command+Shift+M on macOS and Ctrl+Shift+M on Windows and Linux. On macOS that default is also
-      Chrome's profile switcher, so you can choose a different combination or turn the shortcut off.
+      {$t('ui.cards.globalShortcut.description')}
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4">
     {#if loading}
-      <p class="text-sm text-muted-foreground">Loading the current shortcut…</p>
+      <p class="text-sm text-muted-foreground">{$t('ui.cards.globalShortcut.loading')}</p>
     {:else if shortcut}
       <label class="flex items-center gap-3">
         <Checkbox
           checked={shortcut.enabled}
           disabled={busy}
           onCheckedChange={onEnabledChange}
-          aria-label="Use a global shortcut to show Forward Email"
+          aria-label={$t('ui.cards.globalShortcut.enable')}
         />
-        <span>Use a global shortcut to show Forward Email</span>
+        <span>{$t('ui.cards.globalShortcut.enable')}</span>
       </label>
 
       {#if shortcut.enabled}
@@ -177,27 +178,29 @@
               class="animate-pulse bg-muted px-2 py-1 text-sm"
               data-testid="global-shortcut-capture"
             >
-              Press a shortcut… Esc to cancel
+              {$t('ui.cards.globalShortcut.capturing')}
             </code>
-            <Button variant="ghost" size="sm" onclick={stopCapture}>Cancel</Button>
+            <Button variant="ghost" size="sm" onclick={stopCapture}>{$t('common.cancel')}</Button>
           {:else}
             <code class="bg-muted px-2 py-1 text-sm" data-testid="global-shortcut-combo">
               {comboLabel || '—'}
             </code>
             <Button variant="outline" size="sm" disabled={busy} onclick={startCapture}>
-              Change
+              {$t('common.change')}
             </Button>
             <Button variant="ghost" size="sm" disabled={busy || usingDefault} onclick={useDefault}>
-              Use default
+              {$t('ui.cards.globalShortcut.useDefault')}
             </Button>
           {/if}
         </div>
         {#if !shortcut.registered && !shortcut.error && !message}
-          <p class="text-sm text-muted-foreground">This shortcut is saved, but it isn't active.</p>
+          <p class="text-sm text-muted-foreground">{$t('ui.cards.globalShortcut.notActive')}</p>
         {/if}
       {:else}
         <p class="text-sm text-muted-foreground">
-          The shortcut is off, so other apps keep {comboLabel || 'that combination'}.
+          {$t('ui.cards.globalShortcut.offKeeps', {
+            combo: comboLabel || $t('ui.cards.globalShortcut.thatCombination'),
+          })}
         </p>
       {/if}
     {/if}

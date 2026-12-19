@@ -407,6 +407,7 @@ export function normalizeMessageForCache(
       const fromArray = Array.isArray(raw.attachments) && (raw.attachments as unknown[]).length > 0;
       return fromFlag || fromArray;
     })(),
+    size: Number(raw.size ?? raw.Size) || undefined,
     modseq: (raw.modseq as string) || (raw.ModSeq as string) || (raw.modSeq as string) || null,
     message_id:
       (raw.MessageId as string) ||

@@ -30,6 +30,7 @@
 
 import { notify, requestPermission } from './notification-bridge.js';
 import { isTauri } from './platform.js';
+import { i18n } from './i18n';
 
 type TaskLike = Record<string, unknown>;
 
@@ -231,7 +232,11 @@ function ensureVisibilityHandler(): void {
 function fire(item: TaskLike, anchor: Date): void {
   const kind = getComponentType(item);
   const title = String(
-    item.title || item.summary || (kind === 'VEVENT' ? 'Event reminder' : 'Task reminder'),
+    item.title ||
+      item.summary ||
+      (kind === 'VEVENT'
+        ? i18n.t('ui.messages.reminders.eventReminder')
+        : i18n.t('ui.messages.reminders.taskReminder')),
   );
   const anchorLabel = anchor.toLocaleString(undefined, {
     month: 'short',
@@ -240,11 +245,13 @@ function fire(item: TaskLike, anchor: Date): void {
     minute: '2-digit',
   });
   const uid = getTaskUid(item);
-  const verb = kind === 'VEVENT' ? 'Starts' : 'Due';
   debug('fire', { uid, kind, title, anchor: anchor.toISOString() });
   notify({
     title,
-    body: `${verb} ${anchorLabel}`,
+    body:
+      kind === 'VEVENT'
+        ? i18n.t('ui.messages.reminders.starts', { time: anchorLabel })
+        : i18n.t('ui.messages.reminders.due', { time: anchorLabel }),
     tag: `cal-reminder:${uid}`,
     data: {
       uid,

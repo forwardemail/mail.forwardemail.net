@@ -53,7 +53,10 @@ const ics = (uid: string, summary: string, start = 'DTSTART:20261105T120000Z') =
 /** A CalDAV server in miniature: what the engine commands would reach. */
 function fakeServer() {
   let rev = 0;
-  const calendars = new Map<string, { name: string; color: string; readOnly?: boolean }>([
+  const calendars = new Map<
+    string,
+    { name: string; color: string; readOnly?: boolean; components?: string[] }
+  >([
     [WORK, { name: 'Work', color: '#CC3333FF' }],
     [HOMECAL, { name: 'Home', color: '#3366CCFF' }],
   ]);
@@ -93,6 +96,7 @@ function fakeServer() {
           supportsSync: true,
           etag: null,
           readOnly: c.readOnly === true,
+          components: c.components ?? [],
         }));
       case 'dav_changes': {
         const collection = String(args.href);
@@ -255,6 +259,15 @@ describe('reading', () => {
       ['Home', '#3366CC'],
     ]);
     expect(hrefOfDavId(calendars[0].id)).toBe(WORK);
+    // (no component set said: any)
+    expect(calendars.map((c) => c.components)).toEqual([[], []]);
+  });
+
+  // iCloud keeps tasks in calendars of their own that refuse events.
+  it('says what each calendar takes, where the server says', async () => {
+    server.calendars.set(WORK, { ...server.calendars.get(WORK)!, components: ['VTODO'] });
+    const listed = (await calendarBackendFor(ADA)!.listCalendars())!;
+    expect(listed.find((c) => c.name === 'Work')?.components).toEqual(['VTODO']);
   });
 
   it('reads every calendar once, then fetches only what changed', async () => {

@@ -1038,9 +1038,12 @@ pub async fn imap_append(
     folder: String,
     flags: Vec<String>,
     message: String,
+    received: Option<i64>,
 ) -> Result<Option<imap::Located>, MailError> {
     main_only(&window)?;
-    state.imap_append(handle, folder, flags, message).await
+    state
+        .imap_append(handle, folder, flags, message, received)
+        .await
 }
 
 #[tauri::command]
@@ -1773,6 +1776,7 @@ impl MailState {
         folder: String,
         flags: Vec<String>,
         message: String,
+        received: Option<i64>,
     ) -> Result<Option<imap::Located>, MailError> {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(message.as_bytes())
@@ -1781,7 +1785,9 @@ impl MailState {
             return Err(MailError::input("The message is empty or too large"));
         }
         let account = self.account(&handle).await?;
-        with_session!(once account, |s| imap::append(s, &folder, &flags, &bytes))
+        with_session!(once account, |s| imap::append_dated(
+            s, &folder, &flags, received, &bytes
+        ))
     }
 
     pub(super) async fn imap_create_folder(

@@ -8,6 +8,8 @@
  * selecting several rows and pressing Delete moves them one at a time.
  */
 
+import { i18n } from './i18n';
+
 export interface MovedMessage {
   /** The id the message has now, in the folder it was moved to. */
   id: string | number;
@@ -70,11 +72,14 @@ export function configureMoveUndo(next: Deps | null): void {
 const describe = (batch: UndoBatch): string => {
   const where = deps?.folderName(batch.to) || batch.to;
   return batch.items.length === 1
-    ? `Moved to ${where}`
-    : `${batch.items.length} messages moved to ${where}`;
+    ? i18n.t('ui.messages.undoMove.movedTo', { folder: where })
+    : i18n.t('ui.messages.undoMove.messagesMovedTo', { count: batch.items.length, folder: where });
 };
 
-const action = (): ToastAction => ({ label: 'Undo', callback: () => void undoLastMove() });
+const action = (): ToastAction => ({
+  label: i18n.t('ui.messages.common.undo'),
+  callback: () => void undoLastMove(),
+});
 
 /** Note messages that were just moved, and offer to move them back. */
 export function noteMoved(account: string, to: string, items: MovedMessage[]): void {
@@ -135,7 +140,7 @@ export async function undoLastMove(): Promise<boolean> {
   // On another account the moves are left as they are, to undo once back on
   // their own (within the time allowed).
   if (deps.currentAccount && deps.currentAccount() !== batch.account) {
-    deps.tell?.('Switch back to the account the messages are in to undo this');
+    deps.tell?.(i18n.t('ui.messages.mailboxStore.switchBackToUndo'));
     return false;
   }
   // Taken before the wait, so a second press cannot move them twice.

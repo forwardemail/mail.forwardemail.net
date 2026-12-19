@@ -488,6 +488,7 @@ var __swNormalize = (function(exports) {
         const fromArray = Array.isArray(raw.attachments) && raw.attachments.length > 0;
         return fromFlag || fromArray;
       })(),
+      size: Number(raw.size ?? raw.Size) || void 0,
       modseq: raw.modseq || raw.ModSeq || raw.modSeq || null,
       message_id: raw.MessageId || raw.message_id || raw["Message-ID"] || headerMessageId || apiId,
       root_id: raw.root_id || raw.rootId || null,

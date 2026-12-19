@@ -2,6 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import X from '@lucide/svelte/icons/x';
   import { triggerHaptic } from '../../utils/tauri-bridge.js';
+  import { t } from '../../utils/i18n';
 
   interface Action {
     label: string;
@@ -115,7 +116,12 @@
       {#if title}
         <div class="fe-bottom-sheet-header">
           <h2 id="bottom-sheet-title" class="fe-bottom-sheet-title">{title}</h2>
-          <button type="button" class="fe-bottom-sheet-close" aria-label="Close" onclick={onClose}>
+          <button
+            type="button"
+            class="fe-bottom-sheet-close"
+            aria-label={$t('common.close')}
+            onclick={onClose}
+          >
             <X class="h-5 w-5" />
           </button>
         </div>
@@ -144,7 +150,9 @@
 
       <!-- Cancel button -->
       <div class="fe-bottom-sheet-footer">
-        <button type="button" class="fe-bottom-sheet-cancel" onclick={onClose}> Cancel </button>
+        <button type="button" class="fe-bottom-sheet-cancel" onclick={onClose}>
+          {$t('common.cancel')}
+        </button>
       </div>
     </div>
   </div>

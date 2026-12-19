@@ -24,6 +24,7 @@
     saveCatchallCredential,
     type CatchallCredential,
   } from '../../utils/catchall-credentials';
+  import { i18n, t } from '../../utils/i18n';
 
   interface Props {
     onToast?: (message: string, type?: string) => void;
@@ -48,7 +49,7 @@
     if (!address) {
       addressError = {
         ...addressError,
-        [domain]: `Enter an address on ${domain}, like contact or contact@${domain}`,
+        [domain]: i18n.t('ui.account.catchall.errorAddress', { domain }),
       };
       return;
     }
@@ -56,13 +57,13 @@
     saved = readSaved();
     newAddress = { ...newAddress, [domain]: '' };
     addressError = { ...addressError, [domain]: '' };
-    onToast?.(`${address} is now in the From menu`, 'success');
+    onToast?.(i18n.t('ui.account.catchall.addressAdded', { address }), 'success');
   };
 
   const forgetAddress = (address: string) => {
     forgetCatchallAddress(address);
     saved = readSaved();
-    onToast?.(`Removed ${address} from the From menu`, 'success');
+    onToast?.(i18n.t('ui.account.catchall.addressRemoved', { address }), 'success');
   };
   let showAdd = $state(false);
   let addDomain = $state('');
@@ -88,23 +89,25 @@
     saved = readSaved();
     showAdd = false;
     addPassword = '';
-    onToast?.(`You can now send from any address @${result.domain}`, 'success');
+    onToast?.(i18n.t('ui.account.catchall.saved', { domain: result.domain }), 'success');
   };
 
   const remove = (domain: string) => {
-    if (!confirm(`Remove the catch-all password for ${domain}?`)) return;
+    if (!confirm(i18n.t('ui.account.catchall.removeConfirm', { domain }))) return;
     removeCatchallCredential(domain);
     saved = readSaved();
-    onToast?.(`Removed the catch-all password for ${domain}`, 'success');
+    onToast?.(i18n.t('ui.account.catchall.removed', { domain }), 'success');
   };
+
+  // The help text around the bold name of the From menu entry.
+  const helpParts = $derived($t('ui.account.catchall.help').split('{otherAddress}'));
 </script>
 
 <Card.Root data-testid="catchall-passwords">
   <Card.Header>
-    <Card.Title>Send from any address</Card.Title>
+    <Card.Title>{$t('ui.account.catchall.title')}</Card.Title>
     <Card.Description>
-      Save a domain's catch-all password to send from any address on that domain, from every account
-      on this device.
+      {$t('ui.account.catchall.description')}
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-3">
@@ -115,21 +118,24 @@
           <Button
             variant="ghost"
             size="icon"
-            aria-label={`Remove the catch-all password for ${entry.domain}`}
+            aria-label={$t('ui.account.catchall.removeAria', { domain: entry.domain })}
             onclick={() => remove(entry.domain)}
           >
             <Trash2 class="h-4 w-4" />
           </Button>
         </div>
         {#if entry.addresses.length}
-          <ul class="space-y-1" aria-label={`From addresses for ${entry.domain}`}>
+          <ul
+            class="space-y-1"
+            aria-label={$t('ui.account.catchall.fromAddressesAria', { domain: entry.domain })}
+          >
             {#each entry.addresses as address (address)}
               <li class="flex items-center justify-between gap-2 pl-2 text-sm">
                 <span class="truncate">{address}</span>
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label={`Remove ${address} from the From menu`}
+                  aria-label={$t('ui.account.catchall.addressRemoveAria', { address })}
                   onclick={() => forgetAddress(address)}
                 >
                   <X class="h-4 w-4" />
@@ -147,7 +153,7 @@
         >
           <div class="min-w-0 flex-1 space-y-1">
             <Input
-              aria-label={`Add a From address on ${entry.domain}`}
+              aria-label={$t('ui.account.catchall.addAddressAria', { domain: entry.domain })}
               placeholder={`contact@${entry.domain}`}
               inputmode="email"
               autocomplete="off"
@@ -171,7 +177,7 @@
             variant="outline"
             disabled={!(newAddress[entry.domain] || '').trim()}
           >
-            Add
+            {$t('ui.account.catchall.addButton')}
           </Button>
         </form>
       </div>
@@ -186,7 +192,7 @@
         }}
       >
         <div class="space-y-1.5">
-          <Label for="catchall-domain">Domain</Label>
+          <Label for="catchall-domain">{$t('ui.account.catchall.domain')}</Label>
           <div class="flex items-center gap-1">
             <span class="font-mono text-sm text-muted-foreground">*@</span>
             <Input
@@ -201,7 +207,7 @@
           </div>
         </div>
         <div class="space-y-1.5">
-          <Label for="catchall-password">Catch-all password</Label>
+          <Label for="catchall-password">{$t('ui.account.catchall.password')}</Label>
           <Input
             id="catchall-password"
             type="password"
@@ -214,23 +220,23 @@
           <p class="text-sm text-destructive">{addError}</p>
         {/if}
         <div class="flex gap-2">
-          <Button type="button" variant="ghost" onclick={() => (showAdd = false)}>Cancel</Button>
-          <Button type="submit" disabled={!domainPreview || !addPassword}>Save</Button>
+          <Button type="button" variant="ghost" onclick={() => (showAdd = false)}>
+            {$t('common.cancel')}
+          </Button>
+          <Button type="submit" disabled={!domainPreview || !addPassword}>
+            {$t('ui.account.catchall.save')}
+          </Button>
         </div>
       </form>
     {:else}
       <Button variant="outline" onclick={openAdd}>
         <Plus class="mr-2 h-4 w-4" />
-        Add catch-all password
+        {$t('ui.account.catchall.add')}
       </Button>
     {/if}
 
     <p class="text-sm text-muted-foreground">
-      Generate one in your domain's Advanced Settings under Catch-all passwords. Then pick
-      <strong>Other address</strong> in the From menu when composing. Addresses you send from are added
-      to the From menu, and a reply to mail sent to one of them is sent from it. The password can only
-      send mail, and a copy of each message goes to the Sent folder of the account you're using. Saved
-      on this device only, and protected by App Lock.
+      {helpParts[0]}<strong>{$t('ui.account.catchall.otherAddress')}</strong>{helpParts[1]}
     </p>
   </Card.Content>
 </Card.Root>

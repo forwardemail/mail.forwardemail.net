@@ -994,6 +994,12 @@ html[data-layout-preview] .fe-list-band .fe-search-suggestions {
     border-radius: var(--lp-radius-row);
   }
 
+  /* Table view: rows run the full width, under the header's columns. */
+  html[data-layout-preview] .fe-row-list[data-table-view] .fe-msg-row {
+    margin: 0;
+    border-radius: 0;
+  }
+
   html[data-layout-preview] .fe-msg-row:hover {
     background: var(--lp-hover);
   }
@@ -1194,6 +1200,16 @@ html[data-layout-preview] .fe-reader-meta:has(> .fe-reader-avatar) > .fe-reader-
   white-space: nowrap;
   color: var(--fg-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+/* A narrow reader (a phone, or three panes in a small window) puts the date
+ * under the sender: beside it, it left the address a column too narrow and
+ * broke it in the middle. */
+@container (max-width: 480px) {
+  html[data-layout-preview] .fe-reader-meta:has(> .fe-reader-avatar) > .fe-reader-date {
+    grid-column: 2;
+    grid-row: auto;
+  }
 }
 
 /* ============================================

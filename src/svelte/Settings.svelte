@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { formatStorage } from '../utils/format-storage';
   import { titlebarOverlay } from '../utils/titlebar';
   import { onMount, onDestroy, tick } from 'svelte';
   import { readable, type Readable, type Unsubscriber } from 'svelte/store';
   import { Local, clearAccountPgpData } from '../utils/storage';
-  import { keyboardShortcuts } from '../utils/keyboard-shortcuts';
+  import { keyboardShortcuts, shortcutLabel } from '../utils/keyboard-shortcuts';
   import { isMemoryConstrained } from '../utils/memory-profile';
   import { getDatabaseInfo, CURRENT_SCHEMA_VERSION, db } from '../utils/db';
   import { cacheManager } from '../utils/cache-manager';
@@ -40,6 +41,7 @@
   import { Label } from '$lib/components/ui/label';
   import { Checkbox } from '$lib/components/ui/checkbox';
   import * as Card from '$lib/components/ui/card';
+  import MailTransferCard from './components/MailTransferCard.svelte';
   import * as Alert from '$lib/components/ui/alert';
   import * as Select from '$lib/components/ui/select';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -143,7 +145,7 @@
     SETTING_SCOPES,
     settingsActions,
   } from '../stores/settingsStore';
-  import { t } from '../utils/i18n';
+  import { i18n, t } from '../utils/i18n';
   import LanguagePicker from './components/LanguagePicker.svelte';
   import type { MessageFormat, NotificationPreview } from '../stores/settingsRegistry';
   import { shareNotificationPreview } from '../utils/notification-manager.js';
@@ -264,7 +266,7 @@
   let junkFolder = $state('');
   // The folder Auto-detect resolves to, so the picker and copy can name it.
   let detectedJunkFolder = $state<string | null>(null);
-  const junkFolderLabel = $derived(junkFolder || detectedJunkFolder || 'Spam');
+  const junkFolderLabel = $derived(junkFolder || detectedJunkFolder || $t('folders.spam'));
   let availableFolders = $state<string[]>([]);
   let deletableFolders = $state<Array<{ path: string; label: string; count: number | null }>>([]);
   let folderDeleting = $state('');
@@ -303,26 +305,24 @@
   let blockTrackingPixels = $state(true);
   let stripLinkTracking = $state(false);
   let messageFormat = $state<MessageFormat>('html');
-  const messageFormatOptions: { value: MessageFormat; label: string; description: string }[] = [
-    {
-      value: 'html',
-      label: 'Formatted (Recommended)',
-      description:
-        'Show emails as the sender designed them. Emails sent as plain text are shown as plain text.',
-    },
-    {
-      value: 'text-first',
-      label: 'Plain text when available',
-      description:
-        "Show the sender's plain-text version when the email includes one, and the formatted email otherwise.",
-    },
-    {
-      value: 'text',
-      label: 'Plain text only',
-      description:
-        'Always show plain text. Formatting, styles, images and remote content are never loaded; links still work. Emails without a plain-text version are converted.',
-    },
-  ];
+  const messageFormatOptions: { value: MessageFormat; label: string; description: string }[] =
+    $derived([
+      {
+        value: 'html',
+        label: $t('ui.settings.messageFormat.html.label'),
+        description: $t('ui.settings.messageFormat.html.description'),
+      },
+      {
+        value: 'text-first',
+        label: $t('ui.settings.messageFormat.textFirst.label'),
+        description: $t('ui.settings.messageFormat.textFirst.description'),
+      },
+      {
+        value: 'text',
+        label: $t('ui.settings.messageFormat.text.label'),
+        description: $t('ui.settings.messageFormat.text.description'),
+      },
+    ]);
   // Notification privacy (Privacy & Security): what a new-mail alert shows.
   let previewUnlocked = $state<NotificationPreview>('sender_subject');
   let previewLocked = $state<NotificationPreview>('none');
@@ -330,36 +330,46 @@
   // FCM and APNs alerts for a closed app are drawn by the system from the
   // server's push, so this setting cannot change them.
   let serverDrawnPush = $state(false);
-  const previewOptions: { value: NotificationPreview; label: string; example: string }[] = [
-    {
-      value: 'full',
-      label: 'Sender, subject and preview',
-      example: 'Alex Rivera · Lunch on Friday? · Are you free at noon…',
-    },
-    {
-      value: 'sender_subject',
-      label: 'Sender and subject',
-      example: 'Alex Rivera · Lunch on Friday?',
-    },
-    { value: 'sender', label: 'Sender only', example: 'Alex Rivera' },
-    { value: 'none', label: 'Nothing, just "New email"', example: 'New email' },
-  ];
+  const previewOptions: { value: NotificationPreview; label: string; example: string }[] = $derived(
+    [
+      {
+        value: 'full',
+        label: $t('ui.settings.notificationPreview.full.label'),
+        example: $t('ui.settings.notificationPreview.full.example'),
+      },
+      {
+        value: 'sender_subject',
+        label: $t('ui.settings.notificationPreview.senderSubject.label'),
+        example: $t('ui.settings.notificationPreview.senderSubject.example'),
+      },
+      {
+        value: 'sender',
+        label: $t('ui.settings.notificationPreview.sender.label'),
+        example: $t('ui.settings.notificationPreview.sender.example'),
+      },
+      {
+        value: 'none',
+        label: $t('ui.settings.notificationPreview.none.label'),
+        example: $t('ui.settings.notificationPreview.none.example'),
+      },
+    ],
+  );
   const previewRows = $derived([
     {
       id: 'notification_preview_unlocked',
-      label: 'While unlocked',
+      label: $t('ui.settings.notificationPreview.whileUnlocked'),
       value: previewUnlocked,
       hint: appLockOn
-        ? 'When the app is open and unlocked.'
-        : 'Applies to every notification, because App Lock is off.',
+        ? $t('ui.settings.notificationPreview.whileUnlockedHintLock')
+        : $t('ui.settings.notificationPreview.whileUnlockedHintNoLock'),
     },
     {
       id: 'notification_preview_locked',
-      label: 'While locked',
+      label: $t('ui.settings.notificationPreview.whileLocked'),
       value: previewLocked,
       hint: appLockOn
-        ? 'When App Lock has locked the app, or the app is closed.'
-        : 'Takes effect when you turn on App Lock above.',
+        ? $t('ui.settings.notificationPreview.whileLockedHintLock')
+        : $t('ui.settings.notificationPreview.whileLockedHintNoLock'),
     },
   ]);
   const previewRank = (value: NotificationPreview) =>
@@ -372,9 +382,12 @@
       setSettingValue(id, value, { account: getAccountId() });
       shareNotificationPreview();
       const option = previewOptions.find((o) => o.value === value);
-      toasts?.show?.(`${label}: ${option?.label || value}`, 'success');
+      toasts?.show?.(
+        i18n.t('ui.settings.notificationPreview.saved', { label, value: option?.label || value }),
+        'success',
+      );
     } catch (err) {
-      showMutationError(err, 'Failed to update notification privacy');
+      showMutationError(err, i18n.t('ui.settings.notificationPreview.failed'));
     }
   };
   let hideCompletedTodosValue = $state(false);
@@ -395,7 +408,7 @@
   let appVersion = $state(import.meta.env.VITE_PKG_VERSION || '0.0.0');
   let databaseRecordCount = $state(0);
   let shortcutsList = $state<
-    { label: string; key?: string; keys?: string[]; originalKey?: string }[]
+    { label: string; action?: string; key?: string; keys?: string[]; originalKey?: string }[]
   >([]);
   let capturingKey = $state<string | null>(null);
   const isMac =
@@ -451,34 +464,34 @@
 
   const getScopeMeta = (id: string) => {
     const def = getSettingDefinition(id);
-    if (!def) return { label: 'Unclassified', variant: 'device' };
+    if (!def) return { label: i18n.t('ui.settings.scope.unclassified'), variant: 'device' };
     if (def.scope === SETTING_SCOPES.ACCOUNT) {
-      return { label: 'Synced', variant: 'account' };
+      return { label: i18n.t('ui.settings.scope.synced'), variant: 'account' };
     }
     if (def.scope === SETTING_SCOPES.DEVICE) {
-      return { label: 'Device only', variant: 'device' };
+      return { label: i18n.t('ui.settings.scope.deviceOnly'), variant: 'device' };
     }
     const isOverridden = Boolean(hybridOverrides?.[id]);
     return isOverridden
-      ? { label: 'Device override', variant: 'device' }
-      : { label: 'Synced default', variant: 'account' };
+      ? { label: i18n.t('ui.settings.scope.deviceOverride'), variant: 'device' }
+      : { label: i18n.t('ui.settings.scope.syncedDefault'), variant: 'account' };
   };
 
   const getScopeTooltip = (id: string) => {
     const def = getSettingDefinition(id);
-    if (!def) return 'Scope not classified yet.';
+    if (!def) return i18n.t('ui.settings.scope.unclassifiedTooltip');
     if (def.scope === SETTING_SCOPES.ACCOUNT) {
-      return 'Synced: stored with your account and available on your other devices.';
+      return i18n.t('ui.settings.scope.syncedTooltip');
     }
     if (def.scope === SETTING_SCOPES.DEVICE) {
-      return 'Device only: stored on this device and not synced.';
+      return i18n.t('ui.settings.scope.deviceOnlyTooltip');
     }
     if (def.scope === SETTING_SCOPES.HYBRID) {
       return hybridOverrides?.[id]
-        ? 'Device override: this device uses a local value instead of the synced default.'
-        : 'Synced default: saved with your account unless you override it on this device.';
+        ? i18n.t('ui.settings.scope.deviceOverrideTooltip')
+        : i18n.t('ui.settings.scope.syncedDefaultTooltip');
     }
-    return 'Scope not classified yet.';
+    return i18n.t('ui.settings.scope.unclassifiedTooltip');
   };
 
   const refreshHybridOverrides = () => {
@@ -622,7 +635,8 @@
         desktopAssetGroups = groupAssetsByPlatform(rel.assets);
         desktopPrimaryAsset = resolveAssetForPlatform(rel.assets, plat);
       } catch (err) {
-        desktopError = err instanceof Error ? err.message : 'Failed to fetch the latest release';
+        desktopError =
+          err instanceof Error ? err.message : i18n.t('ui.settings.updates.fetchReleaseFailed');
         console.warn('[Settings] Desktop release fetch failed:', err);
       } finally {
         desktopLoading = false;
@@ -665,7 +679,9 @@
         // Use the globally exposed checkNow from web-updater (web)
         const result = await window.__checkForWebUpdates();
         if (result.upToDate) {
-          updateCheckResult = `You're on the latest version (v${result.currentVersion || result.latestVersion})`;
+          updateCheckResult = i18n.t('ui.settings.updates.latestVersion', {
+            version: result.currentVersion || result.latestVersion,
+          });
         }
         // If not up to date, web-updater's onUpdateAvailable will auto-reload
       } else {
@@ -679,31 +695,41 @@
             // has to be triggered explicitly here, otherwise the flow dead-ends
             // at "Update available" and nothing installs. On success the app
             // relaunches, so the lines after the await never run.
-            updateCheckResult = `Update available: v${result.version}. Downloading…`;
+            updateCheckResult = i18n.t('ui.settings.updates.available', {
+              version: result.version,
+            });
             try {
               await downloadAndInstall(result, ({ downloaded, contentLength }) => {
                 if (contentLength) {
                   const pct = Math.floor((downloaded / contentLength) * 100);
-                  updateCheckResult = `Downloading v${result.version}… ${pct}%`;
+                  updateCheckResult = i18n.t('ui.settings.updates.downloading', {
+                    version: result.version,
+                    percent: pct,
+                  });
                 }
               });
-              updateCheckResult = `Update v${result.version} installed. Restarting…`;
+              updateCheckResult = i18n.t('ui.settings.updates.installed', {
+                version: result.version,
+              });
             } catch (err) {
               // updater-bridge throws friendly messages (e.g. the "move to
               // Applications" guidance for a bad install location).
-              updateCheckResult = err instanceof Error ? err.message : 'Update failed to install';
+              updateCheckResult =
+                err instanceof Error ? err.message : i18n.t('ui.settings.updates.installFailed');
             }
           } else if (installedVersion) {
-            updateCheckResult = `You're on the latest version (v${installedVersion})`;
+            updateCheckResult = i18n.t('ui.settings.updates.latestVersion', {
+              version: installedVersion,
+            });
           } else {
-            updateCheckResult = "You're on the latest version";
+            updateCheckResult = i18n.t('ui.settings.updates.latest');
           }
         } catch {
-          updateCheckResult = 'Could not check for updates';
+          updateCheckResult = i18n.t('ui.settings.updates.checkFailed');
         }
       }
     } catch {
-      updateCheckResult = 'Could not check for updates';
+      updateCheckResult = i18n.t('ui.settings.updates.checkFailed');
     } finally {
       checkingForUpdates = false;
     }
@@ -721,19 +747,22 @@
   let deletingSearch = $state('');
   let showOperators = $state(false);
   let showAdvancedCache = $state(false);
-  const operatorHelp = [
-    { label: 'from:alice', note: 'Filter sender' },
-    { label: 'to:bob', note: 'Filter recipient (to/cc/bcc)' },
-    { label: 'subject:invoice', note: 'Subject contains' },
-    { label: 'has:attachment', note: 'Only messages with attachments' },
-    { label: 'is:unread', note: 'Unread only (is:read also works)' },
-    { label: 'label:work', note: 'Filter by label' },
-    { label: 'in:all', note: 'Search across folders' },
-    { label: 'before:2024-01-01', note: 'Date filters (after/on supported)' },
-    { label: 'size:>5MB', note: 'Size filters (>, <, >=, <=)' },
-    { label: '"exact phrase"', note: 'Quotes for phrase search' },
-    { label: '(from:alice AND has:attachment)', note: 'Use AND/OR/NOT and parentheses' },
-  ];
+  const operatorHelp = $derived([
+    { label: 'from:alice', note: $t('ui.settings.searchOperators.from') },
+    { label: 'to:bob', note: $t('ui.settings.searchOperators.to') },
+    { label: 'subject:invoice', note: $t('ui.settings.searchOperators.subject') },
+    { label: 'has:attachment', note: $t('ui.settings.searchOperators.hasAttachment') },
+    { label: 'is:unread', note: $t('ui.settings.searchOperators.isUnread') },
+    { label: 'label:work', note: $t('ui.settings.searchOperators.label') },
+    { label: 'in:all', note: $t('ui.settings.searchOperators.inAll') },
+    { label: 'before:2024-01-01', note: $t('ui.settings.searchOperators.before') },
+    { label: 'size:>5MB', note: $t('ui.settings.searchOperators.size') },
+    { label: '"exact phrase"', note: $t('ui.settings.searchOperators.phrase') },
+    {
+      label: '(from:alice AND has:attachment)',
+      note: $t('ui.settings.searchOperators.boolean'),
+    },
+  ]);
 
   let feedbackModalOpen = $state(false);
 
@@ -747,6 +776,7 @@
     { id: 'calendar', label: 'Calendar' },
     { id: 'search', label: 'Search' },
     { id: 'ai', label: 'AI Assistant' },
+    { id: 'backup', label: 'Import & export' },
     { id: 'advanced', label: 'Advanced' },
     { id: 'shortcuts', label: 'Keyboard Shortcuts' },
     { id: 'help', label: 'About & Help' },
@@ -757,16 +787,7 @@
   // out of a hand-kept copy, and their links opened General.
   const sectionIds = new Set(allSections.map((sec) => sec.id));
 
-  const formatStorageValue = (bytes = 0) => {
-    if (!bytes) return '0 GB';
-    const gb = bytes / 1024 / 1024 / 1024;
-    if (gb >= 1) {
-      const rounded = gb >= 10 ? Math.round(gb) : Math.round(gb * 10) / 10;
-      return `${rounded} GB`;
-    }
-    const mb = bytes / 1024 / 1024;
-    return `${Math.round(mb)} MB`;
-  };
+  const formatStorageValue = formatStorage;
 
   const storagePercentValue = () => {
     if (!storageTotalValue) return 0;
@@ -1114,7 +1135,7 @@
   const saveSavedSearch = async () => {
     clearAlerts();
     if (!newSavedSearchName.trim() || !newSavedSearchQuery.trim()) {
-      setError('Please enter both a name and query.');
+      setError(i18n.t('ui.settings.savedSearches.missingFields'));
       return;
     }
     savingSearch = true;
@@ -1123,9 +1144,9 @@
       await searchStore.actions.refreshSavedSearches();
       newSavedSearchName = '';
       newSavedSearchQuery = '';
-      setSuccess('Saved search added.');
+      setSuccess(i18n.t('ui.settings.savedSearches.added'));
     } catch (err) {
-      setError((err as Error)?.message || 'Failed to save search.');
+      setError((err as Error)?.message || i18n.t('ui.settings.savedSearches.saveFailed'));
     } finally {
       savingSearch = false;
     }
@@ -1137,9 +1158,9 @@
     try {
       await searchStore.actions.deleteSavedSearch(name);
       await searchStore.actions.refreshSavedSearches();
-      setSuccess('Saved search deleted.');
+      setSuccess(i18n.t('ui.settings.savedSearches.deleted'));
     } catch (err) {
-      setError((err as Error)?.message || 'Failed to delete saved search.');
+      setError((err as Error)?.message || i18n.t('ui.settings.savedSearches.deleteFailed'));
     } finally {
       deletingSearch = '';
     }
@@ -1207,7 +1228,7 @@
       // so both lists on this page are fresh.
       await loadMailboxLabels();
     } catch (err) {
-      setError((err as Error)?.message || 'Failed to load labels.');
+      setError((err as Error)?.message || i18n.t('ui.settings.labels.loadFailed'));
     } finally {
       labelsLoading = false;
     }
@@ -1271,7 +1292,7 @@
         });
         if (!res?.success) {
           if (res?.blocked) return;
-          labelModalError = res?.error || 'Failed to update label.';
+          labelModalError = res?.error || i18n.t('ui.settings.labels.updateFailed');
           return;
         }
       } else if (labelModalMode === 'adopt') {
@@ -1281,7 +1302,7 @@
         });
         if (!res?.success) {
           if (res?.blocked) return;
-          labelModalError = res?.error || 'Failed to add label.';
+          labelModalError = res?.error || i18n.t('ui.settings.labels.addFailed');
           return;
         }
       } else {
@@ -1291,14 +1312,14 @@
         );
         if (!res?.success) {
           if (res?.blocked) return;
-          labelModalError = res?.error || 'Failed to create label.';
+          labelModalError = res?.error || i18n.t('ui.settings.labels.createFailed');
           return;
         }
       }
       closeLabelModal();
     } catch (err) {
       if (!isDemoBlockedError(err)) {
-        labelModalError = (err as Error)?.message || 'Unable to save label.';
+        labelModalError = (err as Error)?.message || i18n.t('ui.settings.labels.saveFailed');
       }
     } finally {
       labelModalSaving = false;
@@ -1309,17 +1330,17 @@
     const key = getLabelKey(label);
     if (!key) return;
     const labelName = label?.name || key;
-    if (!confirm(`Delete label "${labelName}"?`)) return;
+    if (!confirm(i18n.t('ui.settings.labels.deleteConfirm', { name: labelName }))) return;
     labelsDeleting = key;
     try {
       const res = await deleteMailboxLabel(key);
       if (!res?.success) {
         if (res?.blocked) return;
-        setError(res?.error || 'Failed to delete label.');
+        setError(res?.error || i18n.t('ui.settings.labels.deleteFailed'));
         return;
       }
     } catch (err) {
-      setMutationError(err, 'Failed to delete label.');
+      setMutationError(err, i18n.t('ui.settings.labels.deleteFailed'));
     } finally {
       labelsDeleting = '';
     }
@@ -1344,9 +1365,15 @@
         if (res?.success) added += 1;
       }
       await loadMailboxLabels();
-      if (added) setSuccess(added === 1 ? 'Added 1 label.' : `Added ${added} labels.`);
+      if (added) {
+        setSuccess(
+          added === 1
+            ? i18n.t('ui.settings.labels.addedOne')
+            : i18n.t('ui.settings.labels.addedMany', { count: added }),
+        );
+      }
     } catch (err) {
-      setMutationError(err, 'Failed to add labels.');
+      setMutationError(err, i18n.t('ui.settings.labels.addManyFailed'));
     } finally {
       discoveredAddingAll = false;
     }
@@ -1355,18 +1382,13 @@
   const removeDiscovered = async (label: DiscoveredLabel) => {
     const key = label?.id;
     if (!key) return;
-    if (
-      !confirm(
-        `Remove "${key}" from every message that carries it? Other clients or the API can add it again later.`,
-      )
-    )
-      return;
+    if (!confirm(i18n.t('ui.settings.labels.removeDiscoveredConfirm', { name: key }))) return;
     discoveredRemoving = key;
     try {
       const res = await removeDiscoveredLabel(key);
       if (!res?.success && res?.error) setError(res.error);
     } catch (err) {
-      setMutationError(err, 'Failed to remove label.');
+      setMutationError(err, i18n.t('ui.settings.labels.removeFailed'));
     } finally {
       discoveredRemoving = '';
     }
@@ -1381,15 +1403,20 @@
     const n = folder.count ?? 0;
     const warning =
       n > 0
-        ? `Delete "${folder.label}" and its ${n} message${n === 1 ? '' : 's'}? This cannot be undone.`
-        : `Delete "${folder.label}"? This cannot be undone.`;
+        ? i18n.t(
+            n === 1
+              ? 'ui.settings.folders.deleteConfirmOne'
+              : 'ui.settings.folders.deleteConfirmMany',
+            { name: folder.label, count: n },
+          )
+        : i18n.t('ui.settings.folders.deleteConfirmEmpty', { name: folder.label });
     if (!confirm(warning)) return;
     folderDeleting = folder.path;
     try {
       await mailboxStore.actions.deleteFolder?.(folder.path);
-      setSuccess('Folder deleted.');
+      setSuccess(i18n.t('ui.settings.folders.deleted'));
     } catch (err) {
-      setMutationError(err, 'Failed to delete folder.');
+      setMutationError(err, i18n.t('ui.settings.folders.deleteFailed'));
     } finally {
       folderDeleting = '';
     }
@@ -1418,7 +1445,9 @@
       initPerfObservers();
     }
     toasts?.show?.(
-      debugPerfEnabled ? 'Performance tracing enabled' : 'Performance tracing disabled',
+      debugPerfEnabled
+        ? i18n.t('ui.settings.advanced.perfTracingEnabled')
+        : i18n.t('ui.settings.advanced.perfTracingDisabled'),
       'info',
     );
   };
@@ -1427,9 +1456,9 @@
     try {
       await setSettingValue('theme', theme, { account: getAccountId() });
       applyTheme?.(theme);
-      toasts?.show?.('Theme updated', 'success');
+      toasts?.show?.(i18n.t('ui.settings.appearance.themeUpdated'), 'success');
     } catch (err) {
-      showMutationError(err, 'Failed to save theme');
+      showMutationError(err, i18n.t('ui.settings.appearance.themeSaveFailed'));
     }
   };
 
@@ -1440,12 +1469,12 @@
       });
       toasts?.show?.(
         tooltipShortcutsEnabled
-          ? 'Tooltips show keyboard shortcuts'
-          : 'Tooltips no longer show keyboard shortcuts',
+          ? i18n.t('ui.settings.appearance.tooltipShortcutsOn')
+          : i18n.t('ui.settings.appearance.tooltipShortcutsOff'),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to save tooltip setting');
+      showMutationError(err, i18n.t('ui.settings.appearance.tooltipSaveFailed'));
     }
   };
 
@@ -1453,11 +1482,13 @@
     try {
       await setSettingValue('layout_preview', layoutPreviewEnabled, { account: getAccountId() });
       toasts?.show?.(
-        layoutPreviewEnabled ? 'Layout preview enabled' : 'Layout preview disabled',
+        layoutPreviewEnabled
+          ? i18n.t('ui.settings.appearance.layoutPreviewOn')
+          : i18n.t('ui.settings.appearance.layoutPreviewOff'),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to save layout preview');
+      showMutationError(err, i18n.t('ui.settings.appearance.layoutPreviewSaveFailed'));
     }
   };
 
@@ -1465,18 +1496,18 @@
     try {
       await setSettingValue('list_density', listDensity, { account: getAccountId() });
       applyDensity?.(listDensity);
-      toasts?.show?.('Density updated', 'success');
+      toasts?.show?.(i18n.t('ui.settings.appearance.densityUpdated'), 'success');
     } catch (err) {
-      showMutationError(err, 'Failed to save density');
+      showMutationError(err, i18n.t('ui.settings.appearance.densitySaveFailed'));
     }
   };
 
   const saveLayoutMode = async () => {
     try {
       await setLayoutMode?.(layoutModeChoice);
-      toasts?.show?.('Layout updated', 'success');
+      toasts?.show?.(i18n.t('ui.settings.appearance.layoutUpdated'), 'success');
     } catch (err) {
-      showMutationError(err, 'Failed to save layout');
+      showMutationError(err, i18n.t('ui.settings.appearance.layoutSaveFailed'));
     }
   };
 
@@ -1488,9 +1519,9 @@
       currentFontFamily = family;
       await setSettingValue('font', fontChoice, { account: currentAcct });
       applyFont(family);
-      toasts?.show?.('Font updated', 'success');
+      toasts?.show?.(i18n.t('ui.settings.appearance.fontUpdated'), 'success');
     } catch (err) {
-      showMutationError(err, 'Failed to load font');
+      showMutationError(err, i18n.t('ui.settings.appearance.fontLoadFailed'));
       fontChoice = 'system';
       currentFontFamily = getFontFamily('system');
       applyFont(currentFontFamily);
@@ -1508,12 +1539,12 @@
       externalBrowserOverride = trimmed;
       toasts?.show?.(
         trimmed
-          ? 'External browser override saved'
-          : 'External links will use the system default browser',
+          ? i18n.t('ui.settings.browser.overrideSaved')
+          : i18n.t('ui.settings.browser.overrideCleared'),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to save browser override');
+      showMutationError(err, i18n.t('ui.settings.browser.overrideSaveFailed'));
     }
   };
 
@@ -1527,7 +1558,7 @@
     // On a custom mail server an empty address is a real choice: report to nobody.
     const none = onCustomServer && !trimmed;
     if (!none && !isValidReportAddress(trimmed)) {
-      toasts?.show?.('Enter a valid email address for spam reports', 'error');
+      toasts?.show?.(i18n.t('ui.settings.spam.invalidAddress'), 'error');
       return;
     }
     try {
@@ -1537,11 +1568,13 @@
       await setSettingValue('spam_report_address', stored, { account: getAccountId() });
       spamReportAddress = trimmed;
       toasts?.show?.(
-        none ? 'Spam will not be reported to anyone' : `Spam reports will be sent to ${trimmed}`,
+        none
+          ? i18n.t('ui.settings.spam.reportToNobody')
+          : i18n.t('ui.settings.spam.reportsSentTo', { address: trimmed }),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to save spam report address');
+      showMutationError(err, i18n.t('ui.settings.spam.addressSaveFailed'));
     }
   };
 
@@ -1550,12 +1583,12 @@
       setSettingValue('spam_report_delete', spamReportDelete, { account: getAccountId() });
       toasts?.show?.(
         spamReportDelete
-          ? 'Reported spam will be deleted'
-          : `Reported spam will be moved to ${junkFolderLabel}`,
+          ? i18n.t('ui.settings.spam.reportedDeleted')
+          : i18n.t('ui.settings.spam.reportedMovedTo', { folder: junkFolderLabel }),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to update spam report setting');
+      showMutationError(err, i18n.t('ui.settings.spam.deleteSaveFailed'));
     }
   };
 
@@ -1566,7 +1599,12 @@
 
   const saveSignatureEnabled = () => {
     LocalSettings.setSignature({ enabled: signatureEnabled });
-    toasts?.show?.(`Signature ${signatureEnabled ? 'enabled' : 'disabled'}`, 'success');
+    toasts?.show?.(
+      signatureEnabled
+        ? i18n.t('ui.settings.signature.enabled')
+        : i18n.t('ui.settings.signature.disabled'),
+      'success',
+    );
   };
 
   // The rich editor fires on every keystroke, so writes are debounced and the
@@ -1594,7 +1632,7 @@
       LocalSettings.setSignature({ html: value.html, text: value.text }, account);
     signatureSaveTimer = setTimeout(() => {
       flushSignatureSave();
-      toasts?.show?.('Signature saved', 'success');
+      toasts?.show?.(i18n.t('ui.settings.signature.saved'), 'success');
     }, 600);
   };
 
@@ -1603,27 +1641,27 @@
       await setSettingValue('undo_send_delay', Number(undoSendDelay) || 0, {
         account: getAccountId(),
       });
-      toasts?.show?.('Undo send updated', 'success');
+      toasts?.show?.(i18n.t('ui.settings.compose.undoSendUpdated'), 'success');
     } catch (err) {
-      showMutationError(err, 'Failed to save undo send');
+      showMutationError(err, i18n.t('ui.settings.compose.undoSendSaveFailed'));
     }
   };
 
-  const markReadOptions = [
-    { value: '0', label: 'Immediately' },
-    { value: '2000', label: 'After 2 seconds' },
-    { value: '5000', label: 'After 5 seconds' },
-    { value: '-1', label: 'Never' },
-  ];
+  const markReadOptions = $derived([
+    { value: '0', label: $t('ui.settings.markRead.immediately') },
+    { value: '2000', label: $t('ui.settings.markRead.after2') },
+    { value: '5000', label: $t('ui.settings.markRead.after5') },
+    { value: '-1', label: $t('ui.settings.markRead.never') },
+  ]);
 
   const saveMarkReadDelay = async () => {
     try {
       await setSettingValue('mark_read_delay', Number(markReadDelay) || 0, {
         account: getAccountId(),
       });
-      toasts?.show?.('Mark as read updated', 'success');
+      toasts?.show?.(i18n.t('ui.settings.markRead.updated'), 'success');
     } catch (err) {
-      showMutationError(err, 'Failed to save mark as read');
+      showMutationError(err, i18n.t('ui.settings.markRead.saveFailed'));
     }
   };
 
@@ -1632,9 +1670,9 @@
       await setSettingValue('reader_advance', normalizeReaderAdvance(readerAdvance), {
         account: getAccountId(),
       });
-      toasts?.show?.('Reading preference updated', 'success');
+      toasts?.show?.(i18n.t('ui.settings.reading.advanceUpdated'), 'success');
     } catch (err) {
-      showMutationError(err, 'Failed to save reading preference');
+      showMutationError(err, i18n.t('ui.settings.reading.advanceSaveFailed'));
     }
   };
 
@@ -1647,9 +1685,9 @@
       await setSettingValue('reader_header_actions', readerHeaderActions, {
         account: getAccountId(),
       });
-      toasts?.show?.('Quick actions updated', 'success');
+      toasts?.show?.(i18n.t('ui.settings.reading.quickActionsUpdated'), 'success');
     } catch (err) {
-      showMutationError(err, 'Failed to save quick actions');
+      showMutationError(err, i18n.t('ui.settings.reading.quickActionsSaveFailed'));
     }
   };
 
@@ -1658,9 +1696,9 @@
       await setSettingValue('compose_plain_default', composePlainDefault, {
         account: getAccountId(),
       });
-      toasts?.show?.('Composer default updated', 'success');
+      toasts?.show?.(i18n.t('ui.settings.compose.plainDefaultUpdated'), 'success');
     } catch (err) {
-      showMutationError(err, 'Failed to save composer default');
+      showMutationError(err, i18n.t('ui.settings.compose.plainDefaultSaveFailed'));
     }
   };
 
@@ -1670,13 +1708,13 @@
     const on = await setSystemGpgEnabled(getAccountId(), wanted);
     useSystemGpg = on;
     if (wanted && !on) {
-      toasts?.show?.('YubiKey / smartcard decryption was not turned on', 'info');
+      toasts?.show?.(i18n.t('ui.settings.pgp.systemGpgDeclined'), 'info');
       return;
     }
     // As when keys are removed: what the token decrypted is not kept
     if (!useSystemGpg) void forgetDecryptedMessages(getAccountId());
     toasts?.show?.(
-      useSystemGpg ? 'YubiKey / smartcard decryption on' : 'YubiKey / smartcard decryption off',
+      useSystemGpg ? i18n.t('ui.settings.pgp.systemGpgOn') : i18n.t('ui.settings.pgp.systemGpgOff'),
       'success',
     );
   };
@@ -1685,11 +1723,13 @@
     try {
       await settingsActions.setAttachmentReminder(attachmentReminderEnabled);
       toasts?.show?.(
-        attachmentReminderEnabled ? 'Attachment reminder enabled' : 'Attachment reminder disabled',
+        attachmentReminderEnabled
+          ? i18n.t('ui.settings.compose.attachmentReminderOn')
+          : i18n.t('ui.settings.compose.attachmentReminderOff'),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to save attachment reminder setting');
+      showMutationError(err, i18n.t('ui.settings.compose.attachmentReminderSaveFailed'));
     }
   };
 
@@ -1699,11 +1739,13 @@
         account: getAccountId(),
       });
       toasts?.show?.(
-        defaultReplyAll ? 'Reply All set as default' : 'Reply set as default',
+        defaultReplyAll
+          ? i18n.t('ui.settings.compose.replyAllDefault')
+          : i18n.t('ui.settings.compose.replyDefault'),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to save reply default');
+      showMutationError(err, i18n.t('ui.settings.compose.replyDefaultSaveFailed'));
     }
   };
 
@@ -1713,11 +1755,13 @@
         account: getAccountId(),
       });
       toasts?.show?.(
-        sendAndArchiveDefault ? 'Send & Archive set as default' : 'Send set as default',
+        sendAndArchiveDefault
+          ? i18n.t('ui.settings.compose.sendArchiveDefault')
+          : i18n.t('ui.settings.compose.sendDefault'),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to save send default');
+      showMutationError(err, i18n.t('ui.settings.compose.sendDefaultSaveFailed'));
     }
   };
 
@@ -1726,12 +1770,12 @@
       setSettingValue('notify_app_updates', notifyAppUpdates, { account: getAccountId() });
       toasts?.show?.(
         notifyAppUpdates
-          ? 'You will be notified when the app updates'
-          : 'App update notifications turned off',
+          ? i18n.t('ui.settings.updates.notifyOn')
+          : i18n.t('ui.settings.updates.notifyOff'),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to update notification setting');
+      showMutationError(err, i18n.t('ui.settings.updates.notifySaveFailed'));
     }
   };
 
@@ -1740,12 +1784,12 @@
       setSettingValue('block_remote_images', blockRemoteImages, { account: getAccountId() });
       toasts?.show?.(
         blockRemoteImages
-          ? 'Remote images will be blocked for privacy'
-          : 'Remote images will load automatically',
+          ? i18n.t('ui.settings.privacy.remoteImagesBlocked')
+          : i18n.t('ui.settings.privacy.remoteImagesAllowed'),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to update image blocking setting');
+      showMutationError(err, i18n.t('ui.settings.privacy.remoteImagesSaveFailed'));
     }
   };
 
@@ -1754,12 +1798,12 @@
       setSettingValue('strip_link_tracking', stripLinkTracking, { account: getAccountId() });
       toasts?.show?.(
         stripLinkTracking
-          ? 'Tracking parameters will be removed from links you open'
-          : 'Links will open exactly as written',
+          ? i18n.t('ui.settings.privacy.linkTrackingOn')
+          : i18n.t('ui.settings.privacy.linkTrackingOff'),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to update link tracking setting');
+      showMutationError(err, i18n.t('ui.settings.privacy.linkTrackingSaveFailed'));
     }
   };
 
@@ -1768,12 +1812,12 @@
       setSettingValue('block_tracking_pixels', blockTrackingPixels, { account: getAccountId() });
       toasts?.show?.(
         blockTrackingPixels
-          ? 'Tracking pixels will be blocked'
-          : 'Tracking pixels will load (not recommended)',
+          ? i18n.t('ui.settings.privacy.pixelsBlocked')
+          : i18n.t('ui.settings.privacy.pixelsAllowed'),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to update tracking pixel setting');
+      showMutationError(err, i18n.t('ui.settings.privacy.pixelsSaveFailed'));
     }
   };
 
@@ -1782,11 +1826,16 @@
       setSettingValue('message_format', messageFormat, { account: getAccountId() });
       const option = messageFormatOptions.find((o) => o.value === messageFormat);
       toasts?.show?.(
-        `Messages: ${option?.label.replace(' (Recommended)', '') || 'Formatted'}`,
+        i18n.t('ui.settings.messageFormat.saved', {
+          format:
+            !option || option.value === 'html'
+              ? i18n.t('ui.settings.messageFormat.html.short')
+              : option.label,
+        }),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to update message format');
+      showMutationError(err, i18n.t('ui.settings.messageFormat.saveFailed'));
     }
   };
 
@@ -1797,12 +1846,12 @@
       });
       toasts?.show?.(
         hideCompletedTodosValue
-          ? 'Completed todos will be hidden in the calendar'
-          : 'Completed todos will be shown in the calendar',
+          ? i18n.t('ui.settings.calendar.hideTodosOn')
+          : i18n.t('ui.settings.calendar.hideTodosOff'),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to update completed todos setting');
+      showMutationError(err, i18n.t('ui.settings.calendar.hideTodosSaveFailed'));
     }
   };
 
@@ -1812,56 +1861,58 @@
         account: getAccountId(),
       });
       toasts?.show?.(
-        startWeekOnSundayValue ? 'Week now starts on Sunday' : 'Week now starts on Monday',
+        startWeekOnSundayValue
+          ? i18n.t('ui.settings.calendar.weekStartsSunday')
+          : i18n.t('ui.settings.calendar.weekStartsMonday'),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to update week start setting');
+      showMutationError(err, i18n.t('ui.settings.calendar.weekStartSaveFailed'));
     }
   };
 
   const saveArchiveFolder = async () => {
     try {
       await setSettingValue('archive_folder', archiveFolder || null, { account: getAccountId() });
-      toasts?.show?.('Archive folder updated', 'success');
+      toasts?.show?.(i18n.t('ui.settings.folders.archiveUpdated'), 'success');
     } catch (err) {
-      showMutationError(err, 'Failed to save archive folder');
+      showMutationError(err, i18n.t('ui.settings.folders.archiveSaveFailed'));
     }
   };
 
   const saveSentFolder = async () => {
     try {
       await setSettingValue('sent_folder', sentFolder || null, { account: getAccountId() });
-      toasts?.show?.('Sent folder updated', 'success');
+      toasts?.show?.(i18n.t('ui.settings.folders.sentUpdated'), 'success');
     } catch (err) {
-      showMutationError(err, 'Failed to save sent folder');
+      showMutationError(err, i18n.t('ui.settings.folders.sentSaveFailed'));
     }
   };
 
   const saveDraftsFolder = async () => {
     try {
       await setSettingValue('drafts_folder', draftsFolder || null, { account: getAccountId() });
-      toasts?.show?.('Drafts folder updated', 'success');
+      toasts?.show?.(i18n.t('ui.settings.folders.draftsUpdated'), 'success');
     } catch (err) {
-      showMutationError(err, 'Failed to save drafts folder');
+      showMutationError(err, i18n.t('ui.settings.folders.draftsSaveFailed'));
     }
   };
 
   const saveTrashFolder = async () => {
     try {
       await setSettingValue('trash_folder', trashFolder || null, { account: getAccountId() });
-      toasts?.show?.('Trash folder updated', 'success');
+      toasts?.show?.(i18n.t('ui.settings.folders.trashUpdated'), 'success');
     } catch (err) {
-      showMutationError(err, 'Failed to save trash folder');
+      showMutationError(err, i18n.t('ui.settings.folders.trashSaveFailed'));
     }
   };
 
   const saveJunkFolder = async () => {
     try {
       await setSettingValue('junk_folder', junkFolder || null, { account: getAccountId() });
-      toasts?.show?.('Spam folder updated', 'success');
+      toasts?.show?.(i18n.t('ui.settings.folders.spamUpdated'), 'success');
     } catch (err) {
-      showMutationError(err, 'Failed to save spam folder');
+      showMutationError(err, i18n.t('ui.settings.folders.spamSaveFailed'));
     }
   };
 
@@ -1882,8 +1933,7 @@
     editingKeyPassphrase = '';
   };
 
-  const KEY_STORE_UNAVAILABLE =
-    'Your saved keys could not be read: the system keychain did not answer when the app started. Restart the app and try again.';
+  const keyStoreUnavailable = () => i18n.t('ui.settings.pgp.keyStoreUnavailable');
 
   const openGenerateKey = () => {
     keyFormAccount = getAccountId();
@@ -1908,15 +1958,15 @@
     if (generatingKey) return;
     const email = (activeEmail || getAliasEmail() || Local.get('email') || '').trim();
     if (!email.includes('@')) {
-      setError('Sign in with an email address to make a key for it.');
+      setError(i18n.t('ui.settings.pgp.signInToGenerate'));
       return;
     }
     if (genPassphrase.length < MIN_PASSPHRASE_LENGTH) {
-      setError(`Use a passphrase of at least ${MIN_PASSPHRASE_LENGTH} characters.`);
+      setError(i18n.t('ui.settings.pgp.passphraseTooShort', { count: MIN_PASSPHRASE_LENGTH }));
       return;
     }
     if (genPassphrase !== genPassphraseConfirm) {
-      setError('The passphrases do not match.');
+      setError(i18n.t('ui.settings.pgp.passphraseMismatch'));
       return;
     }
     generatingKey = true;
@@ -1929,7 +1979,7 @@
       const name = `${email} (${pair.fingerprint.slice(-8)})`;
       const keys = [...pgpKeys, { name, value: pair.privateKey }];
       if (!Local.set(`pgp_keys_${email}`, JSON.stringify(keys))) {
-        setError(KEY_STORE_UNAVAILABLE);
+        setError(keyStoreUnavailable());
         return;
       }
       pgpKeys = keys;
@@ -1939,7 +1989,7 @@
           email,
           armored: pair.publicKey,
           fingerprint: pair.fingerprint,
-          label: 'Your key',
+          label: i18n.t('ui.settings.pgp.yourKey'),
         },
         email,
       );
@@ -1954,9 +2004,9 @@
       genFormVisible = false;
       genPassphrase = '';
       genPassphraseConfirm = '';
-      setSuccess('Key created. Share the public key so others can encrypt to you.');
+      setSuccess(i18n.t('ui.settings.pgp.keyCreated'));
     } catch (err) {
-      setError((err as Error)?.message || 'Could not create a key.');
+      setError((err as Error)?.message || i18n.t('ui.settings.pgp.createFailed'));
     } finally {
       generatingKey = false;
     }
@@ -2030,7 +2080,7 @@
     // The messages decrypted with it go too; ones the other keys open are
     // decrypted again when opened.
     void forgetDecryptedMessages(currentAcct);
-    setSuccess('Encryption key removed.');
+    setSuccess(i18n.t('ui.settings.pgp.keyRemoved'));
   };
 
   const cancelKeyForm = () => {
@@ -2056,7 +2106,7 @@
       const value = (editingKeyValue || '').trim();
       const passphrase = (editingKeyPassphrase || '').trim();
       if (!name || !value) {
-        setError('Please provide a name and key.');
+        setError(i18n.t('ui.settings.pgp.missingNameOrKey'));
         return;
       }
 
@@ -2068,8 +2118,8 @@
       if (!checkResult?.success && checkResult?.needsPassphrase === false) {
         setError(
           /no secret key packet found/i.test(checkResult?.error || '')
-            ? 'Please provide a PGP private key, not a public key.'
-            : checkResult?.error || 'Please provide a valid PGP private key.',
+            ? i18n.t('ui.settings.pgp.notPrivateKey')
+            : checkResult?.error || i18n.t('ui.settings.pgp.invalidPrivateKey'),
         );
         return;
       }
@@ -2082,7 +2132,7 @@
           remember: false,
         });
         if (!unlockResult?.success) {
-          setError(unlockResult?.error || 'That passphrase could not unlock this private key.');
+          setError(unlockResult?.error || i18n.t('ui.settings.pgp.passphraseWrong'));
           return;
         }
       }
@@ -2096,7 +2146,7 @@
       }
       const currentAcct = activeEmail || getAliasEmail() || Local.get('email') || '';
       if (!Local.set(`pgp_keys_${currentAcct}`, JSON.stringify(keys))) {
-        setError(KEY_STORE_UNAVAILABLE);
+        setError(keyStoreUnavailable());
         return;
       }
       pgpKeys = keys;
@@ -2124,14 +2174,11 @@
       cancelKeyForm();
       setSuccess(
         passphrase
-          ? 'Encryption key saved and unlocked locally.'
-          : 'Encryption key saved locally. If it is passphrase-protected, you will be prompted when opening an encrypted message.',
+          ? i18n.t('ui.settings.pgp.keySavedUnlocked')
+          : i18n.t('ui.settings.pgp.keySavedLocked'),
       );
     } catch (err) {
-      setError(
-        (err as Error)?.message ||
-          'Could not validate the key right now. Please try again in a moment.',
-      );
+      setError((err as Error)?.message || i18n.t('ui.settings.pgp.validateFailed'));
     } finally {
       savingKey = false;
     }
@@ -2174,7 +2221,7 @@
     void forgetDecryptedMessages(currentAcct);
     pgpClearConfirmVisible = false;
     setSuccess(
-      hadKeys ? 'Saved encryption keys cleared.' : 'No encryption keys are saved on this device.',
+      hadKeys ? i18n.t('ui.settings.pgp.keysCleared') : i18n.t('ui.settings.pgp.noKeysSaved'),
     );
   };
 
@@ -2204,7 +2251,7 @@
       storageInfo = storage;
     } catch (err) {
       console.error('Failed to load cache statistics:', err);
-      setError('Failed to load cache statistics');
+      setError(i18n.t('ui.settings.advanced.cacheStatsFailed'));
     } finally {
       loadingCacheStats = false;
     }
@@ -2224,11 +2271,14 @@
     rebuildingIndex = true;
     try {
       await rebuildIndex();
-      setSuccess('Search index rebuilt.');
-      toasts?.show?.('Search index rebuilt', 'success');
+      setSuccess(i18n.t('ui.settings.search.indexRebuiltDot'));
+      toasts?.show?.(i18n.t('ui.settings.search.indexRebuilt'), 'success');
     } catch (err) {
-      setError((err as Error)?.message || 'Failed to rebuild index.');
-      toasts?.show?.((err as Error)?.message || 'Failed to rebuild index.', 'error');
+      setError((err as Error)?.message || i18n.t('ui.settings.search.rebuildFailed'));
+      toasts?.show?.(
+        (err as Error)?.message || i18n.t('ui.settings.search.rebuildFailed'),
+        'error',
+      );
     } finally {
       rebuildingIndex = false;
       closeRebuildConfirm();
@@ -2242,9 +2292,9 @@
     try {
       await checkHealth();
       lastHealthCheck = new Date();
-      toasts?.show?.('Health check complete', 'success');
+      toasts?.show?.(i18n.t('ui.settings.search.healthCheckComplete'), 'success');
     } catch (err) {
-      setError((err as Error)?.message || 'Failed to check index health');
+      setError((err as Error)?.message || i18n.t('ui.settings.search.healthCheckFailed'));
     } finally {
       checkingHealth = false;
     }
@@ -2257,11 +2307,14 @@
     try {
       await rebuildFromCache();
       lastHealthCheck = new Date();
-      setSuccess('Index rebuilt from cache');
-      toasts?.show?.('Index rebuilt from cache', 'success');
+      setSuccess(i18n.t('ui.settings.search.rebuiltFromCache'));
+      toasts?.show?.(i18n.t('ui.settings.search.rebuiltFromCache'), 'success');
     } catch (err) {
-      setError((err as Error)?.message || 'Failed to rebuild from cache');
-      toasts?.show?.((err as Error)?.message || 'Failed to rebuild from cache', 'error');
+      setError((err as Error)?.message || i18n.t('ui.settings.search.rebuildFromCacheFailed'));
+      toasts?.show?.(
+        (err as Error)?.message || i18n.t('ui.settings.search.rebuildFromCacheFailed'),
+        'error',
+      );
     } finally {
       rebuildingFromCache = false;
     }
@@ -2273,8 +2326,8 @@
     toggleBodyIndexing?.(newValue);
     setSuccess(
       newValue
-        ? 'Body indexing enabled. Rebuild your search index to apply this change.'
-        : 'Body indexing disabled.',
+        ? i18n.t('ui.settings.search.bodyIndexingOn')
+        : i18n.t('ui.settings.search.bodyIndexingOff'),
     );
   };
 
@@ -2298,11 +2351,14 @@
     try {
       keyboardShortcuts.resetToDefaults();
       loadShortcuts();
-      setSuccess('Keyboard shortcuts reset to defaults.');
-      toasts?.show?.('Keyboard shortcuts reset to defaults', 'success');
+      setSuccess(i18n.t('ui.settings.shortcuts.resetDoneDot'));
+      toasts?.show?.(i18n.t('ui.settings.shortcuts.resetDone'), 'success');
     } catch (err) {
-      setError((err as Error)?.message || 'Failed to reset shortcuts.');
-      toasts?.show?.((err as Error)?.message || 'Failed to reset shortcuts.', 'error');
+      setError((err as Error)?.message || i18n.t('ui.settings.shortcuts.resetFailed'));
+      toasts?.show?.(
+        (err as Error)?.message || i18n.t('ui.settings.shortcuts.resetFailed'),
+        'error',
+      );
     }
   };
 
@@ -2330,12 +2386,15 @@
         keyboardShortcuts.updateShortcut(originalKey, captured);
         loadShortcuts();
         capturingKey = null;
-        setSuccess('Shortcut updated.');
-        toasts?.show?.('Shortcut updated', 'success');
+        setSuccess(i18n.t('ui.settings.shortcuts.updatedDot'));
+        toasts?.show?.(i18n.t('ui.settings.shortcuts.updated'), 'success');
       } catch (err) {
         capturingKey = null;
-        setError((err as Error)?.message || 'Failed to update shortcut.');
-        toasts?.show?.((err as Error)?.message || 'Failed to update shortcut.', 'error');
+        setError((err as Error)?.message || i18n.t('ui.settings.shortcuts.updateFailed'));
+        toasts?.show?.(
+          (err as Error)?.message || i18n.t('ui.settings.shortcuts.updateFailed'),
+          'error',
+        );
       }
     });
   };
@@ -2378,23 +2437,24 @@
         console.warn('[Settings] Failed to clear mail cache tables:', dbErr);
       }
 
-      setSuccess('Cache cleared. Reloading...');
-      toasts?.show?.('Cache cleared. Reloading...', 'success');
+      setSuccess(i18n.t('ui.settings.advanced.cacheCleared'));
+      toasts?.show?.(i18n.t('ui.settings.advanced.cacheCleared'), 'success');
       setTimeout(() => {
         window.location.reload();
       }, 500);
     } catch (err) {
-      setError((err as Error)?.message || 'Failed to clear cache.');
-      toasts?.show?.((err as Error)?.message || 'Failed to clear cache.', 'error');
+      setError((err as Error)?.message || i18n.t('ui.settings.advanced.clearCacheFailed'));
+      toasts?.show?.(
+        (err as Error)?.message || i18n.t('ui.settings.advanced.clearCacheFailed'),
+        'error',
+      );
       clearingCache = false;
     }
   };
 
   const forceResetStorage = async () => {
     clearAlerts();
-    const confirmed = window.confirm(
-      'Reset the service worker and clear ALL local data (local storage + IndexedDB)? This will log you out and cannot be undone.',
-    );
+    const confirmed = window.confirm(i18n.t('ui.settings.advanced.forceResetConfirm'));
     if (!confirmed || resettingStorage) return;
 
     resettingStorage = true;
@@ -2420,17 +2480,17 @@
       sessionStorage.clear();
       // Also deactivate demo mode (clears fe_demo_mode key)
       deactivateDemoMode();
-      setSuccess('Service worker reset and local data cleared. Redirecting to login...');
-      toasts?.show?.(
-        'Service worker reset and local data cleared. Redirecting to login...',
-        'success',
-      );
+      setSuccess(i18n.t('ui.settings.advanced.forceResetDone'));
+      toasts?.show?.(i18n.t('ui.settings.advanced.forceResetDone'), 'success');
       setTimeout(() => {
         window.location.replace('/');
       }, 1000);
     } catch (err) {
-      setError((err as Error)?.message || 'Failed to force reset storage.');
-      toasts?.show?.((err as Error)?.message || 'Failed to force reset storage.', 'error');
+      setError((err as Error)?.message || i18n.t('ui.settings.advanced.forceResetFailed'));
+      toasts?.show?.(
+        (err as Error)?.message || i18n.t('ui.settings.advanced.forceResetFailed'),
+        'error',
+      );
     } finally {
       resettingStorage = false;
     }
@@ -2487,17 +2547,21 @@
     <Card.Header>
       <Card.Title class="flex items-center gap-2">
         <QrCodeIcon class="h-4 w-4" />
-        {isTauriMobile ? 'Add from another device' : 'Sync to another device'}
+        {isTauriMobile
+          ? $t('ui.settings.deviceSync.addTitle')
+          : $t('ui.settings.deviceSync.syncTitle')}
       </Card.Title>
       <Card.Description>
         {isTauriMobile
-          ? 'Scan a code from Forward Email on your computer to bring over your accounts, PGP keys and settings.'
-          : 'Show a QR code that moves your accounts, PGP keys and settings to your phone. It is under your accounts in General.'}
+          ? $t('ui.settings.deviceSync.addDescription')
+          : $t('ui.settings.deviceSync.syncDescription')}
       </Card.Description>
     </Card.Header>
     <Card.Content>
       <Button variant="outline" onclick={showDeviceSync} data-testid="device-sync-link">
-        {isTauriMobile ? 'Open Add from another device' : 'Open Sync to another device'}
+        {isTauriMobile
+          ? $t('ui.settings.deviceSync.openAdd')
+          : $t('ui.settings.deviceSync.openSync')}
       </Button>
     </Card.Content>
   </Card.Root>
@@ -2506,11 +2570,11 @@
 {#snippet spamReportingCard()}
   <Card.Root>
     <Card.Header>
-      <Card.Title>Spam reporting</Card.Title>
+      <Card.Title>{$t('ui.settings.spam.title')}</Card.Title>
       <Card.Description>
         {onCustomServer
-          ? 'What the Report spam action does with a message.'
-          : 'Where the Report spam action sends reported emails.'}
+          ? $t('ui.settings.spam.descriptionCustom')
+          : $t('ui.settings.spam.description')}
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
@@ -2518,35 +2582,38 @@
         <Input
           type="email"
           placeholder={onCustomServer
-            ? 'No address: report to nobody'
+            ? $t('ui.settings.spam.placeholderCustom')
             : DEFAULT_SPAM_REPORT_ADDRESS}
           bind:value={spamReportAddress}
         />
-        <Button variant="ghost" onclick={saveSpamReportAddress}>Save</Button>
+        <Button variant="ghost" onclick={saveSpamReportAddress}>
+          {$t('ui.settings.common.save')}
+        </Button>
         {#if onCustomServer ? spamReportAddress.trim() : spamReportAddress.trim() !== DEFAULT_SPAM_REPORT_ADDRESS}
           <Button variant="ghost" onclick={resetSpamReportAddress}>
-            {onCustomServer ? 'Clear' : 'Reset'}
+            {onCustomServer ? $t('ui.settings.common.clear') : $t('ui.settings.common.reset')}
           </Button>
         {/if}
       </div>
       {#if onCustomServer}
         <p class="text-sm text-muted-foreground">
-          Choosing <strong>Report spam</strong> on a message moves it to your {junkFolderLabel}
-          folder, which is what most mail servers learn from. Nothing is sent to Forward Email or anyone
-          else. If your mail provider has an address for spam reports, enter it here and the original
-          email is also forwarded there through your own outgoing server, with no copy kept in Sent.
+          {$t('ui.settings.spam.choosing')}
+          <strong>{$t('ui.settings.spam.reportSpam')}</strong>
+          {$t('ui.settings.spam.helpCustom', { folder: junkFolderLabel })}
         </p>
       {:else}
         <p class="text-sm text-muted-foreground">
-          Choosing <strong>Report spam</strong> on a message forwards the original email (including
-          full headers) as an attachment to this address, then moves the message to your {junkFolderLabel}
-          folder. Reports go to {DEFAULT_SPAM_REPORT_ADDRESS} by default, which helps Forward Email improve
-          spam detection for everyone. No copy is kept in your Sent folder.
+          {$t('ui.settings.spam.choosing')}
+          <strong>{$t('ui.settings.spam.reportSpam')}</strong>
+          {$t('ui.settings.spam.help', {
+            folder: junkFolderLabel,
+            address: DEFAULT_SPAM_REPORT_ADDRESS,
+          })}
         </p>
       {/if}
       <label class="flex items-center gap-3">
         <Checkbox bind:checked={spamReportDelete} onCheckedChange={toggleSpamReportDelete} />
-        <span>Delete reported messages instead of moving them to {junkFolderLabel}</span>
+        <span>{$t('ui.settings.spam.deleteInstead', { folder: junkFolderLabel })}</span>
       </label>
     </Card.Content>
   </Card.Root>
@@ -2563,7 +2630,7 @@
     variant="ghost"
     size="icon"
     onclick={() => navigate('/mailbox')}
-    aria-label="Back"
+    aria-label={$t('common.back')}
     data-fe-back
   >
     <ChevronLeft class="h-5 w-5" />
@@ -2627,7 +2694,7 @@
         }}
       >
         <Select.Trigger class="w-full">
-          {sections.find((s) => s.id === section)?.label || 'Select section'}
+          {sections.find((s) => s.id === section)?.label || $t('ui.settings.selectSection')}
         </Select.Trigger>
         <Select.Content>
           {#each sections.filter((s) => s.id !== 'shortcuts') as sec}
@@ -2656,21 +2723,19 @@
         <Card.Root>
           <Card.Header>
             <Card.Title class="flex items-center gap-2">
-              Your accounts
+              {$t('ui.settings.accounts.title')}
               <Tooltip.Provider>
                 <Tooltip.Root>
-                  <Tooltip.Trigger
-                    aria-label="Accounts are stored on this device only and are not synced."
-                  >
+                  <Tooltip.Trigger aria-label={$t('ui.settings.accounts.localOnly')}>
                     <Info class="h-4 w-4 text-muted-foreground" />
                   </Tooltip.Trigger>
                   <Tooltip.Content>
-                    Accounts are stored on this device only and are not synced.
+                    {$t('ui.settings.accounts.localOnly')}
                   </Tooltip.Content>
                 </Tooltip.Root>
               </Tooltip.Provider>
             </Card.Title>
-            <Card.Description>Manage linked mailboxes and identities.</Card.Description>
+            <Card.Description>{$t('ui.settings.accounts.description')}</Card.Description>
           </Card.Header>
           <Card.Content class="space-y-3">
             {#each $accounts as account}
@@ -2688,23 +2753,27 @@
                     <div class="font-medium break-all">{account.email}</div>
                     <div class="text-xs text-muted-foreground">
                       {account.email === $currentAccount
-                        ? 'Active account'
-                        : `Added ${new Date(account.addedAt).toLocaleDateString()}`}
+                        ? $t('ui.settings.accounts.active')
+                        : $t('ui.settings.accounts.added', {
+                            date: new Date(account.addedAt).toLocaleDateString(),
+                          })}
                     </div>
                   </div>
                 </div>
                 {#if account.email === $currentAccount}
-                  <Button variant="destructive" size="sm" onclick={signOut}>Sign out</Button>
+                  <Button variant="destructive" size="sm" onclick={signOut}>
+                    {$t('ui.settings.accounts.signOut')}
+                  </Button>
                 {:else}
                   <Button variant="ghost" size="sm" onclick={() => switchAccount(account)}>
-                    Switch to
+                    {$t('ui.settings.accounts.switchTo')}
                   </Button>
                 {/if}
               </div>
             {/each}
             <Button variant="outline" class="mt-4" onclick={() => navigate?.('/?add_account=true')}>
               <Plus class="mr-2 h-4 w-4" />
-              Add account
+              {$t('ui.settings.accounts.add')}
             </Button>
           </Card.Content>
         </Card.Root>
@@ -2722,16 +2791,16 @@
               <Card.Header>
                 <Card.Title class="flex items-center gap-2">
                   <QrCodeIcon class="h-4 w-4" />
-                  Add from another device
+                  {$t('ui.settings.deviceSync.addTitle')}
                 </Card.Title>
                 <Card.Description>
-                  Scan the Sync to another device code from Forward Email on your computer to bring
-                  over your accounts (Forward Email or any other provider), PGP keys and settings.
-                  Either QR code shown with an alias password signs in too.
+                  {$t('ui.settings.deviceSync.addMobileDescription')}
                 </Card.Description>
               </Card.Header>
               <Card.Content>
-                <Button onclick={() => (pairingScannerOpen = true)}>Scan a code</Button>
+                <Button onclick={() => (pairingScannerOpen = true)}>
+                  {$t('ui.settings.deviceSync.scan')}
+                </Button>
               </Card.Content>
             </Card.Root>
           {:else}
@@ -2759,8 +2828,8 @@
 
           <Card.Root>
             <Card.Header>
-              <Card.Title>Notifications</Card.Title>
-              <Card.Description>Choose which system notifications this app shows.</Card.Description>
+              <Card.Title>{$t('ui.settings.notifications.title')}</Card.Title>
+              <Card.Description>{$t('ui.settings.notifications.description')}</Card.Description>
             </Card.Header>
             <Card.Content class="space-y-4">
               <NewMailNotificationSettings {toasts} {isTauri} />
@@ -2769,11 +2838,10 @@
                   bind:checked={notifyAppUpdates}
                   onCheckedChange={toggleNotifyAppUpdates}
                 />
-                <span>Notify when the app updates</span>
+                <span>{$t('ui.settings.notifications.appUpdates')}</span>
               </label>
               <p class="text-sm text-muted-foreground">
-                Shows a system notification when a new version of the app is available or installed.
-                Turning this off does not affect new mail notifications.
+                {$t('ui.settings.notifications.appUpdatesHelp')}
               </p>
             </Card.Content>
           </Card.Root>
@@ -2790,18 +2858,16 @@
             <Card.Header>
               <Card.Title class="flex items-center gap-2">
                 <AlertTriangle class="h-5 w-5 text-destructive" />
-                Delete account
+                {$t('ui.settings.deleteAccount.title')}
               </Card.Title>
             </Card.Header>
             <Card.Content>
               <p class="mb-4 text-sm text-muted-foreground">
-                Permanently delete your Forward Email account and all of its data. This opens your
-                account settings on forwardemail.net to confirm and complete deletion. This is
-                different from signing out and cannot be undone.
+                {$t('ui.settings.deleteAccount.description')}
               </p>
               <Button variant="destructive" onclick={() => openExternal(ACCOUNT_DELETE_URL)}>
                 <ExternalLink class="mr-2 h-4 w-4" />
-                Delete account
+                {$t('ui.settings.deleteAccount.title')}
               </Button>
             </Card.Content>
           </Card.Root>
@@ -2810,12 +2876,12 @@
         {#if accountCapabilities.quota && storageTotalValue > 0}
           <Card.Root>
             <Card.Header>
-              <Card.Title>Storage</Card.Title>
+              <Card.Title>{$t('settings.storage')}</Card.Title>
             </Card.Header>
             <Card.Content>
               <div class="space-y-2">
                 <div class="flex justify-between text-sm">
-                  <span>Storage</span>
+                  <span>{$t('settings.storage')}</span>
                   <span>{storagePercentValue()}%</span>
                 </div>
                 <div class="h-2 w-full overflow-hidden bg-secondary">
@@ -2825,7 +2891,10 @@
                   ></div>
                 </div>
                 <div class="text-xs text-muted-foreground">
-                  {formatStorageValue(storageUsedValue)} of {formatStorageValue(storageTotalValue)}
+                  {$t('ui.settings.storage.usedOfTotal', {
+                    used: formatStorageValue(storageUsedValue),
+                    total: formatStorageValue(storageTotalValue),
+                  })}
                 </div>
               </div>
               <!-- App Store and Google Play builds may not link to outside purchases.
@@ -2836,7 +2905,7 @@
                   class="mt-4"
                   onclick={() => openExternal('https://forwardemail.net/my-account/billing')}
                 >
-                  Increase storage
+                  {$t('ui.settings.storage.increase')}
                 </Button>
               {/if}
             </Card.Content>
@@ -2917,7 +2986,7 @@
                   onchange={saveLayoutMode}
                   class="accent-primary"
                 />
-                <span>Full Screen (Recommended)</span>
+                <span>{$t('ui.settings.layout.full')}</span>
               </label>
               <label class="flex items-center gap-2">
                 <input
@@ -2928,12 +2997,11 @@
                   onchange={saveLayoutMode}
                   class="accent-primary"
                 />
-                <span>Classic View (vertical split)</span>
+                <span>{$t('ui.settings.layout.classic')}</span>
               </label>
             </div>
             <p class="text-sm text-muted-foreground">
-              Full Screen: compact layout with full-screen reader; Classic: side-by-side message
-              list and reader.
+              {$t('ui.settings.layout.help')}
             </p>
 
             <div class="border-t border-border pt-3 space-y-3">
@@ -2946,12 +3014,11 @@
                 data-testid="customize-message-view-toggle"
               >
                 <span>
-                  <span class="block font-medium">Customize message view</span>
+                  <span class="block font-medium">{$t('ui.settings.layout.customizeTitle')}</span>
                   <span class="block text-sm text-muted-foreground">
-                    Customize the quick action buttons that appear when viewing a message.
+                    {$t('ui.settings.layout.customizeDescription')}
                     {#if layoutPreviewEnabled}
-                      With the layout preview on, the three-pane view shows the first three and
-                      keeps the rest in the message's "…" menu.
+                      {$t('ui.settings.layout.customizePreviewNote')}
                     {/if}
                   </span>
                 </span>
@@ -2966,7 +3033,7 @@
                   id="customize-message-view"
                   class="grid grid-cols-1 sm:grid-cols-2 gap-2"
                   role="group"
-                  aria-label="Quick actions"
+                  aria-label={$t('ui.settings.layout.quickActions')}
                   data-testid="reader-header-actions-setting"
                 >
                   {#each READER_HEADER_ACTIONS as action (action.id)}
@@ -2975,10 +3042,10 @@
                         checked={readerHeaderActions.includes(action.id)}
                         onCheckedChange={(checked) =>
                           toggleReaderHeaderAction(action.id, checked === true)}
-                        aria-label={action.label}
+                        aria-label={$t(`ui.utils.readerHeaderActions.${action.id}`)}
                         data-testid={`reader-header-action-${action.id}`}
                       />
-                      <span>{action.label}</span>
+                      <span>{$t(`ui.utils.readerHeaderActions.${action.id}`)}</span>
                     </label>
                   {/each}
                 </div>
@@ -2989,7 +3056,7 @@
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Density</Card.Title>
+            <Card.Title>{$t('ui.settings.density.title')}</Card.Title>
           </Card.Header>
           <Card.Content class="space-y-3">
             <div class="flex flex-col gap-2">
@@ -3002,7 +3069,7 @@
                   onchange={saveDensity}
                   class="accent-primary"
                 />
-                <span>Compact (Recommended)</span>
+                <span>{$t('ui.settings.density.compact')}</span>
               </label>
               <label class="flex items-center gap-2">
                 <input
@@ -3013,7 +3080,7 @@
                   onchange={saveDensity}
                   class="accent-primary"
                 />
-                <span>Comfortable</span>
+                <span>{$t('ui.settings.density.comfortable')}</span>
               </label>
               <label class="flex items-center gap-2">
                 <input
@@ -3024,13 +3091,11 @@
                   onchange={saveDensity}
                   class="accent-primary"
                 />
-                <span>Power User</span>
+                <span>{$t('ui.settings.density.power')}</span>
               </label>
             </div>
             <p class="text-sm text-muted-foreground">
-              Controls how tall message list rows are. Power User shows one line per message and
-              tightens the folder list, like Thunderbird's table view. Phones always use Comfortable
-              so rows stay large enough to tap.
+              {$t('ui.settings.density.help')}
             </p>
           </Card.Content>
         </Card.Root>
@@ -3039,7 +3104,7 @@
         {#if !isTauriMobile}
           <Card.Root>
             <Card.Header>
-              <Card.Title>Layout preview</Card.Title>
+              <Card.Title>{$t('ui.settings.layoutPreview.title')}</Card.Title>
             </Card.Header>
             <Card.Content class="space-y-3">
               <label class="flex items-center gap-3">
@@ -3048,12 +3113,10 @@
                   onCheckedChange={saveLayoutPreview}
                   data-testid="layout-preview-toggle"
                 />
-                <span>Use the new desktop look</span>
+                <span>{$t('ui.settings.layoutPreview.toggle')}</span>
               </label>
               <p class="text-sm text-muted-foreground">
-                Rounded controls, sender avatars, account and app rails, and a single toolbar in
-                place of the top bar. Applies to this device only. Turn it off to go back to the
-                classic layout.
+                {$t('ui.settings.layoutPreview.help')}
               </p>
             </Card.Content>
           </Card.Root>
@@ -3061,14 +3124,14 @@
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Reading</Card.Title>
+            <Card.Title>{$t('ui.settings.reading.title')}</Card.Title>
           </Card.Header>
           <Card.Content class="space-y-2">
-            <Label for="mark-read-select">Mark as read</Label>
+            <Label for="mark-read-select">{$t('ui.settings.reading.markAsRead')}</Label>
             <Select.Root type="single" bind:value={markReadDelay} onValueChange={saveMarkReadDelay}>
               <Select.Trigger id="mark-read-select" class="w-full">
                 {markReadOptions.find((option) => option.value === markReadDelay)?.label ||
-                  'Immediately'}
+                  $t('ui.settings.markRead.immediately')}
               </Select.Trigger>
               <Select.Content>
                 {#each markReadOptions as option (option.value)}
@@ -3077,41 +3140,52 @@
               </Select.Content>
             </Select.Root>
             <p class="text-sm text-muted-foreground">
-              Choose when a message you open is marked as read. With Never, it stays unread until
-              you mark it read.
+              {$t('ui.settings.reading.markAsReadHelp')}
             </p>
 
-            <Label for="reader-advance-select" class="pt-2">After archive, delete or move</Label>
+            <Label for="reader-advance-select" class="pt-2">
+              {$t('ui.settings.reading.advanceLabel')}
+            </Label>
             <Select.Root type="single" bind:value={readerAdvance} onValueChange={saveReaderAdvance}>
               <Select.Trigger
                 id="reader-advance-select"
                 class="w-full"
                 data-testid="reader-advance-select"
               >
-                {READER_ADVANCE_OPTIONS.find((option) => option.value === readerAdvance)?.label ||
-                  READER_ADVANCE_OPTIONS[0].label}
+                {$t(
+                  `ui.utils.readerAdvance.${
+                    (
+                      READER_ADVANCE_OPTIONS.find((option) => option.value === readerAdvance) ||
+                      READER_ADVANCE_OPTIONS[0]
+                    ).value
+                  }`,
+                )}
               </Select.Trigger>
               <Select.Content>
                 {#each READER_ADVANCE_OPTIONS as option (option.value)}
-                  <Select.Item value={option.value}>{option.label}</Select.Item>
+                  <Select.Item value={option.value}>
+                    {$t(`ui.utils.readerAdvance.${option.value}`)}
+                  </Select.Item>
                 {/each}
               </Select.Content>
             </Select.Root>
             <p class="text-sm text-muted-foreground">
-              What the reader shows once the message you had open is gone. With "Go back to the
-              message list", no message is opened for you, so nothing is marked read that you did
-              not choose.
+              {$t('ui.settings.reading.advanceHelp')}
             </p>
           </Card.Content>
         </Card.Root>
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Message format</Card.Title>
-            <Card.Description>How emails are shown when you open them.</Card.Description>
+            <Card.Title>{$t('ui.settings.messageFormat.title')}</Card.Title>
+            <Card.Description>{$t('ui.settings.messageFormat.description')}</Card.Description>
           </Card.Header>
           <Card.Content class="space-y-3">
-            <div class="flex flex-col gap-3" role="radiogroup" aria-label="Message format">
+            <div
+              class="flex flex-col gap-3"
+              role="radiogroup"
+              aria-label={$t('ui.settings.messageFormat.title')}
+            >
               {#each messageFormatOptions as option (option.value)}
                 <label class="flex items-start gap-2">
                   <input
@@ -3130,14 +3204,14 @@
               {/each}
             </div>
             <p class="text-sm text-muted-foreground">
-              A message shown as plain text has a bar above it to show that message with formatting.
+              {$t('ui.settings.messageFormat.help')}
             </p>
           </Card.Content>
         </Card.Root>
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Composer defaults</Card.Title>
+            <Card.Title>{$t('ui.settings.compose.title')}</Card.Title>
           </Card.Header>
           <Card.Content class="space-y-4">
             <label class="flex items-center gap-3">
@@ -3145,57 +3219,65 @@
                 bind:checked={composePlainDefault}
                 onCheckedChange={saveComposePlainDefault}
               />
-              <span>Use plain text by default</span>
+              <span>{$t('ui.settings.compose.plainDefault')}</span>
             </label>
             <p class="text-sm text-muted-foreground">
-              We'll remember this for new messages. You can still switch formats while composing.
+              {$t('ui.settings.compose.plainDefaultHelp')}
             </p>
             <label class="flex items-center gap-3">
               <Checkbox
                 bind:checked={attachmentReminderEnabled}
                 onCheckedChange={saveAttachmentReminder}
               />
-              <span>Remind me about attachments</span>
+              <span>{$t('ui.settings.compose.attachmentReminder')}</span>
             </label>
             <p class="text-sm text-muted-foreground">
-              Get a reminder if you mention attachments but forget to add them.
+              {$t('ui.settings.compose.attachmentReminderHelp')}
             </p>
             <label class="flex items-center gap-3">
               <Checkbox bind:checked={defaultReplyAll} onCheckedChange={saveDefaultReplyAll} />
-              <span>Reply All by default</span>
+              <span>{$t('ui.settings.compose.replyAll')}</span>
             </label>
             <p class="text-sm text-muted-foreground">
-              Use Reply All as the default reply action instead of Reply.
+              {$t('ui.settings.compose.replyAllHelp')}
             </p>
             <label class="flex items-center gap-3">
               <Checkbox
                 bind:checked={sendAndArchiveDefault}
                 onCheckedChange={saveSendAndArchiveDefault}
               />
-              <span>Send & Archive by default</span>
+              <span>{$t('ui.settings.compose.sendArchive')}</span>
             </label>
             <p class="text-sm text-muted-foreground">
-              When replying, the primary send button will archive the conversation after sending.
+              {$t('ui.settings.compose.sendArchiveHelp')}
             </p>
             <div class="space-y-2">
-              <Label for="undo-send-select">Undo send</Label>
+              <Label for="undo-send-select">{$t('ui.settings.compose.undoSend')}</Label>
               <Select.Root
                 type="single"
                 bind:value={undoSendDelay}
                 onValueChange={saveUndoSendDelay}
               >
                 <Select.Trigger id="undo-send-select" class="w-full">
-                  {undoSendDelay === '0' ? 'Off' : `${Number(undoSendDelay) / 1000} seconds`}
+                  {undoSendDelay === '0'
+                    ? $t('ui.settings.compose.undoSendOff')
+                    : $t('ui.settings.compose.seconds', { count: Number(undoSendDelay) / 1000 })}
                 </Select.Trigger>
                 <Select.Content>
-                  <Select.Item value="0">Off</Select.Item>
-                  <Select.Item value="5000">5 seconds</Select.Item>
-                  <Select.Item value="10000">10 seconds</Select.Item>
-                  <Select.Item value="30000">30 seconds</Select.Item>
+                  <Select.Item value="0">{$t('ui.settings.compose.undoSendOff')}</Select.Item>
+                  <Select.Item value="5000">
+                    {$t('ui.settings.compose.seconds', { count: 5 })}
+                  </Select.Item>
+                  <Select.Item value="10000">
+                    {$t('ui.settings.compose.seconds', { count: 10 })}
+                  </Select.Item>
+                  <Select.Item value="30000">
+                    {$t('ui.settings.compose.seconds', { count: 30 })}
+                  </Select.Item>
                 </Select.Content>
               </Select.Root>
               <p class="text-sm text-muted-foreground">
-                Hold sent messages briefly so you can undo. Longer delays give more time to cancel.
+                {$t('ui.settings.compose.undoSendHelp')}
               </p>
             </div>
           </Card.Content>
@@ -3203,18 +3285,18 @@
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Signature</Card.Title>
+            <Card.Title>{$t('ui.settings.signature.title')}</Card.Title>
             <Card.Description>
-              Added to new messages, replies, and forwards. Stored on this device.
+              {$t('ui.settings.signature.description')}
             </Card.Description>
           </Card.Header>
           <Card.Content class="space-y-4">
             <label class="flex items-center gap-3">
               <Checkbox bind:checked={signatureEnabled} onCheckedChange={saveSignatureEnabled} />
-              <span>Include my signature</span>
+              <span>{$t('ui.settings.signature.include')}</span>
             </label>
             <div class="space-y-2">
-              <Label for="signature-textarea">Signature</Label>
+              <Label for="signature-textarea">{$t('ui.settings.signature.title')}</Label>
               <SignatureEditor
                 html={signatureHtmlValue}
                 text={signatureText}
@@ -3226,17 +3308,18 @@
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Font</Card.Title>
+            <Card.Title>{$t('ui.settings.font.title')}</Card.Title>
             <Card.Description>
-              Choose a custom font for better readability. System default is fastest.
+              {$t('ui.settings.font.description')}
             </Card.Description>
           </Card.Header>
           <Card.Content class="space-y-4">
             <div class="space-y-2">
-              <Label for="font-select">Typeface</Label>
+              <Label for="font-select">{$t('ui.settings.font.typeface')}</Label>
               <Select.Root type="single" bind:value={fontChoice} onValueChange={() => saveFont()}>
                 <Select.Trigger class="w-full" style="font-family: {currentFontFamily}">
-                  {availableFonts.find((f) => f.key === fontChoice)?.name || 'System Default'}
+                  {availableFonts.find((f) => f.key === fontChoice)?.name ||
+                    $t('ui.settings.font.systemDefault')}
                 </Select.Trigger>
                 <Select.Content>
                   {#each availableFonts as font}
@@ -3246,15 +3329,16 @@
               </Select.Root>
             </div>
             {#if fontLoading}
-              <p class="text-sm text-fg-link">Loading font...</p>
+              <p class="text-sm text-fg-link">{$t('ui.settings.font.loading')}</p>
             {/if}
             {#if fontChoice !== 'system'}
               <div class="border border-border p-3" style="font-family: {currentFontFamily}">
-                The quick brown fox jumps over the lazy dog.
-                <strong>Bold text</strong> and regular text for email reading.
+                {$t('ui.settings.font.sample')}
+                <strong>{$t('ui.settings.font.sampleBold')}</strong>
+                {$t('ui.settings.font.sampleRegular')}
                 <br />
                 <span class="text-sm text-muted-foreground">
-                  Numbers: 0123456789 | Symbols: @#$%&*
+                  {$t('ui.settings.font.sampleChars')}
                 </span>
               </div>
             {/if}
@@ -3264,19 +3348,18 @@
         {#if supportsBrowserOverrideSetting}
           <Card.Root>
             <Card.Header>
-              <Card.Title>External Links</Card.Title>
+              <Card.Title>{$t('ui.settings.browser.title')}</Card.Title>
               <Card.Description>
-                On Windows, you can choose a browser command for web links opened from the desktop
-                app. Leave this blank to use the Windows default browser.
+                {$t('ui.settings.browser.description')}
               </Card.Description>
             </Card.Header>
             <Card.Content class="space-y-4">
               <div class="space-y-2">
-                <Label for="external-browser-override">Preferred browser command</Label>
+                <Label for="external-browser-override">{$t('ui.settings.browser.label')}</Label>
                 <Input
                   id="external-browser-override"
                   bind:value={externalBrowserOverride}
-                  placeholder="Examples: firefox, chrome, msedge, or C:\\Program Files\\Mozilla Firefox\\firefox.exe"
+                  placeholder={$t('ui.settings.browser.placeholder')}
                   autocomplete="off"
                   autocapitalize="off"
                   spellcheck={false}
@@ -3284,18 +3367,19 @@
                 />
               </div>
               <p class="text-sm text-muted-foreground">
-                If the chosen browser cannot be launched, Forward Email falls back to the system
-                default browser so links still open.
+                {$t('ui.settings.browser.help')}
               </p>
               <div class="flex flex-wrap gap-2">
-                <Button type="button" onclick={() => saveExternalBrowserOverride()}>Save</Button>
+                <Button type="button" onclick={() => saveExternalBrowserOverride()}>
+                  {$t('ui.settings.common.save')}
+                </Button>
                 <Button
                   type="button"
                   variant="outline"
                   onclick={() => clearExternalBrowserOverride()}
                   disabled={!externalBrowserOverride.trim()}
                 >
-                  Clear override
+                  {$t('ui.settings.browser.clear')}
                 </Button>
               </div>
             </Card.Content>
@@ -3313,11 +3397,9 @@
 
         <Card.Root data-testid="notification-privacy">
           <Card.Header>
-            <Card.Title>Notification privacy</Card.Title>
+            <Card.Title>{$t('ui.settings.notificationPreview.title')}</Card.Title>
             <Card.Description>
-              What notifications on this device show about new mail. Someone nearby can read a
-              notification without opening the app. With "Nothing", calendar, contact and folder
-              notifications leave out their details too.
+              {$t('ui.settings.notificationPreview.description')}
             </Card.Description>
           </Card.Header>
           <Card.Content class="space-y-5">
@@ -3345,7 +3427,8 @@
                   </Select.Content>
                 </Select.Root>
                 <p class="text-sm text-muted-foreground">
-                  {row.hint} Looks like:
+                  {row.hint}
+                  {$t('ui.settings.notificationPreview.looksLike')}
                   <span class="text-foreground" data-testid={`${row.id}-example`}>
                     {previewOptions.find((option) => option.value === value)?.example}
                   </span>
@@ -3354,15 +3437,12 @@
             {/each}
             {#if appLockOn && previewRank(previewLocked) < previewRank(previewUnlocked)}
               <p class="text-sm text-muted-foreground" data-testid="notification-privacy-mismatch">
-                Locked notifications show more than unlocked ones. Usually the locked choice is the
-                same or stricter.
+                {$t('ui.settings.notificationPreview.mismatch')}
               </p>
             {/if}
             {#if serverDrawnPush}
               <p class="text-sm text-muted-foreground" data-testid="notification-privacy-push-note">
-                Push alerts the system draws on its own, while the app is closed or in the
-                background, show what the server sends: the sender and subject, whatever you choose
-                here. Alerts the app shows follow this setting.
+                {$t('ui.settings.notificationPreview.pushNote')}
               </p>
             {/if}
           </Card.Content>
@@ -3372,33 +3452,39 @@
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>PGP encryption</Card.Title>
+            <Card.Title>{$t('ui.settings.pgp.title')}</Card.Title>
             {#if aliasEmail}
-              <Card.Description>Signed in as <strong>{aliasEmail}</strong></Card.Description>
+              <Card.Description>
+                {$t('ui.settings.pgp.signedInAs')} <strong>{aliasEmail}</strong>
+              </Card.Description>
             {/if}
           </Card.Header>
           <Card.Content class="space-y-4">
             <div class="flex items-center justify-between">
-              <span class="text-sm text-muted-foreground">PGP encryption keys</span>
+              <span class="text-sm text-muted-foreground">{$t('ui.settings.pgp.keysLabel')}</span>
               <div class="flex gap-1">
-                <Button variant="ghost" size="sm" onclick={openGenerateKey}>Create key</Button>
-                <Button variant="ghost" size="sm" onclick={openNewKey}>Add key</Button>
+                <Button variant="ghost" size="sm" onclick={openGenerateKey}>
+                  {$t('ui.settings.pgp.createKey')}
+                </Button>
+                <Button variant="ghost" size="sm" onclick={openNewKey}>
+                  {$t('ui.settings.pgp.addKey')}
+                </Button>
               </div>
             </div>
             <div class="space-y-2">
               {#if pgpKeys.length === 0}
-                <p class="text-sm text-muted-foreground">No keys added yet.</p>
+                <p class="text-sm text-muted-foreground">{$t('ui.settings.pgp.noKeys')}</p>
               {/if}
               {#each pgpKeys as key, index (index)}
                 <div class="flex items-center justify-between border border-border p-2">
-                  <span class="font-medium">{key.name || 'Key'}</span>
+                  <span class="font-medium">{key.name || $t('ui.settings.pgp.key')}</span>
                   <div class="flex gap-1">
                     <Button
                       variant="ghost"
                       size="icon"
                       onclick={() => editKey(key)}
-                      aria-label="Edit key"
-                      data-tooltip="Edit key"
+                      aria-label={$t('ui.settings.pgp.editKey')}
+                      data-tooltip={$t('ui.settings.pgp.editKey')}
                     >
                       <Pencil class="h-4 w-4" />
                     </Button>
@@ -3406,8 +3492,8 @@
                       variant="ghost"
                       size="icon"
                       onclick={() => removeKey(key)}
-                      aria-label="Remove key"
-                      data-tooltip="Remove key"
+                      aria-label={$t('ui.settings.pgp.removeKey')}
+                      data-tooltip={$t('ui.settings.pgp.removeKey')}
                     >
                       <X class="h-4 w-4" />
                     </Button>
@@ -3418,68 +3504,73 @@
             {#if isTauriDesktop && gpgAvailable}
               <label class="flex items-center gap-3" data-testid="pgp-use-system-gpg">
                 <Checkbox bind:checked={useSystemGpg} onCheckedChange={saveUseSystemGpg} />
-                <span>Use a YubiKey or smartcard (GnuPG)</span>
+                <span>{$t('ui.settings.pgp.useSystemGpg')}</span>
               </label>
               <p class="text-sm text-muted-foreground">
-                Decrypt with the key on your YubiKey or another OpenPGP card through GnuPG on this
-                computer, instead of adding a private key here. You will be asked for the card's PIN
-                when needed; it is not saved.
+                {$t('ui.settings.pgp.useSystemGpgHelp')}
               </p>
             {/if}
             {#if genFormVisible}
               <div class="space-y-3 border border-border p-4" data-testid="pgp-generate-form">
                 <p class="text-sm">
-                  Creates a key for <strong>{aliasEmail || Local.get('email') || ''}</strong>. It is
-                  stored on this device only.
+                  {$t('ui.settings.pgp.createsKeyFor')}
+                  <strong>{aliasEmail || Local.get('email') || ''}</strong>{$t(
+                    'ui.settings.pgp.createsKeyForSuffix',
+                  )}
                 </p>
-                <Input type="text" placeholder="Your name (optional)" bind:value={genName} />
+                <Input
+                  type="text"
+                  placeholder={$t('ui.settings.pgp.yourNamePlaceholder')}
+                  bind:value={genName}
+                />
                 <Input
                   type="password"
-                  placeholder={`Passphrase (at least ${MIN_PASSPHRASE_LENGTH} characters)`}
+                  placeholder={$t('ui.settings.pgp.passphrasePlaceholder', {
+                    count: MIN_PASSPHRASE_LENGTH,
+                  })}
                   autocomplete="new-password"
                   bind:value={genPassphrase}
                 />
                 <Input
                   type="password"
-                  placeholder="Repeat the passphrase"
+                  placeholder={$t('ui.settings.pgp.repeatPassphrase')}
                   autocomplete="new-password"
                   bind:value={genPassphraseConfirm}
                 />
                 <div class="flex gap-2">
-                  <Button variant="ghost" onclick={cancelGenerateKey}>Cancel</Button>
+                  <Button variant="ghost" onclick={cancelGenerateKey}>{$t('common.cancel')}</Button>
                   <Button onclick={generateKey} disabled={generatingKey}>
-                    {generatingKey ? 'Creating…' : 'Create key'}
+                    {generatingKey
+                      ? $t('ui.settings.pgp.creating')
+                      : $t('ui.settings.pgp.createKey')}
                   </Button>
                 </div>
                 <p class="text-xs text-muted-foreground">
-                  The passphrase protects the private key if it is ever copied off this device.
-                  Losing it, and this device, means losing the key.
+                  {$t('ui.settings.pgp.passphraseHelp')}
                 </p>
               </div>
             {/if}
             {#if generatedKey}
               <div class="space-y-2 border border-border p-4" data-testid="pgp-generated-key">
                 <p class="text-sm">
-                  Key created for <strong>{generatedKey.email}</strong>
+                  {$t('ui.settings.pgp.keyCreatedFor')} <strong>{generatedKey.email}</strong>
                 </p>
                 <p class="font-mono text-xs break-all text-muted-foreground">
                   {generatedKey.fingerprint.replace(/(.{4})/g, '$1 ').trim()}
                 </p>
                 <div class="flex flex-wrap gap-2">
                   <Button variant="outline" size="sm" onclick={downloadGeneratedPublicKey}>
-                    Download public key
+                    {$t('ui.settings.pgp.downloadPublicKey')}
                   </Button>
                   <Button variant="outline" size="sm" onclick={downloadRevocationCertificate}>
-                    Download revocation certificate
+                    {$t('ui.settings.pgp.downloadRevocation')}
                   </Button>
                   <Button variant="ghost" size="sm" onclick={() => (generatedKey = null)}>
-                    Done
+                    {$t('ui.settings.common.done')}
                   </Button>
                 </div>
                 <p class="text-xs text-muted-foreground">
-                  Send the public key to people who should be able to encrypt to you. Keep the
-                  revocation certificate somewhere safe: it is how you tell others to stop using
-                  this key if you lose it.
+                  {$t('ui.settings.pgp.generatedHelp')}
                 </p>
               </div>
             {/if}
@@ -3487,36 +3578,35 @@
               <div class="space-y-3 border border-border p-4">
                 <Input
                   type="text"
-                  placeholder="Key name (e.g., Personal)"
+                  placeholder={$t('ui.settings.pgp.keyNamePlaceholder')}
                   bind:value={editingKeyName}
                 />
                 <Textarea
                   rows={6}
-                  placeholder="PGP private key (ASCII armor)"
+                  placeholder={$t('ui.settings.pgp.privateKeyPlaceholder')}
                   bind:value={editingKeyValue}
                 />
                 <Input
                   type="password"
-                  placeholder="Private key passphrase (optional)"
+                  placeholder={$t('ui.settings.pgp.keyPassphrasePlaceholder')}
                   bind:value={editingKeyPassphrase}
                 />
                 <div class="flex gap-2">
-                  <Button variant="ghost" onclick={cancelKeyForm}>Cancel</Button>
+                  <Button variant="ghost" onclick={cancelKeyForm}>{$t('common.cancel')}</Button>
                   <Button onclick={saveKey} disabled={savingKey}>
-                    {savingKey ? 'Saving…' : 'Save key'}
+                    {savingKey ? $t('ui.settings.pgp.saving') : $t('ui.settings.pgp.saveKey')}
                   </Button>
                 </div>
                 <p class="text-xs text-muted-foreground">
-                  Stored locally only. If your private key is passphrase-protected, enter that
-                  passphrase here so encrypted messages can be unlocked immediately after you save
-                  the key.
+                  {$t('ui.settings.pgp.keyFormHelp')}
                 </p>
               </div>
             {/if}
-            <Button variant="ghost" onclick={requestClearData}>Clear saved data</Button>
+            <Button variant="ghost" onclick={requestClearData}>
+              {$t('ui.settings.pgp.clearData')}
+            </Button>
             <p class="text-xs text-muted-foreground">
-              Removes the keys and passphrases saved on this device for this account, and the
-              messages decrypted with them. You stay signed in.
+              {$t('ui.settings.pgp.clearDataHelp')}
             </p>
           </Card.Content>
         </Card.Root>
@@ -3525,8 +3615,8 @@
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Privacy</Card.Title>
-            <Card.Description>Control how external content is handled in emails.</Card.Description>
+            <Card.Title>{$t('ui.settings.privacy.title')}</Card.Title>
+            <Card.Description>{$t('ui.settings.privacy.description')}</Card.Description>
           </Card.Header>
           <Card.Content class="space-y-4">
             <label class="flex items-center gap-3">
@@ -3534,15 +3624,14 @@
                 bind:checked={blockRemoteImages}
                 onCheckedChange={toggleBlockRemoteImages}
               />
-              <span>Block all external images by default</span>
+              <span>{$t('ui.settings.privacy.blockImages')}</span>
             </label>
             <p class="text-sm text-muted-foreground">
-              Loading a remote image tells the sender when you read the email and your IP address.
-              You can still load images for one email, or always for a sender.
+              {$t('ui.settings.privacy.blockImagesHelp')}
             </p>
             {#if trustedImageSenders.length > 0}
               <div class="space-y-1">
-                <p class="text-sm font-medium">Images always load from</p>
+                <p class="text-sm font-medium">{$t('ui.settings.privacy.trustedSenders')}</p>
                 <ul class="space-y-1">
                   {#each trustedImageSenders as sender (sender)}
                     <li class="flex items-center justify-between gap-2 text-sm">
@@ -3550,11 +3639,11 @@
                       <Button
                         variant="ghost"
                         size="sm"
-                        aria-label={`Stop loading images from ${sender}`}
+                        aria-label={$t('ui.settings.privacy.untrustSender', { sender })}
                         onclick={() => {
                           trustedImageSenders = untrustImageSender(sender, getAccountId());
                         }}
-                        data-tooltip={`Stop loading images from ${sender}`}
+                        data-tooltip={$t('ui.settings.privacy.untrustSender', { sender })}
                       >
                         <X class="h-4 w-4" />
                       </Button>
@@ -3568,25 +3657,23 @@
                 bind:checked={blockTrackingPixels}
                 onCheckedChange={toggleBlockTrackingPixels}
               />
-              <span>Block tracking pixels</span>
+              <span>{$t('ui.settings.privacy.blockPixels')}</span>
             </label>
             <p class="text-sm text-muted-foreground">
-              Blocks tiny invisible images used to track email opens.
+              {$t('ui.settings.privacy.blockPixelsHelp')}
             </p>
             <label class="flex items-center gap-3">
               <Checkbox
                 bind:checked={stripLinkTracking}
                 onCheckedChange={toggleStripLinkTracking}
               />
-              <span>Remove tracking from links</span>
+              <span>{$t('ui.settings.privacy.stripLinks')}</span>
             </label>
             <p class="text-sm text-muted-foreground">
-              Removes parameters such as utm_source and fbclid from links before they open. Other
-              parts of the link are left alone.
+              {$t('ui.settings.privacy.stripLinksHelp')}
             </p>
             <p class="text-sm text-muted-foreground">
-              To show emails as plain text, with no styles, images or remote content, choose a
-              message format under Appearance.
+              {$t('ui.settings.privacy.plainTextHint')}
             </p>
           </Card.Content>
         </Card.Root>
@@ -3631,25 +3718,27 @@
       {#if section === 'folders'}
         <Card.Root>
           <Card.Header>
-            <Card.Title>Special Folders</Card.Title>
+            <Card.Title>{$t('ui.settings.folders.specialTitle')}</Card.Title>
             <Card.Description>
-              Configure which folders to use for archiving, sending, drafting, trashing, and spam
-              messages.
+              {$t('ui.settings.folders.specialDescription')}
             </Card.Description>
           </Card.Header>
           <Card.Content class="space-y-4">
             <div class="space-y-2">
-              <Label for="archive-folder">Archive folder</Label>
+              <Label for="archive-folder">{$t('ui.settings.folders.archiveLabel')}</Label>
               <Select.Root
                 type="single"
                 bind:value={archiveFolder}
                 onValueChange={() => saveArchiveFolder()}
               >
                 <Select.Trigger class="w-full">
-                  {archiveFolder || 'Auto-detect (Archive)'}
+                  {archiveFolder ||
+                    $t('ui.settings.folders.autoDetect', { folder: $t('folders.archive') })}
                 </Select.Trigger>
                 <Select.Content>
-                  <Select.Item value="">Auto-detect (Archive)</Select.Item>
+                  <Select.Item value="">
+                    {$t('ui.settings.folders.autoDetect', { folder: $t('folders.archive') })}
+                  </Select.Item>
                   {#each availableFolders as folder}
                     <Select.Item value={folder}>{folder}</Select.Item>
                   {/each}
@@ -3657,17 +3746,24 @@
               </Select.Root>
             </div>
             <div class="space-y-2">
-              <Label for="sent-folder">Sent folder</Label>
+              <Label for="sent-folder">{$t('ui.settings.folders.sentLabel')}</Label>
               <Select.Root
                 type="single"
                 bind:value={sentFolder}
                 onValueChange={() => saveSentFolder()}
               >
                 <Select.Trigger class="w-full">
-                  {sentFolder || 'Auto-detect (Sent)'}
+                  {sentFolder ||
+                    $t('ui.settings.folders.autoDetect', {
+                      folder: $t('ui.settings.folders.sentName'),
+                    })}
                 </Select.Trigger>
                 <Select.Content>
-                  <Select.Item value="">Auto-detect (Sent)</Select.Item>
+                  <Select.Item value="">
+                    {$t('ui.settings.folders.autoDetect', {
+                      folder: $t('ui.settings.folders.sentName'),
+                    })}
+                  </Select.Item>
                   {#each availableFolders as folder}
                     <Select.Item value={folder}>{folder}</Select.Item>
                   {/each}
@@ -3675,17 +3771,20 @@
               </Select.Root>
             </div>
             <div class="space-y-2">
-              <Label for="drafts-folder">Drafts folder</Label>
+              <Label for="drafts-folder">{$t('ui.settings.folders.draftsLabel')}</Label>
               <Select.Root
                 type="single"
                 bind:value={draftsFolder}
                 onValueChange={() => saveDraftsFolder()}
               >
                 <Select.Trigger class="w-full">
-                  {draftsFolder || 'Auto-detect (Drafts)'}
+                  {draftsFolder ||
+                    $t('ui.settings.folders.autoDetect', { folder: $t('folders.drafts') })}
                 </Select.Trigger>
                 <Select.Content>
-                  <Select.Item value="">Auto-detect (Drafts)</Select.Item>
+                  <Select.Item value="">
+                    {$t('ui.settings.folders.autoDetect', { folder: $t('folders.drafts') })}
+                  </Select.Item>
                   {#each availableFolders as folder}
                     <Select.Item value={folder}>{folder}</Select.Item>
                   {/each}
@@ -3693,17 +3792,20 @@
               </Select.Root>
             </div>
             <div class="space-y-2">
-              <Label for="trash-folder">Trash folder</Label>
+              <Label for="trash-folder">{$t('ui.settings.folders.trashLabel')}</Label>
               <Select.Root
                 type="single"
                 bind:value={trashFolder}
                 onValueChange={() => saveTrashFolder()}
               >
                 <Select.Trigger class="w-full">
-                  {trashFolder || 'Auto-detect (Trash)'}
+                  {trashFolder ||
+                    $t('ui.settings.folders.autoDetect', { folder: $t('folders.trash') })}
                 </Select.Trigger>
                 <Select.Content>
-                  <Select.Item value="">Auto-detect (Trash)</Select.Item>
+                  <Select.Item value="">
+                    {$t('ui.settings.folders.autoDetect', { folder: $t('folders.trash') })}
+                  </Select.Item>
                   {#each availableFolders as folder}
                     <Select.Item value={folder}>{folder}</Select.Item>
                   {/each}
@@ -3711,17 +3813,24 @@
               </Select.Root>
             </div>
             <div class="space-y-2">
-              <Label for="junk-folder">Spam folder</Label>
+              <Label for="junk-folder">{$t('ui.settings.folders.spamLabel')}</Label>
               <Select.Root
                 type="single"
                 bind:value={junkFolder}
                 onValueChange={() => saveJunkFolder()}
               >
                 <Select.Trigger class="w-full">
-                  {junkFolder || `Auto-detect (${detectedJunkFolder || 'Spam'})`}
+                  {junkFolder ||
+                    $t('ui.settings.folders.autoDetect', {
+                      folder: detectedJunkFolder || $t('folders.spam'),
+                    })}
                 </Select.Trigger>
                 <Select.Content>
-                  <Select.Item value="">Auto-detect ({detectedJunkFolder || 'Spam'})</Select.Item>
+                  <Select.Item value="">
+                    {$t('ui.settings.folders.autoDetect', {
+                      folder: detectedJunkFolder || $t('folders.spam'),
+                    })}
+                  </Select.Item>
                   {#each availableFolders as folder}
                     <Select.Item value={folder}>{folder}</Select.Item>
                   {/each}
@@ -3729,17 +3838,16 @@
               </Select.Root>
             </div>
             <p class="text-sm text-muted-foreground">
-              Leave as "Auto-detect" to automatically find folders by standard names.
+              {$t('ui.settings.folders.autoDetectHelp')}
             </p>
           </Card.Content>
         </Card.Root>
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Your folders</Card.Title>
+            <Card.Title>{$t('ui.settings.folders.yourTitle')}</Card.Title>
             <Card.Description>
-              Delete custom folders. System folders (Inbox, Sent, Drafts, Trash, and the like) can't
-              be removed.
+              {$t('ui.settings.folders.yourDescription')}
             </Card.Description>
           </Card.Header>
           <Card.Content class="space-y-2">
@@ -3750,8 +3858,12 @@
                     <div class="truncate font-medium">{folder.label}</div>
                     {#if folder.count != null}
                       <div class="text-xs text-muted-foreground">
-                        {folder.count}
-                        {folder.count === 1 ? 'message' : 'messages'}
+                        {$t(
+                          folder.count === 1
+                            ? 'ui.settings.folders.messageCountOne'
+                            : 'ui.settings.folders.messageCountMany',
+                          { count: folder.count },
+                        )}
                       </div>
                     {/if}
                   </div>
@@ -3760,32 +3872,34 @@
                     size="icon"
                     onclick={() => deleteFolderFromSettings(folder)}
                     disabled={folderDeleting === folder.path}
-                    aria-label={`Delete folder ${folder.label}`}
-                    data-tooltip={`Delete folder ${folder.label}`}
+                    aria-label={$t('ui.settings.folders.deleteFolder', { name: folder.label })}
+                    data-tooltip={$t('ui.settings.folders.deleteFolder', { name: folder.label })}
                   >
                     <X class="h-4 w-4" />
                   </Button>
                 </div>
               {/each}
             {:else}
-              <p class="text-sm text-muted-foreground">No custom folders.</p>
+              <p class="text-sm text-muted-foreground">{$t('ui.settings.folders.noCustom')}</p>
             {/if}
           </Card.Content>
         </Card.Root>
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Labels</Card.Title>
-            <Card.Description>Manage labels for this account.</Card.Description>
+            <Card.Title>{$t('ui.settings.labels.title')}</Card.Title>
+            <Card.Description>{$t('ui.settings.labels.description')}</Card.Description>
           </Card.Header>
           <Card.Content class="space-y-4">
             <div class="flex items-center justify-between">
-              <span class="text-sm text-muted-foreground">Your labels</span>
-              <Button variant="ghost" size="sm" onclick={openCreateLabelModal}>Add label</Button>
+              <span class="text-sm text-muted-foreground">{$t('ui.settings.labels.yours')}</span>
+              <Button variant="ghost" size="sm" onclick={openCreateLabelModal}>
+                {$t('ui.settings.labels.add')}
+              </Button>
             </div>
             <div class="space-y-2">
               {#if labelsLoading}
-                <p class="text-sm text-muted-foreground">Loading labels...</p>
+                <p class="text-sm text-muted-foreground">{$t('ui.settings.labels.loading')}</p>
               {:else if labelsList && labelsList.length}
                 {#each labelsList as label (getLabelKey(label))}
                   <div class="flex items-center justify-between border border-border p-2">
@@ -3797,7 +3911,8 @@
                       <div>
                         <div class="font-medium">{label.name || getLabelKey(label)}</div>
                         <div class="text-xs text-muted-foreground">
-                          Keyword: <code class="bg-muted px-1">{getLabelKey(label)}</code>
+                          {$t('ui.settings.labels.keyword')}
+                          <code class="bg-muted px-1">{getLabelKey(label)}</code>
                         </div>
                       </div>
                     </div>
@@ -3806,8 +3921,8 @@
                         variant="ghost"
                         size="icon"
                         onclick={() => openEditLabelModal(label)}
-                        aria-label="Edit label"
-                        data-tooltip="Edit label"
+                        aria-label={$t('ui.settings.labels.edit')}
+                        data-tooltip={$t('ui.settings.labels.edit')}
                       >
                         <Pencil class="h-4 w-4" />
                       </Button>
@@ -3816,8 +3931,8 @@
                         size="icon"
                         onclick={() => deleteLabel(label)}
                         disabled={labelsDeleting === getLabelKey(label)}
-                        aria-label="Delete label"
-                        data-tooltip="Delete label"
+                        aria-label={$t('ui.settings.labels.delete')}
+                        data-tooltip={$t('ui.settings.labels.delete')}
                       >
                         <X class="h-4 w-4" />
                       </Button>
@@ -3825,17 +3940,18 @@
                   </div>
                 {/each}
               {:else}
-                <p class="text-sm text-muted-foreground">No labels yet.</p>
+                <p class="text-sm text-muted-foreground">{$t('ui.settings.labels.none')}</p>
               {/if}
             </div>
             {#if discoveredLabels.length}
               <div class="space-y-2 pt-2">
                 <div class="flex items-center justify-between">
                   <div>
-                    <span class="text-sm text-muted-foreground">Found in mail</span>
+                    <span class="text-sm text-muted-foreground">
+                      {$t('ui.settings.labels.foundInMail')}
+                    </span>
                     <p class="text-xs text-muted-foreground">
-                      Keywords on your messages that are not in your labels yet, set by another
-                      client, a filter, or the API. Add one to give it a name and color here.
+                      {$t('ui.settings.labels.foundInMailHelp')}
                     </p>
                   </div>
                   {#if discoveredLabels.length > 1}
@@ -3845,7 +3961,9 @@
                       onclick={adoptAllDiscoveredLabels}
                       disabled={discoveredAddingAll}
                     >
-                      {discoveredAddingAll ? 'Adding...' : 'Add all'}
+                      {discoveredAddingAll
+                        ? $t('ui.settings.labels.adding')
+                        : $t('ui.settings.labels.addAll')}
                     </Button>
                   {/if}
                 </div>
@@ -3861,7 +3979,8 @@
                       <div>
                         <div class="font-medium">{label.id}</div>
                         <div class="text-xs text-muted-foreground">
-                          Keyword: <code class="bg-muted px-1">{label.id}</code>
+                          {$t('ui.settings.labels.keyword')}
+                          <code class="bg-muted px-1">{label.id}</code>
                         </div>
                       </div>
                     </div>
@@ -3872,15 +3991,15 @@
                         onclick={() => openAdoptLabelModal(label)}
                         disabled={discoveredAddingAll}
                       >
-                        Add
+                        {$t('ui.settings.labels.adopt')}
                       </Button>
                       <Button
                         variant="ghost"
                         size="icon"
                         onclick={() => removeDiscovered(label)}
                         disabled={discoveredRemoving === label.id || discoveredAddingAll}
-                        aria-label="Remove from messages"
-                        title="Remove from messages"
+                        aria-label={$t('ui.settings.labels.removeFromMessages')}
+                        title={$t('ui.settings.labels.removeFromMessages')}
                       >
                         <X class="h-4 w-4" />
                       </Button>
@@ -3896,8 +4015,8 @@
       {#if section === 'calendar' && accountCapabilities.calendar}
         <Card.Root>
           <Card.Header>
-            <Card.Title>Week</Card.Title>
-            <Card.Description>Choose which day the calendar week begins on.</Card.Description>
+            <Card.Title>{$t('ui.settings.calendar.weekTitle')}</Card.Title>
+            <Card.Description>{$t('ui.settings.calendar.weekDescription')}</Card.Description>
           </Card.Header>
           <Card.Content class="space-y-4">
             <label class="flex items-center gap-3">
@@ -3905,17 +4024,17 @@
                 bind:checked={startWeekOnSundayValue}
                 onCheckedChange={toggleStartWeekOnSunday}
               />
-              <span>Start week on Sunday</span>
+              <span>{$t('ui.settings.calendar.startSunday')}</span>
             </label>
             <p class="text-sm text-muted-foreground">
-              When enabled, week and month views begin on Sunday. Otherwise they begin on Monday.
+              {$t('ui.settings.calendar.startSundayHelp')}
             </p>
           </Card.Content>
         </Card.Root>
         <Card.Root>
           <Card.Header>
-            <Card.Title>Tasks</Card.Title>
-            <Card.Description>Control how tasks appear in your calendar.</Card.Description>
+            <Card.Title>{$t('ui.settings.calendar.tasksTitle')}</Card.Title>
+            <Card.Description>{$t('ui.settings.calendar.tasksDescription')}</Card.Description>
           </Card.Header>
           <Card.Content class="space-y-4">
             <label class="flex items-center gap-3">
@@ -3923,11 +4042,10 @@
                 bind:checked={hideCompletedTodosValue}
                 onCheckedChange={toggleHideCompletedTodos}
               />
-              <span>Hide completed todos</span>
+              <span>{$t('ui.settings.calendar.hideTodos')}</span>
             </label>
             <p class="text-sm text-muted-foreground">
-              Completed tasks will be hidden from the calendar view. You can still find them via the
-              calendar event details.
+              {$t('ui.settings.calendar.hideTodosHelp')}
             </p>
           </Card.Content>
         </Card.Root>
@@ -3936,40 +4054,45 @@
       {#if section === 'search'}
         <Card.Root>
           <Card.Header>
-            <Card.Title>Search Indexing</Card.Title>
+            <Card.Title>{$t('ui.settings.search.indexingTitle')}</Card.Title>
             <Card.Description>
-              Control how your mailbox content is indexed for search.
+              {$t('ui.settings.search.indexingDescription')}
             </Card.Description>
           </Card.Header>
           <Card.Content class="space-y-4">
             <label class="flex items-center gap-3">
               <Checkbox checked={bodyIndexingLocal} onCheckedChange={toggleBodyIndexingOption} />
-              <span>Index message bodies</span>
+              <span>{$t('ui.settings.search.indexBodies')}</span>
             </label>
             <p class="text-sm text-muted-foreground">
-              When enabled, message content is indexed for full-text search.
+              {$t('ui.settings.search.indexBodiesHelp')}
               {#if isMemoryConstrained}
-                On phones and tablets it is off unless you turn it on: message text makes up most of
-                the index, and the memory it takes can make the app reload.
+                {$t('ui.settings.search.indexBodiesMobileNote')}
               {/if}
             </p>
             <div class="bg-muted p-3 text-sm">
-              <div>Indexed messages: {indexCountValue || 0}</div>
-              <div>Index size: {Math.round(indexSizeValue / 1024 / 1024) || 0} MB</div>
+              <div>{$t('ui.settings.search.indexedMessages', { count: indexCountValue || 0 })}</div>
+              <div>
+                {$t('ui.settings.search.indexSize', {
+                  size: Math.round(indexSizeValue / 1024 / 1024) || 0,
+                })}
+              </div>
             </div>
             <div class="flex gap-2">
               <Button variant="outline" onclick={openRebuildConfirm} disabled={rebuildingIndex}>
-                Rebuild search index
+                {$t('ui.settings.search.rebuildIndex')}
               </Button>
-              <Button variant="ghost" onclick={resetSectionChanges}>Reset</Button>
+              <Button variant="ghost" onclick={resetSectionChanges}>
+                {$t('ui.settings.common.reset')}
+              </Button>
             </div>
           </Card.Content>
         </Card.Root>
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Index health</Card.Title>
-            <Card.Description>Monitor the health of your search index.</Card.Description>
+            <Card.Title>{$t('ui.settings.search.healthTitle')}</Card.Title>
+            <Card.Description>{$t('ui.settings.search.healthDescription')}</Card.Description>
           </Card.Header>
           <Card.Content class="space-y-4">
             <div class="p-3 {searchHealth.healthy ? 'bg-state-success/10' : 'bg-state-caution/10'}">
@@ -3980,26 +4103,44 @@
               >
                 {#if searchHealth.healthy}
                   <CheckCircle class="h-4 w-4" />
-                  Healthy
+                  {$t('ui.settings.search.healthy')}
                 {:else}
                   <AlertTriangle class="h-4 w-4" />
-                  {searchHealth.needsRebuild ? 'Needs Rebuild' : 'Partial'}
+                  {searchHealth.needsRebuild
+                    ? $t('ui.settings.search.needsRebuild')
+                    : $t('ui.settings.search.partial')}
                 {/if}
               </div>
               <div class="mt-2 text-sm text-muted-foreground">
-                <div>Messages in cache: {searchHealth.messagesCount || 0}</div>
-                <div>Messages indexed: {searchHealth.indexCount || 0}</div>
+                <div>
+                  {$t('ui.settings.search.messagesInCache', {
+                    count: searchHealth.messagesCount || 0,
+                  })}
+                </div>
+                <div>
+                  {$t('ui.settings.search.messagesIndexed', {
+                    count: searchHealth.indexCount || 0,
+                  })}
+                </div>
                 {#if searchHealth.divergence > 0}
-                  <div>Missing from index: {searchHealth.divergence}</div>
+                  <div>
+                    {$t('ui.settings.search.missingFromIndex', { count: searchHealth.divergence })}
+                  </div>
                 {/if}
                 {#if lastHealthCheck}
-                  <div>Last checked: {lastHealthCheck.toLocaleTimeString()}</div>
+                  <div>
+                    {$t('ui.settings.search.lastChecked', {
+                      time: lastHealthCheck.toLocaleTimeString(),
+                    })}
+                  </div>
                 {/if}
               </div>
             </div>
             <div class="flex gap-2">
               <Button variant="outline" onclick={runHealthCheck} disabled={checkingHealth}>
-                {checkingHealth ? 'Checking...' : 'Check health'}
+                {checkingHealth
+                  ? $t('ui.settings.search.checking')
+                  : $t('ui.settings.search.checkHealth')}
               </Button>
               {#if searchHealth.needsRebuild || searchHealth.divergence > 0}
                 <Button
@@ -4007,7 +4148,9 @@
                   onclick={runRebuildFromCache}
                   disabled={rebuildingFromCache}
                 >
-                  {rebuildingFromCache ? 'Rebuilding...' : 'Rebuild from cache'}
+                  {rebuildingFromCache
+                    ? $t('ui.settings.search.rebuilding')
+                    : $t('ui.settings.search.rebuildFromCache')}
                 </Button>
               {/if}
             </div>
@@ -4016,30 +4159,32 @@
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Saved searches</Card.Title>
-            <Card.Description>Quickly re-run your frequent queries.</Card.Description>
+            <Card.Title>{$t('ui.settings.savedSearches.title')}</Card.Title>
+            <Card.Description>{$t('ui.settings.savedSearches.description')}</Card.Description>
           </Card.Header>
           <Card.Content class="space-y-4">
             <div class="space-y-3">
               <div class="space-y-2">
-                <Label for="search-name">Name</Label>
+                <Label for="search-name">{$t('ui.settings.savedSearches.name')}</Label>
                 <Input
                   id="search-name"
-                  placeholder="e.g. Invoices with attachments"
+                  placeholder={$t('ui.settings.savedSearches.namePlaceholder')}
                   bind:value={newSavedSearchName}
                 />
               </div>
               <div class="space-y-2">
-                <Label for="search-query">Query</Label>
+                <Label for="search-query">{$t('ui.settings.savedSearches.query')}</Label>
                 <Input
                   id="search-query"
-                  placeholder="e.g. subject:invoice has:attachment"
+                  placeholder={$t('ui.settings.savedSearches.queryPlaceholder')}
                   bind:value={newSavedSearchQuery}
                 />
               </div>
               <div class="flex gap-2">
                 <Button variant="outline" onclick={saveSavedSearch} disabled={savingSearch}>
-                  {savingSearch ? 'Saving...' : 'Save search'}
+                  {savingSearch
+                    ? $t('ui.settings.savedSearches.saving')
+                    : $t('ui.settings.savedSearches.save')}
                 </Button>
                 <Button
                   variant="ghost"
@@ -4048,7 +4193,7 @@
                     newSavedSearchQuery = '';
                   }}
                 >
-                  Clear
+                  {$t('ui.settings.common.clear')}
                 </Button>
               </div>
             </div>
@@ -4066,13 +4211,13 @@
                       onclick={() => deleteSavedSearch(saved.name)}
                       disabled={deletingSearch === saved.name}
                     >
-                      {deletingSearch === saved.name ? '...' : 'Delete'}
+                      {deletingSearch === saved.name ? '...' : $t('actions.delete')}
                     </Button>
                   </div>
                 {/each}
               </div>
             {:else}
-              <p class="text-sm text-muted-foreground">No saved searches yet.</p>
+              <p class="text-sm text-muted-foreground">{$t('ui.settings.savedSearches.none')}</p>
             {/if}
           </Card.Content>
         </Card.Root>
@@ -4080,12 +4225,14 @@
         <Card.Root>
           <Card.Header>
             <div class="flex items-center justify-between">
-              <Card.Title>Search operators</Card.Title>
+              <Card.Title>{$t('ui.settings.searchOperators.title')}</Card.Title>
               <Button variant="ghost" size="sm" onclick={() => (showOperators = !showOperators)}>
-                {showOperators ? 'Hide' : 'Show'}
+                {showOperators
+                  ? $t('ui.settings.searchOperators.hide')
+                  : $t('ui.settings.searchOperators.show')}
               </Button>
             </div>
-            <Card.Description>Quick reference for advanced search syntax.</Card.Description>
+            <Card.Description>{$t('ui.settings.searchOperators.description')}</Card.Description>
           </Card.Header>
           {#if showOperators}
             <Card.Content>
@@ -4109,38 +4256,58 @@
         />
       {/if}
 
+      {#if section === 'backup'}
+        <MailTransferCard
+          account={$currentAccount || aliasEmail}
+          folders={($foldersStore || []).map((f) => f.path).filter(Boolean)}
+          onImported={() => {
+            loadFolders?.();
+            mailboxStore.actions.loadMessages?.({ preferCache: false });
+          }}
+        />
+      {/if}
+
       {#if section === 'advanced'}
         <Card.Root>
           <Card.Header>
-            <Card.Title>Database Information</Card.Title>
-            <Card.Description>View technical details about your local database.</Card.Description>
+            <Card.Title>{$t('ui.settings.advanced.dbTitle')}</Card.Title>
+            <Card.Description>{$t('ui.settings.advanced.dbDescription')}</Card.Description>
           </Card.Header>
           <Card.Content class="space-y-2 text-sm">
-            <div><strong>Database Version:</strong> {databaseVersion || '—'}</div>
-            <div><strong>Total Records:</strong> {databaseRecordCount || 0}</div>
-            <div><strong>Queued Actions:</strong> {syncPendingValue || 0}</div>
+            <div>
+              <strong>{$t('ui.settings.advanced.dbVersion')}</strong>
+              {databaseVersion || '—'}
+            </div>
+            <div>
+              <strong>{$t('ui.settings.advanced.totalRecords')}</strong>
+              {databaseRecordCount || 0}
+            </div>
+            <div>
+              <strong>{$t('ui.settings.advanced.queuedActions')}</strong>
+              {syncPendingValue || 0}
+            </div>
           </Card.Content>
         </Card.Root>
 
         {#if accountCapabilities.quota}
           <Card.Root>
             <Card.Header>
-              <Card.Title>Mailbox Storage</Card.Title>
+              <Card.Title>{$t('ui.settings.advanced.mailboxStorageTitle')}</Card.Title>
               <Card.Description>
                 {onCustomServer
-                  ? 'Storage used on your mail server.'
-                  : 'Server-side storage used by this alias.'}
+                  ? $t('ui.settings.advanced.mailboxStorageCustom')
+                  : $t('ui.settings.advanced.mailboxStorageAlias')}
               </Card.Description>
             </Card.Header>
             <Card.Content class="space-y-4">
               {#if storageTotalValue > 0}
                 <div class="space-y-2 text-sm">
                   <div>
-                    <strong>Used:</strong>
+                    <strong>{$t('ui.settings.advanced.used')}</strong>
                     {formatStorageValue(storageUsedValue)} / {formatStorageValue(storageTotalValue)} ({storagePercentValue()}%)
                   </div>
                   <div>
-                    <strong>Available:</strong>
+                    <strong>{$t('ui.settings.advanced.available')}</strong>
                     {formatStorageValue(storageTotalValue - storageUsedValue)}
                   </div>
                 </div>
@@ -4156,16 +4323,16 @@
                     <!-- App Store and Google Play builds may not suggest buying more. -->
                     <Alert.Description>
                       {hidePurchaseLinks || !accountCapabilities.storagePlan
-                        ? 'Mailbox storage almost full. Delete emails or empty Trash to free up space.'
-                        : 'Mailbox storage almost full! Consider upgrading your plan.'}
+                        ? $t('ui.settings.advanced.storageFull')
+                        : $t('ui.settings.advanced.storageFullUpgrade')}
                     </Alert.Description>
                   </Alert.Root>
                 {/if}
               {:else}
                 <p class="text-sm text-muted-foreground">
                   {onCustomServer
-                    ? 'Your mail server does not report a storage limit.'
-                    : 'Storage information unavailable'}
+                    ? $t('ui.settings.advanced.noStorageLimit')
+                    : $t('ui.settings.advanced.storageUnavailable')}
                 </p>
               {/if}
             </Card.Content>
@@ -4174,16 +4341,16 @@
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Local Cache</Card.Title>
-            <Card.Description>Data cached on this device for offline access.</Card.Description>
+            <Card.Title>{$t('ui.settings.advanced.localCacheTitle')}</Card.Title>
+            <Card.Description>{$t('ui.settings.advanced.localCacheDescription')}</Card.Description>
           </Card.Header>
           <Card.Content class="space-y-4">
             {#if loadingCacheStats}
-              <p class="text-sm text-muted-foreground">Loading statistics...</p>
+              <p class="text-sm text-muted-foreground">{$t('ui.settings.advanced.loadingStats')}</p>
             {:else if storageInfo}
               <div class="space-y-2 text-sm">
                 <div>
-                  <strong>Cache Usage:</strong>
+                  <strong>{$t('ui.settings.advanced.cacheUsage')}</strong>
                   {storageInfo.usageFormatted || '—'} / {storageInfo.quotaFormatted || '—'} ({(
                     storageInfo.percentage as number
                   )?.toFixed(1) || 0}%)
@@ -4196,52 +4363,63 @@
                 ></div>
               </div>
             {:else}
-              <p class="text-sm text-muted-foreground">Unable to load cache information</p>
+              <p class="text-sm text-muted-foreground">
+                {$t('ui.settings.advanced.cacheUnavailable')}
+              </p>
             {/if}
             <Button variant="outline" onclick={loadCacheStatistics} disabled={loadingCacheStats}>
-              {loadingCacheStats ? 'Loading...' : 'Refresh Statistics'}
+              {loadingCacheStats
+                ? $t('ui.settings.advanced.loading')
+                : $t('ui.settings.advanced.refreshStats')}
             </Button>
           </Card.Content>
         </Card.Root>
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Performance Tracing</Card.Title>
-            <Card.Description>Enable detailed performance logging for debugging.</Card.Description>
+            <Card.Title>{$t('ui.settings.advanced.perfTitle')}</Card.Title>
+            <Card.Description>{$t('ui.settings.advanced.perfDescription')}</Card.Description>
           </Card.Header>
           <Card.Content>
             <label class="flex items-center gap-3">
               <Checkbox checked={debugPerfEnabled} onCheckedChange={togglePerfLogging} />
-              <span>Enable performance logs</span>
+              <span>{$t('ui.settings.advanced.perfToggle')}</span>
             </label>
             <p class="mt-2 text-sm text-muted-foreground">
-              When enabled, console shows [perf] entries for request and message load stages.
+              {$t('ui.settings.advanced.perfHelp')}
             </p>
           </Card.Content>
         </Card.Root>
 
         <Card.Root class="border-destructive">
           <Card.Header>
-            <Card.Title class="text-destructive">Danger Zone</Card.Title>
+            <Card.Title class="text-destructive">
+              {$t('ui.settings.advanced.dangerTitle')}
+            </Card.Title>
             <Card.Description>
-              Use these options if you're experiencing issues with the app.
+              {$t('ui.settings.advanced.dangerDescription')}
             </Card.Description>
           </Card.Header>
           <Card.Content class="space-y-4">
             <div>
               <Button variant="outline" onclick={clearCacheAndReload} disabled={clearingCache}>
-                {clearingCache ? 'Clearing...' : 'Clear Cache & Reload'}
+                {clearingCache
+                  ? $t('ui.settings.advanced.clearing')
+                  : $t('ui.settings.advanced.clearCache')}
               </Button>
               <p class="mt-1 text-xs text-muted-foreground">
-                Clears cached app files and reloads. You'll stay logged in.
+                {$t('ui.settings.advanced.clearCacheHelp')}
               </p>
             </div>
             <div>
               <Button variant="destructive" onclick={forceResetStorage} disabled={resettingStorage}>
-                {resettingStorage ? 'Resetting...' : 'Complete Reset'}
+                {resettingStorage
+                  ? $t('ui.settings.advanced.resetting')
+                  : $t('ui.settings.advanced.completeReset')}
               </Button>
               <p class="mt-1 text-xs text-muted-foreground">
-                <strong>WARNING:</strong> Clears all local data and logs you out.
+                <strong>{$t('ui.settings.advanced.warning')}</strong>
+                {$t('ui.settings.advanced.completeResetHelp')}
               </p>
             </div>
           </Card.Content>
@@ -4255,12 +4433,14 @@
         <Card.Root class="hidden md:block">
           <Card.Header class="flex flex-row items-start justify-between gap-4">
             <div>
-              <Card.Title>Keyboard shortcuts</Card.Title>
+              <Card.Title>{$t('ui.settings.shortcuts.title')}</Card.Title>
               <Card.Description>
-                Customize or review the shortcuts available throughout the app.
+                {$t('ui.settings.shortcuts.description')}
               </Card.Description>
             </div>
-            <Button variant="outline" size="sm" onclick={resetShortcuts}>Reset to defaults</Button>
+            <Button variant="outline" size="sm" onclick={resetShortcuts}>
+              {$t('ui.settings.shortcuts.resetToDefaults')}
+            </Button>
           </Card.Header>
           <Card.Content class="space-y-4">
             <label class="flex items-center gap-3">
@@ -4269,26 +4449,28 @@
                 onCheckedChange={saveTooltipShortcuts}
                 data-testid="tooltip-shortcuts-toggle"
               />
-              <span>Show keyboard shortcuts in tooltips</span>
+              <span>{$t('ui.settings.shortcuts.showInTooltips')}</span>
             </label>
             <div class="max-h-[600px] overflow-y-auto border border-border">
               <div
                 class="sticky top-0 grid grid-cols-[1fr_auto] gap-4 border-b border-border bg-muted p-3 font-semibold"
               >
-                <span>Action</span>
-                <span>Shortcut</span>
+                <span>{$t('ui.settings.shortcuts.action')}</span>
+                <span>{$t('ui.settings.shortcuts.shortcut')}</span>
               </div>
               {#each shortcutsList as shortcut}
                 <div
                   class="grid grid-cols-[1fr_auto] items-center gap-4 border-b border-border p-3 last:border-b-0"
                 >
-                  <span>{shortcut.label}</span>
+                  <span>{shortcutLabel(shortcut, $t)}</span>
                   {#if capturingKey === shortcut.originalKey}
                     <div class="flex items-center gap-2">
                       <code class="animate-pulse bg-muted px-2 py-1 text-sm">
-                        Press a key… (Esc to cancel)
+                        {$t('ui.settings.shortcuts.pressKey')}
                       </code>
-                      <Button variant="ghost" size="sm" onclick={cancelRebind}>Cancel</Button>
+                      <Button variant="ghost" size="sm" onclick={cancelRebind}>
+                        {$t('common.cancel')}
+                      </Button>
                     </div>
                   {:else}
                     <div class="flex items-center gap-2">
@@ -4301,7 +4483,7 @@
                         disabled={capturingKey !== null}
                         onclick={() => startRebind(shortcut)}
                       >
-                        Edit
+                        {$t('ui.settings.common.edit')}
                       </Button>
                     </div>
                   {/if}
@@ -4315,23 +4497,25 @@
       {#if section === 'help'}
         <Card.Root>
           <Card.Header>
-            <Card.Title>{isTauriDesktop ? 'Desktop App' : 'Download Desktop App'}</Card.Title>
+            <Card.Title>
+              {isTauriDesktop
+                ? $t('ui.settings.desktop.titleInstalled')
+                : $t('ui.settings.desktop.titleDownload')}
+            </Card.Title>
             <Card.Description>
               {#if isTauriDesktop}
-                You're running the native desktop app. Other platforms and the latest installers are
-                available below.
+                {$t('ui.settings.desktop.installedDescription')}
               {:else}
-                Install the native desktop app for faster startup, system notifications, and offline
-                support. After installing, the app updates itself automatically.
+                {$t('ui.settings.desktop.downloadDescription')}
               {/if}
             </Card.Description>
           </Card.Header>
           <Card.Content class="space-y-3">
             {#if desktopLoading}
-              <div class="text-sm text-muted-foreground">Loading latest release…</div>
+              <div class="text-sm text-muted-foreground">{$t('ui.settings.desktop.loading')}</div>
             {:else if desktopError || !desktopRelease}
               <div class="space-y-2 text-sm">
-                <div class="text-muted-foreground">Couldn't auto-detect the latest release.</div>
+                <div class="text-muted-foreground">{$t('ui.settings.desktop.detectFailed')}</div>
                 <Button
                   variant="outline"
                   href={DESKTOP_RELEASES_URL}
@@ -4339,7 +4523,7 @@
                   rel="noopener noreferrer"
                 >
                   <ExternalLink class="mr-2 h-4 w-4" />
-                  View all downloads on GitHub
+                  {$t('ui.settings.desktop.viewAll')}
                 </Button>
               </div>
             {:else}
@@ -4351,10 +4535,12 @@
                   rel="noopener noreferrer"
                 >
                   <Download class="mr-2 h-4 w-4" />
-                  Download for {desktopPlatform?.label ?? 'your platform'}
+                  {$t('ui.settings.desktop.downloadFor', {
+                    platform: desktopPlatform?.label ?? $t('ui.settings.desktop.yourPlatform'),
+                  })}
                 </Button>
                 <div class="text-xs text-muted-foreground">
-                  Version {desktopRelease.version}
+                  {$t('ui.settings.desktop.version', { version: desktopRelease.version })}
                   {#if desktopPrimaryAsset.size}
                     · {formatAssetSize(desktopPrimaryAsset.size)}
                   {/if}
@@ -4362,24 +4548,26 @@
                 </div>
               {:else}
                 <div class="text-sm text-muted-foreground">
-                  We couldn't pick an installer for your platform automatically. Use the options
-                  below.
+                  {$t('ui.settings.desktop.noInstaller')}
                 </div>
               {/if}
 
               {#if desktopPlatform?.os === 'mac'}
                 <p class="text-xs text-muted-foreground">
-                  Open the DMG and drag Forward Email to your Applications folder.
+                  {$t('ui.settings.desktop.macHelp')}
                 </p>
               {:else if desktopPlatform?.os === 'windows'}
                 <p class="text-xs text-muted-foreground">
-                  Run the installer and follow the prompts. Windows may ask you to confirm.
+                  {$t('ui.settings.desktop.windowsHelp')}
                 </p>
               {:else if desktopPlatform?.os === 'linux'}
                 <p class="text-xs text-muted-foreground">
-                  Make the AppImage executable (<code>chmod +x</code>) and run it, or install the
+                  {$t('ui.settings.desktop.linuxHelpStart')}<code>chmod +x</code>{$t(
+                    'ui.settings.desktop.linuxHelpMiddle',
+                  )}
                   <code>.deb</code>
-                  / <code>.rpm</code> with your package manager.
+                  / <code>.rpm</code>
+                  {$t('ui.settings.desktop.linuxHelpEnd')}
                 </p>
               {/if}
 
@@ -4392,7 +4580,9 @@
                 <ChevronDown
                   class="h-3 w-3 transition-transform {otherPlatformsOpen ? 'rotate-180' : ''}"
                 />
-                {otherPlatformsOpen ? 'Hide other platforms' : 'Other platforms'}
+                {otherPlatformsOpen
+                  ? $t('ui.settings.desktop.hideOther')
+                  : $t('ui.settings.desktop.other')}
               </button>
 
               {#if otherPlatformsOpen}
@@ -4434,7 +4624,7 @@
                       rel="noopener noreferrer"
                       class="text-fg-link hover:underline"
                     >
-                      View full release notes on GitHub →
+                      {$t('ui.settings.desktop.releaseNotes')}
                     </a>
                   </div>
                 </div>
@@ -4447,22 +4637,22 @@
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Send Feedback</Card.Title>
-            <Card.Description>Report bugs, request features, or ask questions.</Card.Description>
+            <Card.Title>{$t('ui.settings.feedback.title')}</Card.Title>
+            <Card.Description>{$t('ui.settings.feedback.description')}</Card.Description>
           </Card.Header>
           <Card.Content>
             <Button onclick={() => (feedbackModalOpen = true)}>
               <MessageSquare class="mr-2 h-4 w-4" />
-              Send Feedback
+              {$t('ui.settings.feedback.title')}
             </Button>
           </Card.Content>
         </Card.Root>
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Documentation & Resources</Card.Title>
+            <Card.Title>{$t('ui.settings.docs.title')}</Card.Title>
             <Card.Description>
-              Learn more about features and how to use the webmail client.
+              {$t('ui.settings.docs.description')}
             </Card.Description>
           </Card.Header>
           <Card.Content>
@@ -4474,7 +4664,7 @@
                   rel="noopener noreferrer"
                   class="text-fg-link hover:underline"
                 >
-                  FAQ
+                  {$t('ui.settings.docs.faq')}
                 </a>
               </li>
               <li>
@@ -4484,7 +4674,7 @@
                   rel="noopener noreferrer"
                   class="text-fg-link hover:underline"
                 >
-                  Guides
+                  {$t('ui.settings.docs.guides')}
                 </a>
               </li>
               <li>
@@ -4494,7 +4684,7 @@
                   rel="noopener noreferrer"
                   class="text-fg-link hover:underline"
                 >
-                  Help & Support
+                  {$t('ui.settings.docs.help')}
                 </a>
               </li>
               <li>
@@ -4504,7 +4694,7 @@
                   rel="noopener noreferrer"
                   class="text-fg-link hover:underline"
                 >
-                  Email API Documentation
+                  {$t('ui.settings.docs.api')}
                 </a>
               </li>
               <li>
@@ -4514,7 +4704,7 @@
                   rel="noopener noreferrer"
                   class="text-fg-link hover:underline"
                 >
-                  Privacy Policy
+                  {$t('ui.settings.docs.privacy')}
                 </a>
               </li>
             </ul>
@@ -4523,8 +4713,8 @@
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Community & Contact</Card.Title>
-            <Card.Description>Connect with us and the community.</Card.Description>
+            <Card.Title>{$t('ui.settings.community.title')}</Card.Title>
+            <Card.Description>{$t('ui.settings.community.description')}</Card.Description>
           </Card.Header>
           <Card.Content>
             <ul class="list-inside list-disc space-y-1 text-sm">
@@ -4545,7 +4735,7 @@
                   rel="noopener noreferrer"
                   class="text-fg-link hover:underline"
                 >
-                  Matrix Chat
+                  {$t('ui.settings.community.matrix')}
                 </a>
               </li>
               <li>
@@ -4564,11 +4754,11 @@
 
         <Card.Root>
           <Card.Header>
-            <Card.Title>Version Information</Card.Title>
+            <Card.Title>{$t('ui.settings.version.title')}</Card.Title>
           </Card.Header>
           <Card.Content class="text-sm space-y-2">
-            <div><strong>App Version:</strong> {appVersion}</div>
-            <div><strong>Database Schema:</strong> v{databaseVersion}</div>
+            <div><strong>{$t('ui.settings.version.app')}</strong> {appVersion}</div>
+            <div><strong>{$t('ui.settings.version.schema')}</strong> v{databaseVersion}</div>
             <div class="pt-2">
               <Button
                 variant="outline"
@@ -4576,7 +4766,7 @@
                 disabled={checkingForUpdates}
                 onclick={handleCheckForUpdates}
               >
-                {checkingForUpdates ? 'Checking…' : 'Check for Updates'}
+                {checkingForUpdates ? $t('common.checking') : $t('ui.settings.version.check')}
               </Button>
               {#if updateCheckResult}
                 <span class="ml-2 text-xs text-muted-foreground">{updateCheckResult}</span>
@@ -4601,7 +4791,7 @@
                   globalThis.dispatchEvent(new PopStateEvent('popstate'));
                 }}
               >
-                Run diagnostics
+                {$t('ui.settings.version.diagnostics')}
               </button>
             </div>
           </Card.Content>
@@ -4663,16 +4853,16 @@
 <Dialog.Root bind:open={pgpClearConfirmVisible}>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
-      <Dialog.Title>Remove saved PGP keys?</Dialog.Title>
+      <Dialog.Title>{$t('ui.settings.pgp.clearConfirmTitle')}</Dialog.Title>
       <Dialog.Description>
-        Every PGP key and passphrase saved on this device for this account is removed, with the
-        decrypted copies of encrypted messages. Keep a copy of any key you still need. You stay
-        signed in.
+        {$t('ui.settings.pgp.clearConfirmDescription')}
       </Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
-      <Button variant="ghost" onclick={() => (pgpClearConfirmVisible = false)}>Cancel</Button>
-      <Button variant="destructive" onclick={clearData}>Remove keys</Button>
+      <Button variant="ghost" onclick={() => (pgpClearConfirmVisible = false)}>
+        {$t('common.cancel')}
+      </Button>
+      <Button variant="destructive" onclick={clearData}>{$t('ui.settings.pgp.removeKeys')}</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
@@ -4680,14 +4870,16 @@
 <Dialog.Root bind:open={rebuildConfirmVisible}>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
-      <Dialog.Title>Rebuild index?</Dialog.Title>
+      <Dialog.Title>{$t('ui.settings.search.rebuildConfirmTitle')}</Dialog.Title>
       <Dialog.Description>
-        This can take several minutes depending on mailbox size.
+        {$t('ui.settings.search.rebuildConfirmDescription')}
       </Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
-      <Button variant="ghost" onclick={closeRebuildConfirm}>Cancel</Button>
-      <Button onclick={confirmRebuildIndex} disabled={rebuildingIndex}>Rebuild</Button>
+      <Button variant="ghost" onclick={closeRebuildConfirm}>{$t('common.cancel')}</Button>
+      <Button onclick={confirmRebuildIndex} disabled={rebuildingIndex}>
+        {$t('ui.settings.search.rebuild')}
+      </Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

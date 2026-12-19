@@ -352,6 +352,28 @@ const wouldClobberSealedList = (key) => {
   return isDeviceSealed(localStorage.getItem(`${PREFIX}${key}`));
 };
 
+/**
+ * Whether anything of a signed-in session is stored at all, in either
+ * storage, readable now or not (sealed or encrypted values count). False
+ * means the visitor is plainly signed out, which routing can tell at once,
+ * before the vault and the device key are read.
+ */
+export const hasStoredSession = () => {
+  const keys = ['email', 'alias_auth', 'api_key', 'authToken', 'accounts', 'session_accounts'];
+  try {
+    for (const store of [
+      hasLocalStorage ? localStorage : null,
+      hasSessionStorage ? sessionStorage : null,
+    ]) {
+      if (store && keys.some((key) => store.getItem(`${PREFIX}${key}`))) return true;
+    }
+    return false;
+  } catch {
+    // Storage that cannot be read says nothing: decide later, as before.
+    return true;
+  }
+};
+
 export const Local = {
   get(key) {
     try {

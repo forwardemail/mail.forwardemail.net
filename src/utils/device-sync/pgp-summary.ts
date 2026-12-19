@@ -11,6 +11,7 @@
  * A key that fails to parse is reported rather than thrown away - the user
  * still needs to see that something unreadable arrived.
  */
+import { i18n } from '../i18n';
 import type { PgpKeyEntry } from './types';
 
 export type PgpKeySummary = {
@@ -45,20 +46,20 @@ export async function summarizePgpKeys(keys: PgpKeyEntry[]): Promise<PgpKeySumma
     // Without the library we can still name what arrived, which is better than
     // showing nothing on a screen whose whole job is disclosure.
     return keys.map((key) => ({
-      name: key.name || 'Imported key',
+      name: key.name || i18n.t('ui.utils.deviceSync.importedKey'),
       fingerprint: null,
       shortId: null,
       algorithm: null,
       userIds: [],
       isPrivate: false,
-      error: 'Could not load the PGP library to inspect this key',
+      error: i18n.t('ui.utils.deviceSync.pgpLibraryUnavailable'),
     }));
   }
 
   return Promise.all(
     keys.map(async (entry) => {
       const base = {
-        name: entry.name || 'Imported key',
+        name: entry.name || i18n.t('ui.utils.deviceSync.importedKey'),
         fingerprint: null as string | null,
         shortId: null as string | null,
         algorithm: null as string | null,
@@ -79,7 +80,10 @@ export async function summarizePgpKeys(keys: PgpKeyEntry[]): Promise<PgpKeySumma
           isPrivate: key.isPrivate(),
         };
       } catch (cause) {
-        return { ...base, error: (cause as Error)?.message || 'Unreadable key' };
+        return {
+          ...base,
+          error: (cause as Error)?.message || i18n.t('ui.utils.deviceSync.unreadableKey'),
+        };
       }
     }),
   );

@@ -9,6 +9,7 @@
  * from Ctrl+Shift+M.
  */
 
+import { i18n } from './i18n';
 import { isTauri, invoke } from './tauri-bridge.js';
 
 /** What "Reset" sends. The native side maps this to Command on macOS and Ctrl elsewhere. */
@@ -40,10 +41,8 @@ export type ShortcutCapture =
   | { type: 'accelerator'; accelerator: string }
   | { type: 'invalid'; message: string };
 
-const MODIFIER_REQUIRED =
-  'Include Ctrl, Alt, or the Command key. Shift alone would block normal typing.';
-
-const UNSUPPORTED_KEY = 'That key cannot be used as a global shortcut.';
+// Read when shown, so they are in the interface language.
+const say = (key: string) => i18n.t(`ui.utils.globalShortcut.${key}`);
 
 const NAMED_CODES = [
   'Backquote',
@@ -204,9 +203,9 @@ export function captureFromKeyboardEvent(event: ShortcutKeyEvent): ShortcutCaptu
   if (event.key === 'Escape' || event.code === 'Escape') return { type: 'cancel' };
   if (['Control', 'Shift', 'Alt', 'Meta', 'OS'].includes(event.key)) return { type: 'pending' };
 
-  if (!SUPPORTED_CODES.has(event.code)) return { type: 'invalid', message: UNSUPPORTED_KEY };
+  if (!SUPPORTED_CODES.has(event.code)) return { type: 'invalid', message: say('unsupportedKey') };
   if (!event.ctrlKey && !event.altKey && !event.metaKey) {
-    return { type: 'invalid', message: MODIFIER_REQUIRED };
+    return { type: 'invalid', message: say('modifierRequired') };
   }
 
   // Same order the native canonical form uses: shift, control, alt, super.
@@ -220,17 +219,17 @@ export function captureFromKeyboardEvent(event: ShortcutKeyEvent): ShortcutCaptu
 }
 
 export function validateAcceleratorInput(accelerator: string): string | null {
-  if (typeof accelerator !== 'string') return 'Enter a shortcut.';
+  if (typeof accelerator !== 'string') return say('enterShortcut');
   const trimmed = accelerator.trim();
-  if (!trimmed || trimmed.length > 80) return 'Enter a shortcut with a modifier and one key.';
+  if (!trimmed || trimmed.length > 80) return say('enterModifierAndKey');
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001F\u007F]/.test(trimmed)) {
-    return 'That shortcut contains an unsupported character.';
+    return say('unsupportedCharacter');
   }
   if (
     !/(ctrl|control|alt|option|super|meta|cmd|command|cmdorctrl|commandorcontrol)/i.test(trimmed)
   ) {
-    return MODIFIER_REQUIRED;
+    return say('modifierRequired');
   }
   return null;
 }
@@ -264,7 +263,7 @@ export async function getGlobalShortcut(): Promise<GlobalShortcutStatus | null> 
   try {
     return parseGlobalShortcutStatus(await invoke('get_global_shortcut'));
   } catch (err) {
-    throw new Error(errorMessage(err, "Couldn't read the global shortcut."));
+    throw new Error(errorMessage(err, say('couldNotRead')));
   }
 }
 
@@ -273,10 +272,10 @@ export async function setGlobalShortcut(input: {
   accelerator?: string;
 }): Promise<GlobalShortcutStatus> {
   if (!isTauri()) {
-    throw new Error('Global shortcuts are only available in the desktop app.');
+    throw new Error(say('desktopOnly'));
   }
   if (typeof input.enabled !== 'boolean') {
-    throw new Error('Enter a shortcut with a modifier and one key.');
+    throw new Error(say('enterModifierAndKey'));
   }
   if (input.accelerator !== undefined) {
     const problem = validateAcceleratorInput(input.accelerator);
@@ -290,10 +289,10 @@ export async function setGlobalShortcut(input: {
       accelerator: input.accelerator ?? null,
     });
   } catch (err) {
-    throw new Error(errorMessage(err, "Couldn't update the global shortcut."));
+    throw new Error(errorMessage(err, say('couldNotUpdate')));
   }
 
   const status = parseGlobalShortcutStatus(result);
-  if (!status) throw new Error("Couldn't update the global shortcut.");
+  if (!status) throw new Error(say('couldNotUpdate'));
   return status;
 }

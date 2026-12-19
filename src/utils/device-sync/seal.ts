@@ -20,6 +20,7 @@
  * recovers almost exactly the same 6-bits-per-8 that de-armoring would, so an
  * RSA-4096 key lands within a few percent either way. Keys travel armored.
  */
+import { deviceSyncText } from './text';
 import type { DeviceSyncBundle } from './types';
 
 const IV_BYTES = 12;
@@ -48,7 +49,10 @@ export class DeviceSyncError extends Error {
 const getCrypto = (): Crypto => {
   const value = globalThis.crypto;
   if (!value?.subtle || typeof value.getRandomValues !== 'function') {
-    throw new DeviceSyncError('NO_CRYPTO', 'WebCrypto is unavailable in this context');
+    throw new DeviceSyncError(
+      'NO_CRYPTO',
+      deviceSyncText('noCrypto', 'WebCrypto is unavailable in this context'),
+    );
   }
   return value;
 };
@@ -103,7 +107,10 @@ const inflateRaw = (bytes: Uint8Array): Promise<Uint8Array> =>
 
 const importKey = (key: Uint8Array): Promise<CryptoKey> => {
   if (!(key instanceof Uint8Array) || key.length !== SEAL_KEY_BYTES) {
-    throw new DeviceSyncError('BAD_KEY', `Seal key must be ${SEAL_KEY_BYTES} bytes`);
+    throw new DeviceSyncError(
+      'BAD_KEY',
+      deviceSyncText('sealKeySize', 'Seal key must be {bytes} bytes', { bytes: SEAL_KEY_BYTES }),
+    );
   }
   return getCrypto().subtle.importKey('raw', key, { name: 'AES-GCM' }, false, [
     'encrypt',
@@ -136,7 +143,10 @@ async function packPlaintext(bundle: DeviceSyncBundle): Promise<Uint8Array> {
 
 async function unpackPlaintext(plaintext: Uint8Array): Promise<unknown> {
   if (plaintext.length < 2) {
-    throw new DeviceSyncError('BAD_FORMAT', 'Sealed payload is truncated');
+    throw new DeviceSyncError(
+      'BAD_FORMAT',
+      deviceSyncText('truncated', 'Sealed payload is truncated'),
+    );
   }
 
   const format = plaintext[0];
@@ -149,38 +159,62 @@ async function unpackPlaintext(plaintext: Uint8Array): Promise<unknown> {
     if (!hasCompressionStream()) {
       throw new DeviceSyncError(
         'BAD_FORMAT',
-        'Pairing code is compressed but this device cannot decompress it',
+        deviceSyncText(
+          'cannotDecompress',
+          'Pairing code is compressed but this device cannot decompress it',
+        ),
       );
     }
     try {
       json = await inflateRaw(body);
     } catch {
-      throw new DeviceSyncError('BAD_FORMAT', 'Pairing code payload could not be decompressed');
+      throw new DeviceSyncError(
+        'BAD_FORMAT',
+        deviceSyncText('notDecompressed', 'Pairing code payload could not be decompressed'),
+      );
     }
   } else {
-    throw new DeviceSyncError('BAD_FORMAT', `Unknown payload format 0x${format.toString(16)}`);
+    throw new DeviceSyncError(
+      'BAD_FORMAT',
+      deviceSyncText('unknownFormat', 'Unknown payload format 0x{format}', {
+        format: format.toString(16),
+      }),
+    );
   }
 
   try {
     return JSON.parse(new TextDecoder().decode(json));
   } catch {
-    throw new DeviceSyncError('BAD_FORMAT', 'Pairing code payload is not valid JSON');
+    throw new DeviceSyncError(
+      'BAD_FORMAT',
+      deviceSyncText('notJson', 'Pairing code payload is not valid JSON'),
+    );
   }
 }
 
 function assertBundleShape(value: unknown): asserts value is DeviceSyncBundle {
   const bundle = value as DeviceSyncBundle | null;
   if (!bundle || typeof bundle !== 'object') {
-    throw new DeviceSyncError('BAD_FORMAT', 'Pairing payload is not an object');
+    throw new DeviceSyncError(
+      'BAD_FORMAT',
+      deviceSyncText('notObject', 'Pairing payload is not an object'),
+    );
   }
   if (!Number.isInteger(bundle.v) || bundle.v < 1 || bundle.v > BUNDLE_VERSION) {
     throw new DeviceSyncError(
       'UNSUPPORTED_VERSION',
-      `This pairing code was made by a newer version of the app (format ${String(bundle.v)})`,
+      deviceSyncText(
+        'newerVersion',
+        'This pairing code was made by a newer version of the app (format {format})',
+        { format: String(bundle.v) },
+      ),
     );
   }
   if (typeof bundle.exp !== 'number' || !Number.isFinite(bundle.exp)) {
-    throw new DeviceSyncError('BAD_FORMAT', 'Pairing payload has no expiry');
+    throw new DeviceSyncError(
+      'BAD_FORMAT',
+      deviceSyncText('noExpiry', 'Pairing payload has no expiry'),
+    );
   }
 }
 
@@ -211,7 +245,10 @@ export async function openSealedBundle(
   options: { now?: number; ignoreExpiry?: boolean } = {},
 ): Promise<DeviceSyncBundle> {
   if (!(sealed instanceof Uint8Array) || sealed.length <= IV_BYTES) {
-    throw new DeviceSyncError('BAD_FORMAT', 'Sealed payload is truncated');
+    throw new DeviceSyncError(
+      'BAD_FORMAT',
+      deviceSyncText('truncated', 'Sealed payload is truncated'),
+    );
   }
 
   const cryptoKey = await importKey(key);
@@ -227,7 +264,10 @@ export async function openSealedBundle(
     // AES-GCM authenticates, so this covers both a wrong key and a tampered or
     // misread payload. They are indistinguishable and the user response to
     // both is the same: scan again.
-    throw new DeviceSyncError('BAD_KEY', 'Pairing code could not be decrypted');
+    throw new DeviceSyncError(
+      'BAD_KEY',
+      deviceSyncText('notDecrypted', 'Pairing code could not be decrypted'),
+    );
   }
 
   const parsed = await unpackPlaintext(plaintext);
@@ -236,7 +276,10 @@ export async function openSealedBundle(
   if (!options.ignoreExpiry) {
     const nowSeconds = Math.floor((options.now ?? Date.now()) / 1000);
     if (nowSeconds > parsed.exp) {
-      throw new DeviceSyncError('EXPIRED', 'This pairing code has expired');
+      throw new DeviceSyncError(
+        'EXPIRED',
+        deviceSyncText('expired', 'This pairing code has expired'),
+      );
     }
   }
 

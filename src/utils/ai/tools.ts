@@ -21,7 +21,7 @@
  */
 import { htmlToPlainText } from '../sanitize.js';
 import { getConversationId, normalizeSubject } from '../threading';
-import type { AiTool, AiToolCall } from './client';
+import { aiText, type AiTool, type AiToolCall } from './client';
 import { clip } from './prompts';
 
 type Row = Record<string, unknown>;
@@ -344,12 +344,12 @@ export function createMailboxTools(
     },
     describe(call) {
       if (call.name === 'search_messages')
-        return `Searched for "${text(call.arguments?.query, 80)}"`;
-      if (call.name === 'get_message') return 'Read a message';
-      if (call.name === 'summarize_thread') return 'Read a conversation';
-      if (call.name === 'list_folders') return 'Listed folders';
-      if (call.name === 'propose_action') return 'Suggested a change for you to confirm';
-      return 'Tried an unknown tool';
+        return aiText('tools.searched', { query: text(call.arguments?.query, 80) });
+      if (call.name === 'get_message') return aiText('tools.readMessage');
+      if (call.name === 'summarize_thread') return aiText('tools.readConversation');
+      if (call.name === 'list_folders') return aiText('tools.listedFolders');
+      if (call.name === 'propose_action') return aiText('tools.proposedAction');
+      return aiText('tools.unknownTool');
     },
   };
 }

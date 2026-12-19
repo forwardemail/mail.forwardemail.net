@@ -1137,12 +1137,22 @@ pub struct Storage {
 /// The tightest storage limit among the quotas a server reported. A server
 /// may report several (a user quota and a domain quota); the one closest to
 /// full is the one the user will hit. Limits are in units of 1024 bytes.
+///
+/// A limit past any real mailbox is the server's way of saying there is none:
+/// a Google Workspace account on pooled storage reports one of 7 * 2^50 KiB
+/// (shown as "0 GB of 7516192768 GB"), so those are left out too.
+const MAX_REAL_LIMIT_KIB: u64 = 1 << 40; // 1 PiB
+
 fn tightest_storage(quotas: &[async_imap::types::Quota]) -> Option<Storage> {
     use async_imap::types::QuotaResourceName;
     quotas
         .iter()
         .flat_map(|quota| quota.resources.iter())
-        .filter(|resource| resource.name == QuotaResourceName::Storage && resource.limit > 0)
+        .filter(|resource| {
+            resource.name == QuotaResourceName::Storage
+                && resource.limit > 0
+                && resource.limit <= MAX_REAL_LIMIT_KIB
+        })
         .map(|resource| Storage {
             used: resource.usage.saturating_mul(1024),
             total: resource.limit.saturating_mul(1024),
@@ -2126,17 +2136,55 @@ async fn append_literal(
     }
 }
 
+/// Milliseconds since 1970 as an IMAP date-time in UTC ("01-Feb-2024
+/// 09:05:00 +0000", the day always two characters as its grammar asks), for the date a saved message was received. None for a
+/// time outside what IMAP writes (before 1970, after 9999).
+pub(super) fn internal_date(ms: i64) -> Option<String> {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let when = time::OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000)).ok()?;
+    if !(1970..=9999).contains(&when.year()) {
+        return None;
+    }
+    Some(format!(
+        "\"{:02}-{}-{} {:02}:{:02}:{:02} +0000\"",
+        when.day(),
+        MONTHS[u8::from(when.month()) as usize - 1],
+        when.year(),
+        when.hour(),
+        when.minute(),
+        when.second()
+    ))
+}
+
 pub async fn append(
     session: &mut Session,
     folder: &str,
     flags: &[String],
     message: &[u8],
 ) -> Result<Option<Located>, MailError> {
+    append_dated(session, folder, flags, None, message).await
+}
+
+/// APPEND with the date the message was received (its INTERNALDATE), as an
+/// import keeps it: without one the server stamps the time of the import.
+pub async fn append_dated(
+    session: &mut Session,
+    folder: &str,
+    flags: &[String],
+    received: Option<i64>,
+    message: &[u8],
+) -> Result<Option<Located>, MailError> {
     let flags = flag_list(flags)?;
     let line = format!(
-        "APPEND {}{} {{{}}}",
+        "APPEND {}{}{} {{{}}}",
         mailbox_arg(folder)?,
         flags.map(|f| format!(" {f}")).unwrap_or_default(),
+        received
+            .and_then(internal_date)
+            .map(|d| format!(" {d}"))
+            .unwrap_or_default(),
         message.len()
     );
     timed(
@@ -2486,6 +2534,15 @@ mod tests {
     }
 
     #[test]
+    fn writes_the_received_date_as_imap_does() {
+        assert_eq!(
+            internal_date(1_706_778_300_000).as_deref(),
+            Some("\"01-Feb-2024 09:05:00 +0000\"")
+        );
+        assert_eq!(internal_date(-1_000), None);
+    }
+
+    #[test]
     fn no_storage_limit_is_no_answer() {
         assert_eq!(tightest_storage(&[]), None);
         assert_eq!(
@@ -2496,6 +2553,21 @@ mod tests {
         assert_eq!(
             tightest_storage(&[quota("user", &[("STORAGE", 3, 0)])]),
             None
+        );
+        // Nor is one no mailbox could have (Google Workspace, pooled storage).
+        assert_eq!(
+            tightest_storage(&[quota("", &[("STORAGE", 0, 7 << 50)])]),
+            None
+        );
+        // A real one beside it still counts.
+        assert_eq!(
+            tightest_storage(&[
+                quota("", &[("STORAGE", 0, 7 << 50)]),
+                quota("user", &[("STORAGE", 10, 15 * 1024 * 1024)]),
+            ])
+            .unwrap()
+            .total,
+            15 * 1024 * 1024 * 1024
         );
     }
 

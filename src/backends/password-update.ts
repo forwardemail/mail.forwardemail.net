@@ -8,6 +8,7 @@
  * still holds the old one.
  */
 
+import { i18n } from '../utils/i18n';
 import { Accounts } from '../utils/storage';
 import { normalizeAccount } from '../utils/account-scope';
 import { imapSettingsFor } from './imap-account';
@@ -28,16 +29,16 @@ import { closeDavAccount } from './dav-engine';
  */
 export async function updateImapPassword(account: string, password: string): Promise<void> {
   const imap = imapSettingsFor(account);
-  if (!imap) throw new Error('This account has no saved server settings.');
-  if (imap.auth === 'xoauth2') throw new Error('This account signs in through its provider.');
-  if (!password) throw new Error('Enter the password.');
+  if (!imap) throw new Error(i18n.t('ui.utils.backends.noSavedSettingsPeriod'));
+  if (imap.auth === 'xoauth2') throw new Error(i18n.t('ui.utils.backends.signsInThroughProvider'));
+  if (!password) throw new Error(i18n.t('ui.utils.backends.enterPassword'));
 
   const next = { ...imap, password };
   await testImapSettings(next);
 
   const email = findRecordEmail(account);
   if (!email || !Accounts.setField(email, 'imap', next)) {
-    throw new Error('The password could not be saved. Unlock the app and try again.');
+    throw new Error(i18n.t('ui.utils.backends.passwordNotSaved'));
   }
   const smtp = smtpSettingsFor(account);
   if (smtp && smtp.auth !== 'xoauth2' && smtp.password === imap.password) {

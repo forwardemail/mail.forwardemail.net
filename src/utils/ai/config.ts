@@ -22,7 +22,7 @@ import { writable, type Readable } from 'svelte/store';
 import { normalizeEmail } from '../address';
 import { isVaultLocked } from '../crypto-store.js';
 import { Local } from '../storage.js';
-import { AiError, type AiEndpoint } from './client';
+import { AiError, aiText, type AiEndpoint } from './client';
 import type { ChatProposal, ChatSource } from './tools';
 import {
   getAiProvider,
@@ -263,9 +263,9 @@ export function aiFeatureOn(account: string | null | undefined, feature?: AiFeat
 
 /** Where and how to reach the account's model. Throws an AiError when it cannot be used. */
 export function aiEndpoint(account: string, config: AiConfig = loadAiConfig(account)): AiEndpoint {
-  if (isVaultLocked()) throw new AiError('locked', 'Unlock the app to use the AI Assistant.');
+  if (isVaultLocked()) throw new AiError('locked', aiText('errors.unlockApp'));
   if (!config.enabled) {
-    throw new AiError('not_configured', 'Turn on the AI Assistant in Settings > AI Assistant.');
+    throw new AiError('not_configured', aiText('errors.turnOn'));
   }
   return {
     api: config.api,

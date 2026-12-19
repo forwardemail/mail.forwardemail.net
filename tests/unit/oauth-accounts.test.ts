@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   accounts: [] as Array<Record<string, unknown>>,
   setOAuth: vi.fn(),
+  setField: vi.fn(),
   add: vi.fn(),
   setActive: vi.fn(),
 }));
@@ -21,6 +22,7 @@ vi.mock('../../src/utils/storage', () => ({
     add: (...a: unknown[]) => h.add(...a),
     setActive: (...a: unknown[]) => h.setActive(...a),
     setOAuth: (...a: unknown[]) => h.setOAuth(...a),
+    setField: (...a: unknown[]) => h.setField(...a),
   },
 }));
 vi.mock('../../src/utils/platform.js', () => ({
@@ -67,6 +69,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-11-17T10:00:00Z') });
   h.accounts = [gmail()];
   h.setOAuth.mockReset().mockReturnValue(true);
+  h.setField.mockReset().mockReturnValue(true);
   h.add.mockReset().mockReturnValue(true);
   h.setActive.mockReset();
   calls = [];
@@ -267,7 +270,12 @@ describe('signing in through a provider', () => {
 
     expect(await signInWithOAuth('google', { staySignedIn: true })).toBe(ADA);
 
-    expect(only('oauth_sign_in')[0].args).toEqual({ provider: 'google' });
+    // One consent for mail, calendar and contacts (Google serves them over
+    // DAV); mail is named, as Google's sign-in asks for none by itself.
+    expect(only('oauth_sign_in')[0].args).toEqual({
+      provider: 'google',
+      access: ['mail', 'calendar', 'contacts'],
+    });
     expect(only('mail_test')[0].args).toEqual({
       imap: {
         host: 'imap.gmail.com',
@@ -347,5 +355,48 @@ describe('signing in through a provider', () => {
       throw new Error('command oauth_providers not found');
     };
     expect(await listOAuthProviders()).toEqual([]);
+  });
+});
+
+// Calendar and contacts can have a sign-in of their own: an account that
+// signs in to mail with an app password still needs Google's page for its
+// calendar, which takes no app password.
+describe('the calendar and contacts sign-in', () => {
+  it('is the mail one for an account signed in through the provider', async () => {
+    expect(oauthLinkFor(ADA, 'dav')).toEqual({ provider: 'google', refreshToken: 'refresh-1' });
+    expect(await accessTokenFor(ADA, 'dav')).toBe('access-1');
+    expect(only('oauth_refresh')[0].args).toMatchObject({ refreshToken: 'refresh-1' });
+  });
+
+  it('is its own where it was given one, and kept apart from the mail token', async () => {
+    h.accounts = [
+      {
+        ...gmail(),
+        imap: {
+          host: 'imap.gmail.com',
+          port: 993,
+          security: 'tls',
+          username: ADA,
+          password: 'app',
+        },
+        oauth: undefined,
+        davOAuth: { provider: 'google', refreshToken: 'dav-refresh' },
+      },
+    ];
+    expect(oauthLinkFor(ADA)).toBeNull();
+    refreshAnswer = () => ({
+      accessToken: 'dav-access',
+      refreshToken: 'dav-refresh-2',
+      expiresIn: 3600,
+    });
+    expect(await accessTokenFor(ADA, 'dav')).toBe('dav-access');
+    expect(only('oauth_refresh')[0].args).toMatchObject({ refreshToken: 'dav-refresh' });
+    // A replaced long-lived token is saved where it came from, not as the mail sign-in.
+    expect(h.setField).toHaveBeenCalledWith(ADA, 'davOAuth', {
+      provider: 'google',
+      refreshToken: 'dav-refresh-2',
+    });
+    expect(h.setOAuth).not.toHaveBeenCalled();
+    await expect(accessTokenFor(ADA)).rejects.toMatchObject({ kind: 'auth' });
   });
 });

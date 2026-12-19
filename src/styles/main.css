@@ -519,6 +519,18 @@ select:not([multiple]):not([size]) {
   }
 }
 
+/* Right to left (Arabic, Hebrew), a sender, address or subject written left
+ * to right keeps its own direction: "Team <team@example.com>" was drawn as
+ * "<<team@example.com", and a preview lost its start, not its end. */
+[dir='rtl']
+  :is([data-conversation-row], .fe-reader-meta, .fe-reader-subject, [data-testid='contact-item'])
+  :is(div, span, strong, p) {
+  unicode-bidi: plaintext;
+}
+[dir='rtl'] .fe-reader-subject {
+  unicode-bidi: plaintext;
+}
+
 /* The floating composer sits in the bottom-right corner, where toasts and the
  * default-app banner would cover its Send button. While it is open they move
  * to the bottom-left corner, beside it. */

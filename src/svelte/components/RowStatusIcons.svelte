@@ -10,6 +10,7 @@
   import { onDestroy } from 'svelte';
   import Star from '@lucide/svelte/icons/star';
   import StarOff from '@lucide/svelte/icons/star-off';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     replied?: boolean;
@@ -55,8 +56,10 @@
   });
 
   // The tooltip says what the star means, the label what a click does.
-  const starTip = $derived(starred ? 'Starred' : 'Not starred');
-  const starLabel = $derived(starred ? 'Unstar' : 'Star');
+  const starTip = $derived(
+    starred ? $t('ui.mail.rowStatus.starred') : $t('ui.mail.rowStatus.notStarred'),
+  );
+  const starLabel = $derived(starred ? $t('reader.unstar') : $t('reader.star'));
 </script>
 
 {#if replied}
@@ -64,8 +67,8 @@
   <span
     class="shrink-0 inline-flex text-muted-foreground transition-colors hover:text-foreground"
     role="img"
-    aria-label="Replied to"
-    data-tooltip="Replied to"
+    aria-label={$t('ui.mail.rowStatus.repliedTo')}
+    data-tooltip={$t('ui.mail.rowStatus.repliedTo')}
     data-tooltip-position="left"
     data-tooltip-open={openTip === 'replied' ? '' : undefined}
     onclick={(e) => showTip(e, 'replied')}
@@ -95,8 +98,8 @@
   <span
     class="shrink-0 inline-flex text-muted-foreground transition-colors hover:text-foreground"
     role="img"
-    aria-label="Has attachments"
-    data-tooltip="Has attachments"
+    aria-label={$t('ui.mail.rowStatus.hasAttachments')}
+    data-tooltip={$t('ui.mail.rowStatus.hasAttachments')}
     data-tooltip-position="left"
     data-tooltip-open={openTip === 'attachments' ? '' : undefined}
     onclick={(e) => showTip(e, 'attachments')}

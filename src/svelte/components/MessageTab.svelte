@@ -37,6 +37,7 @@
   import { mailService } from '../../stores/mailService';
   import { isDemoBlockedError, isDemoMode } from '../../utils/demo-mode';
   import { Local } from '../../utils/storage';
+  import { i18n, t } from '../../utils/i18n';
   import { processQuotedContent } from '../../utils/quote-collapse.js';
   import { restoreBlockedImages } from '../../utils/sanitize.js';
   import { trustImageSender } from '../../utils/remote-image-trust';
@@ -259,14 +260,14 @@
           }
         },
         onError: (err: string) => {
-          error = err || 'Failed to load message';
+          error = err || i18n.t('ui.mail.messageTab.loadFailed');
           loading = false;
         },
         signal: abortController.signal,
       });
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
-        error = (err as Error)?.message || 'Failed to load message';
+        error = (err as Error)?.message || i18n.t('ui.mail.messageTab.loadFailed');
         loading = false;
       }
     }
@@ -383,13 +384,13 @@
     try {
       const result = await archiveMessage(target);
       if (result && result.success === false) {
-        if (!result.blocked) error = 'Failed to archive message';
+        if (!result.blocked) error = i18n.t('ui.mail.messageTab.archiveFailed');
         return;
       }
       closeTab(tabId);
     } catch (err) {
       if (!isDemoBlockedError(err)) {
-        error = (err as Error)?.message || 'Failed to archive message';
+        error = (err as Error)?.message || i18n.t('ui.mail.messageTab.archiveFailed');
       }
     }
   }
@@ -420,30 +421,30 @@
         <Tooltip.Trigger>
           <Button variant="ghost" size="sm" onclick={() => handleReply(false)}>
             <Reply class="h-4 w-4 mr-1" />
-            Reply
+            {$t('actions.reply')}
           </Button>
         </Tooltip.Trigger>
-        <Tooltip.Content><p>Reply to sender</p></Tooltip.Content>
+        <Tooltip.Content><p>{$t('ui.mail.messageTab.replyToSender')}</p></Tooltip.Content>
       </Tooltip.Root>
 
       <Tooltip.Root>
         <Tooltip.Trigger>
           <Button variant="ghost" size="sm" onclick={() => handleReply(true)}>
             <ReplyAll class="h-4 w-4 mr-1" />
-            Reply All
+            {$t('actions.replyAll')}
           </Button>
         </Tooltip.Trigger>
-        <Tooltip.Content><p>Reply to all recipients</p></Tooltip.Content>
+        <Tooltip.Content><p>{$t('ui.mail.messageTab.replyToAll')}</p></Tooltip.Content>
       </Tooltip.Root>
 
       <Tooltip.Root>
         <Tooltip.Trigger>
           <Button variant="ghost" size="sm" onclick={handleForward}>
             <Forward class="h-4 w-4 mr-1" />
-            Forward
+            {$t('actions.forward')}
           </Button>
         </Tooltip.Trigger>
-        <Tooltip.Content><p>Forward message</p></Tooltip.Content>
+        <Tooltip.Content><p>{$t('ui.mail.messageTab.forwardMessage')}</p></Tooltip.Content>
       </Tooltip.Root>
     </div>
 
@@ -452,11 +453,16 @@
     <div class="flex items-center gap-1">
       <Tooltip.Root>
         <Tooltip.Trigger>
-          <Button variant="ghost" size="icon" onclick={handleArchive} aria-label="Archive">
+          <Button
+            variant="ghost"
+            size="icon"
+            onclick={handleArchive}
+            aria-label={$t('actions.archive')}
+          >
             <Archive class="h-4 w-4" />
           </Button>
         </Tooltip.Trigger>
-        <Tooltip.Content><p>Archive</p></Tooltip.Content>
+        <Tooltip.Content><p>{$t('actions.archive')}</p></Tooltip.Content>
       </Tooltip.Root>
 
       <Tooltip.Root>
@@ -466,12 +472,12 @@
             size="icon"
             class="text-destructive hover:text-destructive"
             onclick={handleDelete}
-            aria-label="Delete"
+            aria-label={$t('actions.delete')}
           >
             <Trash2 class="h-4 w-4" />
           </Button>
         </Tooltip.Trigger>
-        <Tooltip.Content><p>Delete</p></Tooltip.Content>
+        <Tooltip.Content><p>{$t('actions.delete')}</p></Tooltip.Content>
       </Tooltip.Root>
     </div>
   </header>
@@ -487,13 +493,15 @@
     {:else if error}
       <div class="p-6 text-center text-destructive">
         <p>{error}</p>
-        <Button variant="outline" size="sm" class="mt-2" onclick={loadMessageBody}>Retry</Button>
+        <Button variant="outline" size="sm" class="mt-2" onclick={loadMessageBody}>
+          {$t('common.retry')}
+        </Button>
       </div>
     {:else if message}
       <div class="p-6">
         <!-- Subject -->
         <div class="mb-4 flex flex-wrap items-center gap-2">
-          <h1 class="text-xl font-semibold">{message.subject || '(No subject)'}</h1>
+          <h1 class="text-xl font-semibold">{message.subject || $t('messages.noSubject')}</h1>
           {#if (message.pgpEncrypted && !pgpLocked) || message.pgpSignature}
             <PgpBadges
               encrypted={Boolean(message.pgpEncrypted && !pgpLocked)}
@@ -515,9 +523,9 @@
               <span class="text-xs text-muted-foreground">{message.from || ''}</span>
             </div>
             <div class="text-sm text-muted-foreground mt-1">
-              <span>To: {toDisplay()}</span>
+              <span>{$t('reader.toLabel')} {toDisplay()}</span>
               {#if ccDisplay()}
-                <span class="ml-2">Cc: {ccDisplay()}</span>
+                <span class="ml-2">{$t('reader.ccLabel')} {ccDisplay()}</span>
               {/if}
             </div>
           </div>
@@ -534,11 +542,13 @@
             class="flex items-center gap-2 p-3 mb-4 bg-state-caution/10 border border-state-caution/25 text-sm"
           >
             <ImageIcon class="h-4 w-4 text-state-caution shrink-0" />
-            <span>Remote images blocked ({blockedImageCount})</span>
-            <Button variant="outline" size="sm" onclick={loadImages}>Load Images</Button>
+            <span>{$t('ui.mail.messageTab.imagesBlocked', { count: blockedImageCount })}</span>
+            <Button variant="outline" size="sm" onclick={loadImages}>
+              {$t('reader.loadImages')}
+            </Button>
             {#if message?.from}
               <Button variant="ghost" size="sm" onclick={alwaysLoadImages}>
-                Always from this sender
+                {$t('reader.alwaysFromSender')}
               </Button>
             {/if}
           </div>
@@ -550,7 +560,7 @@
             class="flex items-center gap-2 p-3 mb-4 bg-state-caution/10 border border-state-caution/25 text-sm"
           >
             <ShieldAlert class="h-4 w-4 text-state-caution shrink-0" />
-            <span>This message is encrypted. Enter your PGP passphrase to decrypt.</span>
+            <span>{$t('ui.mail.messageTab.encryptedHint')}</span>
           </div>
         {/if}
 
@@ -577,7 +587,9 @@
             <div class="flex items-center gap-2 mb-3 text-sm text-muted-foreground">
               <Paperclip class="h-4 w-4" />
               <span>
-                {attachmentList.length} attachment{attachmentList.length !== 1 ? 's' : ''}
+                {attachmentList.length === 1
+                  ? $t('ui.mail.messageTab.oneAttachment')
+                  : $t('ui.mail.messageTab.manyAttachments', { count: attachmentList.length })}
               </span>
             </div>
             <div class="flex flex-wrap gap-2">
@@ -589,7 +601,7 @@
                 >
                   <Download class="h-3.5 w-3.5 shrink-0" />
                   <span class="truncate max-w-[200px]">
-                    {att.filename || att.name || 'Attachment'}
+                    {att.filename || att.name || $t('ui.mail.messageTab.attachment')}
                   </span>
                   {#if att.size}
                     <span class="text-xs text-muted-foreground">

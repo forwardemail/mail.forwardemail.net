@@ -12,6 +12,7 @@
 import { writable, get, derived } from 'svelte/store';
 import type { Writable, Readable } from 'svelte/store';
 import type { Message } from '../types';
+import { i18n } from '../utils/i18n';
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -59,19 +60,19 @@ function truncate(str: string, max: number): string {
 }
 
 function folderDisplayName(path: string): string {
-  if (!path) return 'Inbox';
+  if (!path) return i18n.t('folders.inbox');
   const parts = path.split('/');
   const name = parts[parts.length - 1];
   const map: Record<string, string> = {
-    INBOX: 'Inbox',
-    Drafts: 'Drafts',
-    Sent: 'Sent',
-    Trash: 'Trash',
-    Spam: 'Spam',
-    Archive: 'Archive',
-    Junk: 'Junk',
+    INBOX: 'folders.inbox',
+    Drafts: 'folders.drafts',
+    Sent: 'ui.messages.tabStore.sent',
+    Trash: 'folders.trash',
+    Spam: 'folders.spam',
+    Archive: 'folders.archive',
+    Junk: 'ui.messages.tabStore.junk',
   };
-  return map[name] || name;
+  return typeof map[name] === 'string' ? i18n.t(map[name]) : name;
 }
 
 // ─── Public API ──────────────────────────────────────────────────────

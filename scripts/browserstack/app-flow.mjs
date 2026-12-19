@@ -310,6 +310,27 @@ try {
       return tried.join(' | ');
     });
 
+  // The contacts the provider keeps, read over CardDAV after sign-in turned
+  // the contacts server on (account-setup.ts), show in Contacts.
+  if (IMAP_HOST === 'imap.gmail.com')
+    await check('Contacts lists the contacts on the provider (CardDAV)', async () => {
+      await d.exec(
+        'history.pushState({}, "", "/contacts"); dispatchEvent(new PopStateEvent("popstate"))',
+      );
+      const shown = await waitFor(
+        'a contact in the list',
+        async () =>
+          (await d.exec('return document.querySelectorAll("[data-testid=contact-item]").length')) ||
+          null,
+        60000,
+      ).catch(async (err) => {
+        const page = await d.exec('return document.body.innerText.replace(/\\s+/g, " ")');
+        throw new Error(`${err.message}: "${String(page).slice(0, 240)}"`);
+      });
+      await toInbox();
+      return `${shown} shown`;
+    });
+
   // ── Settings: the background card ─────────────────────────────────────────
   const card = (js) =>
     d.exec(`const card=document.querySelector('[data-testid=background-mail]'); ${js}`);
@@ -506,7 +527,16 @@ try {
       await sleep(3000);
       await d.web();
       await toInbox();
-      await waitFor('the row of the message sent while away', () => rowFor(second), 90000, 1500);
+      try {
+        await waitFor('the row of the message sent while away', () => rowFor(second), 90000, 1500);
+      } catch (err) {
+        // What the list shows instead, for the report
+        await d.shot(`${OUT}/back-in-front-${slug}.png`).catch(() => {});
+        const shown = await d.exec(
+          'return [location.hash, ...[...document.querySelectorAll("[data-testid=message-row]")].slice(0, 5).map((e) => (e.innerText || "").replace(/\\s+/g, " ").slice(0, 60))]',
+        );
+        throw new Error(`${err.message}; list: ${JSON.stringify(shown)}`);
+      }
     });
 
   if (haveCard && IOS) await toSettings();

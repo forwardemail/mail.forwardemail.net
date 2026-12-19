@@ -21,6 +21,7 @@
  *   - HTTPS-only endpoints for update manifest and downloads.
  */
 
+import { i18n } from './i18n';
 import { isTauriDesktop } from './platform.js';
 
 let _updater;
@@ -160,7 +161,7 @@ async function getInstallLocationIssue() {
     if (typeof path !== 'string') return null;
     // App Translocation puts the app under /private/var/folders/.../AppTranslocation/
     if (path.includes('AppTranslocation') || path.includes('/private/var/folders/')) {
-      return 'The app is running from a temporary location (App Translocation). Please move "Forward Email" to your Applications folder and reopen it to enable updates.';
+      return i18n.t('ui.utils.updater.translocated');
     }
     // Apps not in /Applications can't be updated reliably
     if (
@@ -168,7 +169,7 @@ async function getInstallLocationIssue() {
       !path.includes('/Applications/') &&
       (path.includes('/Downloads/') || path.includes('/Desktop/'))
     ) {
-      return 'Please move "Forward Email" to your Applications folder to enable updates.';
+      return i18n.t('ui.utils.updater.moveToApplications');
     }
   } catch {
     // path/os API not available — skip detection
@@ -245,10 +246,7 @@ export async function downloadAndInstall(updateInfo, onProgress) {
     const message = String(err?.message || err || '');
     if (message.includes('Failed to move the new app into place')) {
       const detected = await getInstallLocationIssue();
-      const friendly = new Error(
-        detected ||
-          'Could not install the update because the app location is not writable. Try reinstalling the app or running with administrator permissions.',
-      );
+      const friendly = new Error(detected || i18n.t('ui.utils.updater.locationNotWritable'));
       friendly.code = 'BAD_INSTALL_LOCATION';
       warn('install failed (bad location):', err);
       throw friendly;

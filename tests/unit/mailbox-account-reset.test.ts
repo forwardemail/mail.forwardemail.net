@@ -277,3 +277,22 @@ describe('optimistic Sent copy sent as a different account', () => {
     expect(envelope).toBeNull();
   });
 });
+
+// Sent recipients and the reply index were fetched from "Sent" before the
+// account's folders had loaded, or from the last account's Sent folder: a
+// Gmail server answered "Unknown Mailbox: Sent" (its folder is
+// "[Gmail]/Sent Mail") on every load.
+describe('the Sent folder read from the server', () => {
+  it('is only one the account on screen has', () => {
+    folders.set([]);
+    expect(mailboxStore.actions.getSentFolderPath()).toBe('Sent');
+    expect(mailboxStore.actions.getKnownSentFolderPath()).toBeNull();
+
+    folders.set([
+      { path: 'INBOX', name: 'Inbox' },
+      { path: '[Gmail]/Sent Mail', name: 'Sent Mail', specialUse: '\\Sent' },
+    ]);
+    expect(mailboxStore.actions.getKnownSentFolderPath()).toBe('[Gmail]/Sent Mail');
+    expect(mailboxStore.actions.getKnownSentFolderPath('someone-else@test.com')).toBeNull();
+  });
+});

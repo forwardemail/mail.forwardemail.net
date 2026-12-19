@@ -2,6 +2,7 @@ import { writable, get, derived } from 'svelte/store';
 import type { Writable, Readable } from 'svelte/store';
 import { Remote } from '../utils/remote';
 import { Local } from '../utils/storage';
+import { i18n } from '../utils/i18n';
 import { isDemoBlockedError } from '../utils/demo-mode';
 import { db, handleDatabaseError } from '../utils/db';
 import { validateLabelName } from '../utils/label-validation.ts';
@@ -57,6 +58,12 @@ function dispatchLabelToast(message: string, type: 'error' | 'warning' | 'succes
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent('fe:mail-service-toast', { detail: { message, type } }));
 }
+
+// Label errors in the app's language (see describeLabelError).
+const labelErrorText = (actionKey: string, err: unknown) =>
+  describeLabelError(i18n.t(`ui.messages.labelErrors.${actionKey}`), err, (key, params) =>
+    i18n.t(key, params),
+  );
 
 export interface SyncSettings {
   pageSize: number;
@@ -653,12 +660,20 @@ export function applySettings(response: RemoteSettings): RemoteSettings {
  * Fetch settings from the API via /v1/account endpoint
  * Settings are embedded in the account response under the 'settings' property
  */
+// Saves begun and still in flight. A read that started before a save, or
+// that ends while one is pending, holds the old values: shown, it put the
+// previous theme back until the next reload.
+let settingsWriteCount = 0;
+let pendingSettingsWrites = 0;
+const savedSince = (start: number) => pendingSettingsWrites > 0 || settingsWriteCount !== start;
+
 export async function fetchSettings(): Promise<RemoteSettings> {
   // Everything below is for the account that was active when the call began.
   // The user can switch while the cache read or the request is pending, and
   // the result must then be cached for this account without being shown on
   // the other one.
   const account = activeSettingsAccount();
+  const writesAtStart = settingsWriteCount;
 
   settingsLoading.set(true);
   settingsError.set(null);
@@ -666,7 +681,7 @@ export async function fetchSettings(): Promise<RemoteSettings> {
   try {
     // Load cached settings first for immediate UI hydration
     const cached = await loadCachedSettings(account);
-    if (cached && isStillActive(account)) {
+    if (cached && isStillActive(account) && !savedSince(writesAtStart)) {
       applySettings(cached);
     }
 
@@ -680,7 +695,7 @@ export async function fetchSettings(): Promise<RemoteSettings> {
     // this device, so the cached copy is the whole truth. With none yet, the
     // defaults replace whatever the previous account left in the stores.
     if (!capabilitiesFor(account).settingsSync) {
-      if (isStillActive(account)) {
+      if (isStillActive(account) && !savedSince(writesAtStart)) {
         if (!cached) applySettings({} as RemoteSettings);
         if (!cachedLabels.length) settingsLabels.set([]);
         settingsSynced.set(true);
@@ -693,6 +708,12 @@ export async function fetchSettings(): Promise<RemoteSettings> {
 
     const settingsData = extractSettingsFromAccount(response as AccountResponse);
     const merged = mergeWithDefaults(settingsData);
+    // A save made meanwhile is newer than this answer: keep it, and its
+    // cache, rather than the answer.
+    if (savedSince(writesAtStart)) {
+      if (isStillActive(account)) settingsSynced.set(true);
+      return get(remoteSettings);
+    }
     await cacheSettings(account, merged);
     if (Array.isArray(merged.labels)) {
       await cacheLabels(account, merged.labels);
@@ -717,12 +738,13 @@ export async function fetchSettings(): Promise<RemoteSettings> {
     if (!errMsg.includes('No credentials available')) {
       warn('[settingsStore] Failed to fetch settings:', err);
     }
-    const message = err instanceof Error ? err.message : 'Failed to fetch settings';
+    const message =
+      err instanceof Error ? err.message : i18n.t('ui.messages.settingsStore.failedToFetch');
     settingsError.set(message);
 
     // Use cached settings if API fails
     const cached = await loadCachedSettings(account);
-    if (cached && isStillActive(account)) {
+    if (cached && isStillActive(account) && !savedSince(writesAtStart)) {
       applySettings(cached);
     }
 
@@ -741,6 +763,8 @@ export async function updateSettings(changes: SettingsChanges): Promise<boolean>
   const authHeader = account === 'default' ? '' : getAuthHeaderForAccount(account);
   const previousSettings = structuredClone(get(remoteSettings));
   const previousLabels = get(settingsLabels);
+  settingsWriteCount += 1;
+  pendingSettingsWrites += 1;
 
   // Optimistic update - apply changes to local store
   remoteSettings.update((current) => {
@@ -791,9 +815,12 @@ export async function updateSettings(changes: SettingsChanges): Promise<boolean>
     if (changes.labels) {
       settingsLabels.set(previousLabels);
     }
-    const message = err instanceof Error ? err.message : 'Failed to update settings';
+    const message =
+      err instanceof Error ? err.message : i18n.t('ui.messages.settingsStore.failedToUpdate');
     settingsError.set(message);
     return false;
+  } finally {
+    pendingSettingsWrites -= 1;
   }
 }
 
@@ -985,7 +1012,7 @@ export async function createLabel(label: LabelCreateInput): Promise<LabelResult>
     // Optimistic update
     settingsLabels.set(updatedLabels);
 
-    await saveLabelList(account, updatedLabels, 'Create label');
+    await saveLabelList(account, updatedLabels, i18n.t('ui.messages.demo.actions.LabelsCreate'));
 
     // Keep remoteSettings.labels in sync for consumers that rely on it
     remoteSettings.update((current) => ({ ...current, labels: updatedLabels }));
@@ -1000,8 +1027,9 @@ export async function createLabel(label: LabelCreateInput): Promise<LabelResult>
     settingsLabels.set(previousLabels);
     if (isDemoBlockedError(err)) return { success: false, blocked: true };
     const status = (err as { status?: number })?.status;
-    dispatchLabelToast(describeLabelError('create label', err));
-    const error = err instanceof Error ? err.message : 'Failed to create label';
+    dispatchLabelToast(labelErrorText('actionCreate', err));
+    const error =
+      err instanceof Error ? err.message : i18n.t('ui.messages.mailboxActions.failedToCreateLabel');
     return {
       success: false,
       error,
@@ -1040,7 +1068,7 @@ export async function updateLabel(keyword: string, updates: Partial<Label>): Pro
     if (labelIndex === -1) {
       return {
         success: false,
-        error: 'Label not found',
+        error: i18n.t('ui.messages.settingsStore.labelNotFound'),
         status: 404,
       };
     }
@@ -1068,7 +1096,7 @@ export async function updateLabel(keyword: string, updates: Partial<Label>): Pro
     // Optimistic update
     settingsLabels.set(updatedLabels);
 
-    await saveLabelList(account, updatedLabels, 'Update label');
+    await saveLabelList(account, updatedLabels, i18n.t('ui.messages.demo.actions.LabelsUpdate'));
 
     remoteSettings.update((current) => ({ ...current, labels: updatedLabels }));
 
@@ -1082,8 +1110,9 @@ export async function updateLabel(keyword: string, updates: Partial<Label>): Pro
     settingsLabels.set(previousLabels);
     if (isDemoBlockedError(err)) return { success: false, blocked: true };
     const status = (err as { status?: number })?.status;
-    dispatchLabelToast(describeLabelError('update label', err));
-    const error = err instanceof Error ? err.message : 'Failed to update label';
+    dispatchLabelToast(labelErrorText('actionUpdate', err));
+    const error =
+      err instanceof Error ? err.message : i18n.t('ui.messages.mailboxActions.failedToUpdateLabel');
     return {
       success: false,
       error,
@@ -1109,7 +1138,7 @@ export async function deleteLabel(keyword: string): Promise<LabelResult> {
     if (updatedLabels.length === previousLabels.length) {
       return {
         success: false,
-        error: 'Label not found',
+        error: i18n.t('ui.messages.settingsStore.labelNotFound'),
         status: 404,
       };
     }
@@ -1117,7 +1146,7 @@ export async function deleteLabel(keyword: string): Promise<LabelResult> {
     // Optimistic update
     settingsLabels.set(updatedLabels);
 
-    await saveLabelList(account, updatedLabels, 'Delete label');
+    await saveLabelList(account, updatedLabels, i18n.t('ui.utils.demoMode.deleteLabel'));
 
     remoteSettings.update((current) => ({ ...current, labels: updatedLabels }));
 
@@ -1131,8 +1160,9 @@ export async function deleteLabel(keyword: string): Promise<LabelResult> {
     settingsLabels.set(previousLabels);
     if (isDemoBlockedError(err)) return { success: false, blocked: true };
     const status = (err as { status?: number })?.status;
-    dispatchLabelToast(describeLabelError('delete label', err));
-    const error = err instanceof Error ? err.message : 'Failed to delete label';
+    dispatchLabelToast(labelErrorText('actionDelete', err));
+    const error =
+      err instanceof Error ? err.message : i18n.t('ui.messages.mailboxActions.failedToDeleteLabel');
     return {
       success: false,
       error,

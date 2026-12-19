@@ -10,6 +10,7 @@
  * <input type="file"> behavior.
  */
 
+import { i18n } from './i18n';
 import { isTauriDesktop, nativePlatform } from './platform.js';
 
 // The bundled tauri-plugin-dialog file picker uses rfd 0.16, whose
@@ -74,7 +75,7 @@ export async function pickFiles({
       if (!result || result.length === 0) return null;
       paths = result;
     } catch (err) {
-      const e = new Error('The macOS file picker is unavailable on this system.');
+      const e = new Error(i18n.t('ui.utils.system.filePickerUnavailable'));
       (e as Error & { code?: string }).code = 'FILE_PICKER_UNAVAILABLE';
       (e as Error & { cause?: unknown }).cause = err;
       throw e;

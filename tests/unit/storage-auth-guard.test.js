@@ -32,7 +32,7 @@ vi.stubGlobal('sessionStorage', fakeSessionStorage);
 vi.stubGlobal('localStorage', fakeLocalStorage);
 
 // Import AFTER stubs are in place
-const { Local } = await import('../../src/utils/storage.js');
+const { Local, hasStoredSession } = await import('../../src/utils/storage.js');
 
 const PREFIX = 'webmail_';
 const ENCRYPTED_PREFIX = '\x00ENC\x01';
@@ -111,5 +111,22 @@ describe('Local.get — encrypted blob in sessionStorage (edge case)', () => {
     sessionMap.set(`${PREFIX}authToken`, `${ENCRYPTED_PREFIX}some-encrypted-token`);
     expect(Local.get('authToken')).toBeNull();
     expect(sessionMap.has(`${PREFIX}authToken`)).toBe(false);
+  });
+});
+
+// A visitor with nothing stored is sent to sign in at once; one with anything
+// stored (sealed or encrypted too) is decided once the app has started.
+describe('hasStoredSession', () => {
+  it('is false with nothing stored, and true with any part of a session', () => {
+    sessionMap.clear();
+    localMap.clear();
+    expect(hasStoredSession()).toBe(false);
+    localMap.set('webmail_theme', 'dark');
+    expect(hasStoredSession()).toBe(false);
+    sessionMap.set('webmail_alias_auth', 'a@b.test:pw');
+    expect(hasStoredSession()).toBe(true);
+    sessionMap.clear();
+    localMap.set('webmail_accounts', '\u0000ENC\u0001ciphertext');
+    expect(hasStoredSession()).toBe(true);
   });
 });

@@ -11,6 +11,7 @@
   import CheckIcon from '@lucide/svelte/icons/check';
   import CopyIcon from '@lucide/svelte/icons/copy';
   import { Local } from '../utils/storage';
+  import { i18n, t } from '../utils/i18n';
   import { customServerSender, FEEDBACK_ADDRESS, sendFeedback } from '../utils/feedback-send';
   import { isDemoBlockedError } from '../utils/demo-mode';
   import { isOnline } from '../utils/network-status';
@@ -201,7 +202,7 @@
 
   async function handleSubmit() {
     if (!description.trim()) {
-      submitError = 'Please provide a description';
+      submitError = i18n.t('ui.mail.feedback.descriptionRequired');
       return;
     }
 
@@ -220,7 +221,7 @@
     } catch (error) {
       if (!isDemoBlockedError(error)) {
         console.error('Failed to submit feedback:', error);
-        submitError = (error as Error).message || 'Failed to submit feedback. Please try again.';
+        submitError = (error as Error).message || i18n.t('ui.mail.feedback.submitFailed');
       }
     } finally {
       submitting = false;
@@ -231,18 +232,18 @@
     downloadFile(previewJson, `webmail-feedback-${correlationId}.json`, 'application/json');
   }
 
-  const feedbackTypeOptions: { value: FeedbackType; label: string }[] = [
-    { value: 'bug', label: 'Bug Report' },
-    { value: 'feature', label: 'Feature Request' },
-    { value: 'question', label: 'Question' },
-    { value: 'other', label: 'Other' },
-  ];
+  const feedbackTypeOptions: { value: FeedbackType; label: string }[] = $derived([
+    { value: 'bug', label: $t('ui.mail.feedback.types.bug') },
+    { value: 'feature', label: $t('ui.mail.feedback.types.feature') },
+    { value: 'question', label: $t('ui.mail.feedback.types.question') },
+    { value: 'other', label: $t('ui.mail.feedback.types.other') },
+  ]);
 </script>
 
 <Dialog.Root open={true} onOpenChange={(open) => !open && onClose()}>
   <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
-      <Dialog.Title>Send Feedback</Dialog.Title>
+      <Dialog.Title>{$t('ui.mail.feedback.send')}</Dialog.Title>
     </Dialog.Header>
 
     <div class="py-4">
@@ -253,16 +254,15 @@
           >
             <CheckIcon class="h-6 w-6" />
           </div>
-          <h3 class="mb-2 text-lg font-semibold">Thank you for your feedback!</h3>
+          <h3 class="mb-2 text-lg font-semibold">{$t('ui.mail.feedback.thanks')}</h3>
           <p class="text-muted-foreground">
-            Reference: <code class="font-mono">{correlationId}</code>
+            {$t('ui.mail.feedback.reference')} <code class="font-mono">{correlationId}</code>
           </p>
           <p class="mt-2 text-muted-foreground">
             {#if sentThrough === 'outbox'}
-              Your message is being sent from {customSender} through your own outgoing server. A copy
-              is kept in your Sent folder.
+              {$t('ui.mail.feedback.sentThroughOutbox', { sender: customSender })}
             {:else}
-              We've received your message and will get back to you soon.
+              {$t('ui.mail.feedback.received')}
             {/if}
           </p>
         </div>
@@ -275,10 +275,11 @@
           class="grid gap-4"
         >
           <div class="grid gap-2">
-            <Label for="feedback-type">What kind of feedback?</Label>
+            <Label for="feedback-type">{$t('ui.mail.feedback.kind')}</Label>
             <Select.Root type="single" name="feedback-type" bind:value={feedbackType}>
               <Select.Trigger class="w-full">
-                {feedbackTypeOptions.find((o) => o.value === feedbackType)?.label || 'Select type'}
+                {feedbackTypeOptions.find((o) => o.value === feedbackType)?.label ||
+                  $t('ui.mail.feedback.selectType')}
               </Select.Trigger>
               <Select.Content>
                 {#each feedbackTypeOptions as option}
@@ -290,50 +291,53 @@
 
           <div class="grid gap-2">
             <Label for="feedback-subject">
-              Subject <span class="text-muted-foreground font-normal">(optional)</span>
+              {$t('messages.subject')}
+              <span class="text-muted-foreground font-normal">
+                {$t('ui.mail.feedback.optional')}
+              </span>
             </Label>
             <Input
               id="feedback-subject"
               type="text"
               bind:value={subject}
-              placeholder="Brief summary of your feedback"
+              placeholder={$t('ui.mail.feedback.subjectPlaceholder')}
               maxlength={100}
             />
           </div>
 
           <div class="grid gap-2">
             <Label for="feedback-description">
-              Description <span class="text-destructive">*</span>
+              {$t('ui.mail.feedback.description')} <span class="text-destructive">*</span>
             </Label>
             <Textarea
               id="feedback-description"
               bind:value={description}
-              placeholder="Please describe your feedback in detail..."
+              placeholder={$t('ui.mail.feedback.descriptionPlaceholder')}
               rows={6}
               required
             />
             <p class="text-xs text-muted-foreground">
-              {description.length}/2000 characters
+              {$t('ui.mail.feedback.characters', { count: description.length, max: 2000 })}
               {#if feedbackType === 'bug'}
-                - Please include steps to reproduce the issue
+                - {$t('ui.mail.feedback.stepsHint')}
               {/if}
             </p>
           </div>
 
           <div class="grid gap-3 rounded-md border p-3">
-            <p class="text-sm font-medium">Optional diagnostics (all off by default)</p>
+            <p class="text-sm font-medium">{$t('ui.mail.feedback.optionalDiagnostics')}</p>
             <p class="text-xs text-muted-foreground">
-              Pick what you're comfortable sharing. Sensitive values (tokens, email addresses, home
-              directory paths) are redacted before send. Use "Preview" below to see exactly what
-              will be transmitted.
+              {$t('ui.mail.feedback.diagnosticsHelp')}
             </p>
 
             <div class="flex items-start gap-3">
               <Checkbox id="consent-system" bind:checked={consentSystem} />
               <div class="grid gap-1">
-                <Label for="consent-system" class="cursor-pointer">System information</Label>
+                <Label for="consent-system" class="cursor-pointer">
+                  {$t('ui.mail.feedback.systemInfo')}
+                </Label>
                 <p class="text-xs text-muted-foreground">
-                  App version, browser, OS, viewport, storage usage, local database health.
+                  {$t('ui.mail.feedback.systemInfoHelp')}
                 </p>
               </div>
             </div>
@@ -342,10 +346,10 @@
               <Checkbox id="consent-js-errors" bind:checked={consentJsErrors} />
               <div class="grid gap-1">
                 <Label for="consent-js-errors" class="cursor-pointer">
-                  Recent JS errors ({jsErrors.length})
+                  {$t('ui.mail.feedback.jsErrors', { count: jsErrors.length })}
                 </Label>
                 <p class="text-xs text-muted-foreground">
-                  Last 50 unhandled errors and rejections from this session.
+                  {$t('ui.mail.feedback.jsErrorsHelp')}
                 </p>
               </div>
             </div>
@@ -354,10 +358,10 @@
               <Checkbox id="consent-network-errors" bind:checked={consentNetworkErrors} />
               <div class="grid gap-1">
                 <Label for="consent-network-errors" class="cursor-pointer">
-                  Network &amp; database errors ({networkErrors.length})
+                  {$t('ui.mail.feedback.networkErrors', { count: networkErrors.length })}
                 </Label>
                 <p class="text-xs text-muted-foreground">
-                  Failed API calls and IndexedDB operations from this session.
+                  {$t('ui.mail.feedback.networkErrorsHelp')}
                 </p>
               </div>
             </div>
@@ -367,13 +371,13 @@
                 <Checkbox id="consent-native-logs" bind:checked={consentNativeLogs} />
                 <div class="grid gap-1">
                   <Label for="consent-native-logs" class="cursor-pointer">
-                    Native log tail
+                    {$t('ui.mail.feedback.nativeLogs')}
                     {#if nativeLogsLoading}<span class="text-muted-foreground">
-                        (loading…)
+                        {$t('ui.mail.feedback.loading')}
                       </span>{/if}
                   </Label>
                   <p class="text-xs text-muted-foreground">
-                    Last 64 KB of the desktop/mobile log file (updater, plugins, Rust panics).
+                    {$t('ui.mail.feedback.nativeLogsHelp')}
                   </p>
                   {#if nativeLogsError}
                     <p class="text-destructive text-xs">{nativeLogsError}</p>
@@ -385,12 +389,14 @@
 
           <div class="rounded-md border bg-muted/30 p-3">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-xs text-muted-foreground">Reference (for support)</span>
+              <span class="text-xs text-muted-foreground">
+                {$t('ui.mail.feedback.referenceForSupport')}
+              </span>
               <button
                 type="button"
                 onclick={copyCorrelationId}
                 class="hover:text-foreground text-xs text-muted-foreground inline-flex items-center gap-1"
-                title="Copy reference"
+                title={$t('ui.mail.feedback.copyReference')}
               >
                 <code class="font-mono text-foreground">{correlationId}</code>
                 {#if copied}
@@ -407,7 +413,7 @@
             ontoggle={(e) => (showPreview = (e.currentTarget as HTMLDetailsElement).open)}
           >
             <summary class="cursor-pointer text-sm font-medium">
-              Preview what will be sent
+              {$t('ui.mail.feedback.previewSummary')}
             </summary>
             {#if showPreview}
               <pre class="mt-2 max-h-64 overflow-auto rounded bg-background p-2 text-xs"><code
@@ -418,8 +424,10 @@
 
           {#if customSender}
             <p class="text-xs text-muted-foreground">
-              Sending this emails the report from {customSender} to {FEEDBACK_ADDRESS} through your own
-              outgoing server. Nothing is sent to Forward Email unless you press Send Feedback.
+              {$t('ui.mail.feedback.customSenderNote', {
+                sender: customSender,
+                address: FEEDBACK_ADDRESS,
+              })}
             </p>
           {/if}
 
@@ -435,12 +443,14 @@
     {#if !submitSuccess}
       <Dialog.Footer class="flex-col gap-2 sm:flex-row sm:justify-between">
         <Button variant="outline" onclick={downloadDiagnostics} disabled={submitting}>
-          Download Preview
+          {$t('ui.mail.feedback.downloadPreview')}
         </Button>
         <div class="flex gap-2">
-          <Button variant="ghost" onclick={onClose} disabled={submitting}>Cancel</Button>
+          <Button variant="ghost" onclick={onClose} disabled={submitting}>
+            {$t('common.cancel')}
+          </Button>
           <Button onclick={handleSubmit} disabled={submitting}>
-            {submitting ? 'Sending...' : 'Send Feedback'}
+            {submitting ? $t('compose.sendingNow') : $t('ui.mail.feedback.send')}
           </Button>
         </div>
       </Dialog.Footer>

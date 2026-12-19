@@ -6,6 +6,11 @@
  * caller can show the HTML context menu instead.
  */
 
+import { i18n } from './i18n';
+
+// Labels only these menus have (ui.utils.nativeContextMenu).
+const menuText = (key: string) => i18n.t(`ui.utils.nativeContextMenu.${key}`);
+
 /**
  * Whether only the HTML menus are shown: in an E2E build (`pnpm build:e2e`,
  * as the WebView E2E suite builds the app), since WebDriver cannot see or
@@ -70,14 +75,14 @@ export async function showNativeContextMenu(options: ContextMenuOptions): Promis
     const items = [];
 
     // Reply / Forward
-    items.push(await MenuItem.new({ text: 'Reply', action: actions.onReply }));
-    items.push(await MenuItem.new({ text: 'Forward', action: actions.onForward }));
+    items.push(await MenuItem.new({ text: i18n.t('actions.reply'), action: actions.onReply }));
+    items.push(await MenuItem.new({ text: i18n.t('actions.forward'), action: actions.onForward }));
     items.push(await PredefinedMenuItem.new({ item: 'Separator' }));
 
     // Read / Unread
     items.push(
       await MenuItem.new({
-        text: isUnread ? 'Mark as Read' : 'Mark as Unread',
+        text: isUnread ? menuText('markAsRead') : menuText('markAsUnread'),
         action: actions.onToggleRead,
       }),
     );
@@ -86,7 +91,7 @@ export async function showNativeContextMenu(options: ContextMenuOptions): Promis
     if (actions.onToggleStar) {
       items.push(
         await MenuItem.new({
-          text: isStarred ? 'Unstar' : 'Star',
+          text: isStarred ? i18n.t('reader.unstar') : i18n.t('reader.star'),
           action: actions.onToggleStar,
         }),
       );
@@ -101,15 +106,19 @@ export async function showNativeContextMenu(options: ContextMenuOptions): Promis
       !options.isDraftFolder &&
       !options.isTrashFolder
     ) {
-      items.push(await MenuItem.new({ text: 'Archive', action: actions.onArchive }));
+      items.push(
+        await MenuItem.new({ text: i18n.t('actions.archive'), action: actions.onArchive }),
+      );
     }
 
     // Delete
-    items.push(await MenuItem.new({ text: 'Delete', action: actions.onDelete }));
+    items.push(await MenuItem.new({ text: i18n.t('actions.delete'), action: actions.onDelete }));
 
     // Report spam (not in spam/drafts)
     if (actions.onReportSpam && !options.isSpamFolder && !options.isDraftFolder) {
-      items.push(await MenuItem.new({ text: 'Report spam', action: actions.onReportSpam }));
+      items.push(
+        await MenuItem.new({ text: i18n.t('list.reportSpam'), action: actions.onReportSpam }),
+      );
     }
 
     // Move to folder submenu
@@ -118,12 +127,12 @@ export async function showNativeContextMenu(options: ContextMenuOptions): Promis
       const moveItems = await Promise.all(
         folders.slice(0, 20).map((f) =>
           MenuItem.new({
-            text: f.path || f.name || 'Unknown',
+            text: f.path || f.name || menuText('unknownFolder'),
             action: () => actions.onMoveTo(f.path),
           }),
         ),
       );
-      const moveSubmenu = await Submenu.new({ text: 'Move to', items: moveItems });
+      const moveSubmenu = await Submenu.new({ text: i18n.t('reader.moveTo'), items: moveItems });
       items.push(moveSubmenu);
     }
 
@@ -167,13 +176,15 @@ export async function showNativeContextMenu(options: ContextMenuOptions): Promis
         if (labelItems.length > 0) {
           labelSubItems.push(await PredefinedMenuItem.new({ item: 'Separator' }));
         }
-        labelSubItems.push(await MenuItem.new({ text: 'New label…', action: actions.onNewLabel }));
+        labelSubItems.push(
+          await MenuItem.new({ text: menuText('newLabel'), action: actions.onNewLabel }),
+        );
       }
 
       if (labelSubItems.length > 0) {
         items.push(await PredefinedMenuItem.new({ item: 'Separator' }));
         const labelSubmenu = await Submenu.new({
-          text: 'Label as…',
+          text: i18n.t('actions.labelAs'),
           items: labelSubItems as Parameters<typeof Submenu.new>[0]['items'],
         });
         items.push(labelSubmenu);
@@ -209,19 +220,22 @@ export async function showNativeContactMenu(actions: ContactMenuActions): Promis
     const { Menu, MenuItem, PredefinedMenuItem } = await import('@tauri-apps/api/menu');
     const items = [
       await MenuItem.new({
-        text: 'Email',
+        text: i18n.t('ui.contacts.menu.email'),
         enabled: Boolean(actions.onEmail),
         action: () => actions.onEmail?.(),
       }),
-      await MenuItem.new({ text: 'Add Event', action: actions.onAddEvent }),
+      await MenuItem.new({ text: menuText('addEvent'), action: actions.onAddEvent }),
       await MenuItem.new({
-        text: 'View Emails',
+        text: menuText('viewEmails'),
         enabled: Boolean(actions.onViewEmails),
         action: () => actions.onViewEmails?.(),
       }),
-      await MenuItem.new({ text: 'Export vCard', action: actions.onExport }),
+      await MenuItem.new({
+        text: i18n.t('ui.contacts.menu.exportVcard'),
+        action: actions.onExport,
+      }),
       await PredefinedMenuItem.new({ item: 'Separator' }),
-      await MenuItem.new({ text: 'Delete', action: actions.onDelete }),
+      await MenuItem.new({ text: i18n.t('actions.delete'), action: actions.onDelete }),
     ];
     const menu = await Menu.new({ items });
     await menu.popup();
@@ -258,21 +272,21 @@ export async function showNativeFolderMenu(options: FolderMenuOptions): Promise<
     const { Menu, MenuItem, PredefinedMenuItem } = await import('@tauri-apps/api/menu');
     const { actions, isSystemFolder, isPurgeable } = options;
     const items = [
-      await MenuItem.new({ text: 'Create Subfolder…', action: actions.onCreateSubfolder }),
+      await MenuItem.new({ text: menuText('createSubfolder'), action: actions.onCreateSubfolder }),
       await MenuItem.new({
-        text: 'Rename…',
+        text: menuText('rename'),
         enabled: !isSystemFolder,
         action: actions.onRename,
       }),
-      await MenuItem.new({ text: 'Mark All as Read', action: actions.onMarkAsRead }),
+      await MenuItem.new({ text: menuText('markAllAsRead'), action: actions.onMarkAsRead }),
       await PredefinedMenuItem.new({ item: 'Separator' }),
     ];
     if (isPurgeable) {
-      items.push(await MenuItem.new({ text: 'Empty Folder…', action: actions.onEmpty }));
+      items.push(await MenuItem.new({ text: menuText('emptyFolder'), action: actions.onEmpty }));
     }
     items.push(
       await MenuItem.new({
-        text: 'Delete Folder…',
+        text: menuText('deleteFolder'),
         enabled: !isSystemFolder,
         action: actions.onDelete,
       }),

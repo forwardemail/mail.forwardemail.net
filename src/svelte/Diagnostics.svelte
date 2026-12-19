@@ -22,6 +22,7 @@
   } from '../utils/support-report';
   import { openExternalUrl } from '../utils/external-links.js';
   import { isTauri } from '../utils/platform.js';
+  import { i18n, t } from '../utils/i18n';
 
   interface Props {
     /** Opens the in-app composer with this prefill; false when it cannot */
@@ -103,10 +104,10 @@
         },
       });
       if (route === 'mailto') {
-        sendNote = `Opened your mail app. If nothing appeared, copy the report and send it to ${SUPPORT_ADDRESS}.`;
+        sendNote = i18n.t('ui.mail.diagnostics.openedMailApp', { address: SUPPORT_ADDRESS });
       }
     } catch {
-      sendNote = `Could not open a way to send it. Copy the report and send it to ${SUPPORT_ADDRESS}.`;
+      sendNote = i18n.t('ui.mail.diagnostics.sendFailed', { address: SUPPORT_ADDRESS });
     } finally {
       sending = false;
     }
@@ -145,46 +146,53 @@
     <div>
       <Button variant="ghost" size="sm" class="-ml-2 mb-2" onclick={goBack}>
         <ArrowLeft class="mr-1 h-4 w-4" />
-        Back
+        {$t('common.back')}
       </Button>
-      <h1 class="text-2xl font-semibold">Diagnostics</h1>
+      <h1 class="text-2xl font-semibold">{$t('ui.mail.diagnostics.title')}</h1>
       <p class="mt-1 text-sm text-muted-foreground">
-        Probes the network, storage, memory, and OS-integration surfaces. Email it to support with
-        the button below, or copy the report into a message of your own.
+        {$t('ui.mail.diagnostics.intro')}
       </p>
     </div>
     <Button variant="outline" size="sm" onclick={run} disabled={running}>
       <RefreshCw class="mr-1 h-3.5 w-3.5 {running ? 'animate-spin' : ''}" />
-      {running ? 'Running…' : 'Run again'}
+      {running ? $t('ui.mail.diagnostics.running') : $t('ui.mail.diagnostics.runAgain')}
     </Button>
   </header>
 
   {#if summary}
     <div class="mb-4 flex flex-wrap items-center gap-2">
-      <Badge variant="success" mono>{summary.pass} pass</Badge>
+      <Badge variant="success" mono>
+        {$t('ui.mail.diagnostics.pass', { count: summary.pass })}
+      </Badge>
       {#if summary.fail > 0}
-        <Badge variant="destructive" mono>{summary.fail} fail</Badge>
+        <Badge variant="destructive" mono>
+          {$t('ui.mail.diagnostics.fail', { count: summary.fail })}
+        </Badge>
       {/if}
       {#if summary.warn > 0}
-        <Badge variant="caution" mono>{summary.warn} warn</Badge>
+        <Badge variant="caution" mono>
+          {$t('ui.mail.diagnostics.warn', { count: summary.warn })}
+        </Badge>
       {/if}
       {#if summary.skip > 0}
-        <Badge variant="secondary" mono>{summary.skip} skipped</Badge>
+        <Badge variant="secondary" mono>
+          {$t('ui.mail.diagnostics.skipped', { count: summary.skip })}
+        </Badge>
       {/if}
     </div>
   {/if}
 
-  <MonoLabel tick class="mb-2">Probe results</MonoLabel>
+  <MonoLabel tick class="mb-2">{$t('ui.mail.diagnostics.probeResults')}</MonoLabel>
 
   <!-- Connection and integration diagnostics are exactly what the terminal
        block is for (§3.3): one status line per probe, glyph first, duration in
        tabular numerals so the column aligns. -->
-  <StatusLog label="Diagnostics probe results">
+  <StatusLog label={$t('ui.mail.diagnostics.probeResultsLabel')}>
     {#if !report && !running}
-      <StatusLine status="info">No results yet.</StatusLine>
+      <StatusLine status="info">{$t('ui.mail.diagnostics.noResults')}</StatusLine>
     {/if}
     {#if running && !report}
-      <StatusLine status="active">Running probes…</StatusLine>
+      <StatusLine status="active">{$t('ui.mail.diagnostics.runningProbes')}</StatusLine>
     {/if}
     {#each report?.results ?? [] as r (r.id)}
       <StatusLine status={lineStatus(r.status)} meta={`${r.durationMs}ms`}>
@@ -199,23 +207,27 @@
       <div class="mb-2 flex flex-wrap items-center gap-2">
         <Button size="sm" onclick={copy}>
           <ClipboardCopy class="mr-1 h-3.5 w-3.5" />
-          {copied ? 'Copied' : 'Copy report'}
+          {copied ? $t('ui.mail.diagnostics.copied') : $t('mail.diagnose.copy')}
         </Button>
         <Button variant="outline" size="sm" onclick={emailReport} disabled={sending}>
           <Mail class="mr-1 h-3.5 w-3.5" />
-          {sending ? 'Preparing…' : 'Email to support'}
+          {sending ? $t('ui.mail.diagnostics.preparing') : $t('ui.mail.diagnostics.emailSupport')}
         </Button>
       </div>
       {#if sendNote}
         <p class="mb-2 text-sm text-muted-foreground" role="status">{sendNote}</p>
       {/if}
       <details class="rounded-md border bg-muted/30">
-        <summary class="cursor-pointer px-3 py-2 text-sm font-medium">Report (text)</summary>
+        <summary class="cursor-pointer px-3 py-2 text-sm font-medium">
+          {$t('ui.mail.diagnostics.reportText')}
+        </summary>
         <pre
           class="overflow-x-auto whitespace-pre-wrap break-words border-t p-3 text-xs">{reportText}</pre>
       </details>
       <details class="mt-2 rounded-md border bg-muted/30">
-        <summary class="cursor-pointer px-3 py-2 text-sm font-medium">Report (JSON)</summary>
+        <summary class="cursor-pointer px-3 py-2 text-sm font-medium">
+          {$t('ui.mail.diagnostics.reportJson')}
+        </summary>
         <pre
           class="overflow-x-auto whitespace-pre-wrap break-words border-t p-3 text-xs">{reportJson}</pre>
       </details>

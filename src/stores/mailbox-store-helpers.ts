@@ -802,6 +802,7 @@ const ROW_FIELDS = [
   'date',
   'dateMs',
   'has_attachment',
+  'size',
   'thread_id',
   'in_reply_to',
   'references',

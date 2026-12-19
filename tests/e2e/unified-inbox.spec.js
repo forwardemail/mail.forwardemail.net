@@ -387,6 +387,83 @@ test.describe('All inboxes', () => {
     expect(await page.evaluate(() => window.__fewestSupportRows)).toBe(4);
   });
 
+  // The sidebar was the account on screen's alone, and read as if the list
+  // were too. It lists every account with its own folders; one opens there.
+  test('the sidebar lists every account with its folders, and opens one in its account', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => localStorage.setItem('webmail_layout_mode', 'classic'));
+    await twoAccounts(page);
+    await openMailbox(page, 'Alex 1');
+    await page.getByTestId('account-rail-unified').click();
+    await expect.poll(() => subjects(page), { timeout: 15_000 }).toEqual(MERGED);
+
+    const sidebar = page.getByTestId('unified-sidebar');
+    await expect(sidebar.getByTestId('unified-sidebar-all')).toBeVisible();
+    const accounts = sidebar.getByTestId('unified-sidebar-account');
+    await expect(accounts).toHaveCount(2);
+    await expect(accounts.nth(0)).toContainText(ALEX.email);
+    await expect(accounts.nth(1)).toContainText(SUPPORT.email);
+    // Support was never opened here: its server lists its folders.
+    const supportFolders = accounts.nth(1).getByTestId('unified-sidebar-folder');
+    await expect(supportFolders.first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('sidebar-account')).toContainText('All inboxes');
+
+    // An account folds away, and stays folded.
+    await accounts.nth(0).getByRole('button', { name: ALEX.email }).click();
+    await expect(accounts.nth(0).getByTestId('unified-sidebar-folder')).toHaveCount(0);
+
+    // A folder opens in its own account, and the list gives way to it.
+    await supportFolders.filter({ hasText: /Inbox/i }).first().click();
+    await expectCurrentAccount(page, SUPPORT.email);
+    await expect(panel(page)).toBeHidden();
+    await expect(page.getByTestId('folder-list')).toBeVisible();
+  });
+
+  test('the table view shows the same columns, sorts and opens a row in its account', async ({
+    page,
+  }) => {
+    await twoAccounts(page);
+    await openMailbox(page, 'Alex 1');
+    await page.getByTestId('account-rail-unified').click();
+    await expect.poll(() => subjects(page), { timeout: 15_000 }).toEqual(MERGED);
+
+    await panel(page).getByTestId('unified-table-toggle').click();
+    const header = panel(page).getByTestId('message-table-header');
+    await expect(header).toBeVisible();
+    const cellSubjects = () => panel(page).locator('[data-cell="subject"]').allTextContents();
+    await expect.poll(cellSubjects).toEqual(MERGED);
+
+    // The account column comes from the same picker as in a folder.
+    await header.getByTestId('column-picker').click();
+    await page
+      .getByTestId('column-picker-menu')
+      .locator('[data-picker-column="account"] [role="menuitemcheckbox"]')
+      .click();
+    await page.keyboard.press('Escape');
+    await expect(unifiedRow(page, 'Support 2').locator('[data-cell="account"]')).toHaveText(
+      SUPPORT.email,
+    );
+
+    await header.locator('[data-column="subject"] [data-sort-button]').click();
+    await expect.poll(cellSubjects).toEqual([...MERGED].sort());
+    await header.locator('[data-column="subject"] [data-sort-button]').click();
+    await expect.poll(cellSubjects).toEqual([...MERGED].sort().reverse());
+    await header.locator('[data-column="account"] [data-sort-button]').click();
+    await expect.poll(async () => (await cellSubjects())[0]).toMatch(/^Alex/);
+
+    await unifiedRow(page, 'Support 4').click();
+    await expectCurrentAccount(page, SUPPORT.email);
+    await expect(reader(page)).toContainText('Support 4');
+
+    // Back to the list, still a table; and back to the cards.
+    await backToList(page);
+    await expect(panel(page).getByTestId('message-table-header')).toBeVisible();
+    await panel(page).getByTestId('unified-table-toggle').click();
+    await expect(panel(page).getByTestId('message-table-header')).toHaveCount(0);
+    await expect.poll(() => subjects(page)).toEqual(MERGED);
+  });
+
   test('beside the reader, the list stays and follows what is done to a message', async ({
     page,
   }) => {
@@ -450,8 +527,14 @@ test.describe('All inboxes', () => {
     await backToList(page);
     await expect(panel(page)).toBeVisible();
 
-    // A folder of the account on screen takes the list's place.
-    await page.locator('[data-folder-path="Archive"]').click();
+    // A folder of the account on screen (in the sidebar of every account)
+    // takes the list's place.
+    await page
+      .getByTestId('unified-sidebar-account')
+      .first()
+      .getByTestId('unified-sidebar-folder')
+      .filter({ hasText: 'Archive' })
+      .click();
     await expect(panel(page)).toHaveCount(0);
     await expect(entry).toHaveAttribute('aria-pressed', 'false');
   });

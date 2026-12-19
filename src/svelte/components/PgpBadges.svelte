@@ -12,6 +12,7 @@
   import ShieldAlert from '@lucide/svelte/icons/shield-alert';
   import ShieldQuestion from '@lucide/svelte/icons/shield-question';
   import { extractEmail } from '../../utils/address';
+  import { t } from '../../utils/i18n';
   import type { PgpSignatureCheck } from '../../types';
 
   interface Props {
@@ -34,9 +35,8 @@
       return {
         tone: 'danger',
         icon: ShieldAlert,
-        label: 'Signature invalid',
-        title:
-          'The signature does not match this message. It was changed after it was signed, or it was not signed by the key it claims.',
+        label: $t('ui.mail.pgpBadges.invalidLabel'),
+        title: $t('ui.mail.pgpBadges.invalidTitle'),
       };
     }
     if (signature?.status === 'revoked') {
@@ -44,8 +44,10 @@
       return {
         tone: 'caution',
         icon: ShieldAlert,
-        label: 'Signing key revoked',
-        title: `Signed with a key that ${signers.join(', ') || 'its owner'} has revoked. It can no longer confirm who sent this. Ask the sender for their current key.`,
+        label: $t('ui.mail.pgpBadges.revokedLabel'),
+        title: $t('ui.mail.pgpBadges.revokedTitle', {
+          signers: signers.join(', ') || $t('ui.mail.pgpBadges.itsOwner'),
+        }),
       };
     }
     if (signature?.status === 'verified') {
@@ -54,24 +56,26 @@
         return {
           tone: 'success',
           icon: ShieldCheck,
-          label: 'Signature verified',
-          title: `Signed with the key you hold for ${sender}`,
+          label: $t('ui.mail.pgpBadges.verifiedLabel'),
+          title: $t('ui.mail.pgpBadges.verifiedTitle', { sender }),
         };
       }
       return {
         tone: 'caution',
         icon: ShieldAlert,
-        label: 'Signed by someone else',
-        title: `The signature is valid, but the key belongs to ${signers.join(', ') || 'an unnamed key'}, not ${sender || 'the sender'}.`,
+        label: $t('ui.mail.pgpBadges.otherLabel'),
+        title: $t('ui.mail.pgpBadges.otherTitle', {
+          signers: signers.join(', ') || $t('ui.mail.pgpBadges.unnamedKey'),
+          sender: sender || $t('ui.mail.pgpBadges.theSender'),
+        }),
       };
     }
     if (signed || signature?.status === 'unverified') {
       return {
         tone: 'muted',
         icon: ShieldQuestion,
-        label: 'Signed, not verified',
-        title:
-          'The message is signed, but by a key you have not added. Add the sender’s public key under Settings, Privacy & Security to check it.',
+        label: $t('ui.mail.pgpBadges.unverifiedLabel'),
+        title: $t('ui.mail.pgpBadges.unverifiedTitle'),
       };
     }
     return null;
@@ -88,11 +92,11 @@
 {#if encrypted}
   <span
     class="inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-xs {toneClass.success}"
-    title="This message was PGP encrypted and decrypted with your key"
+    title={$t('ui.mail.pgpBadges.encryptedTitle')}
     data-testid="pgp-badge-encrypted"
   >
     <LockKeyhole class="h-3 w-3" />
-    Encrypted
+    {$t('ui.mail.pgpBadges.encrypted')}
   </span>
 {/if}
 {#if view}

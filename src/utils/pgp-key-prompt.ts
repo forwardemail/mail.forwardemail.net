@@ -3,6 +3,9 @@
  * for it has been added: go to Settings to add one, or not now.
  */
 import { DARK_SURFACE, LIGHT_SURFACE } from './dark-surface.ts';
+import { i18n } from './i18n';
+
+const say = (key: string) => i18n.t(`ui.utils.pgpKeyPrompt.${key}`);
 
 export function createPgpModal({
   onConfirm,
@@ -67,19 +70,19 @@ export function createPgpModal({
     parent.appendChild(el);
     return el;
   };
-  const heading = add(dialog, 'h3', 'PGP encrypted message detected', {
+  const heading = add(dialog, 'h3', say('title'), {
     marginTop: '0',
     color: headingColor,
     fontSize: '18px',
     fontWeight: '600',
   });
   heading.id = 'fe-pgp-modal-title';
-  add(dialog, 'p', 'You need to add a PGP private key to decrypt this message.', {
+  add(dialog, 'p', say('needKey'), {
     margin: '8px 0 12px',
     color: textColor,
     lineHeight: '1.5',
   });
-  add(dialog, 'p', 'Go to Settings > Privacy & Security to add a key now?', {
+  add(dialog, 'p', say('goToSettingsQuestion'), {
     margin: '0 0 16px',
     color: textColor,
     lineHeight: '1.5',
@@ -89,14 +92,14 @@ export function createPgpModal({
     gap: '10px',
     justifyContent: 'flex-end',
   });
-  const cancel = add(actions, 'button', 'Not now', {
+  const cancel = add(actions, 'button', say('notNow'), {
     padding: '8px 16px',
     cursor: 'pointer',
   }) as HTMLButtonElement;
   cancel.type = 'button';
   cancel.className = 'fe-button ghost';
   cancel.dataset.role = 'cancel';
-  const confirm = add(actions, 'button', 'Go to settings', {
+  const confirm = add(actions, 'button', say('goToSettings'), {
     padding: '8px 16px',
     cursor: 'pointer',
   }) as HTMLButtonElement;

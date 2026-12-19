@@ -4,6 +4,7 @@ import Dexie from 'dexie';
 import { db } from '../utils/db.js';
 import { filterDownloadableAttachments } from '../utils/attachment-flags';
 import { Local } from '../utils/storage.js';
+import { i18n } from '../utils/i18n';
 import {
   sanitizeHtml,
   remoteImagesBlockedByDefault,
@@ -273,7 +274,7 @@ async function triggerDownloadBytesTauri(bytes: Uint8Array, filename: string): P
     }
 
     dispatchMailServiceToast(
-      `Could not save "${safeFilename}" to the selected location. Please choose another folder, retry the download, or allow access if your operating system blocked the write.`,
+      i18n.t('ui.messages.mailService.saveFailed', { filename: safeFilename }),
       'error',
     );
     throw markReported(err);
@@ -388,7 +389,7 @@ function markReported(err: unknown): unknown {
 function reportSaveDialogFailure(filename: string, err: unknown): void {
   if (err && typeof err === 'object' && (err as { reported?: boolean }).reported) return;
   dispatchMailServiceToast(
-    `Could not open a save location for "${filename}". Please try again.`,
+    i18n.t('ui.messages.mailService.saveLocationFailed', { filename }),
     'error',
   );
 }
@@ -449,7 +450,7 @@ async function triggerDownloadTauri(href: string, filename: string): Promise<voi
     }
 
     dispatchMailServiceToast(
-      `Could not save "${safeFilename}" to the selected location. Please choose another folder, retry the download, or allow access if your operating system blocked the write.`,
+      i18n.t('ui.messages.mailService.saveFailed', { filename: safeFilename }),
       'error',
     );
     throw markReported(err);
@@ -2238,10 +2239,10 @@ function smartcardPinPrompt(allowPrompt: boolean): AskPin {
     try {
       const res = await withTimeout(
         modal.open('', {
-          title: 'Unlock your YubiKey',
-          description: `Enter the PIN of your YubiKey or smartcard to decrypt this message. Touch the key afterwards if it blinks.${pinRetriesText(retries)}`,
-          label: 'PIN',
-          submitLabel: 'Unlock',
+          title: i18n.t('ui.messages.mailService.unlockYubiKeyTitle'),
+          description: `${i18n.t('ui.messages.mailService.unlockYubiKeyDescription')}${pinRetriesText(retries)}`,
+          label: i18n.t('ui.messages.mailService.pinLabel'),
+          submitLabel: i18n.t('ui.messages.mailService.unlock'),
           allowRemember: false,
           error,
         }),
@@ -2389,7 +2390,7 @@ async function decryptUncached(
           clearSavedPassphrase(key.name);
           lastUnlockError =
             checkResult?.error ||
-            `Stored PGP key "${key.name}" is not a usable private key. Replace it in Settings.`;
+            i18n.t('ui.messages.mailService.keyNotUsable', { name: key.name });
           debugWarn(`[PGP] Key "${key.name}" is not a usable private key:`, lastUnlockError);
           continue;
         }
@@ -2465,15 +2466,15 @@ async function decryptUncached(
         }
 
         unlockError =
-          result?.error ||
-          `PGP key "${key.name}" could not be unlocked with the provided passphrase.`;
+          result?.error || i18n.t('ui.messages.mailService.keyWrongPassphrase', { name: key.name });
         retryableFailure = result?.retryable !== false && result?.needsPassphrase !== false;
         if (!retryableFailure) {
           keyNeedsPassphraseCache.delete(key.name);
         }
         debugWarn(`[PGP] [WORKER] Unlock rejected for key "${key.name}":`, unlockError);
       } catch (err) {
-        unlockError = err instanceof Error ? err.message : 'Failed to unlock key';
+        unlockError =
+          err instanceof Error ? err.message : i18n.t('ui.messages.mailService.failedToUnlockKey');
         retryableFailure = false;
         debugWarn(`[PGP] [WORKER] Failed to unlock key "${key.name}" in worker:`, err);
       }

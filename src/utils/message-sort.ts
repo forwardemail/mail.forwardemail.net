@@ -1,5 +1,6 @@
 import { toDate } from './date.js';
 import type { Message, Conversation } from '$types';
+import { compareBy } from './sort-order';
 
 type MessageLike = Partial<Message> & Record<string, unknown>;
 type ConversationLike = Partial<Conversation> & Record<string, unknown>;
@@ -29,7 +30,8 @@ let lastMessageSortInput: MessageLike[] | null = null;
 let lastMessageSortOrder: string | null = null;
 let lastMessageSortResult: MessageLike[] | null = null;
 
-export type SortOrder = 'newest' | 'oldest' | 'subject' | 'sender';
+/** 'newest', 'oldest', 'subject', 'sender' or another order of sort-order.ts. */
+export type SortOrder = string;
 
 const sortMessages = <T extends MessageLike>(list: T[] = [], order: SortOrder = 'newest'): T[] => {
   if (
@@ -44,56 +46,9 @@ const sortMessages = <T extends MessageLike>(list: T[] = [], order: SortOrder = 
   const dateValue = (msg: MessageLike): number =>
     normalizeSortDate(msg?.dateMs ?? msg?.date ?? msg?.Date);
 
-  const compareByDate = (a: MessageLike, b: MessageLike, direction: number): number => {
-    const aDate = dateValue(a);
-    const bDate = dateValue(b);
-    if (aDate !== bDate) return direction * (aDate - bDate);
-    const aUid = getMessageUidValue(a);
-    const bUid = getMessageUidValue(b);
-    if (aUid != null && bUid != null) return direction * (aUid - bUid);
-    if (aUid != null) return -1;
-    if (bUid != null) return 1;
-    return 0;
-  };
-
-  const compareSubject = (a: MessageLike, b: MessageLike): number =>
-    ((a.normalizedSubject as string) || (a.subject as string) || '').localeCompare(
-      (b.normalizedSubject as string) || (b.subject as string) || '',
-      undefined,
-      { sensitivity: 'base' },
-    );
-
-  const compareSender = (a: MessageLike, b: MessageLike): number =>
-    ((a.from as string) || (a.From as string) || '').localeCompare(
-      (b.from as string) || (b.From as string) || '',
-      undefined,
-      { sensitivity: 'base' },
-    );
-
-  let sorted: T[];
-  switch (order) {
-    case 'oldest':
-      sorted = items.sort((a, b) => compareByDate(a, b, 1));
-      break;
-    case 'subject':
-      sorted = items.sort((a, b) => {
-        const sub = compareSubject(a, b);
-        if (sub !== 0) return sub;
-        return compareByDate(a, b, -1);
-      });
-      break;
-    case 'sender':
-      sorted = items.sort((a, b) => {
-        const from = compareSender(a, b);
-        if (from !== 0) return from;
-        return compareByDate(a, b, -1);
-      });
-      break;
-    case 'newest':
-    default:
-      sorted = items.sort((a, b) => compareByDate(a, b, -1));
-      break;
-  }
+  const sorted = items.sort(
+    compareBy(order, dateValue, getMessageUidValue) as (a: T, b: T) => number,
+  );
 
   lastMessageSortInput = list;
   lastMessageSortOrder = order;
@@ -120,54 +75,7 @@ const sortConversations = <T extends ConversationLike>(
   const convUid = (conv: ConversationLike): number | null =>
     normalizeSortUid(conv?.latestUid ?? conv?.uid ?? conv?.Uid ?? null);
 
-  const compareByDate = (a: ConversationLike, b: ConversationLike, direction: number): number => {
-    const aDate = convDate(a);
-    const bDate = convDate(b);
-    if (aDate !== bDate) return direction * (aDate - bDate);
-    const aUid = convUid(a);
-    const bUid = convUid(b);
-    if (aUid != null && bUid != null) return direction * (aUid - bUid);
-    if (aUid != null) return -1;
-    if (bUid != null) return 1;
-    return 0;
-  };
-
-  const compareSubject = (a: ConversationLike, b: ConversationLike): number =>
-    ((a.displaySubject as string) || (a.subject as string) || '').localeCompare(
-      (b.displaySubject as string) || (b.subject as string) || '',
-      undefined,
-      { sensitivity: 'base' },
-    );
-
-  const compareSender = (a: ConversationLike, b: ConversationLike): number =>
-    ((a.latestFrom as string) || '').localeCompare((b.latestFrom as string) || '', undefined, {
-      sensitivity: 'base',
-    });
-
-  let sorted: T[];
-  switch (order) {
-    case 'oldest':
-      sorted = items.sort((a, b) => compareByDate(a, b, 1));
-      break;
-    case 'subject':
-      sorted = items.sort((a, b) => {
-        const sub = compareSubject(a, b);
-        if (sub !== 0) return sub;
-        return compareByDate(a, b, -1);
-      });
-      break;
-    case 'sender':
-      sorted = items.sort((a, b) => {
-        const from = compareSender(a, b);
-        if (from !== 0) return from;
-        return compareByDate(a, b, -1);
-      });
-      break;
-    case 'newest':
-    default:
-      sorted = items.sort((a, b) => compareByDate(a, b, -1));
-      break;
-  }
+  const sorted = items.sort(compareBy(order, convDate, convUid) as (a: T, b: T) => number);
 
   lastConvSortInput = list;
   lastConvSortOrder = order;

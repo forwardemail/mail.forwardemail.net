@@ -23,6 +23,7 @@
  */
 import { isTauriDesktop } from './platform.js';
 import { Accounts, Local } from './storage.js';
+import { i18n } from './i18n';
 import { requestPgpBlock, requestParseDecrypted } from './sync-worker-client.js';
 import type { Attachment, PgpSignatureCheck } from '../types';
 
@@ -160,18 +161,18 @@ function asGpgError(err: unknown): GpgError {
   return { code: 'failed', message: String(err) };
 }
 
+// In English; results carry ui.messages.gpg.noCard, its translation.
 export const NO_CARD_MESSAGE = 'Insert your YubiKey or smartcard, then choose Retry Decryption.';
 
 function failure(err: GpgError): SystemGpgResult {
   switch (err.code) {
     case 'no_card':
-      return { success: false, reason: 'no_card', message: NO_CARD_MESSAGE };
+      return { success: false, reason: 'no_card', message: i18n.t('ui.messages.gpg.noCard') };
     case 'no_secret_key':
       return {
         success: false,
         reason: 'no_secret_key',
-        message:
-          'This message is not encrypted to your YubiKey, smartcard or any key in your GnuPG keyring.',
+        message: i18n.t('ui.messages.gpg.noSecretKey'),
       };
     case 'not_allowed':
       // The option is on here but was never confirmed on this computer (a
@@ -179,11 +180,14 @@ function failure(err: GpgError): SystemGpgResult {
       return {
         success: false,
         reason: 'not_allowed',
-        message:
-          'GnuPG is turned off for this app. In Settings, turn "Use a YubiKey or smartcard (GnuPG)" off and on again.',
+        message: i18n.t('ui.messages.gpg.notAllowed'),
       };
     default:
-      return { success: false, reason: err.code, message: err.message || 'gpg could not decrypt' };
+      return {
+        success: false,
+        reason: err.code,
+        message: err.message || i18n.t('ui.messages.gpg.couldNotDecrypt'),
+      };
   }
 }
 
@@ -197,9 +201,11 @@ async function cardInfo(invoke: Invoke): Promise<GpgCardInfo> {
 
 function retriesText(retries: number | null): string {
   if (retries == null) return '';
-  return retries === 1
-    ? ' 1 try left before the card blocks the PIN.'
-    : ` ${retries} tries left before the card blocks the PIN.`;
+  return ` ${
+    retries === 1
+      ? i18n.t('ui.messages.gpg.oneTryLeft')
+      : i18n.t('ui.messages.gpg.triesLeft', { count: retries })
+  }`;
 }
 
 type PinOutcome<T> = { ok: true; value: T } | { ok: false; result: SystemGpgResult };
@@ -230,7 +236,7 @@ async function withCardPin<T>(
         result: {
           success: false,
           reason: 'pin_blocked',
-          message: 'The card PIN is blocked. Unblock it with your admin PIN or reset code.',
+          message: i18n.t('ui.messages.gpg.pinBlocked'),
         },
       };
     }
@@ -243,7 +249,11 @@ async function withCardPin<T>(
       if (!pin) {
         return {
           ok: false,
-          result: { success: false, reason: 'cancelled', message: 'PIN entry cancelled.' },
+          result: {
+            success: false,
+            reason: 'cancelled',
+            message: i18n.t('ui.messages.gpg.pinCancelled'),
+          },
         };
       }
       try {
@@ -258,21 +268,21 @@ async function withCardPin<T>(
             result: {
               success: false,
               reason: 'pin_blocked',
-              message: 'Wrong PIN. The card PIN is now blocked.',
+              message: i18n.t('ui.messages.gpg.wrongPinBlocked'),
             },
           };
         }
-        error = `Wrong PIN.${retriesText(retries)}`;
+        error = `${i18n.t('ui.messages.gpg.wrongPin')}${retriesText(retries)}`;
       }
     }
   }
 }
 
-const NOT_FOUND: SystemGpgResult = {
+const notFound = (): SystemGpgResult => ({
   success: false,
   reason: 'unavailable',
-  message: 'GnuPG (gpg) was not found on this computer.',
-};
+  message: i18n.t('ui.messages.gpg.notFound'),
+});
 
 /**
  * Decrypt `raw` (inline armor or a whole PGP/MIME message) with the system
@@ -284,7 +294,7 @@ export async function decryptWithSystemGpg(
   { allowPrompt = true, askPin }: { allowPrompt?: boolean; askPin?: AskPin } = {},
 ): Promise<SystemGpgResult> {
   if (!allowPrompt) return { success: false, reason: 'prompt_not_allowed' };
-  if (!raw || !(await systemGpgAvailable())) return NOT_FOUND;
+  if (!raw || !(await systemGpgAvailable())) return notFound();
 
   const found = await requestPgpBlock(raw).catch(() => null);
   if (!found?.success || !found.block) {
@@ -346,7 +356,7 @@ export async function signWithSystemGpg({
   recipientKeys?: string[];
   askPin?: AskPin;
 }): Promise<SystemGpgSignResult> {
-  if (!data || !(await systemGpgAvailable())) return NOT_FOUND;
+  if (!data || !(await systemGpgAvailable())) return notFound();
   const invoke = await getInvoke();
   const outcome = await withCardPin(
     invoke,
@@ -365,7 +375,7 @@ export async function signWithSystemGpg({
       return {
         success: false,
         reason,
-        message: `No secret key in your GnuPG keyring or YubiKey to sign as ${signer}.`,
+        message: i18n.t('ui.messages.gpg.noSigningKey', { signer }),
       };
     }
     return { success: false, reason, message };

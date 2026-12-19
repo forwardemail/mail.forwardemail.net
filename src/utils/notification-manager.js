@@ -32,6 +32,7 @@ import { isDemoMode } from './demo-mode.js';
 import { updateFaviconBadge } from './favicon-badge.js';
 import { requireMailBackend } from '../backends';
 import { decodeMimeHeader } from './mime-utils.js';
+import { i18n } from './i18n';
 import { extractFromField, extractRecipientsField } from './sync-helpers.ts';
 import { extractEmail } from './address.ts';
 import { Accounts, Local } from './storage.js';
@@ -85,19 +86,37 @@ function detailText(text) {
 }
 
 /**
- * The parts of a new-mail alert the level allows. `from` and `about` are
- * the phrases a toast adds after "New email".
+ * The parts of a new-mail alert the level allows. `from` (the sender) and
+ * `about` (the subject) are what a toast names after "New email".
  */
 export function newMailWording(displayName, subject, snippet, level = notificationPreviewLevel()) {
   const showSender = level !== 'none';
   const showSubject = level === 'full' || level === 'sender_subject';
   return {
     showSender,
-    title: showSender ? displayName : 'New email',
+    title: showSender ? displayName : i18n.t('ui.messages.notifications.newEmail'),
     body: !showSubject ? '' : level === 'full' && snippet ? `${subject}\n${snippet}` : subject,
-    from: showSender ? ` from ${displayName}` : '',
-    about: showSubject ? `: ${subject}` : '',
+    from: showSender ? displayName : '',
+    about: showSubject ? subject : '',
   };
+}
+
+/** "New email", with what the wording allows and, when given, the account. */
+function newMailText({ from, about }, account = '') {
+  const params = { name: from, subject: about, account };
+  if (from && account) {
+    return about
+      ? i18n.t('ui.messages.notifications.newEmailForFromAbout', params)
+      : i18n.t('ui.messages.notifications.newEmailForFrom', params);
+  }
+  if (from) {
+    return about
+      ? i18n.t('ui.messages.notifications.newEmailFromAbout', params)
+      : i18n.t('ui.messages.notifications.newEmailFrom', params);
+  }
+  return about
+    ? i18n.t('ui.messages.notifications.newEmailAbout', params)
+    : i18n.t('ui.messages.notifications.newEmail');
 }
 
 /**
@@ -157,19 +176,16 @@ function installUnmatchedTapNotice() {
   window.addEventListener('fe:notification-other-account', (event) => {
     const target = event?.detail;
     if (!target?.account) return;
-    _toasts?.show?.(`New email for ${sanitizePlain(target.account, MAX_TITLE_LEN)}`, 'info', 8000, {
-      label: 'Open',
+    const account = sanitizePlain(target.account, MAX_TITLE_LEN);
+    _toasts?.show?.(i18n.t('ui.messages.notifications.newEmailFor', { account }), 'info', 8000, {
+      label: i18n.t('ui.messages.notifications.open'),
       callback() {
         openNotificationTarget(target);
       },
     });
   });
   window.addEventListener('fe:notification-unmatched', () => {
-    _toasts?.show?.(
-      'Could not match this email to an account on this device. Refreshing notifications.',
-      'info',
-      6000,
-    );
+    _toasts?.show?.(i18n.t('ui.messages.notifications.unmatched'), 'info', 6000);
   });
 }
 
@@ -563,26 +579,21 @@ export async function initNotificationPermission() {
   }
 
   Local.set(PERMISSION_OFFERED_KEY, '1');
-  _toasts.show(
-    'Get a notification when new mail arrives while Forward Email is in the background.',
-    'info',
-    15000,
-    {
-      label: 'Turn on',
-      callback() {
-        requestNotificationPermission()
-          .then((granted) => {
-            _toasts?.show?.(
-              granted
-                ? 'Notifications are on.'
-                : 'Notifications are off. You can turn them on in Settings.',
-              granted ? 'success' : 'info',
-            );
-          })
-          .catch(() => {});
-      },
+  _toasts.show(i18n.t('ui.messages.notifications.permissionOffer'), 'info', 15000, {
+    label: i18n.t('ui.messages.notifications.turnOn'),
+    callback() {
+      requestNotificationPermission()
+        .then((granted) => {
+          _toasts?.show?.(
+            granted
+              ? i18n.t('ui.messages.notifications.permissionOn')
+              : i18n.t('ui.messages.notifications.permissionOff'),
+            granted ? 'success' : 'info',
+          );
+        })
+        .catch(() => {});
     },
-  );
+  });
   return false;
 }
 
@@ -644,14 +655,21 @@ function flushMissedMessages() {
   const latest = missed[missed.length - 1];
   // Worded for the lock state the user returns to, not the one it arrived in.
   const { from, about } = newMailWording(latest.displayName, latest.subject, '');
+  const count = missed.length;
   const message =
-    missed.length === 1
-      ? `New email${from}${about}`
+    count === 1
+      ? newMailText({ from, about })
       : from
-        ? `${missed.length} new emails while you were away. Latest${from}${about}`
-        : `${missed.length} new emails while you were away.`;
+        ? about
+          ? i18n.t('ui.messages.notifications.missedLatestFromAbout', {
+              count,
+              name: from,
+              subject: about,
+            })
+          : i18n.t('ui.messages.notifications.missedLatestFrom', { count, name: from })
+        : i18n.t('ui.messages.notifications.missed', { count });
   _toasts.show(message, 'info', 10000, {
-    label: 'View',
+    label: i18n.t('ui.messages.notifications.view'),
     callback() {
       openNotificationTarget(latest.target);
     },
@@ -1153,8 +1171,11 @@ async function _handleNewMessageInner(
     }
   }
 
-  const displayName = sanitizePlain(extractDisplayName(from) || 'Unknown sender', MAX_TITLE_LEN);
-  const safeSubject = sanitizePlain(subject || '(No subject)', MAX_BODY_LEN);
+  const displayName = sanitizePlain(
+    extractDisplayName(from) || i18n.t('ui.messages.notifications.unknownSender'),
+    MAX_TITLE_LEN,
+  );
+  const safeSubject = sanitizePlain(subject || i18n.t('messages.noSubject'), MAX_BODY_LEN);
   // Plain-text preview for the OS notification body. Matches the server-side
   // push format: sender as title, subject plus snippet as body.
   const safeSnippet = sanitizePlain(
@@ -1237,12 +1258,12 @@ async function _handleNewMessageInner(
     // Mail for another signed-in account says which account it is for, since
     // the list on screen will not show it.
     const wording = newMailWording(displayName, safeSubject, '');
-    const toastText =
-      otherAccount && wording.showSender
-        ? `New email for ${sanitizePlain(openAccount, MAX_TITLE_LEN)}${wording.from}${wording.about}`
-        : `New email${wording.from}${wording.about}`;
+    const toastText = newMailText(
+      wording,
+      otherAccount && wording.showSender ? sanitizePlain(openAccount, MAX_TITLE_LEN) : '',
+    );
     _toasts?.show?.(toastText, 'info', 5000, {
-      label: 'View',
+      label: i18n.t('ui.messages.notifications.view'),
       callback() {
         // The router switches to the target's account first when it is not
         // the one on screen (another account's mail, or the user changed
@@ -1359,11 +1380,14 @@ function handleFlagsUpdated(data) {
 
 function handleMailboxCreated(data, { suppressVisual = false } = {}) {
   if (!data || typeof data !== 'object') return;
-  const path = sanitize(data.path || data.mailbox?.path || 'Unknown', MAX_BODY_LEN);
+  const path = sanitize(
+    data.path || data.mailbox?.path || i18n.t('ui.messages.notifications.unknown'),
+    MAX_BODY_LEN,
+  );
   if (suppressVisual) return;
   showNotification({
-    title: 'Folder Created',
-    body: detailText(`New folder: ${path}`),
+    title: i18n.t('ui.messages.notifications.folderCreatedTitle'),
+    body: detailText(i18n.t('ui.messages.notifications.folderCreatedBody', { path })),
     tag: sanitize(`mailbox-created-${path}`, MAX_TAG_LEN),
     data: { path: '#folders', account: data?._account || Local.get('email') || '' },
   });
@@ -1371,11 +1395,11 @@ function handleMailboxCreated(data, { suppressVisual = false } = {}) {
 
 function handleMailboxDeleted(data, { suppressVisual = false } = {}) {
   if (!data || typeof data !== 'object') return;
-  const path = sanitize(data.path || 'Unknown', MAX_BODY_LEN);
+  const path = sanitize(data.path || i18n.t('ui.messages.notifications.unknown'), MAX_BODY_LEN);
   if (suppressVisual) return;
   showNotification({
-    title: 'Folder Deleted',
-    body: detailText(`Folder removed: ${path}`),
+    title: i18n.t('ui.messages.notifications.folderDeletedTitle'),
+    body: detailText(i18n.t('ui.messages.notifications.folderDeletedBody', { path })),
     tag: sanitize(`mailbox-deleted-${path}`, MAX_TAG_LEN),
     data: { path: '#folders', account: data?._account || Local.get('email') || '' },
   });
@@ -1387,7 +1411,7 @@ function handleMailboxRenamed(data, { suppressVisual = false } = {}) {
   const newPath = sanitize(data.newPath || '', MAX_BODY_LEN);
   if (suppressVisual) return;
   showNotification({
-    title: 'Folder Renamed',
+    title: i18n.t('ui.messages.notifications.folderRenamedTitle'),
     body: detailText(`"${oldPath}" -> "${newPath}"`),
     tag: sanitize(`mailbox-renamed-${newPath}`, MAX_TAG_LEN),
     data: { path: '#folders', account: data?._account || Local.get('email') || '' },
@@ -1397,15 +1421,19 @@ function handleMailboxRenamed(data, { suppressVisual = false } = {}) {
 function handleCalendarEventCreated(data, { suppressVisual = false } = {}) {
   if (!data || typeof data !== 'object') return;
   const isTask = extractCalendarComponentType(data) === 'VTODO';
-  const label = isTask ? 'Task' : 'Event';
   const summary = sanitize(
-    extractCalendarSummary(data) || `New ${label.toLowerCase()}`,
+    extractCalendarSummary(data) ||
+      (isTask
+        ? i18n.t('ui.messages.notifications.newTask')
+        : i18n.t('ui.messages.notifications.newEvent')),
     MAX_BODY_LEN,
   );
   const itemId = extractCalendarItemId(data);
   if (suppressVisual) return;
   showNotification({
-    title: `Calendar ${label} Created`,
+    title: isTask
+      ? i18n.t('ui.messages.notifications.taskCreatedTitle')
+      : i18n.t('ui.messages.notifications.eventCreatedTitle'),
     body: detailText(summary),
     tag: sanitize(`cal-event-${itemId || Date.now()}`, MAX_TAG_LEN),
     data: buildCalendarNotificationData(data, isTask),
@@ -1415,12 +1443,19 @@ function handleCalendarEventCreated(data, { suppressVisual = false } = {}) {
 function handleCalendarEventUpdated(data, { suppressVisual = false } = {}) {
   if (!data || typeof data !== 'object') return;
   const isTask = extractCalendarComponentType(data) === 'VTODO';
-  const label = isTask ? 'Task' : 'Event';
-  const summary = sanitize(extractCalendarSummary(data) || `${label} updated`, MAX_BODY_LEN);
+  const summary = sanitize(
+    extractCalendarSummary(data) ||
+      (isTask
+        ? i18n.t('ui.messages.notifications.taskUpdated')
+        : i18n.t('ui.messages.notifications.eventUpdated')),
+    MAX_BODY_LEN,
+  );
   const itemId = extractCalendarItemId(data);
   if (suppressVisual) return;
   showNotification({
-    title: `Calendar ${label} Updated`,
+    title: isTask
+      ? i18n.t('ui.messages.notifications.taskUpdatedTitle')
+      : i18n.t('ui.messages.notifications.eventUpdatedTitle'),
     body: detailText(summary),
     tag: sanitize(`cal-event-update-${itemId || Date.now()}`, MAX_TAG_LEN),
     data: buildCalendarNotificationData(data, isTask),
@@ -1429,11 +1464,14 @@ function handleCalendarEventUpdated(data, { suppressVisual = false } = {}) {
 
 function handleContactCreated(data, { suppressVisual = false } = {}) {
   if (!data || typeof data !== 'object') return;
-  const name = sanitize(extractContactName(data) || 'New contact', MAX_BODY_LEN);
+  const name = sanitize(
+    extractContactName(data) || i18n.t('ui.messages.notifications.newContact'),
+    MAX_BODY_LEN,
+  );
   const contactId = extractContactId(data);
   if (suppressVisual) return;
   showNotification({
-    title: 'Contact Added',
+    title: i18n.t('ui.messages.notifications.contactAddedTitle'),
     body: detailText(name),
     tag: sanitize(`contact-${contactId || Date.now()}`, MAX_TAG_LEN),
     data: buildContactNotificationData(data),
@@ -1442,11 +1480,14 @@ function handleContactCreated(data, { suppressVisual = false } = {}) {
 
 function handleContactUpdated(data, { suppressVisual = false } = {}) {
   if (!data || typeof data !== 'object') return;
-  const name = sanitize(extractContactName(data) || 'Contact updated', MAX_BODY_LEN);
+  const name = sanitize(
+    extractContactName(data) || i18n.t('ui.messages.notifications.contactUpdated'),
+    MAX_BODY_LEN,
+  );
   const contactId = extractContactId(data);
   if (suppressVisual) return;
   showNotification({
-    title: 'Contact Updated',
+    title: i18n.t('ui.messages.notifications.contactUpdatedTitle'),
     body: detailText(name),
     tag: sanitize(`contact-update-${contactId || Date.now()}`, MAX_TAG_LEN),
     data: buildContactNotificationData(data),
@@ -1473,12 +1514,15 @@ function handleNewRelease(data, { suppressVisual = false } = {}) {
   const r = data.release && typeof data.release === 'object' ? data.release : data;
 
   const version = sanitize(r.tagName || r.tag_name || r.version || 'new', 64);
-  const name = sanitize(r.name || `Version ${version}`, MAX_BODY_LEN);
+  const name = sanitize(
+    r.name || i18n.t('ui.messages.notifications.versionName', { version }),
+    MAX_BODY_LEN,
+  );
   const url = sanitizeUrl(r.htmlUrl || r.html_url || '');
   if (suppressVisual) return;
   showNotification({
-    title: 'Forward Email Update Available',
-    body: `${name} is now available. Click to learn more.`,
+    title: i18n.t('ui.messages.notifications.updateAvailableTitle'),
+    body: i18n.t('ui.messages.notifications.updateAvailableBody', { name }),
     tag: sanitize(`release-${version}`, MAX_TAG_LEN),
     data: url ? { url } : {},
   });
@@ -1768,7 +1812,7 @@ export async function showTestNotification() {
   try {
     const shown = await notify({
       title: 'Forward Email',
-      body: 'Notifications are working. New mail will appear like this.',
+      body: i18n.t('ui.utils.notifications.testBody'),
       tag: `notification-test-${Date.now()}`,
     });
     return shown !== false;

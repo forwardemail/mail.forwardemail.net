@@ -34,6 +34,7 @@
     setProfileName,
     setProfileImage,
   } from '../stores/settingsStore';
+  import { i18n, t } from '../utils/i18n';
 
   interface Account {
     email: string;
@@ -116,7 +117,7 @@
     new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => reject(new Error('Failed to read image'));
+      reader.onerror = () => reject(new Error(i18n.t('ui.account.profile.readFailed')));
       reader.readAsDataURL(file);
     });
 
@@ -124,7 +125,7 @@
     new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('Failed to load image'));
+      img.onerror = () => reject(new Error(i18n.t('ui.account.profile.loadFailed')));
       img.src = src;
     });
 
@@ -153,7 +154,7 @@
     if (!file) return;
     photoError = '';
     if (!file.type.startsWith('image/')) {
-      photoError = 'Please choose an image file.';
+      photoError = i18n.t('ui.account.profile.chooseImage');
       if (target) target.value = '';
       return;
     }
@@ -162,12 +163,12 @@
       const img = await loadImage(dataUrl);
       const cropped = cropToSquare(img);
       if (!cropped) {
-        photoError = 'Unable to process image.';
+        photoError = i18n.t('ui.account.profile.processFailed');
       } else {
         setProfileImage(cropped, $currentAccount);
       }
     } catch (err) {
-      photoError = (err as Error)?.message || 'Unable to upload image.';
+      photoError = (err as Error)?.message || i18n.t('ui.account.profile.uploadFailed');
     } finally {
       if (target) target.value = '';
     }
@@ -210,13 +211,13 @@
       variant="ghost"
       size="icon"
       onclick={() => navigate('/mailbox')}
-      aria-label="Back to mailbox"
+      aria-label={$t('ui.account.profile.back')}
       data-fe-back
     >
       <ChevronLeft class="h-5 w-5" />
     </Button>
     <div class="flex flex-col">
-      <h1 class="text-lg font-semibold">Profile</h1>
+      <h1 class="text-lg font-semibold">{$t('nav.profile')}</h1>
       {#if $currentAccount}
         <span class="text-xs text-muted-foreground">{$currentAccount}</span>
       {/if}
@@ -229,8 +230,8 @@
       <!-- Profile Card -->
       <Card.Root>
         <Card.Header>
-          <Card.Title>Profile</Card.Title>
-          <Card.Description>How your name and photo appear in this app.</Card.Description>
+          <Card.Title>{$t('nav.profile')}</Card.Title>
+          <Card.Description>{$t('ui.account.profile.description')}</Card.Description>
         </Card.Header>
         <Card.Content class="flex gap-4 max-sm:flex-col max-sm:items-start">
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -243,8 +244,7 @@
               const files = await pickFiles({ accept: 'image/*' }).catch((err) => {
                 // The native macOS picker can return nil (see file-picker.ts);
                 // surface a clean message instead of an unhandled rejection.
-                photoError =
-                  'Could not open the image picker (a known macOS issue we are working on).';
+                photoError = i18n.t('ui.account.profile.pickerFailed');
                 console.error('[profile] photo picker failed', err);
                 return null;
               });
@@ -252,7 +252,7 @@
             }}
           >
             {#if photoValue}
-              <img src={photoValue} alt="Profile" class="h-full w-full object-cover" />
+              <img src={photoValue} alt={$t('nav.profile')} class="h-full w-full object-cover" />
             {:else if getInitials(nameValue)}
               <span
                 class="flex h-full w-full items-center justify-center text-sm font-semibold text-muted-foreground"
@@ -276,12 +276,12 @@
               for="profile-name"
               class="text-xs uppercase tracking-wider text-muted-foreground"
             >
-              Name
+              {$t('ui.account.profile.name')}
             </Label>
             <Input
               id="profile-name"
               type="text"
-              placeholder="Add your name"
+              placeholder={$t('ui.account.profile.namePlaceholder')}
               bind:value={nameValue}
               onfocus={handleNameFocus}
               onblur={commitName}
@@ -289,7 +289,9 @@
             />
             {#if photoValue}
               <div class="mt-1">
-                <Button variant="ghost" size="sm" onclick={removePhoto}>Remove photo</Button>
+                <Button variant="ghost" size="sm" onclick={removePhoto}>
+                  {$t('ui.account.profile.removePhoto')}
+                </Button>
               </div>
             {/if}
             {#if photoError}
@@ -309,8 +311,8 @@
       <!-- Accounts Card -->
       <Card.Root>
         <Card.Header>
-          <Card.Title>Accounts</Card.Title>
-          <Card.Description>Manage linked mailboxes on this device.</Card.Description>
+          <Card.Title>{$t('nav.accounts')}</Card.Title>
+          <Card.Description>{$t('ui.account.profile.accountsDescription')}</Card.Description>
         </Card.Header>
         <Card.Content class="space-y-3">
           {#each $accounts as account}
@@ -327,26 +329,26 @@
                   <div class="truncate font-medium">{(account as Account).email}</div>
                   <div class="text-xs text-muted-foreground">
                     {(account as Account).email === $currentAccount
-                      ? 'Active account'
-                      : 'Available'}
+                      ? $t('ui.account.profile.activeAccount')
+                      : $t('ui.account.profile.available')}
                   </div>
                 </div>
               </div>
               {#if (account as Account).email === $currentAccount}
                 <Button variant="destructive" size="sm" onclick={() => signOut()}>
                   <LogOut class="mr-2 h-4 w-4" />
-                  Sign out
+                  {$t('nav.signOut')}
                 </Button>
               {:else}
                 <Button variant="ghost" size="sm" onclick={() => switchAccount(account)}>
-                  Switch to
+                  {$t('ui.account.profile.switchTo')}
                 </Button>
               {/if}
             </div>
           {/each}
           <Button variant="outline" class="mt-4" onclick={() => addAccount()}>
             <Plus class="mr-2 h-4 w-4" />
-            Add account
+            {$t('nav.addAccount')}
           </Button>
         </Card.Content>
       </Card.Root>
@@ -354,7 +356,7 @@
       <!-- Quick Links Card -->
       <Card.Root>
         <Card.Header>
-          <Card.Title>Quick links</Card.Title>
+          <Card.Title>{$t('ui.account.profile.quickLinks')}</Card.Title>
         </Card.Header>
         <Card.Content class="flex flex-col gap-1">
           {#if accountCapabilities.contacts}
@@ -364,7 +366,7 @@
               onclick={() => navigate('/contacts')}
             >
               <BookUser class="h-4 w-4" />
-              Contacts
+              {$t('nav.contacts')}
             </button>
           {/if}
           {#if accountCapabilities.calendar}
@@ -374,7 +376,7 @@
               onclick={() => navigate('/calendar')}
             >
               <CalendarIcon class="h-4 w-4" />
-              Calendar
+              {$t('nav.calendar')}
             </button>
           {/if}
           {#if accountCapabilities.calendar}
@@ -384,7 +386,7 @@
               onclick={() => navigate('/tasks')}
             >
               <ListTodo class="h-4 w-4" />
-              Tasks
+              {$t('nav.tasks')}
             </button>
           {/if}
           <button
@@ -393,7 +395,7 @@
             onclick={() => navigate('/mailbox/settings')}
           >
             <SettingsIcon class="h-4 w-4" />
-            Settings
+            {$t('actions.settings')}
           </button>
         </Card.Content>
       </Card.Root>

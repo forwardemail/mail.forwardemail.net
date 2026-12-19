@@ -4,6 +4,7 @@
  */
 import {
   AiError,
+  aiText,
   chat,
   type AiEndpoint,
   type AiMessage,
@@ -124,8 +125,7 @@ export async function runChatTurn(turn: ChatTurn): Promise<AiMessage[]> {
       tools = null;
       added.push({
         role: 'assistant',
-        content:
-          'This model cannot use tools, so I cannot look in the mailbox. Choose a model with tool support in Settings > AI Assistant.',
+        content: aiText('chat.noTools'),
       });
       return added;
     }
@@ -147,7 +147,7 @@ export async function runChatTurn(turn: ChatTurn): Promise<AiMessage[]> {
     for (const call of result.toolCalls) {
       turn.onTool?.(call);
       const content = await tools.run(call);
-      if (turn.signal?.aborted) throw new AiError('aborted', 'Cancelled.');
+      if (turn.signal?.aborted) throw new AiError('aborted', aiText('errors.cancelled'));
       added.push({ role: 'tool', toolCallId: call.id, name: call.name, content });
     }
   }

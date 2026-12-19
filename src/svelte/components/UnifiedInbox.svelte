@@ -35,6 +35,22 @@
   import { formatCompactDate } from '../../utils/date';
   import { Local } from '../../utils/storage';
   import { unifiedRowKey, type UnifiedRow } from '../../utils/unified-inbox';
+  import { t } from '../../utils/i18n';
+  import Table2 from '@lucide/svelte/icons/table-2';
+  import MessageTableHeader from './MessageTableHeader.svelte';
+  import {
+    columnDef,
+    formatSize,
+    gridTemplate,
+    headerColumnNames,
+    headerOfColumn,
+    tableMinWidth,
+    type ColumnState,
+  } from '../../utils/message-columns';
+  import { headerValueOf, headerValuesVersion, loadHeaderValues } from '../../utils/header-values';
+  import { decodeMimeHeader } from '../../utils/mime-utils.js';
+  import { addressNames, compareBy, nextSortOrder, sortValue } from '../../utils/sort-order';
+  import type { SortField } from '../../utils/sort-order';
 
   interface Props {
     /** The mailbox's sidebar toggle, where the list's own header holds it. */
@@ -42,13 +58,55 @@
     /** '' when the window is dragged by this header (desktop, no title bar). */
     dragRegion?: string;
     onSettings: () => void;
+    /** The mailbox's table view, with its columns: the same here. */
+    tableView?: boolean;
+    columns?: ColumnState[];
+    onColumnsChange?: (columns: ColumnState[]) => void;
+    /** Turns the table view on or off; left out where there is none (phones). */
+    onToggleTable?: () => void;
   }
 
-  let { leading = undefined, dragRegion = undefined, onSettings }: Props = $props();
+  let {
+    leading = undefined,
+    dragRegion = undefined,
+    onSettings,
+    tableView = false,
+    columns = [],
+    onColumnsChange = () => {},
+    onToggleTable = undefined,
+  }: Props = $props();
 
   const selectedMessage = mailboxStore.state.selectedMessage;
 
-  const rows = $derived($unifiedList.rows);
+  // Newest first as merged; in the table view a column's header sorts the
+  // rows loaded so far.
+  let sortOrder = $state('newest');
+  const rows = $derived(
+    !tableView || sortOrder === 'newest'
+      ? $unifiedList.rows
+      : [...$unifiedList.rows].sort(
+          compareBy(sortOrder, (row) => Number(row.date) || Date.parse(String(row.date)) || 0),
+        ),
+  );
+  const sortBy = (field: SortField) => (sortOrder = nextSortOrder(sortOrder, field));
+  const grid = $derived(gridTemplate(columns));
+  const tableWidth = $derived(tableMinWidth(columns));
+  const headerNames = $derived(headerColumnNames(columns));
+  // Header columns: their values, per account, for the rows loaded.
+  $effect(() => {
+    if (!tableView || !headerNames.length) return;
+    const byAccount = new Map<string, Array<string | number>>();
+    for (const row of rows.slice(0, 200)) {
+      const account = String(row.account || '');
+      if (!account || row.id == null) continue;
+      byAccount.set(account, [...(byAccount.get(account) || []), row.id as string | number]);
+    }
+    const timer = setTimeout(() => {
+      for (const [account, ids] of byAccount)
+        void loadHeaderValues(account, 'INBOX', ids, headerNames);
+    }, 250);
+    return () => clearTimeout(timer);
+  });
 
   // Read once per account, not once per row on every redraw.
   const initials = new Map<string, string>();
@@ -63,7 +121,9 @@
   };
 
   const senderOf = (row: UnifiedRow) =>
-    extractDisplayName(row.from as string) || String(row.from || '') || '(no sender)';
+    extractDisplayName(row.from as string) ||
+    String(row.from || '') ||
+    $t('ui.mail.unified.noSender');
 
   const isSelected = (row: UnifiedRow, selected: { id?: unknown } | null, current: string) =>
     Boolean(selected?.id) &&
@@ -72,11 +132,11 @@
 
   const describe = (row: UnifiedRow) =>
     [
-      row.is_unread ? 'Unread' : '',
+      row.is_unread ? $t('list.unread') : '',
       senderOf(row),
-      String(row.subject || '(No subject)'),
+      String(row.subject || $t('messages.noSubject')),
       formatCompactDate(row.date as number),
-      `in ${row.account}`,
+      $t('ui.mail.unified.inAccount', { account: row.account }),
     ]
       .filter(Boolean)
       .join(', ');
@@ -124,23 +184,39 @@
   class="fe-unified"
   data-testid="unified-inbox"
   role="region"
-  aria-label="All inboxes"
+  aria-label={$t('unified.title')}
   bind:this={panel}
 >
   <header class="fe-unified-head" data-tauri-drag-region={dragRegion}>
     {@render leading?.()}
     <Mails class="h-4 w-4 shrink-0 text-muted-foreground" />
-    <h2 class="truncate text-sm font-semibold">All inboxes</h2>
+    <h2 class="truncate text-sm font-semibold">{$t('unified.title')}</h2>
     <span class="truncate text-xs text-muted-foreground" data-testid="unified-summary">
-      {$unifiedAccounts.length}
-      {$unifiedAccounts.length === 1 ? 'account' : 'accounts'}
+      {$unifiedAccounts.length === 1
+        ? $t('ui.mail.unified.oneAccount')
+        : $t('ui.mail.unified.manyAccounts', { count: $unifiedAccounts.length })}
     </span>
     <span class="flex-1"></span>
+    {#if onToggleTable}
+      <button
+        type="button"
+        class="fe-unified-button"
+        class:fe-unified-button-on={tableView}
+        aria-label={$t('columns.tableView')}
+        aria-pressed={tableView}
+        data-tooltip={$t('columns.tableView')}
+        data-tooltip-position="bottom"
+        data-testid="unified-table-toggle"
+        onclick={onToggleTable}
+      >
+        <Table2 class="h-4 w-4" />
+      </button>
+    {/if}
     <button
       type="button"
       class="fe-unified-button"
-      aria-label="Refresh all inboxes"
-      data-tooltip="Refresh"
+      aria-label={$t('ui.mail.unified.refreshAll')}
+      data-tooltip={$t('actions.refresh')}
       data-tooltip-position="bottom"
       data-testid="unified-refresh"
       disabled={$unifiedLoading}
@@ -151,8 +227,8 @@
     <button
       type="button"
       class="fe-unified-button"
-      aria-label={`Close All inboxes and show ${$currentAccount}`}
-      data-tooltip="Close"
+      aria-label={$t('ui.mail.unified.closeAndShow', { account: $currentAccount })}
+      data-tooltip={$t('common.close')}
       data-tooltip-position="bottom"
       data-testid="unified-close"
       onclick={closeUnified}
@@ -163,22 +239,126 @@
 
   {#if $unifiedFailed.length}
     <p class="fe-unified-note" role="status">
-      Could not refresh {$unifiedFailed.join(', ')}. Showing the mail saved on this device.
+      {$t('ui.mail.unified.refreshFailed', { accounts: $unifiedFailed.join(', ') })}
     </p>
   {/if}
 
-  <div class="fe-unified-scroll">
+  <div class="fe-unified-scroll" class:overflow-x-auto={tableView}>
     {#if !$unifiedAccounts.length}
       <div class="fe-unified-empty" data-testid="unified-empty">
-        <p>No account is included in All inboxes.</p>
-        <button type="button" class="underline" onclick={onSettings}>Choose accounts</button>
+        <p>{$t('ui.mail.unified.noAccounts')}</p>
+        <button type="button" class="underline" onclick={onSettings}>
+          {$t('ui.mail.unified.chooseAccounts')}
+        </button>
       </div>
     {:else if !rows.length}
       <div class="fe-unified-empty" data-testid="unified-empty" role="status">
-        <p>{$unifiedLoading ? 'Loading…' : 'No mail in these inboxes.'}</p>
+        <p>{$unifiedLoading ? $t('ui.mail.unified.loading') : $t('ui.mail.unified.noMail')}</p>
       </div>
+    {:else if tableView}
+      <div class="sticky top-0 z-10 bg-background" style:min-width={`${tableWidth}px`}>
+        <MessageTableHeader {columns} {sortOrder} onSort={sortBy} {onColumnsChange} />
+      </div>
+      <ul
+        aria-label={$t('ui.mail.unified.messagesLabel')}
+        data-table-view
+        style:min-width={`${tableWidth}px`}
+      >
+        {#each rows as row (unifiedRowKey(row))}
+          {@const account = String(row.account)}
+          {@const selected = isSelected(row, $selectedMessage, $currentAccount)}
+          <li>
+            <button
+              type="button"
+              class="fe-unified-row fe-unified-table-row"
+              class:fe-unified-unread={row.is_unread}
+              aria-label={describe(row)}
+              aria-current={selected ? 'true' : undefined}
+              aria-busy={$unifiedOpening === unifiedRowKey(row) ? 'true' : undefined}
+              data-testid="unified-row"
+              data-account={account}
+              data-message-id={String(row.id)}
+              onclick={() => openUnifiedMessage(row)}
+            >
+              <span
+                class="fe-unified-account"
+                style={`background:${accountColor(account)}`}
+                data-tooltip={account}
+                data-tooltip-position="right"
+                data-testid="unified-row-account"
+                aria-hidden="true"
+              >
+                {initialsOf(account)}
+              </span>
+              <span class="grid min-w-0 flex-1 items-center" style:grid-template-columns={grid}>
+                {#each columns as column (column.id)}
+                  {@const def = columnDef(column.id)}
+                  <span
+                    class={`flex min-w-0 items-center gap-1 px-1.5 ${def.icon ? 'justify-center' : ''} ${def.align === 'end' ? 'justify-end tabular-nums' : ''}`}
+                    data-cell={column.id}
+                  >
+                    {#if column.id === 'star'}
+                      {#if row.is_starred || row.is_flagged}
+                        <Star class="h-3.5 w-3.5 fill-current text-state-caution" />
+                      {/if}
+                    {:else if column.id === 'unread'}
+                      <span
+                        class={`h-2 w-2 rounded-full ${row.is_unread ? 'bg-primary' : 'border border-muted-foreground/40'}`}
+                      ></span>
+                    {:else if column.id === 'attachment'}
+                      {#if row.has_attachment}
+                        <Paperclip class="h-3.5 w-3.5 text-muted-foreground" />
+                      {/if}
+                    {:else if column.id === 'answered'}
+                      {#if row.is_answered}<span class="text-muted-foreground">↩</span>{/if}
+                    {:else if column.id === 'subject'}
+                      <span class="truncate">{row.subject || $t('messages.noSubject')}</span>
+                    {:else if column.id === 'sender'}
+                      <span class="truncate">{senderOf(row)}</span>
+                    {:else if column.id === 'recipient'}
+                      <span class="truncate">{addressNames(row.to)}</span>
+                    {:else if column.id === 'cc'}
+                      <span class="truncate">{addressNames(row.cc)}</span>
+                    {:else if column.id === 'replyTo'}
+                      <span class="truncate">{addressNames(row.reply_to)}</span>
+                    {:else if column.id === 'date'}
+                      <span class="truncate text-muted-foreground">
+                        {formatCompactDate(row.date as number)}
+                      </span>
+                    {:else if column.id === 'size'}
+                      <span class="truncate text-muted-foreground">
+                        {formatSize(sortValue(row, 'size'))}
+                      </span>
+                    {:else if column.id === 'labels'}
+                      <span class="truncate text-muted-foreground">
+                        {Array.isArray(row.labels) ? row.labels.join(', ') : ''}
+                      </span>
+                    {:else if column.id === 'folder'}
+                      <span class="truncate text-muted-foreground">{row.folder || 'INBOX'}</span>
+                    {:else if column.id === 'account'}
+                      <span class="truncate text-muted-foreground">{account}</span>
+                    {:else if column.id === 'count'}
+                      <span class="text-muted-foreground">1</span>
+                    {:else if headerOfColumn(column.id)}
+                      {@const value = headerValueOf(
+                        account,
+                        row.id,
+                        headerOfColumn(column.id) || '',
+                        $headerValuesVersion,
+                      )}
+                      <span class="truncate text-muted-foreground" title={value || undefined}>
+                        {decodeMimeHeader(value)}
+                      </span>
+                    {/if}
+                  </span>
+                {/each}
+              </span>
+            </button>
+          </li>
+        {/each}
+      </ul>
     {:else}
-      <ul aria-label="Messages from all inboxes">
+      <ul aria-label={$t('ui.mail.unified.messagesLabel')}>
         {#each rows as row (unifiedRowKey(row))}
           {@const account = String(row.account)}
           {@const selected = isSelected(row, $selectedMessage, $currentAccount)}
@@ -216,7 +396,9 @@
                   {/if}
                   <span class="fe-unified-date">{formatCompactDate(row.date as number)}</span>
                 </span>
-                <span class="fe-unified-subject truncate">{row.subject || '(No subject)'}</span>
+                <span class="fe-unified-subject truncate">
+                  {row.subject || $t('messages.noSubject')}
+                </span>
                 <span class="fe-unified-meta">
                   <span class="truncate">{row.snippet || ''}</span>
                   <span class="fe-unified-address truncate">{account}</span>
@@ -235,7 +417,7 @@
             disabled={$unifiedLoading}
             onclick={() => void loadMoreUnified()}
           >
-            {$unifiedLoading ? 'Loading…' : 'Load more'}
+            {$unifiedLoading ? $t('ui.mail.unified.loading') : $t('ui.mail.unified.loadMore')}
           </button>
         </div>
       {/if}
@@ -320,6 +502,32 @@
     /* Rows off screen are not laid out or painted (as .fe-msg-row). */
     content-visibility: auto;
     contain-intrinsic-size: auto 72px;
+  }
+
+  /* Table view: one line under the column header, the account's badge in
+   * the place of the mailbox's checkbox so the columns line up. */
+  .fe-unified-table-row {
+    align-items: center;
+    gap: 12px;
+    min-height: 34px;
+    padding: 0 12px;
+    font-size: 13px;
+    contain-intrinsic-size: auto 34px;
+  }
+
+  .fe-unified-table-row.fe-unified-unread {
+    font-weight: 600;
+  }
+
+  .fe-unified-table-row .fe-unified-account {
+    height: 22px;
+    margin-top: 0;
+    border-radius: 6px;
+    font-size: 10px;
+  }
+
+  .fe-unified-button-on {
+    background: color-mix(in srgb, var(--action-primary-bg) 14%, transparent);
   }
 
   .fe-unified-row:hover {

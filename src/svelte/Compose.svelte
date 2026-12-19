@@ -462,7 +462,7 @@
 
   const describeSendError = (message: string) =>
     isFromHeaderRejection(message)
-      ? `Forward Email won't send from ${sendingAddress} with this account. ${message}`
+      ? i18n.t('ui.mail.compose.fromRejected', { address: sendingAddress, message })
       : message;
   let attachmentLoading = $state(0);
   let attachInputEl: HTMLInputElement | undefined;
@@ -509,7 +509,9 @@
     encryptEnabled = !encryptEnabled;
     if (encryptEnabled && encryptCoverage.missing.length) {
       toasts?.show?.(
-        `No public key for ${encryptCoverage.missing.join(', ')}. Add one in Settings to send encrypted.`,
+        i18n.t('ui.mail.compose.noPublicKeyToast', {
+          addresses: encryptCoverage.missing.join(', '),
+        }),
         'warning',
       );
     }
@@ -537,10 +539,10 @@
     if (!pinDialog) return null;
     try {
       const res = await pinDialog.open('', {
-        title: 'Unlock your YubiKey',
-        description: `Enter the PIN of your YubiKey or smartcard to sign this message. Touch the key afterwards if it blinks.${pinRetriesText(retries)}`,
+        title: i18n.t('ui.mail.compose.unlockYubiKey'),
+        description: `${i18n.t('ui.mail.compose.unlockYubiKeyHint')}${pinRetriesText(retries)}`,
         label: 'PIN',
-        submitLabel: 'Sign',
+        submitLabel: i18n.t('compose.sign'),
         allowRemember: false,
         error: pinError,
       });
@@ -583,7 +585,7 @@
   const getAttachmentName = (att: unknown) =>
     (att as Record<string, unknown>)?.name ||
     (att as Record<string, unknown>)?.filename ||
-    'Attachment';
+    $t('ui.mail.messageTab.attachment');
 
   const formatAttachmentSize = (bytes = 0) => {
     if (!bytes) return '0 KB';
@@ -918,14 +920,14 @@
   let highlightColor = $state('#fef08a');
   let alignment = $state<'left' | 'center' | 'right'>('left');
 
-  const FONT_FAMILIES = [
-    { value: 'default', label: 'Default' },
+  const FONT_FAMILIES = $derived([
+    { value: 'default', label: $t('ui.mail.compose.fontDefault') },
     { value: 'Georgia, serif', label: 'Georgia' },
     { value: '"Times New Roman", serif', label: 'Times' },
     { value: 'Garamond, serif', label: 'Garamond' },
     { value: '"Courier New", monospace', label: 'Courier' },
     { value: 'Monaco, monospace', label: 'Monaco' },
-  ];
+  ]);
 
   const FONT_SIZES = ['12', '14', '16', '18', '20', '24', '32'];
 
@@ -1023,17 +1025,17 @@
     const ccRecipients = withPendingRecipients(ccList, ccInput);
     const bccRecipients = withPendingRecipients(bccList, bccInput);
     if (!toRecipients.length && !ccRecipients.length && !bccRecipients.length) {
-      return { valid: false, error: 'Please add at least one recipient.' };
+      return { valid: false, error: i18n.t('ui.mail.compose.needRecipient') };
     }
     if (!subject.trim()) {
-      return { valid: false, error: 'Please add a subject.' };
+      return { valid: false, error: i18n.t('ui.mail.compose.needSubject') };
     }
     const bodyContent = body.trim();
     const textContent = bodyContent.replace(/<[^>]*>/g, '').trim();
     const rawQuoteText = extractRawQuoteText(bodyContent);
     const combinedText = [textContent, rawQuoteText].filter(Boolean).join(' ').trim();
     if (!combinedText) {
-      return { valid: false, error: 'Please add email content.' };
+      return { valid: false, error: i18n.t('ui.mail.compose.needContent') };
     }
     return { valid: true, error: '' };
   };
@@ -1084,13 +1086,13 @@
     }
     const sendAt = getScheduledTimestamp();
     if (!sendAt || sendAt <= Date.now()) {
-      error = 'Please select a future date and time.';
+      error = i18n.t('ui.mail.compose.futureDate');
       return;
     }
     // The API refuses a Date header further out than this, and it is what holds
     // the message until the send time, so a later pick cannot be scheduled.
     if (sendAt > Date.now() + MAX_SCHEDULE_LEAD_MS) {
-      error = 'Emails can only be scheduled up to 30 days ahead.';
+      error = i18n.t('ui.mail.compose.scheduleLimit');
       return;
     }
     error = '';
@@ -1163,7 +1165,12 @@
   const showInvalidRecipients = (invalid: string[]) => {
     if (!invalid.length) return;
     toasts?.show?.(
-      `Invalid email${invalid.length > 1 ? 's' : ''}: ${invalid.join(', ')}`,
+      i18n.t(
+        invalid.length > 1 ? 'ui.mail.compose.invalidEmails' : 'ui.mail.compose.invalidEmail',
+        {
+          addresses: invalid.join(', '),
+        },
+      ),
       'warning',
     );
   };
@@ -1261,7 +1268,7 @@
     if (nativeWindow) return nativeSentFolder;
     try {
       const { mailboxStore } = await import('../stores/mailboxStore');
-      return (mailboxStore.actions.getSentFolderPath?.() as string) || null;
+      return (mailboxStore.actions.getKnownSentFolderPath?.() as string) || null;
     } catch {
       return null;
     }
@@ -1545,19 +1552,19 @@
   };
 
   const draftStatusLabel = $derived.by(() => {
-    if (draftStatus === 'saving') return 'Saving...';
-    if (draftStatus === 'saved') return 'Saved';
-    if (draftStatus === 'error') return 'Save failed';
+    if (draftStatus === 'saving') return $t('ui.mail.labelModal.saving');
+    if (draftStatus === 'saved') return $t('ui.mail.compose.saved');
+    if (draftStatus === 'error') return $t('ui.mail.compose.saveFailed');
     return '';
   });
 
   const setDraftStatusFromDraft = (draft: Record<string, unknown>) => {
     if (draft.serverId) {
       draftStatus = 'saved';
-      draftStatusDetail = 'Synced to server';
+      draftStatusDetail = i18n.t('ui.mail.compose.syncedToServer');
     } else if (draft.id) {
       draftStatus = 'saved';
-      draftStatusDetail = 'Saved locally';
+      draftStatusDetail = i18n.t('ui.mail.compose.savedLocally');
     } else {
       draftStatus = 'idle';
       draftStatusDetail = '';
@@ -1642,7 +1649,7 @@
       lastSavedAt = saved.updatedAt ? new Date(saved.updatedAt).getTime() : Date.now();
       setDraftStatusFromDraft(saved as Record<string, unknown>);
       draftDirty = false;
-      toasts?.show?.('Draft saved', 'success');
+      toasts?.show?.(i18n.t('notifications.draftSaved'), 'success');
     } catch (err) {
       if (isDemoBlockedError(err)) {
         draftStatus = 'idle';
@@ -1650,9 +1657,9 @@
         return;
       }
       draftStatus = 'error';
-      const errorMessage = (err as Error)?.message || 'Unknown error';
+      const errorMessage = (err as Error)?.message || i18n.t('ui.mail.compose.unknownError');
       draftStatusDetail = errorMessage;
-      toasts?.show?.(`Failed to save draft: ${errorMessage}`, 'error');
+      toasts?.show?.(i18n.t('ui.mail.compose.saveDraftFailed', { error: errorMessage }), 'error');
     }
   };
 
@@ -1923,7 +1930,10 @@
   const minimizeComposer = async () => {
     if (!isDesktopViewport()) return;
     if (minimizedDrafts.length >= MAX_MINIMIZED_DRAFTS) {
-      toasts?.show?.(`Maximum ${MAX_MINIMIZED_DRAFTS} minimized drafts allowed.`, 'info');
+      toasts?.show?.(
+        i18n.t('ui.mail.compose.maxMinimized', { count: MAX_MINIMIZED_DRAFTS }),
+        'info',
+      );
       return;
     }
     const draftData = getDraftData();
@@ -2015,19 +2025,19 @@
     const d = draft as { data: { subject?: string; to?: string[] } };
     if (d.data.subject) return d.data.subject;
     if (d.data.to?.length) return d.data.to[0];
-    return 'New message';
+    return $t('compose.newMessage');
   };
 
   const getMinimizedStatusLabel = (draft: unknown) => {
     const d = draft as { meta: { draftStatus?: string } };
-    if (d.meta.draftStatus === 'saved') return 'Saved';
+    if (d.meta.draftStatus === 'saved') return $t('ui.mail.compose.saved');
     return '';
   };
 
   const getMinimizedMeta = (draft: unknown) => {
     const d = draft as { data: { to?: string[] } };
     if (d.data.to?.length && d.data.to.length > 1) {
-      return `+${d.data.to.length - 1} more`;
+      return $t('ui.mail.compose.moreRecipients', { count: d.data.to.length - 1 });
     }
     return '';
   };
@@ -2339,8 +2349,8 @@
         Placeholder.configure({
           placeholder: () =>
             aiFeatureOn(aiAccount, 'compose')
-              ? 'Write, or press Ctrl+J to ask AI'
-              : 'Write your message...',
+              ? i18n.t('ui.mail.compose.bodyPlaceholderAi')
+              : i18n.t('ui.mail.compose.bodyPlaceholder'),
         }),
         Highlight.configure({ multicolor: true }),
         Underline,
@@ -2628,7 +2638,7 @@
       // clean message instead of an unhandled rejection (the "Fatal (compose)"
       // overlay), and don't fall through to the HTML <input> — it can SIGABRT
       // the WKWebView the same way.
-      attachmentError = 'Could not open the file picker (a known macOS issue we are working on).';
+      attachmentError = i18n.t('ui.mail.compose.filePickerFailed');
       console.error('[compose] file picker failed', err);
       return;
     }
@@ -2648,7 +2658,7 @@
     try {
       files = await pickFiles({ accept: 'image/*' });
     } catch (err) {
-      attachmentError = 'Could not open the image picker (a known macOS issue we are working on).';
+      attachmentError = i18n.t('ui.mail.compose.imagePickerFailed');
       console.error('[compose] image picker failed', err);
       return;
     }
@@ -2686,7 +2696,7 @@
       }
       markDraftDirty();
     } catch (err) {
-      attachmentError = (err as Error)?.message || 'Failed to read file';
+      attachmentError = (err as Error)?.message || i18n.t('ui.mail.compose.readFileFailed');
     } finally {
       attachmentLoading -= files.length;
     }
@@ -2702,7 +2712,7 @@
 
   const processSelectedImage = (file: File) => {
     if (!file.type.startsWith('image/')) {
-      attachmentError = 'Please select an image file';
+      attachmentError = i18n.t('ui.mail.compose.selectImage');
       return;
     }
     const reader = new FileReader();
@@ -2950,7 +2960,7 @@
     const ccRecipients = [...withPendingRecipients(ccList, ccInput)];
     const bccRecipients = [...withPendingRecipients(bccList, bccInput)];
     if (!toRecipients.length && !ccRecipients.length && !bccRecipients.length) {
-      error = 'Please add at least one recipient.';
+      error = i18n.t('ui.mail.compose.needRecipient');
       return null;
     }
 
@@ -2959,12 +2969,17 @@
     const invalidEmails = allRecipients.filter((email) => !isValidEmail(email));
 
     if (invalidEmails.length) {
-      error = `Invalid email address${invalidEmails.length > 1 ? 'es' : ''}: ${invalidEmails.join(', ')}`;
+      error = i18n.t(
+        invalidEmails.length > 1
+          ? 'ui.mail.compose.invalidAddresses'
+          : 'ui.mail.compose.invalidAddress',
+        { addresses: invalidEmails.join(', ') },
+      );
       return null;
     }
 
     if (customFromDomain && !customFromAddress) {
-      error = `Enter the address to send from @${customFromDomain}.`;
+      error = i18n.t('ui.mail.compose.enterCustomFrom', { domain: customFromDomain });
       return null;
     }
     if (!sendAsRequestOptions()) {
@@ -2973,7 +2988,7 @@
     }
     const email = fromHeaderAddress;
     if (!isValidEmail(email)) {
-      error = `Invalid From address: ${email}`;
+      error = i18n.t('ui.mail.compose.invalidFrom', { address: email });
       return null;
     }
     const from = formatFromHeader(email, fromDisplayName);
@@ -3050,33 +3065,33 @@
       return await saveSentCopy(payload);
     } catch (err) {
       console.warn('[Compose] Failed to save sent copy:', err);
-      toasts?.show?.('Message sent, but failed to save copy to Sent folder', 'warning');
+      toasts?.show?.(i18n.t('ui.mail.compose.sentCopyFailed'), 'warning');
       return null;
     }
   };
 
   const sendLater = async () => {
     if (isDemoMode()) {
-      showDemoBlockedToast('Schedule email');
+      showDemoBlockedToast(i18n.t('ui.mail.compose.demoSchedule'));
       return;
     }
     autosaveTimer?.stop();
     const sendAt = getScheduledTimestamp();
     if (!sendAt) {
-      error = 'Invalid schedule time.';
+      error = i18n.t('ui.mail.compose.invalidScheduleTime');
       return;
     }
     if (encryptEnabled) {
       // A raw message carries its own Date header and the API ignores the
       // separate `date` field for it, so a scheduled encrypted send would go
       // out immediately. Refuse rather than silently send now.
-      error = 'Scheduled send is not available for encrypted messages yet.';
+      error = i18n.t('ui.mail.compose.scheduleEncrypted');
       toasts?.show?.(error, 'error');
       return;
     }
     if (signEnabled) {
       // Same reason as above: a signed message is sent raw as well
-      error = 'Scheduled send is not available for signed messages yet.';
+      error = i18n.t('ui.mail.compose.scheduleSigned');
       toasts?.show?.(error, 'error');
       return;
     }
@@ -3115,8 +3130,8 @@
       // this device, which only happens while the app is running. Say so rather
       // than promising a delivery we cannot make on our own.
       const scheduledMsg = serverScheduled
-        ? `Email scheduled for ${formattedDate}`
-        : `Email scheduled for ${formattedDate}, and will send the next time the app is open`;
+        ? i18n.t('ui.mail.compose.scheduled', { date: formattedDate })
+        : i18n.t('ui.mail.compose.scheduledLocal', { date: formattedDate });
       // In the native compose window the toast is shown by the main window
       // after we close (see the compose:sent handler in main.ts) — showing it
       // here would just flash and vanish with the closing window.
@@ -3135,7 +3150,7 @@
     } catch (err) {
       console.error('[Compose] Failed to schedule email', err);
       if (!isDemoBlockedError(err)) {
-        error = 'Failed to schedule message. Please try again.';
+        error = i18n.t('ui.mail.compose.scheduleFailed');
         toasts?.show?.(error, 'error');
       }
     } finally {
@@ -3186,7 +3201,7 @@
 
   const proceedWithSend = async () => {
     if (isDemoMode()) {
-      showDemoBlockedToast('Send email');
+      showDemoBlockedToast(i18n.t('ui.mail.compose.demoSend'));
       return;
     }
     autosaveTimer?.stop();
@@ -3220,7 +3235,7 @@
         { askPin: askCardPin },
       );
       if (!encrypted.ok) {
-        error = encrypted.message || 'Could not encrypt this message.';
+        error = encrypted.message || i18n.t('ui.mail.compose.encryptFailed');
         toasts?.show?.(error, 'error');
         sending = false;
         return;
@@ -3248,7 +3263,7 @@
         { askPin: askCardPin },
       );
       if (!signed.ok) {
-        error = signed.message || 'Could not sign this message.';
+        error = signed.message || i18n.t('ui.mail.compose.signFailed');
         toasts?.show?.(error, 'error');
         sending = false;
         return;
@@ -3323,7 +3338,7 @@
         // record here would still leave that row, which goes out on its own.
         if (pending && !queued) forgetPendingSend(pending.id);
         if (!queued && !isDemoBlockedError(err)) {
-          error = 'Failed to queue message';
+          error = i18n.t('ui.mail.compose.queueFailed');
           toasts?.show?.(error, 'error');
         } else if (queued) {
           console.error('[Compose] Undo-send was queued but finishing up failed:', err);
@@ -3353,7 +3368,7 @@
             await deleteDraft(currentDraftId, { account: draftAccount || undefined });
           } catch (err) {
             console.error('[Compose] Failed to delete draft after queueing:', err);
-            toasts?.show?.('Warning: Failed to delete draft', 'warning');
+            toasts?.show?.(i18n.t('ui.mail.compose.deleteDraftFailed'), 'warning');
           }
         }
         // Delete source message from Drafts folder if this was an edited draft
@@ -3363,7 +3378,7 @@
           await deleteSourceMessage(serverDraftIdToDelete);
         }
         if (!nativeWindow && !sendFromOutbox) {
-          toasts?.show?.('Message queued - will send when online', 'info');
+          toasts?.show?.(i18n.t('ui.mail.compose.queuedOffline'), 'info');
         }
         setVisible(false);
         const shouldArchive = archiveAfterSend;
@@ -3377,13 +3392,13 @@
           archive: shouldArchive,
           toast:
             nativeWindow && !sendFromOutbox
-              ? { message: 'Message queued - will send when online', type: 'info' }
+              ? { message: i18n.t('ui.mail.compose.queuedOffline'), type: 'info' }
               : undefined,
         });
         if (nativeWindow) closeNativeWindow();
       } catch (err) {
         if (!isDemoBlockedError(err)) {
-          error = 'Failed to queue message';
+          error = i18n.t('ui.mail.compose.queueFailed');
           toasts?.show?.(error, 'error');
         }
       } finally {
@@ -3421,7 +3436,7 @@
         } catch (sentErr) {
           console.error('[Compose] Failed to save sent copy for', sentAs, sentErr);
           if (!nativeWindow) {
-            toasts?.show?.('Message sent, but failed to save copy to Sent folder', 'warning');
+            toasts?.show?.(i18n.t('ui.mail.compose.sentCopyFailed'), 'warning');
           }
         }
         if (!nativeWindow) markOriginalAsAnswered();
@@ -3461,7 +3476,7 @@
             await deleteDraft(draftIdToDelete, { account: draftAccount || undefined });
           } catch (err) {
             console.error('[Compose] Failed to delete draft after send:', err);
-            toasts?.show?.('Warning: Failed to delete draft', 'warning');
+            toasts?.show?.(i18n.t('ui.mail.compose.deleteDraftFailed'), 'warning');
           }
         }
         // Delete source message from Drafts folder if this was an edited draft
@@ -3471,9 +3486,9 @@
           await deleteSourceMessage(serverDraftIdToDelete);
         }
       }
-      success = 'Message sent';
+      success = i18n.t('ui.mail.compose.messageSent');
       rememberRecipients(payload);
-      if (!nativeWindow) toasts?.show?.('Message sent', 'success');
+      if (!nativeWindow) toasts?.show?.(i18n.t('ui.mail.compose.messageSent'), 'success');
       setVisible(false);
       const shouldArchive = archiveAfterSend;
       // Build a lightweight sent copy payload for the main window (strip attachment content)
@@ -3507,7 +3522,9 @@
         // different account by the time it applies the optimistic Sent copy.
         account: sentAs || Local.get('email') || null,
         sentFolder: sentAs ? sentAsFolder : nativeWindow ? nativeSentFolder || null : null,
-        toast: nativeWindow ? { message: 'Message sent', type: 'success' } : undefined,
+        toast: nativeWindow
+          ? { message: i18n.t('ui.mail.compose.messageSent'), type: 'success' }
+          : undefined,
       });
       if (nativeWindow) closeNativeWindow();
     } catch (err) {
@@ -3524,7 +3541,7 @@
               await deleteDraft(currentDraftId, { account: draftAccount || undefined });
             } catch (delErr) {
               console.error('[Compose] Failed to delete draft after network error queue:', delErr);
-              toasts?.show?.('Warning: Failed to delete draft', 'warning');
+              toasts?.show?.(i18n.t('ui.mail.compose.deleteDraftFailed'), 'warning');
             }
           }
           // Delete source message from Drafts folder if this was an edited draft
@@ -3533,7 +3550,7 @@
           if (serverDraftIdToDelete && serverDraftIdToDelete !== msgIdToDelete) {
             await deleteSourceMessage(serverDraftIdToDelete);
           }
-          if (!nativeWindow) toasts?.show?.('Network error - message queued for retry', 'warning');
+          if (!nativeWindow) toasts?.show?.(i18n.t('ui.mail.compose.queuedRetry'), 'warning');
           setVisible(false);
           const shouldArchive = archiveAfterSend;
           reset();
@@ -3542,18 +3559,18 @@
             queued: true,
             archive: shouldArchive,
             toast: nativeWindow
-              ? { message: 'Network error - message queued for retry', type: 'warning' }
+              ? { message: i18n.t('ui.mail.compose.queuedRetry'), type: 'warning' }
               : undefined,
           });
           if (nativeWindow) closeNativeWindow();
         } catch (queueErr) {
           if (!isDemoBlockedError(queueErr)) {
-            error = e?.message || 'Send failed';
+            error = e?.message || i18n.t('ui.mail.compose.sendFailed');
             toasts?.show?.(error, 'error');
           }
         }
       } else {
-        error = describeSendError(e?.message || 'Send failed');
+        error = describeSendError(e?.message || i18n.t('ui.mail.compose.sendFailed'));
         toasts?.show?.(error, 'error');
       }
     } finally {
@@ -3574,7 +3591,7 @@
     // nothing." This is a last-resort guard, not the primary error path.
     try {
       if (attachmentLoading > 0) {
-        error = 'Please wait for attachments to finish loading.';
+        error = i18n.t('ui.mail.compose.waitAttachments');
         return;
       }
       if (checkAttachmentReminder()) {
@@ -3585,7 +3602,7 @@
     } catch (err) {
       console.error('[Compose] Unexpected error sending message:', err);
       sending = false;
-      error = (err as Error)?.message || 'Send failed';
+      error = (err as Error)?.message || i18n.t('ui.mail.compose.sendFailed');
       toasts?.show?.(error, 'error');
     }
   };
@@ -3666,9 +3683,9 @@
       },
       onError: (err: Error) => {
         draftStatus = 'error';
-        const errorMessage = err?.message || 'Unknown error';
+        const errorMessage = err?.message || i18n.t('ui.mail.compose.unknownError');
         draftStatusDetail = errorMessage;
-        toasts?.show?.(`Auto-save failed: ${errorMessage}`, 'error');
+        toasts?.show?.(i18n.t('ui.mail.compose.autoSaveFailed', { error: errorMessage }), 'error');
       },
     });
     autosaveTimer.start();
@@ -3695,7 +3712,7 @@
   const open = async (prefill: Record<string, unknown> = {}) => {
     if (prefill?.draftId) {
       if (visible && currentDraftId === prefill.draftId) {
-        toasts?.show?.('This draft is already open.', 'info');
+        toasts?.show?.(i18n.t('ui.mail.compose.draftAlreadyOpen'), 'info');
         return;
       }
       const minimizedDraft = minimizedDrafts.find(
@@ -4359,8 +4376,7 @@
               data-testid="compose-no-outgoing"
             >
               <span>
-                {sendAsAccount || activeAccount()} has no outgoing server yet, so mail from it cannot
-                be sent. Your draft is kept.
+                {$t('ui.mail.compose.noOutgoing', { account: sendAsAccount || activeAccount() })}
               </span>
               {#if onSetUpSending}
                 <button
@@ -4387,8 +4403,8 @@
                   autocomplete="off"
                   autocapitalize="off"
                   spellcheck="false"
-                  placeholder="name"
-                  aria-label={`Address to send from at ${customFromDomain}`}
+                  placeholder={$t('ui.mail.compose.customFromPlaceholder')}
+                  aria-label={$t('ui.mail.compose.customFromLabel', { domain: customFromDomain })}
                   class="min-w-0 flex-1 bg-transparent outline-none"
                 />
                 <span class="shrink-0 text-muted-foreground">@{customFromDomain}</span>
@@ -4442,7 +4458,12 @@
                       <div class="min-w-0 pl-3">
                         <div class="truncate">{other.email}</div>
                         <div class="truncate text-xs text-muted-foreground">
-                          {other.name ? `${other.name}, sent` : 'Sent'} through {account.email}
+                          {other.name
+                            ? $t('ui.mail.compose.namedSentThrough', {
+                                name: other.name,
+                                account: account.email,
+                              })
+                            : $t('ui.mail.compose.sentThrough', { account: account.email })}
                         </div>
                       </div>
                     </DropdownMenu.Item>
@@ -4456,16 +4477,18 @@
                         <div class="min-w-0">
                           <div class="truncate">{address}</div>
                           <div class="truncate text-xs text-muted-foreground">
-                            Sent from before, with the catch-all password
+                            {$t('ui.mail.compose.catchallUsed')}
                           </div>
                         </div>
                       </DropdownMenu.Item>
                     {/each}
                     <DropdownMenu.Item onclick={() => startCustomFrom(domain)}>
                       <div class="min-w-0">
-                        <div class="truncate">Other address @{domain}…</div>
+                        <div class="truncate">
+                          {$t('ui.mail.compose.otherAddress', { domain })}
+                        </div>
                         <div class="truncate text-xs text-muted-foreground">
-                          Uses the domain's catch-all password
+                          {$t('ui.mail.compose.catchallOther')}
                         </div>
                       </div>
                     </DropdownMenu.Item>
@@ -4514,7 +4537,7 @@
                   : undefined}
                 aria-label={$t('compose.to')}
                 class="flex-1 min-w-[120px] bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none text-base md:text-sm placeholder:text-muted-foreground"
-                placeholder={toList.length ? '' : 'To'}
+                placeholder={toList.length ? '' : $t('compose.to')}
                 autocomplete="off"
                 bind:value={toInput}
                 onfocus={() => onRecipientFocus('to')}
@@ -4589,7 +4612,7 @@
                     : undefined}
                   aria-label={$t('compose.cc')}
                   class="flex-1 min-w-[120px] bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none text-base md:text-sm placeholder:text-muted-foreground"
-                  placeholder={ccList.length ? '' : 'Cc'}
+                  placeholder={ccList.length ? '' : $t('compose.cc')}
                   autocomplete="off"
                   bind:value={ccInput}
                   onfocus={() => onRecipientFocus('cc')}
@@ -4639,7 +4662,7 @@
                     : undefined}
                   aria-label={$t('compose.bcc')}
                   class="flex-1 min-w-[120px] bg-transparent border-0 outline-none focus:outline-none focus-visible:outline-none text-base md:text-sm placeholder:text-muted-foreground"
-                  placeholder={bccList.length ? '' : 'Bcc'}
+                  placeholder={bccList.length ? '' : $t('compose.bcc')}
                   autocomplete="off"
                   bind:value={bccInput}
                   onfocus={() => onRecipientFocus('bcc')}
@@ -4679,16 +4702,17 @@
             <Lock class="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
               {#if encryptHasBcc}
-                Bcc is not available for encrypted messages. Move those recipients to To or Cc, or
-                turn encryption off to send.
+                {$t('ui.mail.compose.bannerBcc')}
               {:else if encryptCoverage.allCovered}
-                Encrypted to {encryptCoverage.statuses.map((r) => r.email).join(', ')}. The subject
-                line is not encrypted.
+                {$t('ui.mail.compose.bannerCovered', {
+                  addresses: encryptCoverage.statuses.map((r) => r.email).join(', '),
+                })}
               {:else if encryptCoverage.statuses.length}
-                No public key for {encryptCoverage.missing.join(', ')}. Add one in Settings, or turn
-                encryption off to send.
+                {$t('ui.mail.compose.bannerMissing', {
+                  addresses: encryptCoverage.missing.join(', '),
+                })}
               {:else}
-                Add a recipient to check for a public key.
+                {$t('ui.mail.compose.bannerEmpty')}
               {/if}
             </span>
           </div>
@@ -4805,7 +4829,9 @@
                   <Bold class="h-4 w-4" />
                 </Button>
               </Tooltip.Trigger>
-              <Tooltip.Content><p>{$withFixedShortcut('Bold', 'ctrl+b')}</p></Tooltip.Content>
+              <Tooltip.Content>
+                <p>{$withFixedShortcut($t('compose.bold'), 'ctrl+b')}</p>
+              </Tooltip.Content>
             </Tooltip.Root>
             <Tooltip.Root>
               <Tooltip.Trigger>
@@ -4819,7 +4845,9 @@
                   <Italic class="h-4 w-4" />
                 </Button>
               </Tooltip.Trigger>
-              <Tooltip.Content><p>{$withFixedShortcut('Italic', 'ctrl+i')}</p></Tooltip.Content>
+              <Tooltip.Content>
+                <p>{$withFixedShortcut($t('compose.italic'), 'ctrl+i')}</p>
+              </Tooltip.Content>
             </Tooltip.Root>
             <Tooltip.Root>
               <Tooltip.Trigger>
@@ -4833,7 +4861,9 @@
                   <UnderlineIcon class="h-4 w-4" />
                 </Button>
               </Tooltip.Trigger>
-              <Tooltip.Content><p>{$withFixedShortcut('Underline', 'ctrl+u')}</p></Tooltip.Content>
+              <Tooltip.Content>
+                <p>{$withFixedShortcut($t('compose.underline'), 'ctrl+u')}</p>
+              </Tooltip.Content>
             </Tooltip.Root>
             <Tooltip.Root>
               <Tooltip.Trigger>
@@ -4957,7 +4987,7 @@
                     </Button>
                   </Tooltip.Trigger>
                   <Tooltip.Content>
-                    <p>{$withFixedShortcut('Align left', 'ctrl+shift+l')}</p>
+                    <p>{$withFixedShortcut($t('compose.alignLeft'), 'ctrl+shift+l')}</p>
                   </Tooltip.Content>
                 </Tooltip.Root>
                 <Tooltip.Root>
@@ -4973,7 +5003,7 @@
                     </Button>
                   </Tooltip.Trigger>
                   <Tooltip.Content>
-                    <p>{$withFixedShortcut('Align center', 'ctrl+shift+e')}</p>
+                    <p>{$withFixedShortcut($t('compose.alignCenter'), 'ctrl+shift+e')}</p>
                   </Tooltip.Content>
                 </Tooltip.Root>
                 <Tooltip.Root>
@@ -4989,7 +5019,7 @@
                     </Button>
                   </Tooltip.Trigger>
                   <Tooltip.Content>
-                    <p>{$withFixedShortcut('Align right', 'ctrl+shift+r')}</p>
+                    <p>{$withFixedShortcut($t('compose.alignRight'), 'ctrl+shift+r')}</p>
                   </Tooltip.Content>
                 </Tooltip.Root>
                 <Separator orientation="vertical" class="h-6 mx-1" />
@@ -5006,7 +5036,7 @@
                     </Button>
                   </Tooltip.Trigger>
                   <Tooltip.Content>
-                    <p>{$withFixedShortcut('Bullet list', 'ctrl+shift+8')}</p>
+                    <p>{$withFixedShortcut($t('compose.bulletList'), 'ctrl+shift+8')}</p>
                   </Tooltip.Content>
                 </Tooltip.Root>
                 <Tooltip.Root>
@@ -5022,7 +5052,7 @@
                     </Button>
                   </Tooltip.Trigger>
                   <Tooltip.Content>
-                    <p>{$withFixedShortcut('Numbered list', 'ctrl+shift+7')}</p>
+                    <p>{$withFixedShortcut($t('compose.numberedList'), 'ctrl+shift+7')}</p>
                   </Tooltip.Content>
                 </Tooltip.Root>
                 <Tooltip.Root>
@@ -5051,7 +5081,9 @@
                       <Code class="h-4 w-4" />
                     </Button>
                   </Tooltip.Trigger>
-                  <Tooltip.Content><p>{$withFixedShortcut('Code', 'ctrl+e')}</p></Tooltip.Content>
+                  <Tooltip.Content>
+                    <p>{$withFixedShortcut($t('compose.code'), 'ctrl+e')}</p>
+                  </Tooltip.Content>
                 </Tooltip.Root>
               </div>
             {/if}
@@ -5094,7 +5126,7 @@
                         }}
                       >
                         <Archive class="h-4 w-4" />
-                        Send &amp; Archive
+                        {$t('compose.sendArchive')}
                       </button>
                     {/if}
                     {#if inReplyTo && archiveAfterSend}
@@ -5208,12 +5240,15 @@
                   {:else if encryptHasBcc}
                     {$t('compose.bccEncrypted')}
                   {:else if encryptCoverage.allCovered}
-                    Encrypted to {encryptCoverage.statuses.length} recipient{encryptCoverage
-                      .statuses.length === 1
-                      ? ''
-                      : 's'}
+                    {encryptCoverage.statuses.length === 1
+                      ? $t('ui.mail.compose.encryptedToOne')
+                      : $t('ui.mail.compose.encryptedToMany', {
+                          count: encryptCoverage.statuses.length,
+                        })}
                   {:else}
-                    Missing a key for {encryptCoverage.missing.join(', ')}
+                    {$t('ui.mail.compose.missingKeyFor', {
+                      addresses: encryptCoverage.missing.join(', '),
+                    })}
                   {/if}
                 </p>
               </Tooltip.Content>
@@ -5280,7 +5315,9 @@
                   <Save class="h-4 w-4" />
                 </Button>
               </Tooltip.Trigger>
-              <Tooltip.Content><p>{$withShortcut('Save draft', 'save-draft')}</p></Tooltip.Content>
+              <Tooltip.Content>
+                <p>{$withShortcut($t('compose.saveDraftAction'), 'save-draft')}</p>
+              </Tooltip.Content>
             </Tooltip.Root>
           </div>
 
@@ -5342,8 +5379,9 @@
         </Dialog.Header>
         <div class="py-4">
           <p class="mb-2">
-            You mentioned "<strong>{attachmentReminderKeyword}</strong>" but didn't attach any
-            files.
+            {$t('ui.mail.compose.reminderBefore')}<strong>{attachmentReminderKeyword}</strong>{$t(
+              'ui.mail.compose.reminderAfter',
+            )}
           </p>
           <p class="text-muted-foreground text-sm">
             {$t('compose.attachmentReminder.prompt')}
@@ -5367,8 +5405,7 @@
         </Dialog.Header>
         <div class="py-4">
           <p class="text-muted-foreground">
-            Bold, colors, links and lists will be removed from this message. Link addresses are kept
-            as text.
+            {$t('ui.mail.compose.plainTextWarning')}
           </p>
         </div>
         <Dialog.Footer>
@@ -5495,14 +5532,16 @@
           <div class="flex justify-between text-sm font-medium">
             <span>{$t('compose.sendOn')}</span>
             <span class="text-fg-link">
-              {scheduleInfo?.date || ''} at {scheduleInfo?.time || ''}
+              {$t('ui.mail.compose.dateAtTime', {
+                date: scheduleInfo?.date || '',
+                time: scheduleInfo?.time || '',
+              })}
             </span>
           </div>
           {#if sendsThroughOutbox(sendAsAccount || activeAccount())}
             <!-- Only Forward Email holds a message until its send time. -->
             <p class="text-xs text-muted-foreground" data-testid="schedule-local-note">
-              This account sends through its own server, so the message waits on this device and
-              goes out at that time only if this app is open then.
+              {$t('ui.mail.compose.scheduleLocalNote')}
             </p>
           {/if}
           {#if error}

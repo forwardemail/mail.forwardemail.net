@@ -1,3 +1,4 @@
+import { i18n } from './i18n';
 import { Local } from './storage';
 import { isTauriDesktop } from './platform.js';
 import { invoke } from './tauri-bridge.js';
@@ -44,6 +45,6 @@ export async function getStartAtLogin(): Promise<boolean | null> {
 /** Turn starting at sign-in on or off. Resolves with what the system now has. */
 export async function setStartAtLogin(enabled: boolean): Promise<boolean> {
   const answer = await invoke('set_start_at_login', { enabled });
-  if (typeof answer !== 'boolean') throw new Error('The system did not confirm the change');
+  if (typeof answer !== 'boolean') throw new Error(i18n.t('ui.utils.system.notConfirmed'));
   return answer;
 }

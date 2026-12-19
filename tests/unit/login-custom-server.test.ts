@@ -363,8 +363,26 @@ describe('an address elsewhere', () => {
     expect(document.activeElement?.id).toBe('imap-host');
   });
 
-  it('points to the provider sign-in button where there is one', async () => {
-    oauthAvailable = ['google'];
+  it('points to the provider sign-in button where mail has no other way in', async () => {
+    oauthAvailable = ['google', 'microsoft'];
+    engine = (cmd, args) =>
+      cmd === 'mail_autoconfig'
+        ? {
+            source: 'provider',
+            imap: { host: 'outlook.office365.com', port: 993, security: 'tls', username: '' },
+            smtp: null,
+          }
+        : world(cmd, args);
+    await continueAs('kim@outlook.com');
+    expect(byTestId('oauth-sign-in')?.textContent).toMatch(/Sign in with Microsoft/);
+    // Google's sign-in is for its calendars and contacts only, not mail.
+    expect(byTestId('oauth-sign-in')?.textContent).not.toMatch(/Google/);
+    expect(byTestId('imap-lookup-hint')?.textContent).toMatch(/Sign in with Microsoft/);
+    expect(document.activeElement?.getAttribute('data-oauth')).toBe('microsoft');
+  });
+
+  it('signs Gmail in over IMAP with an app password, not the Google page', async () => {
+    oauthAvailable = ['google', 'microsoft'];
     engine = (cmd, args) =>
       cmd === 'mail_autoconfig'
         ? {
@@ -374,9 +392,9 @@ describe('an address elsewhere', () => {
           }
         : world(cmd, args);
     await continueAs('kim@gmail.com');
-    expect(byTestId('oauth-sign-in')?.textContent).toMatch(/Sign in with Google/);
-    expect(byTestId('imap-lookup-hint')?.textContent).toMatch(/Sign in with Google/);
-    expect(document.activeElement?.getAttribute('data-oauth')).toBe('google');
+    expect(document.querySelector('[data-oauth="google"]')).toBeNull();
+    expect(byTestId('imap-lookup-hint')?.textContent).toMatch(/app password/);
+    expect(document.activeElement).toBe(passwordField());
   });
 
   it('says why a password was refused for a provider known to want an app password', async () => {

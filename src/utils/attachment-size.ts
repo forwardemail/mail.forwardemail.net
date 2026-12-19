@@ -7,6 +7,8 @@
  * files.
  */
 
+import { i18n } from './i18n';
+
 const MB = 1024 * 1024;
 
 /** What most providers accept for a whole message. */
@@ -37,13 +39,13 @@ export function attachmentSizeAdvice(bytes: number, sendLimit?: number | null): 
   if (sendLimit && size > sendLimit) {
     return {
       level: 'over',
-      message: `These attachments make the message about ${inMb(size)}, more than the ${inMb(sendLimit)} your mail server accepts. Remove some, or share the files with a link.`,
+      message: i18n.t('ui.utils.attachmentSize.over', { size: inMb(size), limit: inMb(sendLimit) }),
     };
   }
   if (size > COMMON_MESSAGE_LIMIT) {
     return {
       level: 'large',
-      message: `These attachments make the message about ${inMb(size)}. Many mail servers refuse messages over 25 MB, so it may not reach everyone.`,
+      message: i18n.t('ui.utils.attachmentSize.large', { size: inMb(size) }),
     };
   }
   return null;

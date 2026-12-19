@@ -37,7 +37,7 @@ import {
   type UnifiedPart,
   type UnifiedRow,
 } from '../utils/unified-inbox';
-import { accounts, currentAccount } from './mailboxActions';
+import { accounts, currentAccount, switchQuietlyNextTo } from './mailboxActions';
 import { sameFolderPath } from './mailbox-store-helpers';
 import { mailboxStore } from './mailboxStore';
 import { getEffectiveSettingValue, localSettingsVersion, setSettingValue } from './settingsStore';
@@ -351,6 +351,7 @@ export function openUnifiedMessage(row: UnifiedRow): boolean {
   const opened = openUnifiedRow(row, (target) => {
     if (!sameAccount(target.account, get(currentAccount))) {
       expectedSwitch = normalizeAccount(target.account);
+      switchQuietlyNextTo(target.account);
     }
     return openNotificationTarget(target);
   });

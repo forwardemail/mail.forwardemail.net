@@ -11,6 +11,8 @@
  * and send. Nothing is acted on by voice alone.
  */
 
+import { aiText } from './client';
+
 // The API is prefixed in Chromium and Safari and has no TypeScript types.
 interface Recognition {
   lang: string;
@@ -35,11 +37,12 @@ export interface Dictation {
   stop: () => void;
 }
 
+// ui.utils.ai.voice keys for the recognition errors that say what to do.
 const ERRORS: Record<string, string> = {
-  'not-allowed': 'The microphone is blocked for this app. Allow it in the browser to dictate.',
-  'service-not-allowed': 'Speech recognition is turned off in this browser.',
-  'audio-capture': 'No microphone was found.',
-  network: 'Speech recognition needs a connection in this browser.',
+  'not-allowed': 'notAllowed',
+  'service-not-allowed': 'serviceNotAllowed',
+  'audio-capture': 'audioCapture',
+  network: 'network',
 };
 
 /**
@@ -74,7 +77,7 @@ export function startDictation({
   recognition.onerror = (event) => {
     // Silence and a deliberate stop are not failures.
     if (event.error === 'no-speech' || event.error === 'aborted') return;
-    failure = ERRORS[event.error || ''] || 'Dictation stopped unexpectedly.';
+    failure = aiText(`voice.${ERRORS[event.error || ''] || 'stopped'}`);
   };
   recognition.onend = () => {
     if (ended) return;
@@ -84,7 +87,7 @@ export function startDictation({
   try {
     recognition.start();
   } catch {
-    onEnd('Dictation could not start.');
+    onEnd(aiText('voice.couldNotStart'));
     return null;
   }
   return { stop: () => recognition.stop() };

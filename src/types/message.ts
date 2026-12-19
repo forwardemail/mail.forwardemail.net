@@ -36,6 +36,8 @@ export interface Message {
   is_flagged: boolean;
   is_answered?: boolean;
   has_attachment: boolean;
+  /** Bytes, from the server's list (RFC822.SIZE over IMAP). */
+  size?: number;
   modseq?: string | null;
   message_id: string;
   root_id?: string | null;

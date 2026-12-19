@@ -177,10 +177,49 @@ export interface OriginalViewerOptions {
   /** Its decrypted text, shown when it could not be decrypted whole. */
   decrypted?: string;
   isLightMode?: boolean;
+  /**
+   * The app's i18n.t, for the page's text (keys under ui.messages.originalViewer).
+   * Without it the page is in English, so this module stays free of the store graph.
+   */
+  translate?: (key: string) => string;
 }
 
 const escapeHtml = (text: string): string =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+const escapeAttr = (text: string): string => escapeHtml(text).replace(/"/g, '&quot;');
+
+// The viewer page's text in English, by its key under ui.messages.originalViewer.
+const ORIGINAL_VIEWER_TEXT = {
+  title: 'Original message',
+  encryptedNote:
+    'This message is stored encrypted. {source} is the copy on the server; {decryptedSource} is decrypted on this device, and a download of it is not encrypted.',
+  headers: 'Headers',
+  source: 'Source',
+  decryptedSource: 'Decrypted source',
+  findHeader: 'Find a header',
+  copyHeaders: 'Copy headers',
+  noHeaders: 'No headers available.',
+  copySource: 'Copy source',
+  downloadEml: 'Download .eml',
+  copy: 'Copy',
+  downloadDecryptedEml: 'Download decrypted .eml',
+  sourceNotAvailable: 'The source of this message is not available.',
+  decryptedText: 'Decrypted text',
+  text: 'Text',
+  storedEncryptedNote:
+    'This message is stored encrypted. Source is the copy on the server; Decrypted text is what it says, decrypted on this device.',
+  sourceNotLoadedNote:
+    'The source of this message could not be loaded from the server. Text is what this device keeps of it.',
+  textOnly: 'The text only.',
+  headersCopied: 'Headers copied',
+  sourceCopied: 'Source copied',
+  decryptedSourceCopied: 'Decrypted source copied',
+  headersNotCopied: 'Could not copy headers',
+  sourceNotCopied: 'Could not copy source',
+  decryptedSourceNotCopied: 'Could not copy decrypted source',
+  downloading: 'Downloading {name}',
+};
 
 /**
  * Build the standalone "Original message" viewer page: the headers as a
@@ -195,7 +234,17 @@ export const buildOriginalViewerPage = ({
   decryptedRaw = '',
   decrypted = '',
   isLightMode = true,
+  translate,
 }: OriginalViewerOptions = {}): string => {
+  const L = Object.fromEntries(
+    Object.entries(ORIGINAL_VIEWER_TEXT).map(([key, english]) => [
+      key,
+      translate ? translate(`ui.messages.originalViewer.${key}`) : english,
+    ]),
+  ) as typeof ORIGINAL_VIEWER_TEXT;
+  const encryptedNote = escapeHtml(L.encryptedNote)
+    .replace('{source}', `<strong>${escapeHtml(L.source)}</strong>`)
+    .replace('{decryptedSource}', `<strong>${escapeHtml(L.decryptedSource)}</strong>`);
   const filename = getSafeFilename(subject, 'eml');
   const decryptedFilename = getSafeFilename(`${subject?.trim() || 'message'}-decrypted`, 'eml');
   const surface = isLightMode ? LIGHT_SURFACE : DARK_SURFACE;
@@ -223,6 +272,21 @@ export const buildOriginalViewerPage = ({
       decrypted,
       filename,
       decryptedFilename,
+      text: {
+        sourceNotAvailable: L.sourceNotAvailable,
+        decryptedText: L.decryptedText,
+        text: L.text,
+        storedEncryptedNote: L.storedEncryptedNote,
+        sourceNotLoadedNote: L.sourceNotLoadedNote,
+        textOnly: L.textOnly,
+        headersCopied: L.headersCopied,
+        sourceCopied: L.sourceCopied,
+        decryptedSourceCopied: L.decryptedSourceCopied,
+        headersNotCopied: L.headersNotCopied,
+        sourceNotCopied: L.sourceNotCopied,
+        decryptedSourceNotCopied: L.decryptedSourceNotCopied,
+        downloading: L.downloading,
+      },
     })
       // Every "<" as a JS escape: message source containing "<!--<script>"
       // would otherwise switch the HTML parser into script-data escape states
@@ -265,7 +329,7 @@ export const buildOriginalViewerPage = ({
       }
     });
 
-    $('sourceText').textContent = rawText || 'The source of this message is not available.';
+    $('sourceText').textContent = rawText || DATA.text.sourceNotAvailable;
     $('sourceSize').textContent = rawText ? formatSize(new Blob([rawText]).size) : '';
 
     if (DATA.decryptedRaw) {
@@ -278,11 +342,11 @@ export const buildOriginalViewerPage = ({
       // the text kept here only.
       $('tab-decrypted').hidden = false;
       $('encryptedNote').hidden = false;
-      $('tab-decrypted').textContent = rawText ? 'Decrypted text' : 'Text';
+      $('tab-decrypted').textContent = rawText ? DATA.text.decryptedText : DATA.text.text;
       $('encryptedNote').textContent = rawText
-        ? 'This message is stored encrypted. Source is the copy on the server; Decrypted text is what it says, decrypted on this device.'
-        : 'The source of this message could not be loaded from the server. Text is what this device keeps of it.';
-      $('decryptedSize').textContent = 'The text only.';
+        ? DATA.text.storedEncryptedNote
+        : DATA.text.sourceNotLoadedNote;
+      $('decryptedSize').textContent = DATA.text.textOnly;
       $('downloadDecrypted').hidden = true;
       const text = /<[a-z][\\s\\S]*>/i.test(DATA.decrypted)
         ? new DOMParser().parseFromString(DATA.decrypted, 'text/html').body.textContent
@@ -328,7 +392,7 @@ export const buildOriginalViewerPage = ({
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => (toast.hidden = true), 2000);
     };
-    const copyText = async (text, what) => {
+    const copyText = async (text, copied, notCopied) => {
       let ok = false;
       try {
         await navigator.clipboard.writeText(text);
@@ -341,7 +405,7 @@ export const buildOriginalViewerPage = ({
         ok = document.execCommand('copy');
         area.remove();
       }
-      showToast(ok ? what + ' copied' : 'Could not copy ' + what.toLowerCase());
+      showToast(ok ? copied : notCopied);
     };
     const download = (text, name) => {
       const url = URL.createObjectURL(new Blob([text], { type: 'message/rfc822' }));
@@ -350,12 +414,19 @@ export const buildOriginalViewerPage = ({
       link.download = name;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
-      showToast('Downloading ' + name);
+      showToast(DATA.text.downloading.replace('{name}', name));
     };
-    $('copyHeaders').onclick = () => copyText(headerText, 'Headers');
-    $('copySource').onclick = () => copyText(rawText, 'Source');
+    $('copyHeaders').onclick = () =>
+      copyText(headerText, DATA.text.headersCopied, DATA.text.headersNotCopied);
+    $('copySource').onclick = () =>
+      copyText(rawText, DATA.text.sourceCopied, DATA.text.sourceNotCopied);
     $('downloadSource').onclick = () => download(rawText, DATA.filename);
-    $('copyDecrypted').onclick = () => copyText($('decryptedText').textContent, 'Decrypted source');
+    $('copyDecrypted').onclick = () =>
+      copyText(
+        $('decryptedText').textContent,
+        DATA.text.decryptedSourceCopied,
+        DATA.text.decryptedSourceNotCopied,
+      );
     $('downloadDecrypted').onclick = () => download(DATA.decryptedRaw, DATA.decryptedFilename);
     if (!rawText) {
       $('copySource').disabled = true;
@@ -367,14 +438,14 @@ export const buildOriginalViewerPage = ({
   const safeScriptContent = scriptContent.replace(/<\//g, '<\\/');
 
   return `<!doctype html>
-<html lang="en">
+<html lang="${escapeAttr(translate ? globalThis.document?.documentElement?.lang || 'en' : 'en')}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <!-- The page's only script is the viewer below. Nothing it shows is
        rendered as HTML: no image, frame or form in a message can load. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; form-action 'none'; base-uri 'none'" />
-  <title>Original message</title>
+  <title>${escapeHtml(L.title)}</title>
   <style>
     ${palette}
     * { box-sizing: border-box; }
@@ -410,36 +481,36 @@ export const buildOriginalViewerPage = ({
 </head>
 <body>
   <header>
-    <h1>${subject ? escapeHtml(subject) : 'Original message'}</h1>
-    <p class="note" id="encryptedNote" hidden>This message is stored encrypted. <strong>Source</strong> is the copy on the server; <strong>Decrypted source</strong> is decrypted on this device, and a download of it is not encrypted.</p>
-    <div role="tablist" aria-label="Original message">
-      <button type="button" role="tab" id="tab-headers" aria-controls="panel-headers">Headers <span id="headerCount"></span></button>
-      <button type="button" role="tab" id="tab-source" aria-controls="panel-source">Source</button>
-      <button type="button" role="tab" id="tab-decrypted" aria-controls="panel-decrypted" hidden>Decrypted source</button>
+    <h1>${subject ? escapeHtml(subject) : escapeHtml(L.title)}</h1>
+    <p class="note" id="encryptedNote" hidden>${encryptedNote}</p>
+    <div role="tablist" aria-label="${escapeAttr(L.title)}">
+      <button type="button" role="tab" id="tab-headers" aria-controls="panel-headers">${escapeHtml(L.headers)} <span id="headerCount"></span></button>
+      <button type="button" role="tab" id="tab-source" aria-controls="panel-source">${escapeHtml(L.source)}</button>
+      <button type="button" role="tab" id="tab-decrypted" aria-controls="panel-decrypted" hidden>${escapeHtml(L.decryptedSource)}</button>
     </div>
   </header>
   <main>
     <section id="panel-headers" role="tabpanel" aria-labelledby="tab-headers">
       <div class="toolbar">
-        <input type="search" id="filter" placeholder="Find a header" aria-label="Find a header" />
-        <button type="button" class="action" id="copyHeaders">Copy headers</button>
+        <input type="search" id="filter" placeholder="${escapeAttr(L.findHeader)}" aria-label="${escapeAttr(L.findHeader)}" />
+        <button type="button" class="action" id="copyHeaders">${escapeHtml(L.copyHeaders)}</button>
       </div>
       <table><tbody id="headerRows"></tbody></table>
-      <p class="note" id="noHeaders" hidden>No headers available.</p>
+      <p class="note" id="noHeaders" hidden>${escapeHtml(L.noHeaders)}</p>
     </section>
     <section id="panel-source" role="tabpanel" aria-labelledby="tab-source" hidden>
       <div class="toolbar">
         <span class="size" id="sourceSize"></span>
-        <button type="button" class="action" id="copySource">Copy source</button>
-        <button type="button" class="action" id="downloadSource">Download .eml</button>
+        <button type="button" class="action" id="copySource">${escapeHtml(L.copySource)}</button>
+        <button type="button" class="action" id="downloadSource">${escapeHtml(L.downloadEml)}</button>
       </div>
       <pre id="sourceText"></pre>
     </section>
     <section id="panel-decrypted" role="tabpanel" aria-labelledby="tab-decrypted" hidden>
       <div class="toolbar">
         <span class="size" id="decryptedSize"></span>
-        <button type="button" class="action" id="copyDecrypted">Copy</button>
-        <button type="button" class="action" id="downloadDecrypted">Download decrypted .eml</button>
+        <button type="button" class="action" id="copyDecrypted">${escapeHtml(L.copy)}</button>
+        <button type="button" class="action" id="downloadDecrypted">${escapeHtml(L.downloadDecryptedEml)}</button>
       </div>
       <pre id="decryptedText"></pre>
     </section>

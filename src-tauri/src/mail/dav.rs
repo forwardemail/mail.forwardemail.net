@@ -387,8 +387,21 @@ impl DavAccount {
                 )
                 .await
                 .is_ok_and(|granted| is_read_only(&granted));
+            let components = match kind {
+                Kind::Calendar => self
+                    .run(
+                        &home.origin,
+                        Components {
+                            href: &collection.href,
+                        },
+                    )
+                    .await
+                    .unwrap_or_default(),
+                Kind::Contacts => Vec::new(),
+            };
             out.push(Collection {
                 read_only,
+                components,
                 name: get("displayname"),
                 color: get("calendar-color"),
                 description: get("calendar-description").or_else(|| get("addressbook-description")),
@@ -825,6 +838,86 @@ impl DavRequest for Privileges<'_> {
     }
 }
 
+/// What a calendar takes: its supported-calendar-component-set, as the
+/// component names. libdav reads a property's text, and this one has none.
+struct Components<'a> {
+    href: &'a str,
+}
+
+/// The component names in a PROPFIND answer for the component set. Empty
+/// when the server did not say.
+fn supported_components(body: &[u8]) -> Vec<String> {
+    let mut reader = quick_xml::Reader::from_reader(body);
+    let mut inside = false;
+    let mut found = Vec::new();
+    loop {
+        use quick_xml::events::Event;
+        match reader.read_event() {
+            Ok(event @ (Event::Start(_) | Event::Empty(_))) => {
+                let opens = matches!(event, Event::Start(_));
+                let (Event::Start(e) | Event::Empty(e)) = event else {
+                    continue;
+                };
+                let name = String::from_utf8_lossy(e.local_name().as_ref()).to_ascii_lowercase();
+                if name == "supported-calendar-component-set" {
+                    inside = opens;
+                } else if inside && name == "comp" {
+                    if let Some(value) = e
+                        .attributes()
+                        .flatten()
+                        .find(|a| a.key.local_name().as_ref() == b"name")
+                        .and_then(|a| String::from_utf8(a.value.into_owned()).ok())
+                    {
+                        found.push(value.trim().to_ascii_uppercase());
+                    }
+                }
+            }
+            Ok(Event::End(e)) if e.local_name().as_ref() == b"supported-calendar-component-set" => {
+                inside = false;
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    found
+}
+
+impl DavRequest for Components<'_> {
+    type Response = Vec<String>;
+    type ParseError = libdav::requests::ParseResponseError;
+    type Error<E> = libdav::dav::WebDavError<E>;
+
+    fn prepare_request(&self, base_url: Uri) -> Result<Request<String>, http::Error> {
+        let mut parts = base_url.into_parts();
+        parts.path_and_query = Some(http::uri::PathAndQuery::try_from(self.href)?);
+        Request::builder()
+            .method(http::Method::from_bytes(b"PROPFIND")?)
+            .uri(Uri::from_parts(parts)?)
+            .header("Depth", "0")
+            .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
+            .body(
+                concat!(
+                    r#"<?xml version="1.0" encoding="utf-8"?>"#,
+                    r#"<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">"#,
+                    r#"<D:prop><C:supported-calendar-component-set/></D:prop></D:propfind>"#
+                )
+                .to_string(),
+            )
+    }
+
+    fn parse_response(
+        &self,
+        parts: &http::response::Parts,
+        body: &[u8],
+    ) -> Result<Vec<String>, Self::ParseError> {
+        if parts.status.is_success() {
+            Ok(supported_components(body))
+        } else {
+            Err(parts.status.into())
+        }
+    }
+}
+
 /// MKCALENDAR (RFC 4791 section 5.3.1), with a name, a colour and events
 /// only. libdav has Extended MKCOL instead; this uses its request trait so it
 /// goes through the same transport and checks.
@@ -900,6 +993,11 @@ pub struct Collection {
     /// it: a calendar someone shared to look at, a subscribed one, a
     /// company address book.
     pub read_only: bool,
+    /// What a calendar takes ("VEVENT", "VTODO"), when the server says
+    /// (supported-calendar-component-set, RFC 4791 section 5.2.3). Empty:
+    /// not said, and so any. iCloud keeps tasks in calendars of their own
+    /// that refuse events.
+    pub components: Vec<String>,
 }
 
 #[derive(Serialize, Debug)]
@@ -1025,6 +1123,10 @@ pub fn was_moved_to(url: &str) -> bool {
         .is_some_and(|at| at.elapsed() < MOVED_FOR)
 }
 
+/// Providers whose calendar and contacts servers send each account on to a
+/// host of its own under the same domain, which asks for the same password.
+const SAME_PROVIDER: &[&str] = &["icloud.com"];
+
 /// Where one account's password may go: only the server the user entered,
 /// and whether that server has asked for it yet.
 #[derive(Clone)]
@@ -1041,12 +1143,28 @@ impl Challenged {
         }
     }
 
+    /// The entered server, or another host of the same provider that it
+    /// hands accounts to (iCloud sends caldav.icloud.com on to the account's
+    /// own p07-caldav.icloud.com). A fixed list: a domain's own hosts are not
+    /// all its owner's (a shared hosting domain), so this is never worked out.
+    fn allows(&self, origin: &Origin) -> bool {
+        if origin == &self.entered {
+            return true;
+        }
+        origin.port == 443
+            && self.entered.port == 443
+            && SAME_PROVIDER.iter().any(|domain| {
+                let within = |host: &str| host == *domain || host.ends_with(&format!(".{domain}"));
+                within(&self.entered.host) && within(&origin.host)
+            })
+    }
+
     fn has(&self, origin: &Origin) -> bool {
-        origin == &self.entered && self.asked.load(std::sync::atomic::Ordering::Relaxed)
+        self.allows(origin) && self.asked.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn add(&self, origin: &Origin) {
-        if origin == &self.entered {
+        if self.allows(origin) {
             self.asked.store(true, std::sync::atomic::Ordering::Relaxed);
         }
     }
@@ -1103,7 +1221,7 @@ async fn send_signed_in(
     if parts.status != StatusCode::UNAUTHORIZED {
         return Ok((parts, body));
     }
-    if origin != &challenged.entered {
+    if !challenged.allows(origin) {
         let path = again.uri().path();
         let url = format!(
             "https://{}{}",
@@ -1714,6 +1832,34 @@ mod tests {
         // Another host asking does not make it one the password goes to.
         challenged.add(&elsewhere);
         assert!(!challenged.has(&elsewhere));
+    }
+
+    #[test]
+    fn reads_what_a_calendar_takes() {
+        let body = br#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>/cal/tasks/</d:href><d:propstat><d:prop><c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#;
+        assert_eq!(supported_components(body), vec!["VTODO".to_string()]);
+        let both = br#"<m xmlns:c="urn:ietf:params:xml:ns:caldav"><c:supported-calendar-component-set><c:comp name="vevent"/><c:comp name="VTODO"></c:comp></c:supported-calendar-component-set><c:comp name="VJOURNAL"/></m>"#;
+        assert_eq!(
+            supported_components(both),
+            vec!["VEVENT".to_string(), "VTODO".to_string()]
+        );
+        assert!(supported_components(b"<m/>").is_empty());
+    }
+
+    // iCloud hands each account on to a server of its own under icloud.com;
+    // only that fixed provider list is followed, never a look-alike.
+    #[test]
+    fn icloud_hands_the_account_on_within_icloud_com() {
+        let origin = |host: &str| Origin {
+            host: host.into(),
+            port: 443,
+        };
+        let challenged = Challenged::new(origin("caldav.icloud.com"));
+        assert!(challenged.allows(&origin("p07-caldav.icloud.com")));
+        assert!(!challenged.allows(&origin("icloud.com.example")));
+        assert!(!challenged.allows(&origin("evilicloud.com")));
+        let other = Challenged::new(origin("dav.example.com"));
+        assert!(!other.allows(&origin("p07-caldav.icloud.com")));
     }
 
     #[test]

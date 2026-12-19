@@ -16,8 +16,11 @@
  * stacking toasts.
  */
 
+import { i18n } from './i18n';
+
 export const RUNTIME_ERROR_TOAST_INTERVAL_MS = 30_000;
 
+// In English; the toast shows ui.messages.runtimeError.toast, its translation.
 export const RUNTIME_ERROR_TOAST_MESSAGE =
   'Something went wrong. Details were saved to Diagnostics in Settings.';
 
@@ -106,7 +109,7 @@ export function installRuntimeErrorNotifier(
     if (t - lastToastAt < intervalMs) return;
     lastToastAt = t;
     try {
-      toasts.show!(RUNTIME_ERROR_TOAST_MESSAGE, 'error');
+      toasts.show!(i18n.t('ui.messages.runtimeError.toast'), 'error');
     } catch {
       // A failing toast host must not become a second error.
     }

@@ -153,6 +153,11 @@ export class ForwardEmailBackend implements MailBackend {
     );
   }
 
+  /** A message's source byte for byte, as the server streams it (no JSON). */
+  async sourceBytes(id: MessageId): Promise<Uint8Array> {
+    return this.requestMessage(id, { eml: true, responseAs: 'bytes' });
+  }
+
   async listFolders(): Promise<ServerRecord[]> {
     const authHeader = this.requireAuth();
     const res = await Remote.request(

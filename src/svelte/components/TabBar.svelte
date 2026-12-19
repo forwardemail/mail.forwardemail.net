@@ -12,6 +12,7 @@
     closeTabsToRight,
   } from '../../stores/tabStore';
   import type { Tab } from '../../stores/tabStore';
+  import { t } from '../../utils/i18n';
 
   let contextMenu: { x: number; y: number; tabId: string } | null = $state(null);
 
@@ -107,7 +108,7 @@
             class="inline-flex items-center justify-center h-4 w-4 rounded-sm opacity-0 group-hover:opacity-100 hover:bg-muted-foreground/20 transition-opacity shrink-0"
             role="button"
             tabindex="-1"
-            aria-label="Close tab"
+            aria-label={$t('ui.mail.tabBar.closeTabLabel')}
             onclick={(e) => handleTabClose(e, tab.id)}
           >
             <X class="h-3 w-3" />
@@ -132,7 +133,7 @@
         class="fixed z-50 min-w-[160px] border border-border bg-popover p-1 shadow-md text-sm"
         style="left: {contextMenu.x}px; top: {contextMenu.y}px;"
         role="menu"
-        aria-label="Tab actions"
+        aria-label={$t('ui.mail.tabBar.tabActions')}
       >
         <button
           type="button"
@@ -140,7 +141,7 @@
           role="menuitem"
           onclick={() => handleContextAction('close')}
         >
-          Close Tab
+          {$t('ui.mail.tabBar.closeTab')}
         </button>
         <button
           type="button"
@@ -148,7 +149,7 @@
           role="menuitem"
           onclick={() => handleContextAction('close-others')}
         >
-          Close Other Tabs
+          {$t('ui.mail.tabBar.closeOthers')}
         </button>
         <button
           type="button"
@@ -156,7 +157,7 @@
           role="menuitem"
           onclick={() => handleContextAction('close-right')}
         >
-          Close Tabs to the Right
+          {$t('ui.mail.tabBar.closeRight')}
         </button>
       </div>
     </div>

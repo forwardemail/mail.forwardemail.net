@@ -724,8 +724,12 @@ the account connects, as for any saved account.
 
 ### OAuth
 
-Gmail and Microsoft 365 take no password over IMAP. The user signs in on the
-provider's own page, in their own browser, and the app is handed tokens.
+Only where a provider takes no password does the app use its sign-in page:
+Outlook.com and Microsoft 365 mail, and Google's calendar (and, with it, its
+contacts). Gmail mail signs in with an app password over IMAP and SMTP like
+any other provider, and the app never asks Google for `https://mail.google.com/`.
+The user signs in on the provider's own page, in their own browser, and the
+app is handed tokens.
 
 - **Flow.** Authorization code with PKCE for an app that cannot keep a secret
   (RFC 8252). The engine listens on a port on `127.0.0.1` that the system
@@ -738,9 +742,10 @@ provider's own page, in their own browser, and the app is handed tokens.
 - **Client ids.** Read at build time from `FE_GOOGLE_OAUTH_CLIENT_ID`,
   `FE_GOOGLE_OAUTH_CLIENT_SECRET` and `FE_MICROSOFT_OAUTH_CLIENT_ID`. A
   provider without an id is not offered, so a build without them shows no
-  sign-in buttons. The ids have to be registered by Forward Email. Google's
-  `https://mail.google.com/` is a restricted scope: use beyond test users
-  needs Google's verification and security assessment.
+  sign-in buttons. The ids have to be registered by Forward Email. The Google
+  client asks only for `openid`, `email`, calendar and CardDAV (sensitive
+  scopes: Google's verification, no yearly security assessment). Mail scopes
+  are added only for Microsoft (`added_scope` in `oauth.rs`).
 - **Tokens.** The refresh token is saved on the account record, where a
   password would be (`oauth: { provider, refreshToken }`). The access token
   is kept in memory only, renewed shortly before it runs out, and dropped
@@ -1256,23 +1261,29 @@ scheduling (RFC 6638) is not something every server does.
 - A home with no address book (a new Radicale account) gets one named
   "Contacts" the first time Contacts is opened (`dav_create_address_book`,
   Extended MKCOL), as other clients do.
-- OAuth: Google has CalDAV and CardDAV behind separate scopes
-  (`https://www.googleapis.com/auth/calendar`, `.../carddav`). They are
-  asked for only when the user turns Calendar or Contacts on (incremental
-  consent, `include_granted_scopes=true`), never at mail sign-in, so a
-  mail-only user sees the smallest consent screen. Built in the engine:
-  `oauth_sign_in` takes `access: ["calendar", "contacts"]`, from a fixed
-  list (`added_scope` in `oauth.rs`), and refuses them for Microsoft. Not
-  built: the screens that ask, and handing `dav-account.ts` the access
-  token (`dav.rs` already signs requests with one, `auth: "bearer"`) and
-  renewing it as for IMAP. Google has no `.well-known` discovery for these,
-  so its fixed addresses are used
-  (`https://apidata.googleusercontent.com/caldav/v2/{email}/user`, and the
-  CardDAV one in `providers.ts`). Both are sensitive scopes, not restricted
-  ones: review with a justification and a demo video, no security
-  assessment. Declare them in the same Google verification submission as
-  `https://mail.google.com/` (docs/SECRETS.md has the setup). Workspace
-  admins can still block these scopes.
+- OAuth: Google's calendar takes no app password, only its own sign-in
+  page; CalDAV and CardDAV are behind their own scopes
+  (`https://www.googleapis.com/auth/calendar`, `.../carddav`), from a fixed
+  list in the engine (`added_scope` in `oauth.rs`, refused for Microsoft).
+  - Signing in with Google asks for mail, calendar and contacts in one
+    consent (`davAccessFor` in `oauth.ts`); each can be unticked there.
+    `finishAccountSetup` then signs in to both with the same grant.
+  - An account on Gmail with an app password gets "Sign in with Google" on
+    the Calendar and Contacts rows of Settings → Servers
+    (`connectDavOverOAuth` in `account-setup.ts`), which asks for those two
+    only (`include_granted_scopes=true`). The address that signs in must be
+    the account's own.
+  - Saved as `auth: 'bearer'` with no password (`dav-account.ts`); the
+    grant is `davOAuth` on the account record, or the mail `oauth` one. The
+    access token is fetched when the server is opened (`dav-engine.ts`),
+    kept in memory, and renewed when a server refuses it (the handle is
+    opened again once).
+  - Google has no `.well-known` discovery for these, so its fixed addresses
+    are used (`DAV_OVER_OAUTH` in `oauth.ts`). Not yet run against Google:
+    it needs the client id registered (docs/SECRETS.md has the setup, with
+    the CalDAV and CardDAV APIs to enable). Both are sensitive scopes, not
+    restricted ones: review with a justification and a demo video, no
+    security assessment. Workspace admins can still block them.
 - Microsoft 365 and Outlook.com have no CalDAV or CardDAV at all (Graph
   only), so those accounts keep Calendar and Contacts hidden. A Graph
   calendar and contacts backend would be a third implementation of

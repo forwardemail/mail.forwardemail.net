@@ -32,6 +32,7 @@
   import { closeSmtpAccount, testSmtpSettings } from '../../backends/smtp-engine';
   import { imapSignInErrorText } from '../../backends/imap-errors';
   import { mailEngineAvailable, mailEngineEnabled } from '../../backends/engine-bridge';
+  import { i18n, t } from '../../utils/i18n';
 
   interface Props {
     account: string;
@@ -175,7 +176,7 @@
   const check = async (): Promise<SmtpSettings | null> => {
     const settings = formSettings();
     if (!settings) {
-      error = 'Enter the server name, port, username and password.';
+      error = i18n.t('ui.account.outgoing.errorMissing');
       return null;
     }
     refusedCert = '';
@@ -215,7 +216,7 @@
       const settings = await check();
       if (!settings) return;
       if (!saveSmtpSettings(account, settings)) {
-        error = 'The settings could not be saved. Unlock the app and try again.';
+        error = i18n.t('ui.account.server.saveFailed');
         return;
       }
       // The engine still holds the old server under this account's handle.
@@ -223,7 +224,7 @@
       saved = settings;
       editing = bare;
       password = '';
-      onToast?.(`${account} now sends through ${settings.host}`, 'success');
+      onToast?.(i18n.t('ui.account.outgoing.saved', { account, host: settings.host }), 'success');
       onDone?.();
     } finally {
       busy = '';
@@ -232,8 +233,8 @@
 
   const removeConsequence = $derived(
     incoming
-      ? `${account} will not be able to send mail until another one is added.`
-      : `${account} will send through Forward Email again.`,
+      ? $t('ui.account.outgoing.removeConsequenceImap', { account })
+      : $t('ui.account.outgoing.removeConsequence', { account }),
   );
 
   const remove = () => {
@@ -242,14 +243,14 @@
 
   const removeConfirmed = async () => {
     if (!saveSmtpSettings(account, null)) {
-      onToast?.('The settings could not be changed. Unlock the app and try again.', 'error');
+      onToast?.(i18n.t('ui.account.server.changeFailed'), 'error');
       return;
     }
     await closeSmtpAccount(account);
     saved = null;
     editing = bare;
     fillForm();
-    onToast?.('Outgoing server removed', 'success');
+    onToast?.(i18n.t('ui.account.outgoing.removed'), 'success');
     onDone?.();
   };
 </script>
@@ -263,7 +264,10 @@
       <div class="min-w-0">
         <p class="truncate font-mono text-sm">{saved.host}:{saved.port}</p>
         <p class="truncate text-sm text-muted-foreground">
-          {saved.security === 'tls' ? 'SSL/TLS' : 'STARTTLS'}, signed in as {saved.username}
+          {$t('ui.account.outgoing.savedSummary', {
+            security: saved.security === 'tls' ? 'SSL/TLS' : 'STARTTLS',
+            username: saved.username,
+          })}
         </p>
       </div>
       <!-- Set by the provider's sign-in. There is no password to change. -->
@@ -275,9 +279,9 @@
             editing = true;
           }}
         >
-          Change
+          {$t('common.change')}
         </Button>
-        <Button variant="ghost" onclick={remove}>Remove</Button>
+        <Button variant="ghost" onclick={remove}>{$t('ui.account.server.remove')}</Button>
       </div>
     </div>
   {:else if editing || incoming}
@@ -289,7 +293,7 @@
       }}
     >
       <div class="space-y-1.5">
-        <Label for="smtp-host">SMTP server</Label>
+        <Label for="smtp-host">{$t('ui.account.outgoing.smtpServer')}</Label>
         <Input
           id="smtp-host"
           placeholder="smtp.example.com"
@@ -306,7 +310,7 @@
       </div>
       <div class="grid grid-cols-2 gap-3">
         <div class="space-y-1.5">
-          <Label for="smtp-security">Security</Label>
+          <Label for="smtp-security">{$t('ui.account.server.security')}</Label>
           <select
             id="smtp-security"
             class="w-full h-9 border border-input bg-surface-sunken pl-3 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
@@ -318,7 +322,7 @@
           </select>
         </div>
         <div class="space-y-1.5">
-          <Label for="smtp-port">Port</Label>
+          <Label for="smtp-port">{$t('login.port')}</Label>
           <Input
             id="smtp-port"
             inputmode="numeric"
@@ -330,7 +334,7 @@
         </div>
       </div>
       <div class="space-y-1.5">
-        <Label for="smtp-username">Username</Label>
+        <Label for="smtp-username">{$t('ui.account.server.username')}</Label>
         <Input
           id="smtp-username"
           placeholder={account}
@@ -342,15 +346,15 @@
         />
       </div>
       <div class="space-y-1.5">
-        <Label for="smtp-password">Password</Label>
+        <Label for="smtp-password">{$t('login.password')}</Label>
         <Input
           id="smtp-password"
           type="password"
           autocomplete="off"
           placeholder={saved
-            ? 'Leave empty to keep the saved password'
+            ? $t('ui.account.server.keepPassword')
             : incoming
-              ? 'Leave empty to use the incoming mail password'
+              ? $t('ui.account.server.useIncomingPassword')
               : ''}
           bind:value={password}
           oninput={() => (tested = false)}
@@ -361,8 +365,7 @@
         {#if refusedCert}
           <div class="space-y-2 text-sm" data-testid="smtp-cert-problem">
             <p class="text-muted-foreground">
-              Only trust it if this fingerprint matches the one the server shows. The app will then
-              accept this certificate, and no other, for this server.
+              {$t('ui.account.server.certHelp')}
             </p>
             <code class="block break-all rounded bg-muted p-2 font-mono text-xs">
               SHA-256 {refusedCert}
@@ -374,12 +377,14 @@
               disabled={busy !== ''}
               onclick={trustRefused}
             >
-              Trust this certificate
+              {$t('ui.account.server.trustCert')}
             </Button>
           </div>
         {/if}
       {:else if tested}
-        <p class="text-sm text-muted-foreground" role="status">The server accepted the sign-in.</p>
+        <p class="text-sm text-muted-foreground" role="status">
+          {$t('ui.account.server.accepted')}
+        </p>
       {/if}
       <div class="flex flex-wrap gap-2">
         {#if editing}
@@ -393,18 +398,18 @@
               onDone?.();
             }}
           >
-            Cancel
+            {$t('common.cancel')}
           </Button>
         {/if}
         <Button type="button" variant="outline" disabled={busy !== ''} onclick={test}>
-          {busy === 'test' ? 'Testing…' : 'Test'}
+          {busy === 'test' ? $t('ui.account.server.testing') : $t('ui.account.server.test')}
         </Button>
         <Button type="submit" disabled={busy !== '' || !host.trim()}>
-          {busy === 'save' ? 'Checking…' : 'Save'}
+          {busy === 'save' ? $t('common.checking') : $t('ui.account.server.save')}
         </Button>
         {#if bare && saved && saved.auth !== 'xoauth2'}
           <Button type="button" variant="ghost" disabled={busy !== ''} onclick={remove}>
-            Remove
+            {$t('ui.account.server.remove')}
           </Button>
         {/if}
       </div>
@@ -418,14 +423,12 @@
         editing = true;
       }}
     >
-      Add an SMTP server
+      {$t('ui.account.outgoing.add')}
     </Button>
   {/if}
 
   <p class="text-sm text-muted-foreground">
-    The settings are checked when you save them and kept on this device only, protected by App Lock.
-    Mail sent through your own server is not scheduled on a server, so a scheduled message goes out
-    only while this app is open.
+    {$t('ui.account.outgoing.help')}
   </p>
 {/snippet}
 
@@ -436,12 +439,12 @@
 {:else if allowed}
   <Card.Root data-testid="outgoing-server">
     <Card.Header>
-      <Card.Title>Outgoing server</Card.Title>
+      <Card.Title>{$t('ui.account.outgoing.title')}</Card.Title>
       <Card.Description>
         {#if incoming}
-          {account} is on a custom IMAP server, so it needs an SMTP server to send mail.
+          {$t('ui.account.outgoing.descriptionImap', { account })}
         {:else}
-          {account} sends through Forward Email. Add an SMTP server to send through it instead.
+          {$t('ui.account.outgoing.description', { account })}
         {/if}
       </Card.Description>
     </Card.Header>
@@ -453,7 +456,7 @@
 
 <ConfirmRemoveDialog
   bind:open={confirmingRemove}
-  title="Remove the outgoing server?"
+  title={$t('ui.account.outgoing.removeTitle')}
   consequence={removeConsequence}
   onConfirm={() => void removeConfirmed()}
 />

@@ -6,6 +6,7 @@
  * opened again after a restart, and after Rust forgets it.
  */
 
+import { i18n } from '../utils/i18n';
 import { writable } from 'svelte/store';
 import {
   invokeAskingForLocal,
@@ -83,7 +84,7 @@ function handleFor(account: string): Promise<string> {
     const imap = imapSettingsFor(account);
     if (!imap) {
       return Promise.reject(
-        new MailEngineError('auth', 'This account has no saved server settings'),
+        new MailEngineError('auth', i18n.t('ui.utils.backends.noSavedSettings')),
       );
     }
     const refused = refusals.get(key);

@@ -17,7 +17,12 @@
     signInWithImap,
     signInWithOAuth,
   } from '../utils/alias-sign-in';
-  import { listOAuthProviders, OAUTH_SERVERS, type OAuthProvider } from '../backends/oauth';
+  import {
+    listOAuthProviders,
+    mailOAuthProviders,
+    OAUTH_SERVERS,
+    type OAuthProvider,
+  } from '../backends/oauth';
   import {
     opaqueFrameSupportConfirmed,
     probeOpaqueFrameSupport,
@@ -196,7 +201,8 @@
         // the form does not stay closed until the app is opened again.
         if (!supported) await opaqueFrameSupportConfirmed();
         customServerAllowed = true;
-        oauthProviders = await listOAuthProviders();
+        // Mail signs in with a password wherever the provider allows one.
+        oauthProviders = mailOAuthProviders(await listOAuthProviders());
       })
       .catch(() => {
         customServerAllowed = false;
@@ -209,7 +215,10 @@
     submitError = '';
     submitErrorAdditional = '';
     try {
-      await signInWithOAuth(provider, { staySignedIn: signMe });
+      const address = await signInWithOAuth(provider, { staySignedIn: signMe });
+      // The calendar and contacts asked for with the mail (Google's), in the
+      // background, as after any other sign-in.
+      void finishAccountSetup(address);
       onSuccess?.('/mailbox');
     } catch (error) {
       submitError = imapSignInErrorText(error);
@@ -264,14 +273,13 @@
       if (found.signInWith) {
         const label = OAUTH_SERVERS[found.signInWith].label;
         lookupHint = oauthProviders.includes(found.signInWith)
-          ? `${label} signs in through its own page. Use "Sign in with ${label}" below.`
-          : `${label} usually refuses your normal password here. Use an app password if your account has one.`;
+          ? i18n.t('ui.mail.login.oauthHint', { provider: label })
+          : i18n.t('ui.mail.login.appPasswordHint', { provider: label });
       }
       return true;
     } catch (error) {
       // The engine's own words: not a full address, or too many lookups.
-      lookupNote =
-        (error as Error)?.message || 'The lookup could not be run. Enter your server below.';
+      lookupNote = (error as Error)?.message || i18n.t('ui.mail.login.lookupFailed');
       return false;
     } finally {
       lookupBusy = false;
@@ -351,8 +359,7 @@
     // again, or another provider's server entered by hand.
     if (found === 'unknown') {
       routeUnknown = true;
-      submitError =
-        'Could not check where this address is hosted. Check your connection and try again.';
+      submitError = i18n.t('ui.mail.login.routeUnknown');
       return;
     }
     route = found;
@@ -784,7 +791,7 @@
   <Card.Root class="w-[92%] max-w-[480px]">
     <Card.Header class="items-center text-center">
       <div class="flex justify-center mb-4" aria-hidden="true">
-        <img src="/icons/favicon.svg" alt="Forward Email logo" class="h-20 w-20" />
+        <img src="/icons/favicon.svg" alt={$t('ui.mail.login.logoAlt')} class="h-20 w-20" />
       </div>
       <Card.Title class="text-3xl font-bold">
         {customServer ? $t('login.titleCustom') : 'Forward Email'}

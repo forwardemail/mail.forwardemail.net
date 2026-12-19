@@ -27,6 +27,7 @@
 
 import { rrulestr, type RRule, type RRuleSet } from 'rrule';
 import { zoneOffsetMinutes } from './ical-datetime';
+import { i18n } from './i18n';
 
 const debug = (...args: unknown[]) => {
   try {
@@ -1052,55 +1053,49 @@ export function parseRrule(event: Record<string, unknown> | undefined): Recurren
  * what they've configured. Built from the spec rather than rrule.toText
  * so we don't need to round-trip through rrule.js for live preview.
  */
-export function describeRecurrenceSpec(spec: RecurrenceSpec, dtstart: Date | null): string {
+export function describeRecurrenceSpec(
+  spec: RecurrenceSpec,
+  dtstart: Date | null,
+  // `$t` from a component, so the text follows a change of language.
+  translate: (key: string, params?: Record<string, unknown>) => string = (key, params) =>
+    i18n.t(key, params),
+): string {
+  const tr = (key: string, params?: Record<string, unknown>) =>
+    translate(`ui.utils.recurrence.${key}`, params);
   if (spec.mode === 'none') return '';
-  if (spec.mode === 'custom') return 'Custom recurrence';
+  if (spec.mode === 'custom') return tr('custom');
 
   const interval = Math.max(1, Math.floor(Number(spec.interval) || 1));
   const unit =
     spec.mode === 'daily'
-      ? interval === 1
-        ? 'day'
-        : 'days'
+      ? 'Day'
       : spec.mode === 'weekly'
-        ? interval === 1
-          ? 'week'
-          : 'weeks'
+        ? 'Week'
         : spec.mode === 'monthly'
-          ? interval === 1
-            ? 'month'
-            : 'months'
-          : interval === 1
-            ? 'year'
-            : 'years';
+          ? 'Month'
+          : 'Year';
 
-  const head = interval === 1 ? `Every ${unit}` : `Every ${interval} ${unit}`;
+  let text = interval === 1 ? tr(`every${unit}`) : tr(`everyMany${unit}s`, { count: interval });
 
-  let suffix = '';
   if (spec.mode === 'weekly') {
-    const tokenToFull: Record<string, string> = {
-      SU: 'Sunday',
-      MO: 'Monday',
-      TU: 'Tuesday',
-      WE: 'Wednesday',
-      TH: 'Thursday',
-      FR: 'Friday',
-      SA: 'Saturday',
-    };
     const days = spec.byday.length > 0 ? spec.byday : dtstart ? [jsDayToRfcWeekday(dtstart)] : [];
     if (days.length > 0) {
-      suffix = ` on ${days.map((d) => tokenToFull[d]).join(', ')}`;
+      text = tr('onDays', {
+        rule: text,
+        days: days
+          .map((d) => tr(`weekdays.${d}`))
+          .reduce((first, next) => tr('dayJoin', { first, next })),
+      });
     }
   }
 
-  let tail = '';
   if (spec.ends === 'after' && spec.count > 0) {
-    tail = `, ${spec.count} time${spec.count === 1 ? '' : 's'}`;
+    text = tr(spec.count === 1 ? 'oneTime' : 'manyTimes', { rule: text, count: spec.count });
   } else if (spec.ends === 'on' && spec.until) {
-    tail = `, until ${spec.until}`;
+    text = tr('until', { rule: text, date: spec.until });
   }
 
-  return `${head}${suffix}${tail}`;
+  return text;
 }
 
 // ── Per-instance edits ─────────────────────────────────────────────────────

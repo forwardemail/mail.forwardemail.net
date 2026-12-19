@@ -25,6 +25,7 @@ import {
   generateLabels,
 } from './demo-data';
 import { Local, Accounts } from './storage';
+import { i18n } from './i18n';
 import { shouldHidePurchaseLinks } from './store-policy.js';
 
 // ── State ─────────────────────────────────────────────────────────────────
@@ -44,8 +45,8 @@ const SIGN_UP_URL = 'https://forwardemail.net';
 // not point to sign-up outside the store, so they ask people to sign in.
 function nextStep() {
   return shouldHidePurchaseLinks()
-    ? 'Sign in with your Forward Email account to make changes.'
-    : 'Create an account to make changes.';
+    ? i18n.t('ui.messages.demo.signInToChange')
+    : i18n.t('ui.messages.demo.createAccountToChange');
 }
 
 // Actions that are read-only and should return fake data
@@ -160,12 +161,17 @@ export function showDemoBlockedToast(actionLabel) {
   }
 
   const hideSignUp = shouldHidePurchaseLinks();
-  const label = `${actionLabel || 'This action'} isn’t available in the demo. ${nextStep()}`;
+  const label = i18n.t('ui.messages.demo.notAvailable', {
+    action: actionLabel || i18n.t('ui.messages.demo.thisAction'),
+    next: nextStep(),
+  });
 
   _toasts.show(label, 'warning', {
     duration: 12000,
     action: {
-      label: hideSignUp ? 'Sign In' : 'Create Account',
+      label: hideSignUp
+        ? i18n.t('ui.messages.demo.signIn')
+        : i18n.t('ui.messages.demo.createAccount'),
       callback: () => {
         exitDemoAndRedirect();
       },
@@ -255,7 +261,7 @@ export function exitDemoAndRedirect({ openSignUp = !shouldHidePurchaseLinks() } 
  * and show nothing more: the toast was the feedback.
  */
 export function demoBlockedError() {
-  const err = new Error('This action is not available in the demo');
+  const err = new Error(i18n.t('ui.utils.demoMode.notAvailable'));
   err.name = 'DemoBlockedError';
   err.code = 'DEMO_ACTION_BLOCKED';
   err.isDemo = true;
@@ -346,7 +352,7 @@ export function interceptDemoRequest(action, params = {}, options = {}) {
       // specific user action (for example delete-to-trash or archive) can
       // provide a demo-only label in request options; Remote does not forward
       // this option to the network transport outside demo mode.
-      showDemoBlockedToast(options?.demoAction || 'Move');
+      showDemoBlockedToast(options?.demoAction || i18n.t('actions.move'));
       return { handled: true, result: { ok: false, demo: true, blocked: true } };
     }
     return { handled: true, result: { ok: true, demo: true } };
@@ -517,28 +523,31 @@ function recomputeFolderCounts(folders) {
   });
 }
 
+// The actions a blocked request names, by API action; their words are under
+// ui.messages.demo.actions.
+const FRIENDLY_ACTIONS = new Set([
+  'Emails',
+  'EmailCancel',
+  'FolderCreate',
+  'FolderUpdate',
+  'FolderDelete',
+  'MessageCreate',
+  'MessageUpdate',
+  'MessageDelete',
+  'ContactsCreate',
+  'ContactsUpdate',
+  'ContactsDelete',
+  'CalendarCreate',
+  'CalendarUpdate',
+  'CalendarDelete',
+  'CalendarEventCreate',
+  'CalendarEventUpdate',
+  'CalendarEventDelete',
+  'LabelsCreate',
+  'LabelsUpdate',
+  'AccountUpdate',
+]);
+
 function getFriendlyActionName(action) {
-  const names = {
-    Emails: 'Send email',
-    EmailCancel: 'Cancel email',
-    FolderCreate: 'Create folder',
-    FolderUpdate: 'Update folder',
-    FolderDelete: 'Delete folder',
-    MessageCreate: 'Save draft',
-    MessageUpdate: 'Update message',
-    MessageDelete: 'Delete message',
-    ContactsCreate: 'Create contact',
-    ContactsUpdate: 'Update contact',
-    ContactsDelete: 'Delete contact',
-    CalendarCreate: 'Create calendar',
-    CalendarUpdate: 'Update calendar',
-    CalendarDelete: 'Delete calendar',
-    CalendarEventCreate: 'Create event',
-    CalendarEventUpdate: 'Update event',
-    CalendarEventDelete: 'Delete event',
-    LabelsCreate: 'Create label',
-    LabelsUpdate: 'Update label',
-    AccountUpdate: 'Update account',
-  };
-  return names[action] || action;
+  return FRIENDLY_ACTIONS.has(action) ? i18n.t(`ui.messages.demo.actions.${action}`) : action;
 }

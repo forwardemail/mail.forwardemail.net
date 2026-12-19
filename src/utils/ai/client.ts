@@ -10,6 +10,7 @@
  * message. Nothing here logs.
  */
 import { exponentialBackoff } from '../backoff.js';
+import { i18n } from '../i18n';
 import { isLoopbackUrl, type AiApi, type AiAuth } from './providers';
 
 export interface AiEndpoint {
@@ -75,6 +76,10 @@ export type AiErrorCode =
   | 'bad_request'
   | 'bad_response';
 
+/** Text for the person using the app, in the interface language (ui.utils.ai). */
+export const aiText = (key: string, params?: Record<string, unknown>): string =>
+  i18n.t(`ui.utils.ai.${key}`, params);
+
 /** An error whose message is written for the person using the app. */
 export class AiError extends Error {
   code: AiErrorCode;
@@ -133,27 +138,21 @@ export function endpointUrl(baseUrl: string, path: string): string {
   const base = String(baseUrl || '')
     .trim()
     .replace(/\/+$/, '');
-  if (!base) throw new AiError('not_configured', 'Enter the base URL of the AI provider.');
+  if (!base) throw new AiError('not_configured', aiText('errors.enterBaseUrl'));
   let url: URL;
   try {
     url = new URL(base);
   } catch {
     throw new AiError(
       'bad_url',
-      'The base URL is not a web address. It looks like https://api.example.com/v1.',
+      aiText('errors.notWebAddress', { example: 'https://api.example.com/v1' }),
     );
   }
   if (url.username || url.password || url.search || url.hash) {
-    throw new AiError(
-      'bad_url',
-      'The base URL must not contain a sign-in, a "?" or a "#". Put the key in the API key field.',
-    );
+    throw new AiError('bad_url', aiText('errors.urlExtras'));
   }
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopbackUrl(base))) {
-    throw new AiError(
-      'bad_url',
-      'Use an https:// address. Plain http:// only works for a model on this computer (localhost or 127.0.0.1).',
-    );
+    throw new AiError('bad_url', aiText('errors.useHttps'));
   }
   return `${base}${path}`;
 }
@@ -202,44 +201,28 @@ export function errorFromResponse(status: number, body: string, endpoint: AiEndp
   const detail = providerDetail(body, endpoint);
   const said = detail ? ` (${detail})` : '';
   if (status === 401 || status === 403) {
-    return new AiError(
-      'auth',
-      `${host} did not accept the API key. Check the key in Settings > AI Assistant.`,
-      status,
-    );
+    return new AiError('auth', aiText('errors.badKey', { host }), status);
   }
   if (status === 429) {
-    return new AiError(
-      'rate_limit',
-      `${host} is limiting requests or the account is out of credit. Wait a moment and try again.${said}`,
-      status,
-    );
+    return new AiError('rate_limit', aiText('errors.rateLimit', { host, detail: said }), status);
   }
   if (/context|too many tokens|too long|maximum.*tokens/i.test(detail) && status < 500) {
-    return new AiError(
-      'context_length',
-      'That is more text than the model accepts at once. Try a shorter selection.',
-      status,
-    );
+    return new AiError('context_length', aiText('errors.tooLong'), status);
   }
   const unknownModel =
     /model.*(not found|not exist|unknown|invalid)|(unknown|invalid|no such) model/i;
   if ((status === 404 && /model/i.test(detail)) || (status === 400 && unknownModel.test(detail))) {
     return new AiError(
       'model_not_found',
-      `${host} has no model named "${endpoint.model}". Use "Fetch models" in Settings > AI Assistant to pick one.`,
+      aiText('errors.noSuchModel', { host, model: endpoint.model }),
       status,
     );
   }
   if (status === 404) {
-    return new AiError(
-      'not_found',
-      `Nothing answered at that address on ${host}. Check the base URL; it usually ends in /v1.`,
-      status,
-    );
+    return new AiError('not_found', aiText('errors.nothingAnswered', { host }), status);
   }
   if (status === 408 || status === 504) {
-    return new AiError('timeout', `${host} took too long to answer. Try again.`, status);
+    return new AiError('timeout', aiText('errors.timeout', { host }), status);
   }
   // 501 is a refusal, not a passing fault: llama.cpp's server answers it when
   // it was started for embeddings or reranking, or its model has no chat
@@ -258,24 +241,22 @@ export function errorFromResponse(status: number, body: string, endpoint: AiEndp
       status,
     );
   }
-  return new AiError('bad_request', `${host} refused the request (${status}).${said}`, status);
+  return new AiError(
+    'bad_request',
+    aiText('errors.refused', { host, status, detail: said }),
+    status,
+  );
 }
 
 function networkError(endpoint: AiEndpoint): AiError {
   const host = hostOf(endpoint.baseUrl);
   if (isLoopbackUrl(endpoint.baseUrl)) {
-    return new AiError(
-      'network',
-      `Could not reach ${host}. Check that the model server is running, and that it allows requests from this app (CORS): for Ollama set OLLAMA_ORIGINS, for LM Studio turn on "Enable CORS".`,
-    );
+    return new AiError('network', aiText('errors.localUnreachable', { host }));
   }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return new AiError('offline', `You are offline, so ${host} cannot be reached.`);
+    return new AiError('offline', aiText('errors.offline', { host }));
   }
-  return new AiError(
-    'network',
-    `Could not reach ${host}. Check the connection and the base URL. Some providers do not accept requests sent from a browser (CORS).`,
-  );
+  return new AiError('network', aiText('errors.unreachable', { host }));
 }
 
 const defaultSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
@@ -285,7 +266,7 @@ const defaultSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
       'abort',
       () => {
         clearTimeout(timer);
-        reject(new AiError('aborted', 'Cancelled.'));
+        reject(new AiError('aborted', aiText('errors.cancelled')));
       },
       { once: true },
     );
@@ -340,17 +321,14 @@ async function send(
   const failure = (error: unknown): AiError => {
     done();
     if (error instanceof AiError) return error;
-    if (options.signal?.aborted) return new AiError('aborted', 'Cancelled.');
+    if (options.signal?.aborted) return new AiError('aborted', aiText('errors.cancelled'));
     if (timedOut) {
-      return new AiError(
-        'timeout',
-        `${hostOf(endpoint.baseUrl)} took too long to answer. Try again.`,
-      );
+      return new AiError('timeout', aiText('errors.timeout', { host: hostOf(endpoint.baseUrl) }));
     }
     return networkError(endpoint);
   };
 
-  if (options.signal?.aborted) throw new AiError('aborted', 'Cancelled.');
+  if (options.signal?.aborted) throw new AiError('aborted', aiText('errors.cancelled'));
   options.signal?.addEventListener('abort', onAbort, { once: true });
 
   for (let attempt = 0; ; attempt += 1) {
@@ -676,7 +654,7 @@ export async function chat(
   options: AiRequestOptions = {},
 ): Promise<AiResult> {
   if (!endpoint.model) {
-    throw new AiError('not_configured', 'Choose a model in Settings > AI Assistant.');
+    throw new AiError('not_configured', aiText('errors.chooseModel'));
   }
   const anthropic = endpoint.api === 'anthropic';
   const sent = await send(
@@ -710,7 +688,7 @@ export async function chat(
       sent.done();
       throw new AiError(
         'bad_response',
-        `${hostOf(endpoint.baseUrl)} sent an answer this app could not read. Check the base URL and the protocol.`,
+        aiText('errors.unreadableAnswer', { host: hostOf(endpoint.baseUrl) }),
       );
     }
     throw sent.failure(error);
@@ -741,7 +719,7 @@ export async function listModels(
     sent.done();
     throw new AiError(
       'bad_response',
-      `${hostOf(endpoint.baseUrl)} did not send a list of models. Check the base URL.`,
+      aiText('errors.noModelList', { host: hostOf(endpoint.baseUrl) }),
     );
   }
   sent.done();

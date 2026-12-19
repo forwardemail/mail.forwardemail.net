@@ -72,7 +72,7 @@ describe('layout-preview.css', () => {
   // everyone, which is the one thing this file promises not to do.
   const css = readFileSync(resolve(__dirname, '../../src/styles/layout-preview.css'), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/@media[^{]+\{/g, '');
+    .replace(/@(?:media|container)[^{]+\{/g, '');
 
   it('gates every selector on html[data-layout-preview]', () => {
     const selectors = [...css.matchAll(/([^{}]+)\{/g)]

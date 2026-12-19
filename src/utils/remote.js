@@ -271,6 +271,10 @@ export const Remote = {
       if (options.responseAs === 'text') {
         return await response.text();
       }
+      // ...or bytes, where text would damage a message in an 8-bit charset
+      if (options.responseAs === 'bytes') {
+        return new Uint8Array(await response.arrayBuffer());
+      }
 
       // ky automatically parses JSON if content-type is application/json
       // For non-JSON responses, we need to handle differently

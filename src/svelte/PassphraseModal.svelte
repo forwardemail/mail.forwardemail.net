@@ -3,6 +3,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Label } from '$lib/components/ui/label';
+  import { t } from '../utils/i18n';
 
   interface PassphraseResult {
     passphrase: string;
@@ -98,15 +99,14 @@
 <Dialog.Root bind:open={visible} onOpenChange={handleOpenChange}>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
-      <Dialog.Title>{options.title || 'Enter PGP passphrase'}</Dialog.Title>
+      <Dialog.Title>{options.title || $t('ui.account.passphrase.title')}</Dialog.Title>
       {#if keyName}
         <Dialog.Description>
-          Key: <strong>{keyName}</strong>
+          {$t('ui.account.passphrase.keyLabel')} <strong>{keyName}</strong>
         </Dialog.Description>
       {/if}
       <Dialog.Description>
-        {options.description ||
-          'This passphrase unlocks your private key. It is separate from pasting the key itself.'}
+        {options.description || $t('ui.account.passphrase.description')}
       </Dialog.Description>
       {#if options.error}
         <p class="text-sm text-destructive" role="alert">{options.error}</p>
@@ -115,11 +115,13 @@
 
     <div class="grid gap-4 py-4">
       <div class="grid gap-2">
-        <Label for="passphrase">{options.label || 'Passphrase'}</Label>
+        <Label for="passphrase">{options.label || $t('ui.account.passphrase.label')}</Label>
         <Input
           id="passphrase"
           type="password"
-          placeholder={`Enter ${(options.label || 'passphrase').toLowerCase()}`}
+          placeholder={options.label
+            ? $t('ui.account.passphrase.enterLabel', { label: options.label.toLowerCase() })
+            : $t('ui.account.passphrase.placeholder')}
           bind:value={passphrase}
           bind:ref={inputEl}
           onkeydown={(e) => {
@@ -133,14 +135,16 @@
       {#if options.allowRemember !== false}
         <label class="flex items-center gap-2 text-sm text-muted-foreground">
           <input type="checkbox" bind:checked={remember} />
-          Remember this passphrase on this device
+          {$t('ui.account.passphrase.remember')}
         </label>
       {/if}
     </div>
 
     <Dialog.Footer>
-      <Button variant="ghost" onclick={cancel}>Cancel</Button>
-      <Button onclick={submit} disabled={!passphrase}>{options.submitLabel || 'Unlock'}</Button>
+      <Button variant="ghost" onclick={cancel}>{$t('common.cancel')}</Button>
+      <Button onclick={submit} disabled={!passphrase}>
+        {options.submitLabel || $t('ui.account.passphrase.unlock')}
+      </Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

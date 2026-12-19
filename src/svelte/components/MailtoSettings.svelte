@@ -12,6 +12,7 @@
     registerAsMailtoHandler,
     getRegistrationStatus,
   } from '../../utils/mailto-handler.js';
+  import { t } from '../../utils/i18n';
 
   let supported = $state(false);
   /** @type {'default' | 'registered' | 'not_default' | 'declined' | 'unknown'} */
@@ -97,37 +98,36 @@
     <Card.Header>
       <Card.Title class="flex items-center gap-2">
         <Mail class="h-5 w-5" />
-        Default Email App
+        {$t('ui.cards.mailto.title')}
       </Card.Title>
       <Card.Description>
-        Set Forward Email as your default email application for mailto: links.
+        {$t('ui.cards.mailto.description')}
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
       <div class="flex items-center gap-2 text-sm">
         {#if status === 'default'}
           <CheckCircle class="h-4 w-4 text-state-success" />
-          <span class="text-state-success"> Forward Email is set as your default email app. </span>
+          <span class="text-state-success"> {$t('ui.cards.mailto.statusDefault')} </span>
         {:else if status === 'registered'}
           <HelpCircle class="h-4 w-4 text-fg-link" />
           <span class="text-fg-link">
-            Forward Email is listed in Windows Default apps. Choose it for MAILTO to open mailto:
-            links with it.
+            {$t('ui.cards.mailto.statusRegistered')}
           </span>
         {:else if status === 'declined'}
           <AlertCircle class="h-4 w-4 text-state-caution" />
           <span class="text-state-caution">
-            Registration was previously declined. You may need to update your browser settings.
+            {$t('ui.cards.mailto.statusDeclined')}
           </span>
         {:else if status === 'not_default'}
           <AlertCircle class="h-4 w-4 text-muted-foreground" />
           <span class="text-muted-foreground">
-            Another app is currently set as the default email handler.
+            {$t('ui.cards.mailto.statusNotDefault')}
           </span>
         {:else}
           <HelpCircle class="h-4 w-4 text-muted-foreground" />
           <span class="text-muted-foreground">
-            Status unknown. Click below to register or re-register.
+            {$t('ui.cards.mailto.statusUnknown')}
           </span>
         {/if}
       </div>
@@ -148,20 +148,18 @@
         disabled={registering}
       >
         {#if registering}
-          Registering...
+          {$t('ui.cards.mailto.registering')}
         {:else if status === 'default'}
-          Re-register as default
+          {$t('ui.cards.mailto.reregister')}
         {:else if status === 'registered'}
-          Open Windows Default apps
+          {$t('ui.cards.mailto.openWindowsDefaults')}
         {:else}
-          Set as default email app
+          {$t('ui.cards.mailto.setDefault')}
         {/if}
       </Button>
 
       <p class="text-xs text-muted-foreground">
-        When registered, clicking mailto: links on any website will open Forward Email to compose a
-        new message. On Windows the choice is made in Settings &gt; Apps &gt; Default apps &gt;
-        Forward Email, under MAILTO.
+        {$t('ui.cards.mailto.help')}
       </p>
     </Card.Content>
   </Card.Root>

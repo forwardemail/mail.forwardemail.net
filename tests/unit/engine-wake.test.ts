@@ -13,7 +13,11 @@ vi.mock('../../src/utils/platform.js', () => ({
 }));
 
 import { setMailEngineForTests } from '../../src/backends/engine-bridge';
-import { startEngineWakeWatch, stopEngineWakeWatchForTests } from '../../src/backends/engine-wake';
+import {
+  engineResumed,
+  startEngineWakeWatch,
+  stopEngineWakeWatchForTests,
+} from '../../src/backends/engine-wake';
 
 let reconnects: number;
 
@@ -111,6 +115,21 @@ describe('a phone app coming back to the front', () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     show('visible');
     await vi.advanceTimersByTimeAsync(60_000);
+    expect(reconnects).toBe(0);
+  });
+
+  it('starts afresh when the app says it came back after a while away', async () => {
+    startEngineWakeWatch();
+    await vi.advanceTimersByTimeAsync(10_000);
+    // A glance away: the connections are kept.
+    expect(await engineResumed(3_000)).toBe(false);
+    expect(reconnects).toBe(0);
+    expect(await engineResumed(60_000)).toBe(true);
+    expect(reconnects).toBe(1);
+  });
+
+  it('does nothing on resume for an app with no custom-server account', async () => {
+    expect(await engineResumed(60_000)).toBe(false);
     expect(reconnects).toBe(0);
   });
 });

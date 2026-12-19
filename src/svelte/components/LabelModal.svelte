@@ -5,6 +5,7 @@
   import { Label } from '$lib/components/ui/label';
   import * as Alert from '$lib/components/ui/alert';
   import { LABEL_PALETTE, canonicalizeLabelKeyword } from '../../utils/labels.js';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     visible?: boolean;
@@ -40,7 +41,11 @@
   }: Props = $props();
 
   const title = $derived(
-    mode === 'edit' ? 'Edit label' : mode === 'adopt' ? 'Add label to settings' : 'New label',
+    mode === 'edit'
+      ? $t('sidebar.editLabel')
+      : mode === 'adopt'
+        ? $t('ui.mail.labelModal.adoptTitle')
+        : $t('sidebar.newLabel'),
   );
 
   // New labels are tagged on messages with the lowercase keyword (what the
@@ -58,19 +63,20 @@
       <Dialog.Title>{title}</Dialog.Title>
       {#if mode === 'edit' || mode === 'adopt'}
         <Dialog.Description>
-          Keyword: <code class="rounded bg-muted px-1.5 py-0.5 text-sm">{keyword}</code>
+          {$t('ui.mail.labelModal.keyword')}
+          <code class="rounded bg-muted px-1.5 py-0.5 text-sm">{keyword}</code>
           {#if mode === 'adopt'}
             <span class="block mt-1">
-              Messages already carrying this keyword will show the name and color you pick.
+              {$t('ui.mail.labelModal.adoptHint')}
             </span>
           {/if}
         </Dialog.Description>
       {:else if createKeyword}
         <Dialog.Description>
-          Keyword: <code class="rounded bg-muted px-1.5 py-0.5 text-sm">{createKeyword}</code>
+          {$t('ui.mail.labelModal.keyword')}
+          <code class="rounded bg-muted px-1.5 py-0.5 text-sm">{createKeyword}</code>
           <span class="block mt-1">
-            Messages are tagged with this lowercase keyword so the label matches in IMAP clients
-            like Thunderbird. The name can use any capitalization.
+            {$t('ui.mail.labelModal.createHint')}
           </span>
         </Dialog.Description>
       {/if}
@@ -78,18 +84,18 @@
 
     <div class="grid gap-4 py-4">
       <div class="grid gap-2">
-        <Label for="label-name">Name</Label>
+        <Label for="label-name">{$t('ui.mail.labelModal.name')}</Label>
         <Input
           id="label-name"
           type="text"
-          placeholder="Label name"
+          placeholder={$t('ui.mail.labelModal.namePlaceholder')}
           bind:value={name}
           oninput={onClearError}
         />
       </div>
 
       <div class="grid gap-2">
-        <Label>Color</Label>
+        <Label>{$t('ui.mail.labelModal.color')}</Label>
         <div class="label-color-section">
           <div class="label-color-palette">
             {#each palette as swatch}
@@ -107,7 +113,9 @@
             {/each}
           </div>
           <div class="label-custom-color">
-            <span class="text-sm text-muted-foreground font-medium">Custom:</span>
+            <span class="text-sm text-muted-foreground font-medium">
+              {$t('ui.mail.labelModal.custom')}
+            </span>
             <input
               type="color"
               bind:value={color}
@@ -142,12 +150,12 @@
           disabled={saving}
           data-testid="label-modal-delete"
         >
-          Delete
+          {$t('actions.delete')}
         </Button>
       {/if}
-      <Button variant="ghost" onclick={onClose}>Cancel</Button>
+      <Button variant="ghost" onclick={onClose}>{$t('common.cancel')}</Button>
       <Button onclick={onSave} disabled={saving}>
-        {saving ? 'Saving...' : 'Save'}
+        {saving ? $t('ui.mail.labelModal.saving') : $t('ui.mail.labelModal.save')}
       </Button>
     </Dialog.Footer>
   </Dialog.Content>

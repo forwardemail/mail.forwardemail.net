@@ -14,6 +14,8 @@
  * Mirrors the backend (helpers/get-database.js, app/models/mailboxes.js).
  */
 
+import { i18n } from './i18n';
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The backend's default window for Trash and Junk when nothing is configured. */
@@ -67,7 +69,7 @@ export function describeFolderRetention(
       configuredDays: null,
       scaledDays: null,
       effectiveDays: null,
-      text: 'Messages here are kept until you delete them.',
+      text: i18n.t('ui.utils.retention.keptUntilDeleted'),
     };
   }
 
@@ -84,9 +86,12 @@ export function describeFolderRetention(
       configuredDays,
       scaledDays: null,
       effectiveDays: configuredDays,
-      text: `Messages here are deleted automatically after ${configuredDays} ${
-        configuredDays === 1 ? 'day' : 'days'
-      }.`,
+      text: i18n.t(
+        configuredDays === 1
+          ? 'ui.utils.retention.deletedAfterOneDay'
+          : 'ui.utils.retention.deletedAfterDays',
+        { days: configuredDays },
+      ),
     };
   }
 
@@ -98,7 +103,7 @@ export function describeFolderRetention(
       configuredDays,
       scaledDays,
       effectiveDays,
-      text: `Messages here are deleted automatically after ${configuredDays} days. If your storage fills up, they are removed sooner.`,
+      text: i18n.t('ui.utils.retention.deletedAfterDaysOrSooner', { days: configuredDays }),
     };
   }
 
@@ -106,8 +111,9 @@ export function describeFolderRetention(
     configuredDays,
     scaledDays,
     effectiveDays,
-    text: `Messages here are deleted automatically after about ${effectiveDays} ${
-      effectiveDays === 1 ? 'day' : 'days'
-    }. The limit is normally ${configuredDays} days but shortens as your storage fills up.`,
+    text: i18n.t(
+      effectiveDays === 1 ? 'ui.utils.retention.aboutOneDay' : 'ui.utils.retention.aboutDays',
+      { days: effectiveDays, limit: configuredDays },
+    ),
   };
 }

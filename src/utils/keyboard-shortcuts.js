@@ -6,6 +6,7 @@
  */
 
 import hotkeys from 'hotkeys-js';
+import { i18n } from './i18n';
 import { isTauriDesktop } from './platform.js';
 
 const STORAGE_KEY = 'keyboard_shortcuts';
@@ -130,6 +131,27 @@ const DEFAULT_SHORTCUTS = {
   // formatKey() below displays this back as "?".
   'shift+/': { action: 'help', label: 'Show keyboard shortcuts' },
 };
+
+const camelCase = (action) => action.replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
+
+/**
+ * A shortcut's name in the interface language (ui.utils.keyboardShortcuts).
+ * A component passes `$t` so the name follows a change of language. An
+ * action the app does not name keeps the label it has.
+ */
+export function shortcutLabel(shortcut, translate = (key, params) => i18n.t(key, params)) {
+  const action = shortcut?.action || '';
+  const numbered = action.match(/^(account|tab)-(\d+)$/);
+  const known = Object.values({ ...DEFAULT_SHORTCUTS, ...TAB_SHORTCUTS }).some(
+    (definition) => definition.action === action,
+  );
+  if (!known) return shortcut?.label || action;
+  return numbered
+    ? translate(`ui.utils.keyboardShortcuts.actions.${numbered[1]}N`, { n: numbered[2] })
+    : translate(`ui.utils.keyboardShortcuts.actions.${camelCase(action)}`);
+}
+
+const category = (key) => i18n.t(`ui.utils.keyboardShortcuts.categories.${key}`);
 
 // Key presses a shortcut has run for (see bindShortcuts).
 const handledPresses = new WeakSet();
@@ -532,7 +554,7 @@ class KeyboardShortcutManager {
         key: this.formatKey(key),
         originalKey: key,
         action: shortcut.action,
-        label: shortcut.label,
+        label: shortcutLabel(shortcut),
         context: shortcut.context || 'all',
         sequence: shortcut.sequence || false,
       });
@@ -650,7 +672,10 @@ class KeyboardShortcutManager {
     // Check if the new key already exists
     if (normalizedNew !== normalizedOld && this.shortcuts[normalizedNew]) {
       throw new Error(
-        `Shortcut "${normalizedNew}" is already in use for ${this.shortcuts[normalizedNew].label}`,
+        i18n.t('ui.utils.keyboardShortcuts.alreadyInUse', {
+          shortcut: normalizedNew,
+          action: shortcutLabel(this.shortcuts[normalizedNew]),
+        }),
       );
     }
 
@@ -858,16 +883,17 @@ export const keyboardShortcuts = new KeyboardShortcutManager();
 export function showKeyboardShortcutsHelp() {
   const shortcuts = keyboardShortcuts.getShortcutsList();
 
-  // Group by category
-  const grouped = {
-    'Common & Message': [],
-    'Receiving & Navigation': [],
-    'Managing & Tags': [],
-    'Search & Filter': [],
-    Accounts: [],
-    Tabs: [],
-    Other: [],
+  // Group by category, under its name in the interface language
+  const names = {
+    common: category('common'),
+    receiving: category('receiving'),
+    managing: category('managing'),
+    search: category('search'),
+    accounts: category('accounts'),
+    tabs: category('tabs'),
+    other: category('other'),
   };
+  const grouped = Object.fromEntries(Object.values(names).map((name) => [name, []]));
 
   shortcuts.forEach((shortcut) => {
     if (
@@ -882,7 +908,7 @@ export function showKeyboardShortcutsHelp() {
         'print',
       ].includes(shortcut.action)
     ) {
-      grouped['Common & Message'].push(shortcut);
+      grouped[names.common].push(shortcut);
       return;
     }
 
@@ -899,7 +925,7 @@ export function showKeyboardShortcutsHelp() {
         'switch-pane',
       ].includes(shortcut.action)
     ) {
-      grouped['Receiving & Navigation'].push(shortcut);
+      grouped[names.receiving].push(shortcut);
       return;
     }
 
@@ -909,7 +935,7 @@ export function showKeyboardShortcutsHelp() {
       shortcut.action.startsWith('tag-') ||
       shortcut.action === 'clear-tags'
     ) {
-      grouped['Managing & Tags'].push(shortcut);
+      grouped[names.managing].push(shortcut);
       return;
     }
 
@@ -918,21 +944,21 @@ export function showKeyboardShortcutsHelp() {
       shortcut.action.includes('filter') ||
       shortcut.action.includes('find')
     ) {
-      grouped['Search & Filter'].push(shortcut);
+      grouped[names.search].push(shortcut);
       return;
     }
 
     if (shortcut.action.startsWith('account-') || shortcut.action.endsWith('-account')) {
-      grouped['Accounts'].push(shortcut);
+      grouped[names.accounts].push(shortcut);
       return;
     }
 
     if (shortcut.action.includes('tab') || shortcut.action === 'close-tab') {
-      grouped['Tabs'].push(shortcut);
+      grouped[names.tabs].push(shortcut);
       return;
     }
 
-    grouped['Other'].push(shortcut);
+    grouped[names.other].push(shortcut);
   });
 
   // Remove empty groups (e.g., "Tabs" on web/mobile where tab shortcuts aren't registered)

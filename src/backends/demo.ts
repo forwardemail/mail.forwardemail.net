@@ -10,6 +10,7 @@
  * answered by the request interceptor in src/utils/demo-mode.js.
  */
 
+import { i18n } from '../utils/i18n';
 import { demoMail, isDemoMode } from '../utils/demo-mode';
 import { FORWARD_EMAIL_CAPABILITIES } from './capabilities';
 import type {
@@ -60,7 +61,7 @@ export class DemoBackend implements MailBackend {
   }
 
   async deleteMessage(): Promise<void> {
-    demoMail.block('Delete message');
+    demoMail.block(i18n.t('ui.messages.demo.actions.MessageDelete'));
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -82,14 +83,14 @@ export class DemoBackend implements MailBackend {
   }
 
   async createFolder(): Promise<void> {
-    demoMail.block('Create folder');
+    demoMail.block(i18n.t('ui.messages.demo.actions.FolderCreate'));
   }
 
   async renameFolder(): Promise<void> {
-    demoMail.block('Update folder');
+    demoMail.block(i18n.t('ui.messages.demo.actions.FolderUpdate'));
   }
 
   async deleteFolder(): Promise<void> {
-    demoMail.block('Delete folder');
+    demoMail.block(i18n.t('ui.messages.demo.actions.FolderDelete'));
   }
 }

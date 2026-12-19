@@ -10,6 +10,7 @@
  * read them the same way.
  */
 
+import { i18n } from '../utils/i18n';
 import ICAL from 'ical.js';
 import { Remote } from '../utils/remote';
 import { storedDavServerFor } from './dav-account';
@@ -204,10 +205,7 @@ export class DavContacts implements ContactsBackend {
       // this one, so Contacts works the first time it is opened.
       const home = await davHome(this.account, 'contacts');
       if (!home) {
-        throw new MailEngineError(
-          'unsupported',
-          'This server has no address book for this account',
-        );
+        throw new MailEngineError('unsupported', i18n.t('ui.utils.backends.serverNoAddressBook'));
       }
       const first = `${home.endsWith('/') ? home : `${home}/`}contacts/`;
       await davCreateAddressBook(this.account, first, 'Contacts');
@@ -228,7 +226,7 @@ export class DavContacts implements ContactsBackend {
 
   private mustTakeChanges(book: Book): void {
     if (book.readOnly) {
-      throw new MailEngineError('readonly', 'This address book can be read but not changed');
+      throw new MailEngineError('readonly', i18n.t('ui.utils.backends.addressBookReadOnly'));
     }
   }
 

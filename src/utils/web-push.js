@@ -11,6 +11,7 @@
  * Push API or cannot receive pushes, and they have APNs/FCM/UnifiedPush.
  */
 
+import { i18n } from './i18n';
 import { isTauri } from './platform.js';
 import { getUnifiedPushVapidPublicKey } from './unified-push.js';
 
@@ -101,7 +102,7 @@ async function getServiceWorkerRegistration() {
     new Promise((resolve) => setTimeout(() => resolve(null), SERVICE_WORKER_READY_TIMEOUT_MS)),
   ]);
   if (!registration?.pushManager) {
-    throw new Error('The service worker is not active yet. Reload the page and try again.');
+    throw new Error(i18n.t('ui.utils.webPush.serviceWorkerInactive'));
   }
   return registration;
 }
@@ -134,7 +135,7 @@ export function serializeWebPushSubscription(subscription) {
  */
 export async function subscribeWebPush() {
   const vapidPublicKey = getUnifiedPushVapidPublicKey();
-  if (!vapidPublicKey) throw new Error('This build has no Web Push key.');
+  if (!vapidPublicKey) throw new Error(i18n.t('ui.utils.webPush.noKey'));
   const applicationServerKey = base64UrlToBytes(vapidPublicKey);
 
   const registration = await getServiceWorkerRegistration();
@@ -151,7 +152,7 @@ export async function subscribeWebPush() {
   }
 
   const serialized = serializeWebPushSubscription(subscription);
-  if (!serialized) throw new Error('The browser returned an incomplete push subscription.');
+  if (!serialized) throw new Error(i18n.t('ui.utils.webPush.incompleteSubscription'));
   return serialized;
 }
 

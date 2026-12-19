@@ -12,7 +12,7 @@
  */
 import { htmlToPlainText } from '../sanitize.js';
 import { signatureHtml, isSignatureEmpty, type SignatureValue } from '../signature';
-import { AiError, chat, type AiRequestOptions } from './client';
+import { AiError, aiText, chat, type AiRequestOptions } from './client';
 import { markdownToHtml } from './format';
 import { aiEndpoint, aiFeatureOn, loadAiConfig } from './config';
 import { cleanOutput, composeMessages } from './prompts';
@@ -116,14 +116,11 @@ export async function draftReplyWithAi(
   deps: ReplyDraftDeps,
 ): Promise<{ draftId: string; existing: boolean }> {
   if (!aiFeatureOn(account, 'autoDraft')) {
-    throw new AiError(
-      'not_configured',
-      'Turn on "Draft a reply to the open message" in Settings > AI Assistant.',
-    );
+    throw new AiError('not_configured', aiText('errors.turnOnAutoDraft'));
   }
   const prefill = deps.prefill(message);
   const messageKey = prefill.inReplyTo || String(prefill.replyToMessageId || '');
-  if (!messageKey) throw new AiError('empty', 'This message cannot be replied to.');
+  if (!messageKey) throw new AiError('empty', aiText('errors.cannotReply'));
   const id = replyDraftId(account, messageKey);
   const existing = async () =>
     findReplyDraft(await deps.listDrafts(account), {
@@ -142,14 +139,11 @@ export async function draftReplyWithAi(
   const work = (async () => {
     const html = await deps.body(message);
     if (locked || html.includes(PGP_ARMOR)) {
-      throw new AiError(
-        'encrypted',
-        'This message is still encrypted. Decrypt it first; the assistant only reads what you have decrypted.',
-      );
+      throw new AiError('encrypted', aiText('errors.stillEncrypted'));
     }
     const original = htmlToPlainText(html).trim() || String(message.snippet || '').trim();
     if (!original) {
-      throw new AiError('empty', 'This message has no text to answer yet. Wait for it to load.');
+      throw new AiError('empty', aiText('errors.noTextYet'));
     }
     const config = loadAiConfig(account);
     const result = await chat(
@@ -164,7 +158,7 @@ export async function draftReplyWithAi(
       { ...options, signal },
     );
     const text = cleanOutput(result.text, 'reply');
-    if (!text) throw new AiError('empty', 'The model returned nothing. Try again.');
+    if (!text) throw new AiError('empty', aiText('errors.returnedNothing'));
 
     // A reply may have been started by hand while the model wrote.
     const meanwhile = await existing();

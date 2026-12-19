@@ -12,6 +12,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { get } from 'svelte/store';
 import fs from 'node:fs';
 import path from 'node:path';
+import { withEnglish } from './helpers/with-english.js';
+
+const readText = (file, encoding) => withEnglish(fs.readFileSync(file, encoding));
 
 // ============================================================
 // 1. deferredWritable tests
@@ -160,7 +163,7 @@ describe('deferredWritable', () => {
 // ============================================================
 describe('messageStore uses deferredWritable', () => {
   it('should import messages from messageStore as a deferredWritable', async () => {
-    const src = fs.readFileSync(
+    const src = readText(
       path.resolve(__dirname, '../../src/stores/messageStore.ts'),
       'utf8',
     );
@@ -278,7 +281,7 @@ describe('UX features — source code verification', () => {
   let mailboxSrc;
 
   beforeEach(() => {
-    mailboxSrc = fs.readFileSync(
+    mailboxSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Mailbox.svelte'),
       'utf8',
     );
@@ -379,8 +382,9 @@ describe('UX features — source code verification', () => {
       expect(mailboxSrc).toContain("!== 'false'");
     });
 
-    it('should have {#if cardView} toggle in template', () => {
-      expect(mailboxSrc).toContain('{#if cardView}');
+    it('should offer the list styles in a View menu', () => {
+      expect(mailboxSrc).toContain('data-testid="view-menu-toggle"');
+      expect(mailboxSrc).toContain('data-list-style={style}');
     });
 
     it('should have classic single-row layout as alternative', () => {
@@ -415,13 +419,9 @@ describe('UX features — source code verification', () => {
       expect(mailboxSrc).toContain('Row 1: From | Subject');
     });
 
-    it('should have toggle button with LayoutList and Rows3 icons', () => {
-      expect(mailboxSrc).toContain("$t('list.classicView')");
-      expect(mailboxSrc).toContain("$t('list.cardView')");
-    });
-
-    it('should hide toggle button on mobile (hidden sm:inline-flex)', () => {
-      expect(mailboxSrc).toContain('hidden sm:inline-flex');
+    it('should name the list styles in the View menu', () => {
+      expect(mailboxSrc).toContain("['cards', 'view.cards']");
+      expect(mailboxSrc).toContain("['lines', 'view.lines']");
     });
   });
 
@@ -448,7 +448,7 @@ describe('UX features — source code verification', () => {
 // 6. Folder-switch active message desync fix
 // ============================================================
 describe('folder-switch active message desync fix', () => {
-  const mailboxSrc = fs.readFileSync(
+  const mailboxSrc = readText(
     path.resolve(__dirname, '../../src/svelte/Mailbox.svelte'),
     'utf8',
   );
@@ -547,7 +547,7 @@ describe('folder-switch active message desync fix', () => {
 
   describe('Contacts page privacy notice', () => {
     it('should have a privacy notice in Contacts.svelte', () => {
-      const contactsSrc = fs.readFileSync(
+      const contactsSrc = readText(
         path.resolve(__dirname, '../../src/svelte/Contacts.svelte'),
         'utf8',
       );
@@ -555,7 +555,7 @@ describe('folder-switch active message desync fix', () => {
     });
 
     it('should use matching style classes as Calendar privacy notice', () => {
-      const contactsSrc = fs.readFileSync(
+      const contactsSrc = readText(
         path.resolve(__dirname, '../../src/svelte/Contacts.svelte'),
         'utf8',
       );
@@ -565,7 +565,7 @@ describe('folder-switch active message desync fix', () => {
     });
 
     it('should use flex-1 for the grid to accommodate privacy notice', () => {
-      const contactsSrc = fs.readFileSync(
+      const contactsSrc = readText(
         path.resolve(__dirname, '../../src/svelte/Contacts.svelte'),
         'utf8',
       );
@@ -576,7 +576,7 @@ describe('folder-switch active message desync fix', () => {
 
   describe('store-level selectFolder clears selectedMessage', () => {
     it('should set selectedMessage to null in mailboxStore selectFolder', () => {
-      const storeSrc = fs.readFileSync(
+      const storeSrc = readText(
         path.resolve(__dirname, '../../src/stores/mailboxStore.ts'),
         'utf8',
       );
@@ -587,7 +587,7 @@ describe('folder-switch active message desync fix', () => {
     });
 
     it('should clear selectedConversationIds in mailboxStore selectFolder', () => {
-      const storeSrc = fs.readFileSync(
+      const storeSrc = readText(
         path.resolve(__dirname, '../../src/stores/mailboxStore.ts'),
         'utf8',
       );
@@ -632,7 +632,7 @@ describe('Calendar page fixes — source code verification', () => {
   let calendarSrc;
 
   beforeEach(() => {
-    calendarSrc = fs.readFileSync(
+    calendarSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Calendar.svelte'),
       'utf8',
     );
@@ -738,11 +738,11 @@ describe('Calendar page fixes — source code verification', () => {
 // ============================================================
 describe('Footer consistency between Calendar and Contacts', () => {
   it('should have matching footer class patterns on both pages', () => {
-    const calendarSrc = fs.readFileSync(
+    const calendarSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Calendar.svelte'),
       'utf8',
     );
-    const contactsSrc = fs.readFileSync(
+    const contactsSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Contacts.svelte'),
       'utf8',
     );
@@ -754,7 +754,7 @@ describe('Footer consistency between Calendar and Contacts', () => {
   });
 
   it('should have Contacts privacy notice outside the selectedContact conditional', () => {
-    const contactsSrc = fs.readFileSync(
+    const contactsSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Contacts.svelte'),
       'utf8',
     );
@@ -769,11 +769,11 @@ describe('Footer consistency between Calendar and Contacts', () => {
   });
 
   it('should have matching full footer class string on both pages', () => {
-    const calendarSrc = fs.readFileSync(
+    const calendarSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Calendar.svelte'),
       'utf8',
     );
-    const contactsSrc = fs.readFileSync(
+    const contactsSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Contacts.svelte'),
       'utf8',
     );
@@ -790,11 +790,11 @@ describe('Footer consistency between Calendar and Contacts', () => {
   });
 
   it('should have matching icon sizes in both footers', () => {
-    const calendarSrc = fs.readFileSync(
+    const calendarSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Calendar.svelte'),
       'utf8',
     );
-    const contactsSrc = fs.readFileSync(
+    const contactsSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Contacts.svelte'),
       'utf8',
     );
@@ -815,7 +815,7 @@ describe('Calendar date picker CSS fixes', () => {
   let calendarSrc;
 
   beforeEach(() => {
-    calendarSrc = fs.readFileSync(
+    calendarSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Calendar.svelte'),
       'utf8',
     );
@@ -847,7 +847,7 @@ describe('Calendar date picker CSS fixes', () => {
 // ============================================================
 describe('Demo mode calendar data', () => {
   it('should return 3 calendars for the Calendars query', () => {
-    const demoModeSrc = fs.readFileSync(
+    const demoModeSrc = readText(
       path.resolve(__dirname, '../../src/utils/demo-mode.js'),
       'utf8',
     );
@@ -858,7 +858,7 @@ describe('Demo mode calendar data', () => {
   });
 
   it('should have Calendar, Tasks, and Reminders names', () => {
-    const demoModeSrc = fs.readFileSync(
+    const demoModeSrc = readText(
       path.resolve(__dirname, '../../src/utils/demo-mode.js'),
       'utf8',
     );
@@ -871,7 +871,7 @@ describe('Demo mode calendar data', () => {
 // 9. New Calendar creation feature
 // ============================================================
 describe('New Calendar creation feature', () => {
-  const calendarSrc = fs.readFileSync(
+  const calendarSrc = readText(
     path.resolve(__dirname, '../../src/svelte/Calendar.svelte'),
     'utf8',
   );
@@ -886,7 +886,7 @@ describe('New Calendar creation feature', () => {
   });
   // The API calls live in the calendar backend, which also serves accounts
   // on a custom CalDAV server (src/backends/calendar.ts).
-  const backendSrc = fs.readFileSync(
+  const backendSrc = readText(
     path.resolve(__dirname, '../../src/backends/calendar.ts'),
     'utf8',
   );
@@ -913,7 +913,7 @@ describe('New Calendar creation feature', () => {
       /<DropdownMenu\.Item[^>]*\s*onclick=\{[^}]*newCalendarModal\s*=\s*true/,
     );
     expect(calendarSrc).toContain('<span>Create Calendar</span>');
-    expect(calendarSrc).toContain('aria-label="Calendar menu"');
+    expect(calendarSrc).toContain("aria-label={$t('ui.calendar.menu.label')}");
   });
   it('should have color palette for calendar creation', () => {
     expect(calendarSrc).toContain('newCalendarColor');
@@ -924,15 +924,15 @@ describe('New Calendar creation feature', () => {
 });
 
 describe('Mailbox and calendar UI coverage', () => {
-  const mailboxSrc = fs.readFileSync(
+  const mailboxSrc = readText(
     path.resolve(__dirname, '../../src/svelte/Mailbox.svelte'),
     'utf8',
   );
-  const mailboxCss = fs.readFileSync(
+  const mailboxCss = readText(
     path.resolve(__dirname, '../../src/styles/pages/mailbox.css'),
     'utf8',
   );
-  const toastsSrc = fs.readFileSync(
+  const toastsSrc = readText(
     path.resolve(__dirname, '../../src/svelte/components/Toasts.svelte'),
     'utf8',
   );
@@ -964,12 +964,8 @@ describe('Mailbox and calendar UI coverage', () => {
     );
   });
 
-  it('should hide the card or classic layout toggle in the mobile mailbox toolbar', () => {
-    expect(mailboxSrc).toContain('{#if !isMobile}');
-    expect(mailboxSrc).toContain(
-      "aria-label={cardView ? $t('list.classicView') : $t('list.cardView')}",
-    );
-    expect(mailboxSrc).not.toMatch(/\{#if isMobile\}[\s\S]*list\.classicView/);
+  it('should hide the View menu in the mobile mailbox toolbar', () => {
+    expect(mailboxSrc).toMatch(/\{#if !isMobile\}[\s\S]{0,800}data-testid="view-menu-toggle"/);
   });
 
   it('should keep shared toasts above dialog overlays', () => {
@@ -978,18 +974,18 @@ describe('Mailbox and calendar UI coverage', () => {
 });
 
 describe('Large mailbox bootstrap timeout regressions', () => {
-  const loginSrc = fs.readFileSync(
+  const loginSrc = readText(
     path.resolve(__dirname, '../../src/svelte/Login.svelte'),
     'utf8',
   );
-  const mailboxStoreSrc = fs.readFileSync(
+  const mailboxStoreSrc = readText(
     path.resolve(__dirname, '../../src/stores/mailboxStore.ts'),
     'utf8',
   );
-  const remoteSrc = fs.readFileSync(path.resolve(__dirname, '../../src/utils/remote.js'), 'utf8');
+  const remoteSrc = readText(path.resolve(__dirname, '../../src/utils/remote.js'), 'utf8');
 
   it('should keep the calendar dropdown visible when at least one calendar exists', () => {
-    const calendarSrc = fs.readFileSync(
+    const calendarSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Calendar.svelte'),
       'utf8',
     );
@@ -998,7 +994,7 @@ describe('Large mailbox bootstrap timeout regressions', () => {
   });
 
   it('should keep the Create Calendar action reachable independently of calendar count', () => {
-    const calendarSrc = fs.readFileSync(
+    const calendarSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Calendar.svelte'),
       'utf8',
     );
@@ -1015,7 +1011,7 @@ describe('Large mailbox bootstrap timeout regressions', () => {
   });
 
   it('should block new-event creation when no calendar is selected', () => {
-    const calendarSrc = fs.readFileSync(
+    const calendarSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Calendar.svelte'),
       'utf8',
     );
@@ -1026,7 +1022,7 @@ describe('Large mailbox bootstrap timeout regressions', () => {
   });
 
   it('should clear stale calendar state immediately after deleting the last remaining calendar', () => {
-    const calendarSrc = fs.readFileSync(
+    const calendarSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Calendar.svelte'),
       'utf8',
     );
@@ -1038,11 +1034,11 @@ describe('Large mailbox bootstrap timeout regressions', () => {
   });
 
   it('should preserve reply references in sent-copy payloads and in-window reply prefill', () => {
-    const sentCopySrc = fs.readFileSync(
+    const sentCopySrc = readText(
       path.resolve(__dirname, '../../src/utils/sent-copy.js'),
       'utf8',
     );
-    const mainSrc = fs.readFileSync(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
+    const mainSrc = readText(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
     expect(sentCopySrc).toContain('references: emailPayload.references ||');
     expect(mainSrc).toContain('references: prefill?.references');
     expect(mainSrc).toContain('refreshReplyTargets?.({ force: true })');
@@ -1053,14 +1049,14 @@ describe('Large mailbox bootstrap timeout regressions', () => {
   });
 
   it('should preserve the current message selection after sending a reply reloads the inbox', () => {
-    const mainSrc = fs.readFileSync(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
+    const mainSrc = readText(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
     expect(mainSrc).toContain('const preservedSelectionId = preservedSelection?.id || null');
     expect(mainSrc).toContain('await mailboxStore.actions.loadMessages?.()');
     expect(mainSrc).toContain('mailboxStore.actions.selectMessage?.(refreshedSelection)');
   });
 
   it('should clear stale conversation state and select the next message when moving the current message', () => {
-    const storeSrc = fs.readFileSync(
+    const storeSrc = readText(
       path.resolve(__dirname, '../../src/stores/mailboxStore.ts'),
       'utf8',
     );
@@ -1072,7 +1068,7 @@ describe('Large mailbox bootstrap timeout regressions', () => {
   });
 
   it('should use a native Tauri save dialog and write attachments to the user-selected path', () => {
-    const mailServiceSrc = fs.readFileSync(
+    const mailServiceSrc = readText(
       path.resolve(__dirname, '../../src/stores/mailService.ts'),
       'utf8',
     );
@@ -1099,7 +1095,7 @@ describe('Large mailbox bootstrap timeout regressions', () => {
 
   it('should use a longer folders timeout during login bootstrap', () => {
     // The sign-in request lives in the helper shared by the form and setup QR codes.
-    const signInSrc = fs.readFileSync(
+    const signInSrc = readText(
       path.resolve(__dirname, '../../src/utils/alias-sign-in.ts'),
       'utf8',
     );
@@ -1119,35 +1115,35 @@ describe('Large mailbox bootstrap timeout regressions', () => {
 // 10. PGP save, retry, and in-app settings navigation regressions
 // ============================================================
 describe('PGP desktop and settings regressions', () => {
-  const mailboxSrc = fs.readFileSync(
+  const mailboxSrc = readText(
     path.resolve(__dirname, '../../src/svelte/Mailbox.svelte'),
     'utf8',
   );
-  const composeMainSrc = fs.readFileSync(
+  const composeMainSrc = readText(
     path.resolve(__dirname, '../../src/compose-main.ts'),
     'utf8',
   );
-  const settingsSrc = fs.readFileSync(
+  const settingsSrc = readText(
     path.resolve(__dirname, '../../src/svelte/Settings.svelte'),
     'utf8',
   );
-  const passphraseModalSrc = fs.readFileSync(
+  const passphraseModalSrc = readText(
     path.resolve(__dirname, '../../src/svelte/PassphraseModal.svelte'),
     'utf8',
   );
-  const aboutDialogSrc = fs.readFileSync(
+  const aboutDialogSrc = readText(
     path.resolve(__dirname, '../../src/svelte/AboutDialog.svelte'),
     'utf8',
   );
-  const mailServiceSrc = fs.readFileSync(
+  const mailServiceSrc = readText(
     path.resolve(__dirname, '../../src/stores/mailService.ts'),
     'utf8',
   );
-  const updaterBridgeSrc = fs.readFileSync(
+  const updaterBridgeSrc = readText(
     path.resolve(__dirname, '../../src/utils/updater-bridge.js'),
     'utf8',
   );
-  const syncWorkerSrc = fs.readFileSync(
+  const syncWorkerSrc = readText(
     path.resolve(__dirname, '../../src/workers/sync.worker.ts'),
     'utf8',
   );
@@ -1286,44 +1282,44 @@ describe('PGP desktop and settings regressions', () => {
 // 11. Pre-release regression guards (May 2026 round)
 // ============================================================
 describe('pre-release regression guards', () => {
-  const notificationMgrSrc = fs.readFileSync(
+  const notificationMgrSrc = readText(
     path.resolve(__dirname, '../../src/utils/notification-manager.js'),
     'utf8',
   );
-  const swSyncSrc = fs.readFileSync(path.resolve(__dirname, '../../public/sw-sync.js'), 'utf8');
-  const swNormalizeSrc = fs.readFileSync(
+  const swSyncSrc = readText(path.resolve(__dirname, '../../public/sw-sync.js'), 'utf8');
+  const swNormalizeSrc = readText(
     path.resolve(__dirname, '../../public/sw-message-normalize.js'),
     'utf8',
   );
-  const syncHelpersSrc = fs.readFileSync(
+  const syncHelpersSrc = readText(
     path.resolve(__dirname, '../../src/utils/sync-helpers.ts'),
     'utf8',
   );
-  const settingsRegistrySrc = fs.readFileSync(
+  const settingsRegistrySrc = readText(
     path.resolve(__dirname, '../../src/stores/settingsRegistry.ts'),
     'utf8',
   );
-  const inviteCardSrc = fs.readFileSync(
+  const inviteCardSrc = readText(
     path.resolve(__dirname, '../../src/svelte/components/CalendarInviteCard.svelte'),
     'utf8',
   );
-  const mailboxStorePrSrc = fs.readFileSync(
+  const mailboxStorePrSrc = readText(
     path.resolve(__dirname, '../../src/stores/mailboxStore.ts'),
     'utf8',
   );
-  const mailboxSveltePrSrc = fs.readFileSync(
+  const mailboxSveltePrSrc = readText(
     path.resolve(__dirname, '../../src/svelte/Mailbox.svelte'),
     'utf8',
   );
-  const filePickerRustSrc = fs.readFileSync(
+  const filePickerRustSrc = readText(
     path.resolve(__dirname, '../../src-tauri/src/file_picker_macos.rs'),
     'utf8',
   );
-  const downloadSrc = fs.readFileSync(
+  const downloadSrc = readText(
     path.resolve(__dirname, '../../src/utils/download.ts'),
     'utf8',
   );
-  const filePickerJsSrc = fs.readFileSync(
+  const filePickerJsSrc = readText(
     path.resolve(__dirname, '../../src/utils/file-picker.ts'),
     'utf8',
   );
@@ -1481,7 +1477,7 @@ describe('pre-release regression guards', () => {
 // 12. Round-2 fix regression guards (May 2026 follow-up batch)
 // ============================================================
 describe('round-2 fix regression guards', () => {
-  const calendarSrc = fs.readFileSync(
+  const calendarSrc = readText(
     path.resolve(__dirname, '../../src/svelte/Calendar.svelte'),
     'utf8',
   );
@@ -1489,14 +1485,14 @@ describe('round-2 fix regression guards', () => {
     path.resolve(__dirname, '../../src/svelte/Mailbox.svelte'),
     'utf8',
   );
-  const tokensSrc = fs.readFileSync(path.resolve(__dirname, '../../src/styles/tokens.css'), 'utf8');
-  const feTokensSrc = fs.readFileSync(
+  const tokensSrc = readText(path.resolve(__dirname, '../../src/styles/tokens.css'), 'utf8');
+  const feTokensSrc = readText(
     path.resolve(__dirname, '../../src/styles/fe-tokens.css'),
     'utf8',
   );
-  const mainCssSrc = fs.readFileSync(path.resolve(__dirname, '../../src/styles/main.css'), 'utf8');
-  const indexHtmlSrc = fs.readFileSync(path.resolve(__dirname, '../../index.html'), 'utf8');
-  const mailboxCssSrc = fs.readFileSync(
+  const mainCssSrc = readText(path.resolve(__dirname, '../../src/styles/main.css'), 'utf8');
+  const indexHtmlSrc = readText(path.resolve(__dirname, '../../index.html'), 'utf8');
+  const mailboxCssSrc = readText(
     path.resolve(__dirname, '../../src/styles/pages/mailbox.css'),
     'utf8',
   );
@@ -1648,7 +1644,7 @@ describe('round-2 fix regression guards', () => {
   });
 
   it('the email iframe palette mirrors the lifted dark tokens', () => {
-    const darkSurfaceSrc = fs.readFileSync(
+    const darkSurfaceSrc = readText(
       path.resolve(__dirname, '../../src/utils/dark-surface.ts'),
       'utf8',
     );
@@ -1665,7 +1661,7 @@ describe('round-2 fix regression guards', () => {
       expect(darkSurfaceSrc).toContain(`${key}: '${hex}'`);
     }
     // Cold start paints the same canvas so boot does not flash darker.
-    const indexSrc = fs.readFileSync(path.resolve(__dirname, '../../index.html'), 'utf8');
+    const indexSrc = readText(path.resolve(__dirname, '../../index.html'), 'utf8');
     expect(indexSrc).toContain("dark ? '#182238' : '#f5f7fb'");
     expect(indexSrc).not.toContain('#0a0a0a');
   });
@@ -1754,7 +1750,7 @@ describe('round-2 fix regression guards', () => {
   });
 
   describe('Compose drag-and-drop attachments (Apple-Silicon-Tahoe durable fix)', () => {
-    const composeSrc = fs.readFileSync(
+    const composeSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Compose.svelte'),
       'utf8',
     );
@@ -1808,15 +1804,15 @@ describe('round-2 fix regression guards', () => {
     // i.e. the macOS window-close genie animation racing WebKit's own per-frame
     // layout/scrolling teardown for the closing webview. Reported right after
     // sending an email, which is exactly when the compose window auto-closes.
-    const composeSrc = fs.readFileSync(
+    const composeSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Compose.svelte'),
       'utf8',
     );
-    const composeMainSrc = fs.readFileSync(
+    const composeMainSrc = readText(
       path.resolve(__dirname, '../../src/compose-main.ts'),
       'utf8',
     );
-    const libRsSrc = fs.readFileSync(path.resolve(__dirname, '../../src-tauri/src/lib.rs'), 'utf8');
+    const libRsSrc = readText(path.resolve(__dirname, '../../src-tauri/src/lib.rs'), 'utf8');
 
     it('Rust: macos_disable_close_animation sets NSWindowAnimationBehaviorNone and is registered', () => {
       expect(libRsSrc).toContain(
@@ -1848,7 +1844,7 @@ describe('round-2 fix regression guards', () => {
     // process outright (same class of bug fixed for cold-start push handling
     // in notification-manager.js) instead of just logging, which reads as
     // "the Send button does nothing."
-    const composeSrc = fs.readFileSync(
+    const composeSrc = readText(
       path.resolve(__dirname, '../../src/svelte/Compose.svelte'),
       'utf8',
     );

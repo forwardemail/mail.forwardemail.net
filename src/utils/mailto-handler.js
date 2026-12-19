@@ -19,6 +19,7 @@
  *   - Tauri IPC results are type-checked before use.
  */
 
+import { i18n } from './i18n';
 import { isTauri, isTauriDesktop, isTouchPrimary } from './platform.js';
 
 // ── Constants ──────────────────────────────────────────────────────────────
@@ -75,6 +76,42 @@ export function isMailtoHandlerSupported() {
   return isProtocolHandlerSupported();
 }
 
+// What the desktop app says after trying to become the default email app,
+// with the ui.utils.mailtoHandler key for each message, so it is shown in
+// the interface language. A message not listed here is shown as it came.
+const NATIVE_MESSAGES = [
+  [/^Forward Email is now your default email app\.$/, 'nowDefault'],
+  [/^Forward Email is your default email app\.$/, 'isDefault'],
+  [
+    /^Apple Mail has been opened\. Please go to Mail → Settings → General → "Default email reader" and select Forward Email\.$/,
+    'appleMailOpened',
+  ],
+  [
+    /^Please open Apple Mail, then go to Mail → Settings → General → "Default email reader" and select Forward Email\. \(Could not open Mail automatically: ([\s\S]*)\)$/,
+    'openAppleMail',
+  ],
+  [
+    /^Windows Settings has been opened to Forward Email's default apps page\. Select MAILTO and choose Forward Email\. If a list of all apps opens instead, search for Forward Email, or search for MAILTO under link types\.$/,
+    'windowsSettingsOpened',
+  ],
+  [
+    /^Forward Email has been registered with Windows\. Open Settings > Apps > Default apps, choose Forward Email, and set it for MAILTO\. \(([\s\S]*)\)$/,
+    'openWindowsSettings',
+  ],
+  [/^Failed to register Forward Email with Windows: ([\s\S]*)$/, 'windowsFailed'],
+  [/^Failed to register as default email handler: ([\s\S]*)$/, 'failed'],
+];
+
+/** A message from the desktop app, in the interface language when it is a known one. */
+function nativeMessage(message) {
+  if (typeof message !== 'string') return message;
+  for (const [pattern, key] of NATIVE_MESSAGES) {
+    const match = message.match(pattern);
+    if (match) return i18n.t(`ui.utils.mailtoHandler.${key}`, { error: match[1] });
+  }
+  return message;
+}
+
 /**
  * Attempt to register as the default mailto: handler.
  *
@@ -91,7 +128,7 @@ export async function registerAsMailtoHandler() {
       const result = await setDefaultMailtoHandler();
 
       if (!result || typeof result !== 'object') {
-        return { success: false, message: 'No response from native handler' };
+        return { success: false, message: i18n.t('ui.utils.mailtoHandler.noResponse') };
       }
 
       // Persist status for quick synchronous checks
@@ -106,7 +143,7 @@ export async function registerAsMailtoHandler() {
       return {
         success: result.method === 'registered',
         method: result.method,
-        message: result.message,
+        message: nativeMessage(result.message),
       };
     } catch (err) {
       console.warn('[mailto-handler] Tauri registration failed:', err);

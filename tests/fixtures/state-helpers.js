@@ -359,6 +359,10 @@ function createMailServer({
       const id = decodeURIComponent(detail[1]);
       const msg = state.get(id);
       if (!msg) return json(route, { message: 'Message does not exist' }, { status: 404 });
+      // (the source itself, as the server streams it)
+      if (method === 'GET' && url.searchParams.get('eml') === 'true') {
+        return route.fulfill({ status: 200, contentType: 'message/rfc822', body: rawFor(msg) });
+      }
       if (method === 'GET') {
         const extra = detailBody ? detailBody(msg) : null;
         return json(route, {

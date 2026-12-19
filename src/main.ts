@@ -1,7 +1,7 @@
 import './polyfills';
 import * as mailboxActions from './stores/mailboxActions';
 import { createStarfield } from './utils/starfield';
-import { Local, Accounts, reconcileOrphanedAccountData } from './utils/storage';
+import { Local, Accounts, hasStoredSession, reconcileOrphanedAccountData } from './utils/storage';
 import { imapSettingsFor } from './backends/imap-account';
 import { preconnectApi } from './utils/api-preconnect';
 import { keyboardShortcuts, TAB_SHORTCUTS } from './utils/keyboard-shortcuts';
@@ -244,6 +244,23 @@ if (isTauriDesktop) {
 //      https://github.com/huntabyte/shadcn-svelte/issues/1961
 
 function detectRoute() {
+  const route = routeForPath();
+  // Plainly signed out (nothing of a session stored at all): the sign-in page
+  // at once. A page in a protected route was drawn empty for as long as the
+  // app took to start (seconds on a slow phone) and only then sent to it.
+  // Anything stored, readable now or not, is decided at bootstrap as before.
+  if (PROTECTED_ROUTES.has(route) && !hasStoredSession()) {
+    try {
+      history.replaceState({ route: 'login' }, '', '/');
+    } catch {
+      // A sandboxed frame: the address stays, the page is the sign-in page.
+    }
+    return 'login';
+  }
+  return route;
+}
+
+function routeForPath() {
   const parameters = new URLSearchParams(globalThis.location.search);
   const isAddingAccount = parameters.get('add_account') === 'true';
 
@@ -508,7 +525,13 @@ const toasts = toastsRoot
 globalThis.addEventListener('outbox-sent', (event) => {
   const detail = (event as CustomEvent)?.detail || {};
   const subject = detail.subject;
-  if (!detail.quiet) toasts.show(`Message sent${subject ? `: ${subject}` : ''}`, 'success');
+  if (!detail.quiet)
+    toasts.show(
+      subject
+        ? i18n.t('ui.messages.main.messageSentSubject', { subject })
+        : i18n.t('ui.messages.main.messageSent'),
+      'success',
+    );
   // A custom IMAP server does not say that the Sent copy arrived.
   if (sentNeedsReadingAgain(detail, Local.get('email'))) {
     void refreshSentFolderAfterSend();
@@ -537,26 +560,29 @@ globalThis.addEventListener('pending-send-failed', (event) => {
   const detail = (event as CustomEvent)?.detail || {};
   const record = detail.record;
   if (record?.id) dismissUndoToast(record.id);
-  const subject = String(record?.subject || 'Message').slice(0, 40);
+  const subject = String(record?.subject || i18n.t('ui.messages.main.untitledMessage')).slice(
+    0,
+    40,
+  );
   const reason = typeof detail.error === 'string' ? detail.error.slice(0, 180) : '';
   // While it is still being retried, saying it is in Drafts invites sending
   // it a second time by hand.
   if (detail.willRetry) {
     toasts.show(
-      `"${subject}" has not been sent yet. Trying again.${reason ? ` ${reason}` : ''}`,
+      `${i18n.t('ui.messages.main.notSentYetRetrying', { subject })}${reason ? ` ${reason}` : ''}`,
       'warning',
     );
     return;
   }
   const hasDraft = Boolean(record?.draftId || record?.serverDraftId);
   toasts.show(
-    `Couldn't send "${subject}".${hasDraft ? ' It is still in Drafts.' : ''}${reason ? ` ${reason}` : ''}`,
+    `${i18n.t('ui.messages.main.couldNotSend', { subject })}${hasDraft ? ` ${i18n.t('ui.messages.main.stillInDrafts')}` : ''}${reason ? ` ${reason}` : ''}`,
     'error',
   );
 });
 
 globalThis.addEventListener('mutation-queue-failed', () => {
-  toasts.show("Some changes couldn't be synced. Please try again.", 'error');
+  toasts.show(i18n.t('ui.messages.main.changesNotSynced'), 'error');
 });
 
 // A specific mutation (delete/move/star/read/label) is confirmed permanently
@@ -625,7 +651,7 @@ if (isTauriDesktop) {
       .then(({ invoke }) => invoke('renderer_heartbeat', { seq }))
       .then((reply) => {
         if ((reply as { reloaded?: boolean } | undefined)?.reloaded) {
-          toasts.show('The page stopped responding and was reloaded.', 'info');
+          toasts.show(i18n.t('ui.messages.main.pageReloaded'), 'info');
         }
       })
       .catch(() => {
@@ -664,7 +690,7 @@ const reportRendererRecovery = () => {
   // The page reload history in diagnostics counts these
   markRendererRecovered();
   try {
-    toasts.show('The app was reloaded after the system closed it.', 'info');
+    toasts.show(i18n.t('ui.messages.main.appReloadedAfterSystemClosed'), 'info');
   } catch {
     // the toast host is not up yet
   }
@@ -1180,7 +1206,7 @@ function handleUndoSend(result: UndoSendResult) {
       } else if (item || !held?.emailData) {
         // Claimed or sent already, or removed somewhere else. Reopening the
         // composer here would have the message both sent and back on screen.
-        if (item || !held) toasts?.show?.('Message already sent', 'info');
+        if (item || !held) toasts?.show?.(i18n.t('ui.messages.main.messageAlreadySent'), 'info');
         return;
       }
       const source = item || held;
@@ -1199,9 +1225,9 @@ function handleUndoSend(result: UndoSendResult) {
   };
 
   const toastId =
-    toasts?.show?.(`Sending "${subject}"…`, 'info', {
+    toasts?.show?.(i18n.t('ui.messages.main.sendingSubject', { subject }), 'info', {
       duration: windowMs,
-      action: { label: 'Undo', callback: () => void undo() },
+      action: { label: i18n.t('ui.messages.common.undo'), callback: () => void undo() },
     }) ?? null;
   if (toastId != null) undoSendToasts.set(outboxId, toastId);
 }
@@ -1498,12 +1524,12 @@ viewModel.navigate = (path, options) => {
     const offered = capabilitiesFor(Local.get('email'));
     const needsCalendar = targetRoute !== 'contacts';
     if (needsCalendar ? !offered.calendar : !offered.contacts) {
-      const what =
-        targetRoute === 'calendar' ? 'Calendar' : targetRoute === 'tasks' ? 'Tasks' : 'Contacts';
       toasts?.show?.(
-        `${what} needs your provider's ${
-          needsCalendar ? 'calendar (CalDAV)' : 'contacts (CardDAV)'
-        } server. Set it up here, under Servers.`,
+        targetRoute === 'calendar'
+          ? i18n.t('ui.messages.main.calendarNeedsServer')
+          : targetRoute === 'tasks'
+            ? i18n.t('ui.messages.main.tasksNeedsServer')
+            : i18n.t('ui.messages.main.contactsNeedsServer'),
         'info',
       );
       (viewModel as unknown as { navigate: (path: string, opts?: unknown) => void }).navigate(
@@ -1626,11 +1652,7 @@ if (isTauriDesktop) {
 // the IPC hand-off to a compose window; it says so here so the user knows to
 // re-attach them by hand rather than discovering the omission after sending.
 globalThis.addEventListener('fe:compose-attachments-dropped', () => {
-  toasts.show(
-    'The original attachments are too large to carry into a forward. Please attach them manually.',
-    'warning',
-    8000,
-  );
+  toasts.show(i18n.t('ui.messages.main.forwardAttachmentsTooLarge'), 'warning', 8000);
 });
 
 // Compose: Tauri desktop uses separate native windows, web/mobile uses in-app modal
@@ -2061,7 +2083,7 @@ function initKeyboardShortcuts() {
     if (message) {
       viewModel.mailboxView.replyTo(message);
     } else {
-      viewModel.mailboxView.toasts?.show?.('Select a message to reply', 'info');
+      viewModel.mailboxView.toasts?.show?.(i18n.t('ui.messages.main.selectMessageToReply'), 'info');
     }
   });
 
@@ -2070,7 +2092,10 @@ function initKeyboardShortcuts() {
     if (message) {
       viewModel.mailboxView.replyAll?.(message);
     } else {
-      viewModel.mailboxView.toasts?.show?.('Select a message to reply all', 'info');
+      viewModel.mailboxView.toasts?.show?.(
+        i18n.t('ui.messages.main.selectMessageToReplyAll'),
+        'info',
+      );
     }
   });
 
@@ -2079,7 +2104,7 @@ function initKeyboardShortcuts() {
     if (message) {
       viewModel.mailboxView.replyTo(message);
     } else {
-      viewModel.mailboxView.toasts?.show?.('Select a message to reply', 'info');
+      viewModel.mailboxView.toasts?.show?.(i18n.t('ui.messages.main.selectMessageToReply'), 'info');
     }
   });
 
@@ -2092,7 +2117,10 @@ function initKeyboardShortcuts() {
 
   keyboardShortcuts.on('save-draft', async () => {
     if (!composeApi?.isVisible?.()) {
-      viewModel.mailboxView.toasts?.show?.('Open compose to save a draft first', 'info');
+      viewModel.mailboxView.toasts?.show?.(
+        i18n.t('ui.messages.main.openComposeToSaveDraft'),
+        'info',
+      );
       return;
     }
 
@@ -2100,7 +2128,7 @@ function initKeyboardShortcuts() {
       await composeApi.saveDraft?.();
     } catch (error) {
       console.error('[Shortcuts] Failed to save draft', error);
-      viewModel.mailboxView.toasts?.show?.('Failed to save draft', 'error');
+      viewModel.mailboxView.toasts?.show?.(i18n.t('ui.messages.main.failedToSaveDraft'), 'error');
     }
   });
 
@@ -2111,10 +2139,7 @@ function initKeyboardShortcuts() {
       globalThis.print();
     } catch {
       if (isTauri) {
-        viewModel.mailboxView.toasts?.show?.(
-          'Print is not supported in the desktop app. Use "View Original" to print from your browser.',
-          'info',
-        );
+        viewModel.mailboxView.toasts?.show?.(i18n.t('ui.messages.main.printNotSupported'), 'info');
       }
     }
   });
@@ -2279,7 +2304,12 @@ function initKeyboardShortcuts() {
 
   // Size of the message being read. The toast says where it landed, since
   // with no message open nothing else on screen changes.
-  const zoomTo = (zoom: number) => toasts?.show?.(`Message text ${zoomLabel(zoom)}`, 'info', 1500);
+  const zoomTo = (zoom: number) =>
+    toasts?.show?.(
+      i18n.t('ui.messages.main.messageTextZoom', { zoom: zoomLabel(zoom) }),
+      'info',
+      1500,
+    );
   keyboardShortcuts.on('zoom-in', () => {
     if (currentRoute() === 'mailbox') zoomTo(stepReaderZoom(1));
   });
@@ -2803,18 +2833,18 @@ async function bootstrap() {
       onRecoveryStart(error) {
         console.warn('[DB] Database recovery started due to:', error?.message);
         // Show a non-dismissible toast during recovery
-        toasts?.show?.('Updating local database...', 'info', 0);
+        toasts?.show?.(i18n.t('ui.messages.main.updatingLocalDatabase'), 'info', 0);
       },
       onRecoveryComplete() {
         // Dismiss the recovery toast and show success
         toasts?.dismiss?.();
-        toasts?.show?.('Local database updated successfully', 'success');
+        toasts?.show?.(i18n.t('ui.messages.main.localDatabaseUpdated'), 'success');
       },
       onRecoveryFailed(error) {
         console.error('[DB] Database recovery failed:', error?.message);
         toasts?.dismiss?.();
-        toasts?.show?.('Local database is stuck. Click to reset and reload.', 'error', 0, {
-          label: 'Reset and reload',
+        toasts?.show?.(i18n.t('ui.messages.main.localDatabaseStuck'), 'error', 0, {
+          label: i18n.t('ui.messages.main.resetAndReload'),
           callback: async () => {
             try {
               const regs = await navigator.serviceWorker?.getRegistrations?.();
@@ -2876,18 +2906,10 @@ async function bootstrap() {
     } else if (!dbResult.success) {
       console.error('[DB] Database initialization failed:', dbResult.error);
       // Show a persistent error toast
-      toasts?.show?.(
-        'Local storage unavailable. Some features may not work offline.',
-        'warning',
-        10_000,
-      );
+      toasts?.show?.(i18n.t('ui.messages.main.localStorageUnavailable'), 'warning', 10_000);
     } else if (dbResult.recovered) {
       // Database was recovered - user's cached data was cleared
-      toasts?.show?.(
-        'Local cache was cleared to fix a storage issue. Your data will sync from the server.',
-        'info',
-        8000,
-      );
+      toasts?.show?.(i18n.t('ui.messages.main.localCacheCleared'), 'info', 8000);
     }
 
     if (dbResult.success) {
@@ -3253,7 +3275,7 @@ async function bootstrap() {
       _authRecoveryInProgress = true;
 
       console.warn(`[auth] Forced re-auth triggered (${reason})`);
-      toasts?.show?.('Session expired. Redirecting to login\u2026', 'error', 4000);
+      toasts?.show?.(i18n.t('ui.messages.main.sessionExpired'), 'error', 4000);
 
       // Both copies have to go. Local.get() re-copies from localStorage into
       // sessionStorage on the next read (see storage.js), so clearing only the
@@ -3386,11 +3408,14 @@ async function bootstrap() {
         // automatic) and, crucially, surface errors via a toast.
         initAutoUpdater({
           onUpdateAvailable: (info: { version?: string }) => {
-            toasts.show(`Installing update v${info?.version ?? ''}. The app will restart`, 'info');
+            toasts.show(
+              i18n.t('ui.messages.main.installingUpdate', { version: info?.version ?? '' }),
+              'info',
+            );
             return true;
           },
           onError: (err: { message?: string }) => {
-            toasts.show(err?.message || 'Update failed to install', 'error');
+            toasts.show(err?.message || i18n.t('ui.messages.main.updateFailedToInstall'), 'error');
           },
         });
         // Route fe:new-release events from the releaseWatcher to the Tauri updater
@@ -3408,28 +3433,57 @@ async function bootstrap() {
       );
       // Initialize background service for app lifecycle management (tray keep-alive,
       // foreground/background detection, push token management)
-      import('./utils/background-service.js').then(({ initBackgroundService, onResume }) => {
-        initBackgroundService();
-        // Hidden webviews suspend timers. Coming back submits any undo-send
-        // whose window already elapsed; hiding the window does not cancel it.
-        onResume(() => {
-          globalThis.__feFlushPendingSends?.();
-        });
-        // On mobile, sync and process queued mutations when the app resumes
-        if (isTauriMobile) {
-          onResume(() => {
-            // Nothing here can authenticate while the vault is locked, and the
-            // screen coming back on is exactly when it is. Firing anyway sends
-            // a burst of unauthenticated requests from behind the lock screen.
-            // The unlock path re-syncs on its own, so skipping is safe.
-            if (!authRecoveryPolicy.canAuthenticate()) return;
-            processMutationQueue();
-            import('./utils/sync-controller.js').then(({ resumeSync }) => resumeSync());
-            syncPushForActiveAccount();
-            globalThis.dispatchEvent(new CustomEvent('fe:force-reconnect'));
+      import('./utils/background-service.js').then(
+        ({ initBackgroundService, onResume, onBackground }) => {
+          initBackgroundService();
+          // A phone app back in front: its IMAP connections may have been
+          // closed behind it (the engine reconnects after a while away), and
+          // the webview heard nothing while it was paused, so the open folder
+          // is read again rather than showing the list from before.
+          let awaySince = 0;
+          let lastResumeRead = 0;
+          onBackground(() => {
+            awaySince = Date.now();
           });
-        }
-      });
+          if (isTauriMobile) {
+            onResume(() => {
+              const away = awaySince ? Date.now() - awaySince : 0;
+              awaySince = 0;
+              if (!authRecoveryPolicy.canAuthenticate()) return;
+              void import('./backends/engine-wake')
+                .then(async ({ engineResumed }) => {
+                  await engineResumed(away);
+                  if (currentRoute() !== 'mailbox' || Date.now() - lastResumeRead < 5000) return;
+                  lastResumeRead = Date.now();
+                  await mailboxStore.actions.loadMessages?.({ refresh: true });
+                })
+                .catch(() => {
+                  // Still offline, or the engine could not start again: the
+                  // next sync or resume reads the folder.
+                });
+            });
+          }
+          // Hidden webviews suspend timers. Coming back submits any undo-send
+          // whose window already elapsed; hiding the window does not cancel it.
+          onResume(() => {
+            globalThis.__feFlushPendingSends?.();
+          });
+          // On mobile, sync and process queued mutations when the app resumes
+          if (isTauriMobile) {
+            onResume(() => {
+              // Nothing here can authenticate while the vault is locked, and the
+              // screen coming back on is exactly when it is. Firing anyway sends
+              // a burst of unauthenticated requests from behind the lock screen.
+              // The unlock path re-syncs on its own, so skipping is safe.
+              if (!authRecoveryPolicy.canAuthenticate()) return;
+              processMutationQueue();
+              import('./utils/sync-controller.js').then(({ resumeSync }) => resumeSync());
+              syncPushForActiveAccount();
+              globalThis.dispatchEvent(new CustomEvent('fe:force-reconnect'));
+            });
+          }
+        },
+      );
       // Defer the boot-time push sync until well after page load. Invoking a
       // mobile plugin command (unified-push get_state) while wry's native
       // onPageLoaded callback is still running can deadlock the main thread
@@ -3518,7 +3572,7 @@ async function bootstrap() {
 
         // 2. Show toast so the user knows what's happening
         try {
-          toasts?.show?.(`Updating to ${label}…`, 'info', 0);
+          toasts?.show?.(i18n.t('ui.messages.main.updatingTo', { version: label }), 'info', 0);
         } catch {
           // Toast system may not be ready
         }
@@ -3530,8 +3584,8 @@ async function bootstrap() {
           if (getEffectiveSettingValue('notify_app_updates') !== false) {
             const { notify } = await import('./utils/notification-bridge.js');
             await notify({
-              title: 'Forward Email Updated',
-              body: `App updated to ${label}. Reloading…`,
+              title: i18n.t('ui.messages.main.appUpdatedTitle'),
+              body: i18n.t('ui.messages.main.appUpdatedBody', { version: label }),
               tag: 'app-update',
             });
           }
@@ -3587,10 +3641,10 @@ async function bootstrap() {
           const open = (url: string) => void globalThis.open(url, '_blank', 'noopener');
           void offerExtensionUpdate({ toasts, open }).catch(() => {});
           onExtensionUpdateReady((version) => {
-            toasts.show(`Forward Email extension ${version} is ready to install.`, 'info', {
+            toasts.show(i18n.t('ui.messages.main.extensionReady', { version }), 'info', {
               duration: 0,
               action: {
-                label: 'Update now',
+                label: i18n.t('ui.messages.main.updateNow'),
                 callback: () =>
                   void applyExtensionUpdate().then(() =>
                     setTimeout(() => globalThis.location.reload(), 1500),
@@ -3645,26 +3699,22 @@ function setupServiceWorkerDbErrorHandler() {
       const error = new Error(data.error);
       error.name = data.errorName;
 
-      toasts?.show?.('Fixing local storage issue...', 'info', 0);
+      toasts?.show?.(i18n.t('ui.messages.main.fixingLocalStorage'), 'info', 0);
 
       const result = await attemptRecovery(error);
       toasts?.dismiss?.();
 
       if (result.recovered) {
-        toasts?.show?.('Local storage fixed. Refreshing...', 'success');
+        toasts?.show?.(i18n.t('ui.messages.main.localStorageFixed'), 'success');
         // Reload the page to reinitialize everything with the fresh database
         setTimeout(() => {
           globalThis.location.reload();
         }, 1500);
       } else {
-        toasts?.show?.(
-          'Could not fix storage issue. Try clearing browser data in Settings.',
-          'error',
-          10_000,
-        );
+        toasts?.show?.(i18n.t('ui.messages.main.couldNotFixStorage'), 'error', 10_000);
       }
     } else {
-      toasts?.show?.('Local storage error. Some features may not work.', 'warning');
+      toasts?.show?.(i18n.t('ui.messages.main.localStorageError'), 'warning');
     }
   };
 

@@ -17,6 +17,7 @@
  * carry the banner and it would stop meaning anything.
  */
 import { extractEmail } from './address';
+import { i18n } from './i18n';
 
 export type SenderWarningKind = 'display-name' | 'dmarc-fail' | 'idn-domain';
 
@@ -77,8 +78,15 @@ export function trustedAuthResults(lines: HeaderLine[] | undefined): string[] {
   return out;
 }
 
-export function getSenderWarnings(message: MessageLike | null | undefined): SenderWarning[] {
+export function getSenderWarnings(
+  message: MessageLike | null | undefined,
+  // `$t` from a component, so the text follows a change of language.
+  translate: (key: string, params?: Record<string, unknown>) => string = (key, params) =>
+    i18n.t(key, params),
+): SenderWarning[] {
   if (!message) return [];
+  const say = (key: string, params?: Record<string, unknown>) =>
+    translate(`ui.utils.senderWarnings.${key}`, params);
   const warnings: SenderWarning[] = [];
   const { name, address } = senderParts(message);
   const fromDomain = domainOf(address);
@@ -91,7 +99,7 @@ export function getSenderWarnings(message: MessageLike | null | undefined): Send
       if (!sameOrSubdomain(shown, fromDomain)) {
         warnings.push({
           kind: 'display-name',
-          message: `The sender's name shows ${match[0]}, but the message came from ${address}.`,
+          message: say('displayName', { shown: match[0], address }),
         });
         break;
       }
@@ -102,14 +110,14 @@ export function getSenderWarnings(message: MessageLike | null | undefined): Send
   if (verdicts.some((value) => /\bdmarc\s*=\s*fail\b/i.test(value))) {
     warnings.push({
       kind: 'dmarc-fail',
-      message: `This message failed sender verification (DMARC), so it may not really be from ${fromDomain || 'the address shown'}.`,
+      message: fromDomain ? say('dmarcFail', { domain: fromDomain }) : say('dmarcFailNoDomain'),
     });
   }
 
   if (fromDomain.split('.').some((label) => label.startsWith('xn--'))) {
     warnings.push({
       kind: 'idn-domain',
-      message: `The sender's domain (${fromDomain}) uses international characters, which can imitate a familiar domain.`,
+      message: say('idnDomain', { domain: fromDomain }),
     });
   }
 

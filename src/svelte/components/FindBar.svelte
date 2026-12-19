@@ -11,6 +11,7 @@
     stepFind,
   } from '../../utils/find-in-message';
   import { portal } from '../../utils/portal';
+  import { t } from '../../utils/i18n';
 
   // Find in message. One bar for the window, shown over the top right of
   // the reader while a search is open.
@@ -52,8 +53,11 @@
     !$findState.query
       ? ''
       : $findState.total === 0
-        ? 'No matches'
-        : `${$findState.current + 1} of ${$findState.total}`,
+        ? $t('ui.mail.findBar.noMatches')
+        : $t('ui.mail.findBar.position', {
+            current: $findState.current + 1,
+            total: $findState.total,
+          }),
   );
 </script>
 
@@ -68,8 +72,8 @@
       bind:this={input}
       type="text"
       class="h-8 w-52 border border-input bg-background px-2 text-sm outline-none focus:border-ring"
-      placeholder="Find in message"
-      aria-label="Find in message"
+      placeholder={$t('ui.mail.findBar.placeholder')}
+      aria-label={$t('ui.mail.findBar.placeholder')}
       value={$findState.query}
       oninput={onInput}
       onkeydown={onKeydown}
@@ -85,7 +89,7 @@
     <button
       type="button"
       class="inline-flex h-8 w-8 items-center justify-center hover:bg-accent disabled:opacity-40"
-      aria-label="Previous match"
+      aria-label={$t('ui.mail.findBar.previous')}
       disabled={!$findState.total}
       onclick={() => stepFind(-1)}
     >
@@ -94,7 +98,7 @@
     <button
       type="button"
       class="inline-flex h-8 w-8 items-center justify-center hover:bg-accent disabled:opacity-40"
-      aria-label="Next match"
+      aria-label={$t('ui.mail.findBar.next')}
       disabled={!$findState.total}
       onclick={() => stepFind(1)}
     >
@@ -103,7 +107,7 @@
     <button
       type="button"
       class="inline-flex h-8 w-8 items-center justify-center hover:bg-accent"
-      aria-label="Close find"
+      aria-label={$t('ui.mail.findBar.close')}
       onclick={closeFind}
     >
       <X class="h-4 w-4" />

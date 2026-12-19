@@ -36,6 +36,7 @@
   import { startAppLockTimer } from '../main';
   import { refreshSyncWorkerPgpKeys } from '../utils/sync-worker-client.js';
   import { Local as LocalStore } from '../utils/storage.js';
+  import { i18n, t } from '../utils/i18n';
   import { pgpPlaintextNoLongerProtected } from '../stores/pgpPlaintextPurge';
   import {
     stop as stopInactivityTimer,
@@ -70,18 +71,20 @@
   let prfSupported = false;
   let passkeyRegistered = false;
 
-  // Timeout options (in milliseconds)
+  // Timeout options (in milliseconds); the label is a key under
+  // ui.account.appLock.timeouts, read when shown so it follows the language.
   const TIMEOUT_OPTIONS = [
-    { label: '30 seconds', value: 30 * 1000 },
-    { label: '1 minute', value: 60 * 1000 },
-    { label: '2 minutes', value: 2 * 60 * 1000 },
-    { label: '5 minutes', value: 5 * 60 * 1000 },
-    { label: '10 minutes', value: 10 * 60 * 1000 },
-    { label: '15 minutes', value: 15 * 60 * 1000 },
-    { label: '30 minutes', value: 30 * 60 * 1000 },
-    { label: '1 hour', value: 60 * 60 * 1000 },
-    { label: 'Never', value: 0 },
+    { key: 'seconds30', value: 30 * 1000 },
+    { key: 'minute1', value: 60 * 1000 },
+    { key: 'minutes2', value: 2 * 60 * 1000 },
+    { key: 'minutes5', value: 5 * 60 * 1000 },
+    { key: 'minutes10', value: 10 * 60 * 1000 },
+    { key: 'minutes15', value: 15 * 60 * 1000 },
+    { key: 'minutes30', value: 30 * 60 * 1000 },
+    { key: 'hour1', value: 60 * 60 * 1000 },
+    { key: 'never', value: 0 },
   ];
+  $: selectedTimeout = TIMEOUT_OPTIONS.find((o) => o.value === prefs.timeoutMs);
 
   const PIN_LENGTH_OPTIONS = [4, 6, 8];
 
@@ -109,13 +112,13 @@
   function validatePin(pin) {
     const len = prefs.pinLength || 6;
     if (!pin || pin.length !== len) {
-      return `PIN must be exactly ${len} digits`;
+      return i18n.t('ui.account.appLock.pinExactLength', { count: len });
     }
     if (!/^\d+$/.test(pin)) {
-      return 'PIN must contain only digits';
+      return i18n.t('ui.account.appLock.pinDigitsOnly');
     }
     if (/^(.)\1+$/.test(pin)) {
-      return 'PIN cannot be all the same digit';
+      return i18n.t('ui.account.appLock.pinSameDigit');
     }
     let sequential = true;
     let reverseSequential = true;
@@ -124,7 +127,7 @@
       if (Number(pin[i]) !== Number(pin[i - 1]) - 1) reverseSequential = false;
     }
     if (sequential || reverseSequential) {
-      return 'PIN cannot be a sequential number';
+      return i18n.t('ui.account.appLock.pinSequential');
     }
     return null;
   }
@@ -143,7 +146,7 @@
       return;
     }
     if (pinInput !== pinConfirm) {
-      error = 'PINs do not match';
+      error = i18n.t('ui.account.appLock.pinsDoNotMatch');
       return;
     }
 
@@ -157,12 +160,12 @@
       refreshSyncWorkerPgpKeys();
       showSetupPin = false;
       clearInputs();
-      success = 'App lock enabled successfully';
+      success = i18n.t('ui.account.appLock.enabledSuccess');
       // Start the inactivity timer now that lock is enabled
       startAppLockTimer();
     } catch (err) {
       console.error('[AppLockSettings] Setup failed:', err);
-      error = 'Failed to set up app lock. Please try again.';
+      error = i18n.t('ui.account.appLock.setupFailed');
     } finally {
       loading = false;
     }
@@ -184,10 +187,10 @@
       refreshSyncWorkerPgpKeys();
       void pgpPlaintextNoLongerProtected(LocalStore.get('email') || 'default');
       showDisableConfirm = false;
-      success = 'App lock disabled. Your mail will download again from the server.';
+      success = i18n.t('ui.account.appLock.disabledSuccess');
     } catch (err) {
       console.error('[AppLockSettings] Disable failed:', err);
-      error = 'Failed to disable app lock.';
+      error = i18n.t('ui.account.appLock.disableFailed');
     } finally {
       loading = false;
     }
@@ -201,11 +204,11 @@
       return;
     }
     if (newPinInput !== newPinConfirm) {
-      error = 'New PINs do not match';
+      error = i18n.t('ui.account.appLock.newPinsDoNotMatch');
       return;
     }
     if (!currentPinInput) {
-      error = 'Enter your current PIN';
+      error = i18n.t('ui.account.appLock.enterCurrentPin');
       return;
     }
 
@@ -215,13 +218,13 @@
       if (changed) {
         showChangePin = false;
         clearInputs();
-        success = 'PIN changed successfully';
+        success = i18n.t('ui.account.appLock.pinChanged');
       } else {
-        error = 'Current PIN is incorrect';
+        error = i18n.t('ui.account.appLock.currentPinIncorrect');
       }
     } catch (err) {
       console.error('[AppLockSettings] Change PIN failed:', err);
-      error = 'Failed to change PIN.';
+      error = i18n.t('ui.account.appLock.changeFailed');
     } finally {
       loading = false;
     }
@@ -238,17 +241,16 @@
         setLockPrefs(prefs);
         refreshSyncWorkerPgpKeys();
         passkeyRegistered = true;
-        success = 'Passkey registered successfully';
+        success = i18n.t('ui.account.appLock.passkeyRegisteredSuccess');
       } else {
-        error =
-          'Your device does not support PRF extension. Passkey cannot be used for encryption.';
+        error = i18n.t('ui.account.appLock.prfUnsupported');
       }
     } catch (err) {
       if (err.name === 'NotAllowedError') {
-        error = 'Passkey registration was cancelled.';
+        error = i18n.t('ui.account.appLock.passkeyCancelled');
       } else {
         console.error('[AppLockSettings] Passkey registration failed:', err);
-        error = 'Failed to register passkey.';
+        error = i18n.t('ui.account.appLock.passkeyFailed');
       }
     } finally {
       loading = false;
@@ -262,7 +264,7 @@
     prefs = { ...prefs, hasPasskey: false };
     setLockPrefs(prefs);
     passkeyRegistered = false;
-    success = 'Passkey removed';
+    success = i18n.t('ui.account.appLock.passkeyRemoved');
   }
 
   function handleTimeoutChange(val) {
@@ -288,11 +290,10 @@
   <Card.Header>
     <Card.Title class="flex items-center gap-2">
       <Lock class="h-5 w-5" />
-      App Lock
+      {$t('ui.account.appLock.title')}
     </Card.Title>
     <Card.Description>
-      Protect your email with a PIN or passkey. When enabled, all data stored on this device is
-      encrypted and the app requires authentication to access.
+      {$t('ui.account.appLock.description')}
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4">
@@ -311,29 +312,33 @@
 
     {#if !enabled}
       {#if !showSetupPin}
-        <Button onclick={handleEnableLock} disabled={loading}>Enable App Lock</Button>
+        <Button onclick={handleEnableLock} disabled={loading}>
+          {$t('ui.account.appLock.enable')}
+        </Button>
       {:else}
         <div class="space-y-3 rounded-md border border-border p-4">
           <div class="space-y-1">
-            <Label for="pin-length">PIN Length</Label>
+            <Label for="pin-length">{$t('ui.account.appLock.pinLength')}</Label>
             <Select.Root
               type="single"
               value={String(prefs.pinLength || 6)}
               onValueChange={handlePinLengthChange}
             >
               <Select.Trigger class="flex h-9 w-full rounded-md">
-                {prefs.pinLength || 6} digits
+                {$t('ui.account.appLock.digits', { count: prefs.pinLength || 6 })}
               </Select.Trigger>
               <Select.Content>
                 {#each PIN_LENGTH_OPTIONS as len}
-                  <Select.Item value={String(len)}>{len} digits</Select.Item>
+                  <Select.Item value={String(len)}>
+                    {$t('ui.account.appLock.digits', { count: len })}
+                  </Select.Item>
                 {/each}
               </Select.Content>
             </Select.Root>
           </div>
 
           <div class="space-y-1">
-            <Label for="new-pin">Enter PIN</Label>
+            <Label for="new-pin">{$t('ui.account.appLock.enterPin')}</Label>
             <Input
               id="new-pin"
               type="password"
@@ -341,14 +346,16 @@
               pattern="[0-9]*"
               maxlength={prefs.pinLength || 6}
               bind:value={pinInput}
-              placeholder={'Enter ' + (prefs.pinLength || 6) + '-digit PIN'}
+              placeholder={$t('ui.account.appLock.enterPinPlaceholder', {
+                count: prefs.pinLength || 6,
+              })}
               autocomplete="off"
               disabled={loading}
             />
           </div>
 
           <div class="space-y-1">
-            <Label for="confirm-pin">Confirm PIN</Label>
+            <Label for="confirm-pin">{$t('ui.account.appLock.confirmPin')}</Label>
             <Input
               id="confirm-pin"
               type="password"
@@ -356,7 +363,7 @@
               pattern="[0-9]*"
               maxlength={prefs.pinLength || 6}
               bind:value={pinConfirm}
-              placeholder="Confirm PIN"
+              placeholder={$t('ui.account.appLock.confirmPin')}
               autocomplete="off"
               disabled={loading}
             />
@@ -364,7 +371,9 @@
 
           <div class="flex gap-2">
             <Button onclick={handleSetupPin} disabled={loading}>
-              {loading ? 'Setting up...' : 'Set PIN & Enable'}
+              {loading
+                ? $t('ui.account.appLock.settingUp')
+                : $t('ui.account.appLock.setPinAndEnable')}
             </Button>
             <Button
               variant="outline"
@@ -375,7 +384,7 @@
               }}
               disabled={loading}
             >
-              Cancel
+              {$t('common.cancel')}
             </Button>
           </div>
         </div>
@@ -383,18 +392,22 @@
     {:else}
       <!-- Inactivity timeout -->
       <div class="space-y-1">
-        <Label for="timeout">Auto-lock after inactivity</Label>
+        <Label for="timeout">{$t('ui.account.appLock.autoLock')}</Label>
         <Select.Root
           type="single"
           value={String(prefs.timeoutMs)}
           onValueChange={handleTimeoutChange}
         >
           <Select.Trigger class="flex h-9 w-full rounded-md">
-            {TIMEOUT_OPTIONS.find((o) => o.value === prefs.timeoutMs)?.label || 'Select timeout'}
+            {selectedTimeout
+              ? $t('ui.account.appLock.timeouts.' + selectedTimeout.key)
+              : $t('ui.account.appLock.selectTimeout')}
           </Select.Trigger>
           <Select.Content>
             {#each TIMEOUT_OPTIONS as opt}
-              <Select.Item value={String(opt.value)}>{opt.label}</Select.Item>
+              <Select.Item value={String(opt.value)}>
+                {$t('ui.account.appLock.timeouts.' + opt.key)}
+              </Select.Item>
             {/each}
           </Select.Content>
         </Select.Root>
@@ -408,7 +421,7 @@
           id="lock-on-minimize"
         />
         <Label for="lock-on-minimize" class="text-sm font-normal">
-          Lock when app is minimized or hidden for 30 seconds
+          {$t('ui.account.appLock.lockOnMinimize')}
         </Label>
       </div>
 
@@ -423,12 +436,12 @@
             clearInputs();
           }}
         >
-          Change PIN
+          {$t('ui.account.appLock.changePin')}
         </Button>
       {:else}
         <div class="space-y-3 rounded-md border border-border p-4">
           <div class="space-y-1">
-            <Label for="current-pin">Current PIN</Label>
+            <Label for="current-pin">{$t('ui.account.appLock.currentPin')}</Label>
             <Input
               id="current-pin"
               type="password"
@@ -436,13 +449,13 @@
               pattern="[0-9]*"
               maxlength={prefs.pinLength || 6}
               bind:value={currentPinInput}
-              placeholder="Current PIN"
+              placeholder={$t('ui.account.appLock.currentPin')}
               autocomplete="off"
               disabled={loading}
             />
           </div>
           <div class="space-y-1">
-            <Label for="new-pin-change">New PIN</Label>
+            <Label for="new-pin-change">{$t('ui.account.appLock.newPin')}</Label>
             <Input
               id="new-pin-change"
               type="password"
@@ -450,13 +463,13 @@
               pattern="[0-9]*"
               maxlength={prefs.pinLength || 6}
               bind:value={newPinInput}
-              placeholder="New PIN"
+              placeholder={$t('ui.account.appLock.newPin')}
               autocomplete="off"
               disabled={loading}
             />
           </div>
           <div class="space-y-1">
-            <Label for="confirm-new-pin">Confirm New PIN</Label>
+            <Label for="confirm-new-pin">{$t('ui.account.appLock.confirmNewPin')}</Label>
             <Input
               id="confirm-new-pin"
               type="password"
@@ -464,14 +477,14 @@
               pattern="[0-9]*"
               maxlength={prefs.pinLength || 6}
               bind:value={newPinConfirm}
-              placeholder="Confirm New PIN"
+              placeholder={$t('ui.account.appLock.confirmNewPin')}
               autocomplete="off"
               disabled={loading}
             />
           </div>
           <div class="flex gap-2">
             <Button onclick={handleChangePin} disabled={loading}>
-              {loading ? 'Changing...' : 'Change PIN'}
+              {loading ? $t('ui.account.appLock.changing') : $t('ui.account.appLock.changePin')}
             </Button>
             <Button
               variant="outline"
@@ -482,7 +495,7 @@
               }}
               disabled={loading}
             >
-              Cancel
+              {$t('common.cancel')}
             </Button>
           </div>
         </div>
@@ -492,10 +505,9 @@
       {#if webauthnAvailable}
         <div class="rounded-md border border-border p-4 space-y-3">
           <div>
-            <p class="text-sm font-medium">Passkey</p>
+            <p class="text-sm font-medium">{$t('ui.account.appLock.passkey')}</p>
             <p class="text-xs text-muted-foreground mt-1">
-              Use your device's biometric authentication (fingerprint, face) or security key as an
-              alternative to your PIN.
+              {$t('ui.account.appLock.passkeyDescription')}
             </p>
           </div>
           {#if prfSupported}
@@ -505,7 +517,7 @@
                   class="inline-flex items-center gap-1 rounded-md bg-state-success/10 px-2 py-1 text-xs font-medium text-state-success ring-1 ring-inset ring-state-success/20"
                 >
                   <ShieldCheck class="h-3 w-3" />
-                  Passkey registered
+                  {$t('ui.account.appLock.passkeyRegistered')}
                 </span>
                 <Button
                   variant="destructive"
@@ -513,7 +525,7 @@
                   onclick={handleRemovePasskey}
                   disabled={loading}
                 >
-                  Remove
+                  {$t('ui.account.appLock.remove')}
                 </Button>
               </div>
             {:else}
@@ -523,13 +535,14 @@
                 onclick={handleRegisterPasskey}
                 disabled={loading}
               >
-                {loading ? 'Registering...' : 'Register Passkey'}
+                {loading
+                  ? $t('ui.account.appLock.registering')
+                  : $t('ui.account.appLock.registerPasskey')}
               </Button>
             {/if}
           {:else}
             <p class="text-xs text-muted-foreground italic">
-              Passkey registration requires a browser and authenticator that support the WebAuthn
-              PRF extension. Your current browser or device does not support this feature.
+              {$t('ui.account.appLock.prfRequired')}
             </p>
           {/if}
         </div>
@@ -545,17 +558,18 @@
             clearMessages();
           }}
         >
-          Disable App Lock
+          {$t('ui.account.appLock.disable')}
         </Button>
       {:else}
         <div class="rounded-md border border-destructive/50 bg-destructive/5 p-4 space-y-3">
           <p class="text-sm text-destructive">
-            Disabling app lock stores your credentials, drafts and outbox unencrypted on this
-            device. Cached mail is removed and downloads again from the server, unencrypted.
+            {$t('ui.account.appLock.disableWarning')}
           </p>
           <div class="flex gap-2">
             <Button variant="destructive" size="sm" onclick={handleDisableLock} disabled={loading}>
-              {loading ? 'Disabling...' : 'Confirm Disable'}
+              {loading
+                ? $t('ui.account.appLock.disabling')
+                : $t('ui.account.appLock.confirmDisable')}
             </Button>
             <Button
               variant="outline"
@@ -566,7 +580,7 @@
               }}
               disabled={loading}
             >
-              Cancel
+              {$t('common.cancel')}
             </Button>
           </div>
         </div>

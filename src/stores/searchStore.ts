@@ -4,6 +4,7 @@ import { SearchService, SavedSearchService, setSearchDbClient } from '../utils/s
 import { isMemoryConstrained } from '../utils/memory-profile';
 import { mapMessageToDoc } from '../utils/search-mapping';
 import { Local } from '../utils/storage';
+import { i18n } from '../utils/i18n';
 import { db } from '../utils/db';
 import { parseSearchQuery, applySearchFilters } from '../utils/search-query';
 import { SearchWorkerClient } from '../utils/search-worker-client';
@@ -270,7 +271,8 @@ const initializeFor = async (normalizedAccount: string): Promise<void> => {
     await refreshSavedSearches();
     ready.set(true);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Search initialization failed';
+    const message =
+      err instanceof Error ? err.message : i18n.t('ui.messages.searchStore.initFailed');
     error.set(message);
   } finally {
     loading.set(false);
@@ -703,7 +705,12 @@ const rebuildFromCache = async (options: RebuildOptions = {}): Promise<{ count: 
     return { count: 0 };
   }
   loading.set(true);
-  indexProgress.set({ active: true, current: 0, total: 0, message: 'Preparing index rebuild...' });
+  indexProgress.set({
+    active: true,
+    current: 0,
+    total: 0,
+    message: i18n.t('ui.messages.searchStore.preparingRebuild'),
+  });
 
   try {
     if (workerClient) {
@@ -717,7 +724,7 @@ const rebuildFromCache = async (options: RebuildOptions = {}): Promise<{ count: 
       indexProgress.set({ active: false, current: count, total: count, message: '' });
 
       if (!silent) {
-        indexToastsRef?.show?.(`Search index built (${count} messages)`, 'success');
+        indexToastsRef?.show?.(i18n.t('ui.messages.searchStore.indexBuilt', { count }), 'success');
       }
 
       return { count };
@@ -749,7 +756,10 @@ const rebuildFromCache = async (options: RebuildOptions = {}): Promise<{ count: 
         active: true,
         current: Math.min(i + BATCH_SIZE, total),
         total,
-        message: `Indexing ${Math.min(i + BATCH_SIZE, total)} / ${total}`,
+        message: i18n.t('ui.messages.searchStore.indexingProgress', {
+          current: Math.min(i + BATCH_SIZE, total),
+          total,
+        }),
       });
     }
     await searchService!.persist();
@@ -762,7 +772,12 @@ const rebuildFromCache = async (options: RebuildOptions = {}): Promise<{ count: 
 
     if (!silent) {
       indexToastsRef?.show?.(
-        `Search index built (${messages.length} messages${elapsed > 2 ? `, ${elapsed}s` : ''})`,
+        elapsed > 2
+          ? i18n.t('ui.messages.searchStore.indexBuiltTimed', {
+              count: messages.length,
+              seconds: elapsed,
+            })
+          : i18n.t('ui.messages.searchStore.indexBuilt', { count: messages.length }),
         'success',
       );
     }
@@ -776,7 +791,7 @@ const rebuildFromCache = async (options: RebuildOptions = {}): Promise<{ count: 
       // health check (after unlock, or for the new account) rebuilds again.
       startupCheckDone = false;
     } else {
-      indexToastsRef?.show?.('Search index build failed', 'error');
+      indexToastsRef?.show?.(i18n.t('ui.messages.searchStore.buildFailed'), 'error');
     }
     throw err;
   } finally {

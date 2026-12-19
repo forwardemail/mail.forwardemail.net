@@ -91,17 +91,36 @@ const VALID_TASKS_SORT: TasksSortKey[] = ['due', 'title', 'created'];
  * Map an API/HTTP error from a label mutation into a user-facing message,
  * disambiguating auth (401), validation (400), and server (5xx) failures.
  */
-export function describeLabelError(action: string, err: unknown): string {
+export function describeLabelError(
+  action: string,
+  err: unknown,
+  // The app's i18n.t (keys under ui.messages.labelErrors); English without it,
+  // which keeps this module free of the store graph.
+  translate?: (key: string, params?: Record<string, unknown>) => string,
+): string {
+  const text = (key: string, english: string, params: Record<string, unknown> = {}) =>
+    translate ? translate(`ui.messages.labelErrors.${key}`, params) : english;
   const status =
     (err as { status?: number; statusCode?: number })?.status ??
     (err as { status?: number; statusCode?: number })?.statusCode;
-  const baseMsg = err instanceof Error ? err.message : 'Unknown error';
+  const baseMsg = err instanceof Error ? err.message : text('unknownError', 'Unknown error');
   if (status === 401 || /authorization required/i.test(baseMsg)) {
-    return `Couldn't ${action}: sign in with your alias password to sync labels across devices.`;
+    return text(
+      'signIn',
+      `Couldn't ${action}: sign in with your alias password to sync labels across devices.`,
+      { action },
+    );
   }
-  if (status === 400) return `Couldn't ${action}: ${baseMsg}`;
-  if (status && status >= 500) return `Couldn't ${action}: server error (${status}). Try again.`;
-  return `Couldn't ${action}: ${baseMsg}`;
+  const withReason = () =>
+    text('withReason', `Couldn't ${action}: ${baseMsg}`, { action, reason: baseMsg });
+  if (status === 400) return withReason();
+  if (status && status >= 500) {
+    return text('serverError', `Couldn't ${action}: server error (${status}). Try again.`, {
+      action,
+      status,
+    });
+  }
+  return withReason();
 }
 
 /**

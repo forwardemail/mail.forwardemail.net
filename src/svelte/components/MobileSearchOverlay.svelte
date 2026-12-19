@@ -5,6 +5,7 @@
   import Clock from '@lucide/svelte/icons/clock';
   import X from '@lucide/svelte/icons/x';
   import { Input } from '$lib/components/ui/input';
+  import { t } from '../../utils/i18n';
 
   interface Suggestion {
     label: string;
@@ -100,7 +101,7 @@
   class:fe-search-overlay-closing={closing}
   role="dialog"
   aria-modal="true"
-  aria-label="Search mail"
+  aria-label={$t('sidebar.searchMail')}
   onkeydown={handleKeydown}
 >
   <!-- Sticky header with back + search input -->
@@ -108,7 +109,7 @@
     <button
       type="button"
       class="fe-search-overlay-back"
-      aria-label="Close search"
+      aria-label={$t('ui.mail.mobileSearch.close')}
       onclick={handleClose}
     >
       <ChevronLeft class="h-5 w-5" />
@@ -117,7 +118,7 @@
       <input
         type="search"
         class="fe-search-overlay-input"
-        placeholder="Search mail"
+        placeholder={$t('sidebar.searchMail')}
         value={localQuery}
         bind:this={inputEl}
         oninput={handleInput}
@@ -128,7 +129,7 @@
         <button
           type="button"
           class="fe-search-overlay-clear"
-          aria-label="Clear search"
+          aria-label={$t('ui.mail.mobileSearch.clear')}
           onclick={handleClear}
         >
           <X class="h-4 w-4" />
@@ -143,7 +144,7 @@
       <!-- No query: show saved searches + operators -->
       {#if savedSuggestions.length > 0}
         <div class="fe-search-section">
-          <h3 class="fe-search-section-title">Recent searches</h3>
+          <h3 class="fe-search-section-title">{$t('ui.mail.mobileSearch.recent')}</h3>
           {#each savedSuggestions as suggestion}
             <button
               type="button"
@@ -158,7 +159,7 @@
       {/if}
 
       <div class="fe-search-section">
-        <h3 class="fe-search-section-title">Search operators</h3>
+        <h3 class="fe-search-section-title">{$t('ui.mail.mobileSearch.operators')}</h3>
         <div class="fe-search-chips">
           {#each operatorSuggestions as suggestion}
             <button
@@ -174,7 +175,7 @@
 
       {#if labelSuggestions.length > 0}
         <div class="fe-search-section">
-          <h3 class="fe-search-section-title">Labels</h3>
+          <h3 class="fe-search-section-title">{$t('sidebar.labels')}</h3>
           <div class="fe-search-chips">
             {#each labelSuggestions as suggestion}
               <button
@@ -202,7 +203,9 @@
           <Search class="h-4 w-4 text-muted-foreground shrink-0" />
           <span class="truncate">{suggestion.label}</span>
           {#if suggestion.type === 'saved'}
-            <span class="text-xs text-muted-foreground ml-auto">saved</span>
+            <span class="text-xs text-muted-foreground ml-auto">
+              {$t('ui.mail.mobileSearch.saved')}
+            </span>
           {/if}
         </button>
       {/each}

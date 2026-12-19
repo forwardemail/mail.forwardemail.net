@@ -27,6 +27,7 @@
     type SetupKind,
     type SetupState,
   } from '../../backends/account-setup';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     account: string;
@@ -35,11 +36,17 @@
 
   const { account, onOpenSettings }: Props = $props();
 
-  const LABELS: Record<SetupKind, string> = {
-    smtp: 'Sending',
-    calendar: 'Calendar',
-    contacts: 'Contacts',
-  };
+  const LABELS: Record<SetupKind, string> = $derived({
+    smtp: $t('ui.account.setup.kinds.smtp'),
+    calendar: $t('ui.account.setup.kinds.calendar'),
+    contacts: $t('ui.account.setup.kinds.contacts'),
+  });
+  // The same names inside a sentence (lower case in English).
+  const IN_SENTENCE: Record<SetupKind, string> = $derived({
+    smtp: $t('ui.account.setup.kindsInSentence.smtp'),
+    calendar: $t('ui.account.setup.kindsInSentence.calendar'),
+    contacts: $t('ui.account.setup.kindsInSentence.contacts'),
+  });
   const KINDS: SetupKind[] = ['smtp', 'calendar', 'contacts'];
 
   const view = $derived.by(() => {
@@ -57,13 +64,13 @@
   // every "checking..." in it was read out as it changed.
   const summary = $derived.by(() => {
     if (!view) return '';
-    if (view.allDone) return 'All set up.';
+    if (view.allDone) return $t('ui.account.setup.summaryAllDone');
     const busy = KINDS.some((k) => view.setup[k].state === 'checking');
-    if (busy) return 'Finishing setting up.';
+    if (busy) return $t('ui.account.setup.summaryBusy');
     const open = KINDS.filter((k) => !['done', 'none'].includes(view.setup[k].state)).map(
       (k) => LABELS[k],
     );
-    return `Not set up yet: ${open.join(', ')}.`;
+    return $t('ui.account.setup.summaryOpen', { list: open.join(', ') });
   });
 
   let turningOn = $state<SetupKind | null>(null);
@@ -93,7 +100,7 @@
     data-testid="account-setup"
   >
     <span class="font-medium">
-      {view.allDone ? 'All set up' : 'Finish setting up'}
+      {view.allDone ? $t('ui.account.setup.allSetUp') : $t('ui.account.setup.finish')}
     </span>
     <span class="sr-only" role="status">{summary}</span>
     {#each KINDS as kind (kind)}
@@ -108,38 +115,45 @@
             <Loader class="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
             <span>{LABELS[kind]}</span>
             <span class="text-muted-foreground">
-              {item.host ? `checking ${item.host}…` : 'looking…'}
+              {item.host
+                ? $t('ui.account.setup.checkingHost', { host: item.host })
+                : $t('ui.account.setup.looking')}
             </span>
           {:else if item.state === 'found'}
-            <span>{LABELS[kind]}:</span>
+            <span>{$t('ui.account.setup.labelColon', { label: LABELS[kind] })}</span>
             <span class="font-mono text-xs text-muted-foreground">{hostOf(item.url)}</span>
             <span class="text-xs text-muted-foreground" id={`account-setup-${kind}-why`}>
-              (from your domain's DNS; signs in with your mail password)
+              {$t('ui.account.setup.fromDns')}
             </span>
             <button
               type="button"
               class="font-medium underline underline-offset-2 hover:no-underline"
               disabled={turningOn !== null}
-              aria-label={`Turn on ${LABELS[kind].toLowerCase()} at ${hostOf(item.url)}`}
+              aria-label={$t('ui.account.setup.turnOnAria', {
+                service: IN_SENTENCE[kind],
+                host: hostOf(item.url),
+              })}
               aria-describedby={`account-setup-${kind}-why`}
               onclick={() => turnOn(kind, item)}
             >
-              {turningOn === kind ? 'Turning on…' : 'Turn on'}
+              {turningOn === kind
+                ? $t('ui.account.setup.turningOn')
+                : $t('ui.account.setup.turnOn')}
             </button>
           {:else}
-            <span>{LABELS[kind]}:</span>
+            <span>{$t('ui.account.setup.labelColon', { label: LABELS[kind] })}</span>
             <span class="text-muted-foreground">
               {item.state === 'failed'
-                ? `${item.host} did not work: ${item.message}`
-                : 'not set up'}
+                ? $t('ui.account.setup.failed', { host: item.host, message: item.message })
+                : $t('ui.account.setup.notSetUp')}
             </span>
             <button
               type="button"
               class="font-medium underline underline-offset-2 hover:no-underline"
-              aria-label={`Set up ${LABELS[kind].toLowerCase()} in Settings`}
+              aria-label={$t('ui.account.setup.setUpAria', { service: IN_SENTENCE[kind] })}
               onclick={onOpenSettings}
             >
-              Set up
+              {$t('ui.account.setup.setUp')}
             </button>
           {/if}
         </span>
@@ -148,7 +162,7 @@
     <button
       type="button"
       class="ml-auto inline-flex h-7 w-7 items-center justify-center hover:bg-accent"
-      aria-label="Close the setup bar"
+      aria-label={$t('ui.account.setup.close')}
       onclick={() => dismissSetup(account)}
     >
       <X class="h-4 w-4" />

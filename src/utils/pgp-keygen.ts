@@ -8,6 +8,8 @@
  * on the main thread.
  */
 
+import { i18n } from './i18n';
+
 export interface GeneratedPgpKey {
   privateKey: string;
   publicKey: string;
@@ -27,9 +29,9 @@ export async function generatePgpKeyPair({
   passphrase: string;
 }): Promise<GeneratedPgpKey> {
   const address = String(email || '').trim();
-  if (!address.includes('@')) throw new Error('A key needs the email address it belongs to.');
+  if (!address.includes('@')) throw new Error(i18n.t('ui.utils.pgpKeygen.needsEmail'));
   if (String(passphrase || '').length < MIN_PASSPHRASE_LENGTH) {
-    throw new Error(`Use a passphrase of at least ${MIN_PASSPHRASE_LENGTH} characters.`);
+    throw new Error(i18n.t('ui.utils.pgpKeygen.shortPassphrase', { count: MIN_PASSPHRASE_LENGTH }));
   }
 
   const openpgp = await import('openpgp');

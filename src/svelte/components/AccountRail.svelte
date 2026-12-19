@@ -100,7 +100,7 @@
     const count = unread[email] || 0;
     if (count > 0) parts.push($t('sidebar.unreadCount', { count }));
     if (imapSettingsFor(email)) parts.push(accountServiceLabel(email));
-    if (email === current && onCurrent) parts.push('Open inbox');
+    if (email === current && onCurrent) parts.push($t('ui.mail.accountRail.openInbox'));
     return parts.join(' · ');
   }
 
@@ -143,7 +143,10 @@
     <div class="fe-account-rail-strip" data-tauri-drag-region></div>
   {/if}
   {#if unified}
-    {@const label = unified.unread > 0 ? `All inboxes · ${unified.unread} unread` : 'All inboxes'}
+    {@const label =
+      unified.unread > 0
+        ? $t('ui.mail.accountRail.allInboxesUnread', { count: unified.unread })
+        : $t('unified.title')}
     <div class="fe-account-rail-item" data-current={unified.open ? 'true' : undefined}>
       <button
         type="button"

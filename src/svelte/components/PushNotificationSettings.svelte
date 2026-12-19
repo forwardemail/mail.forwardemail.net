@@ -14,7 +14,7 @@
   import Smartphone from '@lucide/svelte/icons/smartphone';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Wrench from '@lucide/svelte/icons/wrench';
-  import { i18n } from '../../utils/i18n';
+  import { i18n, t } from '../../utils/i18n';
   import {
     allowBrowserNotifications,
     deregisterCurrentDevicePush,
@@ -71,59 +71,58 @@
   };
 
   const healthMeta: Record<PushHealth, { label: string; description: string; badgeClass: string }> =
-    {
+    $derived({
       active: {
-        label: 'Active',
-        description: 'This device is registered and ready to receive remote mail notifications.',
+        label: $t('ui.cards.push.health.active'),
+        description: $t('ui.cards.push.health.activeDescription'),
         badgeClass: 'border-state-success/30 bg-state-success/10 text-state-success',
       },
       'not-registered': {
-        label: 'Not registered',
-        description: 'Register this device to receive remote mail notifications.',
+        label: $t('ui.cards.push.health.notRegistered'),
+        description: $t('ui.cards.push.health.notRegisteredDescription'),
         badgeClass: 'border-border bg-muted text-muted-foreground',
       },
       'needs-repair': {
-        label: 'Needs attention',
-        description: 'Local and server registration state do not match. Re-register to repair it.',
+        label: $t('ui.cards.push.health.needsRepair'),
+        description: $t('ui.cards.push.health.needsRepairDescription'),
         badgeClass: 'border-state-caution/30 bg-state-caution/10 text-state-caution',
       },
       'permission-not-granted': {
-        label: 'Permission needed',
-        description: 'Notification permission is not granted on this device.',
+        label: $t('ui.cards.push.health.permissionNotGranted'),
+        description: $t('ui.cards.push.health.permissionNotGrantedDescription'),
         badgeClass: 'border-state-caution/30 bg-state-caution/10 text-state-caution',
       },
       'needs-distributor': {
-        label: 'Distributor needed',
-        description: 'Choose a UnifiedPush distributor before registering this device.',
+        label: $t('ui.cards.push.health.needsDistributor'),
+        description: $t('ui.cards.push.health.needsDistributorDescription'),
         badgeClass: 'border-state-caution/30 bg-state-caution/10 text-state-caution',
       },
       'server-unavailable': {
-        label: 'Status unavailable',
-        description:
-          'Forward Email could not be reached. Local device state is shown without changing registration.',
+        label: $t('ui.cards.push.health.serverUnavailable'),
+        description: $t('ui.cards.push.health.serverUnavailableDescription'),
         badgeClass: 'border-state-caution/30 bg-state-caution/10 text-state-caution',
       },
       unsupported: {
-        label: 'Unsupported',
-        description: 'Native push notifications are not available on this platform.',
+        label: $t('ui.cards.push.health.unsupported'),
+        description: $t('ui.cards.push.health.unsupportedDescription'),
         badgeClass: 'border-border bg-muted text-muted-foreground',
       },
-    };
+    });
 
   const permissionLabel = (value: PushNotificationStatus['permission']) => {
     switch (value) {
       case 'granted':
-        return 'Allowed';
+        return $t('ui.cards.push.permission.allowed');
       case 'not-granted':
-        return 'Not allowed';
+        return $t('ui.cards.push.permission.notAllowed');
       case 'unsupported':
-        return 'Not applicable';
+        return $t('ui.cards.push.permission.notApplicable');
       default:
-        return 'Unknown';
+        return $t('ui.cards.push.permission.unknown');
     }
   };
 
-  const formatDate = (value: string | null, fallback = 'Not yet') => {
+  const formatDate = (value: string | null, fallback = $t('ui.cards.push.notYet')) => {
     if (!value) return fallback;
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return fallback;
@@ -180,41 +179,41 @@
   const actionError = (code: PushManagementCode) => {
     switch (code) {
       case 'authentication-required':
-        return 'Sign in to an alias before managing push notifications.';
+        return $t('ui.cards.push.errors.signInFirst');
       case 'demo-mode':
-        return 'Push notifications are unavailable in demo mode.';
+        return $t('ui.cards.push.errors.demoMode');
       case 'permission-denied':
         return isWeb()
-          ? 'Notifications are blocked for this site. Allow them in the browser site settings (the icon next to the address bar), then try again.'
-          : 'Notification permission was not granted. Enable it in system settings and try again.';
+          ? $t('ui.cards.push.errors.permissionDeniedWeb')
+          : $t('ui.cards.push.errors.permissionDenied');
       case 'permission-blocked':
         return isMacOS()
-          ? 'Notifications are turned off for Forward Email. Turn on Allow Notifications in System Settings > Notifications, then register again.'
-          : 'Notifications are turned off for Forward Email. Turn on Allow Notifications in Settings, then register again.';
+          ? $t('ui.cards.push.errors.permissionBlockedMac')
+          : $t('ui.cards.push.errors.permissionBlocked');
       case 'token-unavailable':
         return isWeb()
-          ? 'This browser could not subscribe to its push service.'
-          : 'This device could not obtain a push token from the platform notification service.';
+          ? $t('ui.cards.push.errors.tokenUnavailableWeb')
+          : $t('ui.cards.push.errors.tokenUnavailable');
       case 'server-rejected':
-        return 'Forward Email did not accept this device registration.';
+        return $t('ui.cards.push.errors.serverRejected');
       case 'push-service-unavailable':
-        return 'This browser could not reach its push service, so it cannot notify you while Forward Email is closed. New mail notifications still appear while Forward Email is open. In Brave, turn on "Use Google services for push messaging" in Settings > Privacy and security. A VPN, firewall or content blocker can also block it.';
+        return $t('ui.cards.push.errors.pushServiceUnavailable');
       case 'registration-timeout':
-        return 'Push registration took too long to complete. Check your connection and try again.';
+        return $t('ui.cards.push.errors.registrationTimeout');
       case 'distributor-required':
-        return 'Choose a UnifiedPush distributor before registering.';
+        return $t('ui.cards.push.errors.distributorRequired');
       case 'server-unavailable':
-        return 'Forward Email could not be reached. Check your connection and try again.';
+        return $t('ui.cards.push.errors.serverUnavailable');
       case 'deregistration-failed':
-        return 'The registration could not be removed completely. Refresh the status and try again.';
+        return $t('ui.cards.push.errors.deregistrationFailed');
       case 'unsupported':
         return isMacOS()
-          ? 'This build of Forward Email is not signed for Apple Push Notifications.'
+          ? $t('ui.cards.push.errors.unsupportedMac')
           : isWeb()
-            ? 'This browser cannot receive push notifications.'
-            : 'Native push notifications are not supported on this platform.';
+            ? $t('ui.cards.push.errors.unsupportedWeb')
+            : $t('ui.cards.push.errors.unsupported');
       default:
-        return 'Push registration did not complete. Refresh the status and try again.';
+        return $t('ui.cards.push.errors.registrationFailed');
     }
   };
 
@@ -228,7 +227,7 @@
       error = '';
     } catch (err) {
       if (sequence !== refreshSequence) return;
-      error = err instanceof Error ? err.message : 'Unable to load push notification status.';
+      error = err instanceof Error ? err.message : $t('ui.cards.push.errors.loadFailed');
     } finally {
       if (sequence === refreshSequence) loading = false;
     }
@@ -257,9 +256,7 @@
 
   const openSystemSettings = async () => {
     if (!(await openNotificationSettings())) {
-      error = isMacOS()
-        ? 'Open System Settings, choose Notifications, then Forward Email.'
-        : 'Open the Settings app, choose Forward Email, then Notifications.';
+      error = isMacOS() ? $t('ui.cards.push.openSettingsMac') : $t('ui.cards.push.openSettingsIos');
     }
   };
 
@@ -272,7 +269,7 @@
     try {
       await operation();
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Push notification action failed.';
+      error = err instanceof Error ? err.message : $t('ui.cards.push.errors.actionFailed');
       toasts?.show?.(error, 'error');
     } finally {
       activeAction = '';
@@ -292,18 +289,12 @@
 
   const registerDevice = () =>
     runAction('register', async () => {
-      applyResult(
-        await registerCurrentDevicePush(),
-        'Push notifications registered for this device.',
-      );
+      applyResult(await registerCurrentDevicePush(), $t('ui.cards.push.toasts.registered'));
     });
 
   const reregisterDevice = () =>
     runAction('reregister', async () => {
-      applyResult(
-        await reregisterCurrentDevicePush(),
-        'Push notification registration refreshed for this device.',
-      );
+      applyResult(await reregisterCurrentDevicePush(), $t('ui.cards.push.toasts.reregistered'));
     });
 
   const requestDeregister = () => {
@@ -324,10 +315,7 @@
 
     if (pending.action === 'deregister') {
       await runAction('deregister', async () => {
-        applyResult(
-          await deregisterCurrentDevicePush(),
-          'Push notifications deregistered for this device.',
-        );
+        applyResult(await deregisterCurrentDevicePush(), $t('ui.cards.push.toasts.deregistered'));
       });
       return;
     }
@@ -335,7 +323,7 @@
     await runAction(`remove:${pending.registration.id}`, async () => {
       applyResult(
         await removePushRegistration(pending.registration.id),
-        'The selected push registration was removed.',
+        $t('ui.cards.push.toasts.removed'),
       );
     });
   };
@@ -343,18 +331,18 @@
   const chooseUnifiedPush = () =>
     runAction('provider', async () => {
       if (!(await selectUnifiedPushDistributor())) {
-        throw new Error('No UnifiedPush distributor could be selected.');
+        throw new Error($t('ui.cards.push.errors.noDistributor'));
       }
       applyResult(
         await registerCurrentDevicePush(),
-        'UnifiedPush selected and registered for this device.',
+        $t('ui.cards.push.toasts.unifiedPushSelected'),
       );
     });
 
   const chooseFcm = () =>
     runAction('provider', async () => {
       if (!(await selectFcmPushProvider())) {
-        throw new Error('Firebase Cloud Messaging could not be initialized.');
+        throw new Error($t('ui.cards.push.errors.fcmInit'));
       }
       const next = await getPushNotificationStatus();
       status = next;
@@ -365,14 +353,14 @@
         toasts?.show?.(error, 'error');
         return;
       }
-      toasts?.show?.('Firebase Cloud Messaging selected for this device.', 'success');
+      toasts?.show?.($t('ui.cards.push.toasts.fcmSelected'), 'success');
     });
 
   const openDistributorDirectory = async () => {
     try {
       await openExternal('https://unifiedpush.org/users/distributors/');
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Unable to open the distributor directory.';
+      error = err instanceof Error ? err.message : $t('ui.cards.push.errors.directoryFailed');
     }
   };
 
@@ -410,11 +398,10 @@
       <div class="space-y-1.5">
         <Card.Title class="flex items-center gap-2">
           <Bell class="h-5 w-5" />
-          Push notifications
+          {$t('ui.cards.push.title')}
         </Card.Title>
         <Card.Description>
-          Manage remote mail notifications for this device. Registration details are
-          device-specific.
+          {$t('ui.cards.push.description')}
         </Card.Description>
       </div>
       {#if status}
@@ -431,9 +418,9 @@
   <Card.Content class="space-y-5">
     <div class="min-h-5 text-sm text-muted-foreground" aria-live="polite">
       {#if loading && !status}
-        Checking push notification status…
+        {$t('ui.cards.push.checking')}
       {:else if activeAction}
-        Updating push notification registration…
+        {$t('ui.cards.push.updating')}
       {:else if status}
         {healthMeta[status.health].description}
       {/if}
@@ -452,7 +439,7 @@
           {#if showOpenSettings}
             <Button class="mt-3" size="sm" variant="outline" onclick={openSystemSettings}>
               <ExternalLink class="mr-2 h-4 w-4" />
-              Open Settings
+              {$t('ui.cards.push.openSettings')}
             </Button>
           {/if}
         </Alert.Description>
@@ -465,14 +452,11 @@
           <AlertCircle class="h-4 w-4" />
           <Alert.Description>
             {#if status.platform === 'macos'}
-              This build of Forward Email is not signed for Apple Push Notifications. New mail
-              notifications still arrive while the app is running.
+              {$t('ui.cards.push.unsupportedMac')}
             {:else if status.platform === 'web'}
-              This browser cannot receive push notifications. On iPhone and iPad, add Forward Email
-              to the Home Screen from Safari first.
+              {$t('ui.cards.push.unsupportedWeb')}
             {:else}
-              Push notification controls are available only in the native Android, iOS, and macOS
-              apps.
+              {$t('ui.cards.push.unsupportedOther')}
             {/if}
           </Alert.Description>
         </Alert.Root>
@@ -480,15 +464,14 @@
         <Alert.Root>
           <AlertCircle class="h-4 w-4" />
           <Alert.Description>
-            Sign in to an alias before managing push notifications.
+            {$t('ui.cards.push.errors.signInFirst')}
           </Alert.Description>
         </Alert.Root>
       {:else if status.demo}
         <Alert.Root>
           <AlertCircle class="h-4 w-4" />
           <Alert.Description>
-            Push notification registration is disabled in demo mode and no token is sent to the
-            server.
+            {$t('ui.cards.push.demoNotice')}
           </Alert.Description>
         </Alert.Root>
       {:else if status.permission === 'not-granted' && status.browserNotifications?.mode !== 'blocked'}
@@ -496,14 +479,11 @@
           <BellOff class="h-4 w-4" />
           <Alert.Description>
             {#if status.provider === 'unified-push'}
-              UnifiedPush can keep data synchronized, but Android may not display notifications
-              until notification permission is enabled in system settings.
+              {$t('ui.cards.push.permissionUnifiedPush')}
             {:else if status.platform === 'web'}
-              Registering asks this browser for permission to show notifications. If they are
-              blocked, allow them in the browser site settings and try again.
+              {$t('ui.cards.push.permissionWeb')}
             {:else}
-              Registration will request notification permission. If it remains denied, enable it in
-              system settings and try again.
+              {$t('ui.cards.push.permissionNative')}
             {/if}
           </Alert.Description>
         </Alert.Root>
@@ -539,7 +519,7 @@
       <dl class="grid gap-3 text-sm sm:grid-cols-2" data-testid="push-status-summary">
         <div class="rounded-md border p-3">
           <dt class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Platform
+            {$t('ui.cards.push.platform')}
           </dt>
           <dd class="mt-1 flex items-center gap-2 font-medium">
             {#if status.platform === 'macos' || status.platform === 'web'}
@@ -554,71 +534,79 @@
                 : status.platform === 'macos'
                   ? 'macOS'
                   : status.platform === 'web'
-                    ? 'This browser'
-                    : 'Unsupported'}
+                    ? $t('ui.cards.push.thisBrowser')
+                    : $t('ui.cards.push.health.unsupported')}
           </dd>
         </div>
         <div class="rounded-md border p-3">
           <dt class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Provider
+            {$t('ui.cards.push.provider')}
           </dt>
-          <dd class="mt-1 font-medium">{status.providerLabel || 'Not selected'}</dd>
+          <dd class="mt-1 font-medium">
+            {status.providerLabel || $t('ui.cards.push.notSelected')}
+          </dd>
         </div>
         <div class="rounded-md border p-3">
           <dt class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Notification permission
+            {$t('ui.cards.push.notificationPermission')}
           </dt>
           <dd class="mt-1 font-medium">{permissionLabel(shownPermission())}</dd>
         </div>
         <div class="rounded-md border p-3">
           <dt class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Current device
+            {$t('ui.cards.push.currentDevice')}
           </dt>
           <dd class="mt-1 font-medium">
             {status.currentRegistration
-              ? 'Registered with Forward Email'
-              : 'Not confirmed on server'}
+              ? $t('ui.cards.push.registered')
+              : $t('ui.cards.push.notConfirmed')}
           </dd>
         </div>
         <div class="rounded-md border p-3">
           <dt class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Token fingerprint
+            {$t('ui.cards.push.tokenFingerprint')}
           </dt>
           <dd class="mt-1 font-mono font-medium" data-testid="push-token-fingerprint">
             {status.currentRegistration?.tokenFingerprint ||
               status.localTokenFingerprint ||
-              'Not available'}
+              $t('ui.cards.push.notAvailable')}
           </dd>
         </div>
         <div class="rounded-md border p-3">
           <dt class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Last server activity
+            {$t('ui.cards.push.lastServerActivity')}
           </dt>
           <dd class="mt-1 font-medium">
-            {formatDate(status.currentRegistration?.lastUsedAt || null, 'Not delivered yet')}
+            {formatDate(
+              status.currentRegistration?.lastUsedAt || null,
+              $t('ui.cards.push.notDelivered'),
+            )}
           </dd>
         </div>
       </dl>
 
       {#if status.currentRegistration && status.currentRegistration.failureCount > 0}
         <p class="text-xs text-muted-foreground">
-          Recent delivery failures: {status.currentRegistration.failureCount}. Forward Email removes
-          a registration after repeated failures.
+          {$t('ui.cards.push.recentFailures', {
+            count: status.currentRegistration.failureCount,
+          })}
         </p>
       {/if}
 
-      <div class="flex flex-wrap gap-2" aria-label="Push notification controls">
+      <div class="flex flex-wrap gap-2" aria-label={$t('ui.cards.push.controls')}>
         {#if canManage() && !hasCurrentDeviceState() && status.health !== 'needs-distributor'}
           <Button onclick={registerDevice} disabled={Boolean(activeAction)}>
             <Bell class="mr-2 h-4 w-4" />
             {status.permission === 'not-granted'
-              ? 'Allow & register this device'
-              : 'Register this device'}
+              ? $t('ui.cards.push.allowRegister')
+              : $t('ui.cards.push.register')}
           </Button>
         {:else if canManage() && hasCurrentDeviceState()}
           <Button onclick={reregisterDevice} disabled={Boolean(activeAction)}>
             <Wrench class="mr-2 h-4 w-4" />
-            {status.health === 'needs-repair' ? 'Repair registration' : 'Re-register'}
+            {status.health === 'needs-repair'
+              ? $t('ui.cards.push.repair')
+              : $t('ui.cards.push.reregister')}
           </Button>
           <Button
             variant="destructive"
@@ -626,7 +614,7 @@
             disabled={Boolean(activeAction)}
           >
             <BellOff class="mr-2 h-4 w-4" />
-            Deregister this device
+            {$t('ui.cards.push.deregister')}
           </Button>
         {/if}
         <Button
@@ -635,21 +623,21 @@
           disabled={loading || Boolean(activeAction)}
         >
           <RefreshCw class={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          Refresh status
+          {$t('ui.cards.push.refresh')}
         </Button>
       </div>
 
       {#if status.platform === 'android'}
         <div class="space-y-3 rounded-md border p-4" data-testid="android-push-provider-controls">
           <div>
-            <h3 class="text-sm font-semibold">Android delivery provider</h3>
+            <h3 class="text-sm font-semibold">{$t('ui.cards.push.androidProvider')}</h3>
             <p class="mt-1 text-xs text-muted-foreground">
               {#if status.androidProviderMode === 'auto'}
-                This build supports Firebase Cloud Messaging and UnifiedPush.
+                {$t('ui.cards.push.buildAuto')}
               {:else if status.androidProviderMode === 'unified-push'}
-                This privacy-focused build uses UnifiedPush.
+                {$t('ui.cards.push.buildUnifiedPush')}
               {:else}
-                This build uses Firebase Cloud Messaging.
+                {$t('ui.cards.push.buildFcm')}
               {/if}
             </p>
           </div>
@@ -657,19 +645,25 @@
           {#if canChooseUnifiedPush() && status.provider === 'unified-push'}
             <dl class="grid gap-2 text-sm sm:grid-cols-2">
               <div>
-                <dt class="text-muted-foreground">Distributor</dt>
-                <dd class="font-medium">{status.unifiedPush?.distributor || 'None selected'}</dd>
-              </div>
-              <div>
-                <dt class="text-muted-foreground">Compatible apps</dt>
+                <dt class="text-muted-foreground">{$t('ui.cards.push.distributor')}</dt>
                 <dd class="font-medium">
-                  {status.unifiedPush?.availableDistributors?.length || 0} installed
+                  {status.unifiedPush?.distributor || $t('ui.cards.push.noneSelected')}
                 </dd>
               </div>
               <div>
-                <dt class="text-muted-foreground">Local subscription</dt>
+                <dt class="text-muted-foreground">{$t('ui.cards.push.compatibleApps')}</dt>
                 <dd class="font-medium">
-                  {status.unifiedPush?.subscription ? 'Available' : 'Not available'}
+                  {$t('ui.cards.push.installed', {
+                    count: status.unifiedPush?.availableDistributors?.length || 0,
+                  })}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-muted-foreground">{$t('ui.cards.push.localSubscription')}</dt>
+                <dd class="font-medium">
+                  {status.unifiedPush?.subscription
+                    ? $t('ui.cards.push.available')
+                    : $t('ui.cards.push.notAvailable')}
                 </dd>
               </div>
             </dl>
@@ -683,8 +677,8 @@
                 disabled={!canManage() || Boolean(activeAction)}
               >
                 {status.provider === 'unified-push'
-                  ? 'Choose UnifiedPush distributor'
-                  : 'Use UnifiedPush'}
+                  ? $t('ui.cards.push.chooseDistributor')
+                  : $t('ui.cards.push.useUnifiedPush')}
               </Button>
               <Button
                 variant="ghost"
@@ -692,7 +686,7 @@
                 disabled={Boolean(activeAction)}
               >
                 <ExternalLink class="mr-2 h-4 w-4" />
-                Find a distributor
+                {$t('ui.cards.push.findDistributor')}
               </Button>
             {/if}
             {#if canChooseFcm() && status.provider !== 'fcm'}
@@ -701,7 +695,7 @@
                 onclick={chooseFcm}
                 disabled={!canManage() || Boolean(activeAction)}
               >
-                Use Firebase Cloud Messaging
+                {$t('ui.cards.push.useFcm')}
               </Button>
             {/if}
           </div>
@@ -711,12 +705,11 @@
       {#if status.otherRegistrations.length > 0}
         <details class="rounded-md border" data-testid="other-push-registrations">
           <summary class="cursor-pointer px-4 py-3 text-sm font-medium">
-            Other registrations ({status.otherRegistrations.length})
+            {$t('ui.cards.push.otherRegistrations', { count: status.otherRegistrations.length })}
           </summary>
           <div class="space-y-3 border-t p-4">
             <p class="text-xs text-muted-foreground">
-              These registrations belong to this alias on another or previously used device. Remove
-              only entries you recognize as stale.
+              {$t('ui.cards.push.otherHelp')}
             </p>
             {#each status.otherRegistrations as registration (registration.id)}
               <div
@@ -724,16 +717,21 @@
               >
                 <div class="min-w-0 text-sm">
                   <div class="font-medium">
-                    {registration.deviceName || 'Unnamed device'} · {registration.providerLabel}
+                    {registration.deviceName || $t('ui.cards.push.unnamedDevice')} · {registration.providerLabel}
                   </div>
                   <div class="mt-1 break-words text-xs text-muted-foreground">
-                    Fingerprint
-                    <span class="font-mono">{registration.tokenFingerprint || 'Unavailable'}</span>
-                    · Last activity {formatDate(registration.lastUsedAt)} · Failures {registration.failureCount}
+                    {$t('ui.cards.push.fingerprint')}
+                    <span class="font-mono">
+                      {registration.tokenFingerprint || $t('ui.cards.push.unavailable')}
+                    </span>
+                    · {$t('ui.cards.push.lastActivity', {
+                      date: formatDate(registration.lastUsedAt),
+                    })}
+                    · {$t('ui.cards.push.failures', { count: registration.failureCount })}
                   </div>
                   {#if registration.expiresAt}
                     <div class="mt-1 text-xs text-muted-foreground">
-                      Expires {formatDate(registration.expiresAt)}
+                      {$t('ui.cards.push.expires', { date: formatDate(registration.expiresAt) })}
                     </div>
                   {/if}
                 </div>
@@ -742,10 +740,12 @@
                   size="sm"
                   onclick={() => requestRemove(registration)}
                   disabled={Boolean(activeAction)}
-                  aria-label={`Remove push registration for ${registration.deviceName || registration.providerLabel}`}
+                  aria-label={$t('ui.cards.push.removeFor', {
+                    device: registration.deviceName || registration.providerLabel,
+                  })}
                 >
                   <Trash2 class="mr-2 h-4 w-4" />
-                  Remove
+                  {$t('ui.cards.push.remove')}
                 </Button>
               </div>
             {/each}
@@ -754,8 +754,7 @@
       {/if}
 
       <p class="text-xs text-muted-foreground">
-        For security, full push tokens are never displayed. The short fingerprint identifies a token
-        without exposing the credential.
+        {$t('ui.cards.push.tokenNote')}
       </p>
     {/if}
   </Card.Content>
@@ -766,15 +765,16 @@
     <Dialog.Header>
       <Dialog.Title>
         {confirmation?.action === 'deregister'
-          ? 'Deregister this device?'
-          : 'Remove this push registration?'}
+          ? $t('ui.cards.push.confirmDeregisterTitle')
+          : $t('ui.cards.push.confirmRemoveTitle')}
       </Dialog.Title>
       <Dialog.Description>
         {#if confirmation?.action === 'deregister'}
-          This device will stop receiving remote mail notifications until you register it again.
+          {$t('ui.cards.push.confirmDeregisterBody')}
         {:else}
-          {confirmation?.registration.deviceName || 'This device'} will stop receiving remote mail notifications
-          for this alias. This does not sign out or delete mail.
+          {$t('ui.cards.push.confirmRemoveBody', {
+            device: confirmation?.registration.deviceName || $t('ui.cards.push.thisDevice'),
+          })}
         {/if}
       </Dialog.Description>
     </Dialog.Header>
@@ -786,10 +786,12 @@
           confirmation = null;
         }}
       >
-        Cancel
+        {$t('common.cancel')}
       </Button>
       <Button variant="destructive" onclick={confirmDestructiveAction}>
-        {confirmation?.action === 'deregister' ? 'Deregister device' : 'Remove registration'}
+        {confirmation?.action === 'deregister'
+          ? $t('ui.cards.push.deregisterDevice')
+          : $t('ui.cards.push.removeRegistration')}
       </Button>
     </Dialog.Footer>
   </Dialog.Content>

@@ -3,6 +3,7 @@
  * the copy for Sent.
  */
 
+import { i18n } from '../utils/i18n';
 import { buildMimeMessage, type BuiltMessage, type OutgoingEmail } from '../utils/mime-message';
 import { MailEngineError } from './imap-engine';
 import { smtpSend } from './smtp-engine';
@@ -22,7 +23,10 @@ export async function sendThroughSmtp(
     built = buildMimeMessage(email);
   } catch (err) {
     // Nothing a retry would change.
-    throw new MailEngineError('input', (err as Error)?.message || 'The message could not be built');
+    throw new MailEngineError(
+      'input',
+      (err as Error)?.message || i18n.t('ui.utils.backends.messageNotBuilt'),
+    );
   }
   try {
     await smtpSend(account, { from: built.from, recipients: built.recipients, raw: built.raw });
@@ -70,7 +74,7 @@ export async function appendSentCopy(
   if (serverKeepsSentCopy(account)) return;
   const backend = getMailBackend(account);
   if (!(backend instanceof ImapBackend)) {
-    throw new Error('This account is not connected to its mail server');
+    throw new Error(i18n.t('ui.utils.backends.notConnected'));
   }
   const message = built ?? buildMimeMessage(email);
   // Other servers that file their own copy do it before the send is

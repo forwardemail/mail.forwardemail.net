@@ -1,12 +1,14 @@
 import { Remote } from './remote';
 import { buildAliasAuthHeader } from './auth.ts';
 import { Local, Session, Accounts } from './storage';
+import { i18n } from './i18n';
 import { isDemoMode, cleanupDemoAccount } from './demo-mode';
 import { cleanImapSettings, type ImapSettings } from '../backends/imap-account';
 import { closeMailAccount, testImapSettings } from '../backends/imap-engine';
 import { closeSmtpAccount } from '../backends/smtp-engine';
 import {
   OAUTH_SERVERS,
+  davAccessFor,
   rememberAccessToken,
   startOAuthSignIn,
   type OAuthProvider,
@@ -47,8 +49,8 @@ export class NotOnForwardEmailError extends Error {
   constructor(kind: 'other' | 'unknown', domain: string) {
     super(
       kind === 'other'
-        ? `${domain} is not on Forward Email, so your password was not sent.`
-        : `Could not check where ${domain} is hosted, so your password was not sent. Check your connection and try again.`,
+        ? i18n.t('ui.messages.aliasSignIn.notOnForwardEmail', { domain })
+        : i18n.t('ui.messages.aliasSignIn.couldNotCheckHost', { domain }),
     );
     this.name = 'NotOnForwardEmailError';
     this.kind = kind;
@@ -95,7 +97,7 @@ export async function signInWithAliasPassword(
     },
   );
 
-  if (!result) throw new Error('Login failed. Please try again.');
+  if (!result) throw new Error(i18n.t('ui.messages.aliasSignIn.loginFailed'));
 
   // If the user was in demo mode, clean up all demo state before setting up
   // the real account, so the demo account and its cache do not linger.
@@ -134,7 +136,7 @@ export async function signInWithImap(
   { staySignedIn }: { staySignedIn: boolean },
 ): Promise<void> {
   const imap = cleanImapSettings(settings);
-  if (!email || !imap) throw new Error('Fill in the server, port, username and password.');
+  if (!email || !imap) throw new Error(i18n.t('ui.messages.aliasSignIn.fillInServer'));
 
   await testImapSettings(imap);
 
@@ -149,7 +151,7 @@ export async function signInWithImap(
 
   Accounts.init();
   if (!Accounts.add(email, { kind: 'imap', imap }, staySignedIn)) {
-    throw new Error('The account could not be saved. Unlock the app and try again.');
+    throw new Error(i18n.t('ui.messages.aliasSignIn.accountNotSaved'));
   }
   Accounts.setActive(email);
 
@@ -169,7 +171,12 @@ export async function signInWithOAuth(
   provider: OAuthProvider,
   { staySignedIn }: { staySignedIn: boolean },
 ): Promise<string> {
-  const tokens = await startOAuthSignIn(provider);
+  // One consent for mail, calendar and contacts where the provider serves
+  // them over CalDAV and CardDAV (Google); the user can untick any of them.
+  // Google's sign-in asks for no mail by itself (Gmail takes an app password),
+  // so mail is named for it.
+  const access = [...(provider === 'google' ? (['mail'] as const) : []), ...davAccessFor(provider)];
+  const tokens = await startOAuthSignIn(provider, access);
   const email = String(tokens.email || '').trim();
   if (!email || !tokens.refreshToken) {
     throw new Error(`${OAUTH_SERVERS[provider].label} did not say which account signed in.`);
@@ -196,7 +203,7 @@ export async function signInWithOAuth(
     { kind: 'imap', imap, smtp, oauth: { provider, refreshToken: tokens.refreshToken } },
     staySignedIn,
   );
-  if (!saved) throw new Error('The account could not be saved. Unlock the app and try again.');
+  if (!saved) throw new Error(i18n.t('ui.messages.aliasSignIn.accountNotSaved'));
   rememberAccessToken(email, tokens);
   Accounts.setActive(email);
 

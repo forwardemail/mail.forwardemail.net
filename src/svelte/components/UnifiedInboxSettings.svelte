@@ -11,6 +11,7 @@
   import { accountColor, accountInitials } from '../../utils/account-unread';
   import { sameAccount } from '../../utils/account-scope';
   import { Local } from '../../utils/storage';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     onToast?: (message: string, type: string) => void;
@@ -23,17 +24,16 @@
 
   async function toggle(email: string, included: boolean) {
     const saved = await setUnifiedIncluded(email, included).catch(() => false);
-    if (!saved) onToast?.('Failed to save All inboxes accounts', 'error');
+    if (!saved) onToast?.($t('ui.cards.unified.saveFailed'), 'error');
   }
 </script>
 
 {#if $unifiedAvailable}
   <Card.Root data-testid="unified-settings">
     <Card.Header>
-      <Card.Title>All inboxes</Card.Title>
+      <Card.Title>{$t('unified.title')}</Card.Title>
       <Card.Description>
-        One list with the inbox of every account ticked here, newest first. Open it from All
-        inboxes, above your accounts. Applies to this device only.
+        {$t('ui.cards.unified.description')}
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-3">
@@ -43,7 +43,7 @@
           <Checkbox
             checked={isIncluded(email, $unifiedAccounts)}
             onCheckedChange={(checked) => toggle(email, checked === true)}
-            aria-label={`Show ${email} in All inboxes`}
+            aria-label={$t('ui.cards.unified.showAccount', { email })}
             data-testid="unified-settings-account"
             data-account={email}
           />

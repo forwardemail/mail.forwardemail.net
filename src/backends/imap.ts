@@ -7,6 +7,8 @@
  * path separator and the Trash folder.
  */
 
+import { i18n } from '../utils/i18n';
+import { isRealQuota } from '../utils/format-storage';
 import { labelChangeBody } from '../utils/message-changes';
 import { mailCommand, mailEngineAvailable, MailEngineError, mailHandleFor } from './imap-engine';
 import { imapSettingsFor } from './imap-account';
@@ -272,7 +274,7 @@ export class ImapBackend implements MailBackend, MailReads {
 
   private ref(id: MessageId): ImapMessageRef {
     const ref = parseImapMessageId(id);
-    if (!ref) throw new MailEngineError('missing', 'That message is not on this server');
+    if (!ref) throw new MailEngineError('missing', i18n.t('ui.utils.backends.messageNotOnServer'));
     return ref;
   }
 
@@ -899,11 +901,14 @@ export class ImapBackend implements MailBackend, MailReads {
     folder: string,
     raw: Uint8Array,
     flags: string[] = [],
+    received: number | null = null,
   ): Promise<string | null> {
     const saved = await this.run<EngineLocated | null>('imap_append', {
       folder: await this.serverPath(folder),
       flags,
       message: bytesToBase64(raw),
+      // When it was received, kept by an import (IMAP INTERNALDATE).
+      ...(received != null && Number.isFinite(received) ? { received: Math.round(received) } : {}),
     });
     return this.locatedId(folder, saved);
   }
@@ -916,7 +921,9 @@ export class ImapBackend implements MailBackend, MailReads {
   async hasMessageId(folder: string, messageId: string): Promise<boolean> {
     const found = await this.run<EngineFound>('imap_search', {
       folder: await this.serverPath(folder),
-      query: { messageId },
+      // In its brackets: a search matches part of a header, and <1@host>
+      // is not <11@host>.
+      query: { messageId: `<${messageId.replace(/^<|>$/g, '')}>` },
     });
     return Array.isArray(found?.uids) && found.uids.length > 0;
   }
@@ -976,7 +983,7 @@ export class ImapBackend implements MailBackend, MailReads {
     const answer = await this.run<{ used?: number; total?: number } | null>('imap_storage');
     const used = Number(answer?.used);
     const total = Number(answer?.total);
-    if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(used) || used < 0) return null;
+    if (!isRealQuota(total) || !Number.isFinite(used) || used < 0) return null;
     return { used, total };
   }
 
@@ -987,7 +994,7 @@ export class ImapBackend implements MailBackend, MailReads {
   async removeDraft(id: MessageId): Promise<void> {
     const ref = this.ref(id);
     if (ref.folder !== (await this.draftsFolder('Drafts'))) {
-      throw new MailEngineError('input', 'That message is not a draft');
+      throw new MailEngineError('input', i18n.t('ui.utils.backends.notADraft'));
     }
     await this.run('imap_delete', {
       folder: await this.serverPath(ref.folder),

@@ -3,6 +3,7 @@
   import { checkForUpdates, downloadAndInstall } from '../utils/updater-bridge';
   import { isTauri, isTauriDesktop } from '../utils/platform.js';
   import { openExternalUrl } from '../utils/external-links.js';
+  import { i18n, t } from '../utils/i18n';
   import { Button } from '$lib/components/ui/button';
   import X from '@lucide/svelte/icons/x';
   import ExternalLink from '@lucide/svelte/icons/external-link';
@@ -73,7 +74,11 @@
     const sequence = ++loadSequence;
     loading = true;
     loaded = false;
-    updateStatus = isTauri ? 'Checking...' : version ? `Web build (v${version})` : 'Web build';
+    updateStatus = isTauri
+      ? i18n.t('ui.mail.about.checking')
+      : version
+        ? i18n.t('ui.mail.about.webBuildVersion', { version })
+        : i18n.t('ui.mail.about.webBuild');
 
     if (isTauri) {
       try {
@@ -103,15 +108,17 @@
         const update = await checkForUpdates({ force: true });
         if (sequence !== loadSequence) return;
         if (update?.available) {
-          updateStatus = `Update available: v${update.version}`;
+          updateStatus = i18n.t('ui.mail.about.updateAvailable', { version: update.version });
           availableUpdate = update;
         } else {
-          updateStatus = version ? `Up to date (v${version})` : 'Up to date';
+          updateStatus = version
+            ? i18n.t('ui.mail.about.upToDateVersion', { version })
+            : i18n.t('ui.mail.about.upToDate');
           availableUpdate = null;
         }
       } catch {
         if (sequence !== loadSequence) return;
-        updateStatus = 'Unable to check';
+        updateStatus = i18n.t('ui.mail.about.unableToCheck');
         availableUpdate = null;
       }
     } else {
@@ -151,7 +158,7 @@
       installError = (
         err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
           ? err.message
-          : 'Update failed'
+          : i18n.t('ui.mail.about.updateFailed')
       ) as string;
       installing = false;
     }
@@ -178,7 +185,7 @@
     onkeydown={handleKeydown}
     role="dialog"
     aria-modal="true"
-    aria-label="About Forward Email"
+    aria-label={$t('ui.mail.about.aboutLabel')}
   >
     <div class="w-[420px] overflow-hidden rounded-lg border border-border bg-background shadow-xl">
       <div class="flex items-start justify-between p-5 pb-0">
@@ -186,10 +193,14 @@
           <img src="/icons/icon-256.png" alt="Forward Email" class="h-14 w-14 rounded-xl" />
           <div>
             <h2 class="text-lg font-semibold">Forward Email</h2>
-            <p class="text-sm text-muted-foreground">Privacy-focused email</p>
+            <p class="text-sm text-muted-foreground">{$t('ui.mail.about.tagline')}</p>
           </div>
         </div>
-        <button class="rounded-md p-1 hover:bg-accent" onclick={close} aria-label="Close">
+        <button
+          class="rounded-md p-1 hover:bg-accent"
+          onclick={close}
+          aria-label={$t('common.close')}
+        >
           <X class="h-4 w-4" />
         </button>
       </div>
@@ -197,30 +208,30 @@
       {#if loaded && !loading}
         <div class="space-y-3 p-5">
           <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-            <dt class="text-muted-foreground">Version</dt>
+            <dt class="text-muted-foreground">{$t('ui.mail.about.version')}</dt>
             <dd class="font-mono">{version}</dd>
 
             {#if buildDate}
-              <dt class="text-muted-foreground">Built</dt>
+              <dt class="text-muted-foreground">{$t('ui.mail.about.built')}</dt>
               <dd>{buildDate}</dd>
             {/if}
 
             {#if os || arch}
-              <dt class="text-muted-foreground">Platform</dt>
+              <dt class="text-muted-foreground">{$t('ui.mail.about.platform')}</dt>
               <dd>{osLabels[os] || os} ({archLabel(os, arch)})</dd>
             {/if}
 
-            <dt class="text-muted-foreground">Update</dt>
+            <dt class="text-muted-foreground">{$t('ui.mail.about.update')}</dt>
             <dd>{updateStatus}</dd>
 
-            <dt class="text-muted-foreground">License</dt>
+            <dt class="text-muted-foreground">{$t('ui.mail.about.license')}</dt>
             <dd>{license || 'BUSL-1.1'}</dd>
           </dl>
 
           {#if isTauriDesktop && availableUpdate?.available}
             <div class="rounded-md border border-primary/40 bg-primary/10 p-3 text-sm">
               <div class="mb-2 font-medium">
-                Update available: v{availableUpdate.version}
+                {$t('ui.mail.about.updateAvailable', { version: availableUpdate.version })}
               </div>
               {#if availableUpdate.body}
                 <div
@@ -238,14 +249,16 @@
                     ></div>
                   </div>
                   <div class="text-xs text-muted-foreground">
-                    Downloading… {Math.round(installProgress * 100)}%
+                    {$t('ui.mail.about.downloading', {
+                      percent: Math.round(installProgress * 100),
+                    })}
                   </div>
                 </div>
               {:else}
                 <div class="flex items-center gap-2">
                   <Button size="sm" onclick={handleInstall}>
                     <Download class="mr-1.5 h-3.5 w-3.5" />
-                    Install and restart
+                    {$t('ui.mail.about.installRestart')}
                   </Button>
                   <Button
                     size="sm"
@@ -255,7 +268,7 @@
                         'https://github.com/forwardemail/mail.forwardemail.net/releases',
                       )}
                   >
-                    View on GitHub
+                    {$t('ui.mail.about.viewGithub')}
                   </Button>
                 </div>
               {/if}
@@ -267,19 +280,21 @@
 
           <div class="border-t border-border pt-3 text-xs text-muted-foreground">
             <p>
-              Made by the <button
+              {$t('ui.mail.about.madeByBefore')}
+              <button
                 class="text-fg-link hover:underline inline cursor-pointer"
                 onclick={() => openExternal('https://forwardemail.net/about')}
               >
                 Forward Email
-              </button> team. Open-source, privacy-first, no tracking.
+              </button>
+              {$t('ui.mail.about.madeByAfter')}
             </p>
             <p class="mt-2">
               <button
                 class="text-fg-link hover:underline inline cursor-pointer"
                 onclick={() => openExternal('https://forwardemail.net/privacy')}
               >
-                Privacy Policy
+                {$t('ui.mail.about.privacyPolicy')}
               </button>
             </p>
             <p class="mt-2">
@@ -295,7 +310,7 @@
                   globalThis.dispatchEvent(new PopStateEvent('popstate'));
                 }}
               >
-                Run diagnostics
+                {$t('ui.mail.about.runDiagnostics')}
               </button>
             </p>
           </div>
@@ -308,7 +323,7 @@
                 openExternal('https://github.com/forwardemail/mail.forwardemail.net/releases')}
             >
               <ExternalLink class="mr-1.5 h-3.5 w-3.5" />
-              Release Notes
+              {$t('ui.mail.about.releaseNotes')}
             </Button>
             <Button
               variant="outline"
@@ -316,13 +331,13 @@
               onclick={() => openExternal('https://forwardemail.net')}
             >
               <ExternalLink class="mr-1.5 h-3.5 w-3.5" />
-              Website
+              {$t('ui.mail.about.website')}
             </Button>
           </div>
         </div>
       {:else}
         <div class="flex items-center justify-center p-10 text-sm text-muted-foreground">
-          Loading...
+          {$t('app.loading')}
         </div>
       {/if}
     </div>

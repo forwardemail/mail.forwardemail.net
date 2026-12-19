@@ -10,6 +10,8 @@
  * and retire models, so "Fetch models" in Settings is the list to trust.
  */
 
+import { i18n } from '../i18n';
+
 /** Which wire protocol the endpoint speaks. */
 export type AiApi = 'openai' | 'anthropic';
 /** How the API key is sent. */
@@ -143,6 +145,28 @@ export const AI_PROVIDERS: AiProvider[] = [
     note: 'Choose the protocol and how the key is sent.',
   },
 ];
+
+// Providers whose label is more than a brand name.
+const TRANSLATED_LABELS = new Set(['ollama', 'lmstudio', 'openai-compatible', 'custom']);
+const textKey = (id: string) => (id === 'openai-compatible' ? 'openaiCompatible' : id);
+
+/**
+ * A provider's label and note in the interface language. A component passes
+ * `$t` so they are drawn again when the language changes.
+ */
+export function aiProviderText(
+  provider: AiProvider,
+  translate: (key: string, params?: Record<string, unknown>) => string = (key, params) =>
+    i18n.t(key, params),
+): { label: string; note: string } {
+  const key = textKey(provider.id);
+  return {
+    label: TRANSLATED_LABELS.has(provider.id)
+      ? translate(`ui.utils.aiProviders.labels.${key}`)
+      : provider.label,
+    note: translate(`ui.utils.aiProviders.notes.${key}`),
+  };
+}
 
 export const DEFAULT_AI_PROVIDER = 'ollama';
 

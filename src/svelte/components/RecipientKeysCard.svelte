@@ -25,6 +25,7 @@
     type RecipientKey,
   } from '../../utils/pgp-recipients';
   import { refreshSyncWorkerPgpKeys } from '../../utils/sync-worker-client.js';
+  import { i18n, t } from '../../utils/i18n';
 
   interface Props {
     onToast?: (message: string, type?: string) => void;
@@ -52,7 +53,7 @@
   const commitAdd = () => {
     const email = normalizeAddress(addEmail);
     if (!email || !email.includes('@')) {
-      addError = 'Enter the email address this key belongs to.';
+      addError = i18n.t('ui.account.recipientKeys.errorEmail');
       return;
     }
     const armored = addArmored.trim();
@@ -60,15 +61,15 @@
       // Catching a pasted PRIVATE key here matters: storing one under a
       // recipient would hand that person's secret key to every message.
       addError = armored.includes('PRIVATE KEY')
-        ? 'That is a private key. Paste the public key block instead.'
-        : 'Paste a full PGP public key block.';
+        ? i18n.t('ui.account.recipientKeys.errorPrivateKey')
+        : i18n.t('ui.account.recipientKeys.errorNotPublicKey');
       return;
     }
     keys = saveRecipientKey({ email, armored });
     // The worker checks signatures against pinned keys
     refreshSyncWorkerPgpKeys();
     showAdd = false;
-    onToast?.(`Public key saved for ${email}`, 'success');
+    onToast?.(i18n.t('ui.account.recipientKeys.saved', { email }), 'success');
   };
 
   const confirmDelete = () => {
@@ -77,23 +78,21 @@
     keys = deleteRecipientKey(email);
     refreshSyncWorkerPgpKeys();
     pendingDelete = null;
-    onToast?.(`Removed the key for ${email}`, 'success');
+    onToast?.(i18n.t('ui.account.recipientKeys.removed', { email }), 'success');
   };
 </script>
 
 <Card.Root>
   <Card.Header>
-    <Card.Title>Recipient encryption keys</Card.Title>
+    <Card.Title>{$t('ui.account.recipientKeys.title')}</Card.Title>
     <Card.Description>
-      Messages are already encrypted automatically when a recipient publishes a key. Pin a key here
-      to encrypt to someone whose key is not published, and to turn encryption on yourself from the
-      composer.
+      {$t('ui.account.recipientKeys.description')}
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4">
     {#if !keys.length}
       <p class="text-sm text-muted-foreground">
-        No pinned keys yet. Add one to enable the lock button when composing to that address.
+        {$t('ui.account.recipientKeys.empty')}
       </p>
     {:else}
       <ul class="divide-y divide-border border border-border">
@@ -109,7 +108,7 @@
               variant="ghost"
               size="icon"
               class="h-8 w-8"
-              aria-label={`Remove key for ${key.email}`}
+              aria-label={$t('ui.account.recipientKeys.removeAria', { email: key.email })}
               onclick={() => (pendingDelete = key)}
             >
               <Trash2 class="h-4 w-4" />
@@ -121,12 +120,11 @@
 
     <Button variant="outline" onclick={openAdd}>
       <Plus class="mr-2 h-4 w-4" />
-      Add a public key
+      {$t('ui.account.recipientKeys.add')}
     </Button>
 
     <p class="text-xs text-muted-foreground">
-      Encrypted messages hide the body and attachments. The subject line and the addresses stay
-      readable, which is a limitation of PGP itself.
+      {$t('ui.account.recipientKeys.limitation')}
     </p>
   </Card.Content>
 </Card.Root>
@@ -134,7 +132,7 @@
 <Dialog.Root bind:open={showAdd}>
   <Dialog.Content class="sm:max-w-[560px]">
     <Dialog.Header>
-      <Dialog.Title>Add a recipient's public key</Dialog.Title>
+      <Dialog.Title>{$t('ui.account.recipientKeys.addTitle')}</Dialog.Title>
     </Dialog.Header>
     <div class="space-y-4 py-2">
       {#if addError}
@@ -144,7 +142,7 @@
         </Alert.Root>
       {/if}
       <div class="space-y-2">
-        <Label for="recipient-key-email">Email address</Label>
+        <Label for="recipient-key-email">{$t('ui.account.recipientKeys.emailLabel')}</Label>
         <Input
           id="recipient-key-email"
           type="email"
@@ -153,7 +151,7 @@
         />
       </div>
       <div class="space-y-2">
-        <Label for="recipient-key-armored">Public key</Label>
+        <Label for="recipient-key-armored">{$t('ui.account.recipientKeys.publicKeyLabel')}</Label>
         <Textarea
           id="recipient-key-armored"
           bind:value={addArmored}
@@ -163,8 +161,8 @@
       </div>
     </div>
     <Dialog.Footer>
-      <Button variant="ghost" onclick={() => (showAdd = false)}>Cancel</Button>
-      <Button onclick={commitAdd}>Save key</Button>
+      <Button variant="ghost" onclick={() => (showAdd = false)}>{$t('common.cancel')}</Button>
+      <Button onclick={commitAdd}>{$t('ui.account.recipientKeys.saveKey')}</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
@@ -177,16 +175,18 @@
 >
   <Dialog.Content class="sm:max-w-[400px]">
     <Dialog.Header>
-      <Dialog.Title>Remove this key?</Dialog.Title>
+      <Dialog.Title>{$t('ui.account.recipientKeys.removeTitle')}</Dialog.Title>
     </Dialog.Header>
     <div class="py-4">
       <p class="text-muted-foreground">
-        You will no longer be able to turn on encryption for {pendingDelete?.email} from the composer.
+        {$t('ui.account.recipientKeys.removeDescription', { email: pendingDelete?.email ?? '' })}
       </p>
     </div>
     <Dialog.Footer>
-      <Button variant="ghost" onclick={() => (pendingDelete = null)}>Cancel</Button>
-      <Button variant="destructive" onclick={confirmDelete}>Remove</Button>
+      <Button variant="ghost" onclick={() => (pendingDelete = null)}>{$t('common.cancel')}</Button>
+      <Button variant="destructive" onclick={confirmDelete}>
+        {$t('ui.account.recipientKeys.remove')}
+      </Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

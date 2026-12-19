@@ -44,6 +44,8 @@ vi.mock('../../src/utils/remote', () => ({
 
 import { MailEngineError, setMailEngineForTests } from '../../src/backends/engine-bridge';
 import {
+  connectDavOverOAuth,
+  connectKnownProviderDav,
   dismissSetup,
   finishAccountSetup,
   isSetupDismissed,
@@ -409,6 +411,130 @@ describe('calendar and contacts on a known provider', () => {
     };
     await finishAccountSetup(KIM);
     expect(only('dav_test')).toHaveLength(2);
+    expect(setup().calendar).toEqual({ state: 'none' });
+    expect(setup().contacts).toEqual({ state: 'none' });
+  });
+});
+
+// Accounts signed in before the app knew their provider's servers (Gmail's
+// contacts) never had Contacts turned on, and nothing said why.
+describe('an account signed in before its provider servers were known', () => {
+  beforeEach(() => {
+    h.accounts[0].imap = { ...imap, host: 'imap.gmail.com' };
+    engine = (cmd) =>
+      cmd === 'dav_test'
+        ? { calendars: false, contacts: true, calendarHome: null, contactsHome: null }
+        : null;
+  });
+
+  it('gets them once, quietly, with the mail password', async () => {
+    expect(await connectKnownProviderDav(KIM)).toEqual(['contacts']);
+    expect(capabilitiesFor(KIM)).toMatchObject({ contacts: true });
+    expect(get(setupProgress)).toEqual({});
+    calls = [];
+    expect(await connectKnownProviderDav(KIM)).toEqual([]);
+    expect(only('dav_test')).toEqual([]);
+  });
+
+  it('does not put back a server the user removed', async () => {
+    await connectKnownProviderDav(KIM);
+    saveDavServer(KIM, 'contacts', null);
+    calls = [];
+    expect(await connectKnownProviderDav(KIM)).toEqual([]);
+    expect(only('dav_test')).toEqual([]);
+    expect(capabilitiesFor(KIM)).toMatchObject({ contacts: false });
+  });
+
+  it('leaves alone an account set up at sign-in', async () => {
+    await finishAccountSetup(KIM);
+    saveDavServer(KIM, 'contacts', null);
+    calls = [];
+    expect(await connectKnownProviderDav(KIM)).toEqual([]);
+    expect(only('dav_test')).toEqual([]);
+  });
+});
+
+// Google's calendar takes no app password: only Google's own sign-in page.
+describe('calendar and contacts through the provider sign-in page', () => {
+  const bearerServer = (cmd: string, args: Record<string, unknown>) => {
+    if (cmd === 'oauth_sign_in') {
+      return {
+        accessToken: 'dav-access',
+        refreshToken: 'dav-refresh',
+        expiresIn: 3600,
+        email: KIM,
+      };
+    }
+    if (cmd === 'oauth_refresh') return { accessToken: 'renewed', expiresIn: 3600 };
+    if (cmd === 'dav_test') {
+      const dav = args.dav as { url: string; auth?: string; password: string };
+      if (dav.auth !== 'bearer' || !dav.password) throw new MailEngineError('auth', 'refused');
+      return {
+        calendars: dav.url.includes('caldav'),
+        contacts: dav.url.includes('carddav'),
+        calendarHome: null,
+        contactsHome: null,
+      };
+    }
+    return null;
+  };
+
+  it('opens the page for both, checks each with the token and saves them with no password', async () => {
+    h.accounts[0].imap = { ...imap, host: 'imap.gmail.com' };
+    engine = bearerServer;
+    expect(await connectDavOverOAuth(KIM, 'google')).toEqual(['calendar', 'contacts']);
+    expect(only('oauth_sign_in')[0].args).toEqual({
+      provider: 'google',
+      access: ['calendar', 'contacts'],
+    });
+    expect(only('dav_test').map((c) => (c.args.dav as { url: string }).url)).toEqual([
+      `https://apidata.googleusercontent.com/caldav/v2/${encodeURIComponent(KIM)}/user`,
+      `https://www.googleapis.com/carddav/v1/principals/${encodeURIComponent(KIM)}/lists/default/`,
+    ]);
+    expect(h.accounts[0].davOAuth).toEqual({ provider: 'google', refreshToken: 'dav-refresh' });
+    expect(h.accounts[0].caldav).toMatchObject({ auth: 'bearer', username: KIM });
+    expect(JSON.stringify(h.accounts[0].caldav)).not.toContain('dav-access');
+    expect(capabilitiesFor(KIM)).toMatchObject({ calendar: true, contacts: true });
+  });
+
+  it('refuses a sign-in as another Google account, and saves nothing', async () => {
+    engine = (cmd, args) =>
+      cmd === 'oauth_sign_in'
+        ? { accessToken: 'x', refreshToken: 'y', expiresIn: 3600, email: 'someone@else.example' }
+        : bearerServer(cmd, args);
+    await expect(connectDavOverOAuth(KIM, 'google')).rejects.toMatchObject({ kind: 'auth' });
+    expect(h.accounts[0].davOAuth).toBeUndefined();
+    expect(only('dav_test')).toEqual([]);
+  });
+
+  it('says so when the calendar was not allowed on the page', async () => {
+    engine = (cmd, args) => {
+      if (cmd === 'dav_test' && (args.dav as { url: string }).url.includes('caldav')) {
+        throw new MailEngineError('forbidden', 'The server refused this');
+      }
+      return bearerServer(cmd, args);
+    };
+    expect(await connectDavOverOAuth(KIM, 'google')).toEqual(['contacts']);
+    expect(setup().calendar.state).toBe('failed');
+  });
+
+  it('are set up after a Google sign-in with the same grant, with no second page', async () => {
+    h.accounts[0].imap = { ...imap, host: 'imap.gmail.com', password: '', auth: 'xoauth2' };
+    h.accounts[0].oauth = { provider: 'google', refreshToken: 'mail-refresh' };
+    engine = bearerServer;
+    await finishAccountSetup(KIM);
+    expect(only('oauth_sign_in')).toEqual([]);
+    expect(only('oauth_refresh')[0].args).toMatchObject({ refreshToken: 'mail-refresh' });
+    expect(setup().calendar).toEqual({ state: 'done', host: 'apidata.googleusercontent.com' });
+    expect(setup().contacts).toEqual({ state: 'done', host: 'www.googleapis.com' });
+  });
+
+  it('offer nothing for Microsoft, which has no such servers', async () => {
+    h.accounts[0].imap = { ...imap, host: 'outlook.office365.com', password: '', auth: 'xoauth2' };
+    h.accounts[0].oauth = { provider: 'microsoft', refreshToken: 'ms-refresh' };
+    engine = bearerServer;
+    await finishAccountSetup(KIM);
+    expect(only('dav_test')).toEqual([]);
     expect(setup().calendar).toEqual({ state: 'none' });
     expect(setup().contacts).toEqual({ state: 'none' });
   });

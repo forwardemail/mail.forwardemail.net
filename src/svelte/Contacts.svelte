@@ -11,6 +11,7 @@
   import { isDemoBlockedError } from '../utils/demo-mode';
   import { Local } from '../utils/storage';
   import { isValidEmail } from '../utils/address';
+  import { i18n, t } from '../utils/i18n';
   import { generateVCard, newVCardUid } from '../utils/vcard-generate';
   import { parseVCard, type ParsedVCard } from '../utils/vcard-parse';
   import {
@@ -162,16 +163,22 @@
    */
   const contactsBackend = (): ContactsBackend => {
     const backend = contactsBackendFor(activeEmail || Local.get('email') || '');
-    if (!backend) throw new Error('This account has no contacts');
+    if (!backend) throw new Error(i18n.t('ui.contacts.noContactsAccount'));
     return backend;
   };
   const totalContacts = $derived(contacts.length);
   const filteredContacts = $derived(filtered.length);
   const hasSearchQuery = $derived((query || '').trim().length > 0);
-  const totalContactsLabel = $derived(`${totalContacts} contact${totalContacts === 1 ? '' : 's'}`);
+  const totalContactsLabel = $derived(
+    totalContacts === 1
+      ? $t('ui.contacts.oneContact')
+      : $t('ui.contacts.manyContacts', { count: totalContacts }),
+  );
   const visibleContactsLabel = $derived(
     hasSearchQuery
-      ? `Showing ${filteredContacts} of ${totalContacts} contact${totalContacts === 1 ? '' : 's'}`
+      ? totalContacts === 1
+        ? $t('ui.contacts.showingOfOne', { shown: filteredContacts })
+        : $t('ui.contacts.showingOfMany', { shown: filteredContacts, count: totalContacts })
       : totalContactsLabel,
   );
   const isMobileViewport = () =>
@@ -185,7 +192,7 @@
     new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => reject(new Error('Failed to read image'));
+      reader.onerror = () => reject(new Error(i18n.t('ui.contacts.readImageFailed')));
       reader.readAsDataURL(file);
     });
 
@@ -193,7 +200,7 @@
     new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('Failed to load image'));
+      img.onerror = () => reject(new Error(i18n.t('ui.contacts.loadImageFailed')));
       img.src = src;
     });
 
@@ -222,7 +229,7 @@
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
-      toasts?.show?.('Please choose an image file.', 'error');
+      toasts?.show?.(i18n.t('ui.contacts.chooseImage'), 'error');
       if (target) target.value = '';
       return;
     }
@@ -232,12 +239,12 @@
       const img = await loadImage(dataUrl);
       const cropped = cropToSquare(img);
       if (!cropped) {
-        toasts?.show?.('Unable to process image.', 'error');
+        toasts?.show?.(i18n.t('ui.contacts.processImageFailed'), 'error');
       } else if (draft) {
         draft.photo = cropped;
       }
     } catch (err) {
-      toasts?.show?.((err as Error)?.message || 'Unable to upload image.', 'error');
+      toasts?.show?.((err as Error)?.message || i18n.t('ui.contacts.uploadImageFailed'), 'error');
     } finally {
       if (target) target.value = '';
     }
@@ -341,7 +348,7 @@
     const vcardContent = contact._originalContent || generateVCard(contact);
     const filename = (contact.name || contact.email || 'contact').replace(/[^a-z0-9]/gi, '_');
     downloadFile(vcardContent, `${filename}.vcf`, 'text/vcard;charset=utf-8');
-    toasts?.show?.('vCard exported', 'success');
+    toasts?.show?.(i18n.t('ui.contacts.vcardExported'), 'success');
   };
 
   const importVCard = async (eventOrFiles: Event | File[]) => {
@@ -357,7 +364,7 @@
 
     const maxSize = 25 * 1024 * 1024; // 25MB to support large backups
     if (file.size > maxSize) {
-      toasts?.show?.('File too large. Maximum size is 25MB.', 'error');
+      toasts?.show?.(i18n.t('ui.contacts.fileTooLarge'), 'error');
       if (target) target.value = '';
       return;
     }
@@ -366,7 +373,7 @@
       const content = await file.text();
       const vcards = content.match(/BEGIN:VCARD[\s\S]*?END:VCARD/gi) || [];
       if (!vcards.length) {
-        toasts?.show?.('No contacts found in vCard file.', 'error');
+        toasts?.show?.(i18n.t('ui.contacts.noContactsInFile'), 'error');
         return;
       }
 
@@ -377,7 +384,7 @@
 
       // Show progress for large imports
       if (total > 5) {
-        toasts?.show?.(`Importing ${total} contacts...`, 'info');
+        toasts?.show?.(i18n.t('ui.contacts.importing', { count: total }), 'info');
       }
 
       for (let i = 0; i < vcards.length; i++) {
@@ -413,7 +420,10 @@
 
         // Show progress every 25 contacts for large imports
         if (total > 25 && (i + 1) % 25 === 0) {
-          toasts?.show?.(`Imported ${i + 1} of ${total} contacts...`, 'info');
+          toasts?.show?.(
+            i18n.t('ui.contacts.importProgress', { done: i + 1, count: total }),
+            'info',
+          );
         }
       }
 
@@ -433,14 +443,19 @@
       }
 
       const parts: string[] = [];
-      if (imported > 0) parts.push(`imported ${imported}`);
-      if (updated > 0) parts.push(`updated ${updated}`);
-      if (skipped > 0) parts.push(`skipped ${skipped}`);
-      const msg = parts.length > 0 ? `Contacts: ${parts.join(', ')}` : 'No contacts imported';
+      if (imported > 0) parts.push(i18n.t('ui.contacts.importedCount', { count: imported }));
+      if (updated > 0) parts.push(i18n.t('ui.contacts.updatedCount', { count: updated }));
+      if (skipped > 0) parts.push(i18n.t('ui.contacts.skippedCount', { count: skipped }));
+      const msg =
+        parts.length > 0
+          ? i18n.t('ui.contacts.importSummary', { parts: parts.join(', ') })
+          : i18n.t('ui.contacts.noneImported');
       toasts?.show?.(msg, imported + updated > 0 ? 'success' : 'info');
     } catch (err) {
       toasts?.show?.(
-        'Failed to import vCard: ' + ((err as Error)?.message || 'Unknown error'),
+        i18n.t('ui.contacts.importFailed', {
+          error: (err as Error)?.message || i18n.t('ui.contacts.unknownError'),
+        }),
         'error',
       );
     } finally {
@@ -600,7 +615,7 @@
       }
     } catch (err) {
       if (requestId !== loadRequestId) return;
-      error = (err as Error)?.message || 'Unable to load contacts.';
+      error = (err as Error)?.message || i18n.t('ui.contacts.loadFailed');
     } finally {
       if (requestId === loadRequestId) {
         loading = false;
@@ -631,8 +646,8 @@
   // A contact needs a name or an address, and an address must be one. The
   // field's type="email" is not checked by the browser outside a <form>.
   const contactProblem = (name: string, email: string) => {
-    if (!name && !email) return 'Add a name or an email address.';
-    if (email && !isValidEmail(email)) return `Not an email address: ${email}`;
+    if (!name && !email) return i18n.t('ui.contacts.nameOrEmailRequired');
+    if (email && !isValidEmail(email)) return i18n.t('ui.contacts.invalidEmail', { email });
     return '';
   };
 
@@ -709,7 +724,7 @@
         );
         selectedContact = contacts.find((c) => c.id === id) || null;
         draft = selectedContact ? { ...selectedContact } : null;
-        toasts?.show?.('Contact updated', 'success');
+        toasts?.show?.(i18n.t('ui.contacts.updated'), 'success');
       } else {
         const created = (await contactsBackend().createContact({
           ...payload,
@@ -742,7 +757,7 @@
         contacts = [mapped, ...contacts];
         selectedContact = mapped;
         draft = { ...mapped };
-        toasts?.show?.('Contact created', 'success');
+        toasts?.show?.(i18n.t('ui.contacts.created'), 'success');
       }
       applyFilter();
       // Surgically update the specific contact in cache
@@ -757,7 +772,7 @@
       }
     } catch (err) {
       if (!isDemoBlockedError(err)) {
-        error = (err as Error)?.message || 'Unable to save contact.';
+        error = (err as Error)?.message || i18n.t('ui.contacts.saveFailed');
       }
     } finally {
       loading = false;
@@ -835,7 +850,7 @@
         );
         selectedContact = contacts.find((c) => c.id === id) || selectedContact;
         draft = selectedContact ? { ...selectedContact } : null;
-        toasts?.show?.('Contact updated', 'success');
+        toasts?.show?.(i18n.t('ui.contacts.updated'), 'success');
       } else {
         const created = (await contactsBackend().createContact({
           ...payload,
@@ -868,7 +883,7 @@
         contacts = [mapped, ...contacts];
         selectedContact = mapped;
         draft = { ...mapped };
-        toasts?.show?.('Contact created', 'success');
+        toasts?.show?.(i18n.t('ui.contacts.created'), 'success');
       }
       applyFilter();
       // Surgically update the specific contact in cache
@@ -884,7 +899,7 @@
       modalVisible = false;
     } catch (err) {
       if (!isDemoBlockedError(err)) {
-        modalError = (err as Error)?.message || 'Unable to save contact.';
+        modalError = (err as Error)?.message || i18n.t('ui.contacts.saveFailed');
       }
     } finally {
       modalSaving = false;
@@ -919,7 +934,7 @@
     applyFilter();
     // Surgically remove the deleted contact from cache
     removeContactFromCache(targetId).catch(() => {});
-    toasts?.show?.('Contact deleted', 'success');
+    toasts?.show?.(i18n.t('ui.contacts.deleted'), 'success');
     cancelDelete();
 
     try {
@@ -946,7 +961,7 @@
         company: target.company || '',
       }).catch(() => {});
       if (!isDemoBlockedError(err)) {
-        error = (err as Error)?.message || 'Unable to delete contact.';
+        error = (err as Error)?.message || i18n.t('ui.contacts.deleteFailed');
         toasts?.show?.(error, 'error');
       }
     }
@@ -1100,13 +1115,13 @@
         variant="ghost"
         size="icon"
         onclick={() => navigate?.('/mailbox')}
-        aria-label="Back"
+        aria-label={$t('common.back')}
         data-fe-back
       >
         <ChevronLeft class="h-5 w-5" />
       </Button>
       <div class="flex flex-col">
-        <h1 class="text-lg font-semibold" data-testid="contacts-header">Contacts</h1>
+        <h1 class="text-lg font-semibold" data-testid="contacts-header">{$t('nav.contacts')}</h1>
         <span class="text-xs text-muted-foreground">{activeEmail}</span>
         <span class="text-xs text-muted-foreground" data-testid="contacts-count">
           {totalContactsLabel}
@@ -1121,8 +1136,8 @@
               variant="ghost"
               size="icon"
               {...props}
-              aria-label="Import vCard"
-              data-tooltip="Import vCard"
+              aria-label={$t('ui.contacts.importVcard')}
+              data-tooltip={$t('ui.contacts.importVcard')}
               data-tooltip-position="bottom"
             >
               <Upload class="h-4 w-4" />
@@ -1138,7 +1153,7 @@
                 const files = await pickFiles({ accept: '.vcf,text/vcard' }).catch((err) => {
                   // The native macOS picker can return nil (see file-picker.ts);
                   // surface a clean message instead of an unhandled rejection.
-                  error = 'Could not open the file picker (a known macOS issue we are working on).';
+                  error = i18n.t('ui.contacts.filePickerFailed');
                   console.error('[contacts] vCard picker failed', err);
                   return null;
                 });
@@ -1149,7 +1164,7 @@
               }
             }}
           >
-            <span>Import vCard</span>
+            <span>{$t('ui.contacts.importVcard')}</span>
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Root>
@@ -1165,7 +1180,7 @@
       />
       <Button onclick={startNew}>
         <Plus class="mr-2 h-4 w-4" />
-        New Contact
+        {$t('ui.contacts.newContactButton')}
       </Button>
     </div>
   </div>
@@ -1196,7 +1211,7 @@
           <Search class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
-            placeholder="Search contacts"
+            placeholder={$t('ui.contacts.searchPlaceholder')}
             bind:value={query}
             oninput={applyFilter}
             class="pl-9"
@@ -1211,9 +1226,11 @@
         data-count={filtered.length}
       >
         {#if loading}
-          <li class="p-4 text-center text-sm text-muted-foreground">Loading contacts...</li>
+          <li class="p-4 text-center text-sm text-muted-foreground">{$t('ui.contacts.loading')}</li>
         {:else if filtered.length === 0}
-          <li class="p-4 text-center text-sm text-muted-foreground">No contacts found.</li>
+          <li class="p-4 text-center text-sm text-muted-foreground">
+            {$t('ui.contacts.noneFound')}
+          </li>
         {:else}
           {#each filtered as contact (contact.id)}
             <li>
@@ -1235,7 +1252,10 @@
                   style="background-color: {getAvatarColor(contact)}"
                 >
                   {#if contact.photo}
-                    <Avatar.Image src={contact.photo} alt={contact.name || 'Contact'} />
+                    <Avatar.Image
+                      src={contact.photo}
+                      alt={contact.name || $t('ui.contacts.fallbackName')}
+                    />
                   {/if}
                   <!-- Shown until a photo loads, and in its place when it cannot (a broken
                        photo, or the terminal client, which draws no images). -->
@@ -1248,7 +1268,7 @@
                 </Avatar.Root>
                 <div class="min-w-0 flex-1">
                   <div class="truncate font-medium">
-                    {contact.name || contact.email || 'Contact'}
+                    {contact.name || contact.email || $t('ui.contacts.fallbackName')}
                   </div>
                   {#if contact.emails.length || contact.phone || contact.company}
                     <div
@@ -1291,7 +1311,7 @@
             onclick={() => runContactMenuAction(startMail)}
           >
             <Mail class="mr-2 h-4 w-4" />
-            Email
+            {$t('ui.contacts.menu.email')}
           </button>
           <button
             type="button"
@@ -1300,7 +1320,7 @@
             onclick={() => runContactMenuAction(addEvent)}
           >
             <CalendarPlus class="mr-2 h-4 w-4" />
-            Add event
+            {$t('ui.contacts.menu.addEvent')}
           </button>
           <button
             type="button"
@@ -1310,7 +1330,7 @@
             onclick={() => runContactMenuAction(viewEmails)}
           >
             <Search class="mr-2 h-4 w-4" />
-            View emails
+            {$t('ui.contacts.menu.viewEmails')}
           </button>
           <button
             type="button"
@@ -1319,7 +1339,7 @@
             onclick={() => runContactMenuAction(exportVCard)}
           >
             <Download class="mr-2 h-4 w-4" />
-            Export vCard
+            {$t('ui.contacts.menu.exportVcard')}
           </button>
           <div class="my-1 h-px bg-border"></div>
           <button
@@ -1330,7 +1350,7 @@
             onclick={() => runContactMenuAction(openDeleteConfirm)}
           >
             <Trash2 class="mr-2 h-4 w-4" />
-            Delete
+            {$t('actions.delete')}
           </button>
         </div>
       {/if}
@@ -1351,7 +1371,7 @@
               size="icon"
               class="md:hidden"
               onclick={() => selectContact(null)}
-              aria-label="Back to contacts"
+              aria-label={$t('ui.contacts.backToContacts')}
             >
               <ChevronLeft class="h-5 w-5" />
             </Button>
@@ -1366,8 +1386,7 @@
                 if (!isTauriDesktop) return;
                 e.preventDefault();
                 const files = await pickFiles({ accept: 'image/*' }).catch((err) => {
-                  error =
-                    'Could not open the image picker (a known macOS issue we are working on).';
+                  error = i18n.t('ui.contacts.imagePickerFailed');
                   console.error('[contacts] photo picker failed', err);
                   return null;
                 });
@@ -1377,7 +1396,7 @@
               {#if draft.photo}
                 <img
                   src={draft.photo}
-                  alt={draft.name || 'Contact'}
+                  alt={draft.name || $t('ui.contacts.fallbackName')}
                   class="h-full w-full object-cover"
                 />
               {:else}
@@ -1395,7 +1414,10 @@
             </label>
             <div class="min-w-0 flex-1">
               <div class="text-lg font-semibold">
-                {draft.name || selectedContact.name || selectedContact.email || 'Contact'}
+                {draft.name ||
+                  selectedContact.name ||
+                  selectedContact.email ||
+                  $t('ui.contacts.fallbackName')}
               </div>
               {#if selectedContact.emails.length}
                 <div class="text-sm text-muted-foreground" data-testid="contact-email-list">
@@ -1413,8 +1435,8 @@
                     variant="outline"
                     size="icon"
                     {...props}
-                    aria-label="More actions"
-                    data-tooltip="More actions"
+                    aria-label={$t('ui.contacts.moreActions')}
+                    data-tooltip={$t('ui.contacts.moreActions')}
                     data-tooltip-position="bottom"
                   >
                     <MoreHorizontal class="h-4 w-4" />
@@ -1427,22 +1449,22 @@
                   disabled={!selectedContact?.email}
                 >
                   <Mail class="mr-2 h-4 w-4" />
-                  Email
+                  {$t('ui.contacts.menu.email')}
                 </DropdownMenu.Item>
                 <DropdownMenu.Item onclick={() => addEvent(selectedContact)}>
                   <CalendarPlus class="mr-2 h-4 w-4" />
-                  Add event
+                  {$t('ui.contacts.menu.addEvent')}
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
                   onclick={() => viewEmails(selectedContact)}
                   disabled={!selectedContact?.email}
                 >
                   <Search class="mr-2 h-4 w-4" />
-                  View emails
+                  {$t('ui.contacts.menu.viewEmails')}
                 </DropdownMenu.Item>
                 <DropdownMenu.Item onclick={() => exportVCard(selectedContact)}>
                   <Download class="mr-2 h-4 w-4" />
-                  Export vCard
+                  {$t('ui.contacts.menu.exportVcard')}
                 </DropdownMenu.Item>
                 <DropdownMenu.Separator />
                 <DropdownMenu.Item
@@ -1451,7 +1473,7 @@
                   onclick={() => openDeleteConfirm(selectedContact)}
                 >
                   <Trash2 class="mr-2 h-4 w-4" />
-                  Delete
+                  {$t('actions.delete')}
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Root>
@@ -1462,7 +1484,7 @@
             <Card.Content class="pt-6">
               {#if selectedContact?.readOnly}
                 <p class="mb-4 text-sm text-muted-foreground" data-testid="contact-read-only">
-                  This contact is in an address book you can read but not change.
+                  {$t('ui.contacts.readOnly')}
                 </p>
               {/if}
               <fieldset
@@ -1470,24 +1492,26 @@
                 disabled={selectedContact?.readOnly}
               >
                 <div class="space-y-2">
-                  <Label for="contact-name">Name</Label>
+                  <Label for="contact-name">{$t('ui.contacts.fields.name')}</Label>
                   <Input id="contact-name" type="text" bind:value={draft.name} />
                 </div>
                 <div class="space-y-2">
-                  <Label for="contact-email">Email</Label>
+                  <Label for="contact-email">{$t('ui.contacts.fields.email')}</Label>
                   <Input id="contact-email" type="email" bind:value={draft.email} />
                 </div>
                 <div class="space-y-2">
-                  <Label for="contact-phone">Phone</Label>
+                  <Label for="contact-phone">{$t('ui.contacts.fields.phone')}</Label>
                   <Input id="contact-phone" type="tel" bind:value={draft.phone} />
                 </div>
                 <div class="space-y-2">
-                  <Label for="contact-notes">Notes</Label>
+                  <Label for="contact-notes">{$t('ui.contacts.fields.notes')}</Label>
                   <Textarea id="contact-notes" rows={4} bind:value={draft.notes} />
                 </div>
 
                 {#if draft.photo}
-                  <Button variant="ghost" size="sm" onclick={removePhoto}>Remove photo</Button>
+                  <Button variant="ghost" size="sm" onclick={removePhoto}>
+                    {$t('ui.contacts.removePhoto')}
+                  </Button>
                 {/if}
 
                 <input
@@ -1510,7 +1534,7 @@
                     {:else}
                       <ChevronRight class="h-4 w-4" />
                     {/if}
-                    <span>Additional info</span>
+                    <span>{$t('ui.contacts.additionalInfo')}</span>
                     {#if !optionalFieldsExpanded && (draft.company || draft.jobTitle || draft.timezone || draft.website || draft.birthday || draft.address)}
                       <span class="text-fg-link">*</span>
                     {/if}
@@ -1519,24 +1543,24 @@
                   {#if optionalFieldsExpanded}
                     <div class="mt-4 space-y-4">
                       <div class="space-y-2">
-                        <Label for="contact-company">Company</Label>
+                        <Label for="contact-company">{$t('ui.contacts.fields.company')}</Label>
                         <Input id="contact-company" type="text" bind:value={draft.company} />
                       </div>
                       <div class="space-y-2">
-                        <Label for="contact-job">Job Title</Label>
+                        <Label for="contact-job">{$t('ui.contacts.fields.jobTitle')}</Label>
                         <Input id="contact-job" type="text" bind:value={draft.jobTitle} />
                       </div>
                       <div class="space-y-2">
-                        <Label for="contact-timezone">Time Zone</Label>
+                        <Label for="contact-timezone">{$t('ui.contacts.fields.timezone')}</Label>
                         <Input
                           id="contact-timezone"
                           type="text"
-                          placeholder="e.g., America/Chicago"
+                          placeholder={$t('ui.contacts.fields.timezonePlaceholder')}
                           bind:value={draft.timezone}
                         />
                       </div>
                       <div class="space-y-2">
-                        <Label for="contact-website">Website</Label>
+                        <Label for="contact-website">{$t('ui.contacts.fields.website')}</Label>
                         <Input
                           id="contact-website"
                           type="url"
@@ -1545,15 +1569,15 @@
                         />
                       </div>
                       <div class="space-y-2">
-                        <Label for="contact-birthday">Birthday</Label>
+                        <Label for="contact-birthday">{$t('ui.contacts.fields.birthday')}</Label>
                         <Input id="contact-birthday" type="date" bind:value={draft.birthday} />
                       </div>
                       <div class="space-y-2">
-                        <Label for="contact-address">Address</Label>
+                        <Label for="contact-address">{$t('ui.contacts.fields.address')}</Label>
                         <Input
                           id="contact-address"
                           type="text"
-                          placeholder="Street, City, State, ZIP"
+                          placeholder={$t('ui.contacts.fields.addressPlaceholder')}
                           bind:value={draft.address}
                         />
                       </div>
@@ -1564,8 +1588,8 @@
             </Card.Content>
             {#if hasChanges && !selectedContact?.readOnly}
               <Card.Footer class="flex justify-end gap-2">
-                <Button variant="ghost" onclick={cancelEditInline}>Cancel</Button>
-                <Button onclick={saveInline}>Save</Button>
+                <Button variant="ghost" onclick={cancelEditInline}>{$t('common.cancel')}</Button>
+                <Button onclick={saveInline}>{$t('ui.contacts.save')}</Button>
               </Card.Footer>
             {/if}
           </Card.Root>
@@ -1574,7 +1598,7 @@
         <div class="flex h-full items-center justify-center text-muted-foreground">
           <div class="text-center">
             <User class="mx-auto h-12 w-12 opacity-50" />
-            <p class="mt-2">Select a contact to view details.</p>
+            <p class="mt-2">{$t('ui.contacts.selectPrompt')}</p>
           </div>
         </div>
       {/if}
@@ -1588,7 +1612,7 @@
     style="padding-bottom: calc(0.5rem + var(--sai-bottom, env(safe-area-inset-bottom, 0px)))"
   >
     <Info class="h-3.5 w-3.5 shrink-0" />
-    <span>Privacy: Your contact data is stored privately and never shared.</span>
+    <span>{$t('ui.contacts.privacyNote')}</span>
   </div>
 </div>
 
@@ -1596,32 +1620,34 @@
 <Dialog.Root bind:open={modalVisible}>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
-      <Dialog.Title>{modalMode === 'edit' ? 'Edit contact' : 'New contact'}</Dialog.Title>
+      <Dialog.Title>
+        {modalMode === 'edit' ? $t('ui.contacts.editTitle') : $t('ui.contacts.newTitle')}
+      </Dialog.Title>
     </Dialog.Header>
     <div class="space-y-4 py-4">
       <div class="space-y-2">
-        <Label for="modal-name">Name</Label>
+        <Label for="modal-name">{$t('ui.contacts.fields.name')}</Label>
         <Input id="modal-name" type="text" bind:value={modalContact.name} />
       </div>
       <div class="space-y-2">
-        <Label for="modal-email">Email</Label>
+        <Label for="modal-email">{$t('ui.contacts.fields.email')}</Label>
         <Input id="modal-email" type="email" bind:value={modalContact.email} />
       </div>
       <div class="space-y-2">
-        <Label for="modal-phone">Phone</Label>
+        <Label for="modal-phone">{$t('ui.contacts.fields.phone')}</Label>
         <Input id="modal-phone" type="tel" bind:value={modalContact.phone} />
       </div>
       <div class="space-y-2">
-        <Label for="modal-address">Address</Label>
+        <Label for="modal-address">{$t('ui.contacts.fields.address')}</Label>
         <Input
           id="modal-address"
           type="text"
-          placeholder="Street, City, State, ZIP"
+          placeholder={$t('ui.contacts.fields.addressPlaceholder')}
           bind:value={modalContact.address}
         />
       </div>
       <div class="space-y-2">
-        <Label for="modal-notes">Notes</Label>
+        <Label for="modal-notes">{$t('ui.contacts.fields.notes')}</Label>
         <Textarea id="modal-notes" rows={4} bind:value={modalContact.notes} />
       </div>
       {#if modalError}
@@ -1632,9 +1658,9 @@
       {/if}
     </div>
     <Dialog.Footer>
-      <Button variant="ghost" onclick={() => (modalVisible = false)}>Cancel</Button>
+      <Button variant="ghost" onclick={() => (modalVisible = false)}>{$t('common.cancel')}</Button>
       <Button onclick={saveModal} disabled={modalSaving}>
-        {modalSaving ? 'Saving...' : 'Save'}
+        {modalSaving ? $t('ui.contacts.saving') : $t('ui.contacts.save')}
       </Button>
     </Dialog.Footer>
   </Dialog.Content>
@@ -1644,16 +1670,17 @@
 <Dialog.Root bind:open={confirmVisible}>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
-      <Dialog.Title>Delete contact?</Dialog.Title>
+      <Dialog.Title>{$t('ui.contacts.deleteConfirm.title')}</Dialog.Title>
       <Dialog.Description>
-        This will permanently delete <strong>
-          {confirmTarget?.name || confirmTarget?.email || 'this contact'}
-        </strong>. This can't be undone.
+        {$t('ui.contacts.deleteConfirm.before')}
+        <strong>
+          {confirmTarget?.name || confirmTarget?.email || $t('ui.contacts.deleteConfirm.fallback')}
+        </strong>{$t('ui.contacts.deleteConfirm.after')}
       </Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
-      <Button variant="ghost" onclick={cancelDelete}>Cancel</Button>
-      <Button variant="destructive" onclick={deleteContact}>Delete</Button>
+      <Button variant="ghost" onclick={cancelDelete}>{$t('common.cancel')}</Button>
+      <Button variant="destructive" onclick={deleteContact}>{$t('actions.delete')}</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

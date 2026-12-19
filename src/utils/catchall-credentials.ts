@@ -1,4 +1,5 @@
 import { basicCredential } from './auth';
+import { i18n } from './i18n';
 import { Local } from './storage.js';
 
 /**
@@ -107,14 +108,18 @@ export const saveCatchallCredential = (
   password: string,
 ): { ok: true; domain: string } | { ok: false; error: string } => {
   const domain = normalizeCatchallDomain(domainInput);
-  if (!domain) return { ok: false, error: 'Enter a domain name, like example.com' };
-  if (!password) return { ok: false, error: 'Enter the catch-all password' };
+  if (!domain)
+    return {
+      ok: false,
+      error: i18n.t('ui.utils.catchallCredentials.enterDomain', { example: 'example.com' }),
+    };
+  if (!password) return { ok: false, error: i18n.t('ui.utils.catchallCredentials.enterPassword') };
   const list = listCatchallCredentials();
   // A new password for a saved domain keeps the addresses already remembered.
   const addresses = list.find((entry) => entry.domain === domain)?.addresses || [];
   const rest = list.filter((entry) => entry.domain !== domain);
   if (!write([...rest, { domain, password, addresses }])) {
-    return { ok: false, error: 'Could not save the password on this device' };
+    return { ok: false, error: i18n.t('ui.utils.catchallCredentials.couldNotSave') };
   }
   return { ok: true, domain };
 };

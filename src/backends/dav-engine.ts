@@ -7,6 +7,7 @@
  * calendar or address book home, never a server.
  */
 
+import { i18n } from '../utils/i18n';
 import {
   invokeAskingForLocal,
   invokeEngine,
@@ -14,6 +15,7 @@ import {
   onMailEngineReset,
 } from './engine-bridge';
 import { davServerFor, type DavKind, type DavServer } from './dav-account';
+import { accessTokenFor, forgetAccessToken } from './oauth';
 
 export type { DavKind } from './dav-account';
 
@@ -40,6 +42,8 @@ export interface DavCollection {
   etag: string | null;
   /** The server lets this account read the collection and not change it. */
   readOnly?: boolean;
+  /** What a calendar takes ("VEVENT", "VTODO"); empty when the server does not say. */
+  components?: string[];
 }
 
 export interface DavChanges {
@@ -65,7 +69,14 @@ const engineSettings = (server: DavServer) => ({
   username: server.username,
   password: server.password,
   ...(server.trustedCert ? { trustedCert: server.trustedCert } : {}),
+  ...(server.auth === 'bearer' ? { auth: 'bearer' } : {}),
 });
+
+/** The settings to open an account's server with: a fresh token where it signs in with one. */
+async function settingsToOpen(account: string, server: DavServer) {
+  if (server.auth !== 'bearer') return engineSettings(server);
+  return engineSettings({ ...server, password: await accessTokenFor(account, 'dav') });
+}
 
 /**
  * Sign in and say what the server has, calendars and address books both, so
@@ -132,8 +143,8 @@ onMailEngineReset(() => opened.clear());
 const handleKey = (account: string, kind: DavKind) => `${account.toLowerCase()}\n${kind}`;
 
 const NONE: Record<DavKind, string> = {
-  calendar: 'This account has no calendar server',
-  contacts: 'This account has no contacts server',
+  calendar: 'noCalendarServer',
+  contacts: 'noContactsServer',
 };
 
 function open(account: string, kind: DavKind): Promise<Opened> {
@@ -141,8 +152,13 @@ function open(account: string, kind: DavKind): Promise<Opened> {
   let pending = opened.get(key);
   if (!pending) {
     const server = davServerFor(account, kind);
-    if (!server) return Promise.reject(new MailEngineError('unsupported', NONE[kind]));
-    pending = invokeEngine<Opened>('dav_open', { dav: engineSettings(server), kind });
+    if (!server)
+      return Promise.reject(
+        new MailEngineError('unsupported', i18n.t(`ui.utils.backends.${NONE[kind]}`)),
+      );
+    pending = settingsToOpen(account, server).then((dav) =>
+      invokeEngine<Opened>('dav_open', { dav, kind }),
+    );
     opened.set(key, pending);
     pending.catch(() => {
       if (opened.get(key) === pending) opened.delete(key);
@@ -178,7 +194,17 @@ async function call<T>(
       return await invokeEngine<T>(cmd, { ...args, kind, handle });
     } catch (err) {
       const stale = err instanceof MailEngineError && err.kind === 'handle';
-      if (!stale || attempt > 0) throw err;
+      // A token lasts an hour, the handle longer: refused, it is renewed and
+      // the server opened again with the new one.
+      const expired =
+        err instanceof MailEngineError &&
+        err.kind === 'auth' &&
+        davServerFor(account, kind)?.auth === 'bearer';
+      if ((!stale && !expired) || attempt > 0) throw err;
+      if (expired) {
+        forgetAccessToken(account, 'dav');
+        await closeDavAccount(account, kind).catch(() => {});
+      }
       if (opened.get(key) === pending) opened.delete(key);
     }
   }

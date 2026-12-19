@@ -54,6 +54,8 @@
   import type { AccountQr } from '../../utils/device-sync/account-qr';
   import { signInWithAliasPassword } from '../../utils/alias-sign-in';
   import { cleanupDemoAccount, isDemoMode } from '../../utils/demo-mode';
+  import { i18n, t } from '../../utils/i18n';
+  import { settingLabel } from '../../stores/settingsRegistry';
 
   let {
     onCancel,
@@ -168,7 +170,7 @@
       const key = await unwrapSealKey(assembled.key, codeInput, assembled.sessionSalt);
       await openBundle(key);
     } catch {
-      codeError = 'That code did not work. Check it and try again.';
+      codeError = i18n.t('ui.account.scanPairing.codeWrong');
       phase = 'code';
     }
   };
@@ -184,7 +186,7 @@
         imapSupported: await imapSupported().catch(() => false),
       });
       if (planned.length === 0) {
-        fail('That code carries no account, so there is nothing to add.');
+        fail(i18n.t('ui.account.scanPairing.noAccount'));
         return;
       }
 
@@ -198,7 +200,7 @@
       phase = 'confirm';
     } catch (cause) {
       if (cause instanceof DeviceSyncError && cause.code === 'EXPIRED') {
-        fail('That pairing code has expired. Generate a new one and scan again.');
+        fail(i18n.t('ui.account.scanPairing.expired'));
         return;
       }
       // A wrong pairing code is indistinguishable from a corrupt payload - both
@@ -209,14 +211,14 @@
         cause instanceof DeviceSyncError &&
         cause.code === 'BAD_KEY'
       ) {
-        codeError = 'That code did not work. Check it and try again.';
+        codeError = i18n.t('ui.account.scanPairing.codeWrong');
         phase = 'code';
         return;
       }
       fail(
         cause instanceof DeviceSyncError
           ? cause.message
-          : 'That code could not be read. Try scanning again.',
+          : i18n.t('ui.account.scanPairing.unreadable'),
       );
     }
   };
@@ -258,7 +260,7 @@
     }
 
     if (!decoder) {
-      fail('This device cannot scan QR codes yet. Add the account manually for now.');
+      fail(i18n.t('ui.account.scanPairing.noScanner'));
       return;
     }
 
@@ -268,10 +270,12 @@
       const name = (cause as Error)?.name;
       fail(
         name === 'NotAllowedError'
-          ? 'Camera access was denied. Allow it in system settings, then try again.'
+          ? i18n.t('ui.account.scanPairing.cameraDenied')
           : name === 'NotFoundError'
-            ? 'No camera was found on this device.'
-            : `The camera could not be started (${name || 'unknown error'}).`,
+            ? i18n.t('ui.account.scanPairing.noCamera')
+            : i18n.t('ui.account.scanPairing.cameraFailed', {
+                reason: name || i18n.t('ui.account.scanPairing.unknownError'),
+              }),
       );
       return;
     }
@@ -310,7 +314,7 @@
       return;
     }
     if (results.length === 1) {
-      fail(results[0].error || 'Those settings could not be saved. Try again.');
+      fail(results[0].error || i18n.t('ui.account.scanPairing.saveFailed'));
       return;
     }
     phase = 'results';
@@ -334,7 +338,7 @@
       phase = 'done';
       onDone({ account: creds.email });
     } catch (cause) {
-      fail((cause as Error)?.message || 'Could not sign in with that code. Try again.');
+      fail((cause as Error)?.message || i18n.t('ui.account.scanPairing.signInFailed'));
     }
   };
 
@@ -352,7 +356,7 @@
   <header class="flex items-center justify-between border-b border-border p-4">
     <h1 class="flex items-center gap-2 text-base font-semibold">
       <CameraIcon class="h-4 w-4" />
-      Add from another device
+      {$t('ui.account.scanPairing.title')}
     </h1>
     <!-- Not while accounts are being written: closing then would leave the
          app on one account and the stored sign-in on another. -->
@@ -363,7 +367,7 @@
       disabled={phase === 'applying' || phase === 'signing-in'}
       data-testid="pairing-close"
     >
-      {applied ? 'Close' : 'Cancel'}
+      {applied ? $t('common.close') : $t('common.cancel')}
     </Button>
   </header>
 
@@ -391,25 +395,25 @@
 
     <footer class="space-y-1 p-4 text-center">
       <p class="text-sm">
-        {phase === 'starting' ? 'Starting the camera…' : 'Point at a Forward Email setup code'}
+        {phase === 'starting'
+          ? $t('ui.account.scanPairing.starting')
+          : $t('ui.account.scanPairing.pointAtCode')}
       </p>
       {#if total > 1}
         <p class="text-sm text-muted-foreground" aria-live="polite">
-          Receiving… {progressLabel}
+          {$t('ui.account.scanPairing.receiving', { progress: progressLabel })}
         </p>
       {/if}
       <p class="text-xs text-muted-foreground">
-        Either QR code from your alias password works, as does Settings → Sync to another device on
-        your computer.
+        {$t('ui.account.scanPairing.scanHint')}
       </p>
     </footer>
   {:else if phase === 'code' || phase === 'unlocking'}
     <div class="flex flex-1 flex-col justify-center gap-4 p-6">
       <div class="space-y-1">
-        <h2 class="text-lg font-semibold">Enter the pairing code</h2>
+        <h2 class="text-lg font-semibold">{$t('ui.account.scanPairing.enterCode')}</h2>
         <p class="text-sm text-muted-foreground">
-          It is shown next to the code on your computer. Without it, the scan alone cannot open this
-          account.
+          {$t('ui.account.scanPairing.enterCodeHelp')}
         </p>
       </div>
 
@@ -432,18 +436,20 @@
         onclick={submitCode}
         disabled={phase === 'unlocking' || !isPairingCodeComplete(codeInput)}
       >
-        {phase === 'unlocking' ? 'Checking…' : 'Continue'}
+        {phase === 'unlocking' ? $t('common.checking') : $t('common.continue')}
       </Button>
       {#if phase === 'unlocking'}
         <p class="text-center text-xs text-muted-foreground">
-          Deliberately slow: the same work makes guessing the code impractical.
+          {$t('ui.account.scanPairing.slow')}
         </p>
       {/if}
     </div>
   {:else if phase === 'confirm' && imports.length > 0}
     <div class="fe-mobile-page-scroll flex-1 space-y-4 overflow-y-auto p-4">
       <h2 class="text-lg font-semibold">
-        {imports.length === 1 ? 'Add this account?' : `Add these ${imports.length} accounts?`}
+        {imports.length === 1
+          ? $t('ui.account.scanPairing.confirmOne')
+          : $t('ui.account.scanPairing.confirmMany', { count: imports.length })}
       </h2>
 
       {#each imports as item (item.email)}
@@ -454,20 +460,24 @@
             <p class="break-all font-medium">{item.email}</p>
             <p class="text-sm text-muted-foreground">
               {#if item.status === 'new'}
-                New account on this device{item.server ? ` · signs in to ${item.server}` : ''}
+                {item.server
+                  ? $t('ui.account.scanPairing.newAccountServer', { server: item.server })
+                  : $t('ui.account.scanPairing.newAccount')}
               {:else if item.status === 'existing'}
-                Already on this device · its sign-in is kept
+                {$t('ui.account.scanPairing.existing')}
               {:else}
-                Will not be added. {item.reason}
+                {$t('ui.account.scanPairing.skipped', { reason: item.reason })}
               {/if}
             </p>
           </div>
 
           {#if keys.length > 0}
             <p class="text-sm text-muted-foreground">
-              {plan.pgp?.added.length ?? 0} PGP key(s) to add
+              {$t('ui.account.scanPairing.keysToAdd', { count: plan.pgp?.added.length ?? 0 })}
               {#if (plan.pgp?.duplicates.length ?? 0) > 0}
-                · {plan.pgp?.duplicates.length} already here
+                {$t('ui.account.scanPairing.keysAlreadyHere', {
+                  count: plan.pgp?.duplicates.length,
+                })}
               {/if}
             </p>
             {#each keys as key (key.name + (key.fingerprint ?? ''))}
@@ -490,19 +500,20 @@
             {/each}
             {#if (plan.pgp?.renamed.length ?? 0) > 0}
               <p class="text-xs text-muted-foreground">
-                A key here already uses that name, so the incoming one is saved as “{plan.pgp
-                  ?.renamed[0].to}”. Both are kept.
+                {$t('ui.account.scanPairing.renamed', { name: plan.pgp?.renamed[0].to })}
               </p>
             {/if}
           {/if}
 
           {#if plan.settings.length > 0 || plan.extras.length > 0}
             <p class="text-sm text-muted-foreground">
-              {plan.settings.length + plan.extras.length} setting(s) will change
+              {$t('ui.account.scanPairing.settingsChange', {
+                count: plan.settings.length + plan.extras.length,
+              })}
             </p>
             <ul class="text-sm">
               {#each plan.settings.slice(0, 6) as change (change.id)}
-                <li class="text-muted-foreground">{change.label}</li>
+                <li class="text-muted-foreground">{settingLabel(change.id, $t)}</li>
               {/each}
             </ul>
           {/if}
@@ -511,25 +522,28 @@
 
       {#if bundle?.src}
         <p class="text-xs text-muted-foreground">
-          From {bundle.src.app} on {bundle.src.os}
+          {$t('ui.account.scanPairing.source', { app: bundle.src.app, os: bundle.src.os })}
         </p>
       {/if}
     </div>
 
     <footer class="flex gap-2 border-t border-border p-4">
-      <Button variant="ghost" class="flex-1" onclick={cancel}>Cancel</Button>
+      <Button variant="ghost" class="flex-1" onclick={cancel}>{$t('common.cancel')}</Button>
       <Button class="flex-1" onclick={confirm} disabled={importable.length === 0}>
         {newAccounts.length > 1
-          ? `Add ${newAccounts.length} accounts`
+          ? $t('ui.account.scanPairing.addMany', { count: newAccounts.length })
           : newAccounts.length === 1 || imports.length === 1
-            ? 'Add account'
-            : 'Add keys and settings'}
+            ? $t('nav.addAccount')
+            : $t('ui.account.scanPairing.addKeysAndSettings')}
       </Button>
     </footer>
   {:else if phase === 'results'}
     <div class="fe-mobile-page-scroll flex-1 space-y-3 overflow-y-auto p-4">
       <h2 class="text-lg font-semibold">
-        {results.filter((result) => result.ok).length} of {results.length} done
+        {$t('ui.account.scanPairing.resultsTitle', {
+          done: results.filter((result) => result.ok).length,
+          total: results.length,
+        })}
       </h2>
       {#each results as result (result.email)}
         <div class="flex items-start gap-2 border border-border p-3 text-sm">
@@ -543,9 +557,9 @@
             <p class="text-muted-foreground">
               {result.ok
                 ? result.added
-                  ? 'Added'
-                  : 'Already here; keys and settings updated'
-                : `Not added. ${result.error || ''}`}
+                  ? $t('ui.account.scanPairing.resultAdded')
+                  : $t('ui.account.scanPairing.resultUpdated')
+                : $t('ui.account.scanPairing.resultFailed', { error: result.error || '' })}
             </p>
           </div>
         </div>
@@ -553,46 +567,47 @@
     </div>
 
     <footer class="border-t border-border p-4">
-      <Button class="w-full" onclick={finish}>Done</Button>
+      <Button class="w-full" onclick={finish}>{$t('ui.account.scanPairing.done')}</Button>
     </footer>
   {:else if phase === 'account' && accountQr}
     <div class="flex flex-1 flex-col justify-center gap-4 p-6">
       <div class="space-y-1">
-        <h2 class="text-lg font-semibold">Sign in to this account?</h2>
+        <h2 class="text-lg font-semibold">{$t('ui.account.scanPairing.signInTitle')}</h2>
         <p class="break-all font-medium">{accountQr.email}</p>
         <p class="text-sm text-muted-foreground">
-          This code signs this device in to the account. It does not carry PGP keys or settings; use
-          Sync to another device on your computer for those.
+          {$t('ui.account.scanPairing.signInHelp')}
         </p>
       </div>
     </div>
 
     <footer class="flex gap-2 border-t border-border p-4">
-      <Button variant="ghost" class="flex-1" onclick={cancel}>Cancel</Button>
-      <Button class="flex-1" onclick={signInFromAccountQr}>Sign in</Button>
+      <Button variant="ghost" class="flex-1" onclick={cancel}>{$t('common.cancel')}</Button>
+      <Button class="flex-1" onclick={signInFromAccountQr}>
+        {$t('ui.account.scanPairing.signIn')}
+      </Button>
     </footer>
   {:else if phase === 'applying' || phase === 'opening' || phase === 'signing-in'}
     <div class="flex flex-1 items-center justify-center p-4">
       <p class="text-sm text-muted-foreground">
         {phase === 'opening'
-          ? 'Reading the code…'
+          ? $t('ui.account.scanPairing.reading')
           : phase === 'signing-in'
-            ? 'Signing in…'
-            : 'Saving…'}
+            ? $t('ui.account.scanPairing.signingIn')
+            : $t('ui.account.scanPairing.saving')}
       </p>
     </div>
   {:else if phase === 'done'}
     <div class="flex flex-1 flex-col items-center justify-center gap-2 p-4">
       <CheckIcon class="h-8 w-8" />
-      <p class="text-sm">Added.</p>
+      <p class="text-sm">{$t('ui.account.scanPairing.added')}</p>
     </div>
   {:else}
     <div class="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
       <AlertCircle class="h-8 w-8 text-destructive" />
       <p class="text-sm">{error}</p>
       <div class="flex gap-2">
-        <Button variant="ghost" onclick={cancel}>Cancel</Button>
-        <Button onclick={start}>Try again</Button>
+        <Button variant="ghost" onclick={cancel}>{$t('common.cancel')}</Button>
+        <Button onclick={start}>{$t('common.tryAgain')}</Button>
       </div>
     </div>
   {/if}

@@ -1,4 +1,11 @@
+import { i18n } from './i18n';
 import { warn } from './logger.ts';
+
+// The toggle's words, in the interface language.
+const quoteLabel = (collapsed) =>
+  i18n.t(collapsed ? 'ui.utils.quoteCollapse.show' : 'ui.utils.quoteCollapse.hide');
+const quoteLabelHtml = (collapsed) =>
+  quoteLabel(collapsed).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /**
  * Quote Collapse Utility
@@ -169,7 +176,7 @@ export function processQuotedContent(html, options = {}) {
       doc.querySelectorAll('.fe-quote-wrapper.fe-quote-collapsed').forEach((wrapper) => {
         wrapper.classList.remove('fe-quote-collapsed');
         const label = wrapper.querySelector('.fe-quote-label');
-        if (label) label.textContent = 'Hide quoted text';
+        if (label) label.textContent = quoteLabel(false);
       });
     }
 
@@ -191,7 +198,7 @@ function wrapInCollapsible(element, doc, collapsed) {
   toggle.type = 'button';
   toggle.className = 'fe-quote-toggle';
   toggle.setAttribute('data-action', 'toggle-quote');
-  toggle.innerHTML = `<span class="fe-quote-dots">...</span><span class="fe-quote-label">${collapsed ? 'Show quoted text' : 'Hide quoted text'}</span>`;
+  toggle.innerHTML = `<span class="fe-quote-dots">...</span><span class="fe-quote-label">${quoteLabelHtml(collapsed)}</span>`;
 
   const content = doc.createElement('div');
   content.className = 'fe-quote-content';
@@ -217,7 +224,7 @@ function wrapElementsInCollapsible(elements, doc, collapsed) {
   toggle.type = 'button';
   toggle.className = 'fe-quote-toggle';
   toggle.setAttribute('data-action', 'toggle-quote');
-  toggle.innerHTML = `<span class="fe-quote-dots">...</span><span class="fe-quote-label">${collapsed ? 'Show quoted text' : 'Hide quoted text'}</span>`;
+  toggle.innerHTML = `<span class="fe-quote-dots">...</span><span class="fe-quote-label">${quoteLabelHtml(collapsed)}</span>`;
 
   const content = doc.createElement('div');
   content.className = 'fe-quote-content';
@@ -330,7 +337,7 @@ function processPlainTextQuotes(doc, collapsed) {
         toggle.type = 'button';
         toggle.className = 'fe-quote-toggle';
         toggle.setAttribute('data-action', 'toggle-quote');
-        toggle.innerHTML = `<span class="fe-quote-dots">...</span><span class="fe-quote-label">${collapsed ? 'Show quoted text' : 'Hide quoted text'}</span>`;
+        toggle.innerHTML = `<span class="fe-quote-dots">...</span><span class="fe-quote-label">${quoteLabelHtml(collapsed)}</span>`;
 
         const content = doc.createElement('div');
         content.className = 'fe-quote-content';
@@ -380,7 +387,7 @@ function handleQuoteToggle(event) {
 
   const label = toggle.querySelector('.fe-quote-label');
   if (label) {
-    label.textContent = isCollapsed ? 'Hide quoted text' : 'Show quoted text';
+    label.textContent = quoteLabel(!isCollapsed);
   }
 }
 
@@ -392,7 +399,7 @@ export function expandAllQuotes(container) {
   container.querySelectorAll('.fe-quote-wrapper.fe-quote-collapsed').forEach((wrapper) => {
     wrapper.classList.remove('fe-quote-collapsed');
     const label = wrapper.querySelector('.fe-quote-label');
-    if (label) label.textContent = 'Hide quoted text';
+    if (label) label.textContent = quoteLabel(false);
   });
 }
 
@@ -404,6 +411,6 @@ export function collapseAllQuotes(container) {
   container.querySelectorAll('.fe-quote-wrapper:not(.fe-quote-collapsed)').forEach((wrapper) => {
     wrapper.classList.add('fe-quote-collapsed');
     const label = wrapper.querySelector('.fe-quote-label');
-    if (label) label.textContent = 'Show quoted text';
+    if (label) label.textContent = quoteLabel(true);
   });
 }

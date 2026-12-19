@@ -17,6 +17,7 @@
  * the pairing bundle import.
  */
 import { config } from '../../config';
+import { i18n } from '../i18n';
 
 export type AccountCredentials = { email: string; password: string };
 
@@ -185,19 +186,15 @@ export async function fetchAppleProfileCredentials(
   } catch {
     // A network failure and the server's 404 look the same here: the 404 page
     // carries no CORS header, so the browser reports both as a failed fetch.
-    throw new Error(
-      'Could not read that code. Check your connection, or scan the Thunderbird Mobile code instead.',
-    );
+    throw new Error(i18n.t('ui.utils.deviceSync.qrUnreachable'));
   }
   if (!response.ok) {
-    throw new Error(
-      'That code is no longer valid. The password may have been regenerated; get a new code.',
-    );
+    throw new Error(i18n.t('ui.utils.deviceSync.qrNoLongerValid'));
   }
   const creds = readMobileconfigCredentials(new Uint8Array(await response.arrayBuffer()));
-  if (!creds) throw new Error('That code could not be read. Try scanning again.');
+  if (!creds) throw new Error(i18n.t('ui.utils.deviceSync.qrUnreadable'));
   if (creds.email.toLowerCase() !== qr.email.toLowerCase()) {
-    throw new Error('That code did not match its account. Get a new code and try again.');
+    throw new Error(i18n.t('ui.utils.deviceSync.qrMismatch'));
   }
   return creds;
 }

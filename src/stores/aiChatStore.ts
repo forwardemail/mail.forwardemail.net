@@ -19,6 +19,7 @@
  */
 import { get, writable, type Writable } from 'svelte/store';
 import { db } from '../utils/db';
+import { i18n } from '../utils/i18n';
 import { runChatTurn, type ChatFocus } from '../utils/ai/chat';
 import { AiError, isAiAbort, type AiMessage, type AiRequestOptions } from '../utils/ai/client';
 import {
@@ -163,7 +164,7 @@ const send = async (
   const owner = get(account);
   if (!question || !owner || get(busy)) return;
   if (!aiFeatureOn(owner, 'chat')) {
-    error.set('Turn on the chat in Settings > AI Assistant.');
+    error.set(i18n.t('ui.messages.aiChatStore.chatOff'));
     return;
   }
   const mine = generation;
@@ -215,7 +216,11 @@ const send = async (
     if (mine !== generation) return;
     // Stopped: keep what was written so far as the answer.
     if (isAiAbort(err)) added = written.trim() ? [{ role: 'assistant', content: written }] : [];
-    else error.set(err instanceof AiError ? err.message : 'Something went wrong. Try again.');
+    else {
+      error.set(
+        err instanceof AiError ? err.message : i18n.t('ui.messages.aiChatStore.somethingWentWrong'),
+      );
+    }
   }
   // The conversation was replaced while the model worked (another account,
   // a lock, Clear): this answer belongs to nothing on screen.

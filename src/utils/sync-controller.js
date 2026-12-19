@@ -11,6 +11,7 @@ import {
 import { warn } from './logger.ts';
 import { getPendingDeleteIds, getPendingFlagMutations, mailboxStore } from '../stores/mailboxStore';
 import { Local } from './storage.js';
+import { i18n } from './i18n';
 import { nextBackfillDecision } from '../workers/sync-pure.ts';
 import { NEW_MAIL_BODY_LIMIT, mergeNewMailIds, warmsNewMail } from './new-mail-bodies.ts';
 import { recordSyncTask } from './background-timing.ts';
@@ -34,19 +35,27 @@ export const syncStatus = derived([status, progressMap], ([$status, $progress]) 
 }));
 
 export const syncSummary = derived([status, progressMap], ([$status, $progress]) => {
-  if ($status.paused) return 'Sync paused';
-  if (!$status.running && !$status.queue.length) return 'Mail synced';
+  if ($status.paused) return i18n.t('ui.messages.sync.paused');
+  if (!$status.running && !$status.queue.length) return i18n.t('ui.messages.sync.synced');
   const current = $status.current;
-  if (!current) return 'Syncing...';
+  if (!current) return i18n.t('ui.messages.sync.syncing');
   const entry = $progress.get(current.folder);
-  if (!entry) return `Syncing ${current.folder}`;
+  const folder = current.folder;
+  if (!entry) return i18n.t('ui.messages.sync.syncingFolder', { folder });
   if (entry.stage === 'metadata') {
-    return `Syncing ${current.folder} (${entry.fetched || 0}/${entry.target || '…'} headers)`;
+    return i18n.t('ui.messages.sync.syncingHeaders', {
+      folder,
+      current: entry.fetched || 0,
+      total: entry.target || '…',
+    });
   }
   if (entry.stage === 'bodies') {
-    return `Downloading bodies ${entry.completed || 0}/${entry.total || entry.target || '…'}`;
+    return i18n.t('ui.messages.sync.downloadingBodies', {
+      current: entry.completed || 0,
+      total: entry.total || entry.target || '…',
+    });
   }
-  return `Syncing ${current.folder}`;
+  return i18n.t('ui.messages.sync.syncingFolder', { folder });
 });
 
 let queue = [];
@@ -145,10 +154,20 @@ onSyncProgress((data) => {
     total,
     message:
       stage === 'bodies'
-        ? `Downloading ${data.folder} (${current}/${total})`
+        ? i18n.t('ui.messages.sync.downloadingFolder', { folder: data.folder, current, total })
         : stage === 'backfill' && total
-          ? `Syncing ${data.folder}: ${current.toLocaleString()} of ${total.toLocaleString()}`
-          : `Syncing ${data.folder} (${current}${total ? '/' + total : ''})`,
+          ? i18n.t('ui.messages.sync.syncingOf', {
+              folder: data.folder,
+              current: current.toLocaleString(),
+              total: total.toLocaleString(),
+            })
+          : total
+            ? i18n.t('ui.messages.sync.syncingFolderProgress', {
+                folder: data.folder,
+                current,
+                total,
+              })
+            : i18n.t('ui.messages.sync.syncingFolderCount', { folder: data.folder, current }),
   }));
 });
 
@@ -236,7 +255,8 @@ async function runTask(task) {
     } catch (err) {
       // Backfill is best-effort. On error, don't loop — let the next
       // metadata sync (folder switch, manual refresh) re-trigger it.
-      warn('[sync-controller] backfill task failed', err);
+      // (an account switch cancels it on purpose: nothing went wrong)
+      if (err?.message !== 'Account switched') warn('[sync-controller] backfill task failed', err);
       backfillNoProgressStreakByFolder.delete(task.folder);
       return;
     }
@@ -335,7 +355,7 @@ async function pump() {
       ...p,
       folder: task.folder,
       stage: task.type,
-      message: `Syncing ${task.folder}...`,
+      message: i18n.t('ui.messages.sync.syncingFolderEllipsis', { folder: task.folder }),
     }));
   }
 
@@ -426,7 +446,7 @@ export function startInitialSync(account, folders = [], options = {}) {
       folder: tasks[0]?.folder || '',
       current: 0,
       total: tasks.length,
-      message: 'Starting sync...',
+      message: i18n.t('ui.messages.sync.starting'),
     });
   }
 

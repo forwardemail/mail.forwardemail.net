@@ -3,6 +3,7 @@
   import { Button } from '$lib/components/ui/button';
   import X from '@lucide/svelte/icons/x';
   import type { Readable } from 'svelte/store';
+  import { t } from '../../utils/i18n';
 
   interface ToastAction {
     label: string;
@@ -98,7 +99,7 @@
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Dismiss"
+          aria-label={$t('ui.mail.toasts.dismiss')}
           onclick={() => handleDismiss(toast.id)}
         >
           <X class="h-4 w-4" />

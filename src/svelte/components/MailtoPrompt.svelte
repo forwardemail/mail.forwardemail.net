@@ -2,6 +2,7 @@
   import { Button } from '$lib/components/ui/button';
   import Mail from '@lucide/svelte/icons/mail';
   import X from '@lucide/svelte/icons/x';
+  import { t } from '../../utils/i18n';
   import {
     shouldShowMailtoPrompt,
     registerAsMailtoHandler,
@@ -57,10 +58,17 @@
     <div class="flex flex-col gap-2 rounded-lg border border-border bg-card px-4 py-3 shadow-lg">
       <div class="flex items-center gap-3">
         <Mail class="h-5 w-5 shrink-0 text-fg-link" />
-        <p class="min-w-0 flex-1 text-sm">Set Forward Email as your default email app?</p>
+        <p class="min-w-0 flex-1 text-sm">{$t('ui.cards.mailtoPrompt.question')}</p>
         <div class="flex shrink-0 gap-2">
-          <Button size="sm" onclick={handleSetDefault}>Set as default</Button>
-          <Button size="sm" variant="ghost" onclick={handleDismiss} aria-label="Dismiss">
+          <Button size="sm" onclick={handleSetDefault}>
+            {$t('ui.cards.mailtoPrompt.setDefault')}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onclick={handleDismiss}
+            aria-label={$t('ui.cards.mailtoPrompt.dismiss')}
+          >
             <X class="h-4 w-4" />
           </Button>
         </div>

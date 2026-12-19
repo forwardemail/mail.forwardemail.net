@@ -5,6 +5,7 @@
    */
   import ShieldAlert from '@lucide/svelte/icons/shield-alert';
   import { getSenderWarnings } from '../../utils/sender-warnings';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     message?: unknown;
@@ -12,7 +13,9 @@
 
   const { message = null }: Props = $props();
 
-  const warnings = $derived(getSenderWarnings(message as Parameters<typeof getSenderWarnings>[0]));
+  const warnings = $derived(
+    getSenderWarnings(message as Parameters<typeof getSenderWarnings>[0], $t),
+  );
 </script>
 
 {#if warnings.length}
@@ -24,7 +27,7 @@
   >
     <ShieldAlert class="h-4 w-4 text-state-caution shrink-0 mt-0.5" />
     <div class="space-y-1">
-      <p class="font-medium">Be careful with this message</p>
+      <p class="font-medium">{$t('ui.mail.senderWarning.title')}</p>
       {#each warnings as warning (warning.kind)}
         <p class="text-muted-foreground">{warning.message}</p>
       {/each}

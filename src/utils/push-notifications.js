@@ -32,6 +32,7 @@
 import { isDemoMode } from './demo-mode.js';
 import { isTauri, isTauriMacOS, isTauriMobile } from './platform.js';
 import { Local, Accounts } from './storage';
+import { i18n } from './i18n';
 import {
   getLastTokenRegistrationError,
   listPushTokens,
@@ -366,8 +367,8 @@ function getPushProviderLabel(provider) {
   if (provider === 'apns') return 'Apple Push Notification Service';
   if (provider === 'fcm') return 'Firebase Cloud Messaging';
   if (provider === 'unified-push') return 'UnifiedPush';
-  if (provider === 'web-push') return 'Web Push (this browser)';
-  return 'Not selected';
+  if (provider === 'web-push') return i18n.t('ui.messages.push.webPushThisBrowser');
+  return i18n.t('ui.messages.push.notSelected');
 }
 
 function notifyPushStatusChanged() {
@@ -448,8 +449,9 @@ async function sanitizePushRegistration(record, localRegistrationId, localProvid
     deviceName:
       typeof record.device_name === 'string' && record.device_name.trim()
         ? record.device_name.trim().slice(0, 255)
-        : 'Unnamed device',
-    tokenFingerprint: (await getTokenFingerprint(provider, token)) || 'Unavailable',
+        : i18n.t('ui.messages.push.unnamedDevice'),
+    tokenFingerprint:
+      (await getTokenFingerprint(provider, token)) || i18n.t('ui.messages.push.unavailable'),
     lastUsedAt: normalizeIsoDate(record.last_used_at),
     failureCount: Number.isFinite(failureCount) && failureCount > 0 ? Math.floor(failureCount) : 0,
     expiresAt: normalizeIsoDate(record.expires_at),
@@ -945,7 +947,7 @@ async function registerNativeToken(getToken, platform, timeoutMs = NATIVE_PUSH_T
 
   if (!isValidNativeToken(token)) {
     console.warn('[push] Native push provider returned an invalid token');
-    recordRegistrationFailure('token-unavailable', 'The device returned an invalid push token.');
+    recordRegistrationFailure('token-unavailable', i18n.t('ui.messages.push.invalidToken'));
     return false;
   }
 
@@ -961,14 +963,16 @@ async function registerNativeToken(getToken, platform, timeoutMs = NATIVE_PUSH_T
   } catch {
     // Diagnostics only; fall back to the generic message.
   }
-  let detail =
-    'Forward Email did not accept this device token. Check the connection and try again.';
+  let detail = i18n.t('ui.messages.push.tokenNotAccepted');
   if (serverError?.status) {
-    detail = `Forward Email rejected the device token (HTTP ${serverError.status}${
-      serverError.message ? `: ${serverError.message}` : ''
-    }).`;
+    detail = serverError.message
+      ? i18n.t('ui.messages.push.tokenRejectedReason', {
+          status: serverError.status,
+          reason: serverError.message,
+        })
+      : i18n.t('ui.messages.push.tokenRejected', { status: serverError.status });
   } else if (serverError?.message) {
-    detail = `Could not reach Forward Email to register this device (${serverError.message}).`;
+    detail = i18n.t('ui.messages.push.couldNotReach', { reason: serverError.message });
   }
   recordRegistrationFailure('server-rejected', detail);
   return false;
@@ -1066,24 +1070,27 @@ async function initializeApnsPush(platform) {
       throw new PushRegistrationError(
         'unsupported',
         isMac
-          ? 'This build of Forward Email is not signed for Apple Push Notifications.'
-          : 'Apple Push Notifications are not available on this device.',
+          ? i18n.t('ui.messages.push.notSignedForApns')
+          : i18n.t('ui.messages.push.apnsUnavailable'),
       );
     }
     if (status === 'previously-denied') {
       throw new PushRegistrationError(
         'permission-blocked',
         isMac
-          ? 'Notifications for Forward Email are turned off in System Settings.'
-          : 'Notifications for Forward Email are turned off in iOS Settings.',
+          ? i18n.t('ui.messages.push.offInSystemSettings')
+          : i18n.t('ui.messages.push.offInIosSettings'),
       );
     }
     if (status === 'denied') {
-      throw new PushRegistrationError('permission-denied', 'Notification permission was declined.');
+      throw new PushRegistrationError(
+        'permission-denied',
+        i18n.t('ui.messages.push.permissionDeclined'),
+      );
     }
     throw new PushRegistrationError(
       'registration-failed',
-      permission?.error || `Notification permission request ended with status "${status}".`,
+      permission?.error || i18n.t('ui.messages.push.permissionEnded', { status }),
     );
   }
 
@@ -1323,8 +1330,8 @@ async function initializeWebPush() {
     throw new PushRegistrationError(
       'permission-denied',
       getWebPushPermission() === 'denied'
-        ? 'Notifications are blocked for this site. Allow them in the browser site settings, then try again.'
-        : 'Notification permission has not been granted.',
+        ? i18n.t('ui.messages.push.blockedForSite')
+        : i18n.t('ui.messages.push.permissionNotGranted'),
     );
   }
 
@@ -1339,7 +1346,7 @@ async function initializeWebPush() {
     throw new PushRegistrationError(
       'registration-failed',
       getLastTokenRegistrationError()?.message ||
-        'The server did not accept this browser subscription.',
+        i18n.t('ui.messages.push.subscriptionNotAccepted'),
     );
   }
   shareWebPushAccounts();
@@ -1401,7 +1408,7 @@ async function initializePushNotifications() {
   const platform = getNativePushPlatform();
   if (!platform) {
     console.warn('[push] Unable to determine mobile platform');
-    recordRegistrationFailure('unsupported', 'Unable to determine the mobile platform.');
+    recordRegistrationFailure('unsupported', i18n.t('ui.messages.push.unknownPlatform'));
     return false;
   }
 
@@ -1409,10 +1416,7 @@ async function initializePushNotifications() {
   // built without the Developer ID provisioning profile) is a normal state,
   // not a failure worth a warning on every launch.
   if (platform === 'macos' && (await getMacOSPermissionState()) === 'unsupported') {
-    recordRegistrationFailure(
-      'unsupported',
-      'This build of Forward Email is not signed for Apple Push Notifications.',
-    );
+    recordRegistrationFailure('unsupported', i18n.t('ui.messages.push.notSignedForApns'));
     return false;
   }
 

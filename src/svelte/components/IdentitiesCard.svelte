@@ -13,6 +13,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { listIdentities, saveIdentities, type Identity } from '../../utils/identities';
   import { normalizeEmail } from '../../utils/address';
+  import { i18n, t } from '../../utils/i18n';
 
   interface Props {
     account: string;
@@ -45,22 +46,22 @@
     if (next.length === saved.length) {
       const same = (a: string, b: string) => normalizeEmail(a) === normalizeEmail(b);
       error = same(wanted, account)
-        ? 'That is the account itself, which is already in the From menu.'
+        ? i18n.t('ui.account.identities.errorIsAccount')
         : saved.some((i) => same(i.email, wanted))
-          ? 'That address is already listed.'
-          : 'Enter an email address, like sales@example.org.';
+          ? i18n.t('ui.account.identities.errorAlreadyListed')
+          : i18n.t('ui.account.identities.errorEnterEmail');
       return;
     }
     if (replyTo.trim() && !next[next.length - 1].replyTo) {
       // The address was kept; say that the other one was not.
-      onToast?.('The reply address was not an email address, so it was left out', 'warning');
+      onToast?.(i18n.t('ui.account.identities.replyToDropped'), 'warning');
     }
     saved = next;
     email = '';
     name = '';
     replyTo = '';
     error = '';
-    onToast?.(`${wanted} is now in the From menu`, 'success');
+    onToast?.(i18n.t('ui.account.identities.added', { address: wanted }), 'success');
   };
 
   const remove = (address: string) => {
@@ -73,12 +74,9 @@
 
 <Card.Root data-testid="identities-card">
   <Card.Header>
-    <Card.Title>Other addresses you send from</Card.Title>
+    <Card.Title>{$t('ui.account.identities.title')}</Card.Title>
     <Card.Description>
-      Aliases of this mailbox, or a shared address your mail server lets this account send from.
-      They are offered under {account} when you write a message, and a reply to mail sent to one of them
-      goes out from it. Your server decides which addresses it accepts; one it does not is refused when
-      the message is sent.
+      {$t('ui.account.identities.description', { account })}
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4">
@@ -92,14 +90,14 @@
               </div>
               {#if identity.replyTo}
                 <div class="truncate text-xs text-muted-foreground">
-                  Replies go to {identity.replyTo}
+                  {$t('ui.account.identities.repliesGoTo', { address: identity.replyTo })}
                 </div>
               {/if}
             </div>
             <Button
               variant="ghost"
               size="icon"
-              aria-label={`Remove ${identity.email}`}
+              aria-label={$t('ui.account.identities.remove', { address: identity.email })}
               onclick={() => remove(identity.email)}
             >
               <Trash2 class="h-4 w-4" />
@@ -117,7 +115,7 @@
       }}
     >
       <div class="space-y-1">
-        <Label for="identity-email">Address</Label>
+        <Label for="identity-email">{$t('ui.account.identities.address')}</Label>
         <Input
           id="identity-email"
           type="email"
@@ -130,11 +128,16 @@
         />
       </div>
       <div class="space-y-1">
-        <Label for="identity-name">Name (optional)</Label>
-        <Input id="identity-name" autocomplete="off" placeholder="Sales" bind:value={name} />
+        <Label for="identity-name">{$t('ui.account.identities.nameOptional')}</Label>
+        <Input
+          id="identity-name"
+          autocomplete="off"
+          placeholder={$t('ui.account.identities.namePlaceholder')}
+          bind:value={name}
+        />
       </div>
       <div class="space-y-1">
-        <Label for="identity-reply-to">Replies go to (optional)</Label>
+        <Label for="identity-reply-to">{$t('ui.account.identities.replyToOptional')}</Label>
         <Input
           id="identity-reply-to"
           type="email"
@@ -147,7 +150,7 @@
       <div class="md:col-span-3 flex items-center gap-3">
         <Button type="submit" variant="outline" size="sm" data-testid="identity-add">
           <Plus class="mr-2 h-4 w-4" />
-          Add address
+          {$t('ui.account.identities.add')}
         </Button>
         {#if error}
           <p class="text-sm text-destructive" role="alert">{error}</p>

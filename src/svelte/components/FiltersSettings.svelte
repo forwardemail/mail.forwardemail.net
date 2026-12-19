@@ -44,6 +44,7 @@
     type ConditionOp,
     type FilterRule,
   } from '../../utils/sieve-rules';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     /** False while the settings page is hidden (it stays mounted between visits). */
@@ -80,7 +81,12 @@
   const applyStatus = $derived.by(() => {
     if (!applyRun) return '';
     const { scanned, matched, updated } = applyRun.progress;
-    return `Applying "${applyRun.name}" to the Inbox: ${scanned} checked, ${matched} match, ${updated} changed.`;
+    return $t('ui.cards.filters.applyProgress', {
+      name: applyRun.name,
+      scanned,
+      matched,
+      updated,
+    });
   });
   const pendingExistingRuleIds = new Set<string>();
 
@@ -145,8 +151,11 @@
     };
   });
 
-  const fieldOptions = Object.entries(CONDITION_FIELD_LABELS) as [ConditionField, string][];
-  const opOptions = Object.entries(CONDITION_OP_LABELS) as [ConditionOp, string][];
+  // Labels translated at render time; the English ones live in sieve-rules.
+  const fieldLabel = (field: ConditionField) => $t(`ui.cards.filters.fields.${field}`);
+  const opLabel = (op: ConditionOp) => $t(`ui.cards.filters.ops.${op}`);
+  const fieldOptions = Object.keys(CONDITION_FIELD_LABELS) as ConditionField[];
+  const opOptions = Object.keys(CONDITION_OP_LABELS) as ConditionOp[];
 
   const openNew = () => {
     editing = createRule({ name: '' });
@@ -164,7 +173,7 @@
   const commitEdit = () => {
     if (!editing) return;
     const next = [...rules];
-    const rule = { ...editing, name: editing.name.trim() || 'Untitled rule' };
+    const rule = { ...editing, name: editing.name.trim() || $t('ui.cards.filters.untitled') };
     if (editingIndex >= 0) next[editingIndex] = rule;
     else next.push(rule);
     if (editingApplyExisting && !existingMatchUnsupported) pendingExistingRuleIds.add(rule.id);
@@ -205,13 +214,14 @@
     const ok = await saveFilters(rules);
     if (ok) {
       dirty = false;
-      onToast?.('Filters saved', 'success');
+      onToast?.($t('ui.cards.filters.saved'), 'success');
       pendingExistingRuleIds.clear();
       if (rulesToApply.length) await applyToExisting(rulesToApply, targetAccount);
     }
   };
 
-  const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+  const messageCount = (count: number) =>
+    $t(count === 1 ? 'ui.cards.filters.messageOne' : 'ui.cards.filters.messageMany', { count });
 
   const applyToExisting = async (rulesToApply: FilterRule[], targetAccount: string) => {
     applyController = new AbortController();
@@ -219,7 +229,7 @@
     try {
       for (const rule of rulesToApply) {
         if (signal.aborted) break;
-        const name = rule.name || 'Untitled rule';
+        const name = rule.name || $t('ui.cards.filters.untitled');
         applyRun = { name, progress: { scanned: 0, matched: 0, updated: 0 } };
         const result = await applyFilterToExisting(rule, {
           account: targetAccount,
@@ -232,27 +242,31 @@
         if (result.cancelled) {
           onToast?.(
             result.updated
-              ? `Stopped "${name}" after changing ${plural(result.updated, 'message')}.`
-              : `Stopped "${name}" before changing anything.`,
+              ? $t('ui.cards.filters.stoppedAfter', {
+                  name,
+                  messages: messageCount(result.updated),
+                })
+              : $t('ui.cards.filters.stoppedBefore', { name }),
             'info',
           );
         } else if (result.error) {
           onToast?.(
             result.updated
-              ? `"${name}" stopped after ${plural(result.updated, 'message')}: ${result.error}`
-              : `"${name}" was not applied to existing mail: ${result.error}`,
+              ? $t('ui.cards.filters.failedAfter', {
+                  name,
+                  messages: messageCount(result.updated),
+                  error: result.error,
+                })
+              : $t('ui.cards.filters.notApplied', { name, error: result.error }),
             'error',
           );
         } else if (!result.matched) {
-          onToast?.(`No messages in the Inbox match "${name}".`, 'info');
+          onToast?.($t('ui.cards.filters.noMatch', { name }), 'info');
         } else if (!result.updated) {
-          onToast?.(
-            `Nothing to change: the Inbox messages matching "${name}" already have its changes.`,
-            'info',
-          );
+          onToast?.($t('ui.cards.filters.nothingToChange', { name }), 'info');
         } else {
           onToast?.(
-            `Applied "${name}": changed ${plural(result.updated, 'message')} in the Inbox.`,
+            $t('ui.cards.filters.applied', { name, messages: messageCount(result.updated) }),
             'success',
           );
         }
@@ -270,7 +284,7 @@
     const ok = await deleteAllFilters();
     if (ok) {
       dirty = false;
-      onToast?.('All filters removed', 'success');
+      onToast?.($t('ui.cards.filters.allRemoved'), 'success');
     }
   };
 
@@ -290,10 +304,9 @@
 
 <Card.Root>
   <Card.Header>
-    <Card.Title>Filters</Card.Title>
+    <Card.Title>{$t('settingsNav.filters')}</Card.Title>
     <Card.Description>
-      Rules run on the mail server as messages arrive, so they apply on every device even when this
-      app is closed. A filter can also be applied to mail already in the Inbox.
+      {$t('ui.cards.filters.description')}
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4">
@@ -301,25 +314,21 @@
       <Alert.Root>
         <AlertCircle class="h-4 w-4" />
         <Alert.Description>
-          Filters need IMAP enabled on this alias. Turn IMAP on in your Forward Email account
-          settings, then reload this page.
+          {$t('ui.cards.filters.needsImap')}
         </Alert.Description>
       </Alert.Root>
     {:else if $filtersBlocked === 'nosieve'}
       <Alert.Root data-testid="filters-no-sieve">
         <AlertCircle class="h-4 w-4" />
         <Alert.Description>
-          This mail server has no filter service this app can reach. Filters are kept on the server
-          with ManageSieve, on port 4190 of the incoming mail server, and this one did not answer
-          there.
+          {$t('ui.cards.filters.noSieve')}
         </Alert.Description>
       </Alert.Root>
     {:else if $filtersBlocked === 'catchall'}
       <Alert.Root>
         <AlertCircle class="h-4 w-4" />
         <Alert.Description>
-          Filters are not available for catch-all or wildcard aliases. Use a specific alias to set
-          up rules.
+          {$t('ui.cards.filters.catchAll')}
         </Alert.Description>
       </Alert.Root>
     {:else}
@@ -327,9 +336,8 @@
         <Alert.Root variant="destructive">
           <AlertCircle class="h-4 w-4" />
           <Alert.Description>
-            This account already has a filter script named <code>webmail-filters</code> that was written
-            outside this app. It is left untouched so its rules keep working. Rename or delete it elsewhere
-            to manage filters here.
+            {$t('ui.cards.filters.managedUnreadableBefore')} <code>webmail-filters</code>
+            {$t('ui.cards.filters.managedUnreadableAfter')}
           </Alert.Description>
         </Alert.Root>
       {/if}
@@ -338,12 +346,14 @@
         <Alert.Root>
           <Info class="h-4 w-4" />
           <Alert.Description>
-            {$foreignScripts.length === 1 ? 'Another filter script' : 'Other filter scripts'} exist on
-            this account ({$foreignScripts.map((s) => s.name).join(', ')}). They are managed
-            elsewhere and are not shown or changed here.
+            {$t(
+              $foreignScripts.length === 1
+                ? 'ui.cards.filters.foreignOne'
+                : 'ui.cards.filters.foreignMany',
+              { names: $foreignScripts.map((s) => s.name).join(', ') },
+            )}
             {#if $foreignScripts.some((s) => s.is_active)}
-              One of them is currently the active script, so saving here will make these filters
-              active instead.
+              {$t('ui.cards.filters.foreignActive')}
             {/if}
           </Alert.Description>
         </Alert.Root>
@@ -365,10 +375,10 @@
 
       <!-- Reloads happen on every visit and focus; keep the list up meanwhile. -->
       {#if $filtersLoading && !rules.length}
-        <p class="text-sm text-muted-foreground">Loading filters…</p>
+        <p class="text-sm text-muted-foreground">{$t('ui.cards.filters.loading')}</p>
       {:else if !rules.length}
         <p class="text-sm text-muted-foreground">
-          No filters yet. Add one to sort mail into folders, label it, or forward it automatically.
+          {$t('ui.cards.filters.empty')}
         </p>
       {:else}
         <ul class="divide-y divide-border border border-border">
@@ -377,15 +387,15 @@
               <Checkbox
                 checked={rule.enabled}
                 onCheckedChange={(v) => toggleRule(index, Boolean(v))}
-                aria-label={`Enable ${rule.name}`}
+                aria-label={$t('ui.cards.filters.enableRule', { name: rule.name })}
               />
               <div class="min-w-0 flex-1">
                 <p
                   class="truncate text-sm font-medium {rule.enabled ? '' : 'text-muted-foreground'}"
                 >
-                  {rule.name || 'Untitled rule'}
+                  {rule.name || $t('ui.cards.filters.untitled')}
                 </p>
-                <p class="truncate text-xs text-muted-foreground">{describeRule(rule)}</p>
+                <p class="truncate text-xs text-muted-foreground">{describeRule(rule, $t)}</p>
               </div>
               <div class="flex shrink-0 items-center gap-1">
                 <Button
@@ -393,9 +403,9 @@
                   size="icon"
                   class="h-8 w-8"
                   disabled={index === 0}
-                  aria-label="Move up"
+                  aria-label={$t('ui.cards.filters.moveUp')}
                   onclick={() => moveRule(index, -1)}
-                  data-tooltip="Move up"
+                  data-tooltip={$t('ui.cards.filters.moveUp')}
                 >
                   <ChevronUp class="h-4 w-4" />
                 </Button>
@@ -404,9 +414,9 @@
                   size="icon"
                   class="h-8 w-8"
                   disabled={index === rules.length - 1}
-                  aria-label="Move down"
+                  aria-label={$t('ui.cards.filters.moveDown')}
                   onclick={() => moveRule(index, 1)}
-                  data-tooltip="Move down"
+                  data-tooltip={$t('ui.cards.filters.moveDown')}
                 >
                   <ChevronDown class="h-4 w-4" />
                 </Button>
@@ -414,9 +424,9 @@
                   variant="ghost"
                   size="icon"
                   class="h-8 w-8"
-                  aria-label="Edit filter"
+                  aria-label={$t('ui.cards.filters.editFilter')}
                   onclick={() => openEdit(rule, index)}
-                  data-tooltip="Edit filter"
+                  data-tooltip={$t('ui.cards.filters.editFilter')}
                 >
                   <Pencil class="h-4 w-4" />
                 </Button>
@@ -424,9 +434,9 @@
                   variant="ghost"
                   size="icon"
                   class="h-8 w-8"
-                  aria-label="Delete filter"
+                  aria-label={$t('ui.cards.filters.deleteFilter')}
                   onclick={() => removeRule(index)}
-                  data-tooltip="Delete filter"
+                  data-tooltip={$t('ui.cards.filters.deleteFilter')}
                 >
                   <Trash2 class="h-4 w-4" />
                 </Button>
@@ -435,24 +445,24 @@
           {/each}
         </ul>
         <p class="text-xs text-muted-foreground">
-          Rules run top to bottom. Use "Stop processing" to keep later rules from also applying.
+          {$t('ui.cards.filters.order')}
         </p>
       {/if}
 
       <div class="flex flex-wrap items-center gap-2">
         <Button variant="outline" onclick={openNew} disabled={$managedScriptUnreadable}>
           <Plus class="mr-2 h-4 w-4" />
-          Add filter
+          {$t('ui.cards.filters.addFilter')}
         </Button>
         <Button
           onclick={persist}
           disabled={!dirty || $filtersSaving || $managedScriptUnreadable || applyingExisting}
         >
           {$filtersSaving
-            ? 'Saving…'
+            ? $t('ui.cards.filters.saving')
             : applyingExisting
-              ? 'Applying to existing mail…'
-              : 'Save filters'}
+              ? $t('ui.cards.filters.applying')
+              : $t('ui.cards.filters.save')}
         </Button>
         {#if rules.length}
           <Button
@@ -461,11 +471,11 @@
             onclick={() => (showDeleteAll = true)}
             disabled={$filtersSaving}
           >
-            Remove all
+            {$t('ui.cards.filters.removeAll')}
           </Button>
         {/if}
         {#if dirty}
-          <span class="text-xs text-muted-foreground">Unsaved changes</span>
+          <span class="text-xs text-muted-foreground">{$t('ui.cards.filters.unsaved')}</span>
         {/if}
       </div>
 
@@ -477,7 +487,7 @@
           data-testid="filter-apply-progress"
         >
           <span class="min-w-0 flex-1">{applyStatus}</span>
-          <Button variant="outline" size="sm" onclick={cancelApply}>Cancel</Button>
+          <Button variant="outline" size="sm" onclick={cancelApply}>{$t('common.cancel')}</Button>
         </div>
       {/if}
     {/if}
@@ -492,28 +502,36 @@
 >
   <Dialog.Content class="sm:max-w-[560px]">
     <Dialog.Header>
-      <Dialog.Title>{editingIndex >= 0 ? 'Edit filter' : 'New filter'}</Dialog.Title>
+      <Dialog.Title>
+        {editingIndex >= 0 ? $t('ui.cards.filters.editFilter') : $t('ui.cards.filters.newFilter')}
+      </Dialog.Title>
     </Dialog.Header>
     {#if editing}
       <div class="max-h-[60vh] space-y-4 overflow-y-auto py-2">
         <div class="space-y-2">
-          <Label for="filter-name">Name</Label>
-          <Input id="filter-name" bind:value={editing.name} placeholder="Newsletters" />
+          <Label for="filter-name">{$t('ui.cards.filters.name')}</Label>
+          <Input
+            id="filter-name"
+            bind:value={editing.name}
+            placeholder={$t('ui.cards.filters.namePlaceholder')}
+          />
         </div>
 
         <div class="space-y-2">
-          <Label>When a message arrives that matches</Label>
+          <Label>{$t('ui.cards.filters.matchLabel')}</Label>
           <Select.Root
             type="single"
             value={editing.match}
             onValueChange={(v) => editing && (editing.match = v as 'all' | 'any')}
           >
             <Select.Trigger class="w-full">
-              {editing.match === 'any' ? 'any of these conditions' : 'all of these conditions'}
+              {editing.match === 'any'
+                ? $t('ui.cards.filters.matchAny')
+                : $t('ui.cards.filters.matchAll')}
             </Select.Trigger>
             <Select.Content>
-              <Select.Item value="all">all of these conditions</Select.Item>
-              <Select.Item value="any">any of these conditions</Select.Item>
+              <Select.Item value="all">{$t('ui.cards.filters.matchAll')}</Select.Item>
+              <Select.Item value="any">{$t('ui.cards.filters.matchAny')}</Select.Item>
             </Select.Content>
           </Select.Root>
         </div>
@@ -526,11 +544,11 @@
               onValueChange={(v) => (condition.field = v as ConditionField)}
             >
               <Select.Trigger class="w-[150px]">
-                {CONDITION_FIELD_LABELS[condition.field]}
+                {fieldLabel(condition.field)}
               </Select.Trigger>
               <Select.Content>
-                {#each fieldOptions as [value, label]}
-                  <Select.Item {value}>{label}</Select.Item>
+                {#each fieldOptions as value}
+                  <Select.Item {value}>{fieldLabel(value)}</Select.Item>
                 {/each}
               </Select.Content>
             </Select.Root>
@@ -540,23 +558,27 @@
               onValueChange={(v) => (condition.op = v as ConditionOp)}
             >
               <Select.Trigger class="w-[150px]">
-                {CONDITION_OP_LABELS[condition.op]}
+                {opLabel(condition.op)}
               </Select.Trigger>
               <Select.Content>
-                {#each opOptions as [value, label]}
-                  <Select.Item {value}>{label}</Select.Item>
+                {#each opOptions as value}
+                  <Select.Item {value}>{opLabel(value)}</Select.Item>
                 {/each}
               </Select.Content>
             </Select.Root>
-            <Input class="min-w-[140px] flex-1" bind:value={condition.value} placeholder="value" />
+            <Input
+              class="min-w-[140px] flex-1"
+              bind:value={condition.value}
+              placeholder={$t('ui.cards.filters.valuePlaceholder')}
+            />
             <Button
               variant="ghost"
               size="icon"
               class="h-9 w-9"
-              aria-label="Remove condition"
+              aria-label={$t('ui.cards.filters.removeCondition')}
               disabled={editing.conditions.length === 1}
               onclick={() => removeCondition(index)}
-              data-tooltip="Remove condition"
+              data-tooltip={$t('ui.cards.filters.removeCondition')}
             >
               <Trash2 class="h-4 w-4" />
             </Button>
@@ -564,11 +586,11 @@
         {/each}
         <Button variant="ghost" size="sm" onclick={addCondition}>
           <Plus class="mr-2 h-4 w-4" />
-          Add condition
+          {$t('ui.cards.filters.addCondition')}
         </Button>
 
         <div class="space-y-3 border-t border-border pt-4">
-          <Label>Then</Label>
+          <Label>{$t('ui.cards.filters.then')}</Label>
 
           {#if resolvedArchiveFolder}
             <label class="flex items-center gap-3 text-sm">
@@ -578,22 +600,24 @@
                   editing &&
                   (editing.actions.fileinto = Boolean(v) ? resolvedArchiveFolder : undefined)}
               />
-              <span>Skip the Inbox (archive)</span>
+              <span>{$t('ui.cards.filters.skipInbox')}</span>
             </label>
           {/if}
 
           <div class="space-y-2">
-            <Label class="text-xs text-muted-foreground" for="filter-folder">Move to folder</Label>
+            <Label class="text-xs text-muted-foreground" for="filter-folder">
+              {$t('ui.cards.filters.moveToFolder')}
+            </Label>
             <Select.Root
               type="single"
               value={editing.actions.fileinto || ''}
               onValueChange={(v) => editing && (editing.actions.fileinto = v || undefined)}
             >
               <Select.Trigger id="filter-folder" class="w-full">
-                {editing.actions.fileinto || 'Leave in Inbox'}
+                {editing.actions.fileinto || $t('ui.cards.filters.leaveInInbox')}
               </Select.Trigger>
               <Select.Content>
-                <Select.Item value="">Leave in Inbox</Select.Item>
+                <Select.Item value="">{$t('ui.cards.filters.leaveInInbox')}</Select.Item>
                 {#each folders as folder}
                   <Select.Item value={folder.path}>{folder.label}</Select.Item>
                 {/each}
@@ -603,17 +627,19 @@
 
           {#if labels.length}
             <div class="space-y-2">
-              <Label class="text-xs text-muted-foreground" for="filter-label">Apply label</Label>
+              <Label class="text-xs text-muted-foreground" for="filter-label">
+                {$t('ui.cards.filters.applyLabel')}
+              </Label>
               <Select.Root
                 type="single"
                 value={editing.actions.label || ''}
                 onValueChange={(v) => editing && (editing.actions.label = v || undefined)}
               >
                 <Select.Trigger id="filter-label" class="w-full">
-                  {editing.actions.label || 'No label'}
+                  {editing.actions.label || $t('ui.cards.filters.noLabel')}
                 </Select.Trigger>
                 <Select.Content>
-                  <Select.Item value="">No label</Select.Item>
+                  <Select.Item value="">{$t('ui.cards.filters.noLabel')}</Select.Item>
                   {#each labels as label}
                     <Select.Item value={label.keyword}>{label.name}</Select.Item>
                   {/each}
@@ -627,19 +653,19 @@
               checked={Boolean(editing.actions.markRead)}
               onCheckedChange={(v) => editing && (editing.actions.markRead = Boolean(v))}
             />
-            <span>Mark as read</span>
+            <span>{$t('ui.cards.filters.markRead')}</span>
           </label>
           <label class="flex items-center gap-3 text-sm">
             <Checkbox
               checked={Boolean(editing.actions.star)}
               onCheckedChange={(v) => editing && (editing.actions.star = Boolean(v))}
             />
-            <span>Star it</span>
+            <span>{$t('ui.cards.filters.star')}</span>
           </label>
 
           <div class="space-y-2">
             <Label class="text-xs text-muted-foreground" for="filter-redirect">
-              Forward a copy to
+              {$t('ui.cards.filters.forwardCopy')}
             </Label>
             <Input
               id="filter-redirect"
@@ -658,12 +684,11 @@
               checked={Boolean(editing.actions.delete)}
               onCheckedChange={(v) => editing && (editing.actions.delete = Boolean(v))}
             />
-            <span class="text-destructive">Delete it</span>
+            <span class="text-destructive">{$t('ui.cards.filters.delete')}</span>
           </label>
           {#if editing.actions.delete}
             <p class="text-xs text-muted-foreground">
-              Deleted messages are dropped at delivery and never reach any folder, so they cannot be
-              recovered from Trash. Every other action above is skipped.
+              {$t('ui.cards.filters.deleteHelp')}
             </p>
           {/if}
 
@@ -672,7 +697,7 @@
               checked={Boolean(editing.actions.stop)}
               onCheckedChange={(v) => editing && (editing.actions.stop = Boolean(v))}
             />
-            <span>Stop processing later filters</span>
+            <span>{$t('ui.cards.filters.stop')}</span>
           </label>
 
           <div class="border-t border-border pt-4">
@@ -682,14 +707,13 @@
                 disabled={existingMatchUnsupported || applyingExisting}
                 onCheckedChange={(v) => (editingApplyExisting = Boolean(v))}
               />
-              <span>Also apply to messages already in the Inbox</span>
+              <span>{$t('ui.cards.filters.applyExisting')}</span>
             </label>
             <p class="mt-2 text-xs text-muted-foreground" data-testid="filter-apply-existing-help">
               {#if existingMatchUnsupported}
                 {existingUnsupportedReason}
               {:else}
-                Runs when you save. Moves, labels, marks read or stars matching Inbox messages.
-                Other folders are left alone, and you can cancel while it runs.
+                {$t('ui.cards.filters.applyExistingHelp')}
               {/if}
             </p>
           </div>
@@ -697,9 +721,9 @@
       </div>
     {/if}
     <Dialog.Footer>
-      <Button variant="ghost" onclick={() => (editing = null)}>Cancel</Button>
+      <Button variant="ghost" onclick={() => (editing = null)}>{$t('common.cancel')}</Button>
       <Button onclick={commitEdit} disabled={editingInvalid}>
-        {editingIndex >= 0 ? 'Update filter' : 'Add filter'}
+        {editingIndex >= 0 ? $t('ui.cards.filters.updateFilter') : $t('ui.cards.filters.addFilter')}
       </Button>
     </Dialog.Footer>
   </Dialog.Content>
@@ -708,17 +732,18 @@
 <Dialog.Root bind:open={showDeleteAll}>
   <Dialog.Content class="sm:max-w-[400px]">
     <Dialog.Header>
-      <Dialog.Title>Remove all filters?</Dialog.Title>
+      <Dialog.Title>{$t('ui.cards.filters.removeAllTitle')}</Dialog.Title>
     </Dialog.Header>
     <div class="py-4">
       <p class="text-muted-foreground">
-        Every rule is deleted from the server and incoming mail stops being filtered. This cannot be
-        undone.
+        {$t('ui.cards.filters.removeAllBody')}
       </p>
     </div>
     <Dialog.Footer>
-      <Button variant="ghost" onclick={() => (showDeleteAll = false)}>Cancel</Button>
-      <Button variant="destructive" onclick={confirmDeleteAll}>Remove all</Button>
+      <Button variant="ghost" onclick={() => (showDeleteAll = false)}>{$t('common.cancel')}</Button>
+      <Button variant="destructive" onclick={confirmDeleteAll}>
+        {$t('ui.cards.filters.removeAll')}
+      </Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

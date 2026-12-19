@@ -24,6 +24,7 @@
   import Type from '@lucide/svelte/icons/type';
   import FileText from '@lucide/svelte/icons/file-text';
   import { htmlToPlainText } from '../../utils/sanitize.js';
+  import { i18n, t } from '../../utils/i18n';
 
   interface Props {
     html?: string;
@@ -120,7 +121,7 @@
   const promptLink = () => {
     if (!editor) return;
     const previous = editor.getAttributes('link')?.href || '';
-    const url = window.prompt('Link URL', previous);
+    const url = window.prompt(i18n.t('ui.account.signature.linkUrl'), previous);
     if (url === null) return;
     if (!url.trim()) {
       editor.chain().focus().extendMarkRange('link').unsetLink().run();
@@ -139,7 +140,7 @@
 <div class="space-y-2">
   <div class="flex items-center justify-between gap-2">
     <span class="text-xs text-muted-foreground">
-      {mode === 'rich' ? 'Formatted signature' : 'Plain text signature'}
+      {mode === 'rich' ? $t('ui.account.signature.formatted') : $t('ui.account.signature.plain')}
     </span>
     <Button
       variant="ghost"
@@ -149,10 +150,10 @@
     >
       {#if mode === 'rich'}
         <FileText class="mr-2 h-4 w-4" />
-        Use plain text
+        {$t('ui.account.signature.usePlain')}
       {:else}
         <Type class="mr-2 h-4 w-4" />
-        Use formatting
+        {$t('ui.account.signature.useFormatting')}
       {/if}
     </Button>
   </div>
@@ -164,10 +165,10 @@
           variant="ghost"
           size="icon"
           class="h-8 w-8 {isActive('bold') ? 'bg-accent' : ''}"
-          aria-label="Bold"
+          aria-label={$t('compose.bold')}
           aria-pressed={isActive('bold')}
           onclick={() => editor?.chain().focus().toggleBold().run()}
-          data-tooltip="Bold"
+          data-tooltip={$t('compose.bold')}
           data-tooltip-position="bottom"
         >
           <Bold class="h-4 w-4" />
@@ -176,10 +177,10 @@
           variant="ghost"
           size="icon"
           class="h-8 w-8 {isActive('italic') ? 'bg-accent' : ''}"
-          aria-label="Italic"
+          aria-label={$t('compose.italic')}
           aria-pressed={isActive('italic')}
           onclick={() => editor?.chain().focus().toggleItalic().run()}
-          data-tooltip="Italic"
+          data-tooltip={$t('compose.italic')}
           data-tooltip-position="bottom"
         >
           <Italic class="h-4 w-4" />
@@ -188,10 +189,10 @@
           variant="ghost"
           size="icon"
           class="h-8 w-8 {isActive('underline') ? 'bg-accent' : ''}"
-          aria-label="Underline"
+          aria-label={$t('compose.underline')}
           aria-pressed={isActive('underline')}
           onclick={() => editor?.chain().focus().toggleUnderline().run()}
-          data-tooltip="Underline"
+          data-tooltip={$t('compose.underline')}
           data-tooltip-position="bottom"
         >
           <UnderlineIcon class="h-4 w-4" />
@@ -200,10 +201,10 @@
           variant="ghost"
           size="icon"
           class="h-8 w-8 {isActive('bulletList') ? 'bg-accent' : ''}"
-          aria-label="Bullet list"
+          aria-label={$t('compose.bulletList')}
           aria-pressed={isActive('bulletList')}
           onclick={() => editor?.chain().focus().toggleBulletList().run()}
-          data-tooltip="Bullet list"
+          data-tooltip={$t('compose.bulletList')}
           data-tooltip-position="bottom"
         >
           <ListIcon class="h-4 w-4" />
@@ -212,20 +213,20 @@
           variant="ghost"
           size="icon"
           class="h-8 w-8 {isActive('link') ? 'bg-accent' : ''}"
-          aria-label="Insert link"
+          aria-label={$t('compose.insertLink')}
           aria-pressed={isActive('link')}
           onclick={promptLink}
-          data-tooltip="Insert link"
+          data-tooltip={$t('compose.insertLink')}
           data-tooltip-position="bottom"
         >
           <Link2 class="h-4 w-4" />
         </Button>
         <label class="ml-1 flex items-center gap-1 text-xs text-muted-foreground">
-          <span class="sr-only">Text color</span>
+          <span class="sr-only">{$t('compose.textColor')}</span>
           <input
             type="color"
             class="h-6 w-6 cursor-pointer border border-border bg-transparent p-0"
-            aria-label="Text color"
+            aria-label={$t('compose.textColor')}
             oninput={(e) =>
               editor
                 ?.chain()
@@ -238,9 +239,9 @@
           variant="ghost"
           size="icon"
           class="h-8 w-8"
-          aria-label="Clear formatting"
+          aria-label={$t('compose.clearFormatting')}
           onclick={() => editor?.chain().focus().unsetAllMarks().run()}
-          data-tooltip="Clear formatting"
+          data-tooltip={$t('compose.clearFormatting')}
           data-tooltip-position="bottom"
         >
           <RemoveFormatting class="h-4 w-4" />
@@ -256,7 +257,7 @@
       id="signature-textarea"
       value={plainValue}
       oninput={(e) => onPlainInput((e.currentTarget as HTMLTextAreaElement).value)}
-      placeholder={'Jane Doe\nForward Email'}
+      placeholder={$t('ui.account.signature.placeholder')}
       class="min-h-[120px] font-mono text-sm"
     />
   {/if}

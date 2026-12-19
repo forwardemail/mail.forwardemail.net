@@ -55,6 +55,18 @@ async function reconnect(reason: string): Promise<void> {
 }
 
 /**
+ * The app came back to the front after `awayMs` out of sight (from the
+ * app's lifecycle events, which a phone sends even where the webview's
+ * visibilitychange does not). Long enough away, the connections are taken
+ * for dead and the engine starts afresh. Resolves true when it did.
+ */
+export async function engineResumed(awayMs: number): Promise<boolean> {
+  if (!started || awayMs < AWAY_MS) return false;
+  await reconnect('resume');
+  return true;
+}
+
+/**
  * Start listening. Safe to call often; only the first call does anything.
  * Called when the first custom-server account starts watching its inbox, so
  * an app with only Forward Email accounts never runs the timer.

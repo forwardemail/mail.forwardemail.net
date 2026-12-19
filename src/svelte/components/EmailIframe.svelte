@@ -31,6 +31,7 @@
   import { describeLinkTarget, type LinkPreview } from '../../utils/link-preview';
   import { keyboardShortcuts } from '../../utils/keyboard-shortcuts';
   import { portal } from '../../utils/portal';
+  import { t } from '../../utils/i18n';
   import { readerZoom } from '../../utils/reader-zoom';
   import {
     findState,
@@ -261,11 +262,18 @@
   // STALLED_FRAME_MS. That is long after a healthy start, so it no longer
   // throws away a frame that is still starting, which an earlier rebuild at
   // 500ms did.
+  //
+  // In a browser the same is done for a frame whose runtime never started (a
+  // request for it that failed, say): it kept the height it was given and
+  // scrolled inside itself, the email cut short or with blank space under
+  // it. The frame built again is as isolated as the first. It is never given
+  // the app's origin to be measured from outside: a document that holds its
+  // runtime back could then choose to share the app's origin.
   const STALLED_FRAME_MS = 8000;
   const stalledRebuilt = new Set<string>();
   let frameRebuilds = $state(0);
   $effect(() => {
-    if (!isTauriDesktop || nativePlatform !== 'windows') return;
+    if (isTauriMobile || (isTauriDesktop && nativePlatform !== 'windows')) return;
     if (sameOriginFrame || !frameDoc.hasContent) return;
     const token = frameDoc.token;
     const key = `${messageId}:${token}`;
@@ -728,7 +736,7 @@
         data-frame-isolation={sameOriginFrame ? 'same-origin' : 'opaque'}
         data-frame-ready={frameReady ? 'true' : 'false'}
         data-frame-rebuilds={frameRebuilds}
-        title="Email content"
+        title={$t('ui.mail.emailFrame.title')}
         class="fe-email-iframe"
         style="height: {iframeHeight}px; color-scheme: {isDarkMode ? 'dark' : 'light'};"
         onload={attachIframeTouchListeners}
@@ -754,10 +762,10 @@
   >
     {#if linkPreview.mismatch}
       <span class="fe-link-preview-note">
-        Text says {linkPreview.mismatch.textHost}, link goes to
+        {$t('ui.mail.emailFrame.mismatch', { host: linkPreview.mismatch.textHost })}
       </span>
     {:else if linkPreview.isIdn}
-      <span class="fe-link-preview-note">Internationalized domain</span>
+      <span class="fe-link-preview-note">{$t('ui.mail.emailFrame.idn')}</span>
     {/if}
     <span class="fe-link-preview-url">
       {#if linkPreview.kind === 'http'}<span class="fe-link-preview-dim">

@@ -15,6 +15,7 @@ import { normalizeAddress, recipientKeyCoverage, readRecipientKeys } from './pgp
 import { requestPgpEncryption, requestPgpSignature } from './sync-worker-client.js';
 import { signWithSystemGpg, systemGpgEnabled, type AskPin } from './pgp-system-gpg';
 import { Local } from './storage.js';
+import { i18n } from './i18n';
 
 /**
  * Whether to sign with the system gpg (a YubiKey or smartcard) for this
@@ -93,13 +94,17 @@ export async function buildEncryptedPayload(
     return {
       ok: false,
       reason: 'bcc_unsupported',
-      message: 'Bcc is not available for encrypted messages. Move those recipients to To or Cc.',
+      message: i18n.t('ui.utils.pgpSend.bccEncrypted'),
     };
   }
 
   const recipients = collectRecipients(input);
   if (!recipients.length) {
-    return { ok: false, reason: 'no_recipients', message: 'Add a recipient first.' };
+    return {
+      ok: false,
+      reason: 'no_recipients',
+      message: i18n.t('ui.utils.pgpSend.addRecipient'),
+    };
   }
 
   const coverage = recipientKeyCoverage(recipients, account);
@@ -108,7 +113,7 @@ export async function buildEncryptedPayload(
       ok: false,
       reason: 'missing_keys',
       missing: coverage.missing,
-      message: `No public key for ${coverage.missing.join(', ')}.`,
+      message: i18n.t('ui.utils.pgpSend.noPublicKey', { addresses: coverage.missing.join(', ') }),
     };
   }
 
@@ -158,7 +163,7 @@ export async function buildEncryptedPayload(
     return {
       ok: false,
       reason: 'encrypt_failed',
-      message: (err as Error)?.message || 'Encryption failed',
+      message: (err as Error)?.message || i18n.t('ui.utils.pgpSend.encryptionFailed'),
     };
   }
 
@@ -166,7 +171,7 @@ export async function buildEncryptedPayload(
     return {
       ok: false,
       reason: 'encrypt_failed',
-      message: result?.message || 'Encryption failed',
+      message: result?.message || i18n.t('ui.utils.pgpSend.encryptionFailed'),
     };
   }
 
@@ -199,11 +204,15 @@ export async function buildSignedPayload(
     return {
       ok: false,
       reason: 'bcc_unsupported',
-      message: 'Bcc is not available for signed messages. Move those recipients to To or Cc.',
+      message: i18n.t('ui.utils.pgpSend.bccSigned'),
     };
   }
   if (!collectRecipients(input).length) {
-    return { ok: false, reason: 'no_recipients', message: 'Add a recipient first.' };
+    return {
+      ok: false,
+      reason: 'no_recipients',
+      message: i18n.t('ui.utils.pgpSend.addRecipient'),
+    };
   }
 
   // The signed part ends with a line break of its own. A multipart body
@@ -230,7 +239,7 @@ export async function buildSignedPayload(
         : {
             success: false,
             reason: gpg.reason === 'no_secret_key' ? 'no_signing_key' : 'sign_failed',
-            message: gpg.message || 'GnuPG could not sign this message.',
+            message: gpg.message || i18n.t('ui.utils.pgpSend.gpgCouldNotSign'),
           };
     } else {
       result = await requestPgpSignature({
@@ -242,7 +251,7 @@ export async function buildSignedPayload(
     return {
       ok: false,
       reason: 'sign_failed',
-      message: (err as Error)?.message || 'Signing failed',
+      message: (err as Error)?.message || i18n.t('ui.utils.pgpSend.signingFailed'),
     };
   }
 
@@ -250,7 +259,7 @@ export async function buildSignedPayload(
     return {
       ok: false,
       reason: result?.reason === 'no_signing_key' ? 'no_signing_key' : 'sign_failed',
-      message: result?.message || 'Signing failed',
+      message: result?.message || i18n.t('ui.utils.pgpSend.signingFailed'),
     };
   }
 

@@ -2,6 +2,7 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { Button } from '$lib/components/ui/button';
   import { showKeyboardShortcutsHelp } from '../../utils/keyboard-shortcuts.js';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     visible?: boolean;
@@ -27,7 +28,7 @@
 <Dialog.Root open={visible} onOpenChange={handleOpenChange}>
   <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
-      <Dialog.Title>Keyboard shortcuts</Dialog.Title>
+      <Dialog.Title>{$t('ui.mail.shortcutsModal.title')}</Dialog.Title>
     </Dialog.Header>
 
     <div class="max-h-[60vh] overflow-y-auto py-2">
@@ -47,7 +48,7 @@
     </div>
 
     <Dialog.Footer>
-      <Button variant="ghost" onclick={onClose}>Close</Button>
+      <Button variant="ghost" onclick={onClose}>{$t('common.close')}</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

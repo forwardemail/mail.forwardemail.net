@@ -1,3 +1,4 @@
+import { i18n } from '../utils/i18n';
 import { isMemoryConstrained } from '../utils/memory-profile';
 import { isTauriMobile } from '../utils/platform.js';
 import { DEFAULT_READER_ADVANCE, normalizeReaderAdvance } from '../utils/reader-advance';
@@ -735,6 +736,23 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
 
 export const getSettingDefinition = (id: string): SettingDefinition | undefined =>
   SETTINGS_REGISTRY[id] || null;
+
+/**
+ * A setting's name in the interface language (ui.utils.settingLabels), as a
+ * list of changed settings shows it. A component passes `$t` so the name
+ * follows a change of language.
+ */
+export function settingLabel(
+  id: string,
+  translate: (key: string, params?: Record<string, unknown>) => string = (key, params) =>
+    i18n.t(key, params),
+): string {
+  const definition = getSettingDefinition(id);
+  if (!definition) return id;
+  const key = `ui.utils.settingLabels.${id.replace(/[_-](\w)/g, (_, c: string) => c.toUpperCase())}`;
+  const text = translate(key);
+  return text === key ? definition.label : text;
+}
 
 /**
  * Ids of every setting that may be carried to another device.

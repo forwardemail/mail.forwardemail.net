@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatStorage } from '../utils/format-storage';
   import { readable, get, writable } from 'svelte/store';
   import type { Readable, Unsubscriber } from 'svelte/store';
   import type { Message } from '../types/message';
@@ -12,7 +13,7 @@
   import { searchStore } from '../stores/searchStore';
   import { getPendingDeleteIds, getPendingFlagMutations } from '../stores/mailboxStore';
   import { Remote } from '../utils/remote';
-  import { requireMailBackend } from '../backends';
+  import { getMailBackend, requireMailBackend } from '../backends';
   import { isDemoBlockedError, isDemoMode, showDemoBlockedToast } from '../utils/demo-mode';
   import { evaluateEdgeSwipe, isEdgeSwipeStart } from '../utils/mobile-edge-swipe';
   import { db } from '../utils/db';
@@ -202,6 +203,7 @@
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import ChevronUp from '@lucide/svelte/icons/chevron-up';
   import { titlebarOverlay } from '../utils/titlebar';
   import { layoutPreviewEnabled } from '../stores/layoutPreview';
   import { withShortcut } from '../stores/shortcutTooltips';
@@ -273,7 +275,11 @@
   import WifiOff from '@lucide/svelte/icons/wifi-off';
   import MailOpen from '@lucide/svelte/icons/mail-open';
   import { normalizeReaderAdvance } from '../utils/reader-advance';
+  import { floatingMenu } from '../utils/floating-menu';
   import {
+    DEFAULT_READER_HEADER_ACTIONS,
+    READER_HEADER_ACTIONS,
+    normalizeReaderHeaderActions,
     visibleReaderHeaderActions,
     type ReaderHeaderAction,
   } from '../utils/reader-header-actions';
@@ -282,6 +288,32 @@
   import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical';
   import LayoutList from '@lucide/svelte/icons/layout-list';
   import Rows3 from '@lucide/svelte/icons/rows-3';
+  import Table2 from '@lucide/svelte/icons/table-2';
+  import { setLayoutMode as setLayoutModeAction } from '../stores/mailboxActions';
+  import MessageTableHeader from './components/MessageTableHeader.svelte';
+  import {
+    LIST_VIEW_KEY,
+    columnDef,
+    formatSize,
+    gridTemplate,
+    headerColumnNames,
+    headerOfColumn,
+    loadColumns,
+    saveColumns,
+    tableMinWidth,
+    type ColumnState,
+  } from '../utils/message-columns';
+  import { headerValueOf, headerValuesVersion, loadHeaderValues } from '../utils/header-values';
+  import { decodeMimeHeader as decodeHeaderText } from '../utils/mime-utils';
+  import {
+    addressNames,
+    isSortOrder,
+    nextSortOrder,
+    parseSortOrder,
+    sortValue,
+    type SortField,
+  } from '../utils/sort-order';
+  import { sortParamForOrder } from '../stores/mailbox-store-helpers';
   import EmailIframe from './components/EmailIframe.svelte';
   import AboutDialog from './AboutDialog.svelte';
   import TabBar from './components/TabBar.svelte';
@@ -545,7 +577,7 @@
       filterState.q || filterState.unread || filterState.attachments || filterState.starred;
     try {
       // Set sort order first (affects how results are displayed)
-      if (filterState.sort) {
+      if (filterState.sort && isSortOrder(filterState.sort)) {
         sortOrder.set(filterState.sort as any);
       }
       // Set boolean filters
@@ -614,13 +646,17 @@
   let isSidebarResizing = $state(false);
   let sidebarRef: HTMLElement | null = null;
 
+  // Right to left (Arabic, Hebrew) the panes are mirrored: the sidebar is on
+  // the right, and dragging its edge to the left widens it.
+  const isRtl = () => document.documentElement.dir === 'rtl';
+
   function startSidebarResize(e: MouseEvent) {
     e.preventDefault();
     isSidebarResizing = true;
     const startX = e.clientX;
     const startWidth = sidebarWidth;
     function onMove(ev: MouseEvent) {
-      const delta = ev.clientX - startX;
+      const delta = (ev.clientX - startX) * (isRtl() ? -1 : 1);
       sidebarWidth = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, startWidth + delta));
     }
     function onUp() {
@@ -634,10 +670,12 @@
   }
 
   function handleSidebarResizerKeydown(e: KeyboardEvent) {
-    if (e.key === 'ArrowLeft') {
+    const narrower = isRtl() ? 'ArrowRight' : 'ArrowLeft';
+    const wider = isRtl() ? 'ArrowLeft' : 'ArrowRight';
+    if (e.key === narrower) {
       sidebarWidth = Math.max(SIDEBAR_MIN, sidebarWidth - 20);
       localStorage.setItem('fe:sidebar-width', String(sidebarWidth));
-    } else if (e.key === 'ArrowRight') {
+    } else if (e.key === wider) {
       sidebarWidth = Math.min(SIDEBAR_MAX, sidebarWidth + 20);
       localStorage.setItem('fe:sidebar-width', String(sidebarWidth));
     }
@@ -660,7 +698,80 @@
   // rows while it is on. The stored card-view choice is left alone and comes
   // back when the density changes.
   const powerDensity = $derived($listDensityStore === 'power' && !isMobile);
-  const rowCardView = $derived(cardView && !powerDensity);
+  // Table view (desktop): one line per message in columns the user picks,
+  // orders, resizes and sorts by, as in Thunderbird. Phones keep the cards.
+  let tableViewOn = $state(localStorage.getItem(LIST_VIEW_KEY) === 'table');
+  const tableView = $derived(tableViewOn && !isMobile);
+  // One span whose text changes, so a count that moves between unread and
+  // total does not swap nodes in the list header.
+  const listTitleCount = $derived(
+    layoutPreview && !outboxSelected && selectedFolderUnread > 0
+      ? $t('sidebar.unreadCount', { count: selectedFolderUnread.toLocaleString() })
+      : selectedFolderTotalCount != null
+        ? `(${selectedFolderTotalCount.toLocaleString()})`
+        : '',
+  );
+  // A send error the app wrote itself, in the reader's language; one from the
+  // server is shown as it came.
+  const outboxErrorText = (message: string) =>
+    message === UNCONFIRMED_SEND_MESSAGE ? $t('ui.mail.outbox.unconfirmed') : message;
+  // The bulk-action bar: the reader toolbar's size on desktop, a full touch
+  // target on phones.
+  const bulkButton = $derived(
+    `inline-flex items-center justify-center hover:bg-accent hover:text-accent-foreground active:bg-accent ${isMobile ? 'h-11 w-11' : 'h-9 w-9'}`,
+  );
+  const bulkIcon = $derived(isMobile ? 'h-5 w-5' : 'h-4 w-4');
+  function toggleTableView() {
+    tableViewOn = !tableViewOn;
+    localStorage.setItem(LIST_VIEW_KEY, tableViewOn ? 'table' : 'list');
+  }
+  let tableColumns = $state<ColumnState[]>(loadColumns());
+  const tableGrid = $derived(gridTemplate(tableColumns));
+  const tableWidth = $derived(tableMinWidth(tableColumns));
+  const tableHeaders = $derived(headerColumnNames(tableColumns));
+  // Header columns: their values for the rows of the list.
+  $effect(() => {
+    if (!tableView || !tableHeaders.length) return;
+    const account = String($currentAccount || Local.get('email') || '');
+    const folder = String($selectedFolder || '');
+    const ids = (
+      ($threadingEnabled
+        ? ($filteredConversations || []).map(
+            (c: { messages?: Array<{ id?: unknown }>; id?: unknown }) =>
+              c.messages?.[c.messages.length - 1]?.id ?? c.id,
+          )
+        : ($filteredMessages || []).map((m: { id?: unknown }) => m.id)) as Array<string | number>
+    ).filter((id) => id != null);
+    const timer = setTimeout(() => void loadHeaderValues(account, folder, ids, tableHeaders), 250);
+    return () => clearTimeout(timer);
+  });
+  const tableShows = $derived(new Set(tableColumns.map((column) => column.id)));
+  function setTableColumns(next: ColumnState[]) {
+    tableColumns = next;
+    saveColumns(next);
+  }
+  const rowCardView = $derived(cardView && !powerDensity && !tableView);
+  // View menu: how the list draws messages, and where the reader goes.
+  let viewMenuOpen = $state(false);
+  const listStyle = $derived(tableView ? 'table' : cardView ? 'cards' : 'lines');
+  function setListStyle(style: 'cards' | 'lines' | 'table') {
+    if ((style === 'table') !== tableViewOn) toggleTableView();
+    if (style !== 'table' && (style === 'cards') !== cardView) toggleCardView();
+  }
+  // The reader beside the list (right) or under it (below, as Thunderbird's
+  // "Wide" layout); "off" opens a message in place of the list.
+  let readerBelow = $state(localStorage.getItem('fe:reader-below') === 'true');
+  const readerPane = $derived(layoutModeValue === 'full' ? 'off' : readerBelow ? 'below' : 'right');
+  function setReaderPane(place: 'right' | 'below' | 'off') {
+    if (place !== 'off') {
+      readerBelow = place === 'below';
+      localStorage.setItem('fe:reader-below', String(readerBelow));
+    }
+    const mode = place === 'off' ? 'full' : 'classic';
+    if (layoutModeValue !== mode) {
+      Promise.resolve(setLayoutModeAction(mode)).catch(() => {});
+    }
+  }
   let searchActiveStore = storeToStore(source.state?.searchActive, false);
   // Set when a load gives up with nothing to show (e.g. folders timed out on a
   // slow link). Without surfacing it the list just read as empty.
@@ -949,12 +1060,33 @@
 
   // Classic layout mode (vertical split) on desktop - switches to fullscreen at 900px
   const isVerticalDesktop = $derived(!isProductivityLayout && !isClassicMobileViewport());
+  // The reader under the list (View > Reading pane > Below): the same split,
+  // across the window, with its own saved height.
+  const splitBelow = $derived(isVerticalDesktop && readerBelow);
+  const BELOW_SPLIT_KEY = 'fe:below-split';
+  const readSavedBelowSplit = () => {
+    try {
+      const saved = Number(localStorage.getItem(BELOW_SPLIT_KEY));
+      return saved > 0 ? clampVerticalSplit(saved) : 0.45;
+    } catch {
+      return 0.45;
+    }
+  };
+  let belowSplit = $state(readSavedBelowSplit());
+  const saveBelowSplit = () => {
+    try {
+      localStorage.setItem(BELOW_SPLIT_KEY, belowSplit.toFixed(3));
+    } catch {
+      // Storage can be full or blocked; the height then lasts for this session.
+    }
+  };
   const shellStyle = $derived.by(() => {
     const styles = [`--fe-sidebar-width: ${sidebarWidth}px`];
     if (isVerticalDesktop) {
+      const split = splitBelow ? belowSplit : verticalSplit;
       styles.push(
-        `--fe-message-fr: ${verticalSplit.toFixed(3)}fr`,
-        `--fe-reader-fr: ${(1 - verticalSplit).toFixed(3)}fr`,
+        `--fe-message-fr: ${split.toFixed(3)}fr`,
+        `--fe-reader-fr: ${(1 - split).toFixed(3)}fr`,
       );
     }
     return styles.join('; ');
@@ -973,9 +1105,18 @@
     if (!resizingVertical || !messagesPaneEl || !readerPaneEl || !isVerticalDesktop) return;
     const messagesRect = messagesPaneEl.getBoundingClientRect();
     const readerRect = readerPaneEl.getBoundingClientRect();
-    const total = readerRect.right - messagesRect.left;
+    if (splitBelow) {
+      const height = readerRect.bottom - messagesRect.top;
+      if (height <= 0) return;
+      const from = Math.min(Math.max(event.clientY - messagesRect.top, 0), height);
+      belowSplit = clampVerticalSplit(from / height);
+      return;
+    }
+    const rtl = isRtl();
+    const total = rtl ? messagesRect.right - readerRect.left : readerRect.right - messagesRect.left;
     if (total <= 0) return;
-    const offset = Math.min(Math.max(event.clientX - messagesRect.left, 0), total);
+    const from = rtl ? messagesRect.right - event.clientX : event.clientX - messagesRect.left;
+    const offset = Math.min(Math.max(from, 0), total);
     const ratio = offset / total;
     verticalSplit = clampVerticalSplit(ratio);
   };
@@ -983,7 +1124,8 @@
   const stopVerticalResize = () => {
     if (!resizingVertical) return;
     resizingVertical = false;
-    saveVerticalSplit();
+    if (splitBelow) saveBelowSplit();
+    else saveVerticalSplit();
     window.removeEventListener('mousemove', onVerticalResize);
     window.removeEventListener('mouseup', stopVerticalResize);
     window.removeEventListener('mouseleave', stopVerticalResize);
@@ -1091,10 +1233,12 @@
 
   async function handleDeleteOutbox(item) {
     const isScheduled = item.status === 'scheduled';
-    const title = isScheduled ? 'Cancel scheduled email?' : 'Delete from outbox?';
+    const title = isScheduled
+      ? i18n.t('ui.mail.mailbox.outbox.cancelTitle')
+      : i18n.t('ui.mail.mailbox.outbox.deleteTitle');
     const message = isScheduled
-      ? 'This scheduled email will be cancelled and will not be sent.'
-      : 'This email will be removed from your outbox.';
+      ? i18n.t('ui.mail.mailbox.outbox.cancelMessage')
+      : i18n.t('ui.mail.mailbox.outbox.deleteMessage');
 
     showConfirmDialog(
       title,
@@ -1105,7 +1249,7 @@
             // Use cancelScheduledEmail for scheduled items - handles server cancellation
             const result = await cancelScheduledEmail(item.id);
             if (!result.success) {
-              showToast(result.error || 'Failed to cancel scheduled email', 'error');
+              showToast(result.error || i18n.t('ui.mail.mailbox.outbox.cancelFailed'), 'error');
               return;
             }
           } else {
@@ -1119,7 +1263,7 @@
           }
         } catch (err) {
           console.error('[Mailbox] Failed to delete outbox item:', err);
-          showToast('Failed to delete email from outbox', 'error');
+          showToast(i18n.t('ui.mail.mailbox.outbox.deleteFailed'), 'error');
         }
       },
       true, // danger styling
@@ -1127,7 +1271,7 @@
   }
 
   function formatScheduledTime(timestamp) {
-    if (!timestamp) return 'Scheduled';
+    if (!timestamp) return $t('outbox.scheduled');
     const date = new Date(timestamp);
     const now = new Date();
     const isToday = date.toDateString() === now.toDateString();
@@ -1141,9 +1285,9 @@
     });
 
     if (isToday) {
-      return `Today ${timeStr}`;
+      return $t('ui.mail.mailbox.outbox.todayAt', { time: timeStr });
     } else if (isTomorrow) {
-      return `Tomorrow ${timeStr}`;
+      return $t('ui.mail.mailbox.outbox.tomorrowAt', { time: timeStr });
     } else {
       return date.toLocaleDateString(i18n.getFormattingLocale(), {
         month: 'short',
@@ -1686,7 +1830,7 @@
     if (!msg || navigator.userAgent.includes('ForwardEmailCLI')) return false;
     const html = get(messageBody) || '';
     if (!html && !readerView.text) {
-      showToast('Wait for the message to load, then print', 'info');
+      showToast(i18n.t('ui.mail.mailbox.print.waitLoad'), 'info');
       return true;
     }
     const fromList = extractAddressList(msg, 'from');
@@ -1712,7 +1856,7 @@
       );
     } catch (err) {
       console.error('[Mailbox] Print failed', err);
-      showToast('Could not print this message', 'error');
+      showToast(i18n.t('ui.mail.mailbox.print.failed'), 'error');
     }
     return true;
   };
@@ -1783,6 +1927,71 @@
   );
   // All inboxes: the same counts, added up for the accounts it includes.
   const unifiedUnreadCount = $derived(unifiedUnread(accountRailUnread, $unifiedAccounts));
+
+  // All inboxes: the sidebar lists every included account, each with its own
+  // folders (as Thunderbird's unified folders do), so it does not read as the
+  // one account on screen. The account on screen shows its live folders; the
+  // others what their cache last held. A folder opens in its own account.
+  let unifiedFolderLists = $state<Record<string, Array<Record<string, unknown>>>>({});
+  const UNIFIED_COLLAPSED_KEY = 'fe:unified-sidebar-collapsed';
+  let unifiedCollapsed = $state<string[]>(
+    (() => {
+      try {
+        const list = JSON.parse(localStorage.getItem(UNIFIED_COLLAPSED_KEY) || '[]');
+        return Array.isArray(list) ? list : [];
+      } catch {
+        return [];
+      }
+    })(),
+  );
+  const toggleUnifiedAccount = (account: string) => {
+    const key = account.toLowerCase();
+    unifiedCollapsed = unifiedCollapsed.includes(key)
+      ? unifiedCollapsed.filter((a) => a !== key)
+      : [...unifiedCollapsed, key];
+    try {
+      localStorage.setItem(UNIFIED_COLLAPSED_KEY, JSON.stringify(unifiedCollapsed));
+    } catch {
+      // private mode: kept for this visit only
+    }
+  };
+  $effect(() => {
+    if (!$unifiedOpen) return;
+    const wanted = $unifiedAccounts.filter((a) => a !== $currentAccount);
+    let cancelled = false;
+    void Promise.all(
+      wanted.map(async (account) => {
+        let rows = await db.folders
+          .where('account')
+          .equals(account)
+          .toArray()
+          .catch(() => []);
+        // Never opened on this device: its server lists them (its own
+        // backend, its own credentials), and nothing is written to its cache.
+        if (!rows.length) {
+          rows = await (getMailBackend(account)?.listFolders?.() ?? Promise.resolve([])).catch(
+            () => [],
+          );
+        }
+        const built = mailboxStore.actions.buildFolderList?.(rows) || rows;
+        return [account, built] as const;
+      }),
+    ).then((entries) => {
+      if (!cancelled) unifiedFolderLists = Object.fromEntries(entries);
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+  const unifiedFoldersOf = (account: string) =>
+    account === $currentAccount ? $folders : unifiedFolderLists[account] || [];
+
+  const openUnifiedFolder = async (account: string, path: string) => {
+    if (account !== $currentAccount) {
+      await mailboxView?.switchAccount?.(account);
+    }
+    handleSelectFolder(path);
+  };
   const showUnified = () => {
     openUnified();
     // (on a phone: out of the drawer, and of the reader it was opened over)
@@ -1985,14 +2194,41 @@
   );
   const isThreaded = $derived(threadMessages.length > 1);
 
-  const sortOptions = [
-    { label: 'Newest first', value: 'newest' },
-    { label: 'Oldest first', value: 'oldest' },
-    { label: 'Subject (A–Z)', value: 'subject' },
-    { label: 'Sender (A–Z)', value: 'sender' },
+  // The sort menu: each field once, with the direction it sorts in. Picking
+  // the field it already sorts by reverses it, like its column's header.
+  const SORT_MENU_FIELDS: SortField[] = [
+    'date',
+    'subject',
+    'sender',
+    'recipient',
+    'size',
+    'starred',
+    'unread',
+    'attachment',
   ];
-  const getSortLabel = (value) =>
-    sortOptions.find((opt) => opt.value === value)?.label || 'Newest first';
+  const SORT_FIELD_LABELS: Partial<Record<SortField, string>> = {
+    date: 'columns.date',
+    subject: 'columns.subject',
+    sender: 'columns.sender',
+    recipient: 'columns.recipient',
+    cc: 'columns.cc',
+    replyTo: 'columns.replyTo',
+    size: 'columns.size',
+    starred: 'columns.star',
+    unread: 'columns.unread',
+    attachment: 'columns.attachment',
+    answered: 'columns.answered',
+    labels: 'columns.labels',
+    folder: 'columns.folder',
+    account: 'columns.account',
+    count: 'columns.count',
+  };
+  const getSortLabel = (value) => {
+    const spec = parseSortOrder(value) || { field: 'date' as SortField, desc: true };
+    const arrow = spec.desc ? '↓' : '↑';
+    return `${$t(SORT_FIELD_LABELS[spec.field] || 'columns.date')} ${arrow}`;
+  };
+  const sortByField = (field: SortField) => setSortOrder(nextSortOrder($sortOrder, field));
   const buildFilterLabel = (
     unreadOnly,
     attachmentsOnly,
@@ -2001,9 +2237,9 @@
     starred = false,
   ) => {
     const parts = [];
-    if (unreadOnly) parts.push('Unread');
-    if (starred) parts.push('Starred');
-    if (attachmentsOnly) parts.push('Attachments');
+    if (unreadOnly) parts.push($t('list.unread'));
+    if (starred) parts.push($t('folders.starred'));
+    if (attachmentsOnly) parts.push($t('ui.mail.mailbox.filters.attachments'));
     if (labelFilters && labelFilters.length > 0) {
       labelFilters.forEach((labelId) => {
         const label = labelMapData?.get?.(labelId);
@@ -2011,7 +2247,7 @@
         parts.push(labelName);
       });
     }
-    if (!parts.length) return 'Filters';
+    if (!parts.length) return $t('actions.filters');
     return parts.join(' + ');
   };
   const filterLabel = $derived(
@@ -2021,17 +2257,6 @@
     const color = pickLabelColorFromPalette(labelPaletteIndex, labelPalette);
     labelPaletteIndex += 1;
     return color;
-  };
-
-  const formatStorage = (bytes = 0) => {
-    if (!bytes) return '0 GB';
-    const gb = bytes / 1024 / 1024 / 1024;
-    if (gb >= 1) {
-      const rounded = gb >= 10 ? Math.round(gb) : Math.round(gb * 10) / 10;
-      return `${rounded} GB`;
-    }
-    const mb = bytes / 1024 / 1024;
-    return `${Math.round(mb)} MB`;
   };
 
   // The new look keeps storage in the account rail's menu, and brings the
@@ -2297,7 +2522,18 @@
         // Selected behind the closed reader (a search) and only now shown
         const wasOpen = isOpenInReader(lastMessage?.id);
         openReaderFullscreen();
-        if (!wasOpen) markReadOnOpen(lastMessage, markThreadRead);
+        if (!wasOpen) {
+          markReadOnOpen(lastMessage, markThreadRead);
+          // The store may have selected it on its own (the next message after
+          // a delete): opened now, it gets its address, so Back closes it.
+          const folder = get(selectedFolder);
+          if (updateUrl && lastMessage?.id && folder) {
+            writeMessageHistory(
+              { messageId: lastMessage.id, folder },
+              buildHashUrl(folder, lastMessage.id),
+            );
+          }
+        }
       }
       return;
     }
@@ -2750,12 +2986,14 @@
       if (selectedMessages.length) clearSelection();
       await archiveMessages(targets, { reload: false });
       showMoveToast(
-        targets.length > 1 ? `Archived ${targets.length} messages` : 'Archived',
+        targets.length > 1
+          ? i18n.t('ui.mail.mailbox.toasts.archivedMessages', { count: targets.length })
+          : i18n.t('list.archived'),
         'success',
       );
     } catch (err) {
       console.warn('archiveSelected failed', err);
-      showMutationError(err, 'Failed to archive');
+      showMutationError(err, i18n.t('ui.mail.mailbox.toasts.archiveFailed'));
     } finally {
       releaseReaderHold?.();
     }
@@ -2801,7 +3039,7 @@
       if (!result) return;
       address = result.address;
     } catch (err) {
-      showMutationError(err, 'Failed to report spam');
+      showMutationError(err, i18n.t('ui.mail.mailbox.toasts.reportSpamFailed'));
       return;
     }
     // Reuse the standard move and delete flows so selection advance and
@@ -2817,10 +3055,8 @@
   // With no report address (a custom mail server, unless one is set) the
   // message is only moved or deleted, and the toast must not claim more.
   const spamReportedText = (address, deleted) => {
-    const outcome = deleted ? 'deleted' : `moved to ${spamFolderName}`;
-    return address
-      ? `Reported to ${address} and ${outcome}`
-      : `${outcome.charAt(0).toUpperCase()}${outcome.slice(1)}`;
+    const key = `${address ? 'reported' : 'plain'}One${deleted ? 'Deleted' : 'Moved'}`;
+    return i18n.t(`ui.mail.mailbox.spam.${key}`, { address, folder: spamFolderName });
   };
 
   // Archive, Report spam and Delete in the reader's toolbar move it on to the
@@ -2893,7 +3129,7 @@
     if (!msg || !address || blockingSender) return;
     if (isDemoMode()) {
       blockSenderTarget = null;
-      showDemoBlockedToast('Block sender');
+      showDemoBlockedToast(i18n.t('reader.blockSender'));
       return;
     }
     blockingSender = true;
@@ -2905,8 +3141,8 @@
       }
       blockSenderTarget = null;
       const summary = result.already
-        ? `${address} was already blocked`
-        : `Blocked ${address}. Future mail goes to ${spamFolderName}`;
+        ? i18n.t('ui.mail.mailbox.block.already', { address })
+        : i18n.t('ui.mail.mailbox.block.done', { address, folder: spamFolderName });
       // Only the message the block was asked from, and only if it is still open
       const stillOpen = getActiveMessage()?.id === msg.id;
       if (stillOpen && !readerIsSpamOrJunk && spamFolderPath) {
@@ -2915,7 +3151,7 @@
         showToast(summary, 'success');
       }
     } catch (err) {
-      showMutationError(err, 'Failed to block sender');
+      showMutationError(err, i18n.t('ui.mail.mailbox.block.failed'));
     } finally {
       blockingSender = false;
     }
@@ -2923,7 +3159,7 @@
 
   const markNotSpam = async () => {
     if (!inboxFolderPath) {
-      showToast('Inbox folder not found', 'error');
+      showToast(i18n.t('ui.mail.mailbox.toasts.inboxNotFound'), 'error');
       return;
     }
     const selectedMessages = getSelectedMessagesFromConversations();
@@ -3863,7 +4099,7 @@
         await reloadMessages();
         showToast(i18n.t('list.refreshed'), 'success');
       } catch (err) {
-        showMutationError(err, 'Failed to refresh');
+        showMutationError(err, i18n.t('ui.mail.mailbox.toasts.refreshFailed'));
       } finally {
         // Only clear refreshing state after work is done
         isRefreshing = false;
@@ -3988,15 +4224,15 @@
             const result = await archiving;
             if (!result?.blocked) showMoveToast(i18n.t('list.archived'), 'success');
           } catch (err) {
-            showMutationError(err, 'Failed to archive');
+            showMutationError(err, i18n.t('ui.mail.mailbox.toasts.archiveFailed'));
           }
         } else {
           try {
             void Promise.resolve(deleteMessages([item])).catch((err) =>
-              showMutationError(err, 'Failed to delete'),
+              showMutationError(err, i18n.t('ui.mail.mailbox.toasts.deleteFailed')),
             );
           } catch (err) {
-            showMutationError(err, 'Failed to delete');
+            showMutationError(err, i18n.t('ui.mail.mailbox.toasts.deleteFailed'));
           }
           resetAfterRemoval();
         }
@@ -4241,13 +4477,19 @@
       }
 
       if (totalMessageCount === 1) {
-        showMoveToast(`Moved to ${folder.name}`, 'success');
+        showMoveToast(i18n.t('ui.mail.mailbox.toasts.movedTo', { folder: folder.name }), 'success');
       } else {
-        showMoveToast(`Moved ${totalMessageCount} message(s) to ${folder.name}`, 'success');
+        showMoveToast(
+          i18n.t('ui.mail.mailbox.toasts.movedCountTo', {
+            count: totalMessageCount,
+            folder: folder.name,
+          }),
+          'success',
+        );
       }
     } catch (err) {
       console.error('Failed to move message:', err);
-      showMutationError(err, 'Failed to move message');
+      showMutationError(err, i18n.t('ui.mail.mailbox.toasts.moveFailed'));
     } finally {
       releaseReaderHold?.();
     }
@@ -4430,7 +4672,7 @@
         // messages one by one waited a round trip for each, so the row lingered
         // with its count going down.
         const result = await mailboxStore.actions.bulkMoveMessages(targets, archivePath, {
-          demoAction: 'Archive',
+          demoAction: i18n.t('actions.archive'),
         });
         if (result?.blocked) return result;
       } else {
@@ -4482,6 +4724,34 @@
   // time, so it carries the Undo button the move's own toast offered.
   const showMoveToast = (msg: string, type = 'success') =>
     showToast(msg, type, { duration: 5000, action: undoActionToCarry() });
+  // "2 tracking pixels and 3 images blocked", for the reader's images bar.
+  const blockedImagesText = (pixels: number, images: number) => {
+    const parts: string[] = [];
+    if (pixels > 0) {
+      parts.push(
+        pixels === 1
+          ? $t('ui.mail.mailbox.images.pixelOne')
+          : $t('ui.mail.mailbox.images.pixelMany', { count: pixels }),
+      );
+    }
+    if (images > 0) {
+      parts.push(
+        images === 1
+          ? $t('ui.mail.mailbox.images.imageOne')
+          : $t('ui.mail.mailbox.images.imageMany', { count: images }),
+      );
+    }
+    const what =
+      parts.length > 1
+        ? $t('ui.mail.mailbox.images.and', { first: parts[0], second: parts[1] })
+        : parts[0];
+    return $t('ui.mail.mailbox.images.blocked', { what });
+  };
+  // Counted toasts: one key for a single item and one for more.
+  const conversationsText = (key: string, count: number) =>
+    i18n.t(`ui.mail.mailbox.conversations.${key}${count === 1 ? 'One' : 'Many'}`, { count });
+  const messagesText = (key: string, count: number) =>
+    i18n.t(`ui.mail.mailbox.messages.${key}${count === 1 ? 'One' : 'Many'}`, { count });
   const showMutationError = (error: unknown, message: string) => {
     if (!isDemoBlockedError(error)) showToast(message, 'error');
   };
@@ -4535,7 +4805,7 @@
   };
   const showMissingMessageIdToast = (action) => {
     if (missingMessageIdToastShown) return;
-    showToast(`Unable to ${action}: missing server message id.`, 'error');
+    showToast(i18n.t('ui.mail.mailbox.toasts.missingId', { action }), 'error');
     missingMessageIdToastShown = true;
   };
   const getLabelId = (label) => label?.id || label?.keyword || label?.value || label?.name;
@@ -4571,7 +4841,7 @@
     if (!id) return;
     const targets = getLabelTargets();
     if (!targets.length) {
-      showToast('Select a message to label', 'info');
+      showToast(i18n.t('ui.mail.mailbox.labels.selectMessage'), 'info');
       labelMenuOpen = false;
       return;
     }
@@ -4593,7 +4863,10 @@
     }
     if (updated) {
       showToast(
-        `${action === 'remove' ? 'Removed' : 'Applied'} label for ${updated} item${updated === 1 ? '' : 's'}`,
+        i18n.t(
+          `ui.mail.mailbox.labels.${action === 'remove' ? 'removed' : 'applied'}${updated === 1 ? 'One' : 'Many'}`,
+          { count: updated },
+        ),
         'success',
       );
       await mailboxView?.loadLabels?.();
@@ -4722,20 +4995,29 @@
 
   const handleDeleteFolder = async (folder) => {
     const count = await getFolderMessageCount(folder.path);
+    const name = folder.name || folder.path;
     const message =
       count > 0
-        ? `Delete "${folder.name || folder.path}" and ${count} message${count === 1 ? '' : 's'}? This cannot be undone.`
-        : `Delete "${folder.name || folder.path}"? This cannot be undone.`;
+        ? i18n.t(
+            count === 1
+              ? 'ui.mail.mailbox.folders.deleteWithOne'
+              : 'ui.mail.mailbox.folders.deleteWithMany',
+            { name, count },
+          )
+        : i18n.t('ui.mail.mailbox.folders.deleteEmpty', { name });
 
     showConfirmDialog(
-      'Delete Folder',
+      i18n.t('ui.mail.mailbox.folders.deleteTitle'),
       message,
       async () => {
         try {
           await mailboxStore?.actions?.deleteFolder?.(folder.path);
-          showToast(`Deleted folder "${folder.name || folder.path}"`, 'success');
+          showToast(i18n.t('ui.mail.mailbox.folders.deleted', { name }), 'success');
         } catch (err) {
-          showMutationError(err, `Failed to delete folder: ${err.message}`);
+          showMutationError(
+            err,
+            i18n.t('ui.mail.mailbox.folders.deleteFailed', { error: err.message }),
+          );
         }
       },
       true, // danger
@@ -4745,9 +5027,12 @@
   const handleMarkFolderAsRead = async (folder) => {
     try {
       await mailboxStore?.actions?.markFolderAsRead?.(folder.path);
-      showToast(`Marked all messages in "${folder.name || folder.path}" as read`, 'success');
+      showToast(
+        i18n.t('ui.mail.mailbox.folders.markedRead', { name: folder.name || folder.path }),
+        'success',
+      );
     } catch (err) {
-      showToast(`Failed to mark as read: ${err.message}`, 'error');
+      showToast(i18n.t('ui.mail.mailbox.folders.markReadFailed', { error: err.message }), 'error');
     }
   };
 
@@ -4771,23 +5056,33 @@
     try {
       const result = await mailboxStore?.actions?.emptyFolder?.(folder.path);
       if (!result?.success) {
-        showToast(result?.error || 'Failed to empty folder', 'error');
+        showToast(result?.error || i18n.t('ui.mail.mailbox.folders.emptyFailed'), 'error');
         return;
       }
       const label = folder.name || folder.path;
       if (result.partial) {
         // The listing was cut short, so some messages were never enumerated.
         showToast(
-          `Deleted ${result.count} from "${label}", but some could not be listed. Try again.`,
+          i18n.t('ui.mail.mailbox.folders.emptyPartial', { count: result.count, name: label }),
           'warning',
         );
       } else if (result.failed) {
-        showToast(`Deleted ${result.count} from "${label}", ${result.failed} failed`, 'warning');
+        showToast(
+          i18n.t('ui.mail.mailbox.folders.emptySomeFailed', {
+            count: result.count,
+            name: label,
+            failed: result.failed,
+          }),
+          'warning',
+        );
       } else {
-        showToast(`Emptied "${label}"`, 'success');
+        showToast(i18n.t('ui.mail.mailbox.folders.emptied', { name: label }), 'success');
       }
     } catch (err) {
-      showMutationError(err, `Failed to empty folder: ${err.message}`);
+      showMutationError(
+        err,
+        i18n.t('ui.mail.mailbox.folders.emptyFailedDetail', { error: err.message }),
+      );
     } finally {
       emptyingFolder = false;
       emptyFolderTarget = null;
@@ -4799,13 +5094,21 @@
       if (action === 'create') {
         const parentPath = folder?.path || '';
         await mailboxStore?.actions?.createFolder?.(parentPath, value);
-        showToast(`Created folder "${value}"`, 'success');
+        showToast(i18n.t('ui.mail.mailbox.folders.created', { name: value }), 'success');
       } else if (action === 'rename') {
         await mailboxStore?.actions?.renameFolder?.(folder.path, value);
-        showToast(`Renamed folder to "${value}"`, 'success');
+        showToast(i18n.t('ui.mail.mailbox.folders.renamed', { name: value }), 'success');
       }
     } catch (err) {
-      showMutationError(err, `Failed to ${action} folder: ${err.message}`);
+      showMutationError(
+        err,
+        i18n.t(
+          action === 'rename'
+            ? 'ui.mail.mailbox.folders.renameFailed'
+            : 'ui.mail.mailbox.folders.createFailed',
+          { error: err.message },
+        ),
+      );
     } finally {
       folderActionModal = null;
     }
@@ -4826,7 +5129,7 @@
     const archivePath = mailboxStore?.actions?.getArchiveFolderPath?.() || 'Archive';
     const total = messages.length;
     if (total > 5) {
-      showToast(`Archiving ${total} messages...`, 'info');
+      showToast(i18n.t('ui.mail.mailbox.toasts.archiving', { count: total }), 'info');
     }
 
     try {
@@ -4834,7 +5137,7 @@
       if (mailboxStore?.actions?.bulkMoveMessages) {
         if (!isDemoMode()) advancePastRemoved(new Set(messages.map((m) => m.id)));
         const result = await mailboxStore.actions.bulkMoveMessages(messages, archivePath, {
-          demoAction: 'Archive',
+          demoAction: i18n.t('actions.archive'),
         });
         if (result?.blocked) return;
         const { success, failed } = result;
@@ -4844,10 +5147,10 @@
         void reloadMessages();
 
         if (success > 0) {
-          showMoveToast(`Archived ${success} conversation${success === 1 ? '' : 's'}`, 'success');
+          showMoveToast(conversationsText('archived', success), 'success');
         }
         if (failed > 0) {
-          showToast(`Failed to archive ${failed} message${failed === 1 ? '' : 's'}`, 'error');
+          showToast(messagesText('archiveFailed', failed), 'error');
         }
       } else {
         // Fallback to individual archives
@@ -4869,13 +5172,10 @@
         pruneMessages(messages.map((m) => m.id));
         clearSelection();
         await reloadMessages();
-        showToast(
-          `Archived ${successCount} conversation${successCount === 1 ? '' : 's'}`,
-          'success',
-        );
+        showToast(conversationsText('archived', successCount), 'success');
       }
     } catch (err) {
-      showMutationError(err, 'Failed to archive messages');
+      showMutationError(err, i18n.t('ui.mail.mailbox.toasts.archiveMessagesFailed'));
     }
   };
 
@@ -4891,13 +5191,13 @@
         if (result?.success === false && result.error) showToast(result.error, 'error');
       } catch (err) {
         console.error('[Mailbox] Failed to retry outbox item:', err);
-        showToast('Could not send the message again', 'error');
+        showToast(i18n.t('ui.mail.mailbox.outbox.retryFailed'), 'error');
       }
     };
     if (item.lastError === UNCONFIRMED_SEND_MESSAGE) {
       showConfirmDialog(
-        'Send again?',
-        'The server may already have sent this message. Check Sent first: sending again could deliver it twice.',
+        i18n.t('ui.mail.mailbox.outbox.sendAgainTitle'),
+        i18n.t('ui.mail.mailbox.outbox.sendAgainMessage'),
         send,
       );
       return;
@@ -4958,7 +5258,7 @@
         // replacing it immediately with a generic failure toast: the toast host
         // intentionally displays only one item at a time.
         if (failed > 0 && !isDemoMode()) {
-          showToast(`Failed to delete ${failed} message${failed === 1 ? '' : 's'}`, 'error');
+          showToast(messagesText('deleteFailed', failed), 'error');
         }
       } else {
         for (const msg of targets) {
@@ -4973,7 +5273,7 @@
       return { success: targets.length, failed: 0 };
     } catch (err) {
       console.error('deleteMessages failed', err);
-      showMutationError(err, 'Failed to delete some messages');
+      showMutationError(err, i18n.t('ui.mail.mailbox.toasts.deleteSomeFailed'));
     }
   };
 
@@ -5003,8 +5303,12 @@
 
     const count = messages.length;
     showConfirmDialog(
-      `Delete ${count} conversation${count === 1 ? '' : 's'}?`,
-      `This will move ${count === 1 ? 'this conversation' : 'these conversations'} to trash.`,
+      conversationsText('deleteTitle', count),
+      i18n.t(
+        count === 1
+          ? 'ui.mail.mailbox.toasts.deleteMessageOne'
+          : 'ui.mail.mailbox.toasts.deleteMessageMany',
+      ),
       async () => {
         deleteMessages(messages);
       },
@@ -5014,7 +5318,7 @@
 
   const bulkMoveTo = async (path) => {
     if (!path) {
-      showToast('Pick a folder to move conversations', 'info');
+      showToast(i18n.t('bulk.pickFolder'), 'info');
       return;
     }
     const messages = getSelectedMessagesFromConversations();
@@ -5025,7 +5329,7 @@
 
     const total = messages.length;
     if (total > 5) {
-      showToast(`Moving ${total} messages...`, 'info');
+      showToast(i18n.t('ui.mail.mailbox.toasts.moving', { count: total }), 'info');
     }
 
     try {
@@ -5037,10 +5341,10 @@
         void reloadMessages();
 
         if (success > 0) {
-          showMoveToast(`Moved ${success} conversation${success === 1 ? '' : 's'}`, 'success');
+          showMoveToast(conversationsText('moved', success), 'success');
         }
         if (failed > 0) {
-          showToast(`Failed to move ${failed} message${failed === 1 ? '' : 's'}`, 'error');
+          showToast(messagesText('moveFailed', failed), 'error');
         }
       } else {
         // Fallback to individual moves
@@ -5062,20 +5366,20 @@
         await reloadMessages();
 
         if (successCount > 0) {
-          showToast(
-            `Moved ${successCount} conversation${successCount === 1 ? '' : 's'}`,
-            'success',
-          );
+          showToast(conversationsText('moved', successCount), 'success');
         }
         if (failCount > 0) {
-          showToast(`Failed to move ${failCount} message${failCount === 1 ? '' : 's'}`, 'error');
+          showToast(messagesText('moveFailed', failCount), 'error');
         }
       }
     } catch (err) {
-      showMutationError(err, 'Failed to move messages');
+      showMutationError(err, i18n.t('ui.mail.mailbox.toasts.moveMessagesFailed'));
     }
   };
-  const moveReaderTo = async (path, { successToast = 'Message moved' } = {}) => {
+  const moveReaderTo = async (
+    path,
+    { successToast = i18n.t('notifications.messageMoved') } = {},
+  ) => {
     if (!path) return;
     const msg = getActiveMessage();
     if (!msg) return;
@@ -5114,7 +5418,7 @@
       // moveMessage reconciles with the server itself; a second full reload
       // here only replaced the list again.
     } catch (err) {
-      showMutationError(err, 'Failed to move message');
+      showMutationError(err, i18n.t('ui.mail.mailbox.toasts.moveFailed'));
     } finally {
       releaseReaderHold?.();
     }
@@ -5253,7 +5557,7 @@
       ReturnType<typeof send>
     >;
     if (missingId) {
-      showMissingMessageIdToast('mark as unread');
+      showMissingMessageIdToast(i18n.t('ui.mail.mailbox.toasts.actionMarkUnread'));
       reloadMessages();
     }
   };
@@ -5304,7 +5608,10 @@
     clearSelection();
     if (targets.length > 0) {
       showToast(
-        `Marked as ${unread ? 'unread' : 'read'} ${targets.length} message${targets.length === 1 ? '' : 's'}`,
+        i18n.t(
+          `ui.mail.mailbox.toasts.markedAs${unread ? 'Unread' : 'Read'}${targets.length === 1 ? 'One' : 'Many'}`,
+          { count: targets.length },
+        ),
         'success',
       );
     }
@@ -5318,7 +5625,7 @@
   const bulkSpam = async () => {
     const path = spamFolderPath;
     if (!path) {
-      showToast('Spam folder not found', 'error');
+      showToast(i18n.t('ui.mail.mailbox.toasts.spamNotFound'), 'error');
       return;
     }
     await bulkMoveTo(path);
@@ -5327,7 +5634,7 @@
   const bulkNotSpam = async () => {
     const path = inboxFolderPath;
     if (!path) {
-      showToast('Inbox folder not found', 'error');
+      showToast(i18n.t('ui.mail.mailbox.toasts.inboxNotFound'), 'error');
       return;
     }
     await bulkMoveTo(path);
@@ -5533,11 +5840,13 @@
     try {
       await archiveMessages(messageToArchive);
       showToast(
-        messageToArchive.length > 1 ? `Archived ${messageToArchive.length} messages` : 'Archived',
+        messageToArchive.length > 1
+          ? i18n.t('ui.mail.mailbox.toasts.archivedMessages', { count: messageToArchive.length })
+          : i18n.t('list.archived'),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to archive');
+      showMutationError(err, i18n.t('ui.mail.mailbox.toasts.archiveFailed'));
     }
   };
 
@@ -5581,7 +5890,8 @@
   // made stays where it is.
   const reportSpamTargets = async (targets: Message[]) => {
     if (!targets.length) return;
-    if (targets.length > 5) showToast(`Reporting ${targets.length} messages...`, 'info');
+    if (targets.length > 5)
+      showToast(i18n.t('ui.mail.mailbox.spam.reporting', { count: targets.length }), 'info');
     const self = normalizeEmail(Local.get('email') || '');
     const toMove: Message[] = [];
     let reported = 0;
@@ -5603,31 +5913,34 @@
       }
     }
     if (!reported) {
-      if (error) showMutationError(error, 'Failed to report spam');
-      else showToast('Your own messages are not reported as spam', 'info');
+      if (error) showMutationError(error, i18n.t('ui.mail.mailbox.toasts.reportSpamFailed'));
+      else showToast(i18n.t('ui.mail.mailbox.spam.ownNotReported'), 'info');
       return;
     }
-    const what = reported === 1 ? '' : `${reported} messages `;
     const failed = targets.length - toMove.length;
-    const unreported = failed ? `. ${failed} could not be reported` : '';
     // With no report address (a custom mail server, unless one is set) the
     // messages are only moved or deleted, and the toast must not claim more.
-    const done = (outcome: string) =>
-      address
-        ? `Reported ${what}to ${address} and ${outcome}${unreported}`
-        : `${what}${outcome}${unreported}`.replace(/^./, (c) => c.toUpperCase());
+    const done = (deleted: boolean) => {
+      const key = `${address ? 'reported' : 'plain'}${reported === 1 ? 'One' : 'Many'}${deleted ? 'Deleted' : 'Moved'}`;
+      const text = i18n.t(`ui.mail.mailbox.spam.${key}`, {
+        count: reported,
+        address,
+        folder: spamFolderName,
+      });
+      return failed ? i18n.t('ui.mail.mailbox.spam.withUnreported', { text, count: failed }) : text;
+    };
     if (spamFolderPath && !shouldDeleteReportedSpam()) {
       const moved = await moveTargets(toMove, spamFolderPath);
       if (moved?.blocked) return;
       clearSelection();
       // (as bulkMoveTo does; one message's move reconciles with the server)
       if (toMove.length > 1) void reloadMessages();
-      showMoveToast(done(`moved to ${spamFolderName}`), failed ? 'warning' : 'success');
+      showMoveToast(done(false), failed ? 'warning' : 'success');
       return;
     }
     const deleted = await deleteMessages(toMove);
     if (deleted?.blocked) return;
-    showMoveToast(done('deleted'), failed ? 'warning' : 'success');
+    showMoveToast(done(true), failed ? 'warning' : 'success');
   };
 
   const contextReportSpam = async () => {
@@ -5649,11 +5962,13 @@
       } else if (mailboxView?.contextMoveTo) await mailboxView.contextMoveTo(path);
       else if (mailboxView?.bulkMoveTo) await mailboxView.bulkMoveTo(path);
       showToast(
-        targets.length > 1 ? `Moved ${targets.length} messages` : 'Message moved',
+        targets.length > 1
+          ? i18n.t('ui.mail.mailbox.toasts.movedMessages', { count: targets.length })
+          : i18n.t('notifications.messageMoved'),
         'success',
       );
     } catch (err) {
-      showMutationError(err, 'Failed to move message');
+      showMutationError(err, i18n.t('ui.mail.mailbox.toasts.moveFailed'));
     }
   };
 
@@ -5882,17 +6197,51 @@
     );
   });
   // Layout preview, three-pane: the reader's band sits level with the list's
-  // own row of actions. It shows as many of the chosen actions as fit on one
-  // line at the pane's width (it used to stop at three, however wide); the
-  // rest are in the "…" menu, which always lists every action.
+  // own row of actions. It shows as many actions as fit on one line at the
+  // pane's width: the chosen ones first, then, while the choice is the
+  // default, the others the folder allows (Reply all, Forward...), never
+  // Report spam unless chosen. The rest are in
+  // the "…" menu, which always lists every action. The widths are the band's
+  // own (layout-preview.css): the folder badge is measured, as its name varies.
   let readerHeadWidth = $state(0);
+  let readerFolderWidth = $state(0);
+  // Only while the choice is the default one: a list the user picked in
+  // Settings is shown as picked, an action left out stays out.
+  const readerHeaderActionsAreDefault = $derived.by(() => {
+    void $localSettingsVersion;
+    const chosen = normalizeReaderHeaderActions(getEffectiveSettingValue('reader_header_actions'));
+    return (
+      chosen.length === DEFAULT_READER_HEADER_ACTIONS.length &&
+      DEFAULT_READER_HEADER_ACTIONS.every((id) => chosen.includes(id))
+    );
+  });
+  const readerBandCandidates = $derived.by(() => {
+    if (!readerHeaderActionsAreDefault) return chosenReaderHeaderActions;
+    const extras = visibleReaderHeaderActions(
+      READER_HEADER_ACTIONS.map((a) => a.id).filter(
+        (id) =>
+          id !== 'reportSpam' &&
+          !chosenReaderHeaderActions.includes(id) &&
+          // (Reply already replies to all when that is the default)
+          !(
+            id === 'replyAll' &&
+            chosenReaderHeaderActions.includes('reply') &&
+            isDefaultReplyAll()
+          ),
+      ),
+      { canReply, canForward, canArchive, canReportSpam, canToggleRead },
+    );
+    return [...chosenReaderHeaderActions, ...extras];
+  });
   const readerBandFit = $derived.by(() => {
-    // Beside the actions: the folder badge, the "…" button and the padding.
-    let room = (readerHeadWidth || 0) - 190;
+    // The band is the header's width and its 20px margins, less its 16px
+    // padding at each end; beside the actions are the folder badge and the
+    // "…" button, and a little room is kept between them.
+    let room = (readerHeadWidth || 0) + 40 - (readerFolderWidth || 60) - 38 - 24;
     let fit = 0;
-    for (const id of chosenReaderHeaderActions) {
-      // (Reply is drawn with its word, the others as icons)
-      const width = id === 'reply' ? 116 : 48;
+    for (const id of readerBandCandidates) {
+      // (Reply is drawn with its word, the others as icons, 2px apart)
+      const width = id === 'reply' ? 90 : 38;
       if (room < width) break;
       room -= width;
       fit += 1;
@@ -5901,7 +6250,10 @@
   });
   const readerHeaderActions = $derived(
     layoutPreview && !readerTopBar
-      ? chosenReaderHeaderActions.slice(0, readerBandFit)
+      ? // (shown in the usual order: Reply, Reply all, Forward, Archive...)
+        READER_HEADER_ACTIONS.map((a) => a.id).filter((id) =>
+          readerBandCandidates.slice(0, readerBandFit).includes(id),
+        )
       : chosenReaderHeaderActions,
   );
 
@@ -6140,9 +6492,9 @@
     aiDraftRequest?.abort();
     const request = new AbortController();
     aiDraftRequest = request;
-    showToast('Writing a reply draft\u2026', 'info', {
+    showToast(i18n.t('ui.mail.mailbox.ai.writing'), 'info', {
       duration: 0,
-      action: { label: 'Cancel', callback: () => request.abort() },
+      action: { label: i18n.t('common.cancel'), callback: () => request.abort() },
     });
     try {
       const result = await draftReplyWithAssistant(msg, {
@@ -6151,13 +6503,16 @@
       });
       if (aiDraftRequest !== request) return;
       if (!result) mailboxView?.toasts?.dismiss?.();
-      else if (result.existing)
-        showToast('Opened the reply draft this message already has', 'info');
-      else showToast('Reply draft saved. Review it before you send.', 'success');
+      else if (result.existing) showToast(i18n.t('ui.mail.mailbox.ai.existing'), 'info');
+      else showToast(i18n.t('ui.mail.mailbox.ai.saved'), 'success');
     } catch (err) {
       if (aiDraftRequest !== request) return;
       if (isAiAbort(err)) mailboxView?.toasts?.dismiss?.();
-      else showToast(err instanceof AiError ? err.message : 'Could not draft a reply', 'error');
+      else
+        showToast(
+          err instanceof AiError ? err.message : i18n.t('ui.mail.mailbox.ai.failed'),
+          'error',
+        );
     } finally {
       if (aiDraftRequest === request) aiDraftRequest = null;
     }
@@ -6210,8 +6565,8 @@
     const name = labelFormName || keyword;
     closeLabelModal();
     showConfirmDialog(
-      'Delete label',
-      `Delete the label "${name}"? Messages keep their other labels.`,
+      i18n.t('ui.mail.mailbox.labels.deleteTitle'),
+      i18n.t('ui.mail.mailbox.labels.deleteMessage', { name }),
       async () => {
         const result = await mailboxView?.deleteLabel?.(keyword);
         // A filter on a label that no longer exists would leave an empty list
@@ -6256,12 +6611,12 @@
       if (!result?.success) {
         // A blocked save in demo mode has already explained itself.
         if (result?.blocked) closeLabelModal();
-        else labelModalError = result?.error || 'Unable to save label.';
+        else labelModalError = result?.error || i18n.t('ui.mail.mailbox.labels.saveFailed');
         return;
       }
       closeLabelModal();
     } catch (err) {
-      labelModalError = err?.message || 'Unable to create label.';
+      labelModalError = err?.message || i18n.t('ui.mail.mailbox.labels.createFailed');
     } finally {
       labelModalSaving = false;
     }
@@ -6337,7 +6692,7 @@
       label: 'toggleRead',
     });
     if (missingId) {
-      showMissingMessageIdToast('update read status');
+      showMissingMessageIdToast(i18n.t('ui.mail.mailbox.toasts.actionUpdateRead'));
       reloadMessages();
     }
   };
@@ -6396,7 +6751,7 @@
       ReturnType<typeof send>
     >;
     if (missingId) {
-      showMissingMessageIdToast('mark as read');
+      showMissingMessageIdToast(i18n.t('ui.mail.mailbox.toasts.actionMarkRead'));
       reloadMessages();
     }
   };
@@ -6528,7 +6883,7 @@
           abortController.abort();
         }
         resetLoadingState();
-        mailboxView?.toasts?.show?.('Message loading timed out. Please try again.', 'error');
+        mailboxView?.toasts?.show?.(i18n.t('ui.mail.mailbox.toasts.loadTimeout'), 'error');
       }
     }, MESSAGE_LOAD_TIMEOUT);
 
@@ -6779,7 +7134,10 @@
             pruneMessages([msg.id]);
             return;
           }
-          mailboxView?.toasts?.show?.(err?.message || 'Unable to load message', 'error');
+          mailboxView?.toasts?.show?.(
+            err?.message || i18n.t('ui.mail.mailbox.toasts.loadMessageFailed'),
+            'error',
+          );
         },
         perf: tracer,
         signal: abortController?.signal,
@@ -7508,16 +7866,7 @@
         folder,
         page: nextPageNum,
         limit,
-        sort:
-          $sortOrder === 'oldest'
-            ? 'date'
-            : $sortOrder === 'newest'
-              ? '-date'
-              : $sortOrder === 'subject'
-                ? 'subject'
-                : $sortOrder === 'sender'
-                  ? 'from'
-                  : '-date',
+        sort: sortParamForOrder($sortOrder),
         ...(searchTerm ? { search: searchTerm } : {}),
         ...($unreadOnly ? { is_unread: true } : {}),
         ...($hasAttachmentsOnly ? { has_attachments: true } : {}),
@@ -7547,6 +7896,122 @@
     }
   };
 </script>
+
+{#snippet tableCells(item, isConv: boolean)}
+  <!-- A row of the table view: one cell per column, in the header's grid. -->
+  {@const last = isConv && item.messages?.length ? item.messages[item.messages.length - 1] : item}
+  {@const unread = isConv ? Boolean(item.hasUnread || item.is_unread) : Boolean(item.is_unread)}
+  <div
+    class={`fe-row-table grid flex-1 min-w-0 items-center text-[13px] ${unread ? 'font-semibold' : ''}`}
+    style:grid-template-columns={tableGrid}
+    data-table-row
+  >
+    {#each tableColumns as column (column.id)}
+      {@const def = columnDef(column.id)}
+      <div
+        class={`flex min-w-0 items-center gap-1 px-1.5 ${def.icon ? 'justify-center' : ''} ${def.align === 'end' ? 'justify-end tabular-nums' : ''}`}
+        data-cell={column.id}
+      >
+        {#if column.id === 'star'}
+          {@const starred = isMessageStarred(item)}
+          <button
+            type="button"
+            class={`inline-flex h-6 w-6 items-center justify-center ${starred ? 'text-yellow-500' : 'text-muted-foreground/50 hover:text-foreground'}`}
+            aria-label={starred ? $t('reader.unstar') : $t('reader.star')}
+            aria-pressed={starred}
+            data-tooltip={starred
+              ? $t('ui.mail.rowStatus.starred')
+              : $t('ui.mail.rowStatus.notStarred')}
+            data-tooltip-position="right"
+            onclick={(e) => {
+              e.stopPropagation();
+              if (isConv) toggleStarConversation(item);
+              else toggleStarMessage(item);
+            }}
+          >
+            <Star class="h-3.5 w-3.5" fill={starred ? 'currentColor' : 'none'} />
+          </button>
+        {:else if column.id === 'unread'}
+          <span
+            class={`h-2 w-2 rounded-full ${unread ? 'bg-primary' : 'border border-muted-foreground/40'}`}
+            role="img"
+            aria-label={unread ? $t('list.unread') : $t('columns.read')}
+          ></span>
+        {:else if column.id === 'attachment'}
+          {#if hasAttachments(item)}
+            <Paperclip
+              class="h-3.5 w-3.5 text-muted-foreground"
+              aria-label={$t('columns.attachment')}
+            />
+          {/if}
+        {:else if column.id === 'answered'}
+          {#if isConv ? hasUserReplied(item) : hasAnsweredFlag(item)}
+            <Reply class="h-3.5 w-3.5 text-muted-foreground" aria-label={$t('columns.answered')} />
+          {/if}
+        {:else if column.id === 'subject'}
+          <span class="truncate">
+            {(isConv ? item.displaySubject || item.subject : item.subject) || '(No Subject)'}
+          </span>
+          {#if isConv && item.messageCount > 1 && !tableShows.has('count')}
+            <span class="shrink-0 text-[11px] font-normal text-muted-foreground">
+              ({item.messageCount})
+            </span>
+          {/if}
+        {:else if column.id === 'sender'}
+          <span class="truncate">
+            {isConv ? getConversationFromName(item) : getMessageFromName(item)}
+          </span>
+        {:else if column.id === 'recipient'}
+          <span class="truncate">
+            {(isConv ? getConversationToName(item) : getMessageToName(item)) ||
+              addressNames(last?.to)}
+          </span>
+        {:else if column.id === 'cc'}
+          <span class="truncate">{addressNames(last?.cc)}</span>
+        {:else if column.id === 'replyTo'}
+          <span class="truncate">{addressNames(last?.reply_to ?? last?.replyTo)}</span>
+        {:else if column.id === 'date'}
+          {@const when = isConv ? item.latestDate || item.date : item.date}
+          <span class="truncate font-normal text-muted-foreground" title={formatReaderDate(when)}>
+            {formatCompactDate(when)}
+          </span>
+        {:else if column.id === 'size'}
+          <span class="truncate font-normal text-muted-foreground">
+            {formatSize(sortValue(item, 'size'))}
+          </span>
+        {:else if column.id === 'labels'}
+          {#if Array.isArray(item.labels)}
+            <span class="flex min-w-0 items-center gap-1 overflow-hidden font-normal">
+              {#each item.labels.slice(0, 3) as lbl}
+                {#if typeof lbl === 'string' && lbl && lbl !== '[]'}
+                  <LabelChip keyword={lbl} def={labelMap.get(canonicalizeLabelKeyword(lbl))} />
+                {/if}
+              {/each}
+            </span>
+          {/if}
+        {:else if column.id === 'folder'}
+          <span class="truncate font-normal text-muted-foreground">{last?.folder || ''}</span>
+        {:else if column.id === 'account'}
+          <span class="truncate font-normal text-muted-foreground">{last?.account || ''}</span>
+        {:else if column.id === 'count'}
+          <span class="font-normal text-muted-foreground">
+            {isConv ? item.messageCount || item.messages?.length || 1 : 1}
+          </span>
+        {:else if headerOfColumn(column.id)}
+          {@const value = headerValueOf(
+            String(last?.account || $currentAccount || Local.get('email') || ''),
+            last?.id,
+            headerOfColumn(column.id) || '',
+            $headerValuesVersion,
+          )}
+          <span class="truncate font-normal text-muted-foreground" title={value || undefined}>
+            {decodeHeaderText(value)}
+          </span>
+        {/if}
+      </div>
+    {/each}
+  </div>
+{/snippet}
 
 {#snippet messageFormatBar()}
   <!-- How the open message is shown, and a switch for this message only.
@@ -7609,6 +8074,84 @@
       onOpenSettings={() => navigate('/mailbox/settings#server')}
     />
   {/if}
+{/snippet}
+
+{#snippet unifiedSidebar()}
+  <!-- All inboxes: every included account with its own folders, each
+       collapsible, under the entry that shows them all together. -->
+  <ul class="space-y-0.5 p-2" data-testid="unified-sidebar" aria-label={$t('unified.title')}>
+    <li class="relative bg-accent ring-1 ring-border">
+      <button
+        type="button"
+        class="flex items-center justify-between w-full px-3 py-2 text-sm text-fg-link font-medium"
+        aria-current="true"
+        data-testid="unified-sidebar-all"
+      >
+        <span class="flex items-center gap-1.5 min-w-0">
+          <Inbox class="h-5 w-5 shrink-0" />
+          <span class="truncate">{$t('unified.title')}</span>
+        </span>
+        {#if unifiedUnreadCount > 0}
+          <span
+            class="fe-folder-count inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-primary/10 text-fg-link"
+          >
+            {unifiedUnreadCount}
+          </span>
+        {/if}
+      </button>
+    </li>
+    {#each $unifiedAccounts as account (account)}
+      {@const collapsed = unifiedCollapsed.includes(account.toLowerCase())}
+      <li class="pt-2" data-testid="unified-sidebar-account">
+        <button
+          type="button"
+          class="flex items-center gap-2 w-full px-2 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-accent"
+          aria-expanded={!collapsed}
+          onclick={() => toggleUnifiedAccount(account)}
+        >
+          <ChevronRight
+            class={`h-3.5 w-3.5 shrink-0 transition-transform ${collapsed ? '' : 'rotate-90'}`}
+          />
+          <span class="truncate" title={account}>{account}</span>
+          {#if accountRailUnread[account]}
+            <span class="ml-auto tabular-nums">{accountRailUnread[account]}</span>
+          {/if}
+        </button>
+        {#if !collapsed}
+          <ul class="space-y-0.5" role="group">
+            {#each unifiedFoldersOf(account) as folder (folder.path)}
+              <li>
+                <button
+                  type="button"
+                  class="flex items-center justify-between w-full px-3 py-1.5 text-sm hover:bg-accent"
+                  data-testid="unified-sidebar-folder"
+                  onclick={() => openUnifiedFolder(account, String(folder.path))}
+                >
+                  <span
+                    class={`flex items-center gap-1.5 min-w-0 flex-1 ${(Number(folder.level) || 0) > 0 ? 'border-l border-border pl-1.5' : ''}`}
+                    style={`${(Number(folder.level) || 0) > 0 ? `margin-left: ${Number(folder.level) * 6}px` : ''}`}
+                  >
+                    <svelte:component
+                      this={getFolderIcon(folder)}
+                      class="h-4.5 w-4.5 text-fg-link shrink-0"
+                    />
+                    <span class="truncate">{folderDisplayName(folder, $locale)}</span>
+                  </span>
+                  {#if folder.count}
+                    <span class="text-xs tabular-nums text-fg-link">{folder.count}</span>
+                  {/if}
+                </button>
+              </li>
+            {:else}
+              <li class="px-3 py-1.5 text-xs text-muted-foreground">
+                {$t('unified.foldersLater')}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </li>
+    {/each}
+  </ul>
 {/snippet}
 
 {#snippet sidebarToggle()}
@@ -7743,10 +8286,10 @@
               applySuggestion(suggestion.value);
             }}
             title={suggestion.type === 'label'
-              ? 'Label'
+              ? $t('ui.mail.mailbox.search.label')
               : suggestion.type === 'saved'
-                ? 'Saved search'
-                : 'Operator'}
+                ? $t('ui.mail.mailbox.search.saved')
+                : $t('ui.mail.mailbox.search.operator')}
           >
             <span class="truncate">{suggestion.label}</span>
           </button>
@@ -7842,13 +8385,17 @@
               ></span>
               {#if $syncProgress.active}
                 <span class="truncate max-w-[140px]">
-                  Syncing{$syncProgress.folder ? ` ${$syncProgress.folder}` : ''}
+                  {$syncProgress.folder
+                    ? $t('ui.mail.mailbox.syncingFolder', { folder: $syncProgress.folder })
+                    : $t('sidebar.syncing')}
                 </span>
               {:else}
                 <span class="truncate max-w-[140px]">
-                  Indexing{$indexProgress.total > 0
-                    ? ` ${Math.round(($indexProgress.current / $indexProgress.total) * 100)}%`
-                    : ''}
+                  {$indexProgress.total > 0
+                    ? $t('ui.mail.mailbox.indexingPercent', {
+                        percent: Math.round(($indexProgress.current / $indexProgress.total) * 100),
+                      })
+                    : $t('sidebar.indexing')}
                 </span>
               {/if}
             </div>
@@ -8027,6 +8574,7 @@
           class:mobile-reader={$mobileReader}
           class:fe-layout-productivity={isProductivityLayout}
           class:fe-vertical-resizable={isVerticalDesktop}
+          class:fe-split-below={splitBelow}
           class:fe-shell-rails={nativeShell}
           class:fe-shell-account-rail={nativeShell && $sidebarOpen}
           style={shellStyle}
@@ -8091,10 +8639,16 @@
               <!-- Layout preview: accounts are on the rail to the left, so
                    the sidebar only says which one is on screen. -->
               <div class="fe-sidebar-account" data-testid="sidebar-account">
-                <span class="truncate">{$currentAccount}</span>
-                <small>
-                  {accountServiceLabel($currentAccount)}
-                </small>
+                {#if $unifiedOpen}
+                  <!-- All inboxes is of every account, not the one on screen. -->
+                  <span class="truncate">{$t('unified.title')}</span>
+                  <small>{$unifiedAccounts.join(', ')}</small>
+                {:else}
+                  <span class="truncate">{$currentAccount}</span>
+                  <small>
+                    {accountServiceLabel($currentAccount)}
+                  </small>
+                {/if}
               </div>
             {/if}
             <div class="relative mb-2 mt-2" data-fe-account>
@@ -8137,7 +8691,7 @@
                       }}
                     >
                       <Mails class="h-4.5 w-4.5 mr-2 shrink-0" />
-                      <span>All inboxes</span>
+                      <span>{$t('unified.title')}</span>
                       {#if unifiedUnreadCount > 0}
                         <span
                           class="ml-auto text-xs font-semibold tabular-nums"
@@ -8233,222 +8787,230 @@
                     onclick={() => mailboxView?.signOut?.()}
                   >
                     <LogOut class="h-4.5 w-4.5 mr-2" />
-                    <span>Sign out {$currentAccount}</span>
+                    <span>
+                      {$t('ui.mail.mailbox.signOutAccount', { account: $currentAccount })}
+                    </span>
                   </button>
                 </div>
               {/if}
             </div>
 
             <div class="flex-1 overflow-y-auto">
-              {#if nativeShell}
-                <!-- Layout preview: the folder list gets a heading, and New
+              {#if $unifiedOpen}
+                {@render unifiedSidebar()}
+              {:else}
+                {#if nativeShell}
+                  <!-- Layout preview: the folder list gets a heading, and New
                      folder is the + on it, as in a desktop sidebar. -->
-                <div class="fe-sidebar-heading">
-                  <span>{$t('sidebar.folders')}</span>
-                  <button
-                    type="button"
-                    aria-label={$t('sidebar.newFolder')}
-                    data-tooltip={$t('sidebar.newFolder')}
-                    data-tooltip-position="left"
-                    data-testid="sidebar-new-folder"
-                    onclick={handleCreateRootFolder}
-                  >
-                    <Plus class="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              {/if}
-              <ul
-                class="space-y-0.5 p-2"
-                data-testid="folder-list"
-                role="tree"
-                aria-label={$t('sidebar.folders')}
-              >
-                {#each visibleFolders as folder}
-                  <li
-                    role="treeitem"
-                    aria-selected={!outboxSelected && $selectedFolder === folder.path}
-                    aria-expanded={hasChildren(folder)
-                      ? $expandedFolders.has(folder.path)
-                      : undefined}
-                    aria-level={(folder.level || 0) + 1}
-                    class={`relative transition-colors ${!outboxSelected && $selectedFolder === folder.path ? 'bg-accent ring-1 ring-border' : ''}`}
-                    class:has-children={hasChildren(folder)}
-                    class:fe-drag-over={dragOverFolder === folder.path}
-                    data-testid="folder-item"
-                    data-folder-path={folder.path}
-                    oncontextmenu={(e) => handleFolderContextMenu(e, folder)}
-                    ondragenter={(e) => handleFolderDragEnter(e, folder)}
-                    ondragover={(e) => handleFolderDragOver(e, folder)}
-                    ondragleave={(e) => handleFolderDragLeave(e, folder)}
-                    ondrop={(e) => handleFolderDrop(e, folder)}
-                  >
+                  <div class="fe-sidebar-heading">
+                    <span>{$t('sidebar.folders')}</span>
                     <button
                       type="button"
-                      class={`flex items-center justify-between w-full px-3 py-2 text-sm transition-colors ${!outboxSelected && $selectedFolder === folder.path ? 'text-fg-link font-medium' : 'hover:bg-accent'}`}
-                      onclick={(e) => {
-                        // macOS sends Control-click as contextmenu and then a
-                        // click. The menu is already open; don't also switch
-                        // folders underneath it.
-                        if (e.ctrlKey) return;
-                        handleSelectFolder(folder.path);
-                      }}
-                      onkeydown={(e) => activateOnKeys(e, () => handleSelectFolder(folder.path))}
+                      aria-label={$t('sidebar.newFolder')}
+                      data-tooltip={$t('sidebar.newFolder')}
+                      data-tooltip-position="left"
+                      data-testid="sidebar-new-folder"
+                      onclick={handleCreateRootFolder}
                     >
-                      <span
-                        class={`flex items-center gap-1.5 min-w-0 flex-1 ${(folder.level || 0) > 0 ? 'border-l border-border pl-1.5' : ''}`}
-                        style={`${(folder.level || 0) > 0 ? `margin-left: ${folder.level * 6}px` : ''}`}
-                      >
-                        <!-- Chevron for expand/collapse -->
-                        {#if hasChildren(folder)}
-                          <button
-                            type="button"
-                            class="hover:bg-accent transition-colors shrink-0"
-                            onclick={(e) => {
-                              e.stopPropagation();
-                              toggleFolderExpansion(folder.path);
-                            }}
-                            aria-label={$expandedFolders.has(folder.path)
-                              ? $t('common.collapse')
-                              : $t('common.expand')}
-                          >
-                            <ChevronRight
-                              class={`h-3.5 w-3.5 transition-transform ${$expandedFolders.has(folder.path) ? 'rotate-90' : ''}`}
-                            />
-                          </button>
-                        {/if}
-
-                        <svelte:component
-                          this={getFolderIcon(folder)}
-                          class="h-5 w-5 text-fg-link shrink-0"
-                        />
-                        <span class="truncate text-sm">{folderDisplayName(folder, $locale)}</span>
-                      </span>
-
-                      {#if folder.count}
-                        <span
-                          class="fe-folder-count inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-primary/10 text-fg-link"
-                          data-tooltip={$t('sidebar.unreadCount', { count: folder.count })}
-                          data-tooltip-position="left"
-                        >
-                          {folder.count}
-                        </span>
-                        <!-- Outside the badge, so the badge text stays the bare count. -->
-                        <span class="sr-only">{$t('sidebar.unread')}</span>
-                      {/if}
+                      <Plus class="h-3.5 w-3.5" />
                     </button>
-                  </li>
-                {/each}
-
-                <!-- Starred: every starred message, whatever folder it is in
-                     (the search "is:starred in:all"). Left out where the
-                     server lists a Starred folder of its own, as Gmail does. -->
-                {#if !hasStarredFolder}
-                  <li
-                    class={`relative transition-colors ${showingStarred ? 'bg-accent ring-1 ring-border' : ''}`}
-                  >
-                    <button
-                      type="button"
-                      class={`flex items-center justify-between w-full px-3 py-2 text-sm transition-colors ${showingStarred ? 'text-fg-link font-medium' : 'hover:bg-accent'}`}
-                      aria-current={showingStarred ? 'true' : undefined}
-                      data-testid="sidebar-starred"
-                      onclick={showStarred}
-                      onkeydown={(e) => activateOnKeys(e, showStarred)}
-                    >
-                      <span class="flex items-center gap-2 min-w-0 flex-1">
-                        <Star class="h-5 w-5 text-fg-link shrink-0" />
-                        <span class="truncate text-sm">{$t('folders.starred')}</span>
-                      </span>
-                    </button>
-                  </li>
+                  </div>
                 {/if}
-
-                <!-- Outbox virtual folder -->
-                <li
-                  class={`relative transition-colors ${outboxSelected ? 'bg-accent ring-1 ring-border' : ''}`}
-                >
-                  <button
-                    type="button"
-                    class={`flex items-center justify-between w-full px-3 py-2 text-sm transition-colors ${outboxSelected ? 'text-fg-link font-medium' : 'hover:bg-accent'}`}
-                    onclick={selectOutbox}
-                    onkeydown={(e) => activateOnKeys(e, selectOutbox)}
-                  >
-                    <span class="flex items-center gap-2 min-w-0 flex-1">
-                      <!-- Sent already uses the paper plane. In the preview
-                           the outbox, mail waiting to go, gets a clock. -->
-                      {#if layoutPreview}
-                        <Clock class="h-5 w-5 text-fg-link shrink-0" />
-                      {:else}
-                        <Send class="h-5 w-5 text-fg-link shrink-0" />
-                      {/if}
-                      <span class="truncate text-sm">{$t('folders.outbox')}</span>
-                      {#if $outboxProcessing}
-                        <span
-                          class="ml-1 h-3 w-3 animate-spin rounded-full border-2 border-border border-t-primary"
-                        ></span>
-                      {/if}
-                    </span>
-                    {#if $outboxCount > 0}
-                      <span
-                        class="fe-folder-count inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-state-caution/10 text-state-caution"
-                      >
-                        {$outboxCount}
-                      </span>
-                    {/if}
-                  </button>
-                </li>
-              </ul>
-              {#if nativeShell}
-                <!-- Layout preview: labels are listed under the folders. A
-                     click filters the open folder to that label, the same
-                     filter the toolbar's label menu sets, so the two always
-                     agree. -->
-                <div class="fe-sidebar-heading fe-sidebar-heading-labels">
-                  <span>{$t('sidebar.labels')}</span>
-                  <button
-                    type="button"
-                    aria-label={$t('sidebar.newLabel')}
-                    data-tooltip={$t('sidebar.newLabel')}
-                    data-tooltip-position="left"
-                    data-testid="sidebar-new-label"
-                    onclick={openLabelModal}
-                  >
-                    <Plus class="h-3.5 w-3.5" />
-                  </button>
-                </div>
                 <ul
-                  class="fe-sidebar-labels"
-                  aria-label={$t('sidebar.labels')}
-                  data-testid="sidebar-labels"
+                  class="space-y-0.5 p-2"
+                  data-testid="folder-list"
+                  role="tree"
+                  aria-label={$t('sidebar.folders')}
                 >
-                  {#each availableLabelsFromStore as label (getLabelId(label))}
-                    {@const labelId = getLabelId(label)}
-                    {@const active = ($filterByLabel || []).includes(labelId)}
-                    <li>
+                  {#each visibleFolders as folder}
+                    <li
+                      role="treeitem"
+                      aria-selected={!outboxSelected && $selectedFolder === folder.path}
+                      aria-expanded={hasChildren(folder)
+                        ? $expandedFolders.has(folder.path)
+                        : undefined}
+                      aria-level={(folder.level || 0) + 1}
+                      class={`relative transition-colors ${!outboxSelected && $selectedFolder === folder.path ? 'bg-accent ring-1 ring-border' : ''}`}
+                      class:has-children={hasChildren(folder)}
+                      class:fe-drag-over={dragOverFolder === folder.path}
+                      data-testid="folder-item"
+                      data-folder-path={folder.path}
+                      oncontextmenu={(e) => handleFolderContextMenu(e, folder)}
+                      ondragenter={(e) => handleFolderDragEnter(e, folder)}
+                      ondragover={(e) => handleFolderDragOver(e, folder)}
+                      ondragleave={(e) => handleFolderDragLeave(e, folder)}
+                      ondrop={(e) => handleFolderDrop(e, folder)}
+                    >
                       <button
                         type="button"
-                        class="fe-sidebar-label"
-                        aria-pressed={active}
-                        onclick={() => toggleFilterByLabel(labelId)}
+                        class={`flex items-center justify-between w-full px-3 py-2 text-sm transition-colors ${!outboxSelected && $selectedFolder === folder.path ? 'text-fg-link font-medium' : 'hover:bg-accent'}`}
+                        onclick={(e) => {
+                          // macOS sends Control-click as contextmenu and then a
+                          // click. The menu is already open; don't also switch
+                          // folders underneath it.
+                          if (e.ctrlKey) return;
+                          handleSelectFolder(folder.path);
+                        }}
+                        onkeydown={(e) => activateOnKeys(e, () => handleSelectFolder(folder.path))}
                       >
                         <span
-                          class="fe-label-dot"
-                          style={`background:${label.color || 'var(--fg-muted)'}`}
-                        ></span>
-                        <span class="truncate">{label.name || label.label || label.value}</span>
-                      </button>
-                      <button
-                        type="button"
-                        class="fe-sidebar-label-edit"
-                        aria-label={`Edit label ${label.name || labelId}`}
-                        data-tooltip={$t('sidebar.editLabel')}
-                        data-tooltip-position="left"
-                        onclick={() => openEditLabelModal(label)}
-                      >
-                        <Pencil class="h-3.5 w-3.5" />
+                          class={`flex items-center gap-1.5 min-w-0 flex-1 ${(folder.level || 0) > 0 ? 'border-l border-border pl-1.5' : ''}`}
+                          style={`${(folder.level || 0) > 0 ? `margin-left: ${folder.level * 6}px` : ''}`}
+                        >
+                          <!-- Chevron for expand/collapse -->
+                          {#if hasChildren(folder)}
+                            <button
+                              type="button"
+                              class="hover:bg-accent transition-colors shrink-0"
+                              onclick={(e) => {
+                                e.stopPropagation();
+                                toggleFolderExpansion(folder.path);
+                              }}
+                              aria-label={$expandedFolders.has(folder.path)
+                                ? $t('common.collapse')
+                                : $t('common.expand')}
+                            >
+                              <ChevronRight
+                                class={`h-3.5 w-3.5 transition-transform ${$expandedFolders.has(folder.path) ? 'rotate-90' : ''}`}
+                              />
+                            </button>
+                          {/if}
+
+                          <svelte:component
+                            this={getFolderIcon(folder)}
+                            class="h-5 w-5 text-fg-link shrink-0"
+                          />
+                          <span class="truncate text-sm">{folderDisplayName(folder, $locale)}</span>
+                        </span>
+
+                        {#if folder.count}
+                          <span
+                            class="fe-folder-count inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-primary/10 text-fg-link"
+                            data-tooltip={$t('sidebar.unreadCount', { count: folder.count })}
+                            data-tooltip-position="left"
+                          >
+                            {folder.count}
+                          </span>
+                          <!-- Outside the badge, so the badge text stays the bare count. -->
+                          <span class="sr-only">{$t('sidebar.unread')}</span>
+                        {/if}
                       </button>
                     </li>
                   {/each}
+
+                  <!-- Starred: every starred message, whatever folder it is in
+                     (the search "is:starred in:all"). Left out where the
+                     server lists a Starred folder of its own, as Gmail does. -->
+                  {#if !hasStarredFolder}
+                    <li
+                      class={`relative transition-colors ${showingStarred ? 'bg-accent ring-1 ring-border' : ''}`}
+                    >
+                      <button
+                        type="button"
+                        class={`flex items-center justify-between w-full px-3 py-2 text-sm transition-colors ${showingStarred ? 'text-fg-link font-medium' : 'hover:bg-accent'}`}
+                        aria-current={showingStarred ? 'true' : undefined}
+                        data-testid="sidebar-starred"
+                        onclick={showStarred}
+                        onkeydown={(e) => activateOnKeys(e, showStarred)}
+                      >
+                        <span class="flex items-center gap-2 min-w-0 flex-1">
+                          <Star class="h-5 w-5 text-fg-link shrink-0" />
+                          <span class="truncate text-sm">{$t('folders.starred')}</span>
+                        </span>
+                      </button>
+                    </li>
+                  {/if}
+
+                  <!-- Outbox virtual folder -->
+                  <li
+                    class={`relative transition-colors ${outboxSelected ? 'bg-accent ring-1 ring-border' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      class={`flex items-center justify-between w-full px-3 py-2 text-sm transition-colors ${outboxSelected ? 'text-fg-link font-medium' : 'hover:bg-accent'}`}
+                      onclick={selectOutbox}
+                      onkeydown={(e) => activateOnKeys(e, selectOutbox)}
+                    >
+                      <span class="flex items-center gap-2 min-w-0 flex-1">
+                        <!-- Sent already uses the paper plane. In the preview
+                           the outbox, mail waiting to go, gets a clock. -->
+                        {#if layoutPreview}
+                          <Clock class="h-5 w-5 text-fg-link shrink-0" />
+                        {:else}
+                          <Send class="h-5 w-5 text-fg-link shrink-0" />
+                        {/if}
+                        <span class="truncate text-sm">{$t('folders.outbox')}</span>
+                        {#if $outboxProcessing}
+                          <span
+                            class="ml-1 h-3 w-3 animate-spin rounded-full border-2 border-border border-t-primary"
+                          ></span>
+                        {/if}
+                      </span>
+                      {#if $outboxCount > 0}
+                        <span
+                          class="fe-folder-count inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-state-caution/10 text-state-caution"
+                        >
+                          {$outboxCount}
+                        </span>
+                      {/if}
+                    </button>
+                  </li>
                 </ul>
+                {#if nativeShell}
+                  <!-- Layout preview: labels are listed under the folders. A
+                     click filters the open folder to that label, the same
+                     filter the toolbar's label menu sets, so the two always
+                     agree. -->
+                  <div class="fe-sidebar-heading fe-sidebar-heading-labels">
+                    <span>{$t('sidebar.labels')}</span>
+                    <button
+                      type="button"
+                      aria-label={$t('sidebar.newLabel')}
+                      data-tooltip={$t('sidebar.newLabel')}
+                      data-tooltip-position="left"
+                      data-testid="sidebar-new-label"
+                      onclick={openLabelModal}
+                    >
+                      <Plus class="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <ul
+                    class="fe-sidebar-labels"
+                    aria-label={$t('sidebar.labels')}
+                    data-testid="sidebar-labels"
+                  >
+                    {#each availableLabelsFromStore as label (getLabelId(label))}
+                      {@const labelId = getLabelId(label)}
+                      {@const active = ($filterByLabel || []).includes(labelId)}
+                      <li>
+                        <button
+                          type="button"
+                          class="fe-sidebar-label"
+                          aria-pressed={active}
+                          onclick={() => toggleFilterByLabel(labelId)}
+                        >
+                          <span
+                            class="fe-label-dot"
+                            style={`background:${label.color || 'var(--fg-muted)'}`}
+                          ></span>
+                          <span class="truncate">{label.name || label.label || label.value}</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="fe-sidebar-label-edit"
+                          aria-label={$t('ui.mail.mailbox.editLabelNamed', {
+                            name: label.name || labelId,
+                          })}
+                          data-tooltip={$t('sidebar.editLabel')}
+                          data-tooltip-position="left"
+                          onclick={() => openEditLabelModal(label)}
+                        >
+                          <Pencil class="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
               {/if}
             </div>
 
@@ -8466,7 +9028,9 @@
                     class="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-border border-t-primary"
                     aria-hidden="true"
                   ></span>
-                  <span class="truncate">Syncing {$syncProgress.folder}</span>
+                  <span class="truncate">
+                    {$t('ui.mail.mailbox.syncingFolder', { folder: $syncProgress.folder })}
+                  </span>
                   <span class="ml-auto tabular-nums text-muted-foreground">
                     {firstSyncPercent}%
                   </span>
@@ -8619,7 +9183,7 @@
               type="button"
               class="fe-sidebar-resizer"
               class:fe-sidebar-resizer-active={isSidebarResizing}
-              style={`left:${(nativeShell ? 64 : 0) + sidebarWidth - 6.5}px`}
+              style={`inset-inline-start:${(nativeShell ? 64 : 0) + sidebarWidth - 6.5}px`}
               onmousedown={startSidebarResize}
               onkeydown={handleSidebarResizerKeydown}
               aria-label={$t('sidebar.resize')}
@@ -8642,6 +9206,10 @@
                 leading={nativeShell ? sidebarToggle : undefined}
                 {dragRegion}
                 onSettings={() => navigate('/mailbox/settings#general')}
+                {tableView}
+                columns={tableColumns}
+                onColumnsChange={setTableColumns}
+                onToggleTable={isMobile ? undefined : toggleTableView}
               />
             {/if}
             {#if nativeShell}
@@ -8721,21 +9289,79 @@
                   >
                     <RefreshCw class={`h-5 w-5 ${refreshAnimating ? 'animate-spin' : ''}`} />
                   </button>
-                  {#if !isMobile && !powerDensity}
-                    <button
-                      class="fe-list-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent hidden sm:inline-flex"
-                      type="button"
-                      data-tooltip={cardView ? $t('list.classicView') : $t('list.cardView')}
-                      data-tooltip-position="bottom"
-                      aria-label={cardView ? $t('list.classicView') : $t('list.cardView')}
-                      onclick={toggleCardView}
-                    >
-                      {#if cardView}
-                        <LayoutList class="h-5 w-5" />
-                      {:else}
-                        <Rows3 class="h-5 w-5" />
+                  {#if !isMobile}
+                    <div class="relative hidden sm:block" data-view-toggle>
+                      <button
+                        class="fe-list-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                        type="button"
+                        data-tooltip={$t('view.title')}
+                        data-tooltip-position="bottom"
+                        aria-label={$t('view.title')}
+                        aria-expanded={viewMenuOpen}
+                        data-testid="view-menu-toggle"
+                        onclick={() => (viewMenuOpen = !viewMenuOpen)}
+                      >
+                        {#if tableView}
+                          <Table2 class="h-5 w-5" />
+                        {:else if cardView}
+                          <LayoutList class="h-5 w-5" />
+                        {:else}
+                          <Rows3 class="h-5 w-5" />
+                        {/if}
+                      </button>
+                      {#if viewMenuOpen}
+                        <div
+                          class="min-w-[220px] border border-border bg-popover p-1 shadow-md"
+                          role="menu"
+                          data-testid="view-menu"
+                          use:floatingMenu={{ close: () => (viewMenuOpen = false) }}
+                        >
+                          <div
+                            class="px-2 py-1 text-xs font-medium text-muted-foreground uppercase tracking-wider"
+                          >
+                            {$t('view.list')}
+                          </div>
+                          {#each [['cards', 'view.cards'], ['lines', 'view.lines'], ['table', 'view.table']] as [style, label] (style)}
+                            <button
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={listStyle === style}
+                              data-list-style={style}
+                              class={`flex items-center w-full px-3 py-2 text-sm ${listStyle === style ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'}`}
+                              onclick={() => {
+                                setListStyle(style as 'cards' | 'lines' | 'table');
+                                viewMenuOpen = false;
+                              }}
+                            >
+                              <span>{$t(label)}</span>
+                              {#if listStyle === style}<Check class="ml-auto h-4 w-4" />{/if}
+                            </button>
+                          {/each}
+                          <div class="my-1 h-px bg-border"></div>
+                          <div
+                            class="px-2 py-1 text-xs font-medium text-muted-foreground uppercase tracking-wider"
+                          >
+                            {$t('view.reader')}
+                          </div>
+                          {#each [['right', 'view.readerRight'], ['below', 'view.readerBelow'], ['off', 'view.readerOff']] as [place, label] (place)}
+                            <button
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={readerPane === place}
+                              data-reader-pane={place}
+                              class={`flex items-center w-full px-3 py-2 text-sm ${readerPane === place ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'}`}
+                              onclick={() => {
+                                setReaderPane(place as 'right' | 'below' | 'off');
+                                viewMenuOpen = false;
+                              }}
+                            >
+                              <span>{$t(label)}</span>
+                              {#if readerPane === place}<Check class="ml-auto h-4 w-4" />{/if}
+                            </button>
+                          {/each}
+                        </div>
                       {/if}
-                    </button>
+                    </div>
                   {/if}
                   <div class="relative" data-sort-toggle>
                     <button
@@ -8751,7 +9377,7 @@
                     </button>
                     {#if sortMenuOpen}
                       <div
-                        class="absolute z-50 mt-1.5 min-w-[160px] border border-border bg-popover p-1 shadow-md right-0"
+                        class="absolute z-50 mt-1.5 min-w-[220px] border border-border bg-popover p-1 shadow-md right-0"
                         data-sort-dropdown
                       >
                         <div
@@ -8759,19 +9385,32 @@
                         >
                           {$t('list.sortBy')}
                         </div>
-                        {#each sortOptions as option}
+                        {#each SORT_MENU_FIELDS as field}
+                          {@const spec = parseSortOrder($sortOrder)}
+                          {@const active = spec?.field === field}
                           <button
                             type="button"
-                            class={`flex items-center w-full px-3 py-2 text-sm transition-colors ${$sortOrder === option.value ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'}`}
-                            aria-pressed={$sortOrder === option.value}
+                            class={`flex items-center gap-2 w-full px-3 py-2 text-sm transition-colors ${active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'}`}
+                            aria-pressed={active}
+                            data-sort-field={field}
                             onclick={() => {
-                              setSortOrder(option.value);
+                              sortByField(field);
                               sortMenuOpen = false;
                             }}
                           >
-                            <span>{option.label}</span>
-                            {#if $sortOrder === option.value}
-                              <Check class="ml-auto h-4 w-4 shrink-0" />
+                            <span>{$t(SORT_FIELD_LABELS[field])}</span>
+                            {#if active}
+                              <span
+                                class="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground"
+                                data-sort-indicator={spec.desc ? 'descending' : 'ascending'}
+                              >
+                                {spec.desc ? $t('columns.descending') : $t('columns.ascending')}
+                                {#if spec.desc}
+                                  <ChevronDown class="h-4 w-4 shrink-0" aria-hidden="true" />
+                                {:else}
+                                  <ChevronUp class="h-4 w-4 shrink-0" aria-hidden="true" />
+                                {/if}
+                              </span>
                             {/if}
                           </button>
                         {/each}
@@ -8780,7 +9419,7 @@
                           type="button"
                           class="flex items-center w-full px-3 py-2 text-sm transition-colors hover:bg-accent text-muted-foreground"
                           onclick={() => {
-                            setSortOrder('date_desc');
+                            setSortOrder('newest');
                             sortMenuOpen = false;
                           }}
                         >
@@ -8967,14 +9606,8 @@
                     ? $t('folders.outbox')
                     : layoutPreview
                       ? selectedFolderLabel
-                      : $selectedFolder}{#if layoutPreview && !outboxSelected && selectedFolderUnread > 0}
-                    <span class="text-xs text-muted-foreground/60 ml-1">
-                      {$t('sidebar.unreadCount', { count: selectedFolderUnread.toLocaleString() })}
-                    </span>
-                  {:else if selectedFolderTotalCount != null}
-                    <span class="text-xs text-muted-foreground/60 ml-1">
-                      ({selectedFolderTotalCount.toLocaleString()})
-                    </span>
+                      : $selectedFolder}{#if listTitleCount}
+                    <span class="text-xs text-muted-foreground/60 ml-1">{listTitleCount}</span>
                   {/if}
                 </span>
                 {#if aiCatchUpAvailable}
@@ -9030,7 +9663,7 @@
                  and removes no nodes (see utils/deferred-store.ts on WebKit
                  and synchronous node removal). -->
             <div
-              class={`${$selectedConversationIds?.length ? 'flex' : 'hidden'} items-center gap-3 px-4 py-2 bg-muted/50 sticky top-0 z-30`}
+              class={`${$selectedConversationIds?.length ? 'flex' : 'hidden'} items-center gap-2 px-4 py-1.5 bg-muted/50 sticky top-0 z-30`}
               data-testid="bulk-actions"
             >
               <div
@@ -9040,76 +9673,76 @@
               </div>
               <div class="flex items-center gap-1 flex-wrap">
                 <button
-                  class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                  class={bulkButton}
                   type="button"
                   aria-label={$t('list.clearSelection')}
                   data-tooltip={$t('list.clearSelection')}
                   data-tooltip-position="bottom"
                   onclick={clearSelection}
                 >
-                  <X class="h-5 w-5" />
+                  <X class={bulkIcon} />
                 </button>
                 {#if !matchesFolderKey( $selectedFolder, ['ARCHIVE'] ) && !listIsSpamOrJunk && !listIsDraftFolder && !listIsTrashFolder}
                   <button
-                    class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                    class={bulkButton}
                     type="button"
                     aria-label={$t('bulk.archiveSelected')}
                     data-tooltip={$withShortcut($t('bulk.archiveSelected'), 'archive')}
                     data-tooltip-position="bottom"
                     onclick={bulkArchive}
                   >
-                    <Archive class="h-5 w-5" />
+                    <Archive class={bulkIcon} />
                   </button>
                 {/if}
                 {#if !listIsSpamOrJunk && !listIsDraftFolder && !listIsSentFolder && !listIsTrashFolder}
                   <button
-                    class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                    class={bulkButton}
                     type="button"
                     aria-label={$t('list.reportSpam')}
                     data-tooltip={$withShortcut($t('list.reportSpam'), 'mark-junk')}
                     data-tooltip-position="bottom"
                     onclick={bulkReportSpam}
                   >
-                    <ShieldAlert class="h-5 w-5" />
+                    <ShieldAlert class={bulkIcon} />
                   </button>
                 {/if}
                 <button
-                  class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                  class={bulkButton}
                   type="button"
                   aria-label={$t('bulk.deleteSelected')}
                   data-tooltip={$withShortcut($t('bulk.deleteSelected'), 'delete')}
                   data-tooltip-position="bottom"
                   onclick={bulkDelete}
                 >
-                  <Trash2 class="h-5 w-5" />
+                  <Trash2 class={bulkIcon} />
                 </button>
                 {#if !isMobile}
                   <!-- Mark read/unread are hidden on mobile so the bulk bar
                          stays on a single row instead of wrapping to two. -->
                   <button
-                    class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                    class={bulkButton}
                     type="button"
                     aria-label={$t('list.markSelectedRead')}
                     data-tooltip={$withShortcut($t('list.markSelectedRead'), 'toggle-read')}
                     data-tooltip-position="bottom"
                     onclick={bulkMarkAsRead}
                   >
-                    <MailOpen class="h-5 w-5" />
+                    <MailOpen class={bulkIcon} />
                   </button>
                   <button
-                    class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                    class={bulkButton}
                     type="button"
                     aria-label={$t('list.markSelectedUnread')}
                     data-tooltip={$withShortcut($t('list.markSelectedUnread'), 'toggle-read')}
                     data-tooltip-position="bottom"
                     onclick={bulkMarkAsUnread}
                   >
-                    <MailIcon class="h-5 w-5" />
+                    <MailIcon class={bulkIcon} />
                   </button>
                 {/if}
                 <div class="relative" data-bulk-move>
                   <button
-                    class="inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
+                    class={bulkButton}
                     type="button"
                     aria-label={$t('bulk.moveSelected')}
                     data-tooltip={$t('bulk.moveSelected')}
@@ -9124,7 +9757,7 @@
                       }
                     }}
                   >
-                    <FolderInput class="h-5 w-5" />
+                    <FolderInput class={bulkIcon} />
                   </button>
                   {#if $bulkMoveOpen}
                     <div
@@ -9147,6 +9780,7 @@
 
             <div
               class="fe-message-list-wrapper relative flex-1 min-h-0 overflow-y-auto"
+              class:overflow-x-auto={tableView}
               class:fe-touch-list={touchPrimary}
               bind:this={messageListWrapper}
             >
@@ -9208,21 +9842,22 @@
                             <div class="flex-1 min-w-0 flex flex-col gap-1">
                               <div class="flex items-center gap-1.5">
                                 <span class="font-medium truncate">
-                                  {item.emailData?.subject || '(No subject)'}
+                                  {item.emailData?.subject || $t('messages.noSubject')}
                                 </span>
                               </div>
                               <div class="flex items-center gap-1.5 text-sm">
                                 <span class="text-muted-foreground truncate">
-                                  To: {(item.emailData?.to || [])
-                                    .slice(0, 5)
-                                    .join(', ')}{#if (item.emailData?.to || []).length > 5}, +{(
-                                      item.emailData?.to || []
-                                    ).length - 5} more{/if}
+                                  {$t('ui.mail.mailbox.toName', {
+                                    name: (item.emailData?.to || []).slice(0, 5).join(', '),
+                                  })}{#if (item.emailData?.to || []).length > 5}, {$t(
+                                      'ui.mail.compose.moreRecipients',
+                                      { count: (item.emailData?.to || []).length - 5 },
+                                    )}{/if}
                                 </span>
                               </div>
                               {#if item.lastError}
                                 <div class="text-xs text-destructive">
-                                  <small>{item.lastError}</small>
+                                  <small>{outboxErrorText(item.lastError)}</small>
                                 </div>
                               {/if}
                             </div>
@@ -9232,7 +9867,7 @@
                               </span>
                               {#if item.retryCount > 0}
                                 <small class="text-muted-foreground">
-                                  Retries: {item.retryCount}
+                                  {$t('ui.mail.mailbox.outbox.retries', { count: item.retryCount })}
                                 </small>
                               {/if}
                             </div>
@@ -9260,8 +9895,22 @@
                   {/if}
                 </div>
               {:else}
+                {#if tableView}
+                  <!-- Inside the scrolling list, kept at its top, so its
+                       columns line up with the rows' whatever the scrollbar. -->
+                  <div class="sticky top-0 z-20 bg-background" style:min-width={`${tableWidth}px`}>
+                    <MessageTableHeader
+                      columns={tableColumns}
+                      sortOrder={$sortOrder}
+                      onSort={sortByField}
+                      onColumnsChange={setTableColumns}
+                    />
+                  </div>
+                {/if}
                 <div
                   class="fe-row-list divide-y divide-border"
+                  data-table-view={tableView ? '' : undefined}
+                  style:min-width={tableView ? `${tableWidth}px` : undefined}
                   aria-busy={$loading}
                   ontouchstart={handlePullStart}
                   ontouchmove={handlePullMove}
@@ -9306,10 +9955,10 @@
                       </div>
                       <span>
                         {isRefreshing
-                          ? 'Refreshing…'
+                          ? $t('ui.mail.mailbox.pull.refreshing')
                           : pullDistance > 60
-                            ? 'Release to refresh'
-                            : 'Pull to refresh'}
+                            ? $t('ui.mail.mailbox.pull.release')
+                            : $t('ui.mail.mailbox.pull.pull')}
                       </span>
                     </div>
                   {/if}
@@ -9501,16 +10150,24 @@
                                       class={`truncate text-sm ${conv.hasUnread || conv.is_unread ? 'font-semibold' : ''}`}
                                     >
                                       {listIsSentFolder
-                                        ? `To: ${getConversationToName(conv) || getConversationFromName(conv)}`
+                                        ? $t('ui.mail.mailbox.toName', {
+                                            name:
+                                              getConversationToName(conv) ||
+                                              getConversationFromName(conv),
+                                          })
                                         : getConversationFromName(conv)}
                                     </span>
                                     {#if conv.messageCount > 1}
                                       <span
                                         class="text-xs text-muted-foreground shrink-0"
-                                        data-tooltip={`${conv.messageCount} messages`}
+                                        data-tooltip={$t('messages.conversationCount', {
+                                          count: conv.messageCount,
+                                        })}
                                         data-tooltip-position="right"
                                       >
-                                        ({conv.messageCount}<span class="sr-only"> messages</span>)
+                                        ({conv.messageCount}<span class="sr-only">
+                                          {$t('ui.mail.mailbox.messagesWord')}
+                                        </span>)
                                       </span>
                                     {/if}
                                   </div>
@@ -9581,7 +10238,9 @@
                                   {getInitials(getConversationFromDisplay(conv))}
                                 </span>
                               {/if}
-                              {#if rowCardView}
+                              {#if tableView}
+                                {@render tableCells(conv, true)}
+                              {:else if rowCardView}
                                 <div class="flex-1 min-w-0 flex flex-col gap-0.5">
                                   <!-- Line 1: Sender (bold, slightly bigger) + icons + Date (right, muted) -->
                                   <div class="flex items-center justify-between gap-2">
@@ -9599,17 +10258,23 @@
                                         class={`fe-row-sender truncate text-[14px] ${conv.hasUnread || conv.is_unread ? 'font-bold' : 'font-semibold'}`}
                                       >
                                         {listIsSentFolder
-                                          ? `To: ${getConversationToName(conv) || getConversationFromName(conv)}`
+                                          ? $t('ui.mail.mailbox.toName', {
+                                              name:
+                                                getConversationToName(conv) ||
+                                                getConversationFromName(conv),
+                                            })
                                           : getConversationFromName(conv)}
                                       </span>
                                       {#if conv.messageCount > 1}
                                         <span
                                           class="text-[11px] text-muted-foreground shrink-0"
-                                          data-tooltip={`${conv.messageCount} messages`}
+                                          data-tooltip={$t('messages.conversationCount', {
+                                            count: conv.messageCount,
+                                          })}
                                           data-tooltip-position="right"
                                         >
                                           ({conv.messageCount}<span class="sr-only">
-                                            messages
+                                            {$t('ui.mail.mailbox.messagesWord')}
                                           </span>)
                                         </span>
                                       {/if}
@@ -9696,17 +10361,23 @@
                                         class={`truncate ${conv.hasUnread || conv.is_unread ? 'font-semibold' : ''}`}
                                       >
                                         {listIsSentFolder
-                                          ? `To: ${getConversationToName(conv) || getConversationFromName(conv)}`
+                                          ? $t('ui.mail.mailbox.toName', {
+                                              name:
+                                                getConversationToName(conv) ||
+                                                getConversationFromName(conv),
+                                            })
                                           : getConversationFromName(conv)}
                                       </span>
                                       {#if conv.messageCount > 1}
                                         <span
                                           class="text-[11px] text-muted-foreground shrink-0"
-                                          data-tooltip={`${conv.messageCount} messages`}
+                                          data-tooltip={$t('messages.conversationCount', {
+                                            count: conv.messageCount,
+                                          })}
                                           data-tooltip-position="right"
                                         >
                                           ({conv.messageCount}<span class="sr-only">
-                                            messages
+                                            {$t('ui.mail.mailbox.messagesWord')}
                                           </span>)
                                         </span>
                                       {/if}
@@ -9843,6 +10514,7 @@
                               class:hidden={rowCardView && !selectionMode}
                               type="button"
                               aria-label={isChecked ? $t('common.deselect') : $t('common.select')}
+                              data-slot="checkbox"
                               onmousedown={preventShiftTextSelection}
                               onclick={(e) =>
                                 handleCheckboxClick({ id: msg.id }, e, $filteredMessages || [])}
@@ -9855,7 +10527,9 @@
                                 {getInitials(getMessageFromName(msg))}
                               </span>
                             {/if}
-                            {#if rowCardView}
+                            {#if tableView}
+                              {@render tableCells(msg, false)}
+                            {:else if rowCardView}
                               <div class="flex-1 min-w-0 flex flex-col gap-0.5">
                                 <!-- Line 1: Sender (bold, slightly bigger) + icons + Date (right, muted) -->
                                 <div class="flex items-center justify-between gap-2">
@@ -9873,7 +10547,9 @@
                                       class={`fe-row-sender truncate text-[14px] ${msg.is_unread ? 'font-bold' : 'font-semibold'}`}
                                     >
                                       {listIsSentFolder
-                                        ? `To: ${getMessageToName(msg) || getMessageFromName(msg)}`
+                                        ? $t('ui.mail.mailbox.toName', {
+                                            name: getMessageToName(msg) || getMessageFromName(msg),
+                                          })
                                         : getMessageFromName(msg)}
                                     </span>
                                   </div>
@@ -9944,7 +10620,9 @@
                                       class={`truncate ${msg.is_unread ? 'font-semibold' : ''}`}
                                     >
                                       {listIsSentFolder
-                                        ? `To: ${getMessageToName(msg) || getMessageFromName(msg)}`
+                                        ? $t('ui.mail.mailbox.toName', {
+                                            name: getMessageToName(msg) || getMessageFromName(msg),
+                                          })
                                         : getMessageFromName(msg)}
                                     </span>
                                   </div>
@@ -10373,13 +11051,26 @@
               class="fe-vertical-resizer"
               class:fe-vertical-resizer-active={resizingVertical}
               aria-label={$t('list.resizePanes')}
+              aria-orientation={splitBelow ? 'horizontal' : 'vertical'}
+              data-testid="pane-resizer"
               onmousedown={startVerticalResize}
               onkeydown={(e) => {
-                if (e.key === 'ArrowLeft') {
+                if (splitBelow) {
+                  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                    belowSplit = clampVerticalSplit(
+                      belowSplit + (e.key === 'ArrowUp' ? -0.02 : 0.02),
+                    );
+                    saveBelowSplit();
+                    e.preventDefault();
+                  }
+                  return;
+                }
+                // (mirrored right to left, where the list is on the right)
+                if (e.key === (isRtl() ? 'ArrowRight' : 'ArrowLeft')) {
                   verticalSplit = clampVerticalSplit(verticalSplit - 0.02);
                   saveVerticalSplit();
                   e.preventDefault();
-                } else if (e.key === 'ArrowRight') {
+                } else if (e.key === (isRtl() ? 'ArrowLeft' : 'ArrowRight')) {
                   verticalSplit = clampVerticalSplit(verticalSplit + 0.02);
                   saveVerticalSplit();
                   e.preventDefault();
@@ -10420,7 +11111,7 @@
                 <div class="p-4 border-b border-border">
                   <div class="mb-2">
                     <strong class="fe-reader-subject text-lg font-semibold">
-                      {selectedOutboxItem.emailData?.subject || '(No subject)'}
+                      {selectedOutboxItem.emailData?.subject || $t('messages.noSubject')}
                     </strong>
                   </div>
                   <div class="space-y-1 text-sm">
@@ -10446,8 +11137,10 @@
                             onclick={() => (showAllOutboxRecipients = !showAllOutboxRecipients)}
                           >
                             {showAllOutboxRecipients
-                              ? 'show less'
-                              : `+${remainingOutboxRecipientsCount} more`}
+                              ? $t('ui.mail.mailbox.showLess')
+                              : $t('ui.mail.compose.moreRecipients', {
+                                  count: remainingOutboxRecipientsCount,
+                                })}
                           </button>
                         {/if}
                       </span>
@@ -10508,7 +11201,11 @@
                   <div
                     class="flex items-center gap-3 p-3 bg-destructive/10 border border-destructive/20 text-sm text-destructive mx-4 mt-4"
                   >
-                    <small class="min-w-0 flex-1">Error: {selectedOutboxItem.lastError}</small>
+                    <small class="min-w-0 flex-1">
+                      {$t('ui.mail.outbox.error', {
+                        message: outboxErrorText(selectedOutboxItem.lastError),
+                      })}
+                    </small>
                     {#if selectedOutboxItem.status === 'failed'}
                       <Button
                         variant="outline"
@@ -10705,29 +11402,34 @@
                             role="presentation"
                             tabindex="-1"
                           ></div>
-                          <div
-                            class="absolute right-0 z-[100] mt-1 min-w-[160px] max-h-[300px] overflow-y-auto border border-border bg-popover p-1 shadow-md touch-manipulation"
-                            role="menu"
-                            tabindex="-1"
-                            onpointerdown={(e) => e.stopPropagation()}
-                            onclick={(e) => e.stopPropagation()}
-                            onkeydown={(e) => {
-                              if (e.key === 'Escape') readerHeaderMoveOpen = false;
-                            }}
-                          >
-                            {#each availableMoveTargetsFromStore.length ? availableMoveTargetsFromStore : $availableMoveTargets as folder}
-                              <button
-                                type="button"
-                                role="menuitem"
-                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer"
-                                onclick={() => {
-                                  readerHeaderMoveOpen = false;
-                                  moveReaderTo(folder.path);
-                                }}
-                              >
-                                {folder.path || folder.name}
-                              </button>
-                            {/each}
+                          <div class="contents">
+                            <!-- Wraps the menu so the block keeps its own last node while
+                                 floatingMenu moves the menu to the end of the page. -->
+                            <div
+                              class="absolute right-0 z-[100] mt-1 min-w-[160px] max-h-[300px] overflow-y-auto border border-border bg-popover p-1 shadow-md touch-manipulation"
+                              use:floatingMenu={{ close: () => (readerHeaderMoveOpen = false) }}
+                              role="menu"
+                              tabindex="-1"
+                              onpointerdown={(e) => e.stopPropagation()}
+                              onclick={(e) => e.stopPropagation()}
+                              onkeydown={(e) => {
+                                if (e.key === 'Escape') readerHeaderMoveOpen = false;
+                              }}
+                            >
+                              {#each availableMoveTargetsFromStore.length ? availableMoveTargetsFromStore : $availableMoveTargets as folder}
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer"
+                                  onclick={() => {
+                                    readerHeaderMoveOpen = false;
+                                    moveReaderTo(folder.path);
+                                  }}
+                                >
+                                  {folder.path || folder.name}
+                                </button>
+                              {/each}
+                            </div>
                           </div>
                         {/if}
                       </div>
@@ -10875,6 +11577,7 @@
                           'fe-reader-folder inline-flex items-center px-2.5 py-1 text-xs font-medium bg-muted text-muted-foreground',
                           !readerTopBar && '@max-3xl:mr-auto',
                         ]}
+                        bind:offsetWidth={readerFolderWidth}
                       >
                         {$threadingEnabled && $selectedConversation
                           ? $selectedFolder || $selectedMessage.folder
@@ -10921,349 +11624,357 @@
                             role="presentation"
                             tabindex="-1"
                           ></div>
-                          <div
-                            class={`absolute right-0 z-[100] mt-1 min-w-[180px] border border-border bg-popover p-1 shadow-lg touch-manipulation ${actionMenuMobile ? 'max-h-[70vh] overflow-y-auto overscroll-contain min-w-[220px]' : ''}`}
-                            role="menu"
-                            tabindex="-1"
-                            onpointerdown={(e) => e.stopPropagation()}
-                            onclick={(e) => e.stopPropagation()}
-                            onkeydown={(e) => {
-                              if (e.key === 'Escape') actionMenuOpen = false;
-                            }}
-                          >
-                            {#if canReply}
-                              <button
-                                type="button"
-                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={() => {
-                                  actionMenuOpen = false;
-                                  mailboxView?.replyTo?.($selectedMessage);
-                                }}
-                                data-testid="action-menu-reply"
-                              >
-                                <Reply class="h-4 w-4" />
-                                <span>{$t('actions.reply')}</span>
-                              </button>
-                              <button
-                                type="button"
-                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={() => {
-                                  actionMenuOpen = false;
-                                  mailboxView?.replyAll?.($selectedMessage);
-                                }}
-                              >
-                                <ReplyAll class="h-4 w-4" />
-                                <span>{$t('reader.replyAll')}</span>
-                              </button>
-                              {#if aiAutoDraftOn}
+                          <div class="contents">
+                            <!-- Wraps the menu so the block keeps its own last node while
+                                 floatingMenu moves the menu to the end of the page. -->
+                            <div
+                              class={`absolute right-0 z-[100] mt-1 min-w-[180px] border border-border bg-popover p-1 shadow-lg touch-manipulation ${actionMenuMobile ? 'max-h-[70vh] overflow-y-auto overscroll-contain min-w-[220px]' : ''}`}
+                              use:floatingMenu={{ close: () => (actionMenuOpen = false) }}
+                              data-action-menu
+                              role="menu"
+                              tabindex="-1"
+                              onpointerdown={(e) => e.stopPropagation()}
+                              onclick={(e) => e.stopPropagation()}
+                              onkeydown={(e) => {
+                                if (e.key === 'Escape') actionMenuOpen = false;
+                              }}
+                            >
+                              {#if canReply}
                                 <button
                                   type="button"
                                   class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
                                   onclick={() => {
                                     actionMenuOpen = false;
-                                    aiDraftReply($selectedMessage);
+                                    mailboxView?.replyTo?.($selectedMessage);
                                   }}
-                                  data-testid="action-menu-ai-reply"
+                                  data-testid="action-menu-reply"
                                 >
-                                  <Sparkles class="h-4 w-4" />
-                                  <span>Draft reply with AI</span>
+                                  <Reply class="h-4 w-4" />
+                                  <span>{$t('actions.reply')}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                  onclick={() => {
+                                    actionMenuOpen = false;
+                                    mailboxView?.replyAll?.($selectedMessage);
+                                  }}
+                                >
+                                  <ReplyAll class="h-4 w-4" />
+                                  <span>{$t('reader.replyAll')}</span>
+                                </button>
+                                {#if aiAutoDraftOn}
+                                  <button
+                                    type="button"
+                                    class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                    onclick={() => {
+                                      actionMenuOpen = false;
+                                      aiDraftReply($selectedMessage);
+                                    }}
+                                    data-testid="action-menu-ai-reply"
+                                  >
+                                    <Sparkles class="h-4 w-4" />
+                                    <span>{$t('ui.mail.mailbox.ai.draftReply')}</span>
+                                  </button>
+                                {/if}
+                              {/if}
+                              {#if canForward}
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                  onclick={() => {
+                                    actionMenuOpen = false;
+                                    mailboxView?.forwardMessage?.($selectedMessage);
+                                  }}
+                                >
+                                  <Forward class="h-4 w-4" />
+                                  <span>{$t('actions.forward')}</span>
                                 </button>
                               {/if}
-                            {/if}
-                            {#if canForward}
-                              <button
-                                type="button"
-                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={() => {
-                                  actionMenuOpen = false;
-                                  mailboxView?.forwardMessage?.($selectedMessage);
-                                }}
-                              >
-                                <Forward class="h-4 w-4" />
-                                <span>{$t('actions.forward')}</span>
-                              </button>
-                            {/if}
-                            {#if tasksInReader}
-                              <button
-                                type="button"
-                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={() => {
-                                  actionMenuOpen = false;
-                                  addTaskText = '';
-                                  addTaskOpen = true;
-                                }}
-                                data-testid="action-menu-add-task"
-                              >
-                                <ListTodo class="h-4 w-4" />
-                                <span>
-                                  {readerTasks.length ? 'Add another task' : 'Add to tasks'}
-                                </span>
-                              </button>
-                            {/if}
-                            {#if canEditDraft}
-                              <button
-                                type="button"
-                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={() => {
-                                  actionMenuOpen = false;
-                                  openDraftFromMessage($selectedMessage);
-                                }}
-                              >
-                                <FileEdit class="h-4 w-4" />
-                                <span>{$t('reader.editDraft')}</span>
-                              </button>
-                            {/if}
-                            {#if canToggleRead}
-                              <button
-                                type="button"
-                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={() => {
-                                  actionMenuOpen = false;
-                                  toggleReadMessage($selectedMessage);
-                                }}
-                              >
-                                <Eye class="h-4 w-4" />
-                                <span>
-                                  {$selectedMessage.is_unread
-                                    ? $t('reader.markReadTitle')
-                                    : $t('reader.markUnreadTitle')}
-                                </span>
-                              </button>
-                            {/if}
-                            <button
-                              type="button"
-                              class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                              onclick={() => {
-                                actionMenuOpen = false;
-                                toggleStarMessage($selectedMessage);
-                              }}
-                            >
-                              {#if isMessageStarred($selectedMessage)}
-                                <Star class="h-4 w-4 fill-state-starred text-state-starred" />
-                              {:else}
-                                <StarOff class="h-4 w-4" />
+                              {#if tasksInReader}
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                  onclick={() => {
+                                    actionMenuOpen = false;
+                                    addTaskText = '';
+                                    addTaskOpen = true;
+                                  }}
+                                  data-testid="action-menu-add-task"
+                                >
+                                  <ListTodo class="h-4 w-4" />
+                                  <span>
+                                    {readerTasks.length
+                                      ? $t('ui.mail.tasks.addAnother')
+                                      : $t('ui.mail.tasks.add')}
+                                  </span>
+                                </button>
                               {/if}
-                              <span>
-                                {isMessageStarred($selectedMessage)
-                                  ? $t('reader.unstar')
-                                  : $t('reader.star')}
-                              </span>
-                            </button>
-                            {#if showReaderMenuDivider}
+                              {#if canEditDraft}
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                  onclick={() => {
+                                    actionMenuOpen = false;
+                                    openDraftFromMessage($selectedMessage);
+                                  }}
+                                >
+                                  <FileEdit class="h-4 w-4" />
+                                  <span>{$t('reader.editDraft')}</span>
+                                </button>
+                              {/if}
+                              {#if canToggleRead}
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                  onclick={() => {
+                                    actionMenuOpen = false;
+                                    toggleReadMessage($selectedMessage);
+                                  }}
+                                >
+                                  <Eye class="h-4 w-4" />
+                                  <span>
+                                    {$selectedMessage.is_unread
+                                      ? $t('reader.markReadTitle')
+                                      : $t('reader.markUnreadTitle')}
+                                  </span>
+                                </button>
+                              {/if}
+                              <button
+                                type="button"
+                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                onclick={() => {
+                                  actionMenuOpen = false;
+                                  toggleStarMessage($selectedMessage);
+                                }}
+                              >
+                                {#if isMessageStarred($selectedMessage)}
+                                  <Star class="h-4 w-4 fill-state-starred text-state-starred" />
+                                {:else}
+                                  <StarOff class="h-4 w-4" />
+                                {/if}
+                                <span>
+                                  {isMessageStarred($selectedMessage)
+                                    ? $t('reader.unstar')
+                                    : $t('reader.star')}
+                                </span>
+                              </button>
+                              {#if showReaderMenuDivider}
+                                <div class="my-1 h-px bg-border"></div>
+                              {/if}
+                              {#if canNotSpam}
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                  onclick={() => {
+                                    actionMenuOpen = false;
+                                    markNotSpam();
+                                  }}
+                                >
+                                  <Inbox class="h-4 w-4" />
+                                  <span>{$t('list.notSpam')}</span>
+                                </button>
+                              {/if}
+                              {#if canReportSpam}
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                  onclick={(event) => {
+                                    actionMenuOpen = false;
+                                    reportSpamFromReader(event);
+                                  }}
+                                  data-testid="action-menu-report-spam"
+                                >
+                                  <ShieldAlert class="h-4 w-4" />
+                                  <span>{$t('list.reportSpam')}</span>
+                                </button>
+                              {/if}
+                              {#if canReportSpam && normalizeEmail($selectedMessage.from || '')}
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                  onclick={() => {
+                                    actionMenuOpen = false;
+                                    blockSenderTarget = $selectedMessage;
+                                  }}
+                                  data-testid="action-menu-block-sender"
+                                >
+                                  <UserX class="h-4 w-4" />
+                                  <span>{$t('reader.blockSender')}</span>
+                                </button>
+                              {/if}
+                              {#if canArchive}
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                  onclick={(event) => {
+                                    actionMenuOpen = false;
+                                    archiveFromReader(event);
+                                  }}
+                                >
+                                  <Archive class="h-4 w-4" />
+                                  <span>{$t('actions.archive')}</span>
+                                </button>
+                              {/if}
+                              <button
+                                type="button"
+                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                onclick={(event) => {
+                                  actionMenuOpen = false;
+                                  deleteFromReader(event);
+                                }}
+                              >
+                                <Trash2 class="h-4 w-4" />
+                                <span>{$t('actions.delete')}</span>
+                              </button>
+                              {#if canDownloadOriginal}
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                  onclick={() => {
+                                    actionMenuOpen = false;
+                                    mailboxView?.downloadOriginal?.($selectedMessage);
+                                  }}
+                                >
+                                  <Download class="h-4 w-4" />
+                                  <span>{$t('reader.downloadOriginal')}</span>
+                                </button>
+                              {/if}
+                              {#if canViewOriginal}
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                  onclick={() => {
+                                    actionMenuOpen = false;
+                                    mailboxView?.viewOriginal?.($selectedMessage);
+                                  }}
+                                >
+                                  <MailSearch class="h-4 w-4" />
+                                  <span>{$t('reader.viewOriginal')}</span>
+                                </button>
+                              {/if}
+                              {#if !actionMenuMobile}
+                                {@render menuPrint()}
+                              {/if}
                               <div class="my-1 h-px bg-border"></div>
-                            {/if}
-                            {#if canNotSpam}
-                              <button
-                                type="button"
-                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={() => {
-                                  actionMenuOpen = false;
-                                  markNotSpam();
-                                }}
-                              >
-                                <Inbox class="h-4 w-4" />
-                                <span>{$t('list.notSpam')}</span>
-                              </button>
-                            {/if}
-                            {#if canReportSpam}
-                              <button
-                                type="button"
-                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={(event) => {
-                                  actionMenuOpen = false;
-                                  reportSpamFromReader(event);
-                                }}
-                                data-testid="action-menu-report-spam"
-                              >
-                                <ShieldAlert class="h-4 w-4" />
-                                <span>{$t('list.reportSpam')}</span>
-                              </button>
-                            {/if}
-                            {#if canReportSpam && normalizeEmail($selectedMessage.from || '')}
-                              <button
-                                type="button"
-                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={() => {
-                                  actionMenuOpen = false;
-                                  blockSenderTarget = $selectedMessage;
-                                }}
-                                data-testid="action-menu-block-sender"
-                              >
-                                <UserX class="h-4 w-4" />
-                                <span>{$t('reader.blockSender')}</span>
-                              </button>
-                            {/if}
-                            {#if canArchive}
-                              <button
-                                type="button"
-                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={(event) => {
-                                  actionMenuOpen = false;
-                                  archiveFromReader(event);
-                                }}
-                              >
-                                <Archive class="h-4 w-4" />
-                                <span>{$t('actions.archive')}</span>
-                              </button>
-                            {/if}
-                            <button
-                              type="button"
-                              class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                              onclick={(event) => {
-                                actionMenuOpen = false;
-                                deleteFromReader(event);
-                              }}
-                            >
-                              <Trash2 class="h-4 w-4" />
-                              <span>{$t('actions.delete')}</span>
-                            </button>
-                            {#if canDownloadOriginal}
-                              <button
-                                type="button"
-                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={() => {
-                                  actionMenuOpen = false;
-                                  mailboxView?.downloadOriginal?.($selectedMessage);
-                                }}
-                              >
-                                <Download class="h-4 w-4" />
-                                <span>{$t('reader.downloadOriginal')}</span>
-                              </button>
-                            {/if}
-                            {#if canViewOriginal}
-                              <button
-                                type="button"
-                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={() => {
-                                  actionMenuOpen = false;
-                                  mailboxView?.viewOriginal?.($selectedMessage);
-                                }}
-                              >
-                                <MailSearch class="h-4 w-4" />
-                                <span>{$t('reader.viewOriginal')}</span>
-                              </button>
-                            {/if}
-                            {#if !actionMenuMobile}
-                              {@render menuPrint()}
-                            {/if}
-                            <div class="my-1 h-px bg-border"></div>
-                            <div class="relative" bind:this={readerMoveBtnEl}>
-                              <button
-                                type="button"
-                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={(e) => {
-                                  e.stopPropagation();
-                                  if (!actionMenuMobile && !readerMoveOpen && readerMoveBtnEl) {
-                                    const rect = readerMoveBtnEl.getBoundingClientRect();
-                                    const spaceRight = window.innerWidth - rect.right;
-                                    readerMoveMenuFlip = spaceRight < 180;
-                                  }
-                                  readerMoveOpen = !readerMoveOpen;
-                                }}
-                              >
-                                <FolderInput class="h-4 w-4" />
-                                <span class="flex-1 text-left">{$t('actions.moveTo')}</span>
-                                <ChevronRight
-                                  class={`h-4 w-4 transition-transform ${actionMenuMobile ? (readerMoveOpen ? 'rotate-90' : '') : readerMoveMenuFlip ? 'rotate-180' : ''}`}
-                                />
-                              </button>
-                              {#if readerMoveOpen}
-                                <div
-                                  class={actionMenuMobile
-                                    ? 'ml-4 my-1 border-l border-border max-h-[40vh] overflow-y-auto overscroll-contain'
-                                    : `absolute z-[101] min-w-[160px] border border-border bg-popover p-1 shadow-lg overflow-y-auto max-h-[300px] ${readerMoveMenuFlip ? 'right-full mr-1' : 'left-full ml-1'}`}
-                                  style={actionMenuMobile ? '' : 'top: 0;'}
+                              <div class="relative" bind:this={readerMoveBtnEl}>
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                  onclick={(e) => {
+                                    e.stopPropagation();
+                                    if (!actionMenuMobile && !readerMoveOpen && readerMoveBtnEl) {
+                                      const rect = readerMoveBtnEl.getBoundingClientRect();
+                                      const spaceRight = window.innerWidth - rect.right;
+                                      readerMoveMenuFlip = spaceRight < 180;
+                                    }
+                                    readerMoveOpen = !readerMoveOpen;
+                                  }}
                                 >
-                                  {#each availableMoveTargetsFromStore as folder}
+                                  <FolderInput class="h-4 w-4" />
+                                  <span class="flex-1 text-left">{$t('actions.moveTo')}</span>
+                                  <ChevronRight
+                                    class={`h-4 w-4 transition-transform ${actionMenuMobile ? (readerMoveOpen ? 'rotate-90' : '') : readerMoveMenuFlip ? 'rotate-180' : ''}`}
+                                  />
+                                </button>
+                                {#if readerMoveOpen}
+                                  <div
+                                    class={actionMenuMobile
+                                      ? 'ml-4 my-1 border-l border-border max-h-[40vh] overflow-y-auto overscroll-contain'
+                                      : `absolute z-[101] min-w-[160px] border border-border bg-popover p-1 shadow-lg overflow-y-auto max-h-[300px] ${readerMoveMenuFlip ? 'right-full mr-1' : 'left-full ml-1'}`}
+                                    style={actionMenuMobile ? '' : 'top: 0;'}
+                                  >
+                                    {#each availableMoveTargetsFromStore as folder}
+                                      <button
+                                        type="button"
+                                        class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer"
+                                        onclick={() => {
+                                          readerMoveOpen = false;
+                                          actionMenuOpen = false;
+                                          moveReaderTo(folder.path);
+                                        }}
+                                      >
+                                        <span>{folder.path || folder.name}</span>
+                                      </button>
+                                    {/each}
+                                  </div>
+                                {/if}
+                              </div>
+                              <div class="relative" bind:this={readerLabelBtnEl}>
+                                <button
+                                  type="button"
+                                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                  onclick={(e) => {
+                                    e.stopPropagation();
+                                    if (
+                                      !actionMenuMobile &&
+                                      !readerLabelMenuOpen &&
+                                      readerLabelBtnEl
+                                    ) {
+                                      const rect = readerLabelBtnEl.getBoundingClientRect();
+                                      const spaceRight = window.innerWidth - rect.right;
+                                      readerLabelMenuFlip = spaceRight < 180;
+                                    }
+                                    readerLabelMenuOpen = !readerLabelMenuOpen;
+                                  }}
+                                >
+                                  <Tag class="h-4 w-4" />
+                                  <span class="flex-1 text-left">{$t('actions.labelAs')}</span>
+                                  <ChevronRight
+                                    class={`h-4 w-4 transition-transform ${actionMenuMobile ? (readerLabelMenuOpen ? 'rotate-90' : '') : readerLabelMenuFlip ? 'rotate-180' : ''}`}
+                                  />
+                                </button>
+                                {#if readerLabelMenuOpen}
+                                  <div
+                                    class={actionMenuMobile
+                                      ? 'ml-4 my-1 border-l border-border max-h-[40vh] overflow-y-auto overscroll-contain'
+                                      : `absolute z-[101] min-w-[160px] border border-border bg-popover p-1 shadow-lg overflow-y-auto max-h-[300px] ${readerLabelMenuFlip ? 'right-full mr-1' : 'left-full ml-1'}`}
+                                    style={actionMenuMobile ? '' : 'top: 0;'}
+                                  >
+                                    {#each availableLabelsFromStore as label}
+                                      <button
+                                        type="button"
+                                        class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer"
+                                        onclick={() => {
+                                          mailboxView?.contextLabel?.(
+                                            $selectedMessage,
+                                            label.id || label.keyword || label.value || label.name,
+                                          );
+                                          readerLabelMenuOpen = false;
+                                          actionMenuOpen = false;
+                                        }}
+                                      >
+                                        <span
+                                          class="w-2.5 h-2.5 rounded-full shrink-0"
+                                          style={`background:${label.color || 'var(--fg-muted)'}`}
+                                        ></span>
+                                        <span>{label.name || label.label || label.value}</span>
+                                      </button>
+                                    {/each}
+                                    <div class="my-1 h-px bg-border"></div>
                                     <button
                                       type="button"
                                       class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer"
                                       onclick={() => {
-                                        readerMoveOpen = false;
-                                        actionMenuOpen = false;
-                                        moveReaderTo(folder.path);
-                                      }}
-                                    >
-                                      <span>{folder.path || folder.name}</span>
-                                    </button>
-                                  {/each}
-                                </div>
-                              {/if}
-                            </div>
-                            <div class="relative" bind:this={readerLabelBtnEl}>
-                              <button
-                                type="button"
-                                class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
-                                onclick={(e) => {
-                                  e.stopPropagation();
-                                  if (
-                                    !actionMenuMobile &&
-                                    !readerLabelMenuOpen &&
-                                    readerLabelBtnEl
-                                  ) {
-                                    const rect = readerLabelBtnEl.getBoundingClientRect();
-                                    const spaceRight = window.innerWidth - rect.right;
-                                    readerLabelMenuFlip = spaceRight < 180;
-                                  }
-                                  readerLabelMenuOpen = !readerLabelMenuOpen;
-                                }}
-                              >
-                                <Tag class="h-4 w-4" />
-                                <span class="flex-1 text-left">{$t('actions.labelAs')}</span>
-                                <ChevronRight
-                                  class={`h-4 w-4 transition-transform ${actionMenuMobile ? (readerLabelMenuOpen ? 'rotate-90' : '') : readerLabelMenuFlip ? 'rotate-180' : ''}`}
-                                />
-                              </button>
-                              {#if readerLabelMenuOpen}
-                                <div
-                                  class={actionMenuMobile
-                                    ? 'ml-4 my-1 border-l border-border max-h-[40vh] overflow-y-auto overscroll-contain'
-                                    : `absolute z-[101] min-w-[160px] border border-border bg-popover p-1 shadow-lg overflow-y-auto max-h-[300px] ${readerLabelMenuFlip ? 'right-full mr-1' : 'left-full ml-1'}`}
-                                  style={actionMenuMobile ? '' : 'top: 0;'}
-                                >
-                                  {#each availableLabelsFromStore as label}
-                                    <button
-                                      type="button"
-                                      class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer"
-                                      onclick={() => {
-                                        mailboxView?.contextLabel?.(
-                                          $selectedMessage,
-                                          label.id || label.keyword || label.value || label.name,
-                                        );
+                                        openLabelModal();
                                         readerLabelMenuOpen = false;
                                         actionMenuOpen = false;
                                       }}
                                     >
                                       <span
                                         class="w-2.5 h-2.5 rounded-full shrink-0"
-                                        style={`background:${label.color || 'var(--fg-muted)'}`}
+                                        style={`background:${labelFormColor || labelPalette[0]}`}
                                       ></span>
-                                      <span>{label.name || label.label || label.value}</span>
+                                      <span>{$t('sidebar.newLabel')}</span>
                                     </button>
-                                  {/each}
-                                  <div class="my-1 h-px bg-border"></div>
-                                  <button
-                                    type="button"
-                                    class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer"
-                                    onclick={() => {
-                                      openLabelModal();
-                                      readerLabelMenuOpen = false;
-                                      actionMenuOpen = false;
-                                    }}
-                                  >
-                                    <span
-                                      class="w-2.5 h-2.5 rounded-full shrink-0"
-                                      style={`background:${labelFormColor || labelPalette[0]}`}
-                                    ></span>
-                                    <span>{$t('sidebar.newLabel')}</span>
-                                  </button>
-                                </div>
+                                  </div>
+                                {/if}
+                              </div>
+                              {#if actionMenuMobile}
+                                <div class="my-1 h-px bg-border"></div>
+                                {@render menuPrint()}
                               {/if}
                             </div>
-                            {#if actionMenuMobile}
-                              <div class="my-1 h-px bg-border"></div>
-                              {@render menuPrint()}
-                            {/if}
                           </div>
                         {/if}
                         <!-- "Add to tasks" from the menu opens under it (a sheet on a phone). -->
@@ -11338,9 +12049,11 @@
                         {getInitials(getMessageFromName($selectedMessage))}
                       </span>
                     {/if}
-                    <div class="flex items-start gap-3">
+                    <!-- (min-w-0: a long sender wraps in its own column, and the
+                         details arrow beside it stays clear of the date) -->
+                    <div class="flex items-start gap-3 min-w-0">
                       <div
-                        class="font-medium cursor-pointer hover:text-fg-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        class="min-w-0 [overflow-wrap:break-word] font-medium cursor-pointer hover:text-fg-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         data-tooltip={$t('common.clickToCopy')}
                         data-tooltip-position="bottom"
                         role="button"
@@ -11367,7 +12080,7 @@
                         {/if}
                       </div>
                       <button
-                        class="text-xs text-fg-link hover:underline cursor-pointer flex items-center gap-1"
+                        class="shrink-0 text-xs text-fg-link hover:underline cursor-pointer flex items-center gap-1"
                         type="button"
                         aria-label={showEmailDetails
                           ? $t('reader.hideDetails')
@@ -11455,8 +12168,10 @@
                                 onclick={() => (showAllRecipients = !showAllRecipients)}
                               >
                                 {showAllRecipients
-                                  ? 'show less'
-                                  : `+${remainingRecipientsCount} more`}
+                                  ? $t('ui.mail.mailbox.showLess')
+                                  : $t('ui.mail.compose.moreRecipients', {
+                                      count: remainingRecipientsCount,
+                                    })}
                               </button>
                             {/if}
                           </span>
@@ -11486,7 +12201,11 @@
                                   class="text-xs text-fg-link hover:underline cursor-pointer"
                                   onclick={() => (showAllCc = !showAllCc)}
                                 >
-                                  {showAllCc ? 'show less' : `+${remainingCcCount} more`}
+                                  {showAllCc
+                                    ? $t('ui.mail.mailbox.showLess')
+                                    : $t('ui.mail.compose.moreRecipients', {
+                                        count: remainingCcCount,
+                                      })}
                                 </button>
                               {/if}
                             </span>
@@ -11618,8 +12337,10 @@
                               onclick={() => (showAllRecipients = !showAllRecipients)}
                             >
                               {showAllRecipients
-                                ? 'show less'
-                                : `+${remainingRecipientsCount} more`}
+                                ? $t('ui.mail.mailbox.showLess')
+                                : $t('ui.mail.compose.moreRecipients', {
+                                    count: remainingRecipientsCount,
+                                  })}
                             </button>
                           {/if}
                         </span>
@@ -11647,7 +12368,11 @@
                                 class="text-xs text-fg-link hover:underline cursor-pointer"
                                 onclick={() => (showAllCc = !showAllCc)}
                               >
-                                {showAllCc ? 'show less' : `+${remainingCcCount} more`}
+                                {showAllCc
+                                  ? $t('ui.mail.mailbox.showLess')
+                                  : $t('ui.mail.compose.moreRecipients', {
+                                      count: remainingCcCount,
+                                    })}
                               </button>
                             {/if}
                           </span>
@@ -11664,7 +12389,7 @@
                     class="flex items-center justify-between p-3 bg-muted/30 border-b border-border text-sm"
                   >
                     <span class="text-muted-foreground">
-                      {threadMessages.length} messages in this conversation
+                      {$t('ui.mail.mailbox.threadCount', { count: threadMessages.length })}
                     </span>
                     <div class="flex items-center gap-2">
                       <button
@@ -11705,7 +12430,9 @@
                               class={`h-4 w-4 shrink-0 transition-transform ${isExpanded ? 'rotate-90' : ''}`}
                             />
                             <span class="font-medium text-foreground truncate">
-                              {extractDisplayName(message.from) || message.from || '(no sender)'}
+                              {extractDisplayName(message.from) ||
+                                message.from ||
+                                $t('ui.mail.unified.noSender')}
                             </span>
                           </button>
                           <span class="text-xs text-muted-foreground shrink-0">
@@ -11799,8 +12526,8 @@
                                   />
                                   <span class="flex-1">
                                     {$pgpHasKeys
-                                      ? 'This message is PGP encrypted. Enter your passphrase to decrypt.'
-                                      : 'This message is PGP encrypted and could not be decrypted.'}
+                                      ? $t('ui.mail.mailbox.pgp.enterPassphrase')
+                                      : $t('ui.mail.mailbox.pgp.cannotDecrypt')}
                                   </span>
                                   {#if $pgpHasKeys}
                                     <button
@@ -11841,21 +12568,8 @@
                                 >
                                   <ImageIcon class="h-4.5 w-4.5" />
                                   <span>
-                                    {#if $trackingPixelCount > 0 && $blockedImageCount > 0}
-                                      {$trackingPixelCount} tracking pixel{$trackingPixelCount !== 1
-                                        ? 's'
-                                        : ''} and {$blockedImageCount} image{$blockedImageCount !==
-                                      1
-                                        ? 's'
-                                        : ''} blocked
-                                    {:else if $trackingPixelCount > 0}
-                                      {$trackingPixelCount} tracking pixel{$trackingPixelCount !== 1
-                                        ? 's'
-                                        : ''} blocked
-                                    {:else if $blockedImageCount > 0}
-                                      {$blockedImageCount} image{$blockedImageCount !== 1
-                                        ? 's'
-                                        : ''} blocked
+                                    {#if $trackingPixelCount > 0 || $blockedImageCount > 0}
+                                      {blockedImagesText($trackingPixelCount, $blockedImageCount)}
                                     {:else}
                                       {$t('reader.imagesBlocked')}
                                     {/if}
@@ -12003,7 +12717,7 @@
                               <div class="text-xs text-muted-foreground mb-1.5 mt-3 first:mt-0">
                                 {extractDisplayName(group.message.from) ||
                                   group.message.from ||
-                                  '(no sender)'}
+                                  $t('ui.mail.unified.noSender')}
                               </div>
                             {/if}
                             <div class="flex flex-wrap gap-2">
@@ -12015,7 +12729,9 @@
                                       class="min-h-0 flex-1 cursor-pointer rounded border border-border bg-muted/30 overflow-hidden hover:opacity-90 transition-opacity flex items-center justify-center"
                                       onclick={() =>
                                         openImagePreview(group.attachments, att, group.message)}
-                                      title="Preview {att.name || att.filename}"
+                                      title={$t('ui.mail.mailbox.attachments.preview', {
+                                        name: att.name || att.filename,
+                                      })}
                                     >
                                       <img
                                         use:thumbnailSrc={att}
@@ -12029,7 +12745,9 @@
                                       class="min-h-0 flex-1 cursor-pointer rounded border border-border bg-muted/30 overflow-hidden hover:opacity-90 transition-opacity flex items-center justify-center"
                                       onclick={() =>
                                         mailService.downloadAttachment(att, group.message)}
-                                      title="Download {att.name || att.filename}"
+                                      title={$t('ui.mail.mailbox.attachments.download', {
+                                        name: att.name || att.filename,
+                                      })}
                                       data-testid="attachment-row"
                                     >
                                       <File class="h-7 w-7 text-muted-foreground" />
@@ -12097,8 +12815,8 @@
                           />
                           <span class="flex-1">
                             {$pgpHasKeys
-                              ? 'This message is PGP encrypted. Enter your passphrase to decrypt.'
-                              : 'This message is PGP encrypted and could not be decrypted.'}
+                              ? $t('ui.mail.mailbox.pgp.enterPassphrase')
+                              : $t('ui.mail.mailbox.pgp.cannotDecrypt')}
                           </span>
                           {#if $pgpHasKeys}
                             <button
@@ -12139,17 +12857,8 @@
                         >
                           <ImageIcon class="h-4.5 w-4.5" />
                           <span>
-                            {#if $trackingPixelCount > 0 && $blockedImageCount > 0}
-                              {$trackingPixelCount} tracking pixel{$trackingPixelCount !== 1
-                                ? 's'
-                                : ''} and
-                              {$blockedImageCount} image{$blockedImageCount !== 1 ? 's' : ''} blocked
-                            {:else if $trackingPixelCount > 0}
-                              {$trackingPixelCount} tracking pixel{$trackingPixelCount !== 1
-                                ? 's'
-                                : ''} blocked
-                            {:else if $blockedImageCount > 0}
-                              {$blockedImageCount} image{$blockedImageCount !== 1 ? 's' : ''} blocked
+                            {#if $trackingPixelCount > 0 || $blockedImageCount > 0}
+                              {blockedImagesText($trackingPixelCount, $blockedImageCount)}
                             {:else}
                               {$t('reader.imagesBlocked')}
                             {/if}
@@ -12219,7 +12928,9 @@
                                   class="min-h-0 flex-1 cursor-pointer rounded border border-border bg-muted/30 overflow-hidden hover:opacity-90 transition-opacity flex items-center justify-center"
                                   onclick={() =>
                                     openImagePreview(readerAttachments, att, $selectedMessage)}
-                                  title="Preview {att.name || att.filename}"
+                                  title={$t('ui.mail.mailbox.attachments.preview', {
+                                    name: att.name || att.filename,
+                                  })}
                                 >
                                   <img
                                     use:thumbnailSrc={att}
@@ -12233,7 +12944,9 @@
                                   class="min-h-0 flex-1 cursor-pointer rounded border border-border bg-muted/30 overflow-hidden hover:opacity-90 transition-opacity flex items-center justify-center"
                                   onclick={() =>
                                     mailService.downloadAttachment(att, $selectedMessage)}
-                                  title="Download {att.name || att.filename}"
+                                  title={$t('ui.mail.mailbox.attachments.download', {
+                                    name: att.name || att.filename,
+                                  })}
                                   data-testid="attachment-row"
                                 >
                                   <File class="h-7 w-7 text-muted-foreground" />
@@ -12381,7 +13094,9 @@
           >
             <Dialog.Header>
               <Dialog.Title class="truncate pr-6 text-base">
-                {previewCurrent?.name || previewCurrent?.filename || 'Attachment'}
+                {previewCurrent?.name ||
+                  previewCurrent?.filename ||
+                  $t('ui.mail.messageTab.attachment')}
               </Dialog.Title>
             </Dialog.Header>
             {#if previewCurrent}
@@ -12495,7 +13210,9 @@
           <Dialog.Content class="sm:max-w-[420px]">
             <Dialog.Header>
               <Dialog.Title>
-                Empty "{emptyFolderTarget?.name || emptyFolderTarget?.path}"?
+                {$t('ui.mail.mailbox.folders.emptyTitle', {
+                  name: emptyFolderTarget?.name || emptyFolderTarget?.path,
+                })}
               </Dialog.Title>
             </Dialog.Header>
             <div class="py-4">
@@ -12530,12 +13247,13 @@
 >
   <Dialog.Content class="sm:max-w-[420px]">
     <Dialog.Header>
-      <Dialog.Title>Block {blockSenderAddress}?</Dialog.Title>
+      <Dialog.Title>
+        {$t('ui.mail.mailbox.block.title', { address: blockSenderAddress })}
+      </Dialog.Title>
     </Dialog.Header>
     <div class="py-2 text-sm text-muted-foreground space-y-2">
       <p>
-        New mail from this address will go straight to {spamFolderName || 'Spam'}. This message
-        moves there too.
+        {$t('ui.mail.mailbox.block.message', { folder: spamFolderName || $t('folders.spam') })}
       </p>
       <p>{$t('reader.blockUndo')}</p>
     </div>
@@ -12778,6 +13496,60 @@
       var(--fe-resizer-width, 10px)
       var(--fe-reader-fr, 1.2fr) !important;
     gap: 0 !important;
+  }
+
+  /* Reader below the list: rows instead of columns, the handle across. */
+  :global(.fe-mailbox-shell.fe-vertical-resizable.fe-split-below) {
+    grid-template-columns: var(--fe-sidebar-width, 240px) minmax(0, 1fr) !important;
+    grid-template-rows:
+      var(--fe-message-fr, 1fr)
+      var(--fe-resizer-width, 10px)
+      var(--fe-reader-fr, 1fr) !important;
+  }
+
+  :global(.fe-mailbox-shell.fe-vertical-resizable.fe-split-below.fe-shell-collapsed) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  :global(.fe-mailbox-shell.fe-split-below:not(.fe-shell-collapsed) > .fe-folders) {
+    grid-column: 1;
+    grid-row: 1 / -1;
+  }
+
+  :global(.fe-mailbox-shell.fe-split-below > .fe-messages) {
+    grid-column: -2;
+    grid-row: 1;
+    min-height: 0;
+  }
+
+  :global(.fe-mailbox-shell.fe-split-below > .fe-vertical-resizer) {
+    grid-column: -2;
+    grid-row: 2;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    height: var(--fe-resizer-width, 10px);
+    cursor: row-resize;
+  }
+
+  :global(.fe-mailbox-shell.fe-split-below > .fe-reader) {
+    grid-column: -2;
+    grid-row: 3;
+    min-height: 0;
+  }
+
+  :global(.fe-mailbox-shell.fe-split-below > .fe-vertical-resizer)::before {
+    top: 50%;
+    bottom: auto;
+    left: 0;
+    right: 0;
+    width: auto;
+    height: 1px;
+    transform: translateY(-50%);
+  }
+
+  :global(.fe-mailbox-shell.fe-split-below > .fe-vertical-resizer)::after {
+    transform: translate(-50%, -50%) rotate(90deg);
   }
 
   /* Ensure grid children fill their cells and don't overflow */

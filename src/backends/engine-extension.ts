@@ -8,6 +8,7 @@
  * through a server of ours. The commands and answers are the desktop app's.
  */
 
+import { i18n } from '../utils/i18n';
 import {
   FROM_EXTENSION,
   MARKER,
@@ -82,8 +83,8 @@ function listen(): void {
       const error = {
         kind: 'extension',
         message: message.gone
-          ? 'The Forward Email extension was updated or removed. Reload this page.'
-          : 'The Forward Email extension restarted',
+          ? i18n.t('ui.utils.backends.extensionGone')
+          : i18n.t('ui.utils.backends.extensionRestarted'),
       };
       for (const asked of waiting.values()) asked.reject(error);
       waiting.clear();

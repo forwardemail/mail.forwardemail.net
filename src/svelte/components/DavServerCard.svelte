@@ -42,6 +42,7 @@
   import { davErrorText } from '../../backends/dav-errors';
   import { capabilitiesVersion } from '../../backends/capabilities';
   import { mailEngineAvailable, mailEngineEnabled } from '../../backends/engine-bridge';
+  import { i18n, t } from '../../utils/i18n';
 
   interface Props {
     account: string;
@@ -60,27 +61,26 @@
 
   const { account, kind, onToast, bare = false, onDone, suggestedUrl }: Props = $props();
 
-  const TEXT = {
-    calendar: {
-      title: 'Calendar server',
-      protocol: 'CalDAV',
-      feature: 'Calendar',
-      things: 'calendars',
-      none: 'The server signed you in but has no calendars for this account.',
-      placeholder: 'https://caldav.example.com',
-    },
-    contacts: {
-      title: 'Contacts server',
-      protocol: 'CardDAV',
-      feature: 'Contacts',
-      things: 'address books',
-      none: 'The server signed you in but has no address book for this account.',
-      placeholder: 'https://carddav.example.com',
-    },
-  } as const;
+  const textFor = (which: DavKind, protocol: string, placeholder: string) => ({
+    title: $t(`ui.account.dav.${which}.title`),
+    protocol,
+    feature: $t(`ui.account.dav.${which}.feature`),
+    things: $t(`ui.account.dav.${which}.things`),
+    none: $t(`ui.account.dav.${which}.none`),
+    add: $t(`ui.account.dav.${which}.add`),
+    removeTitle: $t(`ui.account.dav.${which}.removeTitle`),
+    removed: $t(`ui.account.dav.${which}.removed`),
+    available: $t(`ui.account.dav.${which}.available`),
+    help: $t(`ui.account.dav.${which}.help`),
+    placeholder,
+  });
+  const TEXT = $derived({
+    calendar: textFor('calendar', 'CalDAV', 'https://caldav.example.com'),
+    contacts: textFor('contacts', 'CardDAV', 'https://carddav.example.com'),
+  });
 
   const other = $derived<DavKind>(kind === 'calendar' ? 'contacts' : 'calendar');
-  const t = $derived(TEXT[kind]);
+  const text = $derived(TEXT[kind]);
 
   // The desktop app, or a browser with the Forward Email extension.
   let allowed = $state<boolean | null>(mailEngineAvailable() ? null : false);
@@ -182,17 +182,20 @@
       const suggestion = await findDavServers(account);
       const address = suggestion?.[kind];
       if (!suggestion || !address) {
-        lookupNote = `No ${t.protocol} server is published for ${domain()}. Ask your provider for the address.`;
+        lookupNote = i18n.t('ui.account.dav.noneFound', {
+          protocol: text.protocol,
+          domain: domain(),
+        });
         return;
       }
       url = address;
       lookupNote =
         suggestion.source === 'provider'
-          ? `The address for the provider that hosts mail for ${domain()}.`
-          : `The address from the DNS records of ${domain()}. Check it before saving.`;
+          ? i18n.t('ui.account.dav.foundProvider', { domain: domain() })
+          : i18n.t('ui.account.dav.foundDns', { domain: domain() });
     } catch (err) {
       // The engine's own words: not a full address, or too many lookups.
-      lookupNote = (err as Error)?.message || 'The lookup could not be run.';
+      lookupNote = (err as Error)?.message || i18n.t('ui.account.dav.lookupFailed');
     } finally {
       busy = '';
     }
@@ -202,7 +205,7 @@
     refusedCert = '';
     const server = formServer();
     if (!server) {
-      error = 'Enter the server address, username and password.';
+      error = i18n.t('ui.account.dav.errorMissing');
       return null;
     }
     try {
@@ -210,7 +213,7 @@
       // The user chose the server this one sent them on to: show and save that.
       if (result.url) url = result.url;
       if (!result[kind === 'calendar' ? 'calendars' : 'contacts']) {
-        error = t.none;
+        error = text.none;
         return null;
       }
       return result;
@@ -274,17 +277,14 @@
         !saveDavServer(account, kind, stored) ||
         (both && !saveDavServer(account, other, stored))
       ) {
-        error = 'The settings could not be saved. Unlock the app and try again.';
+        error = i18n.t('ui.account.server.saveFailed');
         return;
       }
       readSaved(account);
       editing = bare;
       password = '';
       found = null;
-      const names = both
-        ? 'Calendar and Contacts are'
-        : `${t.feature} ${kind === 'calendar' ? 'is' : 'are'}`;
-      onToast?.(`${names} now available for this account.`, 'success');
+      onToast?.(both ? i18n.t('ui.account.dav.bothAvailable') : text.available, 'success');
       onDone?.();
     } finally {
       busy = '';
@@ -300,13 +300,13 @@
   const removeConfirmed = async () => {
     await forget(kind);
     if (!saveDavServer(account, kind, null)) {
-      onToast?.('The settings could not be changed. Unlock the app and try again.', 'error');
+      onToast?.(i18n.t('ui.account.server.changeFailed'), 'error');
       return;
     }
     readSaved(account);
     editing = bare;
     fillForm();
-    onToast?.(`${t.title} removed`, 'success');
+    onToast?.(text.removed, 'success');
     onDone?.();
   };
 
@@ -328,7 +328,9 @@
       <div class="min-w-0">
         <p class="truncate font-mono text-sm">{host(saved.url)}</p>
         <p class="truncate text-sm text-muted-foreground">
-          Signed in as {saved.username}{saved.password ? '' : ', with the incoming mail password'}
+          {saved.password
+            ? $t('ui.account.dav.signedInAs', { username: saved.username })
+            : $t('ui.account.dav.signedInAsIncoming', { username: saved.username })}
         </p>
       </div>
       <div class="flex shrink-0 gap-2">
@@ -339,9 +341,9 @@
             editing = true;
           }}
         >
-          Change
+          {$t('common.change')}
         </Button>
-        <Button variant="ghost" onclick={remove}>Remove</Button>
+        <Button variant="ghost" onclick={remove}>{$t('ui.account.server.remove')}</Button>
       </div>
     </div>
   {:else if editing}
@@ -353,11 +355,11 @@
       }}
     >
       <div class="space-y-1.5">
-        <Label for={`dav-${kind}-url`}>Server address</Label>
+        <Label for={`dav-${kind}-url`}>{$t('ui.account.dav.serverAddress')}</Label>
         <div class="flex gap-2">
           <Input
             id={`dav-${kind}-url`}
-            placeholder={t.placeholder}
+            placeholder={text.placeholder}
             autocomplete="off"
             autocapitalize="off"
             spellcheck="false"
@@ -368,16 +370,16 @@
             }}
           />
           <Button type="button" variant="outline" disabled={busy !== ''} onclick={lookUp}>
-            {busy === 'find' ? 'Looking up…' : 'Look up'}
+            {busy === 'find' ? $t('ui.account.dav.lookingUp') : $t('ui.account.dav.lookUp')}
           </Button>
         </div>
         <p class="text-xs text-muted-foreground" role="status">
           {lookupNote ||
-            `Your provider's ${t.protocol} address, or just its domain. Look up asks the DNS records of ${domain()}.`}
+            $t('ui.account.dav.urlHelp', { protocol: text.protocol, domain: domain() })}
         </p>
       </div>
       <div class="space-y-1.5">
-        <Label for={`dav-${kind}-username`}>Username</Label>
+        <Label for={`dav-${kind}-username`}>{$t('ui.account.server.username')}</Label>
         <Input
           id={`dav-${kind}-username`}
           placeholder={account}
@@ -389,14 +391,14 @@
         />
       </div>
       <div class="space-y-1.5">
-        <Label for={`dav-${kind}-password`}>Password</Label>
+        <Label for={`dav-${kind}-password`}>{$t('login.password')}</Label>
         <Input
           id={`dav-${kind}-password`}
           type="password"
           autocomplete="off"
           placeholder={saved
-            ? 'Leave empty to keep the saved password'
-            : 'Leave empty to use the incoming mail password'}
+            ? $t('ui.account.server.keepPassword')
+            : $t('ui.account.server.useIncomingPassword')}
           bind:value={password}
           oninput={() => (found = null)}
         />
@@ -406,8 +408,7 @@
         {#if refusedCert}
           <div class="space-y-2 text-sm" data-testid={`dav-${kind}-cert-problem`}>
             <p class="text-muted-foreground">
-              Only trust it if this fingerprint matches the one the server shows. The app will then
-              accept this certificate, and no other, for this server.
+              {$t('ui.account.server.certHelp')}
             </p>
             <code class="block break-all rounded bg-muted p-2 font-mono text-xs">
               SHA-256 {refusedCert}
@@ -419,19 +420,22 @@
               disabled={busy !== ''}
               onclick={trustRefused}
             >
-              Trust this certificate
+              {$t('ui.account.server.trustCert')}
             </Button>
           </div>
         {/if}
       {:else if found}
         <p class="text-sm text-muted-foreground" role="status">
-          The server accepted the sign-in and has {t.things} for this account.
+          {$t('ui.account.dav.accepted', { things: text.things })}
         </p>
         {#if offerOther}
           <div class="flex items-center gap-2">
             <Checkbox id={`dav-${kind}-both`} bind:checked={alsoOther} />
             <Label for={`dav-${kind}-both`} class="cursor-pointer text-sm">
-              It has {TEXT[other].things} too. Use it for {TEXT[other].feature} as well
+              {$t('ui.account.dav.alsoOther', {
+                things: TEXT[other].things,
+                feature: TEXT[other].feature,
+              })}
             </Label>
           </div>
         {/if}
@@ -447,17 +451,17 @@
             onDone?.();
           }}
         >
-          Cancel
+          {$t('common.cancel')}
         </Button>
         <Button type="button" variant="outline" disabled={busy !== ''} onclick={test}>
-          {busy === 'test' ? 'Testing…' : 'Test'}
+          {busy === 'test' ? $t('ui.account.server.testing') : $t('ui.account.server.test')}
         </Button>
         <Button type="submit" disabled={busy !== '' || !url.trim()}>
-          {busy === 'save' ? 'Checking…' : 'Save'}
+          {busy === 'save' ? $t('common.checking') : $t('ui.account.server.save')}
         </Button>
         {#if bare && saved}
           <Button type="button" variant="ghost" disabled={busy !== ''} onclick={remove}>
-            Remove
+            {$t('ui.account.server.remove')}
           </Button>
         {/if}
       </div>
@@ -471,16 +475,12 @@
         editing = true;
       }}
     >
-      Add a {t.title.toLowerCase()}
+      {text.add}
     </Button>
   {/if}
 
   <p class="text-sm text-muted-foreground">
-    The settings are checked when you save them and kept on this device only, protected by App Lock. {kind ===
-    'calendar'
-      ? 'Calendars are'
-      : 'Contacts are'} read from your server while this app is open; nothing about them goes to Forward
-    Email.
+    {text.help}
   </p>
 {/snippet}
 
@@ -491,9 +491,13 @@
 {:else if allowed && incoming}
   <Card.Root data-testid={`dav-server-${kind}`}>
     <Card.Header>
-      <Card.Title>{t.title}</Card.Title>
+      <Card.Title>{text.title}</Card.Title>
       <Card.Description>
-        Add your provider's {t.protocol} server to use {t.feature} with {account}.
+        {$t('ui.account.dav.description', {
+          protocol: text.protocol,
+          feature: text.feature,
+          account,
+        })}
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-3">
@@ -504,7 +508,7 @@
 
 <ConfirmRemoveDialog
   bind:open={confirmingRemove}
-  title={`Remove the ${t.title.toLowerCase()}?`}
-  consequence={`${t.feature} will no longer show for this account.`}
+  title={text.removeTitle}
+  consequence={$t('ui.account.dav.removeConsequence', { feature: text.feature })}
   onConfirm={() => void removeConfirmed()}
 />

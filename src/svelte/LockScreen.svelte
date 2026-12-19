@@ -20,6 +20,7 @@
     hasPasskeyCredential,
     authenticatePasskey,
   } from '../utils/passkey-auth.js';
+  import { i18n, t } from '../utils/i18n';
 
   /** Emit a real DOM event from the overlay element so that imperative
    *  callers (main.ts) who listen on the overlay can react. */
@@ -149,8 +150,14 @@
     }
     const mins = Math.floor(remaining / 60);
     const secs = remaining % 60;
-    lockoutRemaining = mins > 0 ? `${mins}m ${secs.toString().padStart(2, '0')}s` : `${secs}s`;
-    error = `Too many attempts. Try again in ${lockoutRemaining}`;
+    lockoutRemaining =
+      mins > 0
+        ? i18n.t('ui.account.lockScreen.minutesSeconds', {
+            minutes: mins,
+            seconds: secs.toString().padStart(2, '0'),
+          })
+        : i18n.t('ui.account.lockScreen.seconds', { seconds: secs });
+    error = i18n.t('ui.account.lockScreen.tooManyAttempts', { time: lockoutRemaining });
   }
 
   function saveLockoutState() {
@@ -193,7 +200,7 @@
   async function handlePinSubmit() {
     if (loading) return;
     if (pin.length < maxLength) {
-      error = 'Enter your full PIN';
+      error = i18n.t('ui.account.lockScreen.enterFullPin');
       return;
     }
 
@@ -220,12 +227,12 @@
           lockoutUntil = Date.now() + duration;
           startLockoutTimer();
         } else {
-          error = `Incorrect PIN. ${MAX_ATTEMPTS - attempts} attempts remaining.`;
+          error = i18n.t('ui.account.lockScreen.incorrectPin', { count: MAX_ATTEMPTS - attempts });
         }
         saveLockoutState();
 
         if (attempts >= MAX_ATTEMPTS) {
-          error = 'Maximum attempts exceeded. Please restart the app.';
+          error = i18n.t('ui.account.lockScreen.maxAttempts');
         }
 
         pin = '';
@@ -236,7 +243,7 @@
       }
     } catch (err) {
       console.error('[LockScreen] PIN unlock failed:', err);
-      error = 'Unlock failed. Please try again.';
+      error = i18n.t('ui.account.lockScreen.unlockFailed');
       pin = '';
     } finally {
       loading = false;
@@ -260,7 +267,7 @@
           return;
         }
       }
-      error = 'Passkey authentication failed. Try your PIN.';
+      error = i18n.t('ui.account.lockScreen.passkeyAuthFailed');
       attempts++;
       const duration = getLockoutDuration(attempts);
       if (duration > 0) {
@@ -269,14 +276,14 @@
       }
       saveLockoutState();
       if (attempts >= MAX_ATTEMPTS) {
-        error = 'Maximum attempts exceeded. Please restart the app.';
+        error = i18n.t('ui.account.lockScreen.maxAttempts');
       }
     } catch (err) {
       if (err.name === 'NotAllowedError') {
-        error = 'Authentication cancelled.';
+        error = i18n.t('ui.account.lockScreen.cancelled');
       } else {
         console.error('[LockScreen] Passkey auth failed:', err);
-        error = 'Passkey failed. Try your PIN instead.';
+        error = i18n.t('ui.account.lockScreen.passkeyFailed');
         attempts++;
         const duration = getLockoutDuration(attempts);
         if (duration > 0) {
@@ -285,7 +292,7 @@
         }
         saveLockoutState();
         if (attempts >= MAX_ATTEMPTS) {
-          error = 'Maximum attempts exceeded. Please restart the app.';
+          error = i18n.t('ui.account.lockScreen.maxAttempts');
         }
       }
     } finally {
@@ -332,7 +339,12 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="lock-screen" role="dialog" aria-modal="true" aria-label="App Lock Screen">
+<div
+  class="lock-screen"
+  role="dialog"
+  aria-modal="true"
+  aria-label={$t('ui.account.lockScreen.dialogLabel')}
+>
   <div class="lock-container">
     <!-- Lock icon -->
     <div class="lock-icon" aria-hidden="true">
@@ -352,13 +364,13 @@
     </div>
 
     <h1 class="lock-title">Forward Email</h1>
-    <p class="lock-subtitle">Enter your PIN to unlock</p>
+    <p class="lock-subtitle">{$t('ui.account.lockScreen.subtitle')}</p>
 
     <!-- PIN dots -->
     <div
       class="pin-dots"
       class:shake
-      aria-label="PIN entry, {pin.length} of {maxLength} digits entered"
+      aria-label={$t('ui.account.lockScreen.pinEntry', { entered: pin.length, total: maxLength })}
     >
       {#each Array(maxLength) as _, i}
         <div
@@ -377,13 +389,13 @@
 
     <!-- Loading indicator -->
     {#if loading}
-      <div class="loading-indicator" aria-label="Authenticating">
+      <div class="loading-indicator" aria-label={$t('ui.account.lockScreen.authenticating')}>
         <div class="spinner"></div>
       </div>
     {/if}
 
     <!-- Number pad -->
-    <div class="numpad" role="group" aria-label="PIN keypad">
+    <div class="numpad" role="group" aria-label={$t('ui.account.lockScreen.keypad')}>
       {#each [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['passkey', '0', 'backspace']] as row}
         <div class="numpad-row">
           {#each row as key}
@@ -394,8 +406,8 @@
                   type="button"
                   onclick={handlePasskeyAuth}
                   disabled={loading || lockoutUntil > Date.now()}
-                  aria-label="Unlock with passkey"
-                  title="Use passkey"
+                  aria-label={$t('ui.account.lockScreen.unlockWithPasskey')}
+                  title={$t('ui.account.lockScreen.usePasskey')}
                 >
                   <svg
                     width="24"
@@ -422,7 +434,7 @@
                 onpointerdown={(event) => pressKey(handleBackspace, event)}
                 onclick={() => clickKey(handleBackspace)}
                 disabled={loading || pin.length === 0}
-                aria-label="Delete last digit"
+                aria-label={$t('ui.account.lockScreen.deleteDigit')}
               >
                 <svg
                   width="24"
@@ -457,7 +469,7 @@
     </div>
 
     {#if showPasskeyOption}
-      <p class="passkey-hint">Or use your passkey to unlock</p>
+      <p class="passkey-hint">{$t('ui.account.lockScreen.passkeyHint')}</p>
     {/if}
   </div>
 </div>

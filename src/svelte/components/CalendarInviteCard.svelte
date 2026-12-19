@@ -15,6 +15,7 @@
   import { db } from '../../utils/db';
   import { queueEmail } from '../../utils/outbox-service';
   import { downloadFile } from '../../utils/download';
+  import { i18n, t } from '../../utils/i18n';
   import {
     normalizeIcsForCalendar,
     buildReplyIcs,
@@ -68,13 +69,13 @@
   const partstatLabel = (p?: string): string => {
     switch ((p || '').toUpperCase()) {
       case 'ACCEPTED':
-        return 'Yes';
+        return i18n.t('ui.calendar.invite.yes');
       case 'DECLINED':
-        return 'No';
+        return i18n.t('ui.calendar.invite.no');
       case 'TENTATIVE':
-        return 'Maybe';
+        return i18n.t('ui.calendar.invite.maybe');
       case 'NEEDS-ACTION':
-        return 'Pending';
+        return i18n.t('ui.calendar.invite.pending');
       default:
         return p || '';
     }
@@ -123,7 +124,7 @@
   // only given calendar={true} when there is one.
   const calendarBackend = (): CalendarBackend => {
     const backend = calendarBackendFor(accountKey());
-    if (!backend) throw new Error('This account has no calendar');
+    if (!backend) throw new Error(i18n.t('ui.calendar.invite.noCalendarAccount'));
     return backend;
   };
 
@@ -144,7 +145,7 @@
   const saveIcs = () => {
     const name = (invite.summary || 'invite').replace(/[^a-z0-9]/gi, '_') || 'invite';
     if (!downloadFile(invite.raw, `${name}.ics`, 'text/calendar')) {
-      error = 'Could not save the event file.';
+      error = i18n.t('ui.calendar.invite.saveFileFailed');
     }
   };
 
@@ -227,7 +228,7 @@
       }
       const calendarId = selectedCalendarId || pickCalendarId(list);
       if (!calendarId) {
-        error = 'No calendar found. Open the Calendar page first.';
+        error = i18n.t('ui.calendar.invite.noCalendarFound');
         saving = false;
         return;
       }
@@ -292,7 +293,7 @@
       onAdded?.();
     } catch (err) {
       if (!isDemoBlockedError(err)) {
-        error = (err as Error)?.message || 'Failed to add event.';
+        error = (err as Error)?.message || i18n.t('ui.calendar.invite.addFailed');
       }
     } finally {
       saving = false;
@@ -302,7 +303,7 @@
   const handleRemove = async () => {
     if (saving || removed) return;
     if (!cachedEventMatch?.id) {
-      error = 'No matching event found on your calendar.';
+      error = i18n.t('ui.calendar.invite.noMatchingEvent');
       return;
     }
     const target = cachedEventMatch;
@@ -346,7 +347,7 @@
         db.meta.put({ key: cacheKey, value: previousCache, updatedAt: Date.now() }).catch(() => {});
       }
       if (!isDemoBlockedError(err)) {
-        error = (err as Error)?.message || 'Failed to remove event.';
+        error = (err as Error)?.message || i18n.t('ui.calendar.invite.removeFailed');
       }
     }
   };
@@ -354,7 +355,7 @@
   const sendRsvp = async (partstat: RsvpStatus) => {
     if (rsvpSending || rsvpSent) return;
     if (!userEmail || !invite.organizer?.email) {
-      error = 'Cannot send RSVP: missing organizer or account email.';
+      error = i18n.t('ui.calendar.invite.rsvpMissingEmail');
       return;
     }
     rsvpSending = partstat;
@@ -362,7 +363,7 @@
     try {
       const replyIcs = buildReplyIcs(invite, userEmail, partstat);
       if (!replyIcs) {
-        error = 'Failed to build RSVP.';
+        error = i18n.t('ui.calendar.invite.rsvpBuildFailed');
         rsvpSending = null;
         return;
       }
@@ -393,7 +394,7 @@
       rsvpSent = partstat;
     } catch (err) {
       if (!isDemoBlockedError(err)) {
-        error = (err as Error)?.message || 'Failed to send RSVP.';
+        error = (err as Error)?.message || i18n.t('ui.calendar.invite.rsvpSendFailed');
       }
     } finally {
       rsvpSending = null;
@@ -409,12 +410,14 @@
       />
       <div class="min-w-0 flex-1">
         <Card.Title class="truncate text-base">
-          {#if isCancel}Cancelled:
-          {/if}{invite.summary || 'Calendar invite'}
+          {#if isCancel}{$t('ui.calendar.invite.cancelledPrefix')}
+          {/if}{invite.summary || $t('ui.calendar.invite.defaultTitle')}
         </Card.Title>
         {#if invite.organizer?.email}
           <Card.Description class="truncate">
-            From {invite.organizer.name || invite.organizer.email}
+            {$t('ui.calendar.invite.from', {
+              name: invite.organizer.name || invite.organizer.email,
+            })}
           </Card.Description>
         {/if}
       </div>
@@ -443,15 +446,19 @@
       <div class="flex items-start gap-2">
         <Users class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
         <span class="text-muted-foreground">
-          {invite.attendees.length} attendee{invite.attendees.length === 1 ? '' : 's'}
+          {invite.attendees.length === 1
+            ? $t('ui.calendar.invite.oneAttendee', { count: 1 })
+            : $t('ui.calendar.invite.manyAttendees', { count: invite.attendees.length })}
           {#if acceptedCount > 0}
-            · {acceptedCount} accepted
+            · {$t('ui.calendar.invite.accepted', { count: acceptedCount })}
           {/if}
         </span>
       </div>
     {/if}
     {#if invite.recurrence}
-      <div class="text-xs text-muted-foreground">Recurring: {invite.recurrence}</div>
+      <div class="text-xs text-muted-foreground">
+        {$t('ui.calendar.invite.recurring', { rule: invite.recurrence })}
+      </div>
     {/if}
     {#if conflicts.length > 0 && !isCancel}
       <div
@@ -459,7 +466,9 @@
       >
         <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span>
-          You have {conflicts.length} other event{conflicts.length === 1 ? '' : 's'} at this time.
+          {conflicts.length === 1
+            ? $t('ui.calendar.invite.oneConflict', { count: 1 })
+            : $t('ui.calendar.invite.manyConflicts', { count: conflicts.length })}
         </span>
       </div>
     {/if}
@@ -469,12 +478,12 @@
     {#if isCancel}
       {#if !calendar}
         <span class="text-xs text-muted-foreground">
-          This invitation was cancelled by the organizer.
+          {$t('ui.calendar.invite.cancelledByOrganizer')}
         </span>
       {:else if removed}
         <div class="flex w-full items-center gap-2 text-sm text-muted-foreground">
           <CheckCircle2 class="h-4 w-4" />
-          Removed from your calendar
+          {$t('ui.calendar.invite.removed')}
         </div>
       {:else if cachedEventMatch}
         <Button
@@ -483,31 +492,37 @@
           disabled={saving}
           class="w-full sm:w-auto"
         >
-          {saving ? 'Removing…' : 'Remove from calendar'}
+          {saving ? $t('ui.calendar.invite.removing') : $t('ui.calendar.invite.remove')}
         </Button>
       {:else}
         <span class="text-xs text-muted-foreground">
-          This invitation was cancelled by the organizer.
+          {$t('ui.calendar.invite.cancelledByOrganizer')}
         </span>
       {/if}
     {:else}
       <div class="flex w-full flex-wrap items-center gap-2">
         {#if !calendar}
           <Button variant="outline" onclick={saveIcs} class="flex-1 sm:flex-none">
-            Save event file (.ics)
+            {$t('ui.calendar.invite.saveFile')}
           </Button>
-          <span class="text-xs text-muted-foreground">Open it in your calendar app to add it.</span>
+          <span class="text-xs text-muted-foreground">{$t('ui.calendar.invite.saveFileHint')}</span>
         {:else if added}
           <span class="flex items-center gap-2 text-sm text-state-success">
             <CheckCircle2 class="h-4 w-4" />
-            {cachedEventMatch ? 'Updated on your calendar' : 'Added to your calendar'}
+            {cachedEventMatch
+              ? $t('ui.calendar.invite.updatedOnCalendar')
+              : $t('ui.calendar.invite.addedToCalendar')}
           </span>
         {:else}
           <Button onclick={handleAdd} disabled={saving} class="flex-1 sm:flex-none">
             {#if saving}
-              {cachedEventMatch ? 'Updating…' : 'Adding…'}
+              {cachedEventMatch
+                ? $t('ui.calendar.invite.updating')
+                : $t('ui.calendar.invite.adding')}
             {:else}
-              {cachedEventMatch ? 'Update event' : 'Add to calendar'}
+              {cachedEventMatch
+                ? $t('ui.calendar.invite.updateEvent')
+                : $t('ui.calendar.invite.addToCalendar')}
             {/if}
           </Button>
           {#if calendarList.length > 1}
@@ -515,7 +530,7 @@
               bind:value={selectedCalendarId}
               disabled={saving}
               class="h-9 border border-input bg-surface-sunken pl-3 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
-              aria-label="Calendar to add this event to"
+              aria-label={$t('ui.calendar.invite.calendarPicker')}
             >
               {#each calendarList as cal (getCalId(cal))}
                 <option value={getCalId(cal)}>{getCalLabel(cal) || getCalId(cal)}</option>
@@ -528,7 +543,7 @@
       {#if !userIsOrganizer && invite.organizer?.email && userEmail}
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
           <span class="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            RSVP
+            {$t('ui.calendar.invite.rsvp')}
           </span>
           <div class="flex flex-wrap gap-2">
             <Button
@@ -537,7 +552,9 @@
               disabled={!!rsvpSent || !!rsvpSending}
               onclick={() => sendRsvp('ACCEPTED')}
             >
-              {rsvpSending === 'ACCEPTED' ? 'Sending…' : 'Yes'}
+              {rsvpSending === 'ACCEPTED'
+                ? $t('ui.calendar.invite.sending')
+                : $t('ui.calendar.invite.yes')}
             </Button>
             <Button
               variant={rsvpSent === 'TENTATIVE' ? 'default' : 'outline'}
@@ -545,7 +562,9 @@
               disabled={!!rsvpSent || !!rsvpSending}
               onclick={() => sendRsvp('TENTATIVE')}
             >
-              {rsvpSending === 'TENTATIVE' ? 'Sending…' : 'Maybe'}
+              {rsvpSending === 'TENTATIVE'
+                ? $t('ui.calendar.invite.sending')
+                : $t('ui.calendar.invite.maybe')}
             </Button>
             <Button
               variant={rsvpSent === 'DECLINED' ? 'default' : 'outline'}
@@ -553,12 +572,14 @@
               disabled={!!rsvpSent || !!rsvpSending}
               onclick={() => sendRsvp('DECLINED')}
             >
-              {rsvpSending === 'DECLINED' ? 'Sending…' : 'No'}
+              {rsvpSending === 'DECLINED'
+                ? $t('ui.calendar.invite.sending')
+                : $t('ui.calendar.invite.no')}
             </Button>
           </div>
           {#if rsvpSent}
             <span class="text-xs text-muted-foreground">
-              Reply queued: {partstatLabel(rsvpSent)}
+              {$t('ui.calendar.invite.replyQueued', { status: partstatLabel(rsvpSent) })}
             </span>
           {/if}
         </div>

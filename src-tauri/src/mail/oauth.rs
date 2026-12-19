@@ -63,7 +63,10 @@ pub fn provider(name: &str) -> Option<Provider> {
             token_tls: true,
             client_id: option_env!("FE_GOOGLE_OAUTH_CLIENT_ID")?.into(),
             client_secret: option_env!("FE_GOOGLE_OAUTH_CLIENT_SECRET").map(Into::into),
-            scopes: "openid email https://mail.google.com/".into(),
+            // Gmail's mail goes over IMAP and SMTP with an app password: the
+            // Google sign-in is for the calendar (which takes no password),
+            // so it asks for no mail access unless told to ("mail" below).
+            scopes: "openid email".into(),
             redirect_host: "127.0.0.1",
             // Without these Google gives no refresh token on a second sign-in.
             extra: vec![("access_type", "offline"), ("prompt", "consent")],
@@ -94,6 +97,10 @@ fn added_scope(provider: &str, access: &str) -> Result<&'static str, MailError> 
     match (provider, access) {
         ("google", "calendar") => Ok("https://www.googleapis.com/auth/calendar"),
         ("google", "contacts") => Ok("https://www.googleapis.com/auth/carddav"),
+        // An account that already reads Gmail with a Google sign-in (made by
+        // an earlier version) signing in again.
+        ("google", "mail") => Ok("https://mail.google.com/"),
+        ("microsoft", "mail") => Ok("https://outlook.office.com/IMAP.AccessAsUser.All"),
         // Microsoft has no CalDAV or CardDAV, only Microsoft Graph.
         ("microsoft", "calendar" | "contacts") => Err(MailError::input(
             "Microsoft offers its calendar and contacts to apps only through Microsoft Graph",
@@ -124,8 +131,14 @@ impl Provider {
     }
 }
 
-/// The names of the providers this build can sign in with.
+/// The names of the providers this build can sign in with. None on a phone:
+/// the browser comes back to a port on this device, and iOS stops the app
+/// (and Android may) while the browser is in front, so the answer would find
+/// no one listening. A phone signs in with an app password, or by pairing.
 pub fn available() -> Vec<&'static str> {
+    if cfg!(any(target_os = "ios", target_os = "android")) {
+        return Vec::new();
+    }
     ["google", "microsoft"]
         .into_iter()
         .filter(|name| provider(name).is_some())
@@ -792,6 +805,21 @@ mod tests {
             Some("input")
         );
         assert_eq!(refused("google", "drive").as_deref(), Some("input"));
+    }
+
+    // Google is asked for mail only when the app says so: Gmail's mail goes
+    // over IMAP with an app password.
+    #[test]
+    fn google_asks_for_no_mail_unless_told() {
+        if let Some(google) = provider("google") {
+            assert!(!google.scopes.contains("mail.google.com"));
+            let again = google.asking_also("google", &["mail".into()]).unwrap();
+            assert!(again.scopes.contains("https://mail.google.com/"));
+        }
+        let mail = test_provider(8085, "a", "b")
+            .asking_also("google", &["mail".into()])
+            .unwrap();
+        assert!(mail.scopes.ends_with(" https://mail.google.com/"));
     }
 
     #[test]
