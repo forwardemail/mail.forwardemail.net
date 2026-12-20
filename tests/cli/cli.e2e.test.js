@@ -472,16 +472,16 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
     // The sort menu opens beside its button, at its own width.
     session.click('⏷');
     const menu = await session.waitFor(
-      (text) => text.includes('SORT BY') && text.includes('Newest first'),
+      (text) => text.includes('SORT BY') && text.includes('Reset to default'),
       { label: 'the sort menu' },
     );
     const row = menu
       .split('\n')
-      .find((line) => line.includes('Newest first'))
+      .find((line) => line.includes('Reset to default'))
       // The message list's scroll bar on the right edge is not the menu.
       .replace(/\s{2,}[│█]\s*$/, '');
-    expect(row.indexOf('Newest first')).toBeGreaterThan(20);
-    expect(row.trimEnd().length - row.indexOf('Newest first')).toBeLessThan(40);
+    expect(row.indexOf('Reset to default')).toBeGreaterThan(20);
+    expect(row.trimEnd().length - row.indexOf('Reset to default')).toBeLessThan(40);
     session.type(KEYS.escape);
     await session.waitFor((text) => !text.includes('SORT BY'), { label: 'the menu to close' });
 

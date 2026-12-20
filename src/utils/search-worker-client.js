@@ -37,6 +37,8 @@ export class SearchWorkerClient {
       this.dbGeneration += 1;
       if (!useMainThread && !worker) return;
       this.dbConnectionPromise = this.connectToDbWorker().catch((err) => {
+        // Shut down while reconnecting (an account switch): nothing failed.
+        if (this.terminated) return;
         console.error('[SearchWorkerClient] Reconnecting to the database failed:', err);
       });
     });

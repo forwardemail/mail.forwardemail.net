@@ -251,6 +251,9 @@ function detectRoute() {
   // app took to start (seconds on a slow phone) and only then sent to it.
   // Anything stored, readable now or not, is decided at bootstrap as before.
   if (PROTECTED_ROUTES.has(route) && !hasStoredSession()) {
+    // A notification's target in the URL is queued first: the address is
+    // replaced whole below, and it opens once the account is signed in.
+    consumeNotificationTargetFromUrl();
     try {
       history.replaceState({ route: 'login' }, '', '/');
     } catch {

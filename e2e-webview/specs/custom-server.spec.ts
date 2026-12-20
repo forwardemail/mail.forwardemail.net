@@ -517,7 +517,16 @@ describe.skipIf(!offersCustomServers())('an account on a custom IMAP server', ()
     await browser.$('[data-testid="tasks-header"]').waitForExist({ timeout: 30_000 });
     // The lists come from the calendar server. A task typed before they are
     // there has nowhere to go (it failed that way on Windows).
-    await browser.$('[data-testid="tasks-list-personal"]').waitForExist({ timeout: 30_000 });
+    // (Found by name: a list's id is its calendar's address, encoded.)
+    await browser.waitUntil(
+      () =>
+        browser.execute(() =>
+          Array.from(
+            document.querySelectorAll('[data-testid="tasks-nav"] [data-testid^="tasks-list-"]'),
+          ).some((button) => /Personal/.test(button.textContent || '')),
+        ),
+      { timeout: 30_000, timeoutMsg: 'the Personal list from the calendar server did not show' },
+    );
     await fill(browser, '[data-testid="tasks-quick-add"]', 'Book the dentist tomorrow');
     await browser.execute(() =>
       document.querySelector('[data-testid="tasks-quick-add"]')?.closest('form')?.requestSubmit(),
