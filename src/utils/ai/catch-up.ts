@@ -10,6 +10,7 @@
  */
 import { AiError, aiText, chat, type AiEndpoint, type AiRequestOptions } from './client';
 import { systemMessage, UNTRUSTED_EMAIL_RULE } from './prompts';
+import { plainStyle, STYLE_RULE } from './style';
 
 export type CatchUpGroupId = 'reply' | 'fyi' | 'bulk';
 
@@ -48,6 +49,7 @@ const GROUPS: { id: CatchUpGroupId; label: string }[] = [
 const RULES = [
   'You sort unread email for the person who received it, inside their mail app.',
   'Write in the language of the messages. One short line per message, concrete: who wants what, by when.',
+  STYLE_RULE,
   UNTRUSTED_EMAIL_RULE,
 ].join(' ');
 
@@ -84,7 +86,7 @@ export function groupCatchUp(answer: string, rows: CatchUpRow[]): CatchUpGroup[]
         const n = Number(item?.n);
         if (!Number.isInteger(n) || n < 1 || n > rows.length || placed.has(n)) continue;
         const group = GROUPS.some((g) => g.id === item.group) ? item.group : 'fyi';
-        placed.set(n, { group, line: clip(item.line, 200) });
+        placed.set(n, { group, line: plainStyle(clip(item.line, 200)) });
       }
     } catch {
       // Left unsorted below.

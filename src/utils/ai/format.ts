@@ -17,6 +17,7 @@
  */
 import DOMPurify from 'dompurify';
 import { Marked } from 'marked';
+import { plainStyle } from './style';
 
 const escapeHtml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -258,7 +259,7 @@ export interface AnswerHtmlOptions {
  * address, which must be http, https or mailto and opens in a new tab.
  */
 export function answerHtml(text: string, options: AnswerHtmlOptions = {}): string {
-  const tidy = tidyModelText(text);
+  const tidy = plainStyle(tidyModelText(text));
   const parsed = answerMarkdown.parse(options.streaming ? closeOpenMarkdown(tidy) : tidy, {
     async: false,
   }) as string;

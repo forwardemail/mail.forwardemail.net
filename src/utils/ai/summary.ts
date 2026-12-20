@@ -23,6 +23,7 @@ import {
   type AiRequestOptions,
 } from './client';
 import { systemMessage, UNTRUSTED_EMAIL_RULE } from './prompts';
+import { plainStyle, STYLE_RULE } from './style';
 import { createMailboxTools, createSourceBook, type ChatSource, type MailboxReader } from './tools';
 
 export interface SummaryPoint {
@@ -46,6 +47,7 @@ export interface ThreadSummary {
 const RULES = [
   'You summarize email conversations for the person who received them, inside their mail app.',
   'Write in the language of the conversation. Be brief and concrete: names, amounts, dates.',
+  STYLE_RULE,
   UNTRUSTED_EMAIL_RULE,
 ].join(' ');
 
@@ -112,7 +114,7 @@ export function parseSummary(
       const points = (Array.isArray(data.points) ? data.points : [])
         .map(pointFields)
         .map((point: { text?: unknown; refs?: unknown }) => ({
-          text: str(point?.text, 400),
+          text: plainStyle(str(point?.text, 400)),
           sources: (Array.isArray(point?.refs) ? point.refs : [])
             .map((ref: unknown) => sourceOf(Number(ref)))
             .filter((source: ChatSource | undefined): source is ChatSource => Boolean(source))
@@ -122,7 +124,7 @@ export function parseSummary(
         .slice(0, 6);
       const needs = (Array.isArray(data.needs) ? data.needs : [])
         .map((need: { text?: unknown; due?: unknown }) => ({
-          text: str(need?.text, 300),
+          text: plainStyle(str(need?.text, 300)),
           due: validDue(need?.due),
         }))
         .filter((need: SummaryNeed) => need.text)
@@ -137,7 +139,7 @@ export function parseSummary(
     .map((line) => line.replace(/^\s*(?:[-*\u2022]|\d+[.)])\s*/, '').trim())
     .filter((line) => line && !/^[{}[\]]/.test(line))
     .slice(0, 6)
-    .map((line) => ({ text: line.slice(0, 400), sources: [] }));
+    .map((line) => ({ text: plainStyle(line.slice(0, 400)), sources: [] }));
   return { points, needs: [] };
 }
 

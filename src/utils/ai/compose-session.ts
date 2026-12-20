@@ -26,6 +26,7 @@ import {
 } from './ai-review';
 import { proposalRange, type ApplyTarget, type EditorSnapshot } from './compose-edit';
 import { countWords, markdownToPlain } from './format';
+import { plainStyle } from './style';
 import {
   cleanOutput,
   composeMessages,
@@ -117,6 +118,10 @@ const streamingText = (raw: string) =>
     .replace(/^\s*```[a-z]*\n?/i, '')
     .trimStart();
 
+// The user's own text a request worked on; its dashes are theirs to keep.
+const ownText = (request: { snapshot: EditorSnapshot } | null) =>
+  request ? request.snapshot.selection.text || request.snapshot.own.text : '';
+
 const errorText = (err: unknown) =>
   err instanceof AiError ? err.message : i18n.t('ui.cards.aiCompose.genericError');
 
@@ -184,14 +189,14 @@ export function createComposeAi(deps: ComposeAiDeps): ComposeAi {
     const paint = () => {
       scheduled = false;
       if (controller !== request) return;
-      const shown = streamingText(raw);
+      const shown = plainStyle(streamingText(raw), ownText(last));
       set({ output: shown });
       if (editor) updateAiReview(editor, shown, true);
     };
     set({ status: 'running', output: '', error: '' });
     if (editor) updateAiReview(editor, '', true);
     const finish = (text: string) => {
-      const output = cleanOutput(text, action);
+      const output = cleanOutput(text, action, ownText(last));
       if (!output) {
         closeReview();
         set({

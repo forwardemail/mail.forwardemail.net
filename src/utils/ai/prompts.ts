@@ -7,6 +7,7 @@
  * at all, and what it writes is shown to the user before anything is kept.
  */
 import type { AiMessage } from './client';
+import { plainStyle, STYLE_RULE } from './style';
 
 /** About 3,000 tokens of any one text, which every listed model accepts. */
 export const MAX_TEXT_CHARS = 12_000;
@@ -34,6 +35,7 @@ const WRITING_RULES = [
   'Write plain paragraphs. Use a list ("- " at the start of each line) or **bold** only where the text really needs one; never headings, tables, links or code blocks.',
   'Do not add a subject line unless asked for one, and do not add a signature or a name at the end: the app adds the signature.',
   'Write in the language of the text you are given, or of the request when there is no text.',
+  STYLE_RULE,
   UNTRUSTED_EMAIL_RULE,
 ].join(' ');
 
@@ -251,8 +253,11 @@ export function resultLabel(
   }
 }
 
-/** Tidy what a model returns despite the rules: code fences, a "Subject:" label. */
-export function cleanOutput(text: string, action?: ComposeAction): string {
+/**
+ * Tidy what a model returns despite the rules: code fences, a "Subject:"
+ * label, em dashes. `own` is the user's text the model worked from.
+ */
+export function cleanOutput(text: string, action?: ComposeAction, own = ''): string {
   let value = String(text || '')
     // Some servers send a model's thinking inside the answer.
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
@@ -267,5 +272,5 @@ export function cleanOutput(text: string, action?: ComposeAction): string {
       .replace(/^["'\u201c]+|["'\u201d]+$/g, '')
       .trim();
   }
-  return value;
+  return plainStyle(value, own);
 }

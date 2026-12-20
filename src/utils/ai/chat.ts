@@ -12,6 +12,7 @@ import {
   type AiToolCall,
 } from './client';
 import { fence, systemMessage, UNTRUSTED_EMAIL_RULE } from './prompts';
+import { CHAT_STYLE_RULE, STYLE_RULE } from './style';
 import type { MailboxTools } from './tools';
 
 /** Lookups in one turn before the model is asked to answer with what it has. */
@@ -27,6 +28,8 @@ const CHAT_RULES = (account: string, canPropose: boolean) =>
       ? 'You cannot send, delete or change anything yourself. When the user asks to archive, move or mark messages as read, find them and call propose_action: the user confirms the change in the app. Never claim that something was changed.'
       : 'The tools only read: you cannot send, move, delete or change anything, and you should say so if asked to.',
     'Answer briefly. Plain paragraphs, with a "- " list or **bold** only where it helps; no headings or tables.',
+    STYLE_RULE,
+    CHAT_STYLE_RULE,
     'Every message the tools return has a ref number. When you rely on a message, cite it right after the claim as [ref], for example [2]. Cite only refs the tools gave you. If you did not find something, say so rather than guessing.',
     UNTRUSTED_EMAIL_RULE,
     `Today is ${new Date().toISOString().slice(0, 10)}.`,
