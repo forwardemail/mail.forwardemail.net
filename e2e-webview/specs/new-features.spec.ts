@@ -145,13 +145,17 @@ describe('new in this release, in the desktop app', () => {
     await run(
       `[...document.querySelectorAll('[data-conversation-row]')].find((r) => r.offsetParent).click()`,
     );
+    // Under the list means it starts where the list ends and lines up with
+    // its left edge. No fixed height: the macOS arm64 runner's window is
+    // about 180px tall, which leaves the reader exactly 100px.
     await browser.waitUntil(
       async () =>
         run<boolean>(`
           const list = document.querySelector('[data-testid="message-list-pane"]').getBoundingClientRect();
           const reader = document.querySelector('[data-testid="reader-pane"]').getBoundingClientRect();
           const handle = document.querySelector('[data-testid="pane-resizer"]');
-          return reader.height > 100 && reader.top >= list.bottom - 2 &&
+          return reader.height > 0 && reader.top >= list.bottom - 2 &&
+            Math.abs(reader.left - list.left) < 2 &&
             handle && handle.getAttribute('aria-orientation') === 'horizontal';`),
       { timeout: 10_000, timeoutMsg: 'the reading pane is not under the list' },
     );

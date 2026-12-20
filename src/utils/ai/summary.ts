@@ -53,9 +53,10 @@ const ASK = (account: string, today: string) =>
   [
     `The reader is ${account}. Today is ${today}.`,
     'Reply with JSON only, in this shape:',
-    '{"points":[{"text":"…","refs":[1]}],"needs":[{"text":"…","due":"2026-01-31T12:00"}]}',
-    'points: at most 4 short sentences on what the conversation says, each with the ref numbers of the messages it comes from.',
+    '{"points":[{"text":"…","refs":[1]}],"needs":[{"text":"…","due":"YYYY-MM-DDTHH:MM"}]}',
+    'points: at most 4 short sentences on what the conversation says. Each point is an object with its text and the ref numbers of the messages it comes from, never a plain string.',
     'needs: at most 3 things the reader is asked to do, each with its deadline as an ISO date or date-time, or null. An empty list when nothing is asked of them.',
+    'A date written without a year, like "Jan 6" or "Friday", means the next one on or after today.',
   ].join('\n');
 
 const cache = new Map<string, ThreadSummary>();
@@ -83,6 +84,18 @@ const validDue = (value: unknown): string | null => {
   return Number.isNaN(new Date(text).getTime()) ? null : text;
 };
 
+/**
+ * Some models write a point as a plain string with its refs inside it, as
+ * in "Sam wants a venue [1][2]". Read that as the object the prompt asks for.
+ */
+const pointFields = (point: unknown): { text?: unknown; refs?: unknown } => {
+  if (typeof point !== 'string') return (point as { text?: unknown; refs?: unknown }) ?? {};
+  const refs = [...point.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)].flatMap((match) =>
+    match[1].split(',').map(Number),
+  );
+  return { text: point.replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/g, ''), refs };
+};
+
 /** The model's answer as a summary, from JSON when it gave some, else from its lines. */
 export function parseSummary(
   answer: string,
@@ -97,6 +110,7 @@ export function parseSummary(
     try {
       const data = JSON.parse(text.slice(start, end + 1));
       const points = (Array.isArray(data.points) ? data.points : [])
+        .map(pointFields)
         .map((point: { text?: unknown; refs?: unknown }) => ({
           text: str(point?.text, 400),
           sources: (Array.isArray(point?.refs) ? point.refs : [])

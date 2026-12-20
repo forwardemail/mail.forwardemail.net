@@ -19,7 +19,7 @@ import {
   summarizeThread,
   summaryKey,
 } from '../../src/utils/ai/summary';
-import type { MailboxReader } from '../../src/utils/ai/tools';
+import type { ChatSource, MailboxReader } from '../../src/utils/ai/tools';
 import { calendarDraft, takeCalendarDraft } from '../../src/stores/calendarDraft';
 
 const ADA = 'ada@example.com';
@@ -117,6 +117,39 @@ describe('summarizing a conversation', () => {
       ],
       needs: [],
     });
+  });
+
+  it('reads points written as plain strings with their refs inside', () => {
+    const sources: Record<number, ChatSource> = {
+      1: { ref: 1, id: 'm1' } as ChatSource,
+      3: { ref: 3, id: 'm3' } as ChatSource,
+    };
+    // The shape qwen4:35b-a3b gave for a real thread.
+    const answer =
+      '{"points":["Priya needs the signed contract by Friday, Dec 26; total is $14,200 [1].",' +
+      '"Priya confirmed onboarding ($1,200) is included [1, 3]."],' +
+      '"needs":[{"text":"Send the signed contract","due":"2026-12-26"}]}';
+    const summary = parseSummary(answer, (ref) => sources[ref]);
+    expect(summary.points).toEqual([
+      {
+        text: 'Priya needs the signed contract by Friday, Dec 26; total is $14,200.',
+        sources: [sources[1]],
+      },
+      {
+        text: 'Priya confirmed onboarding ($1,200) is included.',
+        sources: [sources[1], sources[3]],
+      },
+    ]);
+    expect(summary.needs).toEqual([{ text: 'Send the signed contract', due: '2026-12-26' }]);
+  });
+
+  it('asks for dates without a year as the next one, with no fixed date in the example', async () => {
+    forgetSummaries();
+    const fetch = answer('{"points":[{"text":"Sam proposes a venue.","refs":[1]}],"needs":[]}');
+    await summarizeThread({ account: ADA, id: 'm2', endpoint, reader, options: { fetch } });
+    const [, user] = sent(fetch);
+    expect(user.content).toContain('next one on or after today');
+    expect(user.content).not.toMatch(/"due":"\d{4}-/);
   });
 
   it('sends nothing for a message that is not stored on this device', async () => {
