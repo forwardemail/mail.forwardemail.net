@@ -1468,6 +1468,14 @@
         "importCalendar": "カレンダーをインポート"
       },
       "calendars": "カレンダー",
+      "views": {
+        "label": "カレンダーの表示",
+        "day": "日",
+        "week": "週",
+        "month": "月",
+        "previousMonth": "前の月",
+        "nextMonth": "次の月"
+      },
       "createCalendar": "カレンダーを作成",
       "filePickerFailed": "ファイル選択を開けませんでした（現在対応中の macOS の既知の問題です）。",
       "loading": "カレンダーを読み込み中...",

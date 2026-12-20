@@ -516,3 +516,14 @@ input.opacity-0 {
   min-width: 0;
   color: var(--foreground, #e2e8f0);
 }
+
+/*
+ * Settings choice chips hide their radio with opacity and draw the pill
+ * around it. A character grid has no pill to draw, so show the radio itself
+ * and let the chip read as a plain labelled radio.
+ */
+.choice-chip-input {
+  position: static !important;
+  opacity: 1 !important;
+  appearance: auto !important;
+}

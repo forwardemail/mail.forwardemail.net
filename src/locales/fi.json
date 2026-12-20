@@ -1468,6 +1468,14 @@
         "importCalendar": "Tuo kalenteri"
       },
       "calendars": "Kalenterit",
+      "views": {
+        "label": "Kalenterinäkymä",
+        "day": "Päivä",
+        "week": "Viikko",
+        "month": "Kuukausi",
+        "previousMonth": "Edellinen kuukausi",
+        "nextMonth": "Seuraava kuukausi"
+      },
       "createCalendar": "Luo kalenteri",
       "filePickerFailed": "Tiedostonvalitsinta ei voitu avata (tunnettu macOS-ongelma, jonka parissa työskentelemme).",
       "loading": "Ladataan kalenteria...",

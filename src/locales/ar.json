@@ -1468,6 +1468,14 @@
         "importCalendar": "استيراد تقويم"
       },
       "calendars": "التقاويم",
+      "views": {
+        "label": "عرض التقويم",
+        "day": "يوم",
+        "week": "أسبوع",
+        "month": "شهر",
+        "previousMonth": "الشهر السابق",
+        "nextMonth": "الشهر التالي"
+      },
       "createCalendar": "إنشاء تقويم",
       "filePickerFailed": "تعذّر فتح منتقي الملفات (مشكلة معروفة في macOS نعمل على حلها).",
       "loading": "جارٍ تحميل التقويم...",

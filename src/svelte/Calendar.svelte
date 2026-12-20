@@ -5,6 +5,7 @@
   import { get, type Readable, type Unsubscriber } from 'svelte/store';
   import { calendarDraft, takeCalendarDraft } from '../stores/calendarDraft';
   import { downloadFile } from '../utils/download';
+  import { toDateKey } from '../utils/mini-month';
   import { pickFiles } from '../utils/file-picker';
   import { openNativePicker } from '../utils/native-picker';
   import { ScheduleXCalendar } from '@schedule-x/svelte';
@@ -76,6 +77,8 @@
   import { Textarea } from '$lib/components/ui/textarea';
   import { Label } from '$lib/components/ui/label';
   import { Checkbox } from '$lib/components/ui/checkbox';
+  import { ChoiceChips } from '$lib/components/ui/choice-chips';
+  import MiniMonth from './components/MiniMonth.svelte';
   import * as Dialog from '$lib/components/ui/dialog';
   import * as Alert from '$lib/components/ui/alert';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
@@ -204,6 +207,18 @@
     (cal as Record<string, unknown>)?.uid ||
     '';
   const isMobile = $derived(viewportWidth <= MOBILE_BREAKPOINT);
+  // The left sidebar (new event, month grid, calendars) needs the width of a
+  // laptop. Narrower desktops keep the calendars dropdown in the header.
+  const SIDEBAR_MIN_WIDTH = 1024;
+  const showSidebar = $derived(viewportWidth >= SIDEBAR_MIN_WIDTH);
+  // On desktop and web the view is picked with chips above the calendar.
+  // Phones keep Schedule-X's own menu, which offers only the small views.
+  const showViewChips = $derived(!isMobile);
+  // What Schedule-X is showing, mirrored from onRangeUpdate so the chips and
+  // the month grid follow it however it moved.
+  let scheduleView = $state('');
+  let scheduleSelectedDay = $state(new Date());
+  let scheduleRange = $state<{ start: Date; end: Date } | null>(null);
   // Where the Tasks page does not fit (main.ts sends /tasks here), the tasks
   // tab shows the same tasks in one column.
   const compactTasks = $derived(
@@ -2001,9 +2016,53 @@
     const end = new Date(String(range?.end || '').replace(' ', 'T'));
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return;
     viewedRange = { start, end };
+    syncScheduleState({ start, end });
     const next = getRecurrenceWindow();
     if (`${next.start.getTime()}:${next.end.getTime()}` === expandedWindowKey) return;
     applySelectedEvents();
+  };
+
+  const getScheduleApp = () =>
+    (calendarInstance as unknown as { $app?: Record<string, unknown> })?.$app;
+
+  const syncScheduleState = (range?: { start: Date; end: Date }) => {
+    if (range) scheduleRange = range;
+    const view = getCurrentScheduleXView();
+    if (view) scheduleView = view;
+    const datePickerState = getScheduleApp()?.datePickerState as
+      { selectedDate?: { value?: string } } | undefined;
+    const picked = toDate(datePickerState?.selectedDate?.value);
+    if (picked) scheduleSelectedDay = picked;
+  };
+
+  // The chips name the wide views. On a phone the month is month-agenda,
+  // which is still the month chip.
+  const scheduleViewChip = $derived(scheduleView === 'month-agenda' ? 'month-grid' : scheduleView);
+
+  const setScheduleView = (view: string) => {
+    const app = getScheduleApp();
+    const calendarState = app?.calendarState as
+      { setView?: (view: string, date: string) => void } | undefined;
+    const datePickerState = app?.datePickerState as
+      { selectedDate?: { value?: string } } | undefined;
+    const date = datePickerState?.selectedDate?.value || toDateKey(scheduleSelectedDay);
+    calendarState?.setView?.(view, date);
+    scheduleView = view;
+  };
+
+  const goToScheduleDate = (date: Date) => {
+    const app = getScheduleApp();
+    const datePickerState = app?.datePickerState as
+      { selectedDate?: { value: string } } | undefined;
+    const calendarState = app?.calendarState as { setRange?: (date: string) => void } | undefined;
+    const key = toDateKey(date);
+    // Same path as the arrows: the date picker's effect moves the range.
+    if (datePickerState?.selectedDate) {
+      datePickerState.selectedDate.value = key;
+    } else {
+      calendarState?.setRange?.(key);
+    }
+    scheduleSelectedDay = date;
   };
 
   const applySelectedEvents = () => {
@@ -2791,6 +2850,8 @@
             },
           });
           calendarCreated = true;
+          scheduleView = resolveDefaultView() as string;
+          scheduleSelectedDay = new Date();
         } catch (err) {
           console.error('Failed to create calendar:', err);
           calendarInstance = null;
@@ -4898,7 +4959,7 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
-        {#if !isMobile && calendars.length > 0}
+        {#if !isMobile && !showSidebar && calendars.length > 0}
           <DropdownMenu.Root bind:open={filterMenuOpen}>
             <DropdownMenu.Trigger>
               {#snippet child({ props })}
@@ -5043,89 +5104,194 @@
       >
         {$t('nav.tasks')}
       </button>
+      {#if showViewChips && currentSection === 'calendar' && calendarInstance}
+        <ChoiceChips
+          name="calendar-view"
+          label={$t('ui.calendar.views.label')}
+          class="ml-auto pb-1"
+          value={scheduleViewChip}
+          onchange={setScheduleView}
+          options={[
+            { value: 'day', label: $t('ui.calendar.views.day') },
+            { value: 'week', label: $t('ui.calendar.views.week') },
+            { value: 'month-grid', label: $t('ui.calendar.views.month') },
+          ].map((option) => ({
+            ...option,
+            attrs: { 'data-testid': `calendar-view-${option.value}` },
+          }))}
+        />
+      {/if}
     </div>
 
-    <div
-      class="calendar-content fe-mobile-page-scroll fe-above-footer flex-1 flex flex-col p-4 min-h-0"
-    >
-      {#if currentSection === 'tasks' && compactTasks}
-        <TasksCompact active={isActive} {navigate} {toasts} />
-      {:else if loading}
-        <div class="flex items-center justify-center h-64 text-muted-foreground">
-          {$t('ui.calendar.loading')}
-        </div>
-      {:else if currentSection === 'tasks'}
-        <div class="flex items-center justify-between gap-2 pb-3 shrink-0">
-          <Select.Root
-            type="single"
-            value={$tasksSort}
-            onValueChange={(v) => handleTaskSortChange(v)}
-          >
-            <Select.Trigger class="h-8 w-[180px] text-xs" aria-label={$t('ui.tasks.sortLabel')}>
-              <span class="truncate">{$t('ui.tasks.sortValue', { label: taskSortLabel })}</span>
-            </Select.Trigger>
-            <Select.Content>
-              {#each TASK_SORT_OPTIONS as opt}
-                <Select.Item value={opt.value}>{opt.label}</Select.Item>
-              {/each}
-            </Select.Content>
-          </Select.Root>
+    <div class="flex flex-1 min-h-0">
+      {#if showSidebar && currentSection === 'calendar'}
+        <aside class="calendar-sidebar" data-testid="calendar-sidebar">
           <Button
-            size="sm"
-            variant="outline"
-            onclick={() => openNewTask(new Date())}
+            class="calendar-sidebar-new w-full gap-2"
+            data-testid="calendar-sidebar-new-event"
             disabled={!activeCalendar()}
+            onclick={() => openNewEvent(new Date())}
           >
-            <Plus class="h-4 w-4 mr-1" />
-            {$t('ui.tasks.newTask')}
+            <Plus class="h-4 w-4" />
+            <span>{$t('ui.calendar.menu.newEvent')}</span>
           </Button>
-        </div>
-        <div
-          class="fe-mobile-page-scroll fe-above-footer flex-1 overflow-y-auto"
-          data-testid="tasks-list"
-        >
-          <TasksList
-            tasks={tasksList as Record[]}
-            onSelect={(task) => openEditEvent(task)}
-            onToggleComplete={(task) => setTaskCompletion(task, !isCompletedTask(task))}
-            {resolveTaskColor}
-            isCompleted={(task) => isCompletedTask(task)}
+
+          <MiniMonth
+            selected={scheduleSelectedDay}
+            rangeStart={scheduleView === 'day' ? null : scheduleRange?.start}
+            rangeEnd={scheduleView === 'day' ? null : scheduleRange?.end}
+            firstDayOfWeek={$startWeekOnSunday ? 0 : 1}
+            locale={i18n.getShortFormattingLocale() || 'en-US'}
+            previousLabel={$t('ui.calendar.views.previousMonth')}
+            nextLabel={$t('ui.calendar.views.nextMonth')}
+            onSelect={goToScheduleDate}
           />
-        </div>
-      {:else if calendarInstance}
-        <div
-          class="sx-wrapper"
-          class:is-dark={calendarIsDark}
-          data-testid="calendar-ready"
-          ontouchstart={onCalendarTouchStart}
-          ontouchmove={onCalendarTouchMove}
-          ontouchend={onCalendarTouchEnd}
-          ontouchcancel={onCalendarTouchCancel}
-        >
-          <ScheduleXCalendar calendarApp={calendarInstance} />
-        </div>
-      {:else if calendarsLoaded && !calendars.length}
-        <div class="flex flex-col items-center justify-center h-64 text-muted-foreground gap-3">
-          <CalendarIcon class="h-10 w-10 opacity-50" />
-          <p class="text-sm">{$t('ui.calendar.empty.title')}</p>
-          <p class="text-xs">
-            {$t('ui.calendar.empty.hint')}
-          </p>
-          <Button
-            variant="outline"
-            onclick={() => {
-              newCalendarModal = true;
-            }}
+
+          <div class="calendar-sidebar-heading">
+            <span>{$t('ui.calendar.calendars')}</span>
+            <button
+              type="button"
+              aria-label={$t('ui.calendar.createCalendar')}
+              data-tooltip={$t('ui.calendar.createCalendar')}
+              data-tooltip-position="left"
+              data-testid="calendar-sidebar-new-calendar"
+              onclick={() => (newCalendarModal = true)}
+            >
+              <Plus class="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <ul
+            class="calendar-sidebar-list"
+            aria-label={$t('ui.calendar.calendars')}
+            data-testid="calendar-sidebar-calendars"
           >
-            <Plus class="mr-2 h-4 w-4" />
-            {$t('ui.calendar.createCalendar')}
-          </Button>
-        </div>
-      {:else}
-        <div class="flex items-center justify-center h-64 text-muted-foreground">
-          {$t('ui.calendar.initializing')}
-        </div>
+            {#each calendars as cal, index}
+              {@const calId = getCalendarId(cal) as string}
+              {#if calId}
+                {@const checked = selectedCalendarIds.includes(calId)}
+                {@const color = resolveCalendarColor(cal, index)}
+                <li>
+                  <button
+                    type="button"
+                    class="calendar-sidebar-item"
+                    role="checkbox"
+                    aria-checked={checked}
+                    onclick={() => toggleCalendarSelection(calId)}
+                  >
+                    <span
+                      class="calendar-sidebar-check"
+                      style={checked
+                        ? `background:${color};border-color:${color}`
+                        : `border-color:${color}`}
+                      aria-hidden="true"
+                    >
+                      {#if checked}
+                        <Check class="size-3" strokeWidth={3.5} />
+                      {/if}
+                    </span>
+                    <span class="truncate">{getCalendarLabel(cal)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="calendar-sidebar-delete"
+                    aria-label={$t('ui.calendar.deleteCalendarNamed', {
+                      name: getCalendarLabel(cal),
+                    })}
+                    data-tooltip={$t('ui.calendar.deleteCalendar.confirm')}
+                    data-tooltip-position="left"
+                    onclick={() => openDeleteCalendarModal(calId)}
+                  >
+                    <Trash2 class="h-3.5 w-3.5" />
+                  </button>
+                </li>
+              {/if}
+            {/each}
+          </ul>
+        </aside>
       {/if}
+      <div
+        class="calendar-content fe-mobile-page-scroll fe-above-footer flex-1 flex flex-col p-4 min-h-0 min-w-0"
+      >
+        {#if currentSection === 'tasks' && compactTasks}
+          <TasksCompact active={isActive} {navigate} {toasts} />
+        {:else if loading}
+          <div class="flex items-center justify-center h-64 text-muted-foreground">
+            {$t('ui.calendar.loading')}
+          </div>
+        {:else if currentSection === 'tasks'}
+          <div class="flex items-center justify-between gap-2 pb-3 shrink-0">
+            <Select.Root
+              type="single"
+              value={$tasksSort}
+              onValueChange={(v) => handleTaskSortChange(v)}
+            >
+              <Select.Trigger class="h-8 w-[180px] text-xs" aria-label={$t('ui.tasks.sortLabel')}>
+                <span class="truncate">{$t('ui.tasks.sortValue', { label: taskSortLabel })}</span>
+              </Select.Trigger>
+              <Select.Content>
+                {#each TASK_SORT_OPTIONS as opt}
+                  <Select.Item value={opt.value}>{opt.label}</Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
+            <Button
+              size="sm"
+              variant="outline"
+              onclick={() => openNewTask(new Date())}
+              disabled={!activeCalendar()}
+            >
+              <Plus class="h-4 w-4 mr-1" />
+              {$t('ui.tasks.newTask')}
+            </Button>
+          </div>
+          <div
+            class="fe-mobile-page-scroll fe-above-footer flex-1 overflow-y-auto"
+            data-testid="tasks-list"
+          >
+            <TasksList
+              tasks={tasksList as Record[]}
+              onSelect={(task) => openEditEvent(task)}
+              onToggleComplete={(task) => setTaskCompletion(task, !isCompletedTask(task))}
+              {resolveTaskColor}
+              isCompleted={(task) => isCompletedTask(task)}
+            />
+          </div>
+        {:else if calendarInstance}
+          <div
+            class="sx-wrapper"
+            class:is-dark={calendarIsDark}
+            class:hide-view-selection={showViewChips}
+            data-testid="calendar-ready"
+            ontouchstart={onCalendarTouchStart}
+            ontouchmove={onCalendarTouchMove}
+            ontouchend={onCalendarTouchEnd}
+            ontouchcancel={onCalendarTouchCancel}
+          >
+            <ScheduleXCalendar calendarApp={calendarInstance} />
+          </div>
+        {:else if calendarsLoaded && !calendars.length}
+          <div class="flex flex-col items-center justify-center h-64 text-muted-foreground gap-3">
+            <CalendarIcon class="h-10 w-10 opacity-50" />
+            <p class="text-sm">{$t('ui.calendar.empty.title')}</p>
+            <p class="text-xs">
+              {$t('ui.calendar.empty.hint')}
+            </p>
+            <Button
+              variant="outline"
+              onclick={() => {
+                newCalendarModal = true;
+              }}
+            >
+              <Plus class="mr-2 h-4 w-4" />
+              {$t('ui.calendar.createCalendar')}
+            </Button>
+          </div>
+        {:else}
+          <div class="flex items-center justify-center h-64 text-muted-foreground">
+            {$t('ui.calendar.initializing')}
+          </div>
+        {/if}
+      </div>
     </div>
     <!-- Keeps the line above the home indicator in the installed web app on
          iPhone and iPad; the native apps inset the web view, so this adds 0 there. -->
@@ -6675,6 +6841,125 @@
   }
 
   /* Fix view selector dropdown z-index - needs to be above sticky headers */
+  /* Left sidebar: new event, month grid, calendars. Rows follow the mailbox
+   * sidebar's labels so the two pages read as one app. */
+  .calendar-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 248px;
+    flex: none;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 8px;
+    border-right: 1px solid var(--border-default, var(--color-border));
+    background: var(--lp-sidebar, var(--surface-sunken, transparent));
+  }
+
+  .calendar-sidebar :global(.calendar-sidebar-new) {
+    height: 34px;
+    border-radius: 8px;
+    margin: 0 4px;
+    width: calc(100% - 8px);
+  }
+
+  .calendar-sidebar-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 26px;
+    padding: 0 4px 0 10px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--fg-secondary, inherit);
+  }
+
+  .calendar-sidebar-heading button {
+    width: 22px;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    color: var(--fg-secondary, inherit);
+  }
+
+  .calendar-sidebar-heading button:hover,
+  .calendar-sidebar-delete:hover {
+    background: var(--lp-hover, color-mix(in srgb, currentColor 6%, transparent));
+    color: var(--fg-primary, inherit);
+  }
+
+  .calendar-sidebar-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: -8px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .calendar-sidebar-list li {
+    position: relative;
+    border-radius: var(--lp-radius-control, 7px);
+  }
+
+  .calendar-sidebar-list li:hover {
+    background: var(--lp-hover, color-mix(in srgb, currentColor 6%, transparent));
+  }
+
+  .calendar-sidebar-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 32px;
+    padding: 5px 34px 5px 10px;
+    border-radius: var(--lp-radius-control, 7px);
+    font-size: var(--text-sm);
+    text-align: left;
+  }
+
+  .calendar-sidebar-item:focus-visible,
+  .calendar-sidebar-delete:focus-visible {
+    outline: 2px solid var(--action-primary-bg, currentColor);
+    outline-offset: -2px;
+  }
+
+  /* A checkbox in the calendar's own colour, in the 16px slot a folder icon
+   * takes in the mailbox sidebar. */
+  .calendar-sidebar-check {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    margin: 0 1px;
+    border: 2px solid;
+    border-radius: 4px;
+    color: #fff;
+  }
+
+  .calendar-sidebar-delete {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 22px;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    color: var(--fg-secondary, inherit);
+    opacity: 0;
+  }
+
+  .calendar-sidebar-list li:hover .calendar-sidebar-delete,
+  .calendar-sidebar-delete:focus-visible {
+    opacity: 1;
+  }
+
   .sx-wrapper :global(.sx__view-selection) {
     z-index: 100 !important;
     position: relative;
@@ -6687,6 +6972,11 @@
     right: 0;
     border-radius: 0.375rem;
     box-shadow: var(--elev-2);
+  }
+
+  /* Desktop and web pick the view with the chips above the calendar. */
+  .sx-wrapper.hide-view-selection :global(.sx__view-selection.sx__view-selection) {
+    display: none;
   }
 
   .sx-wrapper :global(.sx__range-heading),

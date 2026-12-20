@@ -1468,6 +1468,14 @@
         "importCalendar": "Impor Kalender"
       },
       "calendars": "Kalender",
+      "views": {
+        "label": "Tampilan kalender",
+        "day": "Hari",
+        "week": "Minggu",
+        "month": "Bulan",
+        "previousMonth": "Bulan sebelumnya",
+        "nextMonth": "Bulan berikutnya"
+      },
       "createCalendar": "Buat Kalender",
       "filePickerFailed": "Tidak dapat membuka pemilih file (masalah macOS yang diketahui dan sedang kami tangani).",
       "loading": "Memuat kalender...",

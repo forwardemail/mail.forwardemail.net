@@ -1468,6 +1468,14 @@
         "importCalendar": "Importera kalender"
       },
       "calendars": "Kalendrar",
+      "views": {
+        "label": "Kalendervy",
+        "day": "Dag",
+        "week": "Vecka",
+        "month": "Månad",
+        "previousMonth": "Föregående månad",
+        "nextMonth": "Nästa månad"
+      },
       "createCalendar": "Skapa kalender",
       "filePickerFailed": "Det gick inte att öppna filväljaren (ett känt macOS-problem som vi arbetar på).",
       "loading": "Läser in kalender...",

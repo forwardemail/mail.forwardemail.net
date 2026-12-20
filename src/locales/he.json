@@ -1468,6 +1468,14 @@
         "importCalendar": "ייבוא לוח שנה"
       },
       "calendars": "לוחות שנה",
+      "views": {
+        "label": "תצוגת לוח שנה",
+        "day": "יום",
+        "week": "שבוע",
+        "month": "חודש",
+        "previousMonth": "החודש הקודם",
+        "nextMonth": "החודש הבא"
+      },
       "createCalendar": "צור לוח שנה",
       "filePickerFailed": "לא ניתן היה לפתוח את בורר הקבצים (בעיה ידועה ב-macOS שאנחנו עובדים על פתרונה).",
       "loading": "טוען את לוח השנה...",

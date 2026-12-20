@@ -1468,6 +1468,14 @@
         "importCalendar": "导入日历"
       },
       "calendars": "日历",
+      "views": {
+        "label": "日历视图",
+        "day": "日",
+        "week": "周",
+        "month": "月",
+        "previousMonth": "上个月",
+        "nextMonth": "下个月"
+      },
       "createCalendar": "创建日历",
       "filePickerFailed": "无法打开文件选择器（我们正在处理的已知 macOS 问题）。",
       "loading": "正在加载日历...",

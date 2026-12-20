@@ -40,6 +40,7 @@
   import { Textarea } from '$lib/components/ui/textarea';
   import { Label } from '$lib/components/ui/label';
   import { Checkbox } from '$lib/components/ui/checkbox';
+  import { ChoiceChips } from '$lib/components/ui/choice-chips';
   import * as Card from '$lib/components/ui/card';
   import MailTransferCard from './components/MailTransferCard.svelte';
   import * as Alert from '$lib/components/ui/alert';
@@ -2952,41 +2953,17 @@
             <Card.Title>{$t('settingsNav.theme')}</Card.Title>
           </Card.Header>
           <Card.Content class="space-y-3">
-            <div class="flex flex-wrap gap-4">
-              <label class="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="theme"
-                  value="system"
-                  bind:group={theme}
-                  onchange={saveTheme}
-                  class="accent-primary"
-                />
-                <span>{$t('settingsNav.themeAuto')}</span>
-              </label>
-              <label class="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="theme"
-                  value="light"
-                  bind:group={theme}
-                  onchange={saveTheme}
-                  class="accent-primary"
-                />
-                <span>{$t('settingsNav.themeLight')}</span>
-              </label>
-              <label class="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="theme"
-                  value="dark"
-                  bind:group={theme}
-                  onchange={saveTheme}
-                  class="accent-primary"
-                />
-                <span>{$t('settingsNav.themeDark')}</span>
-              </label>
-            </div>
+            <ChoiceChips
+              name="theme"
+              label={$t('settingsNav.theme')}
+              bind:value={theme}
+              onchange={saveTheme}
+              options={[
+                { value: 'system', label: $t('settingsNav.themeAuto') },
+                { value: 'light', label: $t('settingsNav.themeLight') },
+                { value: 'dark', label: $t('settingsNav.themeDark') },
+              ]}
+            />
           </Card.Content>
         </Card.Root>
 
@@ -2995,22 +2972,22 @@
             <Card.Title>{$t('settingsNav.layout')}</Card.Title>
           </Card.Header>
           <Card.Content class="space-y-3">
-            <div class="flex flex-col gap-2">
-              {#each [['full', Maximize], ['classic', PanelRight], ['horizontal', PanelBottom]] as [mode, Icon] (mode)}
-                <label class="flex items-center gap-2" data-layout-option={mode}>
-                  <input
-                    type="radio"
-                    name="layout"
-                    value={mode}
-                    bind:group={layoutModeChoice}
-                    onchange={saveLayoutMode}
-                    class="accent-primary"
-                  />
-                  <Icon class="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <span>{$t(`ui.settings.layout.${mode}`)}</span>
-                </label>
-              {/each}
-            </div>
+            <ChoiceChips
+              name="layout"
+              label={$t('settingsNav.layout')}
+              bind:value={layoutModeChoice}
+              onchange={saveLayoutMode}
+              options={[
+                ['full', Maximize],
+                ['classic', PanelRight],
+                ['horizontal', PanelBottom],
+              ].map(([mode, icon]) => ({
+                value: mode,
+                label: $t(`ui.settings.layout.${mode}`),
+                icon,
+                attrs: { 'data-layout-option': mode },
+              }))}
+            />
             <p class="text-sm text-muted-foreground">
               {$t('ui.settings.layout.help')}
               {$t('ui.settings.layout.helpHorizontal')}
@@ -3071,41 +3048,16 @@
             <Card.Title>{$t('ui.settings.density.title')}</Card.Title>
           </Card.Header>
           <Card.Content class="space-y-3">
-            <div class="flex flex-col gap-2">
-              <label class="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="density"
-                  value="compact"
-                  bind:group={listDensity}
-                  onchange={saveDensity}
-                  class="accent-primary"
-                />
-                <span>{$t('ui.settings.density.compact')}</span>
-              </label>
-              <label class="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="density"
-                  value="comfortable"
-                  bind:group={listDensity}
-                  onchange={saveDensity}
-                  class="accent-primary"
-                />
-                <span>{$t('ui.settings.density.comfortable')}</span>
-              </label>
-              <label class="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="density"
-                  value="power"
-                  bind:group={listDensity}
-                  onchange={saveDensity}
-                  class="accent-primary"
-                />
-                <span>{$t('ui.settings.density.power')}</span>
-              </label>
-            </div>
+            <ChoiceChips
+              name="density"
+              label={$t('ui.settings.density.title')}
+              bind:value={listDensity}
+              onchange={saveDensity}
+              options={['compact', 'comfortable', 'power'].map((value) => ({
+                value,
+                label: $t(`ui.settings.density.${value}`),
+              }))}
+            />
             <p class="text-sm text-muted-foreground">
               {$t('ui.settings.density.help')}
             </p>

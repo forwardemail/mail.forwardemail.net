@@ -1468,6 +1468,14 @@
         "importCalendar": "Importa calendario"
       },
       "calendars": "Calendari",
+      "views": {
+        "label": "Vista calendario",
+        "day": "Giorno",
+        "week": "Settimana",
+        "month": "Mese",
+        "previousMonth": "Mese precedente",
+        "nextMonth": "Mese successivo"
+      },
       "createCalendar": "Crea calendario",
       "filePickerFailed": "Impossibile aprire il selettore dei file (un problema noto di macOS su cui stiamo lavorando).",
       "loading": "Caricamento del calendario...",

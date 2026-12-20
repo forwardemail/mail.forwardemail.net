@@ -955,8 +955,10 @@ describe('Large mailbox bootstrap timeout regressions', () => {
       path.resolve(__dirname, '../../src/svelte/Calendar.svelte'),
       'utf8',
     );
-    expect(calendarSrc).toMatch(/\{#if !isMobile && calendars\.length > 0\}/);
-    expect(calendarSrc).not.toMatch(/\{#if !isMobile && calendars\.length > 1\}/);
+    // Wide screens list the calendars in the sidebar instead, for any count.
+    expect(calendarSrc).toMatch(/\{#if !isMobile && !showSidebar && calendars\.length > 0\}/);
+    expect(calendarSrc).not.toMatch(/\{#if !isMobile[^}]*calendars\.length > 1\}/);
+    expect(calendarSrc).toMatch(/\{#each calendars as cal, index\}[\s\S]*calendar-sidebar-item/);
   });
 
   it('should keep the Create Calendar action reachable independently of calendar count', () => {

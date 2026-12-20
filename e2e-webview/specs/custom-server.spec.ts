@@ -501,9 +501,15 @@ describe.skipIf(!offersCustomServers())('an account on a custom IMAP server', ()
     await click(browser, '[data-testid="settings-header"] [aria-label="Back"]');
     await click(browser, 'button[aria-label="Calendar"]');
     await browser.$('[data-testid="calendar-ready"]').waitForExist({ timeout: 30_000 });
-    const filter = await browser.$('.calendar-filter');
-    await filter.click();
-    await waitForText(browser, '[role="menu"]', /Personal.*Work|Work.*Personal/);
+    // Wide windows list the calendars in the sidebar; narrower ones in the
+    // header's dropdown.
+    const calendarList = /Personal.*Work|Work.*Personal/;
+    if (await browser.$('[data-testid="calendar-sidebar-calendars"]').isExisting()) {
+      await waitForText(browser, '[data-testid="calendar-sidebar-calendars"]', calendarList);
+    } else {
+      await browser.$('.calendar-filter').click();
+      await waitForText(browser, '[role="menu"]', calendarList);
+    }
   });
 
   it('keeps tasks on the calendar server: adds one, ticks it off, and makes one from an email', async () => {

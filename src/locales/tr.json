@@ -1468,6 +1468,14 @@
         "importCalendar": "Takvimi İçe Aktar"
       },
       "calendars": "Takvimler",
+      "views": {
+        "label": "Takvim görünümü",
+        "day": "Gün",
+        "week": "Hafta",
+        "month": "Ay",
+        "previousMonth": "Önceki ay",
+        "nextMonth": "Sonraki ay"
+      },
       "createCalendar": "Takvim Oluştur",
       "filePickerFailed": "Dosya seçici açılamadı (üzerinde çalıştığımız bilinen bir macOS sorunu).",
       "loading": "Takvim yükleniyor...",

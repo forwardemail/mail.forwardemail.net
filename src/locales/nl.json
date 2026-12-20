@@ -1468,6 +1468,14 @@
         "importCalendar": "Agenda importeren"
       },
       "calendars": "Agenda's",
+      "views": {
+        "label": "Agendaweergave",
+        "day": "Dag",
+        "week": "Week",
+        "month": "Maand",
+        "previousMonth": "Vorige maand",
+        "nextMonth": "Volgende maand"
+      },
       "createCalendar": "Agenda aanmaken",
       "filePickerFailed": "Kon de bestandskiezer niet openen (een bekend macOS-probleem waaraan we werken).",
       "loading": "Agenda laden...",

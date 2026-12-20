@@ -1468,6 +1468,14 @@
         "importCalendar": "Naptár importálása"
       },
       "calendars": "Naptárak",
+      "views": {
+        "label": "Naptárnézet",
+        "day": "Nap",
+        "week": "Hét",
+        "month": "Hónap",
+        "previousMonth": "Előző hónap",
+        "nextMonth": "Következő hónap"
+      },
       "createCalendar": "Naptár létrehozása",
       "filePickerFailed": "A fájlválasztó nem nyitható meg (ismert macOS-hiba, dolgozunk rajta).",
       "loading": "Naptár betöltése...",

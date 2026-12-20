@@ -1468,6 +1468,14 @@
         "importCalendar": "Importér kalender"
       },
       "calendars": "Kalendere",
+      "views": {
+        "label": "Kalendervisning",
+        "day": "Dag",
+        "week": "Uge",
+        "month": "Måned",
+        "previousMonth": "Forrige måned",
+        "nextMonth": "Næste måned"
+      },
       "createCalendar": "Opret kalender",
       "filePickerFailed": "Filvælgeren kunne ikke åbnes (et kendt macOS-problem, som vi arbejder på).",
       "loading": "Indlæser kalender...",

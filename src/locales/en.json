@@ -1468,6 +1468,14 @@
         "importCalendar": "Import Calendar"
       },
       "calendars": "Calendars",
+      "views": {
+        "label": "Calendar view",
+        "day": "Day",
+        "week": "Week",
+        "month": "Month",
+        "previousMonth": "Previous month",
+        "nextMonth": "Next month"
+      },
       "createCalendar": "Create Calendar",
       "filePickerFailed": "Could not open the file picker (a known macOS issue we are working on).",
       "loading": "Loading calendar...",

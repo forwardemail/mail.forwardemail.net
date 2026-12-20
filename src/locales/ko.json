@@ -1468,6 +1468,14 @@
         "importCalendar": "캘린더 가져오기"
       },
       "calendars": "캘린더",
+      "views": {
+        "label": "캘린더 보기",
+        "day": "일",
+        "week": "주",
+        "month": "월",
+        "previousMonth": "이전 달",
+        "nextMonth": "다음 달"
+      },
       "createCalendar": "캘린더 만들기",
       "filePickerFailed": "파일 선택기를 열 수 없습니다(현재 해결 중인 macOS의 알려진 문제입니다).",
       "loading": "캘린더를 불러오는 중...",

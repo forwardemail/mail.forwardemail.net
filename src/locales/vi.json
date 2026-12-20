@@ -1468,6 +1468,14 @@
         "importCalendar": "Nhập lịch"
       },
       "calendars": "Lịch",
+      "views": {
+        "label": "Chế độ xem lịch",
+        "day": "Ngày",
+        "week": "Tuần",
+        "month": "Tháng",
+        "previousMonth": "Tháng trước",
+        "nextMonth": "Tháng sau"
+      },
       "createCalendar": "Tạo lịch",
       "filePickerFailed": "Không mở được bộ chọn tệp (lỗi macOS đã biết mà chúng tôi đang xử lý).",
       "loading": "Đang tải lịch...",

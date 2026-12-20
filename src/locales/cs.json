@@ -1468,6 +1468,14 @@
         "importCalendar": "Importovat kalendář"
       },
       "calendars": "Kalendáře",
+      "views": {
+        "label": "Zobrazení kalendáře",
+        "day": "Den",
+        "week": "Týden",
+        "month": "Měsíc",
+        "previousMonth": "Předchozí měsíc",
+        "nextMonth": "Další měsíc"
+      },
       "createCalendar": "Vytvořit kalendář",
       "filePickerFailed": "Nepodařilo se otevřít výběr souborů (známý problém v macOS, na kterém pracujeme).",
       "loading": "Načítání kalendáře...",
