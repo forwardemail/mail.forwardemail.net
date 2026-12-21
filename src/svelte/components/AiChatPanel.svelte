@@ -345,6 +345,8 @@
 
   // The page makes room: for a docked column, and at the bottom right corner
   // for the button, so nothing else is put on top of it (styles/ai-dock.css).
+  // The rail holds that corner with the assistant off too, so toasts and a
+  // floating composer stand beside it then as well.
   $effect(() => {
     const root = document.documentElement;
     if (docked) root.setAttribute('data-fe-ai-docked', canPush ? 'push' : 'over');
@@ -352,7 +354,7 @@
     root.style.setProperty('--fe-ai-dock-width', docked ? `${dockWidth}px` : '0px');
     root.style.setProperty(
       '--fe-ai-corner',
-      !enabled || !wide ? '0px' : $railButtons > 0 ? '56px' : floatingButton ? '60px' : '0px',
+      !wide ? '0px' : $railButtons > 0 ? '56px' : floatingButton ? '60px' : '0px',
     );
   });
 

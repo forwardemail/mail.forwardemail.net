@@ -1,14 +1,23 @@
 /**
- * A word after a refused password, for providers known to refuse the
- * account's normal password over IMAP.
+ * The large mail providers, known from the address domain alone.
  *
  * Most people with these addresses only find out from a failed sign-in that
- * an app password is needed. The provider is known from the address domain
- * alone, so nothing is looked up. This fills nothing in: the servers come
- * from the lookup (autoconfig.ts) or from the user.
+ * an app password is needed, so a refused password gets a word on what to
+ * use instead. Their mail servers are fixed and published, so the form is
+ * filled from here with nothing looked up (findMailSettings in
+ * autoconfig.ts). This is the one list of them on the app's side; the mail
+ * engine knows Google Workspace and Microsoft 365 by a custom domain's mail
+ * exchanger (known_provider in src-tauri/src/mail/autoconfig.rs).
  */
 
 import { mailText } from './mail-text';
+import type { MailSecurity } from './imap-account';
+
+export interface ServerPreset {
+  host: string;
+  port: number;
+  security: MailSecurity;
+}
 
 export interface MailProvider {
   id: string;
@@ -34,7 +43,19 @@ export interface MailProvider {
    * these in DNS, where they are otherwise looked up.
    */
   dav?: { calendar: string | null; contacts: string | null } | null;
+  /**
+   * Its IMAP and SMTP servers, as the provider's own help pages give them.
+   * Left out where they could not be checked there: those are looked up.
+   */
+  servers?: { imap: ServerPreset; smtp: ServerPreset };
 }
+
+const tls = (host: string, port: number): ServerPreset => ({ host, port, security: 'tls' });
+const starttls = (host: string, port: number): ServerPreset => ({
+  host,
+  port,
+  security: 'starttls',
+});
 
 export const PROVIDERS: MailProvider[] = [
   {
@@ -43,16 +64,33 @@ export const PROVIDERS: MailProvider[] = [
     domains: ['icloud.com', 'me.com', 'mac.com'],
     password: 'app',
     dav: { calendar: 'https://caldav.icloud.com', contacts: 'https://contacts.icloud.com' },
+    // support.apple.com/102525
+    servers: { imap: tls('imap.mail.me.com', 993), smtp: starttls('smtp.mail.me.com', 587) },
   },
   {
     id: 'yahoo',
     label: 'Yahoo Mail',
-    domains: ['yahoo.com', 'ymail.com', 'rocketmail.com'],
+    domains: [
+      'yahoo.com',
+      'ymail.com',
+      'rocketmail.com',
+      'yahoo.co.uk',
+      'yahoo.ca',
+      'yahoo.fr',
+      'yahoo.de',
+      'yahoo.it',
+      'yahoo.es',
+      'yahoo.com.au',
+      'yahoo.co.in',
+      'yahoo.com.br',
+    ],
     password: 'app',
     dav: {
       calendar: 'https://caldav.calendar.yahoo.com',
       contacts: 'https://carddav.address.yahoo.com',
     },
+    // help.yahoo.com/kb/SLN4075.html
+    servers: { imap: tls('imap.mail.yahoo.com', 993), smtp: tls('smtp.mail.yahoo.com', 465) },
   },
   { id: 'aol', label: 'AOL Mail', domains: ['aol.com', 'aim.com'], password: 'app' },
   {
@@ -61,6 +99,8 @@ export const PROVIDERS: MailProvider[] = [
     domains: ['fastmail.com', 'fastmail.fm'],
     password: 'app',
     dav: { calendar: 'https://caldav.fastmail.com', contacts: 'https://carddav.fastmail.com' },
+    // fastmail.com/help/articles/1500000278342
+    servers: { imap: tls('imap.fastmail.com', 993), smtp: tls('smtp.fastmail.com', 465) },
   },
   {
     id: 'zoho',
@@ -68,12 +108,26 @@ export const PROVIDERS: MailProvider[] = [
     domains: ['zoho.com', 'zohomail.com'],
     hosts: ['zoho.eu', 'zoho.in', 'zoho.com.au'],
     password: 'imap',
+    // help.zoho.com, "Server Settings for IMAP"
+    servers: { imap: tls('imap.zoho.com', 993), smtp: tls('smtp.zoho.com', 465) },
   },
+  // GMX has two services with servers of their own: gmx.net for Germany,
+  // Austria and Switzerland, gmx.com for everywhere else.
   {
     id: 'gmx',
     label: 'GMX',
-    domains: ['gmx.com', 'gmx.us', 'gmx.net', 'gmx.de', 'gmx.at', 'gmx.ch'],
+    domains: ['gmx.net', 'gmx.de', 'gmx.at', 'gmx.ch'],
     password: 'imap',
+    // hilfe.gmx.net/pop-imap/imap/imap-serverdaten.html
+    servers: { imap: tls('imap.gmx.net', 993), smtp: starttls('mail.gmx.net', 587) },
+  },
+  {
+    id: 'gmx-com',
+    label: 'GMX',
+    domains: ['gmx.com', 'gmx.us'],
+    password: 'imap',
+    // support.gmx.com/pop-imap/imap/server.html
+    servers: { imap: tls('imap.gmx.com', 993), smtp: starttls('mail.gmx.com', 587) },
   },
   {
     id: 'proton',
@@ -81,6 +135,12 @@ export const PROVIDERS: MailProvider[] = [
     domains: ['proton.me', 'protonmail.com', 'protonmail.ch', 'pm.me'],
     password: 'bridge',
     dav: null,
+    // Proton Mail Bridge on this computer, on its default ports
+    // (proton.me/support/port-already-occupied-error)
+    servers: {
+      imap: starttls('127.0.0.1', 1143),
+      smtp: starttls('127.0.0.1', 1025),
+    },
   },
   {
     id: 'google',
@@ -91,14 +151,42 @@ export const PROVIDERS: MailProvider[] = [
       calendar: null,
       contacts: 'https://www.googleapis.com/carddav/v1/principals/{email}/lists/default/',
     },
+    // Google Workspace Admin Help, "Set up Gmail with a third-party email
+    // client" (465 with SSL)
+    servers: { imap: tls('imap.gmail.com', 993), smtp: tls('smtp.gmail.com', 465) },
   },
   {
     id: 'microsoft',
     label: 'Outlook.com',
-    domains: ['outlook.com', 'hotmail.com', 'live.com', 'msn.com'],
+    domains: [
+      'outlook.com',
+      'hotmail.com',
+      'live.com',
+      'msn.com',
+      'hotmail.co.uk',
+      'hotmail.fr',
+      'hotmail.de',
+      'hotmail.it',
+      'hotmail.es',
+      'live.co.uk',
+      'live.fr',
+      'live.de',
+      'live.ca',
+      'outlook.fr',
+      'outlook.de',
+      'outlook.es',
+      'outlook.it',
+    ],
     hosts: ['office365.com'],
     password: 'oauth',
     dav: null,
+    // The servers its own sign-in page connects to (Exchange Online, "POP3
+    // and IMAP4 in Exchange Online"). Outlook.com's help page gives the same
+    // IMAP server.
+    servers: {
+      imap: tls('outlook.office365.com', 993),
+      smtp: starttls('smtp.office365.com', 587),
+    },
   },
 ];
 

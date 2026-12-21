@@ -45,25 +45,25 @@ GitHub Actions provides `GITHUB_TOKEN` automatically. Do not create it manually.
 
 ### Desktop signing and updater secrets
 
-| Name                                 | Type     | Required             | Purpose                                                                                                          |
-| ------------------------------------ | -------- | -------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `TAURI_SIGNING_PRIVATE_KEY`          | Secret   | Yes                  | Private key used to sign Tauri updater bundles and generate `.sig` files                                         |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Secret   | Yes                  | Password chosen when generating the updater private key                                                          |
-| `APPLE_CERTIFICATE`                  | Secret   | Yes for macOS rows   | Base64-encoded macOS `.p12` certificate for desktop code signing                                                 |
-| `APPLE_CERTIFICATE_PASSWORD`         | Secret   | Yes for macOS rows   | Password used when exporting the macOS `.p12`                                                                    |
-| `APPLE_SIGNING_IDENTITY`             | Secret   | Yes for macOS rows   | macOS signing identity string such as `Developer ID Application: ...`                                            |
-| `APPLE_ID`                           | Secret   | Yes for macOS rows   | Apple ID email used for notarization                                                                             |
-| `APPLE_PASSWORD`                     | Secret   | Yes for macOS rows   | App-specific password used for notarization                                                                      |
-| `APPLE_TEAM_ID`                      | Secret   | Yes for macOS rows   | Apple Developer Team ID used by desktop notarization and shared with iOS                                         |
-| `MACOS_PROVISIONING_PROFILE_BASE64`  | Secret   | For macOS push       | Base64 Developer ID provisioning profile granting Push Notifications; see docs/PUSH_NOTIFICATIONS.md             |
-| `MACOS_PUSH_REQUIRED`                | Variable | No                   | Set to `true` once the profile exists so a missing profile fails the macOS rows instead of shipping without push |
-| `ESIGNER_USERNAME`                   | Secret   | Yes for Windows rows | SSL.com account username (eSigner cloud signing)                                                                 |
-| `ESIGNER_PASSWORD`                   | Secret   | Yes for Windows rows | SSL.com account password                                                                                         |
-| `ESIGNER_CREDENTIAL_ID`              | Secret   | Yes for Windows rows | eSigner credential ID of the code-signing certificate                                                            |
-| `ESIGNER_TOTP_SECRET`                | Secret   | Yes for Windows rows | eSigner secret code shown with the certificate's QR code (not a 6-digit code, not the PIN)                       |
-| `WINDOWS_PUBLISHER`                  | Variable | No                   | Legal name on the certificate when it differs from `bundle.publisher` (`Forward Email LLC`)                      |
-| `WINDOWS_SIGN_NSIS_PLUGINS`          | Variable | No                   | Set to `false` to skip signing the NSIS plugin DLLs (saves 10 signings per release)                              |
-| `ALLOW_UNSIGNED_WINDOWS`             | Variable | No                   | Break-glass: `true` ships unsigned Windows installers when the eSigner secrets are missing                       |
+| Name                                 | Type     | Required             | Purpose                                                                                                                                                              |
+| ------------------------------------ | -------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TAURI_SIGNING_PRIVATE_KEY`          | Secret   | Yes                  | Signs the Tauri updater bundles (`.sig`, `latest.json`) and `SHA256SUMS.txt`, which the terminal client checks before it updates itself or downloads its mail engine |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Secret   | Yes                  | Password chosen when generating the updater private key                                                                                                              |
+| `APPLE_CERTIFICATE`                  | Secret   | Yes for macOS rows   | Base64-encoded macOS `.p12` certificate for desktop code signing                                                                                                     |
+| `APPLE_CERTIFICATE_PASSWORD`         | Secret   | Yes for macOS rows   | Password used when exporting the macOS `.p12`                                                                                                                        |
+| `APPLE_SIGNING_IDENTITY`             | Secret   | Yes for macOS rows   | macOS signing identity string such as `Developer ID Application: ...`                                                                                                |
+| `APPLE_ID`                           | Secret   | Yes for macOS rows   | Apple ID email used for notarization                                                                                                                                 |
+| `APPLE_PASSWORD`                     | Secret   | Yes for macOS rows   | App-specific password used for notarization                                                                                                                          |
+| `APPLE_TEAM_ID`                      | Secret   | Yes for macOS rows   | Apple Developer Team ID used by desktop notarization and shared with iOS                                                                                             |
+| `MACOS_PROVISIONING_PROFILE_BASE64`  | Secret   | For macOS push       | Base64 Developer ID provisioning profile granting Push Notifications; see docs/PUSH_NOTIFICATIONS.md                                                                 |
+| `MACOS_PUSH_REQUIRED`                | Variable | No                   | Set to `true` once the profile exists so a missing profile fails the macOS rows instead of shipping without push                                                     |
+| `ESIGNER_USERNAME`                   | Secret   | Yes for Windows rows | SSL.com account username (eSigner cloud signing)                                                                                                                     |
+| `ESIGNER_PASSWORD`                   | Secret   | Yes for Windows rows | SSL.com account password                                                                                                                                             |
+| `ESIGNER_CREDENTIAL_ID`              | Secret   | Yes for Windows rows | eSigner credential ID of the code-signing certificate                                                                                                                |
+| `ESIGNER_TOTP_SECRET`                | Secret   | Yes for Windows rows | eSigner secret code shown with the certificate's QR code (not a 6-digit code, not the PIN)                                                                           |
+| `WINDOWS_PUBLISHER`                  | Variable | No                   | Legal name on the certificate when it differs from `bundle.publisher` (`Forward Email LLC`)                                                                          |
+| `WINDOWS_SIGN_NSIS_PLUGINS`          | Variable | No                   | Set to `false` to skip signing the NSIS plugin DLLs (saves 10 signings per release)                                                                                  |
+| `ALLOW_UNSIGNED_WINDOWS`             | Variable | No                   | Break-glass: `true` ships unsigned Windows installers when the eSigner secrets are missing                                                                           |
 
 The updater signing key is required for normal production desktop releases. The workflow fails closed when `TAURI_SIGNING_PRIVATE_KEY` is absent unless the break-glass `ALLOW_NO_UPDATER=true` repository variable is set; that override intentionally omits updater artifacts and should not be left enabled. Every macOS release row also fails closed unless all six Apple signing and notarization secrets above are present, and every Windows row fails closed unless all four eSigner secrets are present (break-glass: `ALLOW_UNSIGNED_WINDOWS=true`).
 
@@ -87,7 +87,7 @@ The updater signing key is required for normal production desktop releases. The 
 
 ### Sign-in and extension build inputs
 
-Compiled into the desktop app by `release-desktop.yml`. Each one ends up readable inside the app, so they are variables, not secrets.
+Compiled into the desktop app by `release-desktop.yml`, and the sign-in ids also into the terminal client's mail engine (`forwardemail-engine`) by `release-cli.yml`. CI and test builds get none of them, so those builds offer no Google or Microsoft sign-in. Each one ends up readable inside the app, so they are variables, not secrets.
 
 | Name                            | Type                | Required    | Purpose                                                                                                        |
 | ------------------------------- | ------------------- | ----------- | -------------------------------------------------------------------------------------------------------------- |
@@ -169,7 +169,7 @@ Leave `ALLOW_NO_UPDATER` and `WEB_INSPECTOR` unset during normal operation; on i
 
 ### Tauri updater signing key
 
-The desktop auto-updater requires a Tauri signing keypair. Generate it once, commit only the public key to `src-tauri/tauri.conf.json`, and store the private key in GitHub.
+The desktop auto-updater and the terminal client's updates both rely on one Tauri signing keypair. Generate it once, commit only the public key, and store the private key in GitHub. The public key is committed in two places, which must change together when the key is rotated: `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` and `UPDATE_PUBLIC_KEY` in `src/cli/update.ts`.
 
 ```bash
 pnpm tauri signer generate -w ~/.tauri/forwardemail.key
@@ -460,7 +460,7 @@ The app uses IMAP, SMTP, CalDAV and CardDAV with the provider's own password or 
 **Google** (`FE_GOOGLE_OAUTH_CLIENT_ID`, `FE_GOOGLE_OAUTH_CLIENT_SECRET`)
 
 1. In the [Google Cloud Console](https://console.cloud.google.com/), create a project (or use Forward Email's). Open **APIs & Services → Library** and enable the **CalDAV API** and the **Google Contacts CardDAV API** (search for each by name, then **Enable**). Gmail's IMAP needs no API to be enabled.
-1. Open **APIs & Services → OAuth consent screen** (now **Google Auth Platform → Branding, Audience and Data Access**). Choose **External**, fill in the app name, support email, home page, privacy policy and terms links, and under **Data Access** add the scopes `openid`, `email`, `https://www.googleapis.com/auth/calendar` and `https://www.googleapis.com/auth/carddav`. The app does not ask for `https://mail.google.com/`: Gmail mail uses an app password.
+1. Open **APIs & Services → OAuth consent screen** (now **Google Auth Platform → Branding, Audience and Data Access**). Choose **External**, fill in the app name, support email, home page, privacy policy and terms links, and under **Data Access** add the scopes `openid`, `email`, `https://www.googleapis.com/auth/calendar` and `https://www.googleapis.com/auth/carddav`. New accounts are never asked for `https://mail.google.com/`: Gmail mail uses an app password. The one exception is an account added by an earlier version with a Google sign-in for mail, which asks for it again when it signs in again; leave the scope off the consent screen unless such accounts need to keep working, since it is a restricted scope.
 1. Open **APIs & Services → Credentials → Create credentials → OAuth client ID**, and choose the application type **Desktop app**. No redirect address is needed: desktop clients accept `http://127.0.0.1` on any port.
 1. Copy the **Client ID** into the variable `FE_GOOGLE_OAUTH_CLIENT_ID` and the **Client secret** into `FE_GOOGLE_OAUTH_CLIENT_SECRET`. Google requires the secret on every token request but documents that a desktop app cannot keep it secret; the sign-in is protected by PKCE and the loopback address instead.
 1. Until Google verifies the app, only the test users listed on the consent screen can sign in (up to 100). Calendar and CardDAV are sensitive scopes, which need Google's verification only, not the yearly security assessment a restricted scope such as `https://mail.google.com/` would.

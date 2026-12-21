@@ -2520,7 +2520,9 @@
         "starred": "مميّزة بنجمة",
         "notStarred": "غير مميّزة بنجمة",
         "repliedTo": "تم الرد عليها",
-        "hasAttachments": "تحتوي على مرفقات"
+        "hasAttachments": "تحتوي على مرفقات",
+        "taskOpen": "لها مهمة",
+        "taskDone": "المهمة منجزة"
       },
       "bottomSheet": {},
       "tabBar": {

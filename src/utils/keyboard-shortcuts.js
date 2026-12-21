@@ -887,7 +887,21 @@ export const keyboardShortcuts = new KeyboardShortcutManager();
 
 // Helper to show keyboard shortcuts help
 export function showKeyboardShortcutsHelp() {
-  const shortcuts = keyboardShortcuts.getShortcutsList();
+  // One row per action: Ctrl+N and Ctrl+M both start a message, and two rows
+  // both called "New message" read as a mistake. The row lists every key.
+  const shortcuts = [];
+  const byAction = new Map();
+  for (const shortcut of keyboardShortcuts.getShortcutsList()) {
+    const id = `${shortcut.action}\u0000${shortcut.label}`;
+    const row = byAction.get(id);
+    if (row) {
+      row.keys.push(shortcut.key);
+      continue;
+    }
+    const first = { ...shortcut, keys: [shortcut.key] };
+    byAction.set(id, first);
+    shortcuts.push(first);
+  }
 
   // Group by category, under its name in the interface language
   const names = {

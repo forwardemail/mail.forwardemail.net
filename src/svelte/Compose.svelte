@@ -5609,11 +5609,12 @@
 
   {#if minimizedDrafts.length}
     <!-- Beside an open message window, not under it: the docked drafts were
-         hidden behind the second message being written. -->
+         hidden behind the second message being written. The window stands
+         beside the app rail and a docked assistant, so the drafts do too. -->
     <div
       class="fe-minimized-drafts fixed bottom-4 right-4 z-40 flex flex-col gap-2"
       style={visible && !minimized && floating && isDesktopViewport()
-        ? `right: ${(compact ? 650 : 560) + 32}px`
+        ? `right: calc(${(compact ? 650 : 560) + 32}px + var(--fe-ai-corner, 0px) + var(--fe-ai-dock-width, 0px))`
         : undefined}
       data-testid="minimized-drafts"
     >

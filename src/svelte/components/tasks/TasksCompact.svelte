@@ -321,7 +321,7 @@
   </div>
 
   {#if view !== 'done'}
-    <form class="shrink-0 border-t border-border pt-3" onsubmit={add}>
+    <form class="fe-tasks-add shrink-0 border-t border-border pt-3" onsubmit={add}>
       {#if parsed.understood.length}
         <div class="flex flex-wrap gap-1 pb-2">
           {#each parsed.understood as chip (chip.kind)}

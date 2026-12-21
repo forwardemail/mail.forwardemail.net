@@ -2520,7 +2520,9 @@
         "starred": "Suivi",
         "notStarred": "Non suivi",
         "repliedTo": "Répondu",
-        "hasAttachments": "Avec pièces jointes"
+        "hasAttachments": "Avec pièces jointes",
+        "taskOpen": "A une tâche",
+        "taskDone": "Tâche terminée"
       },
       "bottomSheet": {},
       "tabBar": {

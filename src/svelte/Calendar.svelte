@@ -5370,8 +5370,9 @@
   </datalist>
 
   <Dialog.Root bind:open={newEventModal}>
+    <!-- The fields scroll; the title and Save stay on screen. -->
     <Dialog.Content
-      class="sm:max-w-[520px] overflow-x-hidden [&>*]:min-w-0"
+      class="fe-event-dialog sm:max-w-[520px] overflow-x-hidden [&>*]:min-w-0"
       onkeydown={handleModalKeydown}
     >
       <div class="sr-only" aria-live="polite" aria-atomic="true">{modalAnnouncement}</div>
@@ -5382,7 +5383,7 @@
             : $t('ui.calendar.modal.newEvent')}
         </Dialog.Title>
       </Dialog.Header>
-      <div class="space-y-4 py-4" bind:this={newEventModalRef}>
+      <div class="fe-event-dialog-body space-y-4 py-4" bind:this={newEventModalRef}>
         {#if calendars.length > 1}
           <div class="space-y-2">
             <Label>{$t('nav.calendar')}</Label>
@@ -5851,7 +5852,7 @@
   </Dialog.Root>
 
   <Dialog.Root bind:open={editEventModal}>
-    <Dialog.Content class="sm:max-w-[520px] overflow-x-hidden [&>*]:min-w-0">
+    <Dialog.Content class="fe-event-dialog sm:max-w-[520px] overflow-x-hidden [&>*]:min-w-0">
       <Dialog.Header>
         <Dialog.Title>
           {editEvent.componentType === 'VTODO'
@@ -5860,7 +5861,7 @@
         </Dialog.Title>
       </Dialog.Header>
 
-      <div class="space-y-4 py-4">
+      <div class="fe-event-dialog-body space-y-4 py-4">
         {#if isEditingRecurringEvent}
           <div
             class="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
@@ -6666,6 +6667,24 @@
 </Tooltip.Provider>
 
 <style>
+  /* The event dialogs: on a short window the fields scroll between the
+     title and the buttons, so Save is always on screen. */
+  :global(div.fe-event-dialog) {
+    display: flex;
+    flex-direction: column;
+  }
+  :global(div.fe-event-dialog > *) {
+    flex-shrink: 0;
+  }
+  :global(div.fe-event-dialog > .fe-event-dialog-body) {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    /* room for the fields' focus rings */
+    margin-inline: -0.25rem;
+    padding-inline: 0.25rem;
+  }
+
   .calendar-page {
     height: 100%;
     min-height: 0;
@@ -6817,6 +6836,10 @@
      the app's surface */
   .sx-wrapper.is-dark :global(.is-dark) {
     --sx-color-background: var(--surface-canvas) !important;
+    /* (and its lilac primary: today and the chosen day in the app's blue,
+       as in light mode and the sidebar's month) */
+    --sx-color-primary: var(--action-primary-bg) !important;
+    --sx-color-on-primary: var(--action-primary-fg) !important;
   }
 
   .sx-wrapper.is-dark {

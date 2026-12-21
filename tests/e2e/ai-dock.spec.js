@@ -1045,6 +1045,54 @@ test.describe('on a computer', () => {
     await expect(page.locator('.fe-minimized-drafts')).toHaveCount(0);
   });
 
+  test('in a narrow list Catch me up gives the folder name its room, in German too', async ({
+    page,
+  }, testInfo) => {
+    await enableAssistant(page, model);
+    await page.addInitScript(() => {
+      localStorage.setItem('webmail_language', 'de');
+      // (the reading pane beside the list)
+      localStorage.setItem('webmail_layout_mode', 'classic');
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await navigateToMailbox(page);
+    // The list beside an open message.
+    await selectMessageBySubject(page, 'Welcome to Webmail');
+    await waitForReaderToOpen(page, testInfo);
+    const button = page.getByTestId('ai-catch-up-button');
+    await expect(button).toBeVisible();
+    await expect(button).toHaveAccessibleName('Auf den Stand bringen');
+    // The whole folder name shows: "Posteingang", not "Postei…".
+    const title = page.getByTestId('list-title');
+    await expect(title).toContainText('Posteingang');
+    const cut = await title.evaluate((el) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let text = walker.nextNode();
+      while (text && !text.textContent.trim()) text = walker.nextNode();
+      const name = document.createRange();
+      name.selectNodeContents(text);
+      return name.getBoundingClientRect().right - el.getBoundingClientRect().right;
+    });
+    expect(cut).toBeLessThanOrEqual(0);
+  });
+
+  test("with Summarize in the reader's band, its buttons and folder stay on one row at 1280 px", async ({
+    page,
+  }, testInfo) => {
+    await enableAssistant(page, model);
+    // (the reading pane beside the list)
+    await page.addInitScript(() => localStorage.setItem('webmail_layout_mode', 'classic'));
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await navigateToMailbox(page);
+    await selectMessageBySubject(page, 'Welcome to Webmail');
+    await waitForReaderToOpen(page, testInfo);
+    await expect(page.getByTestId('reader-ai-summarize')).toBeVisible();
+    const reply = await boxOf(page.getByTestId('reader-header-reply'));
+    const folder = await boxOf(page.locator('.fe-reader .fe-reader-folder').first());
+    // Level with Reply, not wrapped under the buttons.
+    expect(Math.abs(folder.y + folder.height / 2 - (reply.y + reply.height / 2))).toBeLessThan(4);
+  });
+
   test('docked in a narrow window it lies over the right of the page; in a wider one the list header still fits', async ({
     page,
   }, testInfo) => {
@@ -1132,6 +1180,19 @@ test.describe('on a phone', () => {
     // The phone projects run only the specs their list names; a narrow
     // window on the desktop project draws the same layout.
     if (!isMobileProject(testInfo)) await page.setViewportSize({ width: 390, height: 800 });
+  });
+
+  test("the button stays clear of the tasks list's Add field", async ({ page }) => {
+    await enableAssistant(page, model);
+    await navigateToMailbox(page);
+    await page.goto('/calendar');
+    await page.getByRole('button', { name: 'Tasks', exact: true }).first().click();
+    const field = page.locator('.fe-tasks-add').getByTestId('tasks-quick-add');
+    await expect(field).toBeVisible({ timeout: 15_000 });
+    const add = await boxOf(field.locator('..'));
+    const button = await boxOf(launcher(page));
+    // Above the field, so its Add button is not under it.
+    expect(button.y + button.height).toBeLessThanOrEqual(add.y);
   });
 
   test('the button floats above the tab bar, and the panel is a sheet that minimises and comes back', async ({

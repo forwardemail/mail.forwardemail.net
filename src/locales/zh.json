@@ -2520,7 +2520,9 @@
         "starred": "已加星标",
         "notStarred": "未加星标",
         "repliedTo": "已回复",
-        "hasAttachments": "有附件"
+        "hasAttachments": "有附件",
+        "taskOpen": "有任务",
+        "taskDone": "任务已完成"
       },
       "bottomSheet": {},
       "tabBar": {

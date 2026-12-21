@@ -2520,7 +2520,9 @@
         "starred": "Destacado",
         "notStarred": "No destacado",
         "repliedTo": "Respondido",
-        "hasAttachments": "Tiene archivos adjuntos"
+        "hasAttachments": "Tiene archivos adjuntos",
+        "taskOpen": "Tiene una tarea",
+        "taskDone": "Tarea completada"
       },
       "bottomSheet": {},
       "tabBar": {

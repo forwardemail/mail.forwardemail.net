@@ -2520,7 +2520,9 @@
         "starred": "Stjernemerket",
         "notStarred": "Ikke stjernemerket",
         "repliedTo": "Besvart",
-        "hasAttachments": "Har vedlegg"
+        "hasAttachments": "Har vedlegg",
+        "taskOpen": "Har en oppgave",
+        "taskDone": "Oppgave utført"
       },
       "bottomSheet": {},
       "tabBar": {

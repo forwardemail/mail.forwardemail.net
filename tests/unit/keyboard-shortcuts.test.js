@@ -51,6 +51,16 @@ describe('keyboard shortcuts', () => {
     );
   });
 
+  it('lists an action with two keys once in the help, with both keys', async () => {
+    const { showKeyboardShortcutsHelp } = await import('../../src/utils/keyboard-shortcuts.js');
+    const rows = Object.values(showKeyboardShortcutsHelp()).flat();
+    const newMessage = rows.filter((shortcut) => shortcut.action === 'new-message');
+    expect(newMessage).toHaveLength(1);
+    expect(newMessage[0].keys).toHaveLength(2);
+    const labels = rows.map((shortcut) => `${shortcut.action} ${shortcut.label}`);
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
   it('lists the send key with the message shortcuts in the help', async () => {
     const { showKeyboardShortcutsHelp } = await import('../../src/utils/keyboard-shortcuts.js');
     const group = showKeyboardShortcutsHelp()['Common & Message'];

@@ -2520,7 +2520,9 @@
         "starred": "ติดดาวแล้ว",
         "notStarred": "ไม่ได้ติดดาว",
         "repliedTo": "ตอบกลับแล้ว",
-        "hasAttachments": "มีไฟล์แนบ"
+        "hasAttachments": "มีไฟล์แนบ",
+        "taskOpen": "มีงาน",
+        "taskDone": "งานเสร็จแล้ว"
       },
       "bottomSheet": {},
       "tabBar": {

@@ -2520,7 +2520,9 @@
         "starred": "Із зірочкою",
         "notStarred": "Без зірочки",
         "repliedTo": "Відповіли",
-        "hasAttachments": "Є вкладення"
+        "hasAttachments": "Є вкладення",
+        "taskOpen": "Є завдання",
+        "taskDone": "Завдання виконано"
       },
       "bottomSheet": {},
       "tabBar": {

@@ -2520,7 +2520,9 @@
         "starred": "별표 표시됨",
         "notStarred": "별표 없음",
         "repliedTo": "답장함",
-        "hasAttachments": "첨부파일 있음"
+        "hasAttachments": "첨부파일 있음",
+        "taskOpen": "할 일 있음",
+        "taskDone": "할 일 완료"
       },
       "bottomSheet": {},
       "tabBar": {

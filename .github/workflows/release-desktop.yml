@@ -231,12 +231,15 @@ jobs:
             echo "Updater signing key present for ${{ matrix.label }} — updater artifacts will be generated."
           fi
 
+      # (decided inside the step: a step's own env is not in the env
+      # context its `if` reads, so `if: env.TAURI_SIGNING_PRIVATE_KEY` never
+      # held there, and secrets cannot be read in an `if` at all)
       - name: Enable updater artifacts
-        if: env.TAURI_SIGNING_PRIVATE_KEY != ''
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         shell: node {0}
         run: |
+          if (!process.env.TAURI_SIGNING_PRIVATE_KEY) process.exit(0);
           const fs = require('fs');
           const conf = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8'));
           // pubkey is already committed in tauri.conf.json

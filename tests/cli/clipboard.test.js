@@ -501,6 +501,12 @@ describe.runIf(process.env.CI)('the system clipboard', () => {
   });
 
   it.runIf(process.platform === 'win32')('takes Unicode text through PowerShell', async () => {
+    // PowerShell's first start on a fresh runner can take longer than the
+    // client waits for it (it then falls back to clip.exe, as it should).
+    spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'exit'], {
+      windowsHide: true,
+      timeout: 120_000,
+    });
     await expect(copyHere()(TEXT)).resolves.toEqual({ program: 'PowerShell' });
     const pasted = spawnSync(
       'powershell.exe',

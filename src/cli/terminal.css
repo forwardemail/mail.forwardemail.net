@@ -292,6 +292,40 @@ input.opacity-0 {
 }
 
 /*
+ * The calendar fits a narrow terminal: it is as wide as the screen allows,
+ * not as wide as its header row, which wraps instead; a day of the month
+ * grid is as wide as its share of the row, and an event's title is cut to
+ * it. The Today button keeps its whole label.
+ */
+.sx__calendar,
+.sx__month-grid-day,
+.sx__month-grid-day__events,
+.sx__month-grid-event {
+  min-width: 0 !important;
+}
+.sx__month-grid-day,
+.sx__month-grid-event {
+  overflow: hidden;
+}
+.sx__calendar-header,
+.sx__calendar-header-content {
+  flex-wrap: wrap !important;
+  min-width: 0 !important;
+}
+.sx__today-button {
+  flex-shrink: 0 !important;
+}
+.sx__month-grid-day__header,
+.sx__month-grid-day__header-day-name,
+.sx__month-grid-day__header-date,
+.sx__month-grid-event {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+
+/*
  * A toast is sized to its content, and TermDOM spreads its justify-between
  * row over the whole screen width instead, which put the close button far
  * off to the right. Packed to the start, it sits after the message.

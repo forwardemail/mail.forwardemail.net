@@ -209,6 +209,17 @@ test.describe('Layout preview — on', () => {
     await expect(page.getByTestId('account-rail-menu')).toBeVisible();
   });
 
+  test('a notice stands beside the app rail, not over its buttons', async ({ page }) => {
+    // (the assistant is off: the rail holds the corner all the same)
+    await page.locator('[data-testid="message-row"]:visible').first().click();
+    await page.keyboard.press('e');
+    const notice = page.getByTestId('toast').last();
+    await expect(notice).toBeVisible();
+    const box = await notice.boundingBox();
+    const rail = await page.getByTestId('app-rail').boundingBox();
+    expect(box.x + box.width).toBeLessThanOrEqual(rail.x);
+  });
+
   test('the theme switch sits at the foot of the app rail', async ({ page }) => {
     const theme = page.getByTestId('app-rail-theme');
     await expect(theme).toBeInViewport({ ratio: 1 });

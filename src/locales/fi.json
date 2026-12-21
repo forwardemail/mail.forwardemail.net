@@ -2520,7 +2520,9 @@
         "starred": "Tähdellä merkitty",
         "notStarred": "Ei tähdellä merkitty",
         "repliedTo": "Vastattu",
-        "hasAttachments": "Sisältää liitteitä"
+        "hasAttachments": "Sisältää liitteitä",
+        "taskOpen": "Tehtävä luotu",
+        "taskDone": "Tehtävä tehty"
       },
       "bottomSheet": {},
       "tabBar": {

@@ -5,22 +5,26 @@
 //! 1. the domain's own settings file, at `https://autoconfig.<domain>/mail/config-v1.1.xml`
 //!    and at `https://<domain>/.well-known/autoconfig/mail/config-v1.1.xml`,
 //!    the two places Thunderbird looks
-//! 2. Thunderbird's public directory, `https://autoconfig.thunderbird.net/v1.1/<domain>`
-//! 3. the domain's MX record, to recognise a provider that hosts mail for
-//!    other people's domains, and then the directory again for that provider
+//! 2. a provider known by the domain's mail exchanger (Forward Email, Google
+//!    Workspace, Microsoft 365), whose settings are fixed: nothing is asked
+//! 3. Thunderbird's public directory, `https://autoconfig.thunderbird.net/v1.1/<domain>`,
+//!    and the directory again for the provider named by the mail exchanger
 //! 4. the domain's SRV records (RFC 6186 and RFC 8314)
 //!
-//! Steps 2 and 3 tell Mozilla the mail domain, never the address. The form
-//! says so before the user asks for a lookup. The address itself goes only to
+//! Step 3 tells Mozilla the mail domain, never the address. The form says so
+//! before the user asks for a lookup. The address itself goes only to
 //! `autoconfig.<domain>`, which is there to be asked; the domain's web site
 //! is asked for the file without it.
 //!
-//! The requests of one step go out together, since each may take its whole
-//! time limit on a slow connection or a host that does not answer, and one
-//! after another they added up to most of a minute. Within a step the
-//! preferred place is taken as soon as it answers, without waiting for the
-//! others. A later step still waits for the one before it, so a domain that
-//! publishes its own settings is never reported to the directory.
+//! Everything that asks only this computer's name resolver (the mail
+//! exchanger and the service records) starts with step 1, and its answer is
+//! kept for the step that needs it. The requests of one step go out
+//! together, since each may take its whole time limit on a slow connection
+//! or a host that does not answer. Within a step the preferred place is taken
+//! as soon as it answers, without waiting for the others. The directory
+//! still waits for step 1 and for the mail exchanger, so a domain that
+//! publishes its own settings, or whose mail is on Forward Email, is never
+//! reported to it.
 //!
 //! What comes back is a suggestion that fills an editable form. Nothing is
 //! connected to and no password is sent until the user signs in. SRV comes
@@ -45,6 +49,13 @@ use super::oauth::read_answer;
 
 const DIRECTORY_HOST: &str = "autoconfig.thunderbird.net";
 const STEP_TIMEOUT: Duration = Duration::from_secs(6);
+/// How long the domain's web site is given to answer for its settings file.
+/// A slow or firewalled web server was the usual six-second stall. An HTTPS
+/// fetch takes about five round trips (name, TCP, TLS, request); 3 s covers
+/// them on a 600 ms satellite link, and a site that has not answered by then
+/// on an ordinary connection is not going to. `autoconfig.<domain>`, which a
+/// domain sets up for mail apps on purpose, keeps the full limit.
+const WEB_SITE_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_FILE: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -270,21 +281,51 @@ pub async fn route(email: &str, sources: &impl Sources) -> Route {
     }
 }
 
-/// Providers recognised from the mail exchanger alone, with no request made.
+/// Providers recognised from the mail exchanger alone, with no request made:
+/// a custom domain whose mail is at Forward Email, Google Workspace or
+/// Microsoft 365. The app's own list (src/backends/providers.ts) knows the
+/// large providers by the address domain, before the engine is asked; this
+/// one is here because only the engine sees the mail exchanger. Google's and
+/// Microsoft's servers are the same as in that list, from the providers'
+/// help pages (Google Workspace Admin Help, "Set up Gmail with a third-party
+/// email client"; Microsoft, "POP3 and IMAP4 in Exchange Online").
 fn known_provider(exchanger: &str, email: &str) -> Option<(Option<Server>, Option<Server>)> {
-    if is_forward_email(exchanger) {
-        let server = |host: &str, port: u16| Server {
-            host: host.to_string(),
-            port,
-            security: "tls",
-            username: email.to_string(),
+    let exchanger = exchanger.trim_end_matches('.').to_ascii_lowercase();
+    let under = |domain: &str| {
+        exchanger == domain
+            || exchanger
+                .strip_suffix(domain)
+                .is_some_and(|rest| rest.ends_with('.'))
+    };
+    let ((imap, imap_port, imap_security), (smtp, smtp_port, smtp_security)) =
+        if is_forward_email(&exchanger) {
+            (
+                ("imap.forwardemail.net", 993, "tls"),
+                ("smtp.forwardemail.net", 465, "tls"),
+            )
+        } else if under("google.com") || under("googlemail.com") {
+            (
+                ("imap.gmail.com", 993, "tls"),
+                ("smtp.gmail.com", 465, "tls"),
+            )
+        } else if under("outlook.com") {
+            (
+                ("outlook.office365.com", 993, "tls"),
+                ("smtp.office365.com", 587, "starttls"),
+            )
+        } else {
+            return None;
         };
-        return Some((
-            Some(server("imap.forwardemail.net", 993)),
-            Some(server("smtp.forwardemail.net", 465)),
-        ));
-    }
-    None
+    let server = |host: &str, port: u16, security: &'static str| Server {
+        host: host.to_string(),
+        port,
+        security,
+        username: email.to_string(),
+    };
+    Some((
+        Some(server(imap, imap_port, imap_security)),
+        Some(server(smtp, smtp_port, smtp_security)),
+    ))
 }
 
 /// The outside world, as the search sees it. Tests answer from a script.
@@ -323,16 +364,44 @@ async fn preferred<T>(
     }
 }
 
+/// Wait for `main`, moving `side` along meanwhile. Its answer is kept in
+/// `kept` if it comes first, for whoever needs it next.
+async fn meanwhile<T, S, F: std::future::Future<Output = S>>(
+    main: impl std::future::Future<Output = T>,
+    mut side: std::pin::Pin<&mut F>,
+    kept: &mut Option<S>,
+) -> T {
+    tokio::pin!(main);
+    loop {
+        tokio::select! {
+            biased;
+            done = &mut main => return done,
+            found = side.as_mut(), if kept.is_none() => *kept = Some(found),
+        }
+    }
+}
+
+/// What `side` answered, kept or still to come.
+async fn answer_of<S, F: std::future::Future<Output = S>>(
+    side: std::pin::Pin<&mut F>,
+    kept: Option<S>,
+) -> S {
+    match kept {
+        Some(answer) => answer,
+        None => side.await,
+    }
+}
+
 pub async fn find(email: &str, sources: &impl Sources) -> Option<Found> {
     let email = email.trim();
     let (_, domain) = split_address(email)?;
     let found = |source, (imap, smtp)| Found { source, imap, smtp };
     let settings = |xml: Option<String>| xml.and_then(|xml| parse(&xml, email));
 
-    // The domain's own file, in the two places it may be. The mail
-    // exchanger is looked up meanwhile: that asks only this computer's name
-    // resolver, and the steps after this one need it. A file that is found
-    // does not wait for the lookup.
+    // The domain's own file, in the two places it may be. The mail exchanger
+    // and the service records are looked up meanwhile: they ask only this
+    // computer's name resolver, and the steps after this one need them. A
+    // file that is found does not wait for them.
     let own_host = format!("autoconfig.{domain}");
     let own_path = format!("/mail/config-v1.1.xml?emailaddress={}", query_value(email));
     let own_file = preferred(
@@ -343,40 +412,61 @@ pub async fn find(email: &str, sources: &impl Sources) -> Option<Found> {
             settings(sources.fetch(&own_host, &own_path).await)
         },
         async {
-            settings(
-                sources
-                    .fetch(&domain, "/.well-known/autoconfig/mail/config-v1.1.xml")
-                    .await,
-            )
+            let site = sources.fetch(&domain, "/.well-known/autoconfig/mail/config-v1.1.xml");
+            settings(tokio::time::timeout(WEB_SITE_TIMEOUT, site).await.ok()?)
         },
     );
     let lookup = sources.exchanger(&domain);
-    tokio::pin!(own_file, lookup);
-    let mut looked_up: Option<Option<String>> = None;
-    let own = loop {
-        tokio::select! {
-            biased;
-            file = &mut own_file => break file,
-            exchanger = &mut lookup, if looked_up.is_none() => looked_up = Some(exchanger),
-        }
+    let services = async {
+        tokio::join!(
+            service_server(
+                sources,
+                &domain,
+                email,
+                &[("_imaps", "tls"), ("_imap", "starttls")],
+            ),
+            service_server(
+                sources,
+                &domain,
+                email,
+                &[("_submissions", "tls"), ("_submission", "starttls")],
+            ),
+        )
     };
+    tokio::pin!(lookup, services);
+    let mut looked_up = None;
+    let mut by_dns = None;
+    let own = meanwhile(
+        meanwhile(own_file, lookup.as_mut(), &mut looked_up),
+        services.as_mut(),
+        &mut by_dns,
+    )
+    .await;
     if let Some(servers) = own {
         return Some(found("domain", servers));
     }
-    let exchanger = match looked_up {
-        Some(exchanger) => exchanger,
-        None => lookup.await,
-    };
+    let exchanger = meanwhile(
+        answer_of(lookup.as_mut(), looked_up),
+        services.as_mut(),
+        &mut by_dns,
+    )
+    .await;
 
-    // The directory, about the domain and about its provider. A provider
-    // known here needs no directory for its own name.
-    let known = exchanger
+    // A provider known by its mail exchanger is answered here, and the
+    // directory is told nothing about the domain (a Forward Email user's
+    // above all).
+    if let Some(servers) = exchanger
         .as_deref()
-        .and_then(|exchanger| known_provider(exchanger, email));
-    let providers = match (&known, &exchanger) {
-        (None, Some(exchanger)) => provider_domains(exchanger, &domain),
-        _ => Vec::new(),
-    };
+        .and_then(|exchanger| known_provider(exchanger, email))
+    {
+        return Some(found("provider", servers));
+    }
+
+    // The directory, about the domain and about its provider.
+    let providers = exchanger
+        .as_deref()
+        .map(|exchanger| provider_domains(exchanger, &domain))
+        .unwrap_or_default();
     let directory = |name: Option<&String>| {
         let path = name.map(|name| format!("/v1.1/{name}"));
         async move {
@@ -393,29 +483,12 @@ pub async fn find(email: &str, sources: &impl Sources) -> Option<Found> {
                 .await
                 .map(|s| ("provider", s))
         },
-    )
-    .await;
-    match (listed, known) {
-        (Some(("directory", servers)), _) => return Some(found("directory", servers)),
-        (_, Some(servers)) => return Some(found("provider", servers)),
-        (Some((source, servers)), None) => return Some(found(source, servers)),
-        (None, None) => {}
+    );
+    if let Some((source, servers)) = meanwhile(listed, services.as_mut(), &mut by_dns).await {
+        return Some(found(source, servers));
     }
 
-    let (imap, smtp) = tokio::join!(
-        service_server(
-            sources,
-            &domain,
-            email,
-            &[("_imaps", "tls"), ("_imap", "starttls")],
-        ),
-        service_server(
-            sources,
-            &domain,
-            email,
-            &[("_submissions", "tls"), ("_submission", "starttls")],
-        ),
-    );
+    let (imap, smtp) = answer_of(services.as_mut(), by_dns).await;
     if imap.is_some() || smtp.is_some() {
         return Some(found("dns", (imap, smtp)));
     }
@@ -1163,12 +1236,13 @@ mod tests {
         assert_eq!(found.imap.unwrap().host, "imap.smallshop.example");
         assert_eq!(found.smtp.unwrap().port, 465);
         // The domain's own hosts and this computer's name resolver, and
-        // nothing else: not the directory, not the service records.
+        // nothing else: not the directory.
         for asked in script.asked() {
             assert!(
                 asked.starts_with("autoconfig.smallshop.example/")
                     || asked.starts_with("smallshop.example/")
-                    || asked == "MX smallshop.example",
+                    || asked == "MX smallshop.example"
+                    || asked.starts_with("SRV ") && asked.ends_with("._tcp.smallshop.example."),
                 "{asked}"
             );
         }
@@ -1290,10 +1364,11 @@ mod tests {
 
     #[tokio::test]
     async fn the_requests_of_one_step_do_not_wait_for_each_other() {
-        // Every place takes a moment to say it has nothing: ten of them, in
-        // three steps. One after another that is ten waits; together it is
-        // one wait for each step.
-        const WAIT: Duration = Duration::from_millis(100);
+        // Every place takes a moment to say it has nothing: ten of them.
+        // One after another that is ten waits. The settings files, the mail
+        // exchanger and the service records go out together (one wait), and
+        // the directory after them (a second).
+        const WAIT: Duration = Duration::from_millis(200);
         struct Slow;
         impl Sources for Slow {
             async fn fetch(&self, _host: &str, _path: &str) -> Option<String> {
@@ -1315,8 +1390,8 @@ mod tests {
         let started = std::time::Instant::now();
         assert_eq!(find("kim@smallshop.example", &Slow).await, None);
         let took = started.elapsed();
-        assert!(took >= WAIT * 3, "{took:?}");
-        assert!(took < WAIT * 8, "{took:?}");
+        assert!(took >= WAIT * 2, "{took:?}");
+        assert!(took < WAIT * 4, "{took:?}");
     }
 
     #[tokio::test]
@@ -1397,16 +1472,241 @@ mod tests {
                 "kim@smallshop.example"
             ))
         );
-        // Only the domain's own name went to the directory.
-        let directory: Vec<String> = script
-            .asked()
-            .into_iter()
-            .filter(|a| a.starts_with("autoconfig.thunderbird.net"))
-            .collect();
-        assert_eq!(
-            directory,
-            vec!["autoconfig.thunderbird.net/v1.1/smallshop.example"]
+        // Nothing about a Forward Email user's domain went to the directory.
+        assert!(
+            script
+                .asked()
+                .iter()
+                .all(|a| !a.starts_with("autoconfig.thunderbird.net")),
+            "{:?}",
+            script.asked()
         );
+    }
+
+    #[tokio::test]
+    async fn a_domain_at_google_workspace_or_microsoft_365_is_known_by_its_exchanger() {
+        let cases = [
+            (
+                "aspmx.l.google.com.",
+                "imap.gmail.com",
+                "smtp.gmail.com",
+                465,
+                "tls",
+            ),
+            (
+                "ALT1.ASPMX.L.GOOGLE.COM",
+                "imap.gmail.com",
+                "smtp.gmail.com",
+                465,
+                "tls",
+            ),
+            (
+                "aspmx2.googlemail.com.",
+                "imap.gmail.com",
+                "smtp.gmail.com",
+                465,
+                "tls",
+            ),
+            (
+                "smallshop-example.mail.protection.outlook.com.",
+                "outlook.office365.com",
+                "smtp.office365.com",
+                587,
+                "starttls",
+            ),
+        ];
+        for (exchanger, imap, smtp, smtp_port, smtp_security) in cases {
+            let script = Script::default()
+                .exchanger("smallshop.example", exchanger)
+                .file(
+                    "autoconfig.thunderbird.net/v1.1/smallshop.example",
+                    &file_for("listed.example"),
+                );
+            let found = find("kim@smallshop.example", &script).await.unwrap();
+            assert_eq!(found.source, "provider", "{exchanger}");
+            assert_eq!(
+                found.imap,
+                Some(server(imap, 993, "tls", "kim@smallshop.example"))
+            );
+            assert_eq!(
+                found.smtp,
+                Some(server(
+                    smtp,
+                    smtp_port,
+                    smtp_security,
+                    "kim@smallshop.example"
+                ))
+            );
+            assert!(
+                script
+                    .asked()
+                    .iter()
+                    .all(|a| !a.starts_with("autoconfig.thunderbird.net")),
+                "{exchanger}: {:?}",
+                script.asked()
+            );
+        }
+        // A look-alike is not one of them, and goes to the directory.
+        for exchanger in [
+            "mx.notgoogle.com.",
+            "google.com.mx.example.",
+            "mx.outlook.com.example.",
+        ] {
+            let script = Script::default().exchanger("smallshop.example", exchanger);
+            assert_eq!(
+                find("kim@smallshop.example", &script).await,
+                None,
+                "{exchanger}"
+            );
+            assert!(
+                script
+                    .asked()
+                    .contains(&"autoconfig.thunderbird.net/v1.1/smallshop.example".to_string()),
+                "{exchanger}"
+            );
+        }
+        // The domain's own file still comes first.
+        let script = Script::default()
+            .exchanger("smallshop.example", "aspmx.l.google.com.")
+            .file(
+                "autoconfig.smallshop.example/mail/config-v1.1.xml?emailaddress=kim%40smallshop.example",
+                &file_for("smallshop.example"),
+            );
+        let found = find("kim@smallshop.example", &script).await.unwrap();
+        assert_eq!(found.source, "domain");
+    }
+
+    /// The outside world on a slow day: every name lookup takes 80 ms, the
+    /// directory 400 ms, `autoconfig.<domain>` does not exist (80 ms to find
+    /// out) unless the domain publishes its file there (200 ms), and the
+    /// domain's web site never answers, so the fetch gives up at its limit.
+    struct SlowDay {
+        exchanger: &'static str,
+        own_file: bool,
+        services: bool,
+    }
+
+    const DNS: Duration = Duration::from_millis(80);
+    const DIRECTORY: Duration = Duration::from_millis(400);
+
+    impl Sources for SlowDay {
+        async fn fetch(&self, host: &str, _path: &str) -> Option<String> {
+            if host == DIRECTORY_HOST {
+                tokio::time::sleep(DIRECTORY).await;
+                return None;
+            }
+            if let Some(domain) = host.strip_prefix("autoconfig.") {
+                if self.own_file {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    return Some(file_for(domain));
+                }
+                tokio::time::sleep(DNS).await;
+                return None;
+            }
+            // The live fetch's own limit.
+            tokio::time::sleep(STEP_TIMEOUT).await;
+            None
+        }
+        async fn exchanger(&self, _domain: &str) -> Option<String> {
+            tokio::time::sleep(DNS).await;
+            Some(self.exchanger.to_string())
+        }
+        async fn service(&self, name: &str) -> Option<(String, u16)> {
+            tokio::time::sleep(DNS).await;
+            match name.split('.').next() {
+                Some("_imaps") if self.services => Some(("mail.smallhost.example.".into(), 993)),
+                Some("_submissions") if self.services => {
+                    Some(("mail.smallhost.example.".into(), 465))
+                }
+                _ => None,
+            }
+        }
+        async fn text(&self, _name: &str) -> Vec<String> {
+            tokio::time::sleep(DNS).await;
+            Vec::new()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slow_web_site_or_directory_does_not_hold_up_the_answer() {
+        let timed = |email: &'static str, world: SlowDay| async move {
+            let started = std::time::Instant::now();
+            let found = find(email, &world).await;
+            (found, started.elapsed())
+        };
+        // All five at once, so the test takes as long as the slowest.
+        let (gmail, workspace, own, srv, forward) = tokio::join!(
+            timed(
+                "ada@gmail.com",
+                SlowDay {
+                    exchanger: "gmail-smtp-in.l.google.com.",
+                    own_file: false,
+                    services: false
+                },
+            ),
+            timed(
+                "kim@workspace.example",
+                SlowDay {
+                    exchanger: "aspmx.l.google.com.",
+                    own_file: false,
+                    services: false
+                },
+            ),
+            timed(
+                "kim@publishes.example",
+                SlowDay {
+                    exchanger: "mx.publishes.example.",
+                    own_file: true,
+                    services: false
+                },
+            ),
+            timed(
+                "kim@srvonly.example",
+                SlowDay {
+                    exchanger: "mx.smallhost.example.",
+                    own_file: false,
+                    services: true
+                },
+            ),
+            timed(
+                "kim@forwarded.example",
+                SlowDay {
+                    exchanger: "mx1.forwardemail.net.",
+                    own_file: false,
+                    services: false
+                },
+            ),
+        );
+        for (name, (found, took)) in [
+            ("gmail.com", &gmail),
+            ("Google Workspace", &workspace),
+            ("own file", &own),
+            ("SRV only", &srv),
+            ("Forward Email", &forward),
+        ] {
+            eprintln!("{name}: {took:?} {:?}", found.as_ref().map(|f| f.source));
+        }
+        let margin = Duration::from_millis(500);
+        // The web site's shorter limit, then the provider at once: no
+        // directory, no wait for the service records.
+        assert_eq!(
+            gmail.0.as_ref().unwrap().imap.as_ref().unwrap().host,
+            "imap.gmail.com"
+        );
+        assert!(gmail.1 < WEB_SITE_TIMEOUT + margin, "{:?}", gmail.1);
+        assert_eq!(workspace.0.as_ref().unwrap().source, "provider");
+        assert!(workspace.1 < WEB_SITE_TIMEOUT + margin, "{:?}", workspace.1);
+        assert_eq!(
+            forward.0.as_ref().unwrap().imap.as_ref().unwrap().host,
+            "imap.forwardemail.net"
+        );
+        assert!(forward.1 < WEB_SITE_TIMEOUT + margin, "{:?}", forward.1);
+        // The domain's own file as soon as it comes.
+        assert_eq!(own.0.as_ref().unwrap().source, "domain");
+        assert!(own.1 < Duration::from_millis(200) + margin, "{:?}", own.1);
+        // The service records came in long before the directory said no.
+        assert_eq!(srv.0.as_ref().unwrap().source, "dns");
+        assert!(srv.1 < WEB_SITE_TIMEOUT + DIRECTORY + margin, "{:?}", srv.1);
     }
 
     #[tokio::test]

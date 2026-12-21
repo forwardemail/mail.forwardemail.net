@@ -2520,7 +2520,9 @@
         "starred": "Stjärnmärkt",
         "notStarred": "Inte stjärnmärkt",
         "repliedTo": "Besvarat",
-        "hasAttachments": "Har bilagor"
+        "hasAttachments": "Har bilagor",
+        "taskOpen": "Har en uppgift",
+        "taskDone": "Uppgift klar"
       },
       "bottomSheet": {},
       "tabBar": {

@@ -2520,7 +2520,9 @@
         "starred": "S hvězdičkou",
         "notStarred": "Bez hvězdičky",
         "repliedTo": "Zodpovězeno",
-        "hasAttachments": "Má přílohy"
+        "hasAttachments": "Má přílohy",
+        "taskOpen": "Má úkol",
+        "taskDone": "Úkol hotov"
       },
       "bottomSheet": {},
       "tabBar": {

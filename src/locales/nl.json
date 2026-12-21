@@ -2520,7 +2520,9 @@
         "starred": "Met ster",
         "notStarred": "Zonder ster",
         "repliedTo": "Beantwoord",
-        "hasAttachments": "Heeft bijlagen"
+        "hasAttachments": "Heeft bijlagen",
+        "taskOpen": "Heeft een taak",
+        "taskDone": "Taak klaar"
       },
       "bottomSheet": {},
       "tabBar": {

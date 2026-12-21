@@ -265,6 +265,26 @@ test.describe('Add to tasks from an email', () => {
     await expect(page).toHaveURL(/\/mailbox#INBOX\/msg-1$/);
   });
 
+  test("a row's task icon is named in the app's language", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('webmail_language', 'de'));
+    const server = await fakeCalendarServer(page);
+    server.events.push({
+      id: 'task-linked',
+      calendar_id: 'tasks',
+      ical: todo('linked@example.com', 'Antworten', [
+        'STATUS:NEEDS-ACTION',
+        'X-FORWARDEMAIL-EMAIL-ID:msg-1',
+        'X-FORWARDEMAIL-EMAIL-FOLDER:INBOX',
+      ]),
+    });
+    // (the Tasks page loads the tasks; the mailbox then marks their emails)
+    await openTasks(page);
+    await navigateToMailbox(page);
+    const icon = page.getByTestId('row-task').first();
+    await expect(icon).toHaveAttribute('data-task-state', 'open', { timeout: 15000 });
+    await expect(icon).toHaveAttribute('aria-label', 'Hat eine Aufgabe');
+  });
+
   test('offers the deadline the email states', async ({ page }, testInfo) => {
     await fakeCalendarServer(page);
     await page.route(/\/v1\/messages\/msg-3(\?|$)/, (route) =>

@@ -92,6 +92,24 @@ test.describe('calendar sidebar on a desktop', () => {
     );
   });
 
+  test("today is marked in the app's colour in the dark theme, as in the sidebar", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => localStorage.setItem('webmail_theme', 'dark'));
+    await openCalendar(page);
+    const fill = (locator) =>
+      locator.evaluate((element) => getComputedStyle(element).backgroundColor);
+    const sidebarToday = page.getByTestId('calendar-sidebar').locator('[aria-current="date"]');
+    const expected = await fill(sidebarToday);
+    await expect
+      .poll(() => fill(page.locator('.sx__month-grid-day__header-date.sx__is-today')))
+      .toBe(expected);
+    await page.getByTestId('calendar-view-week').click();
+    await expect
+      .poll(() => fill(page.locator('.sx__week-grid__date--is-today .sx__week-grid__date-number')))
+      .toBe(expected);
+  });
+
   test('the calendars list hides and shows a calendar', async ({ page }) => {
     await openCalendar(page);
     const list = page.getByTestId('calendar-sidebar-calendars');

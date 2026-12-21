@@ -1,8 +1,10 @@
 /**
  * Suggested server settings for an email address.
  *
- * The mail engine does the looking (src-tauri/src/mail/autoconfig.rs). It is
- * given the address and nothing else, and asks the domain's own settings
+ * A provider known by the address domain is filled in from the provider list
+ * (providers.ts) with no request. Otherwise the mail engine does the looking
+ * (src-tauri/src/mail/autoconfig.rs). It is given the address and nothing
+ * else, and asks the domain's own settings
  * file, Thunderbird's public directory, and the domain's DNS records. The
  * directory is told the mail domain, never the address.
  *
@@ -62,27 +64,71 @@ function providerFor(host: string | undefined): OAuthProvider | null {
   return match ?? null;
 }
 
+// Answers are kept for a few minutes, so the form's first step, the
+// settings lookup and the set-up after sign-in (or Settings' "Look up
+// servers") ask once. "Not known" and "nothing found" are never kept.
+const KEPT_MS = 5 * 60_000;
+type Kept<T> = Map<string, { value: T; at: number }>;
+const routes: Kept<MailRoute> = new Map();
+const suggestions: Kept<MailSuggestion> = new Map();
+onMailEngineReset(() => {
+  routes.clear();
+  suggestions.clear();
+});
+function keptFor<T>(kept: Kept<T>, key: string): T | undefined {
+  const entry = kept.get(key);
+  if (entry && Date.now() - entry.at < KEPT_MS) return entry.value;
+  kept.delete(key);
+  return undefined;
+}
+
+/**
+ * The work, unless the user cancels first: then an AbortError right away.
+ * (A request to the engine cannot be called back; its answer is dropped.)
+ */
+function unlessAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work;
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason ?? new DOMException('Cancelled', 'AbortError'));
+    if (signal.aborted) {
+      stop();
+      return;
+    }
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
 /**
  * Look up the settings for an address. Resolves with null when nothing is
  * published for it. Rejects with a MailEngineError when the lookup could not
- * be run (not a full address, or too many lookups in a minute).
+ * be run (not a full address, or too many lookups in a minute), and with an
+ * AbortError when the signal is aborted first.
+ *
+ * A provider known by the address domain (providers.ts) is filled in at
+ * once, with nothing looked up.
  */
-export async function findMailSettings(email: string): Promise<MailSuggestion | null> {
-  // Proton Mail has no IMAP server on the internet. Its Bridge app runs one
-  // on this computer, with its own password, on these ports by default. (A
-  // phone has no Bridge.)
-  if (providerForAddress(email)?.password === 'bridge' && !isTauriMobile) {
-    const username = String(email || '').trim();
-    return {
-      source: 'provider',
-      imap: { host: '127.0.0.1', port: 1143, security: 'starttls', username },
-      smtp: { host: '127.0.0.1', port: 1025, security: 'starttls', username },
-      signInWith: null,
-    };
+export async function findMailSettings(
+  email: string,
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<MailSuggestion | null> {
+  const address = String(email || '').trim();
+  const known = providerForAddress(address);
+  // Proton Mail has no IMAP server on the internet, only its Bridge app on
+  // this computer. (A phone has no Bridge, so it is looked up there.)
+  if (known?.servers && !(known.password === 'bridge' && isTauriMobile)) {
+    const imap = { ...known.servers.imap, username: address };
+    const smtp = { ...known.servers.smtp, username: address };
+    return { source: 'provider', imap, smtp, signInWith: providerFor(imap.host) };
   }
-  const answer = await invokeEngine<Record<string, unknown> | null>('mail_autoconfig', {
-    email: String(email || '').trim(),
-  });
+  const kept = keptFor(suggestions, address);
+  if (kept) return kept;
+  // Cancelled before it started: the address is not sent anywhere.
+  if (signal?.aborted) throw signal.reason;
+  const answer = await unlessAborted(
+    invokeEngine<Record<string, unknown> | null>('mail_autoconfig', { email: address }),
+    signal,
+  );
   if (!answer) return null;
   const imap = cleanServer(answer.imap);
   const smtp = cleanServer(answer.smtp);
@@ -90,7 +136,9 @@ export async function findMailSettings(email: string): Promise<MailSuggestion | 
   const source = SOURCES.includes(answer.source as SuggestionSource)
     ? (answer.source as SuggestionSource)
     : 'dns';
-  return { source, imap, smtp, signInWith: providerFor(imap?.host) };
+  const found: MailSuggestion = { source, imap, smtp, signInWith: providerFor(imap?.host) };
+  suggestions.set(address, { value: found, at: Date.now() });
+  return found;
 }
 
 /**
@@ -108,19 +156,20 @@ export async function findMailSettings(email: string): Promise<MailSuggestion | 
  *    domain of its own whose exchanger is another provider's filter, and it
  *    is the only one to ask where there is no engine (a browser without the
  *    extension, the terminal client).
+ *
+ * 2 and 3 are asked at the same time, and the first to say Forward Email
+ * decides it; otherwise both answers are waited for and taken in that order.
  */
 export type MailRoute = 'forwardemail' | 'other' | 'unknown';
 
 const asRoute = (answer: unknown): MailRoute =>
   answer === 'forwardemail' || answer === 'other' ? answer : 'unknown';
 
-// An answer is kept for a few minutes, so the form's first step and the
-// sign-in that follows ask once. "Not known" is never kept.
-const ROUTE_KEPT_MS = 5 * 60_000;
-const routes = new Map<string, { route: MailRoute; at: number }>();
-onMailEngineReset(() => routes.clear());
-
-async function askForwardEmail(domain: string): Promise<MailRoute> {
+async function askForwardEmail(domain: string, signal: AbortSignal): Promise<MailRoute> {
+  const giveUp = new AbortController();
+  const stop = () => giveUp.abort();
+  const timer = setTimeout(stop, 10_000);
+  signal.addEventListener('abort', stop, { once: true });
   try {
     const response = await fetch(
       `${config.apiBase}/v1/mail-route?domain=${encodeURIComponent(domain)}`,
@@ -130,41 +179,73 @@ async function askForwardEmail(domain: string): Promise<MailRoute> {
         credentials: 'omit',
         redirect: 'error',
         cache: 'no-store',
-        signal: AbortSignal.timeout(10_000),
+        signal: giveUp.signal,
       },
     );
     if (!response.ok) return 'unknown';
     return asRoute(((await response.json()) as { route?: unknown } | null)?.route);
   } catch {
     return 'unknown';
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', stop);
   }
 }
 
-export async function findMailRoute(email: string): Promise<MailRoute> {
+async function askEngine(address: string): Promise<MailRoute> {
+  if (!(await mailEngineEnabled())) return 'unknown';
+  try {
+    return asRoute(await invokeEngine<unknown>('mail_route', { email: address }));
+  } catch {
+    // too many lookups in a minute, or no answer: the API still decides
+    return 'unknown';
+  }
+}
+
+async function decideRoute(
+  address: string,
+  domain: string,
+  signal?: AbortSignal,
+): Promise<MailRoute> {
+  // Whichever is still asking once the route is decided, or the user
+  // cancels, is stopped.
+  const leftover = new AbortController();
+  const stop = () => leftover.abort();
+  signal?.addEventListener('abort', stop, { once: true });
+  const engine = askEngine(address);
+  const api = askForwardEmail(domain, leftover.signal);
+  const sure = (answer: Promise<MailRoute>) =>
+    answer.then((route) => (route === 'forwardemail' ? route : new Promise<never>(() => {})));
+  const both = Promise.all([engine, api]).then(([fromEngine, fromApi]) =>
+    fromApi === 'forwardemail' || fromEngine === 'unknown' ? fromApi : fromEngine,
+  );
+  try {
+    return await Promise.race([sure(engine), sure(api), both]);
+  } finally {
+    leftover.abort();
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
+export async function findMailRoute(
+  email: string,
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<MailRoute> {
   const address = String(email || '').trim();
   const domain = address.slice(address.lastIndexOf('@') + 1).toLowerCase();
   if (!domain || !address.includes('@')) return 'unknown';
 
-  const kept = routes.get(domain);
-  if (kept && Date.now() - kept.at < ROUTE_KEPT_MS) return kept.route;
+  const kept = keptFor(routes, domain);
+  if (kept) return kept;
 
-  let route: MailRoute = 'unknown';
   if (providerForAddress(address)) {
-    route = 'other';
-  } else {
-    if (await mailEngineEnabled()) {
-      try {
-        route = asRoute(await invokeEngine<unknown>('mail_route', { email: address }));
-      } catch {
-        // too many lookups in a minute, or no answer: the API is still asked
-      }
-    }
-    if (route !== 'forwardemail') {
-      const second = await askForwardEmail(domain);
-      if (second === 'forwardemail' || route === 'unknown') route = second;
-    }
+    routes.set(domain, { value: 'other', at: Date.now() });
+    return 'other';
   }
-  if (route !== 'unknown') routes.set(domain, { route, at: Date.now() });
+  // Cancelled before it started: the domain is not sent anywhere.
+  if (signal?.aborted) throw signal.reason;
+  const route = await unlessAborted(decideRoute(address, domain, signal), signal);
+  if (route !== 'unknown') routes.set(domain, { value: route, at: Date.now() });
   return route;
 }
 

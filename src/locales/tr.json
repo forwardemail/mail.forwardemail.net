@@ -2520,7 +2520,9 @@
         "starred": "Yıldızlı",
         "notStarred": "Yıldızlı değil",
         "repliedTo": "Yanıtlandı",
-        "hasAttachments": "Ekleri var"
+        "hasAttachments": "Ekleri var",
+        "taskOpen": "Görevi var",
+        "taskDone": "Görev tamamlandı"
       },
       "bottomSheet": {},
       "tabBar": {

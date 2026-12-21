@@ -291,6 +291,17 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
     expect(fs.existsSync(path.join(home, 'local-storage.json'))).toBe(true);
   });
 
+  it("shows each message's star in the list, as a glyph", async () => {
+    session = startTerminal({ home: tempHome(), args: ['--demo'] });
+    await session.waitFor('Welcome to Forward Email!');
+    // (a terminal draws no SVG: the row's star is ☆, or ★ when starred)
+    const screen = await session.waitFor(
+      (text) => /Forward Email Team\s+[☆★]/.test(text) && /Privacy Tips\s+[☆★]/.test(text),
+      { label: 'the stars of the rows' },
+    );
+    expect(screen).toMatch(/Privacy Tips\s+[☆★]\s+\d/);
+  });
+
   // Shift+click is most terminals' own text selection, so messages are
   // checked from the keyboard: Shift+Down and Shift+Up, and x.
   it('checks messages with Shift+Down and Shift+Up, which shows the bulk actions', async () => {
@@ -392,6 +403,51 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
       },
     );
     expect(screen).toContain('Today');
+  });
+
+  it('draws each layout choice in Settings with its own glyph', async () => {
+    session = startTerminal({ home: tempHome(), args: ['--demo'] });
+    await session.waitFor('Welcome to Forward Email!');
+    session.click('Settings');
+    await session.waitFor('Appearance', { label: 'the settings menu' });
+    session.click('Appearance');
+    const screen = await session.waitFor(
+      (text) => ['Full Screen', 'Classic View', 'Horizontal View'].every((t) => text.includes(t)),
+      { label: 'the layout choices' },
+    );
+    for (const choice of ['Full Screen', 'Classic View', 'Horizontal View']) {
+      const line = screen.split('\n').find((row) => row.includes(choice));
+      // (a bullet is what an icon with no glyph of its own is drawn as)
+      expect(line, choice).not.toContain('•');
+    }
+    expect(screen).toMatch(/▐\s*Classic View/);
+    expect(screen).toMatch(/▄\s*Horizontal View/);
+  });
+
+  it('fits the whole week of the month grid in 50 columns', async () => {
+    session = startTerminal({ home: tempHome(), args: ['--demo'] });
+    await session.waitFor('Welcome to Forward Email!');
+    await session.waitFor((text) => text.includes('▦ Calendar'), { label: 'the sidebar' });
+    session.click('▦ Calendar');
+    await session.waitFor((text) => ['Today', 'SUN', 'SAT'].every((t) => text.includes(t)), {
+      label: 'the month grid',
+    });
+    session.resize(50, 36);
+    // (only the 50 columns now on screen count)
+    const visible = (text) =>
+      text
+        .split('\n')
+        .map((line) => line.slice(0, 50))
+        .join('\n');
+    const screen = await session.waitFor(
+      (text) =>
+        ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].every((day) =>
+          visible(text).includes(day),
+        ),
+      { label: 'all seven days in 50 columns', timeout: 15_000 },
+    );
+    expect(visible(screen)).toContain('Today');
+    expect(visible(screen)).toMatch(/╮\s*$/m);
   });
 
   it('shows the demo contacts by name and the demo events on the calendar, which open', async () => {

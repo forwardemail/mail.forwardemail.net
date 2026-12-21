@@ -2520,7 +2520,9 @@
         "starred": "Đã gắn sao",
         "notStarred": "Chưa gắn sao",
         "repliedTo": "Đã trả lời",
-        "hasAttachments": "Có tệp đính kèm"
+        "hasAttachments": "Có tệp đính kèm",
+        "taskOpen": "Có việc cần làm",
+        "taskDone": "Đã xong việc"
       },
       "bottomSheet": {},
       "tabBar": {

@@ -2520,7 +2520,9 @@
         "starred": "Csillagozott",
         "notStarred": "Nincs csillagozva",
         "repliedTo": "Megválaszolva",
-        "hasAttachments": "Mellékletet tartalmaz"
+        "hasAttachments": "Mellékletet tartalmaz",
+        "taskOpen": "Feladat tartozik hozzá",
+        "taskDone": "Feladat kész"
       },
       "bottomSheet": {},
       "tabBar": {

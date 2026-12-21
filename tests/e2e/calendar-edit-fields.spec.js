@@ -263,7 +263,8 @@ test('a series still shows far from today', async ({ page }) => {
   // always shown, and check its Mondays are still there
   const back = page.locator('.sx__forward-backward-navigation button').first();
   for (let i = 0; i < 5; i++) await back.click();
-  await expect(page.getByText('May 2026')).toBeVisible();
+  // (the calendar's own heading: the sidebar's month follows it too)
+  await expect(page.getByTestId('calendar-ready').getByText('May 2026')).toBeVisible();
   // The May grid runs from Monday April 27 to Sunday June 7: six Mondays
   await expect(standup).toHaveCount(6);
 });
@@ -579,5 +580,36 @@ test.describe('a repeating all-day event', () => {
     expect(ical).toContain('RRULE:FREQ=DAILY;UNTIL=20261213');
     expect(ical).toContain('DTSTART;VALUE=DATE:20261207');
     expect(ical).toContain('DTEND;VALUE=DATE:20261208');
+  });
+});
+
+// On a laptop screen the event dialogs are taller than the window: the
+// fields scroll inside them and Save and Cancel stay on screen.
+test.describe('event dialogs on a 1280 by 720 screen', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  const footerOnScreen = async (dialog, save) => {
+    await expect(save).toBeInViewport({ ratio: 1 });
+    // without scrolling the dialog as a whole
+    expect(await dialog.evaluate((node) => node.scrollTop)).toBe(0);
+  };
+
+  test('a new event shows Save without scrolling', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-08-12T12:00:00.000Z') });
+    await setupAuthenticatedSession(page);
+    await mockApi(page, { calendars, events });
+    await page.goto('/calendar');
+    await expect(page.getByTestId('calendar-ready')).toBeVisible({ timeout: 10_000 });
+    const dialog = await openNewEventModal(page);
+    // with every field showing
+    await dialog.getByRole('button', { name: 'More details' }).click();
+    await expect(dialog.getByText('Location', { exact: true })).toBeVisible();
+    await footerOnScreen(dialog, dialog.getByRole('button', { name: 'Save', exact: true }));
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 });
+  });
+
+  test('an event being edited shows Save without scrolling', async ({ page }) => {
+    const dialog = await openEditDialog(page);
+    await footerOnScreen(dialog, dialog.getByRole('button', { name: 'Update', exact: true }));
   });
 });

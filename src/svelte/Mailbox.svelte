@@ -6551,8 +6551,10 @@
   const readerBandFit = $derived.by(() => {
     // The band is the header's width and its 20px margins, less its 16px
     // padding at each end; beside the actions are the folder badge and the
-    // "…" button, and a little room is kept between them.
-    let room = (readerHeadWidth || 0) + 40 - (readerFolderWidth || 60) - 38 - 24;
+    // "…" button (and Summarize, with the assistant on), and a little room is
+    // kept between them.
+    let room =
+      (readerHeadWidth || 0) + 40 - (readerFolderWidth || 60) - 38 - 24 - (aiSummaryOn ? 38 : 0);
     let fit = 0;
     for (const id of readerBandCandidates) {
       // (Reply is drawn with its word, the others as icons, 2px apart)
@@ -10138,7 +10140,7 @@
                     data-testid="ai-catch-up-button"
                   >
                     <Sparkles class="h-3.5 w-3.5" />
-                    <span>{$t('ui.late2.mailbox.catchMeUp')}</span>
+                    <span class="fe-catch-up-label">{$t('ui.late2.mailbox.catchMeUp')}</span>
                   </button>
                 {/if}
                 {#if searchInTitleRow}
@@ -14413,6 +14415,18 @@
   }
   :global(.fe-layout-productivity .fe-reader) .fe-reader-toolbar::before {
     height: 10px;
+  }
+
+  /* In a narrow list Catch me up shows its sparkle alone (its name is its
+     tooltip), so the folder's name keeps its room in every language and the
+     row is not cut off at the pane's edge. */
+  .fe-messages > .fe-list-toolbar {
+    container: fe-list-toolbar / inline-size;
+  }
+  @container fe-list-toolbar (max-width: 560px) {
+    .fe-catch-up-label {
+      display: none;
+    }
   }
 
   /* Mailbox wrapper needs flex layout to fill height */

@@ -33,7 +33,7 @@
   import { i18n, t } from '../utils/i18n';
   import LanguagePicker from './components/LanguagePicker.svelte';
   import { authFailureHint, providerForAddress } from '../backends/providers';
-  import { tick, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import {
     APP_DOWNLOAD_URL,
     ENGINE_DOWNLOAD_URL,
@@ -289,17 +289,51 @@
   const lookedUpFor = (address: string) =>
     suggestion !== null && suggestion.email.toLowerCase() === address.toLowerCase();
 
+  // The route and settings lookups can be stopped: Cancel, or Change to go
+  // back to the address. Their progress shows only once they take more than
+  // a moment, so an answer that comes at once (a known provider, or one kept
+  // from a moment ago) does not flash a busy form.
+  const SLOW_LOOKUP_MS = 300;
+  let lookupAbort: AbortController | null = null;
+  let lookupSlow = $state(false);
+  let slowTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopLookup = () => {
+    lookupAbort?.abort();
+    lookupAbort = null;
+    clearTimeout(slowTimer);
+    lookupSlow = false;
+  };
+  const startLookup = () => {
+    stopLookup();
+    const abort = new AbortController();
+    lookupAbort = abort;
+    slowTimer = setTimeout(() => {
+      if (lookupAbort === abort) lookupSlow = true;
+    }, SLOW_LOOKUP_MS);
+    return abort;
+  };
+  /** True for the lookup still running; it is then marked done. */
+  const endLookup = (abort: AbortController) => {
+    if (lookupAbort !== abort) return false;
+    lookupAbort = null;
+    clearTimeout(slowTimer);
+    lookupSlow = false;
+    return true;
+  };
+  onDestroy(stopLookup);
+
   /**
    * Look up the settings for an address and fill the form. Resolves with
    * true when there is an incoming server to sign in to.
    */
   const lookUp = async (address: string): Promise<boolean> => {
+    const abort = startLookup();
     lookupBusy = true;
     lookupNote = '';
     lookupHint = '';
     suggestion = null;
     try {
-      const found = await findMailSettings(address);
+      const found = await findMailSettings(address, { signal: abort.signal });
       if (!found?.imap) {
         lookupNote = i18n.t('login.errors.noSettings');
         return false;
@@ -326,11 +360,13 @@
       }
       return true;
     } catch (error) {
+      // Cancelled: the fields stay empty for the user to fill in.
+      if (abort.signal.aborted) return false;
       // The engine's own words: not a full address, or too many lookups.
       lookupNote = (error as Error)?.message || i18n.t('ui.mail.login.lookupFailed');
       return false;
     } finally {
-      lookupBusy = false;
+      if (endLookup(abort)) lookupBusy = false;
     }
   };
 
@@ -360,6 +396,8 @@
     submitError = '';
     submitErrorAdditional = '';
     if (!lookedUpFor(address)) await lookUp(address);
+    // Gone back to the address meanwhile.
+    if (step !== 'password') return;
     await tick();
     const signInWith = suggestion?.found.signInWith;
     if (signInWith && oauthProviders.includes(signInWith)) {
@@ -387,20 +425,24 @@
       submitError = i18n.t('login.errors.enterFullAddress');
       return;
     }
+    const abort = startLookup();
     routeBusy = true;
     routeUnknown = false;
     submitError = '';
     submitErrorAdditional = '';
     let found: MailRoute;
     try {
-      found = await findMailRoute(address);
+      found = await findMailRoute(address, { signal: abort.signal });
     } catch {
       // Too many lookups in a minute, or no answer: the user picks, as for
       // an address the lookup could not place.
       found = 'unknown';
     } finally {
-      routeBusy = false;
+      if (endLookup(abort)) routeBusy = false;
     }
+    // Cancelled, or the address changed while it was looked up: the answer
+    // is for another address, so it stays on this step.
+    if (abort.signal.aborted || (email || '').trim() !== address) return;
     resetServer();
     // Where it is could not be found out, so no password is asked for: it
     // could only go to Forward Email on a guess. The address can be tried
@@ -421,8 +463,21 @@
     passwordInput?.focus();
   };
 
+  /** Cancel while looking up: the address, or the server fields to fill in by hand. */
+  const cancelLookup = async () => {
+    const checkingRoute = routeBusy;
+    stopLookup();
+    routeBusy = false;
+    lookupBusy = false;
+    await tick();
+    (checkingRoute ? emailInput : hostInput)?.focus();
+  };
+
   /** Back to step one, to sign in with a different address. */
   const backToAddress = async (focus = true) => {
+    stopLookup();
+    routeBusy = false;
+    lookupBusy = false;
     step = 'address';
     route = null;
     routeUnknown = false;
@@ -618,10 +673,10 @@
 
   const submitButtonText = $derived(
     addressOnly
-      ? routeBusy
+      ? routeBusy && lookupSlow
         ? $t('login.checking')
         : $t('common.continue')
-      : lookupBusy
+      : lookupBusy && lookupSlow
         ? $t('login.findingServer')
         : submitRequest
           ? $t('login.signingIn')
@@ -1035,7 +1090,7 @@
               autocomplete="username"
               bind:value={email}
               bind:ref={emailInput}
-              readonly={twoStep && step === 'password'}
+              readonly={(twoStep && step === 'password') || routeBusy}
               required
             />
             {#if twoStep && step === 'password'}
@@ -1097,7 +1152,7 @@
           {#if customServer}
             <div aria-live="polite" class="grid gap-2">
               <p class="text-xs text-muted-foreground" data-testid="imap-lookup-note">
-                {lookupBusy ? $t('login.lookingUp') : lookupNote}
+                {lookupBusy && lookupSlow ? $t('login.lookingUp') : lookupNote}
               </p>
               {#if lookupHint}
                 <p class="text-xs text-foreground" data-testid="imap-lookup-hint">{lookupHint}</p>
@@ -1236,6 +1291,16 @@
             class="w-full"
             data-testid="sign-in-cancel"
             onclick={cancelSignIn}
+          >
+            {$t('common.cancel')}
+          </Button>
+        {:else if lookupSlow}
+          <Button
+            type="button"
+            variant="outline"
+            class="w-full"
+            data-testid="lookup-cancel"
+            onclick={cancelLookup}
           >
             {$t('common.cancel')}
           </Button>

@@ -13,6 +13,7 @@
 
   interface ShortcutEntry {
     key: string;
+    keys?: string[];
     label: string;
   }
 
@@ -39,7 +40,11 @@
             {#each shortcuts as shortcut}
               <div class="flex items-center justify-between gap-4 py-1">
                 <span class="text-sm">{shortcut.label}</span>
-                <code class="rounded bg-muted px-2 py-1 text-sm">{shortcut.key}</code>
+                <span class="flex flex-wrap justify-end gap-1">
+                  {#each shortcut.keys || [shortcut.key] as key}
+                    <code class="rounded bg-muted px-2 py-1 text-sm">{key}</code>
+                  {/each}
+                </span>
               </div>
             {/each}
           </div>

@@ -85,9 +85,11 @@ export function plainStyle(text: string, own = ''): string {
     .map((part, index) => {
       if (index % 2) return part;
       const kept = part.replace(EMOJI_STAND_IN, (match, at: number, whole: string) =>
+        // (only [check] marks a place; [rocket]. is still an emoji)
+        /\[check\]/i.test(match) &&
         holdsAPlace(match, whole.slice(0, at), whole.slice(at + match.length))
           ? match
-          : /^[ \t]/.test(match)
+          : /^[ \t]/.test(match) && !/^(?:[.,;:!?)]|\n|$)/.test(whole.slice(at + match.length))
             ? ' '
             : '',
       );

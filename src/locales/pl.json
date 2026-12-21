@@ -2520,7 +2520,9 @@
         "starred": "Oznaczona gwiazdką",
         "notStarred": "Nieoznaczona gwiazdką",
         "repliedTo": "Odpowiedziano",
-        "hasAttachments": "Ma załączniki"
+        "hasAttachments": "Ma załączniki",
+        "taskOpen": "Ma zadanie",
+        "taskDone": "Zadanie wykonane"
       },
       "bottomSheet": {},
       "tabBar": {

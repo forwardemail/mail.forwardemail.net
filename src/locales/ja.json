@@ -2520,7 +2520,9 @@
         "starred": "スター付き",
         "notStarred": "スターなし",
         "repliedTo": "返信済み",
-        "hasAttachments": "添付ファイルあり"
+        "hasAttachments": "添付ファイルあり",
+        "taskOpen": "タスクあり",
+        "taskDone": "タスク完了"
       },
       "bottomSheet": {},
       "tabBar": {

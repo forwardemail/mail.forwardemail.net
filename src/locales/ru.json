@@ -2520,7 +2520,9 @@
         "starred": "Со звёздочкой",
         "notStarred": "Без звёздочки",
         "repliedTo": "Отвечено",
-        "hasAttachments": "Есть вложения"
+        "hasAttachments": "Есть вложения",
+        "taskOpen": "Есть задача",
+        "taskDone": "Задача выполнена"
       },
       "bottomSheet": {},
       "tabBar": {

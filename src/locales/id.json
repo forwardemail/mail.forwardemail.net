@@ -2520,7 +2520,9 @@
         "starred": "Berbintang",
         "notStarred": "Tidak berbintang",
         "repliedTo": "Sudah dibalas",
-        "hasAttachments": "Memiliki lampiran"
+        "hasAttachments": "Memiliki lampiran",
+        "taskOpen": "Ada tugas",
+        "taskDone": "Tugas selesai"
       },
       "bottomSheet": {},
       "tabBar": {

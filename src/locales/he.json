@@ -2520,7 +2520,9 @@
         "starred": "מסומן בכוכב",
         "notStarred": "לא מסומן בכוכב",
         "repliedTo": "נענה",
-        "hasAttachments": "כולל קבצים מצורפים"
+        "hasAttachments": "כולל קבצים מצורפים",
+        "taskOpen": "יש משימה",
+        "taskDone": "המשימה הושלמה"
       },
       "bottomSheet": {},
       "tabBar": {

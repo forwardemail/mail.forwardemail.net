@@ -2520,7 +2520,9 @@
         "starred": "Speciale",
         "notStarred": "Non speciale",
         "repliedTo": "Risposto",
-        "hasAttachments": "Ha allegati"
+        "hasAttachments": "Ha allegati",
+        "taskOpen": "Ha un’attività",
+        "taskDone": "Attività completata"
       },
       "bottomSheet": {},
       "tabBar": {

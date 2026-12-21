@@ -2520,7 +2520,9 @@
         "starred": "Starred",
         "notStarred": "Not starred",
         "repliedTo": "Replied to",
-        "hasAttachments": "Has attachments"
+        "hasAttachments": "Has attachments",
+        "taskOpen": "Has a task",
+        "taskDone": "Task done"
       },
       "bottomSheet": {},
       "tabBar": {

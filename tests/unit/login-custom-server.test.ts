@@ -709,6 +709,92 @@ describe('when the address cannot be looked up just now', () => {
   });
 });
 
+// A lookup that takes a while: the form says so after a moment, and Cancel
+// or Change stops it. One that answers at once shows no busy state at all.
+describe('a slow lookup', () => {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const sendButton = () => document.querySelector('button[type="submit"]') as HTMLButtonElement;
+  const hang = () => new Promise(() => {});
+
+  it('shows that it is checking after a moment, and Cancel leaves the address to change', async () => {
+    engine = (cmd, args) => (cmd === 'mail_route' ? hang() : world(cmd, args));
+    vi.stubGlobal('fetch', vi.fn(hang));
+    await continueAs(KIM);
+    expect(sendButton().textContent?.trim()).toBe('Continue');
+    expect(byTestId('lookup-cancel')).toBeNull();
+    await wait(400);
+    flushSync();
+    expect(sendButton().textContent?.trim()).toBe('Checking...');
+    (byTestId('lookup-cancel') as HTMLButtonElement).click();
+    await settle();
+    expect(byTestId('lookup-cancel')).toBeNull();
+    expect(passwordField()).toBeNull();
+    expect(emailField().readOnly).toBe(false);
+    expect(document.activeElement?.id).toBe('login-email');
+    expect(sendButton().disabled).toBe(false);
+    expect(document.getElementById('login-error')).toBeNull();
+  });
+
+  it('can be cancelled while finding the server, leaving the fields to fill in', async () => {
+    engine = (cmd, args) => (cmd === 'mail_autoconfig' ? hang() : world(cmd, args));
+    await continueAs(KIM);
+    await wait(400);
+    flushSync();
+    expect(byTestId('imap-lookup-note')?.textContent).toMatch(/Looking up your server settings/);
+    (byTestId('lookup-cancel') as HTMLButtonElement).click();
+    await settle();
+    expect(byTestId('imap-settings')).not.toBeNull();
+    expect((document.getElementById('imap-host') as HTMLInputElement).value).toBe('');
+    expect(document.activeElement?.id).toBe('imap-host');
+    expect(byTestId('imap-lookup-note')?.textContent?.trim()).toBe('');
+    expect(sendButton().disabled).toBe(false);
+  });
+
+  it('is stopped by Change, and the next address is looked up afresh', async () => {
+    engine = (cmd, args) => (cmd === 'mail_autoconfig' ? hang() : world(cmd, args));
+    await continueAs(KIM);
+    (byTestId('login-change-address') as HTMLButtonElement).click();
+    await settle();
+    await wait(400);
+    flushSync();
+    expect(byTestId('lookup-cancel')).toBeNull();
+    expect(sendButton().textContent?.trim()).toBe('Continue');
+    expect(sendButton().disabled).toBe(false);
+    engine = world;
+    type(emailField(), ADA);
+    await submit();
+    expect(passwordField()).not.toBeNull();
+    expect(byTestId('imap-settings')).toBeNull();
+  });
+
+  it('holds the address still while it is checked, and drops an answer for another address', async () => {
+    let answer: (route: string) => void = () => {};
+    engine = (cmd, args) =>
+      cmd === 'mail_route' ? new Promise((resolve) => (answer = resolve)) : world(cmd, args);
+    vi.stubGlobal('fetch', vi.fn(hang));
+    await continueAs(KIM);
+    expect(emailField().readOnly).toBe(true);
+    // a password manager can still fill it in
+    type(emailField(), ADA);
+    answer('forwardemail');
+    await settle();
+    expect(passwordField()).toBeNull();
+    expect(emailField().readOnly).toBe(false);
+  });
+
+  it('fills in a provider known by the address at once, with nothing looked up', async () => {
+    await continueAs('ada@yahoo.com');
+    expect(commands()).toEqual([]);
+    expect(asked).toEqual([]);
+    expect((document.getElementById('imap-host') as HTMLInputElement).value).toBe(
+      'imap.mail.yahoo.com',
+    );
+    expect(byTestId('imap-lookup-note')?.textContent).toMatch(/provider that hosts mail/);
+    expect(byTestId('lookup-cancel')).toBeNull();
+    expect(document.activeElement).toBe(passwordField());
+  });
+});
+
 describe('changing the address', () => {
   it('goes back to step one and forgets the password and servers', async () => {
     await continueAs(KIM);

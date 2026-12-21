@@ -53,6 +53,20 @@ describe('markdownToHtml', () => {
     );
   });
 
+  it('keeps two numbered lists apart, and one list the model numbered 1, 1, 1', () => {
+    expect(markdownToHtml('1. a\n2. b\n\n1. c\n2. d')).toBe(
+      '<ol><li><p>a</p></li><li><p>b</p></li></ol><ol><li><p>c</p></li><li><p>d</p></li></ol>',
+    );
+    expect(markdownToPlain('1. a\n\n1. b\n\n1. c')).toBe('1. a\n2. b\n3. c');
+  });
+
+  it('keeps a list that starts at 0', () => {
+    expect(markdownToHtml('0. zero\n1. one')).toBe(
+      '<ol start="0"><li><p>zero</p></li><li><p>one</p></li></ol>',
+    );
+    expect(markdownToPlain('0. zero\n1. one')).toBe('0. zero\n1. one');
+  });
+
   it('keeps the numbers of a list that picks up after a paragraph', () => {
     const answer = '1. one\n2. two\n\nA note on the second.\n\n3. three\n4. four';
     expect(markdownToHtml(answer)).toBe(

@@ -33,6 +33,9 @@ export const quote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
  * `wrap` takes the client's command line and returns the one to run instead
  * (the client inside tmux).
  */
+/** A path where no engine is, for clients that must run without one. */
+export const NO_ENGINE = path.join(os.tmpdir(), 'no-such-engine');
+
 export function startTerminal({
   args = [],
   home,
@@ -65,6 +68,10 @@ export function startTerminal({
         FORWARDEMAIL_HOME: home,
         FORWARDEMAIL_NO_UPDATE_CHECK: '1',
         FORWARDEMAIL_READY_FILE: readyFile,
+        // No mail engine unless a test gives one: a source checkout would
+        // otherwise use the engine a build left in src-tauri/engine/target
+        // (CI builds it first), and its sign-in asks for the address alone.
+        FORWARDEMAIL_ENGINE: NO_ENGINE,
         ...env,
       },
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -336,7 +343,13 @@ export function runCli(args, { home, env = {}, input } = {}) {
   return spawnSync(process.execPath, [CLI, ...args], {
     encoding: 'utf8',
     input,
-    env: { ...process.env, FORWARDEMAIL_HOME: home, FORWARDEMAIL_NO_UPDATE_CHECK: '1', ...env },
+    env: {
+      ...process.env,
+      FORWARDEMAIL_HOME: home,
+      FORWARDEMAIL_NO_UPDATE_CHECK: '1',
+      FORWARDEMAIL_ENGINE: NO_ENGINE,
+      ...env,
+    },
   });
 }
 

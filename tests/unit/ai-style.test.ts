@@ -76,6 +76,11 @@ describe('emoji stand-ins', () => {
     expect(plainStyle(text)).toBe(text);
   });
 
+  it('still takes out other stand-ins before punctuation or alone on a line', () => {
+    expect(plainStyle('Shipped [rocket]! Thanks [thumbs up].')).toBe('Shipped! Thanks.');
+    expect(plainStyle('Done\n\n- [star]\n\n[sparkles]')).toBe('Done\n\n-\n\n');
+  });
+
   it('keeps [check] where it marks something the model could not confirm', () => {
     // From a drafted reply: taking these out left "would be ." and a bare "4."
     const text =

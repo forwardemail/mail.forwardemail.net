@@ -2520,7 +2520,9 @@
         "starred": "Markiert",
         "notStarred": "Nicht markiert",
         "repliedTo": "Beantwortet",
-        "hasAttachments": "Hat Anhänge"
+        "hasAttachments": "Hat Anhänge",
+        "taskOpen": "Hat eine Aufgabe",
+        "taskDone": "Aufgabe erledigt"
       },
       "bottomSheet": {},
       "tabBar": {

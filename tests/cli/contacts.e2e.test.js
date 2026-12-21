@@ -21,7 +21,12 @@ const TRACK = '│';
 
 async function openContacts(rows) {
   const session = startTerminal({ home: tempHome(), args: ['--demo'], cols: 120, rows });
-  await session.waitFor('Privacy settings to try');
+  // (the page is drawn a part at a time: the sidebar's foot can come after
+  // the first messages)
+  await session.waitFor(
+    (text) => text.includes('Privacy settings to try') && text.includes('☻ Contacts'),
+    { label: 'the mailbox' },
+  );
   session.click('Contacts');
   await session.waitFor((text) => text.includes('New Contact') && text.includes('Bob Smith'), {
     label: 'the contact list',

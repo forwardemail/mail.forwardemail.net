@@ -13,6 +13,7 @@ import { Accounts } from '../utils/storage';
 import { normalizeAccount } from '../utils/account-scope';
 import { invokeEngine, MailEngineError, onMailEngineReset } from './engine-bridge';
 import type { ImapSettings, MailSecurity } from './imap-account';
+import { PROVIDERS } from './providers';
 
 export type OAuthProvider = 'google' | 'microsoft';
 
@@ -22,18 +23,15 @@ interface ServerPreset {
   smtp: { host: string; port: number; security: MailSecurity };
 }
 
-/** Where each provider's mail servers are. Nobody should have to type these. */
+const serversOf = (id: OAuthProvider) => PROVIDERS.find((p) => p.id === id)!.servers!;
+
+/**
+ * Where each provider's mail servers are. Nobody should have to type these.
+ * (From the provider list, providers.ts, so the form and this sign-in agree.)
+ */
 export const OAUTH_SERVERS: Record<OAuthProvider, ServerPreset> = {
-  google: {
-    label: 'Google',
-    imap: { host: 'imap.gmail.com', port: 993, security: 'tls' },
-    smtp: { host: 'smtp.gmail.com', port: 465, security: 'tls' },
-  },
-  microsoft: {
-    label: 'Microsoft',
-    imap: { host: 'outlook.office365.com', port: 993, security: 'tls' },
-    smtp: { host: 'smtp.office365.com', port: 587, security: 'starttls' },
-  },
+  google: { label: 'Google', ...serversOf('google') },
+  microsoft: { label: 'Microsoft', ...serversOf('microsoft') },
 };
 
 export const isOAuthProvider = (value: unknown): value is OAuthProvider =>
