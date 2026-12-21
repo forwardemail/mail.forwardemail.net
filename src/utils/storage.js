@@ -175,9 +175,26 @@ const ACCOUNT_LOCAL_KEY_PREFIXES = [
   'ai_chat_',
 ];
 
+/** Kept when the last account signs out. */
+const DEVICE_KEYS = new Set(['language', 'first_run']);
+
 const clearAccountLocalData = (email) => {
   for (const variant of accountKeyVariants(email)) {
     for (const prefix of ACCOUNT_LOCAL_KEY_PREFIXES) Local.remove(`${prefix}${variant}`);
+  }
+  clearAccountTemplates(email);
+};
+
+// Templates are one list for the device; those kept for one account go with it.
+const clearAccountTemplates = (email) => {
+  const raw = Local.get('mail_templates');
+  if (!raw) return;
+  try {
+    const list = JSON.parse(raw);
+    const kept = list.filter((item) => normalizeEmail(item?.account) !== normalizeEmail(email));
+    if (kept.length !== list.length) Local.set('mail_templates', JSON.stringify(kept));
+  } catch {
+    // Unreadable: nothing in it can be told apart by account.
   }
 };
 
@@ -474,8 +491,10 @@ export const Local = {
       for (let i = 0; i < localStorage.length; i += 1) {
         const key = localStorage.key(i);
         // The interface language belongs to the device, not to an account:
-        // the sign-in page stays in it after the last account signs out.
-        if (key && key.startsWith(PREFIX) && key !== `${PREFIX}language`) keysToRemove.push(key);
+        // the sign-in page stays in it after the last account signs out. So
+        // does having seen the first-run setup, which is not shown twice.
+        if (key && key.startsWith(PREFIX) && !DEVICE_KEYS.has(key.slice(PREFIX.length)))
+          keysToRemove.push(key);
       }
       keysToRemove.forEach((key) => localStorage.removeItem(key));
       // Also clear tab-scoped keys from sessionStorage

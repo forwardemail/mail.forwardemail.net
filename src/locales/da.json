@@ -582,7 +582,8 @@
     "themeLight": "Lyst",
     "themeDark": "Mørkt",
     "layout": "Layout",
-    "backup": "Import og eksport"
+    "backup": "Import og eksport",
+    "templates": "Skabeloner"
   },
   "login": {
     "backToMailbox": "Tilbage til postkassen",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Vælg et tema, et layout og en tæthed, der passer til dig.",
         "title": "Kom i gang",
         "description": "Et par hurtige trin, så du kan gøre Forward Email til dit eget.",
-        "openSettings": "Åbn indstillinger"
+        "openSettings": "Åbn indstillinger",
+        "signatureLabel": "Tilføj din signatur",
+        "signatureDescription": "Den står under alle meddelelser, du skriver.",
+        "templateLabel": "Gem din første skabelon",
+        "templateDescription": "Skriv en meddelelse én gang, og brug den igen."
       },
       "rowStatus": {
         "starred": "Stjernemarkeret",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Ikke mærket: {count} i konti, der ikke har mærkatet “{label}”."
+    }
+  },
+  "templates": {
+    "title": "Skabeloner",
+    "search": "Søg i skabeloner",
+    "insert": "Indsæt",
+    "noMatch": "Ingen skabelon passer til det.",
+    "empty": "Ingen skabeloner endnu. Gem en meddelelse, du ofte skriver, og brug den igen her.",
+    "saveMessage": "Gem denne meddelelse som skabelon",
+    "manage": "Administrer skabeloner",
+    "bodyPlaceholder": "Skriv din meddelelse, eller skriv / for at bruge en skabelon",
+    "blanksOne": "1 felt at udfylde",
+    "blanksMany": "{count} felter at udfylde",
+    "noBlanks": "Ingen felter",
+    "tabHint": "Tab går til det næste",
+    "blanksLeft": "Denne meddelelse har stadig tomme felter: {names}",
+    "fillIn": "Udfyld dem",
+    "settingsDescription": "Meddelelser, du ofte skriver. De gemmes på denne enhed og kopieres, når du synkroniserer til en anden enhed.",
+    "newTemplate": "Ny skabelon",
+    "addExamples": "Tilføj eksempler",
+    "name": "Navn",
+    "shortcut": "Genvej",
+    "subjectOptional": "Emne (valgfrit)",
+    "message": "Meddelelse",
+    "blank": "Felt",
+    "firstName": "Fornavn",
+    "today": "I dag",
+    "blankHelp": "Fornavn og I dag udfylder sig selv. Et felt venter på dig, og Send tjekker, at ingen er tomme.",
+    "useWith": "Brug med",
+    "allAccounts": "Alle mine konti",
+    "save": "Gem skabelon",
+    "delete": "Slet",
+    "deleteConfirm": "Vil du slette skabelonen “{name}”?",
+    "duplicate": "Dupliker",
+    "copyOf": "{name} (kopi)",
+    "saved": "Skabelonen er gemt",
+    "deleted": "Skabelonen er slettet",
+    "nameRequired": "Giv skabelonen et navn.",
+    "messageRequired": "Skriv meddelelsen først.",
+    "shortcutTaken": "En anden skabelon bruger allerede {shortcut}.",
+    "tooLong": "Skabelonen er for lang til at blive gemt.",
+    "tooMany": "Du kan have op til {count} skabeloner.",
+    "saveFailed": "Skabelonen kunne ikke gemmes. Der er måske ikke mere plads på enheden.",
+    "picturesLeftOut": "Billeder kommer ikke med i skabeloner.",
+    "saveTitle": "Gem som skabelon",
+    "saveDescription": "Markér ord i meddelelsen, og tryk på Felt for at gøre dem til noget, du udfylder hver gang.",
+    "moveTitle": "Flyt skabeloner",
+    "moveDescription": "Gem dem i en fil, du kan dele med en kollega, eller indlæs en fil, du har fået.",
+    "export": "Eksportér",
+    "import": "Importér",
+    "imported": "Tilføjede skabeloner: {count}",
+    "importFailed": "Der er ingen skabeloner i filen.",
+    "fillFromEmail": "Udfyld fra denne e-mail",
+    "fillNote": "Sender den e-mail, du svarer på, og denne kladde til {destination}. Ordene omkring felterne forbliver, som de er.",
+    "reading": "Læser e-mailen…",
+    "found": "Fandt {found} af {count}",
+    "foundNone": "Der står ikke i e-mailen, hvad felterne skal udfyldes med.",
+    "notFound": "Ikke i e-mailen: {names}",
+    "accept": "Acceptér",
+    "suggestBlanks": "Foreslå felter",
+    "suggestNote": "Sender denne meddelelse til {destination}.",
+    "suggestNone": "Intet her ser ud til at ændre sig fra gang til gang.",
+    "was": "før: {text}",
+    "examples": {
+      "followUp": {
+        "name": "Opfølgning på møde",
+        "subject": "Opfølgning på vores møde",
+        "body": "Hej ⟦@first_name⟧\n\nTak for din tid ⟦dag⟧. Her er, hvad vi aftalte:\n\n⟦beslutninger⟧\n\nJeg sender den næste opdatering senest ⟦dato⟧."
+      },
+      "invoice": {
+        "name": "Påmindelse om faktura",
+        "subject": "Påmindelse om faktura",
+        "body": "Hej ⟦@first_name⟧\n\nEn kort påmindelse om, at faktura ⟦nummer⟧ forfaldt ⟦forfaldsdato⟧.\n\nHvis betalingen allerede er på vej, kan du se bort fra denne besked. Ellers må du gerne give mig besked om, hvornår jeg kan forvente den."
+      },
+      "decline": {
+        "name": "Høfligt afslag",
+        "subject": "Tak, fordi du spurgte",
+        "body": "Hej ⟦@first_name⟧\n\nTak, fordi du tænkte på mig. Jeg kan ikke påtage mig det lige nu, og jeg vil hellere sige nej end gøre det dårligt.\n\nJeg håber, det går godt."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "Trin {n} af {total}",
+    "skipSetup": "Spring opsætning over",
+    "lookTitle": "Gør den til din egen",
+    "lookText": "Dine valg gælder med det samme. Du finder dem alle i Indstillinger senere.",
+    "layoutBeside": "Meddelelse ved siden af listen",
+    "layoutOver": "Meddelelse åbnes oven på listen",
+    "notifyTitle": "Få besked om ny post",
+    "notifyText": "Du bliver først bedt om tilladelse, når du trykker på Slå til.",
+    "notifyOn": "Notifikationer er slået til",
+    "notifyOff": "Notifikationer er slået fra",
+    "notifyBlocked": "Notifikationer er blokeret. Tillad dem i browserens eller systemets indstillinger.",
+    "turnOn": "Slå til",
+    "showSubject": "Vis afsender og emne",
+    "showSubjectHelp": "Slå det fra, hvis andre kan se din skærm.",
+    "privacyTitle": "Dit privatliv",
+    "privacyText": "Sporing er allerede blokeret. To valg mere er op til dig.",
+    "blockImages": "Bloker eksterne billeder",
+    "blockImagesHelp": "Afsendere kan ikke se, hvornår du åbner en meddelelse. Du kan vise billeder i én meddelelse ad gangen.",
+    "lock": "Lås appen med en PIN",
+    "lockHelp": "Krypterer den post, der er gemt på denne enhed. Du vælger din PIN bagefter.",
+    "readyTitle": "Du er klar",
+    "readyText": "Et par korte stop viser dig, hvor tingene er. Du kan stoppe når som helst og se rundvisningen igen under Om og hjælp.",
+    "takeTour": "Start rundvisningen",
+    "goToInbox": "Gå til min indbakke",
+    "helpText": "En kort rundvisning på hovedskærmen.",
+    "tour": "Rundvisning",
+    "position": "{n} af {total}",
+    "skip": "Spring over",
+    "next": "Næste",
+    "done": "Færdig",
+    "stops": {
+      "compose": {
+        "title": "Skriv en meddelelse",
+        "text": "Start her, eller tryk på {key}. Kladder gemmes af sig selv."
+      },
+      "folders": {
+        "title": "Mapper",
+        "text": "Træk en meddelelse hen på en mappe for at flytte den. Brug + til at oprette dine egne."
+      },
+      "search": {
+        "title": "Find hvad som helst",
+        "text": "Skriv et navn eller et ord. Prøv from:alice eller has:attachment for at indsnævre søgningen."
+      },
+      "act": {
+        "title": "Gør noget ved en meddelelse",
+        "text": "Besvar, arkivér, slet eller flyt den. Resten finder du under de tre prikker."
+      },
+      "open": {
+        "title": "Åbn en meddelelse",
+        "text": "Klik for at læse den. Højreklik for at arkivere, slette eller flytte den uden at åbne den."
+      },
+      "apps": {
+        "title": "Resten af appen",
+        "text": "Kalender, opgaver, kontakter og indstillinger er altid kun ét klik væk."
+      },
+      "accounts": {
+        "title": "Dine konti",
+        "text": "Tilføj en adresse mere med +, og skift mellem dem her."
+      },
+      "tabs": {
+        "title": "Find rundt",
+        "text": "Indbakke, søgning, ny meddelelse og indstillinger bliver nederst på skærmen."
+      },
+      "menu": {
+        "title": "Mapper og mere",
+        "text": "I menuen finder du dine mapper og mærkater."
+      },
+      "openTouch": {
+        "title": "Åbn og handl",
+        "text": "Tryk på en meddelelse for at læse den. Stryg på den for at gøre noget ved den uden at åbne den."
+      }
     }
   }
 }

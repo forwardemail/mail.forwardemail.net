@@ -15,5 +15,8 @@ export async function signInForm(browser: WebdriverIO.Browser): Promise<'one-ste
     },
     { timeout: 20_000, timeoutMsg: 'the sign-in form never finished checking which kind it is' },
   );
+  // These tests are not about the setup after a first sign-in, whose dialog
+  // would lie over the mailbox (tests/e2e/first-run.spec.js covers it).
+  await browser.execute(() => localStorage.setItem('webmail_first_run', 'done'));
   return kind as 'one-step' | 'two-step';
 }

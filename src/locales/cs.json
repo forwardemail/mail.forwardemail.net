@@ -582,7 +582,8 @@
     "themeLight": "Světlý",
     "themeDark": "Tmavý",
     "layout": "Rozvržení",
-    "backup": "Import a export"
+    "backup": "Import a export",
+    "templates": "Šablony"
   },
   "login": {
     "backToMailbox": "Zpět do poštovní schránky",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Vyberte motiv, rozvržení a hustotu, které vám vyhovují.",
         "title": "Začínáme",
         "description": "Pár rychlých kroků, jak si Forward Email přizpůsobit.",
-        "openSettings": "Otevřít nastavení"
+        "openSettings": "Otevřít nastavení",
+        "signatureLabel": "Přidejte si podpis",
+        "signatureDescription": "Bude pod každou zprávou, kterou napíšete.",
+        "templateLabel": "Uložte si první šablonu",
+        "templateDescription": "Napište zprávu jednou a používejte ji opakovaně."
       },
       "rowStatus": {
         "starred": "S hvězdičkou",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Neoznačeno: {count} v účtech, které nemají štítek „{label}“."
+    }
+  },
+  "templates": {
+    "title": "Šablony",
+    "search": "Hledat v šablonách",
+    "insert": "Vložit",
+    "noMatch": "Žádná šablona neodpovídá.",
+    "empty": "Zatím žádné šablony. Uložte si zprávu, kterou píšete často, a příště ji tu znovu použijte.",
+    "saveMessage": "Uložit tuto zprávu jako šablonu",
+    "manage": "Spravovat šablony",
+    "bodyPlaceholder": "Napište zprávu nebo zadejte / pro použití šablony",
+    "blanksOne": "1 políčko k vyplnění",
+    "blanksMany": "Políčka k vyplnění: {count}",
+    "noBlanks": "Žádná políčka",
+    "tabHint": "Klávesa Tab přejde na další",
+    "blanksLeft": "V této zprávě zůstala nevyplněná políčka: {names}",
+    "fillIn": "Vyplnit",
+    "settingsDescription": "Zprávy, které píšete často. Jsou uložené v tomto zařízení a zkopírují se při synchronizaci s jiným zařízením.",
+    "newTemplate": "Nová šablona",
+    "addExamples": "Přidat příklady",
+    "name": "Název",
+    "shortcut": "Zkratka",
+    "subjectOptional": "Předmět (nepovinný)",
+    "message": "Zpráva",
+    "blank": "Políčko",
+    "firstName": "Křestní jméno",
+    "today": "Dnes",
+    "blankHelp": "Křestní jméno a Dnes se vyplní samy. Políčko čeká na vás a tlačítko Odeslat zkontroluje, že žádné nezůstalo prázdné.",
+    "useWith": "Použít s účtem",
+    "allAccounts": "Všechny mé účty",
+    "save": "Uložit šablonu",
+    "delete": "Smazat",
+    "deleteConfirm": "Smazat šablonu „{name}“?",
+    "duplicate": "Duplikovat",
+    "copyOf": "{name} (kopie)",
+    "saved": "Šablona uložena",
+    "deleted": "Šablona smazána",
+    "nameRequired": "Zadejte název šablony.",
+    "messageRequired": "Nejdřív napište zprávu.",
+    "shortcutTaken": "Zkratku {shortcut} už používá jiná šablona.",
+    "tooLong": "Tato šablona je na uložení příliš dlouhá.",
+    "tooMany": "Maximální počet šablon: {count}.",
+    "saveFailed": "Šablonu se nepodařilo uložit. V zařízení možná došlo místo.",
+    "picturesLeftOut": "Obrázky se do šablon neukládají.",
+    "saveTitle": "Uložit jako šablonu",
+    "saveDescription": "Vyberte ve zprávě slova a stiskněte Políčko. Stane se z nich místo, které pokaždé vyplníte.",
+    "moveTitle": "Přenést šablony",
+    "moveDescription": "Uložte je do souboru a sdílejte s kolegou, nebo načtěte soubor, který jste dostali.",
+    "export": "Exportovat",
+    "import": "Importovat",
+    "imported": "Přidané šablony: {count}",
+    "importFailed": "V tomto souboru nejsou žádné šablony.",
+    "fillFromEmail": "Vyplnit z tohoto e-mailu",
+    "fillNote": "Odešle e-mail, na který odpovídáte, a tento koncept na: {destination}. Slova kolem políček zůstanou beze změny.",
+    "reading": "Čtení e-mailu…",
+    "found": "Nalezeno {found} z {count}",
+    "foundNone": "V e-mailu není uvedeno, co do těchto políček patří.",
+    "notFound": "V e-mailu chybí: {names}",
+    "accept": "Přijmout",
+    "suggestBlanks": "Navrhnout políčka",
+    "suggestNote": "Odešle tuto zprávu na: {destination}.",
+    "suggestNone": "Nic tu nevypadá, že by se pokaždé měnilo.",
+    "was": "původně: {text}",
+    "examples": {
+      "followUp": {
+        "name": "Shrnutí schůzky",
+        "subject": "Shrnutí naší schůzky",
+        "body": "Dobrý den, ⟦@first_name⟧,\n\nděkuji za váš čas ⟦den⟧. Domluvili jsme se na tomto:\n\n⟦rozhodnutí⟧\n\nDalší informace pošlu do ⟦datum⟧."
+      },
+      "invoice": {
+        "name": "Připomenutí faktury",
+        "subject": "Připomenutí faktury",
+        "body": "Dobrý den, ⟦@first_name⟧,\n\njen krátce připomínám, že faktura ⟦číslo⟧ byla splatná ⟦datum splatnosti⟧.\n\nPokud je platba už na cestě, berte tuto zprávu prosím jako bezpředmětnou. V opačném případě mi prosím dejte vědět, kdy ji mohu čekat."
+      },
+      "decline": {
+        "name": "Zdvořilé odmítnutí",
+        "subject": "Děkuji za nabídku",
+        "body": "Dobrý den, ⟦@first_name⟧,\n\nděkuji, že jste si na mě vzpomněli. Teď to bohužel vzít nemohu a raději odmítnu, než abych to udělal(a) špatně.\n\nPřeji, ať se to podaří."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "Krok {n} z {total}",
+    "skipSetup": "Přeskočit nastavení",
+    "lookTitle": "Přizpůsobte si aplikaci",
+    "lookText": "Vaše volby se projeví hned. Všechny později najdete v Nastavení.",
+    "layoutBeside": "Zpráva vedle seznamu",
+    "layoutOver": "Zpráva se otevře přes seznam",
+    "notifyTitle": "Mějte přehled o nové poště",
+    "notifyText": "O povolení budete požádáni až po stisknutí tlačítka Zapnout.",
+    "notifyOn": "Oznámení jsou zapnutá",
+    "notifyOff": "Oznámení jsou vypnutá",
+    "notifyBlocked": "Oznámení jsou blokovaná. Povolte je v nastavení prohlížeče nebo systému.",
+    "turnOn": "Zapnout",
+    "showSubject": "Zobrazovat odesílatele a předmět",
+    "showSubjectHelp": "Vypněte, pokud na vaši obrazovku vidí i jiní lidé.",
+    "privacyTitle": "Vaše soukromí",
+    "privacyText": "Sledovací prvky jsou už blokované. Další dvě volby jsou na vás.",
+    "blockImages": "Blokovat vzdálené obrázky",
+    "blockImagesHelp": "Odesílatelé neuvidí, kdy zprávu otevřete. Obrázky můžete zobrazit u jednotlivých zpráv.",
+    "lock": "Zamykat aplikaci pomocí PIN",
+    "lockHelp": "Zašifruje poštu uloženou v tomto zařízení. PIN si zvolíte v dalším kroku.",
+    "readyTitle": "Vše je připraveno",
+    "readyText": "Několik krátkých zastávek vám ukáže, kde co je. Můžete kdykoli skončit a prohlídku si znovu pustit v části O aplikaci a nápověda.",
+    "takeTour": "Spustit prohlídku",
+    "goToInbox": "Přejít do doručené pošty",
+    "helpText": "Krátká prohlídka hlavní obrazovky.",
+    "tour": "Prohlídka",
+    "position": "{n} z {total}",
+    "skip": "Přeskočit",
+    "next": "Další",
+    "done": "Hotovo",
+    "stops": {
+      "compose": {
+        "title": "Napište zprávu",
+        "text": "Začněte tady nebo stiskněte {key}. Koncepty se ukládají samy."
+      },
+      "folders": {
+        "title": "Složky",
+        "text": "Zprávu přesunete přetažením na složku. Vlastní složku vytvoříte pomocí +."
+      },
+      "search": {
+        "title": "Najděte cokoli",
+        "text": "Zadejte jméno nebo slovo. Hledání zúžíte třeba pomocí from:alice nebo has:attachment."
+      },
+      "act": {
+        "title": "Co se zprávou",
+        "text": "Odpovězte na ni, archivujte ji, smažte nebo přesuňte. Zbytek je pod třemi tečkami."
+      },
+      "open": {
+        "title": "Otevřete zprávu",
+        "text": "Kliknutím ji přečtete. Kliknutím pravým tlačítkem ji archivujete, smažete nebo přesunete bez otevření."
+      },
+      "apps": {
+        "title": "Zbytek aplikace",
+        "text": "Kalendář, úkoly, kontakty a nastavení máte vždy na jedno kliknutí."
+      },
+      "accounts": {
+        "title": "Vaše účty",
+        "text": "Další adresu přidáte pomocí + a pak mezi nimi tady přepínáte."
+      },
+      "tabs": {
+        "title": "Kde co najdete",
+        "text": "Doručená pošta, hledání, nová zpráva a nastavení zůstávají ve spodní části obrazovky."
+      },
+      "menu": {
+        "title": "Složky a další",
+        "text": "V nabídce najdete své složky a štítky."
+      },
+      "openTouch": {
+        "title": "Otevření a akce",
+        "text": "Klepnutím zprávu přečtete. Přejetím prstem s ní něco uděláte bez otevření."
+      }
     }
   }
 }

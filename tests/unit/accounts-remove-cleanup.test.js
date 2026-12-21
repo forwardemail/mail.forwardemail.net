@@ -162,6 +162,21 @@ afterEach(() => {
 });
 
 describe('Accounts.remove', () => {
+  it('takes the templates kept for that account only', async () => {
+    const template = (id, account) => ({ id, name: id, html: '<p>x</p>', account });
+    localMap.set(
+      'webmail_mail_templates',
+      JSON.stringify([
+        template('theirs', LEAVING.toLowerCase()),
+        template('other', NEIGHBOUR.toLowerCase()),
+        template('shared', ''),
+      ]),
+    );
+    await Accounts.remove(LEAVING);
+    const left = JSON.parse(localMap.get('webmail_mail_templates'));
+    expect(left.map((item) => item.id)).toEqual(['other', 'shared']);
+  });
+
   it('deletes every per-account meta row and local value, and nothing of a prefix match', async () => {
     const leavingLocal = seedLocal(LEAVING);
     const neighbourLocal = seedLocal(NEIGHBOUR);

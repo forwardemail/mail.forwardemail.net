@@ -32,6 +32,7 @@ import { initDbCryptoBridge, setExternalIdbKey } from './utils/db-crypto-bridge.
 import { listenForComposeLockState } from './utils/compose-crypto-sync';
 import { setAccountsWithoutOutgoing, setOutboxSenders } from './backends/smtp-account';
 import { setHandedOverIdentities } from './utils/identities';
+import { setHandedOverTemplates } from './stores/templatesStore';
 import { setDraftRelay } from './utils/draft-service';
 import {
   isLockEnabled,
@@ -142,6 +143,14 @@ if (composeRoot) {
         try {
           const { emit } = await import('@tauri-apps/api/event');
           await emit('compose:open-server-settings', {});
+        } catch {
+          // Not in Tauri context: ignore
+        }
+      },
+      onManageTemplates: async () => {
+        try {
+          const { emit } = await import('@tauri-apps/api/event');
+          await emit('compose:open-templates', {});
         } catch {
           // Not in Tauri context: ignore
         }
@@ -288,6 +297,7 @@ async function initFromTauriEvent() {
         identities,
         engineAccounts,
         withoutOutgoing,
+        templates,
       } = event.payload as {
         action?: string;
         prefill?: Record<string, unknown>;
@@ -299,11 +309,15 @@ async function initFromTauriEvent() {
         identities?: Record<string, unknown>;
         engineAccounts?: string[];
         withoutOutgoing?: string[];
+        templates?: unknown;
       };
 
       setOutboxSenders(outboxSenders);
       setHandedOverIdentities(identities);
       setAccountsWithoutOutgoing(withoutOutgoing);
+      setHandedOverTemplates(templates, (template) => {
+        void emit('compose:save-template', template);
+      });
       setDraftRelay(
         Array.isArray(engineAccounts) && engineAccounts.length
           ? {

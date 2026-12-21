@@ -582,7 +582,8 @@
     "themeLight": "浅色",
     "themeDark": "深色",
     "layout": "布局",
-    "backup": "导入和导出"
+    "backup": "导入和导出",
+    "templates": "模板"
   },
   "login": {
     "backToMailbox": "返回邮箱",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "选择适合您的主题、布局和密度。",
         "title": "开始使用",
         "description": "几个简单步骤，让 Forward Email 成为您的专属应用。",
-        "openSettings": "打开设置"
+        "openSettings": "打开设置",
+        "signatureLabel": "添加您的签名",
+        "signatureDescription": "它会显示在您写的每封邮件末尾。",
+        "templateLabel": "保存您的第一个模板",
+        "templateDescription": "邮件只需写一次，以后可重复使用。"
       },
       "rowStatus": {
         "starred": "已加星标",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "未加标签：{count} 封邮件所在的账户没有“{label}”标签。"
+    }
+  },
+  "templates": {
+    "title": "模板",
+    "search": "搜索模板",
+    "insert": "插入",
+    "noMatch": "没有匹配的模板。",
+    "empty": "还没有模板。保存一封您常写的邮件，即可在此重复使用。",
+    "saveMessage": "将此邮件保存为模板",
+    "manage": "管理模板",
+    "bodyPlaceholder": "撰写邮件，或输入 / 使用模板",
+    "blanksOne": "1 处空白待填写",
+    "blanksMany": "{count} 处空白待填写",
+    "noBlanks": "没有空白",
+    "tabHint": "按 Tab 键跳到下一处",
+    "blanksLeft": "此邮件仍有未填写的空白：{names}",
+    "fillIn": "去填写",
+    "settingsDescription": "您常写的邮件。保存在此设备上，同步到其他设备时会一并复制。",
+    "newTemplate": "新建模板",
+    "addExamples": "添加示例",
+    "name": "名称",
+    "shortcut": "快捷方式",
+    "subjectOptional": "主题（可选）",
+    "message": "邮件内容",
+    "blank": "空白",
+    "firstName": "名字",
+    "today": "今天",
+    "blankHelp": "“名字”和“今天”会自动填写。“空白”由您填写，发送时会检查是否还有遗漏。",
+    "useWith": "适用账户",
+    "allAccounts": "我的所有账户",
+    "save": "保存模板",
+    "delete": "删除",
+    "deleteConfirm": "要删除模板“{name}”吗？",
+    "duplicate": "复制",
+    "copyOf": "{name}（副本）",
+    "saved": "模板已保存",
+    "deleted": "模板已删除",
+    "nameRequired": "请为模板命名。",
+    "messageRequired": "请先撰写邮件内容。",
+    "shortcutTaken": "已有其他模板使用 {shortcut}。",
+    "tooLong": "此模板过长，无法保存。",
+    "tooMany": "最多可保存 {count} 个模板。",
+    "saveFailed": "无法保存模板。此设备的存储空间可能已满。",
+    "picturesLeftOut": "模板不包含图片。",
+    "saveTitle": "保存为模板",
+    "saveDescription": "选中邮件中的文字并点按“空白”，即可将其变为每次填写的内容。",
+    "moveTitle": "转移模板",
+    "moveDescription": "保存为文件以便与同事分享，或载入您收到的文件。",
+    "export": "导出",
+    "import": "导入",
+    "imported": "已添加模板：{count}",
+    "importFailed": "该文件中没有模板。",
+    "fillFromEmail": "根据此邮件填写",
+    "fillNote": "会将您正在回复的邮件和此草稿发送到{destination}。空白以外的文字保持不变。",
+    "reading": "正在读取邮件…",
+    "found": "已找到 {found}/{count}",
+    "foundNone": "邮件中没有说明这些空白应填写什么。",
+    "notFound": "邮件中没有：{names}",
+    "accept": "接受",
+    "suggestBlanks": "建议空白",
+    "suggestNote": "会将此邮件发送到{destination}。",
+    "suggestNone": "这里似乎没有每次都会变化的内容。",
+    "was": "原为：{text}",
+    "examples": {
+      "followUp": {
+        "name": "会议跟进",
+        "subject": "关于我们会议的跟进",
+        "body": "⟦@first_name⟧，您好！\n\n感谢您在⟦日子⟧抽出时间。以下是我们商定的内容：\n\n⟦决定⟧\n\n我会在⟦日期⟧之前发送下一次进展。"
+      },
+      "invoice": {
+        "name": "发票付款提醒",
+        "subject": "发票付款提醒",
+        "body": "⟦@first_name⟧，您好！\n\n谨此提醒，发票 ⟦编号⟧ 已于⟦到期日⟧到期。\n\n如果您已付款，请忽略此邮件。否则，能否告知预计何时付款？"
+      },
+      "decline": {
+        "name": "礼貌拒绝",
+        "subject": "感谢您的邀请",
+        "body": "⟦@first_name⟧，您好！\n\n感谢您想到我。我目前无法承担这件事，与其做不好，我宁愿先婉拒。\n\n祝一切顺利。"
+      }
+    }
+  },
+  "firstRun": {
+    "step": "第 {n} 步，共 {total} 步",
+    "skipSetup": "跳过设置",
+    "lookTitle": "打造您的专属风格",
+    "lookText": "您的选择会立即生效，之后都可以在“设置”中找到。",
+    "layoutBeside": "邮件显示在列表旁边",
+    "layoutOver": "邮件在列表上方打开",
+    "notifyTitle": "及时获知新邮件",
+    "notifyText": "只有在您点按“开启”后，才会请求权限。",
+    "notifyOn": "通知已开启",
+    "notifyOff": "通知已关闭",
+    "notifyBlocked": "通知已被阻止。请在浏览器或系统设置中允许通知。",
+    "turnOn": "开启",
+    "showSubject": "显示发件人和主题",
+    "showSubjectHelp": "如果其他人能看到您的屏幕，请关闭此项。",
+    "privacyTitle": "您的隐私",
+    "privacyText": "跟踪器已被拦截。还有两项由您决定。",
+    "blockImages": "拦截远程图片",
+    "blockImagesHelp": "发件人无法得知您何时打开邮件。您可以逐封显示图片。",
+    "lock": "使用 PIN 锁定应用",
+    "lockHelp": "加密存储在此设备上的邮件。您将在此之后设置 PIN。",
+    "readyTitle": "一切就绪",
+    "readyText": "通过几个简短的步骤了解各项功能的位置。您可以随时退出，并从“关于与帮助”中重新播放。",
+    "takeTour": "开始导览",
+    "goToInbox": "前往我的收件箱",
+    "helpText": "快速了解主屏幕。",
+    "tour": "导览",
+    "position": "{n}/{total}",
+    "skip": "跳过",
+    "next": "下一步",
+    "done": "完成",
+    "stops": {
+      "compose": {
+        "title": "写邮件",
+        "text": "从这里开始，或按 {key}。草稿会自动保存。"
+      },
+      "folders": {
+        "title": "文件夹",
+        "text": "将邮件拖到文件夹上即可移动。使用 + 创建您自己的文件夹。"
+      },
+      "search": {
+        "title": "查找任何内容",
+        "text": "输入姓名或词语。试试用 from:alice 或 has:attachment 缩小范围。"
+      },
+      "act": {
+        "title": "处理邮件",
+        "text": "回复、归档、删除或移动邮件。其他操作在三个点的菜单中。"
+      },
+      "open": {
+        "title": "打开邮件",
+        "text": "点击即可阅读。右键点击可直接归档、删除或移动，无需打开。"
+      },
+      "apps": {
+        "title": "应用的其他部分",
+        "text": "日历、任务、通讯录和设置始终一键可达。"
+      },
+      "accounts": {
+        "title": "您的账户",
+        "text": "使用 + 添加其他地址，然后在此切换。"
+      },
+      "tabs": {
+        "title": "浏览应用",
+        "text": "收件箱、搜索、写邮件和设置始终位于屏幕底部。"
+      },
+      "menu": {
+        "title": "文件夹及更多",
+        "text": "菜单中包含您的文件夹和标签。"
+      },
+      "openTouch": {
+        "title": "打开和处理",
+        "text": "点按邮件即可阅读。滑动邮件可直接处理，无需打开。"
+      }
     }
   }
 }

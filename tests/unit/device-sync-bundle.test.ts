@@ -421,3 +421,48 @@ describe('end to end', () => {
     );
   });
 });
+
+describe('templates', () => {
+  const template = (id: string, name: string, updatedAt: number, html = '<p>Hi</p>') => ({
+    id,
+    name,
+    shortcut: '',
+    subject: '',
+    html,
+    account: '',
+    updatedAt,
+  });
+  const collect = () =>
+    collectBundle({
+      account: ACCOUNT,
+      include: { account: false, pgp: false, settings: true },
+      source: SOURCE,
+      now: NOW,
+    });
+
+  it("adds the other device's templates and keeps the last edit of a shared one", async () => {
+    localMap.set(
+      'mail_templates',
+      JSON.stringify([template('a', 'Theirs, older', 1), template('b', 'Theirs only', 1)]),
+    );
+    const bundle = await collect();
+    localMap.set(
+      'mail_templates',
+      JSON.stringify([template('a', 'Mine, newer', 2), template('c', 'Mine only', 1)]),
+    );
+    await importBundle(bundle, { account: ACCOUNT });
+    const names = JSON.parse(localMap.get('mail_templates')!).map((t: { name: string }) => t.name);
+    expect(names.sort()).toEqual(['Mine only', 'Mine, newer', 'Theirs only']);
+  });
+
+  it('stay behind when they would not fit in a code, and the rest still goes', async () => {
+    localMap.set('theme', 'dark');
+    localMap.set(
+      'mail_templates',
+      JSON.stringify([template('a', 'Long', 1, `<p>${'x'.repeat(17_000)}</p>`)]),
+    );
+    const bundle = await collect();
+    expect(JSON.stringify(bundle)).not.toContain('xxxx');
+    expect(JSON.stringify(bundle)).toContain('dark');
+  });
+});

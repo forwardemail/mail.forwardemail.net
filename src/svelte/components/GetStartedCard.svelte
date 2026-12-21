@@ -9,8 +9,12 @@
   import { isTauri } from '../../utils/platform.js';
   import { isDemoMode } from '../../utils/demo-mode.js';
   import { getPushNotificationStatus } from '../../utils/push-notifications.js';
+  import { isExistingDevice, startTour } from '../../stores/firstRun';
+  import { templates } from '../../stores/templatesStore';
+  import { isSignatureEmpty } from '../../utils/signature';
   import {
     getEffectiveSettingValue,
+    LocalSettings,
     setSettingValue,
     localSettingsVersion,
   } from '../../stores/settingsStore';
@@ -31,7 +35,7 @@
     onNavigate,
     visible = $bindable(false),
   }: {
-    onNavigate: (target: 'notifications' | 'appearance') => void;
+    onNavigate: (target: 'notifications' | 'appearance' | 'signature' | 'templates') => void;
     /** Reports whether the card is showing, so a host can adjust its own copy. */
     visible?: boolean;
   } = $props();
@@ -52,6 +56,18 @@
     return isThemeChosen(Local.get('theme'));
   });
 
+  const signatureComplete = $derived.by(() => {
+    void $localSettingsVersion;
+    const signature = LocalSettings.getSignature();
+    return signature.enabled && !isSignatureEmpty(signature);
+  });
+  // Someone who used the app before there was a setup knows their way: a card
+  // they had finished does not come back with two more things to do.
+  const newcomer = $derived.by(() => {
+    void $localSettingsVersion;
+    return !isExistingDevice();
+  });
+
   const steps = $derived([
     {
       id: 'notifications' as const,
@@ -65,6 +81,22 @@
       description: $t('ui.mail.getStarted.appearanceDescription'),
       complete: themeComplete,
     },
+    ...(newcomer
+      ? [
+          {
+            id: 'signature' as const,
+            label: $t('ui.mail.getStarted.signatureLabel'),
+            description: $t('ui.mail.getStarted.signatureDescription'),
+            complete: signatureComplete,
+          },
+          {
+            id: 'templates' as const,
+            label: $t('ui.mail.getStarted.templateLabel'),
+            description: $t('ui.mail.getStarted.templateDescription'),
+            complete: $templates.length > 0,
+          },
+        ]
+      : []),
   ]);
 
   const show = $derived(shouldShowGetStarted({ dismissed, demoMode: isDemoMode(), items: steps }));
@@ -124,7 +156,10 @@
         </div>
       {/each}
     </Card.Content>
-    <Card.Footer>
+    <Card.Footer class="gap-2">
+      {#if newcomer}
+        <Button variant="ghost" size="sm" onclick={startTour}>{$t('firstRun.takeTour')}</Button>
+      {/if}
       <Button variant="ghost" size="sm" onclick={dismiss}>{$t('ui.mail.toasts.dismiss')}</Button>
     </Card.Footer>
   </Card.Root>

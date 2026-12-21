@@ -582,7 +582,8 @@
     "themeLight": "라이트",
     "themeDark": "다크",
     "layout": "레이아웃",
-    "backup": "가져오기 및 내보내기"
+    "backup": "가져오기 및 내보내기",
+    "templates": "템플릿"
   },
   "login": {
     "backToMailbox": "메일함으로 돌아가기",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "나에게 맞는 테마, 레이아웃, 밀도를 선택하세요.",
         "title": "시작하기",
         "description": "간단한 몇 단계로 Forward Email을 나에게 맞게 설정하세요.",
-        "openSettings": "설정 열기"
+        "openSettings": "설정 열기",
+        "signatureLabel": "서명 추가",
+        "signatureDescription": "작성하는 모든 메일 아래에 표시됩니다.",
+        "templateLabel": "첫 템플릿 저장",
+        "templateDescription": "한 번 작성해 두고 다시 사용하세요."
       },
       "rowStatus": {
         "starred": "별표 표시됨",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "라벨 없음: “{label}” 라벨이 없는 계정의 {count}개."
+    }
+  },
+  "templates": {
+    "title": "템플릿",
+    "search": "템플릿 검색",
+    "insert": "삽입",
+    "noMatch": "일치하는 템플릿이 없습니다.",
+    "empty": "아직 템플릿이 없습니다. 자주 쓰는 메일을 저장해 두고 여기에서 다시 사용하세요.",
+    "saveMessage": "이 메일을 템플릿으로 저장",
+    "manage": "템플릿 관리",
+    "bodyPlaceholder": "메일을 작성하거나 /를 입력해 템플릿을 사용하세요",
+    "blanksOne": "채울 빈칸 1개",
+    "blanksMany": "채울 빈칸 {count}개",
+    "noBlanks": "빈칸 없음",
+    "tabHint": "Tab 키를 누르면 다음 빈칸으로 이동합니다",
+    "blanksLeft": "이 메일에 아직 채우지 않은 빈칸이 있습니다: {names}",
+    "fillIn": "빈칸 채우기",
+    "settingsDescription": "자주 쓰는 메일입니다. 이 기기에 보관되며, 다른 기기와 동기화하면 함께 복사됩니다.",
+    "newTemplate": "새 템플릿",
+    "addExamples": "예시 추가",
+    "name": "이름",
+    "shortcut": "단축어",
+    "subjectOptional": "제목(선택 사항)",
+    "message": "메일 내용",
+    "blank": "빈칸",
+    "firstName": "이름(성 제외)",
+    "today": "오늘",
+    "blankHelp": "이름과 오늘 날짜는 자동으로 채워집니다. 빈칸은 직접 채워야 하며, 보낼 때 남은 빈칸이 없는지 확인합니다.",
+    "useWith": "사용할 계정",
+    "allAccounts": "내 모든 계정",
+    "save": "템플릿 저장",
+    "delete": "삭제",
+    "deleteConfirm": "“{name}” 템플릿을 삭제하시겠습니까?",
+    "duplicate": "복제",
+    "copyOf": "{name}(사본)",
+    "saved": "템플릿을 저장했습니다",
+    "deleted": "템플릿을 삭제했습니다",
+    "nameRequired": "템플릿 이름을 입력하세요.",
+    "messageRequired": "메일 내용을 먼저 작성하세요.",
+    "shortcutTaken": "다른 템플릿에서 이미 {shortcut}을(를) 사용하고 있습니다.",
+    "tooLong": "템플릿이 너무 길어 저장할 수 없습니다.",
+    "tooMany": "템플릿은 최대 {count}개까지 보관할 수 있습니다.",
+    "saveFailed": "템플릿을 저장하지 못했습니다. 기기의 저장 공간이 부족할 수 있습니다.",
+    "picturesLeftOut": "템플릿에는 사진이 포함되지 않습니다.",
+    "saveTitle": "템플릿으로 저장",
+    "saveDescription": "메일에서 단어를 선택하고 빈칸을 누르면 매번 새로 채우는 항목으로 바뀝니다.",
+    "moveTitle": "템플릿 옮기기",
+    "moveDescription": "파일로 저장해 동료와 공유하거나, 받은 파일을 불러오세요.",
+    "export": "내보내기",
+    "import": "가져오기",
+    "imported": "추가된 템플릿: {count}개",
+    "importFailed": "이 파일에는 템플릿이 없습니다.",
+    "fillFromEmail": "이 메일의 내용으로 채우기",
+    "fillNote": "답장하려는 메일과 이 초안을 {destination}(으)로 보냅니다. 빈칸 주변의 글은 그대로 유지됩니다.",
+    "reading": "메일을 읽는 중…",
+    "found": "{count}개 중 {found}개를 찾았습니다",
+    "foundNone": "메일에 이 빈칸에 들어갈 내용이 없습니다.",
+    "notFound": "메일에 없음: {names}",
+    "accept": "적용",
+    "suggestBlanks": "빈칸 제안",
+    "suggestNote": "이 메일을 {destination}(으)로 보냅니다.",
+    "suggestNone": "매번 바뀔 만한 내용이 없습니다.",
+    "was": "이전: {text}",
+    "examples": {
+      "followUp": {
+        "name": "회의 후속 메일",
+        "subject": "지난 회의 관련 후속 안내",
+        "body": "⟦@first_name⟧님, 안녕하세요.\n\n⟦요일⟧에 시간 내주셔서 감사합니다. 합의한 내용은 다음과 같습니다.\n\n⟦결정 사항⟧\n\n다음 소식은 ⟦날짜⟧까지 보내드리겠습니다."
+      },
+      "invoice": {
+        "name": "청구서 알림",
+        "subject": "청구서 결제 안내",
+        "body": "⟦@first_name⟧님, 안녕하세요.\n\n청구서 ⟦번호⟧의 결제 기한이 ⟦기한⟧이었음을 알려드립니다.\n\n이미 결제를 진행하셨다면 이 메일은 무시하셔도 됩니다. 그렇지 않다면 언제쯤 결제가 가능한지 알려주시겠어요?"
+      },
+      "decline": {
+        "name": "정중한 거절",
+        "subject": "제안해 주셔서 감사합니다",
+        "body": "⟦@first_name⟧님, 안녕하세요.\n\n저를 떠올려 주셔서 감사합니다. 지금은 이 일을 맡기 어려운 상황이라, 부족하게 하기보다는 거절하는 편이 낫겠다고 생각했습니다.\n\n잘 진행되시길 바랍니다."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "{total}단계 중 {n}단계",
+    "skipSetup": "설정 건너뛰기",
+    "lookTitle": "나에게 맞게 꾸미기",
+    "lookText": "선택한 내용은 바로 적용됩니다. 나중에 설정에서 모두 바꿀 수 있습니다.",
+    "layoutBeside": "목록 옆에 메일 표시",
+    "layoutOver": "목록 위에 메일 열기",
+    "notifyTitle": "새 메일 알림 받기",
+    "notifyText": "켜기를 누른 뒤에만 권한을 요청합니다.",
+    "notifyOn": "알림이 켜져 있습니다",
+    "notifyOff": "알림이 꺼져 있습니다",
+    "notifyBlocked": "알림이 차단되어 있습니다. 브라우저 또는 시스템 설정에서 허용하세요.",
+    "turnOn": "켜기",
+    "showSubject": "보낸사람과 제목 표시",
+    "showSubjectHelp": "다른 사람이 화면을 볼 수 있다면 끄세요.",
+    "privacyTitle": "개인정보 보호",
+    "privacyText": "추적기는 이미 차단되어 있습니다. 두 가지를 더 선택할 수 있습니다.",
+    "blockImages": "원격 이미지 차단",
+    "blockImagesHelp": "보낸사람은 내가 메일을 언제 열었는지 알 수 없습니다. 메일별로 이미지를 표시할 수 있습니다.",
+    "lock": "PIN으로 앱 잠그기",
+    "lockHelp": "이 기기에 저장된 메일을 암호화합니다. PIN은 다음 단계에서 정합니다.",
+    "readyTitle": "준비가 끝났습니다",
+    "readyText": "주요 기능의 위치를 짧게 안내해 드립니다. 언제든지 나갈 수 있고, ‘정보 및 도움말’에서 다시 볼 수 있습니다.",
+    "takeTour": "둘러보기 시작",
+    "goToInbox": "받은편지함으로 이동",
+    "helpText": "기본 화면을 짧게 둘러봅니다.",
+    "tour": "둘러보기",
+    "position": "{n}/{total}",
+    "skip": "건너뛰기",
+    "next": "다음",
+    "done": "완료",
+    "stops": {
+      "compose": {
+        "title": "메일 쓰기",
+        "text": "여기를 누르거나 {key} 키를 눌러 시작하세요. 초안은 자동으로 저장됩니다."
+      },
+      "folders": {
+        "title": "폴더",
+        "text": "메일을 폴더로 끌어다 놓으면 이동합니다. +를 눌러 새 폴더를 만드세요."
+      },
+      "search": {
+        "title": "무엇이든 찾기",
+        "text": "이름이나 단어를 입력하세요. from:alice 또는 has:attachment로 범위를 좁힐 수 있습니다."
+      },
+      "act": {
+        "title": "메일 처리하기",
+        "text": "답장, 보관, 삭제, 이동을 할 수 있습니다. 나머지 기능은 점 세 개 메뉴에 있습니다."
+      },
+      "open": {
+        "title": "메일 열기",
+        "text": "클릭하면 메일을 읽을 수 있습니다. 마우스 오른쪽 버튼을 클릭하면 열지 않고 보관, 삭제, 이동할 수 있습니다."
+      },
+      "apps": {
+        "title": "앱의 다른 기능",
+        "text": "캘린더, 할 일, 연락처, 설정은 언제든 클릭 한 번으로 열 수 있습니다."
+      },
+      "accounts": {
+        "title": "내 계정",
+        "text": "+로 다른 주소를 추가하고 여기에서 계정을 전환하세요."
+      },
+      "tabs": {
+        "title": "화면 이동",
+        "text": "받은편지함, 검색, 편지쓰기, 설정은 항상 화면 아래에 있습니다."
+      },
+      "menu": {
+        "title": "폴더와 기타 항목",
+        "text": "메뉴에 폴더와 라벨이 있습니다."
+      },
+      "openTouch": {
+        "title": "열고 처리하기",
+        "text": "메일을 탭하면 읽을 수 있습니다. 밀면 열지 않고 처리할 수 있습니다."
+      }
     }
   }
 }

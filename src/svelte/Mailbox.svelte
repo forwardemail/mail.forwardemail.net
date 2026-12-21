@@ -8706,6 +8706,7 @@
     class="fe-band-button"
     type="button"
     aria-label={$t('actions.toggleSidebar')}
+    data-tour="menu"
     data-testid="list-sidebar-toggle"
     aria-pressed={$sidebarOpen}
     data-tooltip={$sidebarOpen ? $t('sidebar.hide') : $t('sidebar.show')}
@@ -8906,6 +8907,7 @@
               class={`inline-flex items-center justify-center h-11 w-11 hover:bg-accent transition-colors ${$sidebarOpen ? 'bg-accent' : ''}`}
               type="button"
               aria-label={$t('actions.toggleSidebar')}
+              data-tour="menu"
               onclick={toggleSidebar}
             >
               <span

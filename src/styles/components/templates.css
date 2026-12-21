@@ -1,0 +1,146 @@
+/**
+ * Template blanks in the message (utils/template-blanks.ts) and the tour of
+ * the main screen (Tour.svelte).
+ */
+.fe-blank {
+  padding: 0.0625rem 0.25rem;
+  border-radius: 4px;
+  color: var(--fg-link);
+  background: color-mix(in srgb, var(--fe-primary) 14%, transparent);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* The brackets are in the text, so a blank survives being saved and sent as
+ * plain text; in the message only the name is shown. */
+.rich-editor .fe-blank-edge {
+  padding: 0;
+  font-size: 0;
+}
+
+.rich-editor [data-fe-composing] .fe-blank-edge {
+  font-size: inherit;
+}
+
+.fe-template-editor .fe-blank-edge {
+  padding: 0;
+  opacity: 0.5;
+}
+
+/* First name and Today, under their name in the user's language. */
+.fe-blank-auto {
+  padding: 0;
+  font-size: 0;
+  background: none;
+}
+
+.fe-blank-auto::before {
+  content: attr(data-label);
+  padding: 0.0625rem 0.25rem;
+  font-size: 1rem;
+  background: color-mix(in srgb, var(--fe-primary) 14%, transparent);
+  border-radius: 4px;
+}
+
+.fe-template-editor .ProseMirror {
+  min-height: 160px;
+  max-height: 45dvh;
+  overflow-y: auto;
+  border: 0;
+  outline: none;
+}
+
+/* Message text shown outside the composer: the template editor, the preview in
+ * the list of templates and the signature editor. The app's reset takes the
+ * markers off lists and the look off links and quotes; these put back what the
+ * composer shows (Compose.svelte), so a "- " that became a list looks like one. */
+.fe-rich-text ul,
+.fe-rich-text ol {
+  margin: 0.5rem 0;
+  padding-inline-start: 1.5rem;
+}
+
+.fe-rich-text ul {
+  list-style-type: disc;
+}
+
+.fe-rich-text ol {
+  list-style-type: decimal;
+}
+
+.fe-rich-text li p {
+  margin: 0;
+}
+
+.fe-rich-text a {
+  color: var(--fg-link);
+  text-decoration: underline;
+}
+
+.fe-rich-text blockquote {
+  margin: 0.5rem 0;
+  padding-inline-start: 1rem;
+  border-inline-start: 3px solid var(--border);
+}
+
+.fe-rich-text h1,
+.fe-rich-text h2,
+.fe-rich-text h3 {
+  font-size: 1.25em;
+  font-weight: 600;
+}
+
+.fe-rich-text code {
+  font-family: var(--font-mono, monospace);
+}
+
+.fe-tour {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-max);
+}
+
+.fe-tour-dim {
+  background: rgb(0 0 0 / 50%);
+}
+
+.fe-tour-spot {
+  position: absolute;
+  border: 2px solid var(--focus-ring);
+  border-radius: 6px;
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 50%);
+  pointer-events: none;
+  transition:
+    left var(--motion-fast),
+    top var(--motion-fast),
+    width var(--motion-fast),
+    height var(--motion-fast);
+}
+
+.fe-tour-card {
+  position: absolute;
+  right: 0.75rem;
+  bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+  left: 0.75rem;
+  max-width: 24rem;
+  margin: 0 auto;
+  padding: 1rem;
+  color: var(--popover-foreground);
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 25%);
+}
+
+.fe-tour-card-free {
+  right: auto;
+  bottom: auto;
+  width: 20rem;
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fe-tour-spot {
+    transition: none;
+  }
+}

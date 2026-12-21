@@ -249,7 +249,7 @@
       </div>
       <div
         bind:this={editorEl}
-        class="signature-editor prose prose-sm dark:prose-invert max-w-none p-3"
+        class="signature-editor fe-rich-text prose prose-sm dark:prose-invert max-w-none p-3"
       ></div>
     </div>
   {:else}

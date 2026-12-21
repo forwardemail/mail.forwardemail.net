@@ -582,7 +582,8 @@
     "themeLight": "Ljust",
     "themeDark": "Mörkt",
     "layout": "Layout",
-    "backup": "Import och export"
+    "backup": "Import och export",
+    "templates": "Mallar"
   },
   "login": {
     "backToMailbox": "Tillbaka till brevlådan",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Välj ett tema, en layout och en täthet som passar dig.",
         "title": "Kom igång",
         "description": "Ett par snabba steg för att göra Forward Email till ditt.",
-        "openSettings": "Öppna inställningar"
+        "openSettings": "Öppna inställningar",
+        "signatureLabel": "Lägg till din signatur",
+        "signatureDescription": "Den hamnar under varje meddelande du skriver.",
+        "templateLabel": "Spara din första mall",
+        "templateDescription": "Skriv ett meddelande en gång och använd det igen."
       },
       "rowStatus": {
         "starred": "Stjärnmärkt",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Inte märkta: {count} i konton som saknar etiketten ”{label}”."
+    }
+  },
+  "templates": {
+    "title": "Mallar",
+    "search": "Sök bland mallar",
+    "insert": "Infoga",
+    "noMatch": "Ingen mall matchar det.",
+    "empty": "Inga mallar än. Spara ett meddelande som du skriver ofta och använd det igen här.",
+    "saveMessage": "Spara det här meddelandet som mall",
+    "manage": "Hantera mallar",
+    "bodyPlaceholder": "Skriv ditt meddelande, eller skriv / för att använda en mall",
+    "blanksOne": "1 fält att fylla i",
+    "blanksMany": "{count} fält att fylla i",
+    "noBlanks": "Inga fält",
+    "tabHint": "Tabb går till nästa",
+    "blanksLeft": "Meddelandet har fortfarande tomma fält: {names}",
+    "fillIn": "Fyll i dem",
+    "settingsDescription": "Meddelanden du skriver ofta. De sparas på den här enheten och kopieras när du synkar till en annan enhet.",
+    "newTemplate": "Ny mall",
+    "addExamples": "Lägg till exempel",
+    "name": "Namn",
+    "shortcut": "Kortkommando",
+    "subjectOptional": "Ämne (valfritt)",
+    "message": "Meddelande",
+    "blank": "Fält",
+    "firstName": "Förnamn",
+    "today": "I dag",
+    "blankHelp": "Förnamn och I dag fylls i automatiskt. Ett fält väntar på dig, och Skicka kontrollerar att inga är tomma.",
+    "useWith": "Använd med",
+    "allAccounts": "Alla mina konton",
+    "save": "Spara mall",
+    "delete": "Ta bort",
+    "deleteConfirm": "Vill du ta bort mallen ”{name}”?",
+    "duplicate": "Duplicera",
+    "copyOf": "{name} (kopia)",
+    "saved": "Mallen har sparats",
+    "deleted": "Mallen har tagits bort",
+    "nameRequired": "Ge mallen ett namn.",
+    "messageRequired": "Skriv meddelandet först.",
+    "shortcutTaken": "En annan mall använder redan {shortcut}.",
+    "tooLong": "Mallen är för lång för att sparas.",
+    "tooMany": "Du kan ha upp till {count} mallar.",
+    "saveFailed": "Det gick inte att spara mallen. Enheten kan ha slut på utrymme.",
+    "picturesLeftOut": "Bilder tas inte med i mallar.",
+    "saveTitle": "Spara som mall",
+    "saveDescription": "Markera ord i meddelandet och tryck på Fält för att göra dem till något du fyller i varje gång.",
+    "moveTitle": "Flytta mallar",
+    "moveDescription": "Spara dem i en fil att dela med en kollega, eller läs in en fil du har fått.",
+    "export": "Exportera",
+    "import": "Importera",
+    "imported": "Tillagda mallar: {count}",
+    "importFailed": "Filen innehåller inga mallar.",
+    "fillFromEmail": "Fyll i från det här mejlet",
+    "fillNote": "Skickar mejlet du svarar på och det här utkastet till {destination}. Texten runt fälten ändras inte.",
+    "reading": "Läser mejlet…",
+    "found": "Hittade {found} av {count}",
+    "foundNone": "Det framgår inte av mejlet vad som ska stå i fälten.",
+    "notFound": "Finns inte i mejlet: {names}",
+    "accept": "Godkänn",
+    "suggestBlanks": "Föreslå fält",
+    "suggestNote": "Skickar det här meddelandet till {destination}.",
+    "suggestNone": "Inget här ser ut att ändras från gång till gång.",
+    "was": "tidigare: {text}",
+    "examples": {
+      "followUp": {
+        "name": "Uppföljning av möte",
+        "subject": "Uppföljning av vårt möte",
+        "body": "Hej ⟦@first_name⟧,\n\nTack för din tid ⟦dag⟧. Det här kom vi överens om:\n\n⟦beslut⟧\n\nJag skickar nästa uppdatering senast ⟦datum⟧."
+      },
+      "invoice": {
+        "name": "Fakturapåminnelse",
+        "subject": "Fakturapåminnelse",
+        "body": "Hej ⟦@first_name⟧,\n\nEn kort påminnelse om att faktura ⟦nummer⟧ förföll ⟦förfallodatum⟧.\n\nOm betalningen redan är på väg kan du bortse från det här. Kan du annars meddela när jag kan räkna med den?"
+      },
+      "decline": {
+        "name": "Tacka nej vänligt",
+        "subject": "Tack för att du frågade",
+        "body": "Hej ⟦@first_name⟧,\n\nTack för att du tänkte på mig. Jag kan inte ta på mig det här just nu, och jag säger hellre nej än gör det dåligt.\n\nJag hoppas att det går bra."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "Steg {n} av {total}",
+    "skipSetup": "Hoppa över konfigurationen",
+    "lookTitle": "Gör den till din",
+    "lookText": "Dina val gäller direkt. Allt finns i Inställningar senare.",
+    "layoutBeside": "Meddelandet bredvid listan",
+    "layoutOver": "Meddelandet öppnas över listan",
+    "notifyTitle": "Få veta när ny e-post kommer",
+    "notifyText": "Du tillfrågas om tillåtelse först när du trycker på Slå på.",
+    "notifyOn": "Aviseringar är på",
+    "notifyOff": "Aviseringar är av",
+    "notifyBlocked": "Aviseringar är blockerade. Tillåt dem i webbläsarens eller systemets inställningar.",
+    "turnOn": "Slå på",
+    "showSubject": "Visa avsändare och ämne",
+    "showSubjectHelp": "Stäng av om andra kan se din skärm.",
+    "privacyTitle": "Din integritet",
+    "privacyText": "Spårare blockeras redan. Två val till är dina.",
+    "blockImages": "Blockera externa bilder",
+    "blockImagesHelp": "Avsändare kan inte se när du öppnar ett meddelande. Du kan visa bilder för ett meddelande i taget.",
+    "lock": "Lås appen med en PIN",
+    "lockHelp": "Krypterar e-posten som lagras på den här enheten. Du väljer PIN efter det här.",
+    "readyTitle": "Allt är klart",
+    "readyText": "Några korta stopp visar var allt finns. Du kan avsluta när som helst och spela upp rundturen igen från Om och hjälp.",
+    "takeTour": "Ta rundturen",
+    "goToInbox": "Gå till min inkorg",
+    "helpText": "En kort genomgång av huvudskärmen.",
+    "tour": "Rundtur",
+    "position": "{n} av {total}",
+    "skip": "Hoppa över",
+    "next": "Nästa",
+    "done": "Klart",
+    "stops": {
+      "compose": {
+        "title": "Skriv ett meddelande",
+        "text": "Börja här, eller tryck på {key}. Utkast sparas automatiskt."
+      },
+      "folders": {
+        "title": "Mappar",
+        "text": "Dra ett meddelande till en mapp för att flytta det. Använd + för att skapa egna."
+      },
+      "search": {
+        "title": "Hitta vad som helst",
+        "text": "Skriv ett namn eller ett ord. Prova from:alice eller has:attachment för att begränsa sökningen."
+      },
+      "act": {
+        "title": "Hantera ett meddelande",
+        "text": "Svara, arkivera, ta bort eller flytta det. Resten finns under de tre prickarna."
+      },
+      "open": {
+        "title": "Öppna ett meddelande",
+        "text": "Klicka för att läsa det. Högerklicka för att arkivera, ta bort eller flytta det utan att öppna det."
+      },
+      "apps": {
+        "title": "Resten av appen",
+        "text": "Kalender, uppgifter, kontakter och inställningar är alltid ett klick bort."
+      },
+      "accounts": {
+        "title": "Dina konton",
+        "text": "Lägg till en adress med + och växla sedan mellan dem här."
+      },
+      "tabs": {
+        "title": "Hitta runt",
+        "text": "Inkorgen, sök, skriv och inställningar finns alltid längst ned på skärmen."
+      },
+      "menu": {
+        "title": "Mappar och mer",
+        "text": "I menyn finns dina mappar och etiketter."
+      },
+      "openTouch": {
+        "title": "Öppna och hantera",
+        "text": "Tryck på ett meddelande för att läsa det. Svep på det för att hantera det utan att öppna det."
+      }
     }
   }
 }

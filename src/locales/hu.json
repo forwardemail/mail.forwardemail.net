@@ -582,7 +582,8 @@
     "themeLight": "Világos",
     "themeDark": "Sötét",
     "layout": "Elrendezés",
-    "backup": "Importálás és exportálás"
+    "backup": "Importálás és exportálás",
+    "templates": "Sablonok"
   },
   "login": {
     "backToMailbox": "Vissza a postafiókhoz",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Válasszon az Önnek megfelelő témát, elrendezést és sűrűséget.",
         "title": "Első lépések",
         "description": "Néhány gyors lépés, hogy a Forward Email az Öné legyen.",
-        "openSettings": "Beállítások megnyitása"
+        "openSettings": "Beállítások megnyitása",
+        "signatureLabel": "Aláírás hozzáadása",
+        "signatureDescription": "Minden megírt üzenete alatt megjelenik.",
+        "templateLabel": "Az első sablon mentése",
+        "templateDescription": "Írjon meg egy üzenetet egyszer, és használja újra."
       },
       "rowStatus": {
         "starred": "Csillagozott",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Nincs címkézve: {count} olyan fiókban, amelyben nincs „{label}” címke."
+    }
+  },
+  "templates": {
+    "title": "Sablonok",
+    "search": "Sablonok keresése",
+    "insert": "Beszúrás",
+    "noMatch": "Nincs találat a sablonok között.",
+    "empty": "Még nincsenek sablonok. Mentsen el egy gyakran írt üzenetet, és használja újra itt.",
+    "saveMessage": "Üzenet mentése sablonként",
+    "manage": "Sablonok kezelése",
+    "bodyPlaceholder": "Írja meg az üzenetet, vagy a / beírásával használjon sablont",
+    "blanksOne": "1 kitöltendő mező",
+    "blanksMany": "{count} kitöltendő mező",
+    "noBlanks": "Nincs kitöltendő mező",
+    "tabHint": "A Tab billentyű a következőre lép",
+    "blanksLeft": "Az üzenetben még vannak üres mezők: {names}",
+    "fillIn": "Kitöltés",
+    "settingsDescription": "Gyakran írt üzenetek. Ezen az eszközön tárolódnak, és átmásolódnak, ha másik eszközzel szinkronizál.",
+    "newTemplate": "Új sablon",
+    "addExamples": "Példák hozzáadása",
+    "name": "Név",
+    "shortcut": "Gyorsparancs",
+    "subjectOptional": "Tárgy (nem kötelező)",
+    "message": "Üzenet",
+    "blank": "Kitöltendő mező",
+    "firstName": "Keresztnév",
+    "today": "Mai dátum",
+    "blankHelp": "A Keresztnév és a Mai dátum magától kitöltődik. A kitöltendő mező Önre vár, és a Küldés ellenőrzi, hogy egy se maradjon üresen.",
+    "useWith": "Használat ezzel",
+    "allAccounts": "Az összes fiókom",
+    "save": "Sablon mentése",
+    "delete": "Törlés",
+    "deleteConfirm": "Törli a(z) „{name}” sablont?",
+    "duplicate": "Duplikálás",
+    "copyOf": "{name} (másolat)",
+    "saved": "Sablon mentve",
+    "deleted": "Sablon törölve",
+    "nameRequired": "Adjon nevet a sablonnak.",
+    "messageRequired": "Először írja meg az üzenetet.",
+    "shortcutTaken": "Egy másik sablon már használja ezt: {shortcut}.",
+    "tooLong": "Ez a sablon túl hosszú a mentéshez.",
+    "tooMany": "Legfeljebb {count} sablont tarthat meg.",
+    "saveFailed": "A sablont nem sikerült menteni. Lehet, hogy elfogyott a hely az eszközön.",
+    "picturesLeftOut": "A képek nem kerülnek bele a sablonokba.",
+    "saveTitle": "Mentés sablonként",
+    "saveDescription": "Jelöljön ki szavakat az üzenetben, és nyomja meg a Kitöltendő mező gombot, hogy minden alkalommal kitölthető részek legyenek belőlük.",
+    "moveTitle": "Sablonok áthelyezése",
+    "moveDescription": "Mentse őket fájlba, hogy megoszthassa egy kollégával, vagy töltsön be egy kapott fájlt.",
+    "export": "Exportálás",
+    "import": "Importálás",
+    "imported": "Hozzáadott sablonok: {count}",
+    "importFailed": "Ebben a fájlban nincsenek sablonok.",
+    "fillFromEmail": "Kitöltés ebből az e-mailből",
+    "fillNote": "Elküldi a megválaszolt e-mailt és ezt a piszkozatot ide: {destination}. A mezők körüli szavak változatlanok maradnak.",
+    "reading": "Az e-mail olvasása…",
+    "found": "{found} találat, összesen {count} mező",
+    "foundNone": "Az e-mailből nem derül ki, mi kerüljön ezekbe a mezőkbe.",
+    "notFound": "Nincs az e-mailben: {names}",
+    "accept": "Elfogadás",
+    "suggestBlanks": "Mezők javaslása",
+    "suggestNote": "Elküldi ezt az üzenetet ide: {destination}.",
+    "suggestNone": "Itt semmi sem tűnik olyannak, ami minden alkalommal változik.",
+    "was": "korábban: {text}",
+    "examples": {
+      "followUp": {
+        "name": "Megbeszélés utáni összefoglaló",
+        "subject": "A megbeszélésünk összefoglalója",
+        "body": "Kedves ⟦@first_name⟧!\n\nKöszönöm, hogy időt szánt rám (⟦nap⟧). Ezekben állapodtunk meg:\n\n⟦döntések⟧\n\nA következő tájékoztatást eddig küldöm: ⟦dátum⟧."
+      },
+      "invoice": {
+        "name": "Számlaemlékeztető",
+        "subject": "Számlaemlékeztető",
+        "body": "Kedves ⟦@first_name⟧!\n\nSzeretném emlékeztetni, hogy a(z) ⟦szám⟧ számú számla fizetési határideje ez volt: ⟦határidő⟧.\n\nHa az összeg már úton van, kérem, hagyja figyelmen kívül ezt az üzenetet. Ha nem, megírná, mikorra várhatom?"
+      },
+      "decline": {
+        "name": "Udvarias visszautasítás",
+        "subject": "Köszönöm a megkeresést",
+        "body": "Kedves ⟦@first_name⟧!\n\nKöszönöm, hogy rám gondolt. Ezt most nem tudom elvállalni, és inkább nemet mondok, mint hogy rosszul csináljam.\n\nRemélem, minden jól alakul."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "{n}. lépés, összesen {total}",
+    "skipSetup": "Beállítás kihagyása",
+    "lookTitle": "Szabja saját ízlésére",
+    "lookText": "A választásai azonnal életbe lépnek. Később mindet megtalálja a Beállításokban.",
+    "layoutBeside": "Üzenet a lista mellett",
+    "layoutOver": "Az üzenet a lista fölött nyílik meg",
+    "notifyTitle": "Értesüljön az új levelekről",
+    "notifyText": "Csak akkor kérünk engedélyt, ha megnyomja a Bekapcsolás gombot.",
+    "notifyOn": "Az értesítések be vannak kapcsolva",
+    "notifyOff": "Az értesítések ki vannak kapcsolva",
+    "notifyBlocked": "Az értesítések le vannak tiltva. Engedélyezze őket a böngésző vagy a rendszer beállításaiban.",
+    "turnOn": "Bekapcsolás",
+    "showSubject": "Feladó és tárgy megjelenítése",
+    "showSubjectHelp": "Kapcsolja ki, ha mások is láthatják a képernyőjét.",
+    "privacyTitle": "Az Ön adatvédelme",
+    "privacyText": "A nyomkövetők már le vannak tiltva. Még két dologról Ön dönt.",
+    "blockImages": "Távoli képek letiltása",
+    "blockImagesHelp": "A feladók nem látják, mikor nyit meg egy üzenetet. A képeket üzenetenként megjelenítheti.",
+    "lock": "Alkalmazás zárolása PIN-kóddal",
+    "lockHelp": "Titkosítja az ezen az eszközön tárolt leveleket. A PIN-kódot ezután választhatja ki.",
+    "readyTitle": "Minden készen áll",
+    "readyText": "Néhány rövid állomás megmutatja, mit hol talál. Bármikor kiléphet, és a Névjegy és súgó részben újra elindíthatja.",
+    "takeTour": "Bemutató indítása",
+    "goToInbox": "Ugrás a beérkezett üzenetekhez",
+    "helpText": "Rövid séta a főképernyőn.",
+    "tour": "Bemutató",
+    "position": "{n} / {total}",
+    "skip": "Kihagyás",
+    "next": "Következő",
+    "done": "Kész",
+    "stops": {
+      "compose": {
+        "title": "Üzenet írása",
+        "text": "Kezdje itt, vagy nyomja meg ezt: {key}. A piszkozatok maguktól mentődnek."
+      },
+      "folders": {
+        "title": "Mappák",
+        "text": "Az áthelyezéshez húzzon egy üzenetet egy mappára. A + gombbal saját mappát hozhat létre."
+      },
+      "search": {
+        "title": "Bármit megtalál",
+        "text": "Írjon be egy nevet vagy egy szót. A szűkítéshez próbálja ki ezeket: from:alice vagy has:attachment."
+      },
+      "act": {
+        "title": "Műveletek egy üzenettel",
+        "text": "Válaszoljon rá, archiválja, törölje vagy helyezze át. A többit a három pont alatt találja."
+      },
+      "open": {
+        "title": "Üzenet megnyitása",
+        "text": "Kattintson rá az olvasáshoz. Jobb gombbal kattintva megnyitás nélkül archiválhatja, törölheti vagy áthelyezheti."
+      },
+      "apps": {
+        "title": "Az alkalmazás többi része",
+        "text": "A naptár, a feladatok, a névjegyek és a beállítások mindig egy kattintásra vannak."
+      },
+      "accounts": {
+        "title": "Az Ön fiókjai",
+        "text": "A + gombbal adjon hozzá másik címet, majd itt válthat közöttük."
+      },
+      "tabs": {
+        "title": "Tájékozódás",
+        "text": "A beérkezett üzenetek, a keresés, a levélírás és a beállítások mindig a képernyő alján vannak."
+      },
+      "menu": {
+        "title": "Mappák és egyebek",
+        "text": "A menüben találja a mappáit és a címkéit."
+      },
+      "openTouch": {
+        "title": "Megnyitás és műveletek",
+        "text": "Koppintson egy üzenetre az olvasáshoz. Húzza el oldalra, ha megnyitás nélkül szeretne műveletet végezni."
+      }
     }
   }
 }

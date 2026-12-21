@@ -582,7 +582,8 @@
     "themeLight": "Light",
     "themeDark": "Dark",
     "layout": "Layout",
-    "backup": "Import & export"
+    "backup": "Import & export",
+    "templates": "Templates"
   },
   "login": {
     "backToMailbox": "Back to Mailbox",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Pick a theme, layout, and density that suit you.",
         "title": "Get started",
         "description": "A couple of quick steps to make Forward Email yours.",
-        "openSettings": "Open settings"
+        "openSettings": "Open settings",
+        "signatureLabel": "Add your signature",
+        "signatureDescription": "It goes under every message you write.",
+        "templateLabel": "Save your first template",
+        "templateDescription": "Write a message once and use it again."
       },
       "rowStatus": {
         "starred": "Starred",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Not labelled: {count} in accounts that have no “{label}” label."
+    }
+  },
+  "templates": {
+    "title": "Templates",
+    "search": "Search templates",
+    "insert": "Insert",
+    "noMatch": "No template matches that.",
+    "empty": "No templates yet. Save a message you write often, and use it again here.",
+    "saveMessage": "Save this message as a template",
+    "manage": "Manage templates",
+    "bodyPlaceholder": "Write your message, or type / to use a template",
+    "blanksOne": "1 blank to fill",
+    "blanksMany": "{count} blanks to fill",
+    "noBlanks": "No blanks",
+    "tabHint": "Tab moves to the next one",
+    "blanksLeft": "This message still has empty blanks: {names}",
+    "fillIn": "Fill them in",
+    "settingsDescription": "Messages you write often. Kept on this device, and copied when you sync to another device.",
+    "newTemplate": "New template",
+    "addExamples": "Add examples",
+    "name": "Name",
+    "shortcut": "Shortcut",
+    "subjectOptional": "Subject (optional)",
+    "message": "Message",
+    "blank": "Blank",
+    "firstName": "First name",
+    "today": "Today",
+    "blankHelp": "First name and Today fill themselves in. A blank waits for you, and Send checks that none are left.",
+    "useWith": "Use with",
+    "allAccounts": "All my accounts",
+    "save": "Save template",
+    "delete": "Delete",
+    "deleteConfirm": "Delete the template \"{name}\"?",
+    "duplicate": "Duplicate",
+    "copyOf": "{name} (copy)",
+    "saved": "Template saved",
+    "deleted": "Template deleted",
+    "nameRequired": "Give the template a name.",
+    "messageRequired": "Write the message first.",
+    "shortcutTaken": "Another template already uses {shortcut}.",
+    "tooLong": "This template is too long to save.",
+    "tooMany": "You can keep up to {count} templates.",
+    "saveFailed": "The template could not be saved. This device may be out of space.",
+    "picturesLeftOut": "Pictures are left out of templates.",
+    "saveTitle": "Save as template",
+    "saveDescription": "Select words in the message and press Blank to turn them into something you fill in each time.",
+    "moveTitle": "Move templates",
+    "moveDescription": "Save them to a file to share with a colleague, or load a file you were given.",
+    "export": "Export",
+    "import": "Import",
+    "imported": "Templates added: {count}",
+    "importFailed": "That file has no templates in it.",
+    "fillFromEmail": "Fill from this email",
+    "fillNote": "Sends the email you are answering and this draft to {destination}. The words around the blanks stay as they are.",
+    "reading": "Reading the email…",
+    "found": "Found {found} of {count}",
+    "foundNone": "The email does not say what goes in these blanks.",
+    "notFound": "Not in the email: {names}",
+    "accept": "Accept",
+    "suggestBlanks": "Suggest blanks",
+    "suggestNote": "Sends this message to {destination}.",
+    "suggestNone": "Nothing here looks like it changes each time.",
+    "was": "was: {text}",
+    "examples": {
+      "followUp": {
+        "name": "Meeting follow-up",
+        "subject": "Following up on our meeting",
+        "body": "Hi ⟦@first_name⟧,\n\nThanks for your time ⟦day⟧. Here is what we agreed:\n\n⟦decisions⟧\n\nI will send the next update by ⟦date⟧."
+      },
+      "invoice": {
+        "name": "Invoice reminder",
+        "subject": "Invoice reminder",
+        "body": "Hi ⟦@first_name⟧,\n\nA quick reminder that invoice ⟦number⟧ was due on ⟦due date⟧.\n\nIf it is already on its way, please ignore this. Otherwise, could you let me know when to expect it?"
+      },
+      "decline": {
+        "name": "Decline politely",
+        "subject": "Thank you for asking",
+        "body": "Hi ⟦@first_name⟧,\n\nThank you for thinking of me. I cannot take this on right now, and I would rather say no than do it badly.\n\nI hope it goes well."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "Step {n} of {total}",
+    "skipSetup": "Skip setup",
+    "lookTitle": "Make it yours",
+    "lookText": "Your choices apply right away. All of them are in Settings later.",
+    "layoutBeside": "Message beside the list",
+    "layoutOver": "Message opens over the list",
+    "notifyTitle": "Hear about new mail",
+    "notifyText": "You are asked for permission only after you press Turn on.",
+    "notifyOn": "Notifications are on",
+    "notifyOff": "Notifications are off",
+    "notifyBlocked": "Notifications are blocked. Allow them in your browser or system settings.",
+    "turnOn": "Turn on",
+    "showSubject": "Show sender and subject",
+    "showSubjectHelp": "Turn off if other people can see your screen.",
+    "privacyTitle": "Your privacy",
+    "privacyText": "Trackers are already blocked. Two more choices are yours.",
+    "blockImages": "Block remote images",
+    "blockImagesHelp": "Senders cannot see when you open a message. You can show images for one message at a time.",
+    "lock": "Lock the app with a PIN",
+    "lockHelp": "Encrypts the mail stored on this device. You choose the PIN after this.",
+    "readyTitle": "You are ready",
+    "readyText": "A few short stops show you where things are. You can leave at any point and replay it from About & Help.",
+    "takeTour": "Take the tour",
+    "goToInbox": "Go to my inbox",
+    "helpText": "A short walk through the main screen.",
+    "tour": "Tour",
+    "position": "{n} of {total}",
+    "skip": "Skip",
+    "next": "Next",
+    "done": "Done",
+    "stops": {
+      "compose": {
+        "title": "Write a message",
+        "text": "Start here, or press {key}. Drafts save by themselves."
+      },
+      "folders": {
+        "title": "Folders",
+        "text": "Drag a message onto a folder to move it. Use + to make your own."
+      },
+      "search": {
+        "title": "Find anything",
+        "text": "Type a name or a word. Try from:alice or has:attachment to narrow it down."
+      },
+      "act": {
+        "title": "Act on a message",
+        "text": "Reply, archive, delete or move it. The three dots hold the rest."
+      },
+      "open": {
+        "title": "Open a message",
+        "text": "Click to read it. Right-click to archive, delete or move it without opening it."
+      },
+      "apps": {
+        "title": "The rest of the app",
+        "text": "Calendar, tasks, contacts and settings are always one click away."
+      },
+      "accounts": {
+        "title": "Your accounts",
+        "text": "Add another address with +, then switch between them here."
+      },
+      "tabs": {
+        "title": "Getting around",
+        "text": "Inbox, search, compose and settings stay at the bottom of the screen."
+      },
+      "menu": {
+        "title": "Folders and more",
+        "text": "The menu holds your folders and labels."
+      },
+      "openTouch": {
+        "title": "Open and act",
+        "text": "Tap a message to read it. Swipe it to act on it without opening it."
+      }
     }
   }
 }

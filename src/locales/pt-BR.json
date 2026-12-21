@@ -582,7 +582,8 @@
     "themeLight": "Claro",
     "themeDark": "Escuro",
     "layout": "Layout",
-    "backup": "Importar e exportar"
+    "backup": "Importar e exportar",
+    "templates": "Modelos"
   },
   "login": {
     "backToMailbox": "Voltar para a caixa de correio",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Escolha um tema, um layout e uma densidade que combinem com você.",
         "title": "Primeiros passos",
         "description": "Alguns passos rápidos para deixar o Forward Email com a sua cara.",
-        "openSettings": "Abrir configurações"
+        "openSettings": "Abrir configurações",
+        "signatureLabel": "Adicione sua assinatura",
+        "signatureDescription": "Ela aparece no fim de cada mensagem que você escreve.",
+        "templateLabel": "Salve seu primeiro modelo",
+        "templateDescription": "Escreva uma mensagem uma vez e use de novo."
       },
       "rowStatus": {
         "starred": "Com estrela",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Sem marcador: {count} em contas que não têm o marcador “{label}”."
+    }
+  },
+  "templates": {
+    "title": "Modelos",
+    "search": "Pesquisar modelos",
+    "insert": "Inserir",
+    "noMatch": "Nenhum modelo corresponde a isso.",
+    "empty": "Nenhum modelo ainda. Salve uma mensagem que você escreve com frequência e use de novo aqui.",
+    "saveMessage": "Salvar esta mensagem como modelo",
+    "manage": "Gerenciar modelos",
+    "bodyPlaceholder": "Escreva sua mensagem ou digite / para usar um modelo",
+    "blanksOne": "1 lacuna para preencher",
+    "blanksMany": "{count} lacunas para preencher",
+    "noBlanks": "Nenhuma lacuna",
+    "tabHint": "Tab vai para a próxima",
+    "blanksLeft": "Esta mensagem ainda tem lacunas vazias: {names}",
+    "fillIn": "Preencher",
+    "settingsDescription": "Mensagens que você escreve com frequência. Ficam neste dispositivo e são copiadas quando você sincroniza com outro.",
+    "newTemplate": "Novo modelo",
+    "addExamples": "Adicionar exemplos",
+    "name": "Nome",
+    "shortcut": "Atalho",
+    "subjectOptional": "Assunto (opcional)",
+    "message": "Mensagem",
+    "blank": "Lacuna",
+    "firstName": "Primeiro nome",
+    "today": "Hoje",
+    "blankHelp": "Primeiro nome e Hoje são preenchidos sozinhos. Uma lacuna espera por você, e ao enviar o app confere se não sobrou nenhuma.",
+    "useWith": "Usar com",
+    "allAccounts": "Todas as minhas contas",
+    "save": "Salvar modelo",
+    "delete": "Excluir",
+    "deleteConfirm": "Excluir o modelo \"{name}\"?",
+    "duplicate": "Duplicar",
+    "copyOf": "{name} (cópia)",
+    "saved": "Modelo salvo",
+    "deleted": "Modelo excluído",
+    "nameRequired": "Dê um nome ao modelo.",
+    "messageRequired": "Escreva a mensagem primeiro.",
+    "shortcutTaken": "Outro modelo já usa {shortcut}.",
+    "tooLong": "Este modelo é longo demais para ser salvo.",
+    "tooMany": "Você pode ter até {count} modelos.",
+    "saveFailed": "Não foi possível salvar o modelo. Este dispositivo pode estar sem espaço.",
+    "picturesLeftOut": "As imagens não são incluídas nos modelos.",
+    "saveTitle": "Salvar como modelo",
+    "saveDescription": "Selecione palavras na mensagem e pressione Lacuna para transformá-las em algo que você preenche a cada vez.",
+    "moveTitle": "Mover modelos",
+    "moveDescription": "Salve em um arquivo para compartilhar com um colega ou carregue um arquivo que você recebeu.",
+    "export": "Exportar",
+    "import": "Importar",
+    "imported": "Modelos adicionados: {count}",
+    "importFailed": "Esse arquivo não contém modelos.",
+    "fillFromEmail": "Preencher com este e-mail",
+    "fillNote": "Envia o e-mail que você está respondendo e este rascunho para {destination}. O texto em volta das lacunas continua como está.",
+    "reading": "Lendo o e-mail…",
+    "found": "{found} de {count} encontradas",
+    "foundNone": "O e-mail não diz o que vai nestas lacunas.",
+    "notFound": "Não está no e-mail: {names}",
+    "accept": "Aceitar",
+    "suggestBlanks": "Sugerir lacunas",
+    "suggestNote": "Envia esta mensagem para {destination}.",
+    "suggestNone": "Nada aqui parece mudar a cada vez.",
+    "was": "antes: {text}",
+    "examples": {
+      "followUp": {
+        "name": "Acompanhamento de reunião",
+        "subject": "Sobre a nossa reunião",
+        "body": "Olá, ⟦@first_name⟧,\n\nAgradeço pelo seu tempo ⟦dia⟧. Isto é o que combinamos:\n\n⟦decisões⟧\n\nEnvio a próxima atualização até ⟦data⟧."
+      },
+      "invoice": {
+        "name": "Lembrete de fatura",
+        "subject": "Lembrete de fatura",
+        "body": "Olá, ⟦@first_name⟧,\n\nUm lembrete rápido de que a fatura ⟦número⟧ venceu em ⟦vencimento⟧.\n\nSe o pagamento já estiver a caminho, desconsidere esta mensagem. Caso contrário, você pode me dizer quando devo recebê-lo?"
+      },
+      "decline": {
+        "name": "Recusar com educação",
+        "subject": "Agradeço o convite",
+        "body": "Olá, ⟦@first_name⟧,\n\nAgradeço por ter pensado em mim. Não posso assumir isso agora e prefiro dizer não a fazer mal feito.\n\nEspero que dê tudo certo."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "Etapa {n} de {total}",
+    "skipSetup": "Pular configuração",
+    "lookTitle": "Deixe com a sua cara",
+    "lookText": "Suas escolhas valem na hora. Todas ficam em Configurações depois.",
+    "layoutBeside": "Mensagem ao lado da lista",
+    "layoutOver": "Mensagem abre sobre a lista",
+    "notifyTitle": "Saiba quando chegar e-mail novo",
+    "notifyText": "A permissão só é solicitada depois que você pressiona Ativar.",
+    "notifyOn": "As notificações estão ativadas",
+    "notifyOff": "As notificações estão desativadas",
+    "notifyBlocked": "As notificações estão bloqueadas. Permita-as nas configurações do navegador ou do sistema.",
+    "turnOn": "Ativar",
+    "showSubject": "Mostrar remetente e assunto",
+    "showSubjectHelp": "Desative se outras pessoas puderem ver sua tela.",
+    "privacyTitle": "Sua privacidade",
+    "privacyText": "Os rastreadores já estão bloqueados. Mais duas escolhas são suas.",
+    "blockImages": "Bloquear imagens remotas",
+    "blockImagesHelp": "Os remetentes não veem quando você abre uma mensagem. Você pode mostrar as imagens de uma mensagem por vez.",
+    "lock": "Bloquear o app com um PIN",
+    "lockHelp": "Criptografa os e-mails armazenados neste dispositivo. Você escolhe o PIN depois disto.",
+    "readyTitle": "Tudo pronto",
+    "readyText": "Algumas paradas curtas mostram onde fica cada coisa. Você pode sair a qualquer momento e rever o tour em Sobre e ajuda.",
+    "takeTour": "Fazer o tour",
+    "goToInbox": "Ir para a Caixa de entrada",
+    "helpText": "Um passeio rápido pela tela principal.",
+    "tour": "Tour",
+    "position": "{n} de {total}",
+    "skip": "Pular",
+    "next": "Próximo",
+    "done": "Concluído",
+    "stops": {
+      "compose": {
+        "title": "Escreva uma mensagem",
+        "text": "Comece aqui ou pressione {key}. Os rascunhos são salvos sozinhos."
+      },
+      "folders": {
+        "title": "Pastas",
+        "text": "Arraste uma mensagem até uma pasta para movê-la. Use + para criar a sua."
+      },
+      "search": {
+        "title": "Encontre qualquer coisa",
+        "text": "Digite um nome ou uma palavra. Tente from:alice ou has:attachment para refinar."
+      },
+      "act": {
+        "title": "Aja em uma mensagem",
+        "text": "Responda, arquive, exclua ou mova. O resto está nos três pontos."
+      },
+      "open": {
+        "title": "Abra uma mensagem",
+        "text": "Clique para ler. Clique com o botão direito para arquivar, excluir ou mover sem abrir."
+      },
+      "apps": {
+        "title": "O resto do app",
+        "text": "Calendário, tarefas, contatos e configurações estão sempre a um clique."
+      },
+      "accounts": {
+        "title": "Suas contas",
+        "text": "Adicione outro endereço com + e alterne entre eles aqui."
+      },
+      "tabs": {
+        "title": "Como se localizar",
+        "text": "Caixa de entrada, pesquisa, escrever e configurações ficam sempre na parte de baixo da tela."
+      },
+      "menu": {
+        "title": "Pastas e mais",
+        "text": "O menu reúne suas pastas e seus marcadores."
+      },
+      "openTouch": {
+        "title": "Abra e aja",
+        "text": "Toque em uma mensagem para ler. Deslize para agir sem abrir."
+      }
     }
   }
 }

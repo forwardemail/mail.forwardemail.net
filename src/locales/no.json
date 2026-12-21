@@ -582,7 +582,8 @@
     "themeLight": "Lyst",
     "themeDark": "Mørkt",
     "layout": "Oppsett",
-    "backup": "Import og eksport"
+    "backup": "Import og eksport",
+    "templates": "Maler"
   },
   "login": {
     "backToMailbox": "Tilbake til postkassen",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Velg et tema, oppsett og tetthet som passer deg.",
         "title": "Kom i gang",
         "description": "Noen raske steg for å gjøre Forward Email til ditt eget.",
-        "openSettings": "Åpne innstillinger"
+        "openSettings": "Åpne innstillinger",
+        "signatureLabel": "Legg til signaturen din",
+        "signatureDescription": "Den står under hver melding du skriver.",
+        "templateLabel": "Lagre din første mal",
+        "templateDescription": "Skriv en melding én gang og bruk den igjen."
       },
       "rowStatus": {
         "starred": "Stjernemerket",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Ikke merket: {count} i kontoer som ikke har etiketten «{label}»."
+    }
+  },
+  "templates": {
+    "title": "Maler",
+    "search": "Søk i maler",
+    "insert": "Sett inn",
+    "noMatch": "Ingen maler samsvarer med det.",
+    "empty": "Ingen maler ennå. Lagre en melding du skriver ofte, og bruk den igjen her.",
+    "saveMessage": "Lagre denne meldingen som mal",
+    "manage": "Administrer maler",
+    "bodyPlaceholder": "Skriv meldingen din, eller skriv / for å bruke en mal",
+    "blanksOne": "1 felt å fylle ut",
+    "blanksMany": "{count} felt å fylle ut",
+    "noBlanks": "Ingen felt å fylle ut",
+    "tabHint": "Tab går til det neste",
+    "blanksLeft": "Denne meldingen har fortsatt tomme felt: {names}",
+    "fillIn": "Fyll dem ut",
+    "settingsDescription": "Meldinger du skriver ofte. De lagres på denne enheten og kopieres når du synkroniserer til en annen enhet.",
+    "newTemplate": "Ny mal",
+    "addExamples": "Legg til eksempler",
+    "name": "Navn",
+    "shortcut": "Snarvei",
+    "subjectOptional": "Emne (valgfritt)",
+    "message": "Melding",
+    "blank": "Tomt felt",
+    "firstName": "Fornavn",
+    "today": "I dag",
+    "blankHelp": "Fornavn og I dag fylles ut av seg selv. Et tomt felt venter på deg, og ved sending sjekkes det at ingen står igjen.",
+    "useWith": "Bruk med",
+    "allAccounts": "Alle kontoene mine",
+    "save": "Lagre mal",
+    "delete": "Slett",
+    "deleteConfirm": "Slette malen «{name}»?",
+    "duplicate": "Dupliser",
+    "copyOf": "{name} (kopi)",
+    "saved": "Malen er lagret",
+    "deleted": "Malen er slettet",
+    "nameRequired": "Gi malen et navn.",
+    "messageRequired": "Skriv meldingen først.",
+    "shortcutTaken": "En annen mal bruker allerede {shortcut}.",
+    "tooLong": "Denne malen er for lang til å lagres.",
+    "tooMany": "Du kan ha opptil {count} maler.",
+    "saveFailed": "Malen kunne ikke lagres. Det kan være at enheten er tom for plass.",
+    "picturesLeftOut": "Bilder tas ikke med i maler.",
+    "saveTitle": "Lagre som mal",
+    "saveDescription": "Merk ord i meldingen og trykk på Tomt felt for å gjøre dem om til noe du fyller ut hver gang.",
+    "moveTitle": "Flytt maler",
+    "moveDescription": "Lagre dem i en fil du kan dele med en kollega, eller last inn en fil du har fått.",
+    "export": "Eksporter",
+    "import": "Importer",
+    "imported": "Maler lagt til: {count}",
+    "importFailed": "Det er ingen maler i den filen.",
+    "fillFromEmail": "Fyll ut fra denne e-posten",
+    "fillNote": "Sender e-posten du svarer på og dette utkastet til {destination}. Teksten rundt feltene forblir som den er.",
+    "reading": "Leser e-posten…",
+    "found": "Fant {found} av {count}",
+    "foundNone": "E-posten sier ikke hva som skal stå i disse feltene.",
+    "notFound": "Ikke i e-posten: {names}",
+    "accept": "Godta",
+    "suggestBlanks": "Foreslå felt",
+    "suggestNote": "Sender denne meldingen til {destination}.",
+    "suggestNone": "Ingenting her ser ut til å endre seg fra gang til gang.",
+    "was": "var: {text}",
+    "examples": {
+      "followUp": {
+        "name": "Oppfølging etter møte",
+        "subject": "Oppfølging av møtet vårt",
+        "body": "Hei ⟦@first_name⟧,\n\nTakk for tiden din ⟦dag⟧. Dette ble vi enige om:\n\n⟦beslutninger⟧\n\nJeg sender neste oppdatering innen ⟦dato⟧."
+      },
+      "invoice": {
+        "name": "Fakturapåminnelse",
+        "subject": "Påminnelse om faktura",
+        "body": "Hei ⟦@first_name⟧,\n\nEn kort påminnelse om at faktura ⟦nummer⟧ forfalt ⟦forfallsdato⟧.\n\nHvis betalingen allerede er på vei, kan du se bort fra denne meldingen. Hvis ikke, kan du gi meg beskjed om når jeg kan vente den?"
+      },
+      "decline": {
+        "name": "Høflig avslag",
+        "subject": "Takk for at du spurte",
+        "body": "Hei ⟦@first_name⟧,\n\nTakk for at du tenkte på meg. Jeg kan ikke ta på meg dette nå, og jeg vil heller si nei enn å gjøre det dårlig.\n\nJeg håper det går bra."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "Trinn {n} av {total}",
+    "skipSetup": "Hopp over oppsettet",
+    "lookTitle": "Gjør det til ditt eget",
+    "lookText": "Valgene dine gjelder med en gang. Du finner alle i Innstillinger senere.",
+    "layoutBeside": "Melding ved siden av listen",
+    "layoutOver": "Meldingen åpnes over listen",
+    "notifyTitle": "Få beskjed om ny e-post",
+    "notifyText": "Du blir først spurt om tillatelse etter at du trykker på Slå på.",
+    "notifyOn": "Varsler er på",
+    "notifyOff": "Varsler er av",
+    "notifyBlocked": "Varsler er blokkert. Tillat dem i nettleser- eller systeminnstillingene.",
+    "turnOn": "Slå på",
+    "showSubject": "Vis avsender og emne",
+    "showSubjectHelp": "Slå av hvis andre kan se skjermen din.",
+    "privacyTitle": "Personvernet ditt",
+    "privacyText": "Sporere er allerede blokkert. To valg til er dine.",
+    "blockImages": "Blokker eksterne bilder",
+    "blockImagesHelp": "Avsendere kan ikke se når du åpner en melding. Du kan vise bilder for én melding om gangen.",
+    "lock": "Lås appen med en PIN-kode",
+    "lockHelp": "Krypterer e-posten som er lagret på denne enheten. Du velger PIN-koden etterpå.",
+    "readyTitle": "Du er klar",
+    "readyText": "Noen korte stopp viser deg hvor ting er. Du kan avslutte når som helst og se omvisningen på nytt fra Om og hjelp.",
+    "takeTour": "Ta omvisningen",
+    "goToInbox": "Gå til innboksen min",
+    "helpText": "En kort omvisning på hovedskjermen.",
+    "tour": "Omvisning",
+    "position": "{n} av {total}",
+    "skip": "Hopp over",
+    "next": "Neste",
+    "done": "Ferdig",
+    "stops": {
+      "compose": {
+        "title": "Skriv en melding",
+        "text": "Start her, eller trykk på {key}. Utkast lagres av seg selv."
+      },
+      "folders": {
+        "title": "Mapper",
+        "text": "Dra en melding til en mappe for å flytte den. Bruk + for å lage din egen."
+      },
+      "search": {
+        "title": "Finn hva som helst",
+        "text": "Skriv et navn eller et ord. Prøv from:alice eller has:attachment for å avgrense søket."
+      },
+      "act": {
+        "title": "Gjør noe med en melding",
+        "text": "Svar, arkiver, slett eller flytt den. Resten finner du under de tre prikkene."
+      },
+      "open": {
+        "title": "Åpne en melding",
+        "text": "Klikk for å lese den. Høyreklikk for å arkivere, slette eller flytte den uten å åpne den."
+      },
+      "apps": {
+        "title": "Resten av appen",
+        "text": "Kalender, oppgaver, kontakter og innstillinger er alltid bare ett klikk unna."
+      },
+      "accounts": {
+        "title": "Kontoene dine",
+        "text": "Legg til en adresse til med +, og bytt mellom dem her."
+      },
+      "tabs": {
+        "title": "Finn frem",
+        "text": "Innboks, søk, skriv og innstillinger ligger alltid nederst på skjermen."
+      },
+      "menu": {
+        "title": "Mapper og mer",
+        "text": "I menyen finner du mappene og etikettene dine."
+      },
+      "openTouch": {
+        "title": "Åpne og behandle",
+        "text": "Trykk på en melding for å lese den. Sveip på den for å gjøre noe med den uten å åpne den."
+      }
     }
   }
 }

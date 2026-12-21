@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { skipFirstRun } from '../fixtures/mailbox-helpers.js';
 import { mockApi } from './mockApi.js';
 import {
   ACCOUNT,
@@ -28,6 +29,7 @@ const loginCard = (page) => page.locator('#login-root');
 
 async function signIn(page, { staySignedIn }) {
   await page.goto('/');
+  await skipFirstRun(page);
   await page.getByPlaceholder('you@example.com').fill(ACCOUNT);
   await page.getByPlaceholder('Password').fill(PASSWORD);
   const stay = page.getByRole('checkbox', { name: 'Stay signed in' });

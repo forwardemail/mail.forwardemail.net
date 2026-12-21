@@ -582,7 +582,8 @@
     "themeLight": "Vaalea",
     "themeDark": "Tumma",
     "layout": "Asettelu",
-    "backup": "Tuonti ja vienti"
+    "backup": "Tuonti ja vienti",
+    "templates": "Viestipohjat"
   },
   "login": {
     "backToMailbox": "Takaisin postilaatikkoon",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Valitse sinulle sopiva teema, asettelu ja tiheys.",
         "title": "Aloita",
         "description": "Pari nopeaa vaihetta, joilla Forward Email muuttuu omaksesi.",
-        "openSettings": "Avaa asetukset"
+        "openSettings": "Avaa asetukset",
+        "signatureLabel": "Lisää allekirjoituksesi",
+        "signatureDescription": "Se tulee jokaisen kirjoittamasi viestin loppuun.",
+        "templateLabel": "Tallenna ensimmäinen viestipohjasi",
+        "templateDescription": "Kirjoita viesti kerran ja käytä sitä uudelleen."
       },
       "rowStatus": {
         "starred": "Tähdellä merkitty",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Ei merkitty: {count} tileillä, joilla ei ole tunnistetta ”{label}”."
+    }
+  },
+  "templates": {
+    "title": "Viestipohjat",
+    "search": "Hae viestipohjista",
+    "insert": "Lisää",
+    "noMatch": "Mikään viestipohja ei vastaa hakua.",
+    "empty": "Ei vielä viestipohjia. Tallenna viesti, jonka kirjoitat usein, ja käytä sitä täällä uudelleen.",
+    "saveMessage": "Tallenna tämä viesti viestipohjaksi",
+    "manage": "Hallitse viestipohjia",
+    "bodyPlaceholder": "Kirjoita viesti tai käytä viestipohjaa kirjoittamalla /",
+    "blanksOne": "1 kenttä täytettävänä",
+    "blanksMany": "{count} kenttää täytettävänä",
+    "noBlanks": "Ei täytettäviä kenttiä",
+    "tabHint": "Tab siirtää seuraavaan",
+    "blanksLeft": "Viestissä on vielä tyhjiä kenttiä: {names}",
+    "fillIn": "Täytä ne",
+    "settingsDescription": "Viestejä, joita kirjoitat usein. Ne säilytetään tällä laitteella ja kopioidaan, kun synkronoit toiseen laitteeseen.",
+    "newTemplate": "Uusi viestipohja",
+    "addExamples": "Lisää esimerkkejä",
+    "name": "Nimi",
+    "shortcut": "Pikavalinta",
+    "subjectOptional": "Aihe (valinnainen)",
+    "message": "Viesti",
+    "blank": "Kenttä",
+    "firstName": "Etunimi",
+    "today": "Tänään",
+    "blankHelp": "Etunimi ja Tänään täyttyvät itsestään. Kenttä odottaa, että täytät sen, ja Lähetä tarkistaa, ettei yhtään jää tyhjäksi.",
+    "useWith": "Käytä tilillä",
+    "allAccounts": "Kaikki tilini",
+    "save": "Tallenna viestipohja",
+    "delete": "Poista",
+    "deleteConfirm": "Poistetaanko viestipohja ”{name}”?",
+    "duplicate": "Monista",
+    "copyOf": "{name} (kopio)",
+    "saved": "Viestipohja tallennettu",
+    "deleted": "Viestipohja poistettu",
+    "nameRequired": "Anna viestipohjalle nimi.",
+    "messageRequired": "Kirjoita ensin viesti.",
+    "shortcutTaken": "{shortcut} on jo toisen viestipohjan käytössä.",
+    "tooLong": "Viestipohja on liian pitkä tallennettavaksi.",
+    "tooMany": "Viestipohjia voi olla enintään {count}.",
+    "saveFailed": "Viestipohjan tallentaminen epäonnistui. Laitteen tila voi olla lopussa.",
+    "picturesLeftOut": "Kuvat jätetään pois viestipohjista.",
+    "saveTitle": "Tallenna viestipohjaksi",
+    "saveDescription": "Valitse viestistä sanoja ja paina Kenttä, niin niistä tulee kohta, jonka täytät joka kerta.",
+    "moveTitle": "Siirrä viestipohjia",
+    "moveDescription": "Tallenna ne tiedostoon ja jaa työkaverille, tai lataa saamasi tiedosto.",
+    "export": "Vie",
+    "import": "Tuo",
+    "imported": "Lisättyjä viestipohjia: {count}",
+    "importFailed": "Tiedostossa ei ole viestipohjia.",
+    "fillFromEmail": "Täytä tästä sähköpostista",
+    "fillNote": "Lähettää sähköpostin, johon vastaat, ja tämän luonnoksen kohteeseen {destination}. Kenttien ympärillä oleva teksti pysyy ennallaan.",
+    "reading": "Luetaan sähköpostia…",
+    "found": "Löytyi {found}/{count}",
+    "foundNone": "Sähköpostista ei selviä, mitä näihin kenttiin kuuluu.",
+    "notFound": "Ei löydy sähköpostista: {names}",
+    "accept": "Hyväksy",
+    "suggestBlanks": "Ehdota kenttiä",
+    "suggestNote": "Lähettää tämän viestin kohteeseen {destination}.",
+    "suggestNone": "Mikään tässä ei näytä vaihtuvan joka kerta.",
+    "was": "aiemmin: {text}",
+    "examples": {
+      "followUp": {
+        "name": "Tapaamisen yhteenveto",
+        "subject": "Yhteenveto tapaamisestamme",
+        "body": "Hei ⟦@first_name⟧,\n\nkiitos ajastasi ⟦päivä⟧. Sovimme seuraavaa:\n\n⟦päätökset⟧\n\nLähetän seuraavan päivityksen viimeistään ⟦päivämäärä⟧."
+      },
+      "invoice": {
+        "name": "Laskumuistutus",
+        "subject": "Laskumuistutus",
+        "body": "Hei ⟦@first_name⟧,\n\nlyhyt muistutus: laskun ⟦numero⟧ eräpäivä oli ⟦eräpäivä⟧.\n\nJos maksu on jo matkalla, voit jättää tämän viestin huomiotta. Muussa tapauksessa kertoisitko, milloin voin odottaa sitä?"
+      },
+      "decline": {
+        "name": "Kohtelias kieltäytyminen",
+        "subject": "Kiitos kysymästä",
+        "body": "Hei ⟦@first_name⟧,\n\nkiitos, että ajattelit minua. En pysty ottamaan tätä nyt hoitaakseni, ja sanon mieluummin ei kuin teen sen huonosti.\n\nToivottavasti kaikki sujuu hyvin."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "Vaihe {n}/{total}",
+    "skipSetup": "Ohita käyttöönotto",
+    "lookTitle": "Tee siitä omasi",
+    "lookText": "Valintasi tulevat voimaan heti. Löydät ne kaikki myöhemmin asetuksista.",
+    "layoutBeside": "Viesti luettelon vieressä",
+    "layoutOver": "Viesti avautuu luettelon päälle",
+    "notifyTitle": "Saa tieto uudesta postista",
+    "notifyText": "Lupaa kysytään vasta, kun painat Ota käyttöön.",
+    "notifyOn": "Ilmoitukset ovat käytössä",
+    "notifyOff": "Ilmoitukset ovat pois päältä",
+    "notifyBlocked": "Ilmoitukset on estetty. Salli ne selaimen tai järjestelmän asetuksissa.",
+    "turnOn": "Ota käyttöön",
+    "showSubject": "Näytä lähettäjä ja aihe",
+    "showSubjectHelp": "Poista käytöstä, jos muut voivat nähdä näyttösi.",
+    "privacyTitle": "Yksityisyytesi",
+    "privacyText": "Seuraimet on jo estetty. Kaksi muuta valintaa on sinun.",
+    "blockImages": "Estä etäkuvat",
+    "blockImagesHelp": "Lähettäjät eivät näe, milloin avaat viestin. Voit näyttää kuvat yksittäisissä viesteissä.",
+    "lock": "Lukitse sovellus PIN-koodilla",
+    "lockHelp": "Salaa tälle laitteelle tallennetun postin. Valitset PIN-koodin tämän jälkeen.",
+    "readyTitle": "Kaikki on valmista",
+    "readyText": "Muutama lyhyt pysähdys näyttää, mistä mikäkin löytyy. Voit lopettaa milloin tahansa ja katsoa esittelyn uudelleen kohdasta Tietoja ja ohje.",
+    "takeTour": "Aloita esittely",
+    "goToInbox": "Siirry saapuneisiin",
+    "helpText": "Lyhyt kierros päänäkymässä.",
+    "tour": "Esittely",
+    "position": "{n}/{total}",
+    "skip": "Ohita",
+    "next": "Seuraava",
+    "done": "Valmis",
+    "stops": {
+      "compose": {
+        "title": "Kirjoita viesti",
+        "text": "Aloita tästä tai paina {key}. Luonnokset tallentuvat itsestään."
+      },
+      "folders": {
+        "title": "Kansiot",
+        "text": "Siirrä viesti vetämällä se kansioon. Luo omia kansioita painikkeella +."
+      },
+      "search": {
+        "title": "Löydä mitä vain",
+        "text": "Kirjoita nimi tai sana. Rajaa hakua esimerkiksi näin: from:alice tai has:attachment."
+      },
+      "act": {
+        "title": "Käsittele viestiä",
+        "text": "Vastaa, arkistoi, poista tai siirrä. Loput löytyvät kolmen pisteen takaa."
+      },
+      "open": {
+        "title": "Avaa viesti",
+        "text": "Lue viesti napsauttamalla. Napsauta hiiren kakkospainikkeella, jos haluat arkistoida, poistaa tai siirtää sen avaamatta sitä."
+      },
+      "apps": {
+        "title": "Muu sovellus",
+        "text": "Kalenteri, tehtävät, yhteystiedot ja asetukset ovat aina yhden napsautuksen päässä."
+      },
+      "accounts": {
+        "title": "Tilisi",
+        "text": "Lisää toinen osoite painikkeella + ja vaihda tiliä tästä."
+      },
+      "tabs": {
+        "title": "Sovelluksessa liikkuminen",
+        "text": "Saapuneet, haku, kirjoittaminen ja asetukset pysyvät näytön alareunassa."
+      },
+      "menu": {
+        "title": "Kansiot ja muuta",
+        "text": "Valikosta löydät kansiosi ja tunnisteesi."
+      },
+      "openTouch": {
+        "title": "Avaa ja käsittele",
+        "text": "Lue viesti napauttamalla sitä. Pyyhkäise viestiä, kun haluat käsitellä sitä avaamatta."
+      }
     }
   }
 }

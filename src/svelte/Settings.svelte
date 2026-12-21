@@ -144,6 +144,7 @@
     LocalSettings,
     isSettingOverrideEnabled,
     setSettingOverrideEnabled,
+    isTerminalClient,
     localSettingsVersion,
     getSettingDefinition,
     SETTING_SCOPES,
@@ -169,6 +170,8 @@
   } from '../utils/labels.js';
   import FeedbackModal from './FeedbackModal.svelte';
   import LabelModal from './components/LabelModal.svelte';
+  import { startTour } from '../stores/firstRun';
+  import TemplatesSettings from './components/TemplatesSettings.svelte';
   import GetStartedCard from './components/GetStartedCard.svelte';
   import CatchallPasswordsCard from './components/CatchallPasswordsCard.svelte';
   import UnifiedInboxSettings from './components/UnifiedInboxSettings.svelte';
@@ -777,6 +780,7 @@
     { id: 'appearance', label: 'Appearance' },
     { id: 'privacy', label: 'Privacy & Security' },
     { id: 'folders', label: 'Folders & Labels' },
+    { id: 'templates', label: 'Templates' },
     { id: 'filters', label: 'Filters' },
     { id: 'calendar', label: 'Calendar' },
     { id: 'search', label: 'Search' },
@@ -822,6 +826,12 @@
     notificationsAnchor?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const showSignature = async () => {
+    section = 'appearance';
+    await tick();
+    document.querySelector('#signature')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   // Settings is mounted once and only hidden between visits, so the section
   // in the link has to be read each time it is shown, not only at mount: an
   // in-app link to /mailbox/settings#privacy used to open whichever section
@@ -834,6 +844,8 @@
       void showNotificationSettings();
     } else if (hash === 'device-sync') {
       void showDeviceSync();
+    } else if (hash === 'signature') {
+      void showSignature();
     } else if (sectionIds.has(hash) && section !== hash) {
       section = hash;
       if (hash === 'folders') loadLabelsList();
@@ -2734,6 +2746,8 @@
             history.replaceState(null, '', `#${target}`);
             if (target === 'notifications') {
               void showNotificationSettings();
+            } else if (target === 'signature') {
+              void showSignature();
             } else {
               section = target;
             }
@@ -3247,7 +3261,7 @@
           </Card.Content>
         </Card.Root>
 
-        <Card.Root>
+        <Card.Root id="signature">
           <Card.Header>
             <Card.Title>{$t('ui.settings.signature.title')}</Card.Title>
             <Card.Description>
@@ -4231,6 +4245,13 @@
         />
       {/if}
 
+      {#if section === 'templates'}
+        <TemplatesSettings
+          account={$currentAccount || aliasEmail}
+          onToast={(message, type) => toasts?.show?.(message, type)}
+        />
+      {/if}
+
       {#if section === 'backup'}
         <MailTransferCard
           account={$currentAccount || aliasEmail}
@@ -4611,6 +4632,20 @@
         </Card.Root>
 
         {@render deviceSyncLink()}
+
+        {#if !isTerminalClient()}
+          <Card.Root>
+            <Card.Header>
+              <Card.Title>{$t('firstRun.tour')}</Card.Title>
+              <Card.Description>{$t('firstRun.helpText')}</Card.Description>
+            </Card.Header>
+            <Card.Content>
+              <Button variant="outline" onclick={startTour} data-testid="replay-tour">
+                {$t('firstRun.takeTour')}
+              </Button>
+            </Card.Content>
+          </Card.Root>
+        {/if}
 
         <Card.Root>
           <Card.Header>

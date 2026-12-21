@@ -582,7 +582,8 @@
     "themeLight": "Hell",
     "themeDark": "Dunkel",
     "layout": "Layout",
-    "backup": "Import & Export"
+    "backup": "Import & Export",
+    "templates": "Vorlagen"
   },
   "login": {
     "backToMailbox": "Zurück zum Postfach",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Wählen Sie ein Design, ein Layout und eine Dichte, die zu Ihnen passen.",
         "title": "Erste Schritte",
         "description": "Ein paar kurze Schritte, um Forward Email an Ihre Wünsche anzupassen.",
-        "openSettings": "Einstellungen öffnen"
+        "openSettings": "Einstellungen öffnen",
+        "signatureLabel": "Signatur hinzufügen",
+        "signatureDescription": "Sie steht unter jeder Nachricht, die Sie schreiben.",
+        "templateLabel": "Erste Vorlage speichern",
+        "templateDescription": "Schreiben Sie eine Nachricht einmal und verwenden Sie sie immer wieder."
       },
       "rowStatus": {
         "starred": "Markiert",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Nicht beschriftet: {count} in Konten ohne das Label „{label}“."
+    }
+  },
+  "templates": {
+    "title": "Vorlagen",
+    "search": "Vorlagen durchsuchen",
+    "insert": "Einfügen",
+    "noMatch": "Keine passende Vorlage gefunden.",
+    "empty": "Noch keine Vorlagen. Speichern Sie eine Nachricht, die Sie oft schreiben, und verwenden Sie sie hier wieder.",
+    "saveMessage": "Diese Nachricht als Vorlage speichern",
+    "manage": "Vorlagen verwalten",
+    "bodyPlaceholder": "Nachricht schreiben oder / für eine Vorlage eingeben",
+    "blanksOne": "1 Platzhalter auszufüllen",
+    "blanksMany": "{count} Platzhalter auszufüllen",
+    "noBlanks": "Keine Platzhalter",
+    "tabHint": "Mit Tab geht es zum nächsten",
+    "blanksLeft": "Diese Nachricht enthält noch leere Platzhalter: {names}",
+    "fillIn": "Ausfüllen",
+    "settingsDescription": "Nachrichten, die Sie oft schreiben. Sie bleiben auf diesem Gerät und werden kopiert, wenn Sie mit einem anderen Gerät synchronisieren.",
+    "newTemplate": "Neue Vorlage",
+    "addExamples": "Beispiele hinzufügen",
+    "name": "Name",
+    "shortcut": "Kürzel",
+    "subjectOptional": "Betreff (optional)",
+    "message": "Nachricht",
+    "blank": "Platzhalter",
+    "firstName": "Vorname",
+    "today": "Heute",
+    "blankHelp": "„Vorname“ und „Heute“ werden automatisch ausgefüllt. Einen Platzhalter füllen Sie selbst aus, und beim Senden wird geprüft, dass keiner leer bleibt.",
+    "useWith": "Verwenden mit",
+    "allAccounts": "Alle meine Konten",
+    "save": "Vorlage speichern",
+    "delete": "Löschen",
+    "deleteConfirm": "Vorlage „{name}“ löschen?",
+    "duplicate": "Duplizieren",
+    "copyOf": "{name} (Kopie)",
+    "saved": "Vorlage gespeichert",
+    "deleted": "Vorlage gelöscht",
+    "nameRequired": "Geben Sie der Vorlage einen Namen.",
+    "messageRequired": "Schreiben Sie zuerst die Nachricht.",
+    "shortcutTaken": "{shortcut} wird bereits von einer anderen Vorlage verwendet.",
+    "tooLong": "Diese Vorlage ist zu lang zum Speichern.",
+    "tooMany": "Sie können bis zu {count} Vorlagen speichern.",
+    "saveFailed": "Die Vorlage konnte nicht gespeichert werden. Möglicherweise ist auf diesem Gerät kein Speicherplatz mehr frei.",
+    "picturesLeftOut": "Bilder werden nicht in Vorlagen übernommen.",
+    "saveTitle": "Als Vorlage speichern",
+    "saveDescription": "Markieren Sie Wörter in der Nachricht und klicken Sie auf „Platzhalter“, um daraus etwas zu machen, das Sie jedes Mal neu ausfüllen.",
+    "moveTitle": "Vorlagen übertragen",
+    "moveDescription": "Speichern Sie sie in einer Datei, um sie weiterzugeben, oder laden Sie eine Datei, die Sie erhalten haben.",
+    "export": "Exportieren",
+    "import": "Importieren",
+    "imported": "Hinzugefügte Vorlagen: {count}",
+    "importFailed": "Diese Datei enthält keine Vorlagen.",
+    "fillFromEmail": "Aus dieser E-Mail ausfüllen",
+    "fillNote": "Sendet die E-Mail, auf die Sie antworten, und diesen Entwurf an {destination}. Der Text um die Platzhalter bleibt unverändert.",
+    "reading": "E-Mail wird gelesen…",
+    "found": "{found} von {count} gefunden",
+    "foundNone": "In der E-Mail steht nicht, was in diese Platzhalter gehört.",
+    "notFound": "Nicht in der E-Mail: {names}",
+    "accept": "Übernehmen",
+    "suggestBlanks": "Platzhalter vorschlagen",
+    "suggestNote": "Sendet diese Nachricht an {destination}.",
+    "suggestNone": "Hier scheint sich nichts von Mal zu Mal zu ändern.",
+    "was": "vorher: {text}",
+    "examples": {
+      "followUp": {
+        "name": "Nachbereitung eines Treffens",
+        "subject": "Zusammenfassung unseres Treffens",
+        "body": "Hallo ⟦@first_name⟧,\n\nvielen Dank für Ihre Zeit am ⟦Tag⟧. Das haben wir vereinbart:\n\n⟦Beschlüsse⟧\n\nDen nächsten Stand schicke ich Ihnen bis ⟦Datum⟧."
+      },
+      "invoice": {
+        "name": "Zahlungserinnerung",
+        "subject": "Zahlungserinnerung",
+        "body": "Hallo ⟦@first_name⟧,\n\neine kurze Erinnerung: Die Rechnung ⟦Nummer⟧ war am ⟦Fälligkeitsdatum⟧ fällig.\n\nFalls die Zahlung bereits unterwegs ist, ignorieren Sie diese Nachricht bitte. Andernfalls sagen Sie mir bitte kurz, wann ich damit rechnen kann."
+      },
+      "decline": {
+        "name": "Höflich absagen",
+        "subject": "Danke für Ihre Anfrage",
+        "body": "Hallo ⟦@first_name⟧,\n\nvielen Dank, dass Sie an mich gedacht haben. Ich kann das im Moment nicht übernehmen und sage lieber ab, als es schlecht zu machen.\n\nIch wünsche Ihnen gutes Gelingen."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "Schritt {n} von {total}",
+    "skipSetup": "Einrichtung überspringen",
+    "lookTitle": "Ganz nach Ihrem Geschmack",
+    "lookText": "Ihre Auswahl gilt sofort. Sie finden alles später in den Einstellungen.",
+    "layoutBeside": "Nachricht neben der Liste",
+    "layoutOver": "Nachricht öffnet sich über der Liste",
+    "notifyTitle": "Über neue E-Mails informiert werden",
+    "notifyText": "Sie werden erst um Erlaubnis gefragt, wenn Sie auf „Einschalten“ klicken.",
+    "notifyOn": "Benachrichtigungen sind eingeschaltet",
+    "notifyOff": "Benachrichtigungen sind aus",
+    "notifyBlocked": "Benachrichtigungen sind blockiert. Erlauben Sie sie in den Browser- oder Systemeinstellungen.",
+    "turnOn": "Einschalten",
+    "showSubject": "Absender und Betreff anzeigen",
+    "showSubjectHelp": "Schalten Sie dies aus, wenn andere Ihren Bildschirm sehen können.",
+    "privacyTitle": "Ihre Privatsphäre",
+    "privacyText": "Tracker sind bereits blockiert. Zwei weitere Entscheidungen liegen bei Ihnen.",
+    "blockImages": "Externe Bilder blockieren",
+    "blockImagesHelp": "Absender können nicht sehen, wann Sie eine Nachricht öffnen. Sie können Bilder für einzelne Nachrichten anzeigen.",
+    "lock": "App mit einer PIN sperren",
+    "lockHelp": "Verschlüsselt die auf diesem Gerät gespeicherten E-Mails. Die PIN legen Sie anschließend fest.",
+    "readyTitle": "Alles bereit",
+    "readyText": "Ein paar kurze Stationen zeigen Ihnen, wo Sie was finden. Sie können jederzeit abbrechen und die Tour unter „Info und Hilfe“ erneut starten.",
+    "takeTour": "Tour starten",
+    "goToInbox": "Zum Posteingang",
+    "helpText": "Ein kurzer Rundgang durch den Hauptbildschirm.",
+    "tour": "Tour",
+    "position": "{n} von {total}",
+    "skip": "Überspringen",
+    "next": "Weiter",
+    "done": "Fertig",
+    "stops": {
+      "compose": {
+        "title": "Nachricht schreiben",
+        "text": "Beginnen Sie hier oder drücken Sie {key}. Entwürfe werden automatisch gespeichert."
+      },
+      "folders": {
+        "title": "Ordner",
+        "text": "Ziehen Sie eine Nachricht auf einen Ordner, um sie zu verschieben. Mit + legen Sie eigene Ordner an."
+      },
+      "search": {
+        "title": "Alles finden",
+        "text": "Geben Sie einen Namen oder ein Wort ein. Mit from:alice oder has:attachment grenzen Sie die Suche ein."
+      },
+      "act": {
+        "title": "Nachricht bearbeiten",
+        "text": "Antworten, archivieren, löschen oder verschieben. Alles Weitere finden Sie unter den drei Punkten."
+      },
+      "open": {
+        "title": "Nachricht öffnen",
+        "text": "Klicken Sie, um sie zu lesen. Mit einem Rechtsklick archivieren, löschen oder verschieben Sie sie, ohne sie zu öffnen."
+      },
+      "apps": {
+        "title": "Der Rest der App",
+        "text": "Kalender, Aufgaben, Kontakte und Einstellungen sind immer nur einen Klick entfernt."
+      },
+      "accounts": {
+        "title": "Ihre Konten",
+        "text": "Fügen Sie mit + eine weitere Adresse hinzu und wechseln Sie hier zwischen ihnen."
+      },
+      "tabs": {
+        "title": "So finden Sie sich zurecht",
+        "text": "Posteingang, Suche, Verfassen und Einstellungen bleiben am unteren Bildschirmrand."
+      },
+      "menu": {
+        "title": "Ordner und mehr",
+        "text": "Im Menü finden Sie Ihre Ordner und Labels."
+      },
+      "openTouch": {
+        "title": "Öffnen und bearbeiten",
+        "text": "Tippen Sie auf eine Nachricht, um sie zu lesen. Wischen Sie darüber, um sie zu bearbeiten, ohne sie zu öffnen."
+      }
     }
   }
 }

@@ -114,6 +114,8 @@ export default defineConfig({
         /ai-dock\.spec/,
         // The phone view of tasks; the desktop page's tests skip here.
         /tasks(-demo)?\.spec/,
+        // The templates sheet, and the setup and tour as a phone shows them
+        /(templates|first-run)\.spec/,
         /adapters\/web\//,
       ],
     },
@@ -138,6 +140,7 @@ export default defineConfig({
         /tasks(-demo)?\.spec/,
         // Search on a phone, in WebKit as on an iPhone
         /mobile-search\.spec/,
+        /(templates|first-run)\.spec/,
       ],
       testIgnore: [/mailbox\.spec/],
     },

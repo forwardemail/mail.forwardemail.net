@@ -2,7 +2,7 @@
   import { tick, onMount, onDestroy, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { get, writable } from 'svelte/store';
-  import { Editor, Node, Extension } from '@tiptap/core';
+  import { Editor, Node } from '@tiptap/core';
   import StarterKit from '@tiptap/starter-kit';
   import LinkBase from '@tiptap/extension-link';
   import Placeholder from '@tiptap/extension-placeholder';
@@ -15,51 +15,6 @@
   import { ImageWithSize } from '../utils/compose-image';
   import { attachmentSizeAdvice, FORWARD_EMAIL_MESSAGE_LIMIT } from '../utils/attachment-size';
   import { filesToPaste } from '../utils/paste-files';
-
-  // Custom FontSize extension to add fontSize support to TextStyle
-  const FontSize = Extension.create({
-    name: 'fontSize',
-    addOptions() {
-      return {
-        types: ['textStyle'],
-      };
-    },
-    addGlobalAttributes() {
-      return [
-        {
-          types: this.options.types,
-          attributes: {
-            fontSize: {
-              default: null,
-              parseHTML: (element) => element.style.fontSize?.replace(/['"]+/g, ''),
-              renderHTML: (attributes) => {
-                if (!attributes.fontSize) {
-                  return {};
-                }
-                return {
-                  style: `font-size: ${attributes.fontSize}`,
-                };
-              },
-            },
-          },
-        },
-      ];
-    },
-    addCommands() {
-      return {
-        setFontSize:
-          (fontSize: string) =>
-          ({ chain }) => {
-            return chain().setMark('textStyle', { fontSize }).run();
-          },
-        unsetFontSize:
-          () =>
-          ({ chain }) => {
-            return chain().setMark('textStyle', { fontSize: null }).removeEmptyTextStyle().run();
-          },
-      };
-    },
-  });
 
   // Custom Link extension that doesn't extend to new text typed after a link
   const Link = LinkBase.extend({
@@ -77,7 +32,12 @@
     sanitizeQuotedHtml,
     stripUntrustedRawQuotes,
   } from '../utils/sanitize.js';
-  import { editorHtmlForSending, hasRichFormatting, TextDirection } from '../utils/compose-format';
+  import {
+    editorHtmlForSending,
+    FontSize,
+    hasRichFormatting,
+    TextDirection,
+  } from '../utils/compose-format';
   import { keyboardShortcuts } from '../utils/keyboard-shortcuts';
   import { buildEncryptedPayload, buildSignedPayload } from '../utils/pgp-send';
   import { readPgpKeys } from '../utils/pgp-local';
@@ -201,6 +161,7 @@
   import Lock from '@lucide/svelte/icons/lock';
   import LockOpen from '@lucide/svelte/icons/lock-open';
   import Signature from '@lucide/svelte/icons/signature';
+  import LayoutTemplate from '@lucide/svelte/icons/layout-template';
   import AiComposeMenu from './components/AiComposeMenu.svelte';
   import AiReplyChips from './components/AiReplyChips.svelte';
   import AiReviewBar from './components/AiReviewBar.svelte';
@@ -209,6 +170,7 @@
   import { AiReview } from '../utils/ai/ai-review';
   import {
     applyToTextarea,
+    editorOwnEnd,
     editorOwnTextEmpty,
     insertIntoEditor,
     readEditor,
@@ -221,6 +183,35 @@
   import { markdownToPlain } from '../utils/ai/format';
   import { aiDock } from '../stores/aiDock';
   import { aiConfigVersion, aiFeatureOn } from '../utils/ai/config';
+  import TemplateMenu from './components/TemplateMenu.svelte';
+  import TemplateBlanksBar from './components/TemplateBlanksBar.svelte';
+  import TemplateEditor from './components/TemplateEditor.svelte';
+  import {
+    BLANK_OPEN,
+    blankNames,
+    blanksAsText,
+    fillText,
+    firstNameFrom,
+    newTemplateId,
+    templateSubjectFor,
+    textToTemplateHtml,
+    type MailTemplate,
+  } from '../utils/templates';
+  import { templateHtmlFor } from '../utils/template-html';
+  import {
+    editorBlanks,
+    fillBlanks,
+    insertTemplateHtml,
+    insertTemplatePlain,
+    ownHtml,
+    plainBlankNames,
+    replacePlainBlanks,
+    selectBlank,
+    selectPlainBlank,
+    slashQuery,
+    TemplateBlanks,
+    type SlashQuery,
+  } from '../utils/template-blanks';
 
   interface ToastApi {
     show?: (message: string, type?: string) => void;
@@ -249,6 +240,8 @@
     onAddAccount?: () => void;
     /** Open the server settings, for an account that cannot send yet. */
     onSetUpSending?: () => void;
+    /** Open Settings > Templates. */
+    onManageTemplates?: () => void;
     nativeWindow?: boolean;
   }
 
@@ -258,6 +251,7 @@
     onSent = () => {},
     onAddAccount,
     onSetUpSending,
+    onManageTemplates,
     nativeWindow = false,
   }: Props = $props();
 
@@ -402,6 +396,13 @@
   const setUpSending = async () => {
     if (!nativeWindow) await closeComposer();
     onSetUpSending?.();
+  };
+
+  // Also leaves for Settings. The compose window stays open beside it.
+  const manageTemplates = async () => {
+    closeTemplates();
+    if (!nativeWindow) await closeComposer();
+    onManageTemplates?.();
   };
 
   const accountDisplayName = $derived(
@@ -1050,6 +1051,10 @@
       return;
     }
     error = '';
+    if (blanks.length) {
+      blanksWarning = 'schedule';
+      return;
+    }
     initScheduleDefaults();
     showScheduleModal = true;
   };
@@ -1870,6 +1875,9 @@
     showReplyTo = false;
     showEmoji = false;
     showLinkModal = false;
+    closeTemplates();
+    templateDraft = null;
+    blanksWarning = null;
     linkUrl = '';
     showAttachmentReminderModal = false;
     attachmentReminderKeyword = '';
@@ -2353,7 +2361,7 @@
           placeholder: () =>
             aiFeatureOn(aiAccount, 'compose')
               ? i18n.t('ui.mail.compose.bodyPlaceholderAi')
-              : i18n.t('ui.mail.compose.bodyPlaceholder'),
+              : i18n.t('templates.bodyPlaceholder'),
         }),
         Highlight.configure({ multicolor: true }),
         Underline,
@@ -2371,6 +2379,10 @@
         SafeBlockquote,
         TextDirection,
         AiReview,
+        TemplateBlanks.configure({
+          onSlash: onTemplateSlash,
+          onSlashKey: (event) => templateSlash !== null && !!templateMenu?.handleKey(event),
+        }),
       ],
       editorProps: {
         // Clean up pasted HTML from Word/Outlook
@@ -2610,6 +2622,172 @@
     void aiAccount;
     untrack(() => aiSession.reset());
   });
+
+  // ── Templates (utils/templates.ts, utils/template-blanks.ts) ──
+  let templateMenu = $state<{ handleKey: (event: KeyboardEvent) => boolean } | null>(null);
+  let templateButton = $state<HTMLElement | null>(null);
+  let templatesOpen = $state(false);
+  let templateSlash = $state<SlashQuery | null>(null);
+  // On a phone the toolbar, and the button in it, is not shown.
+  const templatesPhone = $derived(templatesOpen && !templateButton?.offsetParent);
+  // The "/" the user closed the list on: it stays closed until the line goes.
+  let slashDismissedAt = -1;
+  let templateDraft = $state<MailTemplate | null>(null);
+  let blanksWarning = $state<'send' | 'schedule' | null>(null);
+
+  const bodyBlanks = $derived.by(() => {
+    if (!body.includes(BLANK_OPEN)) return [];
+    if (isPlainText) return plainBlankNames(body);
+    return editorView ? [...new Set(editorBlanks(editorView).map((blank) => blank.name))] : [];
+  });
+  const blanks = $derived([...new Set([...blankNames(subject), ...bodyBlanks])]);
+
+  // The list under a "/" hangs from the slash, wherever the text has scrolled.
+  const slashAnchor = {
+    getBoundingClientRect: () => {
+      const max = editorView?.state.doc.content.size ?? 0;
+      const box = editorView?.view.coordsAtPos(Math.min(templateSlash?.from ?? 0, max));
+      return box
+        ? new DOMRect(box.left, box.top, 1, box.bottom - box.top)
+        : new DOMRect(0, 0, 0, 0);
+    },
+  };
+
+  const onTemplateSlash = (slash: SlashQuery | null) => {
+    if (!slash) slashDismissedAt = -1;
+    const next = slash && slash.from !== slashDismissedAt ? slash : null;
+    if (next?.query !== templateSlash?.query || next?.from !== templateSlash?.from) {
+      templateSlash = next;
+    }
+  };
+
+  const closeTemplates = () => {
+    templatesOpen = false;
+    if (templateSlash) slashDismissedAt = templateSlash.from;
+    templateSlash = null;
+  };
+
+  /** The one recipient's first name: from the contacts, or from the mail being answered. */
+  const recipientFirstName = (): string => {
+    const people = withPendingRecipients(toList, toInput);
+    if (people.length !== 1) return '';
+    const email = normalizeEmail(people[0]);
+    const written = /</.test(people[0]) ? extractDisplayName(people[0]) : '';
+    const contact = contactOptions.find((item) => normalizeEmail(item.email) === email)?.name;
+    let quoted = '';
+    if (aiIsReply) {
+      // The "On <date>, Alice Johnson <alice@…> wrote:" line over the quote.
+      const text = isPlainText
+        ? body.slice(aiRead()?.snapshot.own.to ?? 0)
+        : editorView
+          ? editorView.state.doc.textBetween(
+              editorOwnEnd(editorView),
+              editorView.state.doc.content.size,
+              '\n',
+            )
+          : '';
+      const at = text.toLowerCase().indexOf(`<${email}>`);
+      if (at > 0)
+        quoted =
+          text
+            .slice(0, at)
+            .split(/[,\n>]/)
+            .at(-1) || '';
+    }
+    return (
+      [written, contact, quoted].map((name) => firstNameFrom(name || '', email)).find(Boolean) || ''
+    );
+  };
+
+  const useTemplate = async (template: MailTemplate) => {
+    const slash = templateSlash;
+    templatesOpen = false;
+    templateSlash = null;
+    // (the names come from the contacts, which load on first use)
+    if (!contactOptionsLoaded) {
+      await Promise.race([loadContactOptions(), new Promise((done) => setTimeout(done, 400))]);
+    }
+    const auto = {
+      firstName: recipientFirstName(),
+      firstNameLabel: i18n.t('templates.firstName'),
+      today: new Date().toLocaleDateString(i18n.getFormattingLocale(), { dateStyle: 'long' }),
+    };
+    const html = templateHtmlFor(template, auto);
+    if (!subject.trim() && !aiIsReply) subject = templateSubjectFor(template, auto);
+    if (isPlainText && plainTextInputEl) {
+      insertTemplatePlain(plainTextInputEl, htmlToPlainText(html).trim());
+    } else if (editorView) {
+      const now = slash && slashQuery(editorView);
+      insertTemplateHtml(editorView, html, now);
+    }
+    markDraftDirty();
+  };
+
+  const saveAsTemplate = () => {
+    closeTemplates();
+    const html =
+      isPlainText || !editorView
+        ? textToTemplateHtml(aiRead()?.snapshot.own.text || '')
+        : ownHtml(editorView);
+    templateDraft = {
+      id: newTemplateId(),
+      name: '',
+      shortcut: '',
+      subject: subject.trim(),
+      html,
+      account: '',
+      updatedAt: 0,
+    };
+  };
+
+  const goToFirstBlank = () => {
+    const [inSubject] = blankNames(subject);
+    if (inSubject && subjectInputEl) {
+      const start = subject.indexOf(BLANK_OPEN);
+      subjectInputEl.focus();
+      subjectInputEl.setSelectionRange(start, subject.indexOf('\u27e7', start) + 1);
+    } else if (isPlainText) {
+      if (plainTextInputEl) selectPlainBlank(plainTextInputEl);
+    } else if (editorView) {
+      const [first] = editorBlanks(editorView);
+      if (first) selectBlank(editorView, first);
+    }
+  };
+
+  const fillTemplateBlanks = (values: Record<string, string>) => {
+    subject = fillText(subject, values);
+    if (isPlainText) {
+      if (plainTextInputEl) replacePlainBlanks(plainTextInputEl, (text) => fillText(text, values));
+    } else if (editorView) {
+      fillBlanks(editorView, values);
+    }
+    markDraftDirty();
+  };
+
+  const blanksSource = $derived(
+    aiEnabled && aiIsReply
+      ? () => {
+          const now = aiRead();
+          if (!now?.snapshot.quoted) return null;
+          return {
+            draft: [now.subject, now.snapshot.own.text].filter(Boolean).join('\n\n'),
+            email: now.snapshot.quoted,
+          };
+        }
+      : null,
+  );
+
+  /** Send with the blanks as they are: in brackets that every mail app shows. */
+  const continueWithBlanks = () => {
+    const next = blanksWarning;
+    blanksWarning = null;
+    const values = Object.fromEntries(blanks.map((name) => [name, `[${name}]`]));
+    if (!isPlainText && editorView) fillBlanks(editorView, values);
+    else body = blanksAsText(body);
+    subject = blanksAsText(subject);
+    if (next === 'schedule') openScheduleModal();
+    else void send();
+  };
 
   const aiShowReplyChips = $derived(
     aiEnabled && aiIsReply && aiOwnEmpty && editorReady && $aiState.status === 'idle',
@@ -3636,6 +3814,10 @@
         error = i18n.t('ui.mail.compose.waitAttachments');
         return;
       }
+      if (blanks.length) {
+        blanksWarning = 'send';
+        return;
+      }
       if (checkAttachmentReminder()) {
         showAttachmentReminderModal = true;
         return;
@@ -4367,6 +4549,18 @@
                     {$t('compose.plainTextSwitch')}
                   {/if}
                 </button>
+                <button
+                  type="button"
+                  class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground"
+                  onclick={() => {
+                    showMobileMenu = false;
+                    templatesOpen = true;
+                  }}
+                  data-testid="compose-templates-mobile"
+                >
+                  <LayoutTemplate class="h-4 w-4" />
+                  {$t('templates.title')}
+                </button>
                 <div class="h-px bg-border my-1"></div>
                 <button
                   type="button"
@@ -4808,6 +5002,17 @@
           onchange={(e) => onImageSelected(null, e)}
         />
       </div>
+
+      {#if blanks.length}
+        <TemplateBlanksBar
+          names={blanks}
+          account={aiAccount}
+          tabHint={!isPlainText && !isTouchPrimary()}
+          source={blanksSource}
+          onNext={goToFirstBlank}
+          onFill={fillTemplateBlanks}
+        />
+      {/if}
 
       {#if attachments.length}
         <div class="flex flex-wrap gap-2 px-4 py-2 border-t border-border shrink-0">
@@ -5256,6 +5461,25 @@
               </Tooltip.Trigger>
               <Tooltip.Content><p>{$t('compose.insertImage')}</p></Tooltip.Content>
             </Tooltip.Root>
+            <div bind:this={templateButton}>
+              <Tooltip.Root>
+                <Tooltip.Trigger>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class={templatesOpen ? 'bg-accent' : ''}
+                    aria-label={$t('templates.title')}
+                    aria-haspopup="dialog"
+                    aria-expanded={templatesOpen}
+                    onclick={() => (templatesOpen = !templatesOpen)}
+                    data-testid="compose-templates"
+                  >
+                    <LayoutTemplate class="h-4 w-4" />
+                  </Button>
+                </Tooltip.Trigger>
+                <Tooltip.Content><p>{$t('templates.title')}</p></Tooltip.Content>
+              </Tooltip.Root>
+            </div>
             <AiComposeMenu account={aiAccount} session={aiSession} read={aiRead} />
             <Tooltip.Root>
               <Tooltip.Trigger>
@@ -5413,6 +5637,78 @@
           <Button variant="ghost" onclick={closeLinkModal}>{$t('common.cancel')}</Button>
           <Button onclick={insertLink}>
             {linkUrl.trim() ? $t('compose.insertLinkTitle') : $t('compose.removeLink')}
+          </Button>
+        </Dialog.Footer>
+      </Dialog.Content>
+    </Dialog.Root>
+
+    <TemplateMenu
+      bind:this={templateMenu}
+      account={aiAccount}
+      open={templatesOpen || templateSlash !== null}
+      anchor={templateSlash ? slashAnchor : templateButton}
+      slash={templateSlash?.query ?? null}
+      phone={templatesPhone}
+      canSave={!aiOwnEmpty}
+      onPick={useTemplate}
+      onSave={saveAsTemplate}
+      onManage={onManageTemplates && manageTemplates}
+      onClose={closeTemplates}
+    />
+
+    <Dialog.Root
+      open={templateDraft !== null}
+      onOpenChange={(open) => !open && (templateDraft = null)}
+    >
+      <Dialog.Content class="sm:max-w-[640px]">
+        <Dialog.Header>
+          <Dialog.Title>{$t('templates.saveTitle')}</Dialog.Title>
+          <Dialog.Description>{$t('templates.saveDescription')}</Dialog.Description>
+        </Dialog.Header>
+        {#if templateDraft}
+          {#key templateDraft.id}
+            <TemplateEditor
+              template={templateDraft}
+              accounts={(Accounts.getAll() as { email: string }[]).map((item) =>
+                item.email.toLowerCase(),
+              )}
+              {aiAccount}
+              onCancel={() => (templateDraft = null)}
+              onSaved={() => {
+                templateDraft = null;
+                toasts?.show?.(i18n.t('templates.saved'), 'success');
+              }}
+            />
+          {/key}
+        {/if}
+      </Dialog.Content>
+    </Dialog.Root>
+
+    <Dialog.Root
+      open={blanksWarning !== null}
+      onOpenChange={(open) => !open && (blanksWarning = null)}
+    >
+      <Dialog.Content
+        class="sm:max-w-[420px]"
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        data-testid="template-blanks-warning"
+      >
+        <Dialog.Header>
+          <Dialog.Title>{$t('templates.blanksLeft', { names: blanks.join(', ') })}</Dialog.Title>
+        </Dialog.Header>
+        <Dialog.Footer>
+          <Button variant="ghost" onclick={continueWithBlanks} data-testid="template-send-anyway">
+            {$t('compose.attachmentReminder.sendAnyway')}
+          </Button>
+          <Button
+            onclick={() => {
+              blanksWarning = null;
+              // (after the dialog has given the focus back)
+              setTimeout(goToFirstBlank, 50);
+            }}
+            data-testid="template-fill-in"
+          >
+            {$t('templates.fillIn')}
           </Button>
         </Dialog.Footer>
       </Dialog.Content>

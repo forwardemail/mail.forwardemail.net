@@ -22,6 +22,7 @@ import {
   serializeLocalValue,
 } from '../../stores/settingsRegistry';
 import { BUNDLE_VERSION, DEFAULT_TTL_SECONDS, DeviceSyncError } from './seal';
+import { mergeTemplates, normalizeTemplates, TEMPLATES_KEY } from '../templates';
 import type {
   DeviceSyncAccount,
   DeviceSyncBundle,
@@ -53,6 +54,13 @@ const EXTRA_KEYS: { id: string; localKey: (account: string) => string }[] = [
   // the value lands under a key nothing reads.
   { id: 'profile_name', localKey: (account) => `profile_name_${account.toLowerCase()}` },
 ];
+
+/**
+ * A pairing code is a series of pictures, and every kilobyte is another one to
+ * scan. Templates past this size stay behind, so that they never keep the
+ * accounts and keys from getting across; a file moves them (Settings > Templates).
+ */
+const MAX_TEMPLATES_IN_CODE = 16_000;
 
 const savedSearchPrefix = (account: string): string => `saved_search_${account}_`;
 
@@ -170,6 +178,7 @@ const readSettings = (account: string): Record<string, unknown> => {
     // across would overwrite whatever the receiving device already chose.
     const raw = Local.get(localKey);
     if (raw === null || raw === undefined) continue;
+    if (id === TEMPLATES_KEY && raw.length > MAX_TEMPLATES_IN_CODE) continue;
 
     out[id] = parseLocalValue(def, raw);
   }
@@ -410,10 +419,15 @@ export function planImport(
       const def = getSettingDefinition(id);
       if (!def?.portable || DEDICATED_BUCKET_IDS.has(id)) continue;
 
-      const serialized = serializeLocalValue(def, value);
+      const from = current.settings[id] ?? null;
+      const serialized = serializeLocalValue(
+        def,
+        id === TEMPLATES_KEY
+          ? mergeTemplates(normalizeTemplates(from), normalizeTemplates(value))
+          : value,
+      );
       if (serialized === null || serialized === undefined) continue;
 
-      const from = current.settings[id] ?? null;
       if (from === serialized) continue;
 
       plan.settings.push({ id, label: def.label, from, to: serialized });

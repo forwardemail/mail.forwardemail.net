@@ -6,6 +6,7 @@ import {
   DEFAULT_READER_HEADER_ACTIONS,
   normalizeReaderHeaderActions,
 } from '../utils/reader-header-actions';
+import { normalizeTemplates } from '../utils/templates';
 export const SETTING_SCOPES = {
   ACCOUNT: 'account',
   DEVICE: 'device',
@@ -285,6 +286,28 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
     defaultValue: false,
     localParse: (raw) => parseBoolean(raw, false),
     localSerialize: (value) => serializeBoolean(Boolean(value)),
+  },
+  // The setup and tour after the first sign-in on this device (stores/firstRun.ts).
+  first_run: {
+    id: 'first_run',
+    label: 'First Run',
+    scope: SETTING_SCOPES.DEVICE,
+    localKey: 'first_run',
+    valueType: 'string',
+    defaultValue: '',
+  },
+  // Settings > Templates (utils/templates.ts). Pairing merges the two devices'
+  // templates instead of replacing one list with the other (device-sync/bundle.ts).
+  mail_templates: {
+    id: 'mail_templates',
+    portable: true,
+    label: 'Templates',
+    scope: SETTING_SCOPES.DEVICE,
+    localKey: 'mail_templates',
+    valueType: 'json',
+    defaultValue: [],
+    localParse: (raw) => normalizeTemplates(raw),
+    localSerialize: (value) => JSON.stringify(normalizeTemplates(value)),
   },
   // Settings > Keyboard shortcuts: name the key in a button's tooltip,
   // "Archive (E)". On by default, so every button that has a key says which.

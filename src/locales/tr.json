@@ -582,7 +582,8 @@
     "themeLight": "Açık",
     "themeDark": "Koyu",
     "layout": "Düzen",
-    "backup": "İçe ve dışa aktarma"
+    "backup": "İçe ve dışa aktarma",
+    "templates": "Şablonlar"
   },
   "login": {
     "backToMailbox": "Posta Kutusuna Dön",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Size uygun bir tema, düzen ve yoğunluk seçin.",
         "title": "Başlarken",
         "description": "Forward Email'i kendinize göre ayarlamak için birkaç hızlı adım.",
-        "openSettings": "Ayarları aç"
+        "openSettings": "Ayarları aç",
+        "signatureLabel": "İmzanızı ekleyin",
+        "signatureDescription": "Yazdığınız her iletinin altında yer alır.",
+        "templateLabel": "İlk şablonunuzu kaydedin",
+        "templateDescription": "Bir iletiyi bir kez yazın, tekrar tekrar kullanın."
       },
       "rowStatus": {
         "starred": "Yıldızlı",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Etiketlenmedi: “{label}” etiketi olmayan hesaplarda {count}."
+    }
+  },
+  "templates": {
+    "title": "Şablonlar",
+    "search": "Şablonlarda ara",
+    "insert": "Ekle",
+    "noMatch": "Eşleşen şablon yok.",
+    "empty": "Henüz şablon yok. Sık yazdığınız bir iletiyi kaydedin ve burada yeniden kullanın.",
+    "saveMessage": "Bu iletiyi şablon olarak kaydet",
+    "manage": "Şablonları yönet",
+    "bodyPlaceholder": "İletinizi yazın veya şablon kullanmak için / yazın",
+    "blanksOne": "Doldurulacak 1 boşluk",
+    "blanksMany": "Doldurulacak {count} boşluk",
+    "noBlanks": "Boşluk yok",
+    "tabHint": "Tab bir sonrakine geçer",
+    "blanksLeft": "Bu iletide hâlâ doldurulmamış boşluklar var: {names}",
+    "fillIn": "Boşlukları doldur",
+    "settingsDescription": "Sık yazdığınız iletiler. Bu cihazda saklanır ve başka bir cihazla eşitlediğinizde oraya da kopyalanır.",
+    "newTemplate": "Yeni şablon",
+    "addExamples": "Örnek ekle",
+    "name": "Ad",
+    "shortcut": "Kısayol",
+    "subjectOptional": "Konu (isteğe bağlı)",
+    "message": "İleti",
+    "blank": "Boşluk",
+    "firstName": "İlk ad",
+    "today": "Bugün",
+    "blankHelp": "İlk ad ve Bugün kendiliğinden dolar. Boşlukları siz doldurursunuz; Gönder, boş kalan olup olmadığını denetler.",
+    "useWith": "Kullanılacak hesap",
+    "allAccounts": "Tüm hesaplarım",
+    "save": "Şablonu kaydet",
+    "delete": "Sil",
+    "deleteConfirm": "\"{name}\" şablonu silinsin mi?",
+    "duplicate": "Çoğalt",
+    "copyOf": "{name} (kopya)",
+    "saved": "Şablon kaydedildi",
+    "deleted": "Şablon silindi",
+    "nameRequired": "Şablona bir ad verin.",
+    "messageRequired": "Önce iletiyi yazın.",
+    "shortcutTaken": "Başka bir şablon zaten {shortcut} kısayolunu kullanıyor.",
+    "tooLong": "Bu şablon kaydedilemeyecek kadar uzun.",
+    "tooMany": "En fazla {count} şablon saklayabilirsiniz.",
+    "saveFailed": "Şablon kaydedilemedi. Bu cihazda yer kalmamış olabilir.",
+    "picturesLeftOut": "Görseller şablonlara eklenmez.",
+    "saveTitle": "Şablon olarak kaydet",
+    "saveDescription": "İletideki sözcükleri seçip Boşluk düğmesine basın; her seferinde dolduracağınız bir alana dönüşürler.",
+    "moveTitle": "Şablonları taşı",
+    "moveDescription": "Bir iş arkadaşınızla paylaşmak için dosyaya kaydedin veya size verilen bir dosyayı yükleyin.",
+    "export": "Dışa aktar",
+    "import": "İçe aktar",
+    "imported": "Eklenen şablon sayısı: {count}",
+    "importFailed": "Bu dosyada şablon yok.",
+    "fillFromEmail": "Bu e-postadan doldur",
+    "fillNote": "Yanıtladığınız e-postayı ve bu taslağı {destination} hedefine gönderir. Boşlukların çevresindeki metin olduğu gibi kalır.",
+    "reading": "E-posta okunuyor…",
+    "found": "{count} boşluktan {found} tanesi bulundu",
+    "foundNone": "E-postada bu boşluklara ne yazılacağı belirtilmiyor.",
+    "notFound": "E-postada yok: {names}",
+    "accept": "Kabul et",
+    "suggestBlanks": "Boşluk öner",
+    "suggestNote": "Bu iletiyi {destination} hedefine gönderir.",
+    "suggestNone": "Burada her seferinde değişecek gibi görünen bir şey yok.",
+    "was": "önceki: {text}",
+    "examples": {
+      "followUp": {
+        "name": "Toplantı sonrası takip",
+        "subject": "Toplantımız hakkında",
+        "body": "Merhaba ⟦@first_name⟧,\n\n⟦gün⟧ zaman ayırdığınız için teşekkürler. Kararlaştırdıklarımız:\n\n⟦kararlar⟧\n\nBir sonraki güncellemeyi en geç ⟦tarih⟧ tarihinde göndereceğim."
+      },
+      "invoice": {
+        "name": "Fatura hatırlatması",
+        "subject": "Fatura hatırlatması",
+        "body": "Merhaba ⟦@first_name⟧,\n\n⟦numara⟧ numaralı faturanın son ödeme tarihinin ⟦vade tarihi⟧ olduğunu hatırlatmak isterim.\n\nÖdeme zaten yoldaysa lütfen bu iletiyi dikkate almayın. Değilse ne zaman bekleyebileceğimi bildirir misiniz?"
+      },
+      "decline": {
+        "name": "Kibarca reddet",
+        "subject": "Sorduğunuz için teşekkürler",
+        "body": "Merhaba ⟦@first_name⟧,\n\nBeni düşündüğünüz için teşekkür ederim. Şu anda bunu üstlenemiyorum ve kötü yapmaktansa hayır demeyi tercih ederim.\n\nUmarım her şey yolunda gider."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "Adım {n}/{total}",
+    "skipSetup": "Kurulumu atla",
+    "lookTitle": "Kendinize göre ayarlayın",
+    "lookText": "Seçimleriniz hemen uygulanır. Hepsini daha sonra Ayarlar'da bulabilirsiniz.",
+    "layoutBeside": "İleti listenin yanında",
+    "layoutOver": "İleti listenin üzerinde açılır",
+    "notifyTitle": "Yeni postadan haberdar olun",
+    "notifyText": "İzniniz yalnızca Aç düğmesine bastıktan sonra istenir.",
+    "notifyOn": "Bildirimler açık",
+    "notifyOff": "Bildirimler kapalı",
+    "notifyBlocked": "Bildirimler engellendi. Tarayıcı veya sistem ayarlarınızdan izin verin.",
+    "turnOn": "Aç",
+    "showSubject": "Göndereni ve konuyu göster",
+    "showSubjectHelp": "Ekranınızı başkaları görebiliyorsa kapatın.",
+    "privacyTitle": "Gizliliğiniz",
+    "privacyText": "İzleyiciler zaten engelleniyor. İki seçim daha size kalıyor.",
+    "blockImages": "Uzak görselleri engelle",
+    "blockImagesHelp": "Gönderenler bir iletiyi ne zaman açtığınızı göremez. Görselleri her ileti için ayrı ayrı gösterebilirsiniz.",
+    "lock": "Uygulamayı PIN ile kilitle",
+    "lockHelp": "Bu cihazda saklanan postayı şifreler. PIN'i bundan sonra seçersiniz.",
+    "readyTitle": "Hazırsınız",
+    "readyText": "Birkaç kısa durakta neyin nerede olduğunu görürsünüz. İstediğiniz an çıkabilir, turu Hakkında ve Yardım bölümünden yeniden başlatabilirsiniz.",
+    "takeTour": "Tura başla",
+    "goToInbox": "Gelen kutuma git",
+    "helpText": "Ana ekranda kısa bir gezinti.",
+    "tour": "Tur",
+    "position": "{n}/{total}",
+    "skip": "Atla",
+    "next": "Sonraki",
+    "done": "Bitti",
+    "stops": {
+      "compose": {
+        "title": "İleti yazın",
+        "text": "Buradan başlayın veya {key} tuşuna basın. Taslaklar kendiliğinden kaydedilir."
+      },
+      "folders": {
+        "title": "Klasörler",
+        "text": "Taşımak için iletiyi bir klasörün üzerine sürükleyin. Kendi klasörünüzü oluşturmak için + düğmesini kullanın."
+      },
+      "search": {
+        "title": "Aradığınızı bulun",
+        "text": "Bir ad veya sözcük yazın. Sonuçları daraltmak için from:alice veya has:attachment deneyin."
+      },
+      "act": {
+        "title": "İletiyle işlem yapın",
+        "text": "Yanıtlayın, arşivleyin, silin veya taşıyın. Diğer seçenekler üç noktanın altında."
+      },
+      "open": {
+        "title": "İletiyi açın",
+        "text": "Okumak için tıklayın. Açmadan arşivlemek, silmek veya taşımak için sağ tıklayın."
+      },
+      "apps": {
+        "title": "Uygulamanın geri kalanı",
+        "text": "Takvim, görevler, kişiler ve ayarlar her zaman bir tık uzağınızda."
+      },
+      "accounts": {
+        "title": "Hesaplarınız",
+        "text": "+ ile başka bir adres ekleyin, sonra aralarında buradan geçiş yapın."
+      },
+      "tabs": {
+        "title": "Uygulamada gezinme",
+        "text": "Gelen kutusu, arama, ileti yazma ve ayarlar her zaman ekranın altındadır."
+      },
+      "menu": {
+        "title": "Klasörler ve daha fazlası",
+        "text": "Klasörleriniz ve etiketleriniz menüdedir."
+      },
+      "openTouch": {
+        "title": "Açın ve işlem yapın",
+        "text": "Okumak için iletiye dokunun. Açmadan işlem yapmak için kaydırın."
+      }
     }
   }
 }

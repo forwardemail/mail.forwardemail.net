@@ -582,7 +582,8 @@
     "themeLight": "Claro",
     "themeDark": "Oscuro",
     "layout": "Diseño",
-    "backup": "Importar y exportar"
+    "backup": "Importar y exportar",
+    "templates": "Plantillas"
   },
   "login": {
     "backToMailbox": "Volver al buzón",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Elige un tema, un diseño y una densidad que te convengan.",
         "title": "Primeros pasos",
         "description": "Un par de pasos rápidos para hacer tuyo Forward Email.",
-        "openSettings": "Abrir configuración"
+        "openSettings": "Abrir configuración",
+        "signatureLabel": "Añade tu firma",
+        "signatureDescription": "Aparece debajo de cada mensaje que escribes.",
+        "templateLabel": "Guarda tu primera plantilla",
+        "templateDescription": "Escribe un mensaje una vez y vuelve a usarlo."
       },
       "rowStatus": {
         "starred": "Destacado",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Sin etiquetar: {count} en cuentas que no tienen la etiqueta «{label}»."
+    }
+  },
+  "templates": {
+    "title": "Plantillas",
+    "search": "Buscar plantillas",
+    "insert": "Insertar",
+    "noMatch": "Ninguna plantilla coincide.",
+    "empty": "Todavía no hay plantillas. Guarda un mensaje que escribas a menudo y vuelve a usarlo aquí.",
+    "saveMessage": "Guardar este mensaje como plantilla",
+    "manage": "Gestionar plantillas",
+    "bodyPlaceholder": "Escribe tu mensaje, o escribe / para usar una plantilla",
+    "blanksOne": "1 hueco por rellenar",
+    "blanksMany": "{count} huecos por rellenar",
+    "noBlanks": "Sin huecos",
+    "tabHint": "Tab pasa al siguiente",
+    "blanksLeft": "Este mensaje todavía tiene huecos vacíos: {names}",
+    "fillIn": "Rellenarlos",
+    "settingsDescription": "Mensajes que escribes a menudo. Se guardan en este dispositivo y se copian al sincronizar con otro.",
+    "newTemplate": "Nueva plantilla",
+    "addExamples": "Añadir ejemplos",
+    "name": "Nombre",
+    "shortcut": "Atajo",
+    "subjectOptional": "Asunto (opcional)",
+    "message": "Mensaje",
+    "blank": "Hueco",
+    "firstName": "Nombre de pila",
+    "today": "Hoy",
+    "blankHelp": "Nombre de pila y Hoy se rellenan solos. Un hueco espera a que lo rellenes, y Enviar comprueba que no quede ninguno.",
+    "useWith": "Usar con",
+    "allAccounts": "Todas mis cuentas",
+    "save": "Guardar plantilla",
+    "delete": "Eliminar",
+    "deleteConfirm": "¿Eliminar la plantilla «{name}»?",
+    "duplicate": "Duplicar",
+    "copyOf": "{name} (copia)",
+    "saved": "Plantilla guardada",
+    "deleted": "Plantilla eliminada",
+    "nameRequired": "Ponle un nombre a la plantilla.",
+    "messageRequired": "Escribe primero el mensaje.",
+    "shortcutTaken": "Otra plantilla ya usa {shortcut}.",
+    "tooLong": "Esta plantilla es demasiado larga para guardarla.",
+    "tooMany": "Puedes guardar hasta {count} plantillas.",
+    "saveFailed": "No se pudo guardar la plantilla. Es posible que no quede espacio en este dispositivo.",
+    "picturesLeftOut": "Las imágenes no se incluyen en las plantillas.",
+    "saveTitle": "Guardar como plantilla",
+    "saveDescription": "Selecciona palabras del mensaje y pulsa Hueco para convertirlas en algo que rellenas cada vez.",
+    "moveTitle": "Trasladar plantillas",
+    "moveDescription": "Guárdalas en un archivo para compartirlas con un colega, o carga un archivo que te hayan dado.",
+    "export": "Exportar",
+    "import": "Importar",
+    "imported": "Plantillas añadidas: {count}",
+    "importFailed": "Ese archivo no contiene plantillas.",
+    "fillFromEmail": "Rellenar con este correo",
+    "fillNote": "Envía el correo que estás respondiendo y este borrador a {destination}. Las palabras que rodean los huecos no cambian.",
+    "reading": "Leyendo el correo…",
+    "found": "Encontrados: {found} de {count}",
+    "foundNone": "El correo no dice qué va en estos huecos.",
+    "notFound": "No aparece en el correo: {names}",
+    "accept": "Aceptar",
+    "suggestBlanks": "Sugerir huecos",
+    "suggestNote": "Envía este mensaje a {destination}.",
+    "suggestNone": "Nada de esto parece cambiar cada vez.",
+    "was": "antes: {text}",
+    "examples": {
+      "followUp": {
+        "name": "Seguimiento de reunión",
+        "subject": "Seguimiento de nuestra reunión",
+        "body": "Hola, ⟦@first_name⟧:\n\nGracias por tu tiempo el ⟦día⟧. Esto es lo que acordamos:\n\n⟦decisiones⟧\n\nEnviaré las próximas novedades antes del ⟦fecha⟧."
+      },
+      "invoice": {
+        "name": "Recordatorio de factura",
+        "subject": "Recordatorio de factura",
+        "body": "Hola, ⟦@first_name⟧:\n\nTe recuerdo que la factura ⟦número⟧ venció el ⟦fecha de vencimiento⟧.\n\nSi el pago ya está en camino, ignora este mensaje. Si no, ¿podrías decirme cuándo puedo esperarlo?"
+      },
+      "decline": {
+        "name": "Rechazar con cortesía",
+        "subject": "Gracias por la propuesta",
+        "body": "Hola, ⟦@first_name⟧:\n\nGracias por pensar en mí. Ahora mismo no puedo encargarme de esto, y prefiero decir que no a hacerlo mal.\n\nEspero que salga bien."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "Paso {n} de {total}",
+    "skipSetup": "Omitir la configuración inicial",
+    "lookTitle": "Ponlo a tu gusto",
+    "lookText": "Tus elecciones se aplican al momento. Después las encontrarás todas en Configuración.",
+    "layoutBeside": "Mensaje junto a la lista",
+    "layoutOver": "El mensaje se abre sobre la lista",
+    "notifyTitle": "Entérate del correo nuevo",
+    "notifyText": "Solo se te pedirá permiso después de pulsar Activar.",
+    "notifyOn": "Las notificaciones están activadas",
+    "notifyOff": "Las notificaciones están desactivadas",
+    "notifyBlocked": "Las notificaciones están bloqueadas. Permítelas en la configuración del navegador o del sistema.",
+    "turnOn": "Activar",
+    "showSubject": "Mostrar remitente y asunto",
+    "showSubjectHelp": "Desactívalo si otras personas pueden ver tu pantalla.",
+    "privacyTitle": "Tu privacidad",
+    "privacyText": "Los rastreadores ya están bloqueados. Quedan dos opciones que decides tú.",
+    "blockImages": "Bloquear imágenes remotas",
+    "blockImagesHelp": "Los remitentes no pueden ver cuándo abres un mensaje. Puedes mostrar las imágenes mensaje a mensaje.",
+    "lock": "Bloquear la aplicación con un PIN",
+    "lockHelp": "Cifra el correo guardado en este dispositivo. Elegirás el PIN después de esto.",
+    "readyTitle": "Todo listo",
+    "readyText": "Unas breves paradas te muestran dónde está cada cosa. Puedes salir en cualquier momento y repetirlo desde Acerca de y ayuda.",
+    "takeTour": "Hacer el recorrido",
+    "goToInbox": "Ir a mi bandeja de entrada",
+    "helpText": "Un breve recorrido por la pantalla principal.",
+    "tour": "Recorrido",
+    "position": "{n} de {total}",
+    "skip": "Omitir",
+    "next": "Siguiente",
+    "done": "Listo",
+    "stops": {
+      "compose": {
+        "title": "Escribe un mensaje",
+        "text": "Empieza aquí o pulsa {key}. Los borradores se guardan solos."
+      },
+      "folders": {
+        "title": "Carpetas",
+        "text": "Arrastra un mensaje a una carpeta para moverlo. Usa + para crear las tuyas."
+      },
+      "search": {
+        "title": "Encuentra lo que sea",
+        "text": "Escribe un nombre o una palabra. Prueba from:alice o has:attachment para acotar la búsqueda."
+      },
+      "act": {
+        "title": "Actúa sobre un mensaje",
+        "text": "Respóndelo, archívalo, elimínalo o muévelo. En los tres puntos está lo demás."
+      },
+      "open": {
+        "title": "Abre un mensaje",
+        "text": "Haz clic para leerlo. Haz clic derecho para archivarlo, eliminarlo o moverlo sin abrirlo."
+      },
+      "apps": {
+        "title": "El resto de la aplicación",
+        "text": "Calendario, tareas, contactos y configuración están siempre a un clic."
+      },
+      "accounts": {
+        "title": "Tus cuentas",
+        "text": "Añade otra dirección con + y cambia de una a otra aquí."
+      },
+      "tabs": {
+        "title": "Cómo moverte",
+        "text": "La bandeja de entrada, la búsqueda, redactar y la configuración siguen siempre en la parte inferior de la pantalla."
+      },
+      "menu": {
+        "title": "Carpetas y más",
+        "text": "En el menú están tus carpetas y etiquetas."
+      },
+      "openTouch": {
+        "title": "Abre y actúa",
+        "text": "Toca un mensaje para leerlo. Deslízalo para actuar sobre él sin abrirlo."
+      }
     }
   }
 }

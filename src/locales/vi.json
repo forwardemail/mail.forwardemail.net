@@ -582,7 +582,8 @@
     "themeLight": "Sáng",
     "themeDark": "Tối",
     "layout": "Bố cục",
-    "backup": "Nhập và xuất"
+    "backup": "Nhập và xuất",
+    "templates": "Mẫu thư"
   },
   "login": {
     "backToMailbox": "Quay lại hộp thư",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Chọn chủ đề, bố cục và mật độ hiển thị phù hợp với bạn.",
         "title": "Bắt đầu",
         "description": "Vài bước nhanh để biến Forward Email thành của bạn.",
-        "openSettings": "Mở cài đặt"
+        "openSettings": "Mở cài đặt",
+        "signatureLabel": "Thêm chữ ký của bạn",
+        "signatureDescription": "Chữ ký nằm dưới mỗi thư bạn viết.",
+        "templateLabel": "Lưu mẫu thư đầu tiên",
+        "templateDescription": "Viết thư một lần và dùng lại nhiều lần."
       },
       "rowStatus": {
         "starred": "Đã gắn sao",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Chưa gắn nhãn: {count} trong các tài khoản không có nhãn “{label}”."
+    }
+  },
+  "templates": {
+    "title": "Mẫu thư",
+    "search": "Tìm mẫu thư",
+    "insert": "Chèn",
+    "noMatch": "Không có mẫu thư nào khớp.",
+    "empty": "Chưa có mẫu thư nào. Hãy lưu một thư bạn hay viết và dùng lại tại đây.",
+    "saveMessage": "Lưu thư này làm mẫu",
+    "manage": "Quản lý mẫu thư",
+    "bodyPlaceholder": "Viết thư của bạn, hoặc gõ / để dùng mẫu thư",
+    "blanksOne": "1 chỗ trống cần điền",
+    "blanksMany": "{count} chỗ trống cần điền",
+    "noBlanks": "Không có chỗ trống",
+    "tabHint": "Nhấn Tab để đến chỗ tiếp theo",
+    "blanksLeft": "Thư này vẫn còn chỗ trống chưa điền: {names}",
+    "fillIn": "Điền vào",
+    "settingsDescription": "Những thư bạn hay viết. Được lưu trên thiết bị này và sao chép khi bạn đồng bộ sang thiết bị khác.",
+    "newTemplate": "Mẫu thư mới",
+    "addExamples": "Thêm ví dụ",
+    "name": "Tên",
+    "shortcut": "Lối tắt",
+    "subjectOptional": "Tiêu đề (không bắt buộc)",
+    "message": "Nội dung thư",
+    "blank": "Chỗ trống",
+    "firstName": "Tên gọi",
+    "today": "Hôm nay",
+    "blankHelp": "Tên gọi và Hôm nay được điền tự động. Chỗ trống chờ bạn điền, và khi bạn nhấn Gửi, ứng dụng sẽ kiểm tra xem còn chỗ nào bỏ trống không.",
+    "useWith": "Dùng với",
+    "allAccounts": "Tất cả tài khoản của tôi",
+    "save": "Lưu mẫu thư",
+    "delete": "Xóa",
+    "deleteConfirm": "Xóa mẫu thư \"{name}\"?",
+    "duplicate": "Nhân bản",
+    "copyOf": "{name} (bản sao)",
+    "saved": "Đã lưu mẫu thư",
+    "deleted": "Đã xóa mẫu thư",
+    "nameRequired": "Hãy đặt tên cho mẫu thư.",
+    "messageRequired": "Hãy viết nội dung thư trước.",
+    "shortcutTaken": "Một mẫu thư khác đã dùng {shortcut}.",
+    "tooLong": "Mẫu thư này quá dài nên không lưu được.",
+    "tooMany": "Bạn có thể lưu tối đa {count} mẫu thư.",
+    "saveFailed": "Không lưu được mẫu thư. Thiết bị này có thể đã hết dung lượng.",
+    "picturesLeftOut": "Mẫu thư không bao gồm hình ảnh.",
+    "saveTitle": "Lưu làm mẫu thư",
+    "saveDescription": "Chọn từ trong thư rồi nhấn Chỗ trống để biến chúng thành phần bạn điền mỗi lần dùng.",
+    "moveTitle": "Chuyển mẫu thư",
+    "moveDescription": "Lưu vào tệp để chia sẻ với đồng nghiệp, hoặc mở tệp bạn được gửi.",
+    "export": "Xuất",
+    "import": "Nhập",
+    "imported": "Số mẫu thư đã thêm: {count}",
+    "importFailed": "Tệp đó không có mẫu thư nào.",
+    "fillFromEmail": "Điền từ email này",
+    "fillNote": "Gửi email bạn đang trả lời và thư nháp này đến {destination}. Phần chữ quanh các chỗ trống được giữ nguyên.",
+    "reading": "Đang đọc email…",
+    "found": "Tìm thấy {found}/{count}",
+    "foundNone": "Email không cho biết cần điền gì vào các chỗ trống này.",
+    "notFound": "Không có trong email: {names}",
+    "accept": "Chấp nhận",
+    "suggestBlanks": "Gợi ý chỗ trống",
+    "suggestNote": "Gửi thư này đến {destination}.",
+    "suggestNone": "Có vẻ không có phần nào ở đây thay đổi theo từng lần.",
+    "was": "trước đó: {text}",
+    "examples": {
+      "followUp": {
+        "name": "Trao đổi sau cuộc họp",
+        "subject": "Trao đổi sau cuộc họp của chúng ta",
+        "body": "Chào ⟦@first_name⟧,\n\nCảm ơn bạn đã dành thời gian vào ⟦ngày họp⟧. Đây là những gì chúng ta đã thống nhất:\n\n⟦quyết định⟧\n\nTôi sẽ gửi cập nhật tiếp theo trước ⟦ngày⟧."
+      },
+      "invoice": {
+        "name": "Nhắc thanh toán hóa đơn",
+        "subject": "Nhắc thanh toán hóa đơn",
+        "body": "Chào ⟦@first_name⟧,\n\nTôi xin nhắc rằng hóa đơn ⟦số⟧ đã đến hạn vào ⟦ngày đến hạn⟧.\n\nNếu bạn đã thanh toán, vui lòng bỏ qua thư này. Nếu chưa, bạn cho tôi biết khi nào có thể nhận được nhé?"
+      },
+      "decline": {
+        "name": "Từ chối lịch sự",
+        "subject": "Cảm ơn bạn đã hỏi",
+        "body": "Chào ⟦@first_name⟧,\n\nCảm ơn bạn đã nghĩ đến tôi. Hiện tôi không thể nhận việc này, và tôi thà từ chối còn hơn làm không tốt.\n\nChúc mọi việc suôn sẻ."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "Bước {n}/{total}",
+    "skipSetup": "Bỏ qua thiết lập",
+    "lookTitle": "Tùy chỉnh theo ý bạn",
+    "lookText": "Lựa chọn của bạn có hiệu lực ngay. Sau này bạn có thể tìm thấy tất cả trong Cài đặt.",
+    "layoutBeside": "Thư nằm cạnh danh sách",
+    "layoutOver": "Thư mở đè lên danh sách",
+    "notifyTitle": "Biết ngay khi có thư mới",
+    "notifyText": "Bạn chỉ được hỏi cấp quyền sau khi nhấn Bật.",
+    "notifyOn": "Thông báo đang bật",
+    "notifyOff": "Thông báo đang tắt",
+    "notifyBlocked": "Thông báo đang bị chặn. Hãy cho phép trong cài đặt trình duyệt hoặc hệ thống.",
+    "turnOn": "Bật",
+    "showSubject": "Hiện người gửi và tiêu đề",
+    "showSubjectHelp": "Tắt nếu người khác có thể nhìn thấy màn hình của bạn.",
+    "privacyTitle": "Quyền riêng tư của bạn",
+    "privacyText": "Trình theo dõi đã bị chặn sẵn. Còn hai lựa chọn nữa dành cho bạn.",
+    "blockImages": "Chặn hình ảnh từ xa",
+    "blockImagesHelp": "Người gửi không thể biết khi nào bạn mở thư. Bạn có thể hiện hình ảnh cho từng thư một.",
+    "lock": "Khóa ứng dụng bằng mã PIN",
+    "lockHelp": "Mã hóa thư được lưu trên thiết bị này. Bạn sẽ chọn mã PIN sau bước này.",
+    "readyTitle": "Bạn đã sẵn sàng",
+    "readyText": "Vài điểm dừng ngắn sẽ cho bạn biết mọi thứ nằm ở đâu. Bạn có thể thoát bất cứ lúc nào và xem lại từ Giới thiệu và trợ giúp.",
+    "takeTour": "Xem hướng dẫn",
+    "goToInbox": "Đến hộp thư đến của tôi",
+    "helpText": "Hướng dẫn ngắn về màn hình chính.",
+    "tour": "Hướng dẫn",
+    "position": "{n}/{total}",
+    "skip": "Bỏ qua",
+    "next": "Tiếp",
+    "done": "Xong",
+    "stops": {
+      "compose": {
+        "title": "Viết thư",
+        "text": "Bắt đầu tại đây, hoặc nhấn {key}. Thư nháp được lưu tự động."
+      },
+      "folders": {
+        "title": "Thư mục",
+        "text": "Kéo thư vào một thư mục để di chuyển. Dùng + để tạo thư mục của riêng bạn."
+      },
+      "search": {
+        "title": "Tìm mọi thứ",
+        "text": "Gõ một cái tên hoặc một từ. Thử from:alice hoặc has:attachment để thu hẹp kết quả."
+      },
+      "act": {
+        "title": "Xử lý thư",
+        "text": "Trả lời, lưu trữ, xóa hoặc di chuyển thư. Các thao tác khác nằm trong nút ba chấm."
+      },
+      "open": {
+        "title": "Mở thư",
+        "text": "Nhấp để đọc. Nhấp chuột phải để lưu trữ, xóa hoặc di chuyển mà không cần mở."
+      },
+      "apps": {
+        "title": "Phần còn lại của ứng dụng",
+        "text": "Lịch, việc cần làm, danh bạ và cài đặt luôn chỉ cách một cú nhấp."
+      },
+      "accounts": {
+        "title": "Tài khoản của bạn",
+        "text": "Thêm địa chỉ khác bằng +, rồi chuyển đổi giữa các tài khoản tại đây."
+      },
+      "tabs": {
+        "title": "Di chuyển trong ứng dụng",
+        "text": "Hộp thư đến, tìm kiếm, soạn thư và cài đặt luôn nằm ở cuối màn hình."
+      },
+      "menu": {
+        "title": "Thư mục và hơn thế nữa",
+        "text": "Menu chứa các thư mục và nhãn của bạn."
+      },
+      "openTouch": {
+        "title": "Mở và xử lý",
+        "text": "Chạm vào thư để đọc. Vuốt thư để xử lý mà không cần mở."
+      }
     }
   }
 }

@@ -582,7 +582,8 @@
     "themeLight": "Terang",
     "themeDark": "Gelap",
     "layout": "Tata letak",
-    "backup": "Impor dan ekspor"
+    "backup": "Impor dan ekspor",
+    "templates": "Templat"
   },
   "login": {
     "backToMailbox": "Kembali ke Kotak Surat",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Pilih tema, tata letak, dan kepadatan yang sesuai dengan Anda.",
         "title": "Mulai",
         "description": "Beberapa langkah cepat untuk menjadikan Forward Email milik Anda.",
-        "openSettings": "Buka pengaturan"
+        "openSettings": "Buka pengaturan",
+        "signatureLabel": "Tambahkan tanda tangan Anda",
+        "signatureDescription": "Muncul di bawah setiap pesan yang Anda tulis.",
+        "templateLabel": "Simpan templat pertama Anda",
+        "templateDescription": "Tulis pesan sekali lalu gunakan lagi."
       },
       "rowStatus": {
         "starred": "Berbintang",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Tidak diberi label: {count} di akun yang tidak punya label “{label}”."
+    }
+  },
+  "templates": {
+    "title": "Templat",
+    "search": "Cari templat",
+    "insert": "Sisipkan",
+    "noMatch": "Tidak ada templat yang cocok.",
+    "empty": "Belum ada templat. Simpan pesan yang sering Anda tulis, lalu gunakan lagi di sini.",
+    "saveMessage": "Simpan pesan ini sebagai templat",
+    "manage": "Kelola templat",
+    "bodyPlaceholder": "Tulis pesan Anda, atau ketik / untuk menggunakan templat",
+    "blanksOne": "1 isian perlu diisi",
+    "blanksMany": "{count} isian perlu diisi",
+    "noBlanks": "Tidak ada isian",
+    "tabHint": "Tab untuk pindah ke isian berikutnya",
+    "blanksLeft": "Pesan ini masih memiliki isian kosong: {names}",
+    "fillIn": "Isi sekarang",
+    "settingsDescription": "Pesan yang sering Anda tulis. Disimpan di perangkat ini, dan disalin saat Anda menyinkronkan ke perangkat lain.",
+    "newTemplate": "Templat baru",
+    "addExamples": "Tambahkan contoh",
+    "name": "Nama",
+    "shortcut": "Pintasan",
+    "subjectOptional": "Subjek (opsional)",
+    "message": "Pesan",
+    "blank": "Isian",
+    "firstName": "Nama depan",
+    "today": "Hari ini",
+    "blankHelp": "Nama depan dan Hari ini terisi sendiri. Isian menunggu Anda, dan Kirim memastikan tidak ada yang masih kosong.",
+    "useWith": "Gunakan dengan",
+    "allAccounts": "Semua akun saya",
+    "save": "Simpan templat",
+    "delete": "Hapus",
+    "deleteConfirm": "Hapus templat \"{name}\"?",
+    "duplicate": "Duplikat",
+    "copyOf": "{name} (salinan)",
+    "saved": "Templat disimpan",
+    "deleted": "Templat dihapus",
+    "nameRequired": "Beri nama templat ini.",
+    "messageRequired": "Tulis pesannya terlebih dahulu.",
+    "shortcutTaken": "Templat lain sudah menggunakan {shortcut}.",
+    "tooLong": "Templat ini terlalu panjang untuk disimpan.",
+    "tooMany": "Anda dapat menyimpan hingga {count} templat.",
+    "saveFailed": "Templat tidak dapat disimpan. Ruang di perangkat ini mungkin sudah habis.",
+    "picturesLeftOut": "Gambar tidak disertakan dalam templat.",
+    "saveTitle": "Simpan sebagai templat",
+    "saveDescription": "Pilih kata dalam pesan lalu tekan Isian untuk mengubahnya menjadi bagian yang Anda isi setiap kali.",
+    "moveTitle": "Pindahkan templat",
+    "moveDescription": "Simpan ke file untuk dibagikan kepada rekan, atau muat file yang Anda terima.",
+    "export": "Ekspor",
+    "import": "Impor",
+    "imported": "Templat ditambahkan: {count}",
+    "importFailed": "Tidak ada templat di file itu.",
+    "fillFromEmail": "Isi dari email ini",
+    "fillNote": "Mengirim email yang Anda balas dan draf ini ke {destination}. Kata-kata di sekitar isian tetap sama.",
+    "reading": "Membaca email…",
+    "found": "Ditemukan {found} dari {count}",
+    "foundNone": "Email ini tidak menyebutkan apa yang harus diisi di sini.",
+    "notFound": "Tidak ada di email: {names}",
+    "accept": "Terima",
+    "suggestBlanks": "Sarankan isian",
+    "suggestNote": "Mengirim pesan ini ke {destination}.",
+    "suggestNone": "Tidak ada bagian di sini yang tampaknya berubah setiap kali.",
+    "was": "sebelumnya: {text}",
+    "examples": {
+      "followUp": {
+        "name": "Tindak lanjut rapat",
+        "subject": "Tindak lanjut rapat kita",
+        "body": "Halo ⟦@first_name⟧,\n\nTerima kasih atas waktu Anda pada ⟦hari⟧. Berikut yang kita sepakati:\n\n⟦keputusan⟧\n\nSaya akan mengirim kabar berikutnya paling lambat ⟦tanggal⟧."
+      },
+      "invoice": {
+        "name": "Pengingat faktur",
+        "subject": "Pengingat faktur",
+        "body": "Halo ⟦@first_name⟧,\n\nSekadar mengingatkan bahwa faktur ⟦nomor⟧ jatuh tempo pada ⟦jatuh tempo⟧.\n\nJika pembayaran sudah dikirim, abaikan pesan ini. Jika belum, bisakah Anda memberi tahu saya kapan pembayarannya akan masuk?"
+      },
+      "decline": {
+        "name": "Menolak dengan sopan",
+        "subject": "Terima kasih atas tawarannya",
+        "body": "Halo ⟦@first_name⟧,\n\nTerima kasih sudah memikirkan saya. Saya belum bisa menerimanya saat ini, dan saya lebih baik menolak daripada mengerjakannya dengan buruk.\n\nSemoga semuanya berjalan lancar."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "Langkah {n} dari {total}",
+    "skipSetup": "Lewati penyiapan",
+    "lookTitle": "Sesuaikan dengan selera Anda",
+    "lookText": "Pilihan Anda langsung diterapkan. Semuanya bisa ditemukan nanti di Pengaturan.",
+    "layoutBeside": "Pesan di samping daftar",
+    "layoutOver": "Pesan terbuka di atas daftar",
+    "notifyTitle": "Dapatkan kabar email baru",
+    "notifyText": "Izin hanya diminta setelah Anda menekan Aktifkan.",
+    "notifyOn": "Notifikasi aktif",
+    "notifyOff": "Notifikasi nonaktif",
+    "notifyBlocked": "Notifikasi diblokir. Izinkan di pengaturan browser atau sistem Anda.",
+    "turnOn": "Aktifkan",
+    "showSubject": "Tampilkan pengirim dan subjek",
+    "showSubjectHelp": "Nonaktifkan jika orang lain dapat melihat layar Anda.",
+    "privacyTitle": "Privasi Anda",
+    "privacyText": "Pelacak sudah diblokir. Ada dua pilihan lagi untuk Anda.",
+    "blockImages": "Blokir gambar jarak jauh",
+    "blockImagesHelp": "Pengirim tidak dapat melihat kapan Anda membuka pesan. Anda dapat menampilkan gambar untuk satu pesan pada satu waktu.",
+    "lock": "Kunci aplikasi dengan PIN",
+    "lockHelp": "Mengenkripsi email yang disimpan di perangkat ini. Anda memilih PIN setelah ini.",
+    "readyTitle": "Semuanya siap",
+    "readyText": "Beberapa perhentian singkat menunjukkan letak semuanya. Anda dapat keluar kapan saja dan memutarnya lagi dari Tentang & Bantuan.",
+    "takeTour": "Ikuti tur",
+    "goToInbox": "Buka kotak masuk saya",
+    "helpText": "Tur singkat di layar utama.",
+    "tour": "Tur",
+    "position": "{n} dari {total}",
+    "skip": "Lewati",
+    "next": "Berikutnya",
+    "done": "Selesai",
+    "stops": {
+      "compose": {
+        "title": "Tulis pesan",
+        "text": "Mulai di sini, atau tekan {key}. Draf tersimpan sendiri."
+      },
+      "folders": {
+        "title": "Folder",
+        "text": "Seret pesan ke folder untuk memindahkannya. Gunakan + untuk membuat folder sendiri."
+      },
+      "search": {
+        "title": "Temukan apa saja",
+        "text": "Ketik nama atau kata. Coba from:alice atau has:attachment untuk mempersempit hasil."
+      },
+      "act": {
+        "title": "Tindak lanjuti pesan",
+        "text": "Balas, arsipkan, hapus, atau pindahkan. Pilihan lainnya ada di tiga titik."
+      },
+      "open": {
+        "title": "Buka pesan",
+        "text": "Klik untuk membacanya. Klik kanan untuk mengarsipkan, menghapus, atau memindahkannya tanpa membukanya."
+      },
+      "apps": {
+        "title": "Bagian lain aplikasi",
+        "text": "Kalender, tugas, kontak, dan pengaturan selalu bisa dibuka dengan satu klik."
+      },
+      "accounts": {
+        "title": "Akun Anda",
+        "text": "Tambahkan alamat lain dengan +, lalu beralih di antaranya di sini."
+      },
+      "tabs": {
+        "title": "Menjelajahi aplikasi",
+        "text": "Kotak masuk, pencarian, tulis, dan pengaturan tetap berada di bagian bawah layar."
+      },
+      "menu": {
+        "title": "Folder dan lainnya",
+        "text": "Menu ini berisi folder dan label Anda."
+      },
+      "openTouch": {
+        "title": "Buka dan tindak lanjuti",
+        "text": "Ketuk pesan untuk membacanya. Geser untuk menindaklanjutinya tanpa membukanya."
+      }
     }
   }
 }

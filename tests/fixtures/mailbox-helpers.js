@@ -144,6 +144,10 @@ export async function waitForAppBoot(page, timeout = 15_000) {
   await page.waitForFunction(() => window.__appBootstrapped === true, null, { timeout });
 }
 
+/** Sign in without the setup dialog a first sign-in on a device brings. */
+export const skipFirstRun = (page) =>
+  page.evaluate(() => localStorage.setItem('webmail_first_run', 'done'));
+
 export async function navigateToMailbox(page) {
   // First go to the root to let addInitScript set localStorage
   await page.goto('/');

@@ -38,7 +38,14 @@ vi.mock('../../src/svelte/Compose.svelte', () => ({ default: {} }));
 vi.mock('../../src/svelte/toastsHost', () => ({
   createToastHost: () => ({ show: vi.fn(), dismiss: vi.fn() }),
 }));
-vi.mock('../../src/stores/settingsStore', () => ({ getEffectiveSettingValue: () => 'light' }));
+vi.mock('../../src/stores/settingsStore', async () => {
+  const { writable } = await import('svelte/store');
+  return {
+    getEffectiveSettingValue: () => 'light',
+    setSettingValue: vi.fn(),
+    localSettingsVersion: writable(0),
+  };
+});
 vi.mock('../../src/utils/paste-normalizer', () => ({ installPasteNormalizer: vi.fn() }));
 vi.mock('../../src/utils/runtime-error-notifier', () => ({
   installRuntimeErrorNotifier: vi.fn(),

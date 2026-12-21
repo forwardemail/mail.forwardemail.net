@@ -582,7 +582,8 @@
     "themeLight": "Clair",
     "themeDark": "Sombre",
     "layout": "Disposition",
-    "backup": "Importer et exporter"
+    "backup": "Importer et exporter",
+    "templates": "Modèles"
   },
   "login": {
     "backToMailbox": "Retour à la boîte aux lettres",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Choisissez un thème, une disposition et une densité qui vous conviennent.",
         "title": "Premiers pas",
         "description": "Quelques étapes rapides pour adapter Forward Email à vos besoins.",
-        "openSettings": "Ouvrir les paramètres"
+        "openSettings": "Ouvrir les paramètres",
+        "signatureLabel": "Ajouter votre signature",
+        "signatureDescription": "Elle apparaît sous chaque message que vous écrivez.",
+        "templateLabel": "Enregistrer votre premier modèle",
+        "templateDescription": "Écrivez un message une fois et réutilisez-le."
       },
       "rowStatus": {
         "starred": "Suivi",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Non étiquetés : {count} dans des comptes sans l’étiquette « {label} »."
+    }
+  },
+  "templates": {
+    "title": "Modèles",
+    "search": "Rechercher des modèles",
+    "insert": "Insérer",
+    "noMatch": "Aucun modèle ne correspond.",
+    "empty": "Aucun modèle pour le moment. Enregistrez un message que vous écrivez souvent et réutilisez-le ici.",
+    "saveMessage": "Enregistrer ce message comme modèle",
+    "manage": "Gérer les modèles",
+    "bodyPlaceholder": "Écrivez votre message, ou tapez / pour utiliser un modèle",
+    "blanksOne": "1 champ à remplir",
+    "blanksMany": "{count} champs à remplir",
+    "noBlanks": "Aucun champ à remplir",
+    "tabHint": "Tab passe au suivant",
+    "blanksLeft": "Ce message contient encore des champs vides : {names}",
+    "fillIn": "Les remplir",
+    "settingsDescription": "Les messages que vous écrivez souvent. Conservés sur cet appareil, et copiés lorsque vous synchronisez un autre appareil.",
+    "newTemplate": "Nouveau modèle",
+    "addExamples": "Ajouter des exemples",
+    "name": "Nom",
+    "shortcut": "Raccourci",
+    "subjectOptional": "Objet (facultatif)",
+    "message": "Message",
+    "blank": "Champ à remplir",
+    "firstName": "Prénom",
+    "today": "Aujourd'hui",
+    "blankHelp": "Prénom et Aujourd'hui se remplissent tout seuls. Un champ à remplir vous attend, et Envoyer vérifie qu'il n'en reste aucun.",
+    "useWith": "Utiliser avec",
+    "allAccounts": "Tous mes comptes",
+    "save": "Enregistrer le modèle",
+    "delete": "Supprimer",
+    "deleteConfirm": "Supprimer le modèle « {name} » ?",
+    "duplicate": "Dupliquer",
+    "copyOf": "{name} (copie)",
+    "saved": "Modèle enregistré",
+    "deleted": "Modèle supprimé",
+    "nameRequired": "Donnez un nom au modèle.",
+    "messageRequired": "Écrivez d'abord le message.",
+    "shortcutTaken": "Un autre modèle utilise déjà {shortcut}.",
+    "tooLong": "Ce modèle est trop long pour être enregistré.",
+    "tooMany": "Vous pouvez conserver jusqu'à {count} modèles.",
+    "saveFailed": "Le modèle n'a pas pu être enregistré. L'espace de cet appareil est peut-être plein.",
+    "picturesLeftOut": "Les images ne sont pas incluses dans les modèles.",
+    "saveTitle": "Enregistrer comme modèle",
+    "saveDescription": "Sélectionnez des mots dans le message et appuyez sur Champ à remplir pour les remplacer par un élément que vous complétez à chaque fois.",
+    "moveTitle": "Déplacer des modèles",
+    "moveDescription": "Enregistrez-les dans un fichier à partager avec un collègue, ou chargez un fichier que vous avez reçu.",
+    "export": "Exporter",
+    "import": "Importer",
+    "imported": "Modèles ajoutés : {count}",
+    "importFailed": "Ce fichier ne contient aucun modèle.",
+    "fillFromEmail": "Remplir à partir de cet e-mail",
+    "fillNote": "Envoie l'e-mail auquel vous répondez et ce brouillon à {destination}. Les mots autour des champs restent tels quels.",
+    "reading": "Lecture de l'e-mail…",
+    "found": "{found} sur {count} trouvés",
+    "foundNone": "L'e-mail n'indique pas quoi mettre dans ces champs.",
+    "notFound": "Absent de l'e-mail : {names}",
+    "accept": "Accepter",
+    "suggestBlanks": "Suggérer des champs",
+    "suggestNote": "Envoie ce message à {destination}.",
+    "suggestNone": "Rien ici ne semble changer d'une fois à l'autre.",
+    "was": "avant : {text}",
+    "examples": {
+      "followUp": {
+        "name": "Suivi de réunion",
+        "subject": "Suite à notre réunion",
+        "body": "Bonjour ⟦@first_name⟧,\n\nMerci pour le temps que vous m'avez accordé ⟦jour⟧. Voici ce que nous avons convenu :\n\n⟦décisions⟧\n\nJ'enverrai le prochain point d'ici le ⟦date⟧."
+      },
+      "invoice": {
+        "name": "Rappel de facture",
+        "subject": "Rappel de facture",
+        "body": "Bonjour ⟦@first_name⟧,\n\nPetit rappel : la facture ⟦numéro⟧ était à régler pour le ⟦échéance⟧.\n\nSi le paiement est déjà en route, ne tenez pas compte de ce message. Sinon, pourriez-vous me dire quand je peux l'attendre ?"
+      },
+      "decline": {
+        "name": "Refuser poliment",
+        "subject": "Merci d'avoir pensé à moi",
+        "body": "Bonjour ⟦@first_name⟧,\n\nMerci d'avoir pensé à moi. Je ne peux pas m'en charger en ce moment, et je préfère dire non plutôt que de mal le faire.\n\nJ'espère que tout se passera bien."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "Étape {n} sur {total}",
+    "skipSetup": "Ignorer la configuration",
+    "lookTitle": "Personnalisez l'app",
+    "lookText": "Vos choix s'appliquent tout de suite. Vous les retrouverez tous dans Paramètres.",
+    "layoutBeside": "Message à côté de la liste",
+    "layoutOver": "Le message s'ouvre par-dessus la liste",
+    "notifyTitle": "Soyez averti des nouveaux e-mails",
+    "notifyText": "L'autorisation ne vous est demandée qu'après avoir appuyé sur Activer.",
+    "notifyOn": "Les notifications sont activées",
+    "notifyOff": "Les notifications sont désactivées",
+    "notifyBlocked": "Les notifications sont bloquées. Autorisez-les dans les paramètres de votre navigateur ou de votre système.",
+    "turnOn": "Activer",
+    "showSubject": "Afficher l'expéditeur et l'objet",
+    "showSubjectHelp": "Désactivez cette option si d'autres personnes peuvent voir votre écran.",
+    "privacyTitle": "Votre confidentialité",
+    "privacyText": "Les traqueurs sont déjà bloqués. Il vous reste deux choix à faire.",
+    "blockImages": "Bloquer les images distantes",
+    "blockImagesHelp": "Les expéditeurs ne peuvent pas voir quand vous ouvrez un message. Vous pouvez afficher les images d'un message à la fois.",
+    "lock": "Verrouiller l'app avec un code PIN",
+    "lockHelp": "Chiffre les e-mails stockés sur cet appareil. Vous choisirez le code PIN juste après.",
+    "readyTitle": "Tout est prêt",
+    "readyText": "Quelques courtes étapes vous montrent où tout se trouve. Vous pouvez quitter à tout moment et revoir la visite depuis À propos et aide.",
+    "takeTour": "Faire la visite",
+    "goToInbox": "Aller à ma boîte de réception",
+    "helpText": "Une courte visite de l'écran principal.",
+    "tour": "Visite",
+    "position": "{n} sur {total}",
+    "skip": "Ignorer",
+    "next": "Suivant",
+    "done": "Terminé",
+    "stops": {
+      "compose": {
+        "title": "Écrire un message",
+        "text": "Commencez ici, ou appuyez sur {key}. Les brouillons s'enregistrent tout seuls."
+      },
+      "folders": {
+        "title": "Dossiers",
+        "text": "Faites glisser un message sur un dossier pour le déplacer. Utilisez + pour créer les vôtres."
+      },
+      "search": {
+        "title": "Tout retrouver",
+        "text": "Tapez un nom ou un mot. Essayez from:alice ou has:attachment pour affiner."
+      },
+      "act": {
+        "title": "Agir sur un message",
+        "text": "Répondez, archivez, supprimez ou déplacez-le. Les trois points contiennent le reste."
+      },
+      "open": {
+        "title": "Ouvrir un message",
+        "text": "Cliquez pour le lire. Faites un clic droit pour l'archiver, le supprimer ou le déplacer sans l'ouvrir."
+      },
+      "apps": {
+        "title": "Le reste de l'app",
+        "text": "Le calendrier, les tâches, les contacts et les paramètres sont toujours à un clic."
+      },
+      "accounts": {
+        "title": "Vos comptes",
+        "text": "Ajoutez une autre adresse avec +, puis passez de l'une à l'autre ici."
+      },
+      "tabs": {
+        "title": "Se repérer",
+        "text": "La boîte de réception, la recherche, la rédaction et les paramètres restent en bas de l'écran."
+      },
+      "menu": {
+        "title": "Dossiers et plus",
+        "text": "Le menu contient vos dossiers et libellés."
+      },
+      "openTouch": {
+        "title": "Ouvrir et agir",
+        "text": "Touchez un message pour le lire. Balayez-le pour agir sans l'ouvrir."
+      }
     }
   }
 }

@@ -582,7 +582,8 @@
     "themeLight": "Jasny",
     "themeDark": "Ciemny",
     "layout": "Układ",
-    "backup": "Import i eksport"
+    "backup": "Import i eksport",
+    "templates": "Szablony"
   },
   "login": {
     "backToMailbox": "Wróć do skrzynki pocztowej",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Wybierz motyw, układ i gęstość, które Ci odpowiadają.",
         "title": "Pierwsze kroki",
         "description": "Kilka szybkich kroków, by dostosować Forward Email do siebie.",
-        "openSettings": "Otwórz ustawienia"
+        "openSettings": "Otwórz ustawienia",
+        "signatureLabel": "Dodaj swój podpis",
+        "signatureDescription": "Pojawia się pod każdą wiadomością, którą piszesz.",
+        "templateLabel": "Zapisz pierwszy szablon",
+        "templateDescription": "Napisz wiadomość raz i używaj jej ponownie."
       },
       "rowStatus": {
         "starred": "Oznaczona gwiazdką",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Bez etykiety: {count} na kontach bez etykiety „{label}”."
+    }
+  },
+  "templates": {
+    "title": "Szablony",
+    "search": "Szukaj szablonów",
+    "insert": "Wstaw",
+    "noMatch": "Żaden szablon nie pasuje.",
+    "empty": "Nie ma jeszcze szablonów. Zapisz wiadomość, którą często piszesz, i użyj jej tu ponownie.",
+    "saveMessage": "Zapisz tę wiadomość jako szablon",
+    "manage": "Zarządzaj szablonami",
+    "bodyPlaceholder": "Napisz wiadomość lub wpisz /, aby użyć szablonu",
+    "blanksOne": "1 luka do wypełnienia",
+    "blanksMany": "Luki do wypełnienia: {count}",
+    "noBlanks": "Brak luk",
+    "tabHint": "Tab przechodzi do następnej",
+    "blanksLeft": "W tej wiadomości są jeszcze puste luki: {names}",
+    "fillIn": "Wypełnij je",
+    "settingsDescription": "Wiadomości, które często piszesz. Przechowywane na tym urządzeniu i kopiowane podczas synchronizacji z innym urządzeniem.",
+    "newTemplate": "Nowy szablon",
+    "addExamples": "Dodaj przykłady",
+    "name": "Nazwa",
+    "shortcut": "Skrót",
+    "subjectOptional": "Temat (opcjonalnie)",
+    "message": "Wiadomość",
+    "blank": "Luka",
+    "firstName": "Imię",
+    "today": "Dzisiaj",
+    "blankHelp": "Imię i Dzisiaj wypełniają się same. Lukę wypełniasz samodzielnie, a przy wysyłaniu aplikacja sprawdza, czy żadna nie została pusta.",
+    "useWith": "Używaj z",
+    "allAccounts": "Wszystkie moje konta",
+    "save": "Zapisz szablon",
+    "delete": "Usuń",
+    "deleteConfirm": "Usunąć szablon „{name}”?",
+    "duplicate": "Duplikuj",
+    "copyOf": "{name} (kopia)",
+    "saved": "Zapisano szablon",
+    "deleted": "Usunięto szablon",
+    "nameRequired": "Nadaj szablonowi nazwę.",
+    "messageRequired": "Najpierw napisz wiadomość.",
+    "shortcutTaken": "Inny szablon używa już skrótu {shortcut}.",
+    "tooLong": "Ten szablon jest za długi, aby go zapisać.",
+    "tooMany": "Maksymalna liczba szablonów: {count}.",
+    "saveFailed": "Nie udało się zapisać szablonu. Na urządzeniu może brakować miejsca.",
+    "picturesLeftOut": "Obrazy nie są zapisywane w szablonach.",
+    "saveTitle": "Zapisz jako szablon",
+    "saveDescription": "Zaznacz słowa w wiadomości i naciśnij Luka, aby zamienić je w miejsce, które wypełniasz za każdym razem.",
+    "moveTitle": "Przenieś szablony",
+    "moveDescription": "Zapisz je do pliku, aby udostępnić je współpracownikowi, lub wczytaj otrzymany plik.",
+    "export": "Eksportuj",
+    "import": "Importuj",
+    "imported": "Dodane szablony: {count}",
+    "importFailed": "W tym pliku nie ma szablonów.",
+    "fillFromEmail": "Wypełnij na podstawie tej wiadomości",
+    "fillNote": "Wysyła wiadomość, na którą odpowiadasz, i tę wersję roboczą do {destination}. Tekst wokół luk pozostaje bez zmian.",
+    "reading": "Czytanie wiadomości…",
+    "found": "Znaleziono {found} z {count}",
+    "foundNone": "Wiadomość nie zawiera treści do wpisania w te luki.",
+    "notFound": "Brak w wiadomości: {names}",
+    "accept": "Akceptuj",
+    "suggestBlanks": "Zaproponuj luki",
+    "suggestNote": "Wysyła tę wiadomość do {destination}.",
+    "suggestNone": "Nic tutaj nie wygląda na coś, co zmienia się za każdym razem.",
+    "was": "było: {text}",
+    "examples": {
+      "followUp": {
+        "name": "Podsumowanie spotkania",
+        "subject": "Podsumowanie naszego spotkania",
+        "body": "Cześć ⟦@first_name⟧,\n\nDziękuję za poświęcony czas (⟦dzień⟧). Oto nasze ustalenia:\n\n⟦decyzje⟧\n\nKolejne informacje wyślę do ⟦data⟧."
+      },
+      "invoice": {
+        "name": "Przypomnienie o fakturze",
+        "subject": "Przypomnienie o fakturze",
+        "body": "Cześć ⟦@first_name⟧,\n\nKrótkie przypomnienie: termin płatności faktury ⟦numer⟧ minął ⟦termin⟧.\n\nJeśli płatność jest już w drodze, zignoruj tę wiadomość. W przeciwnym razie daj mi znać, kiedy mogę się jej spodziewać."
+      },
+      "decline": {
+        "name": "Uprzejma odmowa",
+        "subject": "Dziękuję za propozycję",
+        "body": "Cześć ⟦@first_name⟧,\n\nDziękuję, że o mnie pomyślano. Nie mogę się tego teraz podjąć i wolę odmówić, niż zrobić to źle.\n\nMam nadzieję, że wszystko pójdzie dobrze."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "Krok {n} z {total}",
+    "skipSetup": "Pomiń konfigurację",
+    "lookTitle": "Dostosuj do siebie",
+    "lookText": "Twoje wybory działają od razu. Wszystkie znajdziesz później w Ustawieniach.",
+    "layoutBeside": "Wiadomość obok listy",
+    "layoutOver": "Otwarta wiadomość zakrywa listę",
+    "notifyTitle": "Powiadomienia o nowej poczcie",
+    "notifyText": "Prośba o zgodę pojawi się dopiero po naciśnięciu Włącz.",
+    "notifyOn": "Powiadomienia są włączone",
+    "notifyOff": "Powiadomienia są wyłączone",
+    "notifyBlocked": "Powiadomienia są zablokowane. Zezwól na nie w ustawieniach przeglądarki lub systemu.",
+    "turnOn": "Włącz",
+    "showSubject": "Pokazuj nadawcę i temat",
+    "showSubjectHelp": "Wyłącz, jeśli inne osoby mogą widzieć Twój ekran.",
+    "privacyTitle": "Twoja prywatność",
+    "privacyText": "Elementy śledzące są już blokowane. O dwóch kolejnych rzeczach decydujesz Ty.",
+    "blockImages": "Blokuj obrazy zdalne",
+    "blockImagesHelp": "Nadawcy nie widzą, kiedy otwierasz wiadomość. Obrazy możesz wyświetlać osobno dla każdej wiadomości.",
+    "lock": "Zablokuj aplikację PIN-em",
+    "lockHelp": "Szyfruje pocztę zapisaną na tym urządzeniu. PIN wybierzesz w następnym kroku.",
+    "readyTitle": "Wszystko gotowe",
+    "readyText": "Kilka krótkich przystanków pokaże Ci, gdzie co jest. Możesz przerwać w dowolnym momencie i wrócić do przewodnika w sekcji Informacje i pomoc.",
+    "takeTour": "Rozpocznij przewodnik",
+    "goToInbox": "Przejdź do Odebranych",
+    "helpText": "Krótki przewodnik po ekranie głównym.",
+    "tour": "Przewodnik",
+    "position": "{n} z {total}",
+    "skip": "Pomiń",
+    "next": "Dalej",
+    "done": "Gotowe",
+    "stops": {
+      "compose": {
+        "title": "Napisz wiadomość",
+        "text": "Zacznij tutaj lub naciśnij {key}. Wersje robocze zapisują się same."
+      },
+      "folders": {
+        "title": "Foldery",
+        "text": "Przeciągnij wiadomość na folder, aby ją przenieść. Użyj +, aby utworzyć własny."
+      },
+      "search": {
+        "title": "Znajdź wszystko",
+        "text": "Wpisz nazwę lub słowo. Użyj from:alice lub has:attachment, aby zawęzić wyniki."
+      },
+      "act": {
+        "title": "Działania na wiadomości",
+        "text": "Odpowiedz, zarchiwizuj, usuń lub przenieś. Resztę znajdziesz pod trzema kropkami."
+      },
+      "open": {
+        "title": "Otwórz wiadomość",
+        "text": "Kliknij, aby ją przeczytać. Kliknij prawym przyciskiem myszy, aby ją zarchiwizować, usunąć lub przenieść bez otwierania."
+      },
+      "apps": {
+        "title": "Reszta aplikacji",
+        "text": "Kalendarz, zadania, kontakty i ustawienia są zawsze o jedno kliknięcie stąd."
+      },
+      "accounts": {
+        "title": "Twoje konta",
+        "text": "Dodaj kolejny adres za pomocą +, a potem przełączaj się między kontami tutaj."
+      },
+      "tabs": {
+        "title": "Poruszanie się po aplikacji",
+        "text": "Odebrane, wyszukiwanie, pisanie i ustawienia są zawsze na dole ekranu."
+      },
+      "menu": {
+        "title": "Foldery i nie tylko",
+        "text": "W menu znajdziesz swoje foldery i etykiety."
+      },
+      "openTouch": {
+        "title": "Otwieranie i działania",
+        "text": "Stuknij wiadomość, aby ją przeczytać. Przesuń ją palcem, aby wykonać działanie bez otwierania."
+      }
     }
   }
 }

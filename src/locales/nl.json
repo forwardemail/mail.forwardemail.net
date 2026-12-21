@@ -582,7 +582,8 @@
     "themeLight": "Licht",
     "themeDark": "Donker",
     "layout": "Indeling",
-    "backup": "Importeren en exporteren"
+    "backup": "Importeren en exporteren",
+    "templates": "Sjablonen"
   },
   "login": {
     "backToMailbox": "Terug naar postvak",
@@ -2514,7 +2515,11 @@
         "appearanceDescription": "Kies een thema, indeling en dichtheid die bij je passen.",
         "title": "Aan de slag",
         "description": "Een paar snelle stappen om Forward Email naar je hand te zetten.",
-        "openSettings": "Instellingen openen"
+        "openSettings": "Instellingen openen",
+        "signatureLabel": "Voeg je handtekening toe",
+        "signatureDescription": "Die komt onder elk bericht dat je schrijft.",
+        "templateLabel": "Sla je eerste sjabloon op",
+        "templateDescription": "Schrijf een bericht één keer en gebruik het opnieuw."
       },
       "rowStatus": {
         "starred": "Met ster",
@@ -4219,6 +4224,159 @@
     },
     "unified2": {
       "labelNotInAccount": "Niet gelabeld: {count} in accounts zonder het label ‘{label}’."
+    }
+  },
+  "templates": {
+    "title": "Sjablonen",
+    "search": "Sjablonen zoeken",
+    "insert": "Invoegen",
+    "noMatch": "Geen sjabloon komt hiermee overeen.",
+    "empty": "Nog geen sjablonen. Sla een bericht op dat je vaak schrijft en gebruik het hier opnieuw.",
+    "saveMessage": "Dit bericht opslaan als sjabloon",
+    "manage": "Sjablonen beheren",
+    "bodyPlaceholder": "Schrijf je bericht, of typ / om een sjabloon te gebruiken",
+    "blanksOne": "1 invulveld",
+    "blanksMany": "{count} invulvelden",
+    "noBlanks": "Geen invulvelden",
+    "tabHint": "Met Tab ga je naar het volgende",
+    "blanksLeft": "Dit bericht heeft nog lege invulvelden: {names}",
+    "fillIn": "Nu invullen",
+    "settingsDescription": "Berichten die je vaak schrijft. Ze worden op dit apparaat bewaard en meegekopieerd als je met een ander apparaat synchroniseert.",
+    "newTemplate": "Nieuw sjabloon",
+    "addExamples": "Voorbeelden toevoegen",
+    "name": "Naam",
+    "shortcut": "Snelcode",
+    "subjectOptional": "Onderwerp (optioneel)",
+    "message": "Bericht",
+    "blank": "Invulveld",
+    "firstName": "Voornaam",
+    "today": "Vandaag",
+    "blankHelp": "Voornaam en Vandaag worden vanzelf ingevuld. Een invulveld vul je zelf in, en bij het verzenden wordt gecontroleerd of er geen leeg is gebleven.",
+    "useWith": "Gebruiken met",
+    "allAccounts": "Al mijn accounts",
+    "save": "Sjabloon opslaan",
+    "delete": "Verwijderen",
+    "deleteConfirm": "Sjabloon \"{name}\" verwijderen?",
+    "duplicate": "Dupliceren",
+    "copyOf": "{name} (kopie)",
+    "saved": "Sjabloon opgeslagen",
+    "deleted": "Sjabloon verwijderd",
+    "nameRequired": "Geef het sjabloon een naam.",
+    "messageRequired": "Schrijf eerst het bericht.",
+    "shortcutTaken": "Een ander sjabloon gebruikt {shortcut} al.",
+    "tooLong": "Dit sjabloon is te lang om op te slaan.",
+    "tooMany": "Je kunt maximaal {count} sjablonen bewaren.",
+    "saveFailed": "Het sjabloon kon niet worden opgeslagen. Mogelijk is er geen ruimte meer op dit apparaat.",
+    "picturesLeftOut": "Afbeeldingen worden niet in sjablonen opgenomen.",
+    "saveTitle": "Opslaan als sjabloon",
+    "saveDescription": "Selecteer woorden in het bericht en druk op Invulveld om er iets van te maken dat je elke keer invult.",
+    "moveTitle": "Sjablonen overzetten",
+    "moveDescription": "Sla ze op in een bestand om met een collega te delen, of laad een bestand dat je hebt gekregen.",
+    "export": "Exporteren",
+    "import": "Importeren",
+    "imported": "Sjablonen toegevoegd: {count}",
+    "importFailed": "Er staan geen sjablonen in dat bestand.",
+    "fillFromEmail": "Invullen vanuit deze e-mail",
+    "fillNote": "Stuurt de e-mail die je beantwoordt en dit concept naar {destination}. De tekst rond de invulvelden blijft zoals die is.",
+    "reading": "De e-mail wordt gelezen…",
+    "found": "{found} van {count} gevonden",
+    "foundNone": "In de e-mail staat niet wat er in deze invulvelden hoort.",
+    "notFound": "Niet in de e-mail: {names}",
+    "accept": "Accepteren",
+    "suggestBlanks": "Invulvelden voorstellen",
+    "suggestNote": "Stuurt dit bericht naar {destination}.",
+    "suggestNone": "Niets hier lijkt elke keer te veranderen.",
+    "was": "was: {text}",
+    "examples": {
+      "followUp": {
+        "name": "Opvolging van een afspraak",
+        "subject": "Naar aanleiding van ons gesprek",
+        "body": "Hallo ⟦@first_name⟧,\n\nBedankt voor je tijd ⟦dag⟧. Dit hebben we afgesproken:\n\n⟦besluiten⟧\n\nIk stuur je uiterlijk ⟦datum⟧ de volgende update."
+      },
+      "invoice": {
+        "name": "Factuurherinnering",
+        "subject": "Herinnering factuur",
+        "body": "Hallo ⟦@first_name⟧,\n\nEen korte herinnering dat factuur ⟦nummer⟧ op ⟦vervaldatum⟧ betaald had moeten zijn.\n\nIs de betaling al onderweg, dan kun je dit bericht negeren. Zo niet, kun je me laten weten wanneer ik die kan verwachten?"
+      },
+      "decline": {
+        "name": "Vriendelijk afwijzen",
+        "subject": "Bedankt voor je vraag",
+        "body": "Hallo ⟦@first_name⟧,\n\nBedankt dat je aan mij hebt gedacht. Ik kan dit er nu niet bij nemen, en ik zeg liever nee dan dat ik het slecht doe.\n\nIk hoop dat het goed gaat."
+      }
+    }
+  },
+  "firstRun": {
+    "step": "Stap {n} van {total}",
+    "skipSetup": "Instellen overslaan",
+    "lookTitle": "Maak het van jou",
+    "lookText": "Je keuzes gaan meteen in. Je vindt ze later allemaal in Instellingen.",
+    "layoutBeside": "Bericht naast de lijst",
+    "layoutOver": "Bericht opent over de lijst",
+    "notifyTitle": "Hoor het als er nieuwe e-mail is",
+    "notifyText": "Je wordt pas om toestemming gevraagd nadat je op Inschakelen drukt.",
+    "notifyOn": "Meldingen staan aan",
+    "notifyOff": "Meldingen zijn uit",
+    "notifyBlocked": "Meldingen zijn geblokkeerd. Sta ze toe in de instellingen van je browser of systeem.",
+    "turnOn": "Inschakelen",
+    "showSubject": "Afzender en onderwerp tonen",
+    "showSubjectHelp": "Zet dit uit als anderen je scherm kunnen zien.",
+    "privacyTitle": "Je privacy",
+    "privacyText": "Trackers worden al geblokkeerd. Twee andere keuzes zijn aan jou.",
+    "blockImages": "Externe afbeeldingen blokkeren",
+    "blockImagesHelp": "Afzenders kunnen niet zien wanneer je een bericht opent. Je kunt afbeeldingen per bericht tonen.",
+    "lock": "De app vergrendelen met een pincode",
+    "lockHelp": "Versleutelt de e-mail die op dit apparaat is opgeslagen. Je kiest de pincode hierna.",
+    "readyTitle": "Je bent klaar",
+    "readyText": "Een paar korte stops laten zien waar alles staat. Je kunt op elk moment stoppen en de rondleiding opnieuw bekijken via Over en hulp.",
+    "takeTour": "Rondleiding starten",
+    "goToInbox": "Naar mijn Postvak IN",
+    "helpText": "Een korte rondleiding door het hoofdscherm.",
+    "tour": "Rondleiding",
+    "position": "{n} van {total}",
+    "skip": "Overslaan",
+    "next": "Volgende",
+    "done": "Gereed",
+    "stops": {
+      "compose": {
+        "title": "Schrijf een bericht",
+        "text": "Begin hier, of druk op {key}. Concepten worden vanzelf opgeslagen."
+      },
+      "folders": {
+        "title": "Mappen",
+        "text": "Sleep een bericht naar een map om het te verplaatsen. Gebruik + om zelf een map te maken."
+      },
+      "search": {
+        "title": "Vind alles",
+        "text": "Typ een naam of een woord. Probeer from:alice of has:attachment om gerichter te zoeken."
+      },
+      "act": {
+        "title": "Doe iets met een bericht",
+        "text": "Beantwoord, archiveer, verwijder of verplaats het. De rest vind je onder de drie puntjes."
+      },
+      "open": {
+        "title": "Open een bericht",
+        "text": "Klik om het te lezen. Klik met de rechtermuisknop om het te archiveren, verwijderen of verplaatsen zonder het te openen."
+      },
+      "apps": {
+        "title": "De rest van de app",
+        "text": "Agenda, taken, contacten en instellingen zijn altijd één klik verwijderd."
+      },
+      "accounts": {
+        "title": "Je accounts",
+        "text": "Voeg met + nog een adres toe en wissel hier tussen je accounts."
+      },
+      "tabs": {
+        "title": "Je weg vinden",
+        "text": "Postvak IN, zoeken, opstellen en instellingen blijven onder in het scherm staan."
+      },
+      "menu": {
+        "title": "Mappen en meer",
+        "text": "In het menu staan je mappen en labels."
+      },
+      "openTouch": {
+        "title": "Openen en verwerken",
+        "text": "Tik op een bericht om het te lezen. Veeg erover om er iets mee te doen zonder het te openen."
+      }
     }
   }
 }

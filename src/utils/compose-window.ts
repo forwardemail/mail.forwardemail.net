@@ -19,6 +19,8 @@ import { resolveSentFolder } from './sent-folder';
 import { getIdbKeyForComposeWindow } from './crypto-store.js';
 import { listAccountsWithoutOutgoing, listOutboxSenders } from '../backends/smtp-account';
 import { identitiesOf, type Identity } from './identities';
+import { listTemplates } from '../stores/templatesStore';
+import type { MailTemplate } from './templates';
 import { listImapAccounts } from '../backends/imap-account';
 
 let composeCounter = 0;
@@ -36,6 +38,7 @@ const pendingInits = new Map<
     identities: Record<string, Identity[]>;
     engineAccounts: string[];
     withoutOutgoing: string[];
+    templates: MailTemplate[];
   }
 >();
 
@@ -192,6 +195,8 @@ export async function openComposeWindow(options?: ComposeWindowOptions): Promise
       // Accounts that cannot send until an outgoing server is saved: the
       // compose window says so above the message.
       withoutOutgoing: listAccountsWithoutOutgoing(),
+      // The templates saved here; one saved there comes back (compose:save-template).
+      templates: listTemplates(),
     });
 
     // Defer WebviewWindow creation off the current AppKit event tick.

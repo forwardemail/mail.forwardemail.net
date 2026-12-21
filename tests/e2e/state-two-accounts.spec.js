@@ -6,6 +6,7 @@ import {
   signOutCurrentAccount,
   startAddingAccount,
   useLayout,
+  skipFirstRun,
 } from '../fixtures/mailbox-helpers.js';
 import { mockApi } from './mockApi.js';
 import {
@@ -34,6 +35,7 @@ const mailbox = (prefix, unread = []) =>
   });
 
 async function signInWithForm(page, { email, password }) {
+  await skipFirstRun(page);
   await page.getByPlaceholder('you@example.com').fill(email);
   await page.getByPlaceholder('Password').fill(password);
   await page.getByRole('button', { name: 'Sign In' }).click();

@@ -505,6 +505,7 @@ test.describe('QR device pairing (several accounts)', () => {
       /* ---- the phone: scan it from the sign-in screen ---- */
       const context = await browser.newContext({ bypassCSP: true });
       const phone = await context.newPage();
+      await phone.addInitScript(() => localStorage.setItem('webmail_first_run', 'done'));
       const requests: { url: string; headers: Record<string, string>; body: string }[] = [];
       phone.on('request', (request) =>
         requests.push({

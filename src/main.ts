@@ -6,6 +6,10 @@ import { imapSettingsFor } from './backends/imap-account';
 import { preconnectApi } from './utils/api-preconnect';
 import { keyboardShortcuts, TAB_SHORTCUTS } from './utils/keyboard-shortcuts';
 import { i18n } from './utils/i18n';
+import type { MailTemplate } from './utils/templates';
+import { saveTemplate } from './stores/templatesStore';
+import { noteBoot, noteSignIn } from './stores/firstRun';
+import FirstRun from './svelte/FirstRun.svelte';
 import { createToastHost } from './svelte/toastsHost';
 import { installTooltipLayer } from './utils/tooltip-layer';
 import Login from './svelte/Login.svelte';
@@ -753,6 +757,7 @@ if (loginRoot) {
       onSuccess(path = '/mailbox') {
         mailboxActions.resetSessionState?.();
         syncPushAfterSignIn();
+        noteSignIn();
         if (viewModel.navigate) {
           // Replace the login history entry so users cannot swipe back to it
           viewModel.navigate(path, { replace: true });
@@ -790,6 +795,21 @@ if (pageRailsRoot) {
 // layer above the composer. It draws nothing until an account turns the chat on.
 const aiDockRoot = document.querySelector('#ai-dock-root');
 if (aiDockRoot) mount(AiChatPanel, { target: aiDockRoot });
+
+// The setup and tour after the first sign-in on this device, and the tour
+// again from About & Help.
+const firstRunRoot = document.querySelector('#first-run-root');
+if (firstRunRoot) {
+  noteBoot();
+  mount(FirstRun, {
+    target: firstRunRoot,
+    props: {
+      route: pageRoute,
+      navigate: (path: string) => viewModel.navigate?.(path),
+      applyTheme,
+    },
+  });
+}
 
 if (settingsRoot) {
   mount(Settings, {
@@ -1294,6 +1314,10 @@ if (composeRoot) {
           (viewModel as unknown as { navigate: (path: string) => void }).navigate(
             '/mailbox/settings#server',
           ),
+        onManageTemplates: () =>
+          (viewModel as unknown as { navigate: (path: string) => void }).navigate(
+            '/mailbox/settings#templates',
+          ),
         onSent(rawResult?: unknown) {
           const result = (rawResult || {}) as {
             archive?: boolean;
@@ -1781,6 +1805,24 @@ if (isTauriDesktop) {
       (viewModel as unknown as { navigate: (path: string) => void }).navigate(
         '/mailbox/settings#server',
       );
+    });
+
+    // "Manage templates" in a compose window, and a template saved from one.
+    listen('compose:open-templates', async () => {
+      try {
+        const { getCurrentWindow } = await import('@tauri-apps/api/window');
+        await getCurrentWindow().setFocus();
+      } catch {
+        // Focus is a nicety; Settings still opens.
+      }
+      (viewModel as unknown as { navigate: (path: string) => void }).navigate(
+        '/mailbox/settings#templates',
+      );
+    });
+    listen('compose:save-template', async (event) => {
+      if (!(await saveTemplate(event.payload as MailTemplate))) {
+        toasts?.show?.(i18n.t('templates.saveFailed'), 'error');
+      }
     });
 
     listen('compose:sent', async (event) => {
