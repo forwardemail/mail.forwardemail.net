@@ -192,8 +192,10 @@ fn says_its_version_and_refuses_to_run_without_a_client() {
     let version = Command::new(PROGRAM).arg("--version").output().unwrap();
     assert!(version.status.success());
     let text = String::from_utf8(version.stdout).unwrap();
-    let app =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../Cargo.toml")).unwrap();
+    // (a Windows checkout may have \r\n line ends)
+    let app = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../Cargo.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
     assert!(
         app.contains(&format!("\nversion = \"{}\"\n", text.trim())),
         "{text:?} is not the app's version"
