@@ -38,6 +38,32 @@ describe('markdownToHtml', () => {
     expect(html).toContain('<strong>&lt;script&gt;alert(1)&lt;/script&gt;</strong>');
   });
 
+  it('keeps one numbered list when the model puts a blank line between items', () => {
+    // How a reply to a numbered list of questions came back: every item had
+    // become a list of its own, so each one showed as 1.
+    const answer =
+      'Answers below.\n\n1. Yes, it is allowed.\n\n2. No limit.\n\n3. Inbound is inbound.';
+    expect(markdownToHtml(answer)).toBe(
+      '<p>Answers below.</p><ol><li><p>Yes, it is allowed.</p></li>' +
+        '<li><p>No limit.</p></li><li><p>Inbound is inbound.</p></li></ol>',
+    );
+    // A blank line still ends a list when a paragraph comes next.
+    expect(markdownToHtml('1. one\n\nThanks,\nAva')).toBe(
+      '<ol><li><p>one</p></li></ol><p>Thanks,<br>Ava</p>',
+    );
+  });
+
+  it('keeps the numbers of a list that picks up after a paragraph', () => {
+    const answer = '1. one\n2. two\n\nA note on the second.\n\n3. three\n4. four';
+    expect(markdownToHtml(answer)).toBe(
+      '<ol><li><p>one</p></li><li><p>two</p></li></ol><p>A note on the second.</p>' +
+        '<ol start="3"><li><p>three</p></li><li><p>four</p></li></ol>',
+    );
+    expect(markdownToPlain(answer)).toBe(
+      '1. one\n2. two\n\nA note on the second.\n\n3. three\n4. four',
+    );
+  });
+
   it('leaves a lone asterisk, snake_case and arithmetic alone', () => {
     expect(markdownToHtml('3 * 4 = 12 and file_name_here')).toBe(
       '<p>3 * 4 = 12 and file_name_here</p>',

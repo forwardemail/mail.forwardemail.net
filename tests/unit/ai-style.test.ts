@@ -76,6 +76,14 @@ describe('emoji stand-ins', () => {
     expect(plainStyle(text)).toBe(text);
   });
 
+  it('keeps [check] where it marks something the model could not confirm', () => {
+    // From a drafted reply: taking these out left "would be ." and a bare "4."
+    const text =
+      'Enterprise pricing would be [check]. No hold on the first send [check].\n\n4. [check]\n\n- [check]';
+    expect(plainStyle(text)).toBe(text);
+    expect(cleanOutput(`Answers:\n\n${text}`, 'reply')).toBe(`Answers:\n\n${text}`);
+  });
+
   it('does it in any language', () => {
     expect(plainStyle('[check] Счёт оплачен.')).toBe('Счёт оплачен.');
   });

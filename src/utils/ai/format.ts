@@ -88,25 +88,36 @@ const BULLET = /^\s*[-*\u2022]\s+(.*)$/;
 const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
 const HEADING = /^\s{0,3}#{1,6}\s+(.*)$/;
 
-type Block = { kind: 'p'; lines: string[] } | { kind: 'ul' | 'ol'; items: string[] };
+type Block =
+  { kind: 'p'; lines: string[] } | { kind: 'ul' | 'ol'; items: string[]; start?: number };
 
 function blocks(text: string): Block[] {
   const out: Block[] = [];
   let current = null as Block | null;
+  // A blank line ends a paragraph, but not a list: models often put one
+  // between numbered items, and closing the list there made every item a
+  // list of its own, each numbered 1.
+  let blank = false;
   const lines = tidyModelText(text).split('\n');
   for (const raw of lines) {
     const line = raw.replace(/\s+$/, '');
     if (!line.trim()) {
-      current = null;
+      blank = true;
       continue;
     }
     const bullet = BULLET.exec(line);
     const numbered = bullet ? null : NUMBERED.exec(line);
+    const kind = bullet ? 'ul' : numbered ? 'ol' : null;
+    if (blank && current?.kind !== kind) current = null;
+    blank = false;
     if (bullet || numbered) {
-      const kind = bullet ? 'ul' : 'ol';
       const item = (bullet || numbered)![1];
       if (current?.kind === kind) current.items.push(item);
-      else out.push((current = { kind, items: [item] }));
+      else {
+        // A list that picks up after a paragraph keeps its numbers.
+        const start = numbered ? parseInt(numbered[0], 10) : 1;
+        out.push((current = { kind: kind!, items: [item], ...(start > 1 ? { start } : {}) }));
+      }
       continue;
     }
     // A heading is written as a bold line: email has no use for <h1>.
@@ -130,7 +141,7 @@ export function markdownToHtml(text: string): string {
     .map((block) =>
       block.kind === 'p'
         ? `<p>${block.lines.map((line) => inline(escapeHtml(line.trim()))).join('<br>')}</p>`
-        : `<${block.kind}>${block.items
+        : `<${block.kind}${block.start ? ` start="${block.start}"` : ''}>${block.items
             .map((item) => `<li><p>${inline(escapeHtml(item.trim()))}</p></li>`)
             .join('')}</${block.kind}>`,
     )
@@ -147,7 +158,7 @@ export function markdownToPlain(text: string): string {
             .map((item, index) =>
               block.kind === 'ul'
                 ? `- ${stripEmphasis(item.trim())}`
-                : `${index + 1}. ${stripEmphasis(item.trim())}`,
+                : `${(block.start || 1) + index}. ${stripEmphasis(item.trim())}`,
             )
             .join('\n'),
     )

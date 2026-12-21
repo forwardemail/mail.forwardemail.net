@@ -57,6 +57,20 @@ const EMOJI_STAND_IN =
   /[ \t]*\[(?:check(?:[ -]?mark)?|tick|cross(?:[ -]?mark)?|x[ -]?mark|warning|star|sparkles?|rocket|thumbs?[ -]?up|party|emoji)(?:[ -]emoji)?\][ \t]?/gi;
 
 /**
+ * Models also write [check] where they could not confirm something, as in
+ * "pricing would be [check]." or a numbered answer that is only "4. [check]".
+ * Taking that out leaves a hole the reader cannot see, so it stays when it
+ * is all there is on its line (after a list marker) or a full stop or other
+ * punctuation follows it.
+ */
+function holdsAPlace(match: string, before: string, after: string): boolean {
+  const lineBefore = before.slice(before.lastIndexOf('\n') + 1);
+  const lineAfter = after.split('\n')[0];
+  const alone = /^\s*(?:\d+[.)]|[-*+\u2022])?\s*$/.test(lineBefore) && !lineAfter.trim();
+  return alone || (/[ \t]$/.test(match) ? false : /^[.,;:!?)]/.test(after));
+}
+
+/**
  * The model's text with emoji stand-ins like [check] taken out and, in
  * English, its em dashes turned into commas. Code (in backticks or fences)
  * is left alone. `own` is the user's text the model worked from: when that
@@ -70,7 +84,13 @@ export function plainStyle(text: string, own = ''): string {
     .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/)
     .map((part, index) => {
       if (index % 2) return part;
-      const kept = part.replace(EMOJI_STAND_IN, (match) => (/^[ \t]/.test(match) ? ' ' : ''));
+      const kept = part.replace(EMOJI_STAND_IN, (match, at: number, whole: string) =>
+        holdsAPlace(match, whole.slice(0, at), whole.slice(at + match.length))
+          ? match
+          : /^[ \t]/.test(match)
+            ? ' '
+            : '',
+      );
       return dashes ? swapDashes(kept) : kept;
     })
     .join('');
