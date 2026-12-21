@@ -3592,7 +3592,8 @@
           "nextTab": "다음 탭",
           "prevTab": "이전 탭",
           "accountN": "계정 {n}(으)로 전환",
-          "tabN": "탭 {n}(으)로 전환"
+          "tabN": "탭 {n}(으)로 전환",
+          "selectAll": "모든 메일 선택"
         },
         "categories": {
           "common": "일반 및 메일",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "내 초안 줄이기",
         "explainSelection": "선택한 텍스트 설명하기"
       }
+    },
+    "aifix": {
+      "gibberish": "{model}이(가) 언어가 아닌 텍스트를 작성했습니다. 다시 시도하거나 설정 > AI 어시스턴트에서 다른 모델을 선택하세요.",
+      "gibberishLocal": "{model}이(가) 언어가 아닌 텍스트를 작성했습니다. 요청이 모델이 한 번에 읽을 수 있는 양보다 길거나 이 모델이 감당하기 어려울 때 발생합니다. 다시 시도하거나, 더 적은 메일에 대해 묻거나, 서버에서 모델의 컨텍스트 창을 늘리거나(Ollama는 OLLAMA_CONTEXT_LENGTH 설정), 설정 > AI 어시스턴트에서 다른 모델을 선택하세요."
+    },
+    "qa": {
+      "calendar": {
+        "today": "오늘",
+        "month": "월",
+        "week": "주",
+        "day": "일",
+        "date": "날짜",
+        "noEvents": "일정 없음",
+        "nextPeriod": "다음 기간",
+        "previousPeriod": "이전 기간",
+        "chooseDate": "날짜 선택",
+        "selectView": "보기 선택",
+        "nextMonth": "다음 달",
+        "previousMonth": "이전 달",
+        "allDayEvents": "종일 및 여러 날 일정",
+        "moreEvents": "{date}에 일정 {n}개 더 보기",
+        "oneMoreEvent": "{date}에 일정 1개 더 보기",
+        "event": "일정",
+        "events": "일정",
+        "to": "~"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "다른 제공업체의 메일은 메일 엔진이 읽습니다. 이 컴퓨터에서 제공업체로 직접 연결하는 작은 프로그램입니다. 이 사본에는 포함되어 있지 않습니다.",
+      "getEngine": "메일 엔진 받기",
+      "gettingEngine": "다운로드 중…",
+      "orRun": "또는 종료한 뒤 실행: {command}",
+      "engineMissing": "메일 엔진이 설치되어 있지 않습니다. 종료한 뒤 실행하세요: forwardemail engine",
+      "engineStopped": "메일 엔진이 중지되었습니다. 다시 시도하세요.",
+      "allowLocal": "{server}은(는) 이 컴퓨터 또는 사용자의 네트워크에 있습니다. 연결할까요?",
+      "sessionOnly": "이 컴퓨터에는 비밀번호를 봉인할 키체인이 없어 이 계정은 종료할 때까지만 로그인 상태로 유지됩니다. 유지하려면 앱 잠금을 켜세요."
+    },
+    "unified2": {
+      "labelNotInAccount": "라벨 없음: “{label}” 라벨이 없는 계정의 {count}개."
     }
   }
 }

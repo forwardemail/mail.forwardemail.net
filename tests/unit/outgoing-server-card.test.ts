@@ -38,6 +38,8 @@ type Call = { cmd: string; args: Record<string, unknown> };
 let calls: Call[] = [];
 let rejectTest: MailEngineError | null = null;
 let engineOn = true;
+// While set, smtp_test waits until it is called
+let holdTest: Promise<void> | null = null;
 let card: ReturnType<typeof mount> | null = null;
 let toasts: string[] = [];
 
@@ -68,9 +70,11 @@ beforeEach(() => {
   toasts = [];
   rejectTest = null;
   engineOn = true;
+  holdTest = null;
   setMailEngineForTests(async (cmd, args = {}) => {
     if (cmd === 'mail_enabled') return engineOn;
     calls.push({ cmd, args });
+    if (cmd === 'smtp_test' && holdTest) await holdTest;
     if (cmd === 'smtp_test' && rejectTest) throw rejectTest;
     return null;
   });
@@ -164,6 +168,53 @@ describe('OutgoingServerCard', () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toContain(
       'did not accept that username and password',
     );
+  });
+
+  it('lets a test that is taking long be cancelled, and ignores its late answer', async () => {
+    h.accounts = [{ email: 'alice@example.org', kind: 'imap', imap: IMAP }];
+    let answer = () => {};
+    holdTest = new Promise((resolve) => {
+      answer = resolve;
+    });
+    rejectTest = new MailEngineError('network', 'connection timed out');
+    await show('alice@example.org');
+
+    button('Test').click();
+    await settle();
+    expect(button('Testing…').disabled).toBe(true);
+    const cancel = document.querySelector(
+      '[data-testid="outgoing-server-cancel"]',
+    ) as HTMLButtonElement;
+    expect(cancel.disabled).toBe(false);
+
+    cancel.click();
+    await settle();
+    expect(button('Test').disabled).toBe(false);
+    // The form stays open to change the settings
+    expect(field('smtp-host')).not.toBeNull();
+
+    answer();
+    await settle();
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(button('Test').disabled).toBe(false);
+  });
+
+  it('saves nothing when Save is cancelled before the server answers', async () => {
+    h.accounts = [{ email: 'alice@example.org', kind: 'imap', imap: IMAP }];
+    let answer = () => {};
+    holdTest = new Promise((resolve) => {
+      answer = resolve;
+    });
+    await show('alice@example.org');
+
+    button('Save').click();
+    await settle();
+    (document.querySelector('[data-testid="outgoing-server-cancel"]') as HTMLButtonElement).click();
+    answer();
+    await settle();
+
+    expect(h.setSmtp).not.toHaveBeenCalled();
+    expect(toasts).toEqual([]);
   });
 
   it('offers a Forward Email account the choice without opening the form', async () => {

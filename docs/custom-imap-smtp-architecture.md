@@ -1,6 +1,12 @@
 # Custom IMAP and SMTP Servers: Architecture
 
-Status: proposed, revision 2 (2026-11-14). Nothing here is implemented yet.
+Status: built (revision 3, 2026-12-20). The desktop and phone apps sign in
+to other providers through the Rust engine described here, webmail in a
+browser does so through the browser extension and the desktop app
+([Browser extension](browser-extension.md)), and the terminal client through
+the same engine as a program of its own ([Terminal client](#terminal-client)).
+The sections below began as the design; [What is built](#what-is-built) says
+what the code does today.
 
 This document describes how the client can sign in to any IMAP server, and how
 any account can send through a custom SMTP server, without breaking the
@@ -27,14 +33,16 @@ one per account.
 
 A browser cannot open raw TCP or TLS sockets, so the web PWA cannot talk to an
 IMAP or SMTP server directly. Loosening the CSP would not change that, and the
-CSP is treated as frozen anyway (see `docs/SECURITY.md`).
+CSP is treated as frozen anyway (see `docs/SECURITY.md`). In a browser the
+engine is reached through the browser extension instead, which hands the
+page's commands to the desktop app's engine on the same computer.
 
-| Platform                              | Custom IMAP/SMTP                                                                                                  |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Tauri desktop (macOS, Windows, Linux) | Yes, where the email frame is isolated (see [Security](#security)). The engine runs in Rust.                      |
-| Tauri mobile (iOS, Android)           | Later. Blocked on isolating the email frame on mobile. Background limits also apply.                              |
-| Web PWA                               | No. The option is hidden. It would need a server-side bridge or JMAP, both out of scope.                          |
-| Terminal client (`src/cli`)           | No, for now. It runs the app on Node with no Tauri. Options are listed under [Terminal client](#terminal-client). |
+| Platform                              | Custom IMAP/SMTP                                                                                                     |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Tauri desktop (macOS, Windows, Linux) | Yes, where the email frame is isolated (see [Security](#security)). The engine runs in Rust.                         |
+| Tauri mobile (iOS, Android)           | Yes, the same engine, where the email frame is isolated. Passwords and app passwords only. See [Phones](#phones).    |
+| Web PWA                               | With the browser extension and the desktop app on the same computer. Otherwise Forward Email accounts only.          |
+| Terminal client (`src/cli`)           | Yes. The same engine, built as a program of its own that the client starts. See [Terminal client](#terminal-client). |
 
 ## Overview
 
@@ -805,10 +813,14 @@ a certificate of its own, and a password of its own that Bridge shows).
 
 ## 4. Sign-in flow
 
-Where the Security rule allows a custom server, sign-in in
+Where the engine is there and the Security rule allows a custom server (the
+desktop and phone apps, a browser with the extension and the desktop app,
+the terminal client with its engine program), sign-in in
 `src/svelte/Login.svelte` has two steps: the address, then the password.
-Elsewhere (web, mobile, an older desktop) it stays the one-step Forward Email
-form.
+Elsewhere (a browser without the extension, a webview that cannot isolate
+the email frame, an older app) it stays the one-step Forward Email form, and
+for an address at another provider it says what is missing instead of
+asking for a password.
 
 ```mermaid
 sequenceDiagram
@@ -862,8 +874,9 @@ that says Forward Email:
    preferred exchanger is Forward Email's or the domain carries the
    verification record of a paid domain there (some put another provider's
    filter in front, so their exchanger is not Forward Email's). Where
-   there is no engine (a browser without the extension, the terminal client,
-   an app on a system too old for it) it is the only one asked.
+   there is no engine (a browser without the extension, a terminal client
+   that came without its engine program, an app on a system too old for it)
+   it is the only one asked.
 
 When nothing can say (offline, the API not reachable), the route is
 "unknown": no password is asked for or sent. The form says to try again, and
@@ -1383,38 +1396,95 @@ passwords, delete account, and the Filters and Calendar sections.
 ## Terminal client
 
 `src/cli` runs the same Svelte app on Node through TermDOM
-(`docs/CLI.md`). There is no Tauri there, so `ImapBackend` cannot work as
-designed, and the option is hidden. Two ways to add it later, neither planned:
+(`docs/CLI.md`). There is no Tauri there, so the engine is a program beside
+the client: `forwardemail-engine` (`src-tauri/engine`), which the client
+starts when an account needs it and talks to over its standard input and
+output. There is one engine: the program is `src-tauri/src/mail` itself,
+compiled without the app (`cfg(standalone_engine)` leaves out the window
+commands in `mail/window.rs` and the native dialogs), and it answers through
+`mail/host.rs`, the same code and the same messages as the browser
+extension's host. `ImapBackend` and everything above it are unchanged.
 
-- ship the Rust engine as a small sidecar binary the CLI talks to over stdio,
-  which reuses the engine and its tests
-- write a Node implementation of the engine commands, which means a second
-  engine to maintain
-
-The sidecar is the better fit if the terminal client needs this.
+- **The bridge.** `engine-bridge.ts` has three ways to the engine: Tauri's
+  `invoke`, the extension, and `globalThis.__forwardemailEngine`, which the
+  terminal client sets before the app loads (`src/cli/engine.ts`). The news
+  of a changed inbox ("mail:changed") comes the same way (`imap-watch.ts`).
+- **Nothing through Forward Email.** The engine connects from the user's
+  computer to the provider, as in the desktop app. The client's own requests
+  to the Forward Email API carry nothing of such an account;
+  `tests/cli/engine.e2e.test.js` signs in with a recording stand-in for the
+  API and checks that.
+- **Passwords in transit to the engine** are inside a command on its
+  standard input, as from the desktop window. Nothing secret is on its
+  command line or in its environment, its error output is discarded, and no
+  command returns a password.
+- **Passwords at rest.** The desktop app seals credentials in localStorage
+  with a key in the OS credential store (`device_key.rs`). The terminal
+  client keeps localStorage in a file, so it seals the whole file
+  (AES-256-GCM, `src/cli/storage.ts`) with a key the engine program keeps in
+  the same store (`device_key_get`, `device_key_set`, the program's two
+  commands of its own). That starts when the first such account is added.
+  Without a credential store, App Lock encrypts what is saved; with neither,
+  the account is kept for the session only (`keptOnThisComputer` in
+  `alias-sign-in.ts`), so the password is never on disk as it is.
+- **Local servers.** The engine program has no dialog. The client asks on
+  its bottom row and sends `approve_local`, as the extension does from a
+  window of its own; unlike the extension's host, the program keeps the
+  answer, in `local-mail-servers.json` in the client's data directory.
+  `dav_use_moved` (a calendar server that redirects to another host) is
+  answered "no" there, as in the extension.
+- **Sign-in through a provider's page** works as in the extension's host:
+  the engine opens the browser and listens on this computer for the answer,
+  so it needs a browser on the same computer (not over SSH). The client ids
+  are compiled in from the same variables as the desktop app's.
+- **Where the program comes from.** The standalone executables carry it
+  (a single executable asset, written to the data directory on first use).
+  The npm package, which is one JavaScript file for every system, does not:
+  `forwardemail engine`, or **Get the mail engine** on the sign-in screen,
+  downloads `forwardemail-engine-<system>-<cpu>.gz` from the release of the
+  running version and checks it as an update is checked (the minisign
+  signature of `SHA256SUMS.txt`, the version that list names, the file's
+  checksum). Until then `mailEngineSetup` answers `terminal`, the sign-in
+  form says what is missing when an address at another provider is entered,
+  and Forward Email accounts work as before. The Linux programs are static
+  musl builds, so they run on glibc and musl systems.
+- **Its own lock file.** `src-tauri/engine/Cargo.lock` is the app's with
+  what the engine does not use left out; `scripts/check-engine-lock.mjs`
+  fails CI if it names a crate or version the app's does not.
+- **Tests.** `src-tauri/engine/tests/stdio.rs` starts the program and
+  speaks to it as the client does, against ImapKit (`pnpm test:engine`);
+  the engine's unit tests run in that package too. `tests/cli/engine.test.js`
+  and `tests/cli/engine.e2e.test.js` go through the client.
 
 ## What is built
 
-Status on 2026-11-17, branch `feat/custom-imap-smtp`. Sign-in, lists, reading
-and one SMTP send were checked by hand against Forward Email's own servers.
-Everything else below has unit tests against a stand-in for the engine and
-has not yet been run against a live server.
+Status on 2026-12-20. The first version was checked by hand against Forward
+Email's own servers (sign-in, lists, reading, one SMTP send); the engine's
+tests run against ImapKit, a test IMAP and SMTP server, and the browser
+extension has an end-to-end test (`pnpm test:extension`). Sign-in through a
+provider's page has been tested only against ImapKit's test sign-in page,
+not against Google or Microsoft.
 
-| Area              | State                                                                                                                      |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Sign-in           | Built. Settings looked up from the address or typed, or OAuth for Gmail and Microsoft 365 once client ids are registered.  |
-| Folders and lists | Built. One connection per account.                                                                                         |
-| Reading           | Built. Up to 1 MB whole. Above that, text and small inline parts only; an attachment is fetched when opened (`lean.rs`).   |
-| Changes           | Built: flags, labels as keywords, move, delete, folders. A move returns the new id.                                        |
-| Search            | Built: IMAP SEARCH for text, sender, recipient, subject, dates, unread, starred. "Has attachment" is a content-type guess. |
-| Live new mail     | Built: IDLE on INBOX on a second connection (`watch.rs`), with a 60 second poll of the open folder behind it.              |
-| Drafts            | Built: APPEND to Drafts, then the earlier copy is removed. A compose window hands the save to the main window.             |
-| Sending           | Built: own SMTP client, MIME built in the webview, Sent copy by APPEND (skipped for Gmail hosts), then Sent is read again. |
-| Settings, labels  | Built: kept on the device for an IMAP account.                                                                             |
-| App Lock          | Built: locking signs every account out of the engine.                                                                      |
-| Storage           | Built: the meter reads the server's QUOTA for the inbox, and hides where the server sets no limit. No billing link.        |
-| QR pairing        | Built: the code carries the account's servers and password, device to device. Not for accounts signed in through OAuth.    |
-| Not built         | Mobile, CalDAV/CardDAV/ManageSieve, QRESYNC.                                                                               |
+| Area               | State                                                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-in            | Built. Settings looked up from the address or typed. Gmail, iCloud and Yahoo mail take an app password.                                                 |
+| Provider sign-in   | Built, not on phones: Microsoft's page for Outlook and Microsoft 365 mail, Google's for its calendar and contacts. Only in builds given the client ids. |
+| Folders and lists  | Built. One connection per account.                                                                                                                      |
+| Reading            | Built. Up to 1 MB whole. Above that, text and small inline parts only; an attachment is fetched when opened (`lean.rs`).                                |
+| Changes            | Built: flags, labels as keywords, move, delete, folders. A move returns the new id.                                                                     |
+| Search             | Built: IMAP SEARCH for text, sender, recipient, subject, dates, unread, starred. "Has attachment" is a content-type guess.                              |
+| Live new mail      | Built: IDLE on INBOX on a second connection (`watch.rs`), with a 60 second poll of the open folder behind it.                                           |
+| Drafts             | Built: APPEND to Drafts, then the earlier copy is removed. A compose window hands the save to the main window.                                          |
+| Sending            | Built: own SMTP client, MIME built in the webview, Sent copy by APPEND (skipped for Gmail hosts), then Sent is read again.                              |
+| Settings, labels   | Built: kept on the device for an IMAP account.                                                                                                          |
+| App Lock           | Built: locking signs every account out of the engine.                                                                                                   |
+| Storage            | Built: the meter reads the server's QUOTA for the inbox, and hides where the server sets no limit. No billing link.                                     |
+| QR pairing         | Built: the code carries the account's servers and password, device to device. Not for accounts signed in through OAuth.                                 |
+| Calendar, contacts | Built: CalDAV and CardDAV (section 6). Filters over ManageSieve (`sieve.rs`).                                                                           |
+| Phones             | Built: the same engine in the iOS and Android apps (see [Phones](#phones)).                                                                             |
+| Browser            | Built: through the browser extension and the desktop app ([Browser extension](browser-extension.md)).                                                   |
+| Terminal           | Built: `forwardemail-engine` (see [Terminal client](#terminal-client)).                                                                                 |
+| Not built          | QRESYNC.                                                                                                                                                |
 
 ### Tests against a real server
 

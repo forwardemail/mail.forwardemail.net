@@ -9,6 +9,13 @@
  *   node scripts/build-sea.mjs --output x -> x
  *   node scripts/build-sea.mjs --gzip     -> also writes <output>.gz, the release asset
  *   node scripts/build-sea.mjs --gzip-only <file> -> only writes <file>.gz (after signing)
+ *   node scripts/build-sea.mjs --engine <file>    -> carries this mail engine program
+ *
+ * The executable carries the mail engine (src-tauri/engine, `pnpm
+ * build:engine`), which it writes out and starts for accounts at other
+ * providers (src/cli/engine.ts). Without --engine it takes the release build
+ * in src-tauri/engine/target when there is one, and otherwise is built
+ * without: such an executable gets its engine with `forwardemail engine`.
  *
  * https://nodejs.org/api/single-executable-applications.html
  */
@@ -29,6 +36,7 @@ const { values } = parseArgs({
     output: { type: 'string' },
     gzip: { type: 'boolean' },
     'gzip-only': { type: 'string' },
+    engine: { type: 'string' },
   },
 });
 
@@ -84,6 +92,28 @@ function addNotifierFile(relative) {
   manifest.push({ path: key, mode: program ? 0o755 : 0o644 });
 }
 for (const name of [...notifierFor, 'LICENSE-toasted-notifier.md']) addNotifierFile(name);
+
+// The mail engine for this platform, under the name src/cli/engine.ts reads.
+const builtEngine = path.join(
+  root,
+  'src-tauri/engine/target/release',
+  process.platform === 'win32' ? 'forwardemail-engine.exe' : 'forwardemail-engine',
+);
+const engine = values.engine
+  ? path.resolve(values.engine)
+  : fs.existsSync(builtEngine)
+    ? builtEngine
+    : null;
+if (engine) {
+  // (a release names its engine: one that is missing must not pass unnoticed)
+  if (!fs.existsSync(engine)) {
+    console.error(`Missing ${engine}; build it with pnpm build:engine.`);
+    process.exit(1);
+  }
+  assets['engine/program'] = engine;
+} else {
+  console.log('no mail engine built (pnpm build:engine): the executable is built without one');
+}
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'forwardemail-sea-'));
 try {

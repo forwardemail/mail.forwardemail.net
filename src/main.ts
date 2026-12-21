@@ -119,6 +119,7 @@ import { initNetworkStatus } from './utils/network-status';
 import { syncPendingDrafts, deleteDraft } from './utils/draft-service';
 import { setIndexToasts, searchStore } from './stores/searchStore';
 import { setDemoToasts } from './utils/demo-mode';
+import { setSignInToasts } from './utils/alias-sign-in';
 import { setNotificationToasts } from './utils/notification-manager';
 import { bindExternalLinkInterceptor } from './utils/external-links.js';
 import { bindEdgeSwipeBack } from './utils/mobile-edge-swipe';
@@ -638,6 +639,7 @@ globalThis.addEventListener('fe:lock-app', () => {
 mailboxActions.setToasts(toasts);
 setIndexToasts(toasts);
 setDemoToasts(toasts);
+setSignInToasts(toasts);
 setNotificationToasts(toasts);
 viewModel.toasts = toasts;
 viewModel.mailboxView.toasts = toasts;
@@ -757,6 +759,9 @@ if (loginRoot) {
         } else {
           globalThis.location.replace(path);
         }
+        // A notification opened before signing in (its target was kept from
+        // the address) opens now, after the mailbox it lands in.
+        queueMicrotask(() => void flushPendingNotificationOpen());
       },
     },
   });
@@ -1687,6 +1692,8 @@ if (isTauriDesktop) {
         prefill: {
           subject: prefill?.subject,
           from: prefill?.from,
+          // (the account the message is in, which All inboxes may show from another)
+          account: prefill?.account,
           html: quotedHtml,
           attachments: prefill?.attachments,
         },
@@ -1725,6 +1732,8 @@ if (isTauriDesktop) {
         prefill: {
           subject: prefill?.subject,
           from: prefill?.from,
+          // (the account the message is in, which All inboxes may show from another)
+          account: prefill?.account,
           to: prefill?.to,
           cc: prefill?.cc,
           date: prefill?.date,
@@ -1933,6 +1942,8 @@ if (isTauriDesktop) {
       composeApi.forward({
         subject: prefill?.subject,
         from: prefill?.from,
+        // (the account the message is in, which All inboxes may show from another)
+        account: prefill?.account,
         // forwardMessage already built the quoted body with its "Forwarded
         // message" header; falling straight back to the raw message body would
         // drop that header and the sending identity along with it.
@@ -1945,6 +1956,8 @@ if (isTauriDesktop) {
       composeApi.reply({
         subject: prefill?.subject,
         from: prefill?.from,
+        // (the account the message is in, which All inboxes may show from another)
+        account: prefill?.account,
         to: prefill?.to,
         cc: prefill?.cc,
         date: prefill?.date,
@@ -2288,6 +2301,11 @@ function initKeyboardShortcuts() {
   keyboardShortcuts.on('toggle-select', () => {
     if (currentRoute() !== 'mailbox') return;
     mailboxApi?.toggleSelectCurrent?.();
+  });
+
+  keyboardShortcuts.on('select-all', () => {
+    if (currentRoute() !== 'mailbox') return;
+    mailboxApi?.selectAllRows?.();
   });
 
   keyboardShortcuts.on('extend-selection-down', () => {

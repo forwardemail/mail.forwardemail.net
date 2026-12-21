@@ -165,3 +165,61 @@ describe('undo of a move', () => {
     expect(pendingUndo()).toBeNull();
   });
 });
+
+// All inboxes: a selection across accounts is moved account by account, and
+// each account's mail can be changed without that account being on screen.
+describe('undo of a move across accounts', () => {
+  const OTHER = 'support@example.org';
+  const setUp = (reaches: (account: string) => boolean) =>
+    configureMoveUndo({
+      show: (message, action) => {
+        toasts.push({ id: toasts.length + 1, message, action, open: true });
+        return toasts.length;
+      },
+      dismiss: (id) => {
+        toasts[id - 1].open = false;
+      },
+      restore: async (batch) => {
+        restored.push(batch);
+        return true;
+      },
+      folderName: (path) => path,
+      currentAccount: () => onScreen,
+      reaches,
+      tell: (message) => told.push(message),
+      now: () => clock,
+    });
+
+  it("is one offer, counts every message, and moves each account's back", async () => {
+    setUp(() => true);
+    noteMoved(ME, 'Trash', [row('m1'), row('m2')]);
+    clock += 50;
+    noteMoved(OTHER, 'Trash', [row('s1')]);
+    expect(openToasts().map((t) => t.message)).toEqual(['3 messages moved to Trash']);
+    expect(await undoLastMove()).toBe(true);
+    expect(restored.map((batch) => [batch.account, batch.items.map((i) => i.id)])).toEqual([
+      [OTHER, ['s1']],
+      [ME, ['m1', 'm2']],
+    ]);
+    // once
+    expect(await undoLastMove()).toBe(false);
+  });
+
+  it('a later move in another account is its own, not joined to an old one', async () => {
+    setUp(() => true);
+    noteMoved(ME, 'Trash', [row('m1')]);
+    clock += UNDO_JOIN_MS + 1;
+    noteMoved(OTHER, 'Trash', [row('s1')]);
+    expect(await undoLastMove()).toBe(true);
+    expect(restored.map((batch) => batch.account)).toEqual([OTHER]);
+  });
+
+  it('waits when an account of the move cannot be reached from the screen', async () => {
+    setUp(() => false);
+    noteMoved(OTHER, 'Trash', [row('s1')]);
+    expect(await undoLastMove()).toBe(false);
+    expect(restored).toEqual([]);
+    expect(told).toHaveLength(1);
+    expect(pendingUndo()?.account).toBe(OTHER);
+  });
+});

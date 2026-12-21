@@ -41,7 +41,7 @@ const anthropic: AiEndpoint = {
 const local: AiEndpoint = {
   api: 'openai',
   auth: 'none',
-  baseUrl: 'http://localhost:11434/v1',
+  baseUrl: 'http://localhost:1234/v1',
   model: 'llama',
 };
 
@@ -231,7 +231,7 @@ describe('an OpenAI-compatible provider', () => {
   it('sends no Authorization header to a local model without a key', async () => {
     const { fetch, calls } = fakeFetch(sse([delta('ok')]).response);
     await chat(local, [{ role: 'user', content: 'hi' }], { fetch });
-    expect(calls[0].url).toBe('http://localhost:11434/v1/chat/completions');
+    expect(calls[0].url).toBe('http://localhost:1234/v1/chat/completions');
     expect(calls[0].init.headers).not.toHaveProperty('Authorization');
   });
 
@@ -778,7 +778,7 @@ describe('failures', () => {
     const fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
     const error = await ask(local, fetch).catch((e) => e);
     expect(error.code).toBe('network');
-    expect(error.message).toContain('localhost:11434');
+    expect(error.message).toContain('localhost:1234');
     expect(error.message).toContain('CORS');
     expect(error.message).toContain('OLLAMA_ORIGINS');
   });

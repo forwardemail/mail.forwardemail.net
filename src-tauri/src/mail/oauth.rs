@@ -579,7 +579,7 @@ mod tests {
 
     #[test]
     fn the_sign_in_page_address_carries_what_the_provider_needs() {
-        tauri::async_runtime::block_on(async {
+        crate::mail::rt::block_on(async {
             let pending = begin(test_provider(8085, "app one", "alice@example.com"))
                 .await
                 .unwrap();
@@ -766,7 +766,7 @@ mod tests {
     // of what the account already allowed, and only from a fixed list.
     #[test]
     fn calendar_and_contacts_are_asked_for_on_top_of_mail() {
-        tauri::async_runtime::block_on(async {
+        crate::mail::rt::block_on(async {
             let provider = test_provider(8085, "app one", "alice@example.com")
                 .asking_also("google", &["calendar".into(), "contacts".into()])
                 .unwrap();

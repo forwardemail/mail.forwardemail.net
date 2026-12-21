@@ -16,7 +16,7 @@ vi.mock('../../src/utils/storage.js', () => ({
 }));
 vi.mock('../../src/utils/crypto-store.js', () => ({ isVaultLocked: () => h.locked }));
 
-import { saveAiConfig, DEFAULT_AI_CONFIG } from '../../src/utils/ai/config';
+import { saveAiConfig, DEFAULT_AI_CONFIG as OLLAMA_CONFIG } from '../../src/utils/ai/config';
 import {
   draftReplyWithAi,
   findReplyDraft,
@@ -24,6 +24,14 @@ import {
   type ReplyDraftDeps,
   type StoredDraft,
 } from '../../src/utils/ai/reply-draft';
+
+// A local server that is not asked what its model can do (an Ollama one is:
+// see ai-limits.test.ts), so each test sees only the requests it is about.
+const DEFAULT_AI_CONFIG = {
+  ...OLLAMA_CONFIG,
+  provider: 'lmstudio',
+  baseUrl: 'http://localhost:1234/v1',
+};
 
 const ADA = 'ada@example.com';
 const GRACE = 'grace@example.com';

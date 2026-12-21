@@ -123,6 +123,21 @@ describe('createPendingDeleteTracker', () => {
     expect(t.withMovedIn([{ id: 'z', folder: 'INBOX', dateMs: 150 }], 'INBOX')).toHaveLength(1);
   });
 
+  it('shows a message moved on an IMAP server once, under the id the server gave it', () => {
+    const t = createPendingDeleteTracker();
+    const row = { id: 'imap-1-1-INBOX', folder: 'Trash', dateMs: 200 };
+    t.add(['imap-1-1-INBOX'], { sourceFolder: 'INBOX', targetFolder: 'Trash', row });
+    t.settle(['imap-1-1-INBOX']);
+    t.rename([['imap-1-1-INBOX', 'imap-7-1-Trash']]);
+    // The Trash list from the server has it under its new id: once.
+    const trash = [{ id: 'imap-7-1-Trash', folder: 'Trash', dateMs: 200 }];
+    expect(t.withMovedIn(trash, 'Trash').map((m) => m.id)).toEqual(['imap-7-1-Trash']);
+    // Before the server lists it there, the moved row shows, with the new id.
+    expect(t.withMovedIn([], 'Trash').map((m) => m.id)).toEqual(['imap-7-1-Trash']);
+    // A stale copy left in the inbox is still hidden.
+    expect(t.filter([{ id: 'imap-1-1-INBOX', folder: 'INBOX' }], 'INBOX')).toEqual([]);
+  });
+
   it('leaves a moved row out of a page it is older than', () => {
     const t = createPendingDeleteTracker();
     t.add(['a'], {
@@ -363,5 +378,47 @@ describe('createPendingFlagTracker answered flag', () => {
     t.add('a', { is_answered: true });
     t.confirm([{ id: 'a', is_answered: false }]);
     expect(t.apply([{ id: 'a', is_answered: false }])).toEqual([{ id: 'a', is_answered: true }]);
+  });
+});
+
+// All inboxes lists two accounts that can each hold a message with the same
+// id. A change that names its account leaves the other account's row alone.
+describe('changes that name their account', () => {
+  const alex = { id: 'same-id', account: 'alex@example.com', folder: 'INBOX', is_unread: true };
+  const support = { ...alex, account: 'Support@example.org' };
+
+  it('a delete hides only the row of its own account', () => {
+    const t = createPendingDeleteTracker();
+    t.add(['same-id'], { account: 'support@example.org' });
+    expect(t.filter([alex, support], 'INBOX')).toEqual([alex]);
+    // a row that names no account is hidden as before
+    expect(t.filter([{ id: 'same-id', folder: 'INBOX' }], 'INBOX')).toEqual([]);
+  });
+
+  it("a message moved in one account is not put in the other account's list of that folder", () => {
+    const t = createPendingDeleteTracker();
+    const moved = { ...support, folder: 'Archive', date: 5 };
+    t.add(['same-id'], {
+      sourceFolder: 'INBOX',
+      targetFolder: 'Archive',
+      row: moved,
+      account: 'support@example.org',
+    });
+    expect(t.withMovedIn([], 'Archive', 'alex@example.com')).toEqual([]);
+    expect(t.withMovedIn([], 'Archive', 'support@example.org')).toEqual([moved]);
+  });
+
+  it('a read change is laid over the row of its own account only, and never stamps an account', () => {
+    const t = createPendingFlagTracker();
+    t.add('same-id', { is_unread: false, account: 'support@example.org' });
+    const [a, s] = t.apply([alex, support]);
+    expect(a).toBe(alex);
+    expect(s).toEqual({ ...support, is_unread: false });
+    expect(t.snapshot()).toEqual({ 'same-id': { is_unread: false } });
+    // the other account's server reporting it read does not confirm this one
+    t.confirm([{ ...alex, is_unread: false }]);
+    expect(t.getIds()).toEqual(['same-id']);
+    t.confirm([{ ...support, is_unread: false }]);
+    expect(t.getIds()).toEqual([]);
   });
 });

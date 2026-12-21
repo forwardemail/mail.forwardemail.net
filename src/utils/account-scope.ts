@@ -84,6 +84,21 @@ export function accountOfMessage(message?: { account?: string | null } | null): 
 }
 
 /**
+ * True when two rows are the same message. Two accounts can each hold a
+ * message with the same id (All inboxes lists both), so rows that both name
+ * an account must name the same one.
+ */
+export function sameMessage(
+  a?: { id?: unknown; account?: string | null } | null,
+  b?: { id?: unknown; account?: string | null } | null,
+): boolean {
+  if (a?.id == null || b?.id == null || a.id !== b.id) return false;
+  const left = normalizeAccount(a.account);
+  const right = normalizeAccount(b.account);
+  return !left || !right || left === right;
+}
+
+/**
  * True when `account` is the account on screen.
  *
  * `treatUnknownAsActive` exists for one legitimate case: a transport that

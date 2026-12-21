@@ -221,7 +221,7 @@ Windows installers, and the terminal client's Windows executables, are Authentic
 
 The WiX extension DLLs that Tauri also passes to the signing command run only on the build machine, so they are skipped.
 
-The terminal client (`release-cli.yml`) runs the same `setup` on its two Windows rows and then `scripts/windows-signing.cjs sign` on `forwardemail-win-x64.exe` and `forwardemail-win-arm64.exe` before they are compressed and uploaded, with the same checks and the same `ALLOW_UNSIGNED_WINDOWS` break-glass.
+The terminal client (`release-cli.yml`) runs the same `setup` on its two Windows rows and then `scripts/windows-signing.cjs sign` on `forwardemail-win-x64.exe` and `forwardemail-win-arm64.exe`, and on the mail engine each carries (`forwardemail-engine-win-*.exe`), before they are compressed and uploaded, with the same checks and the same `ALLOW_UNSIGNED_WINDOWS` break-glass.
 
 #### Signing volume
 

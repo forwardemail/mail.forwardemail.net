@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
+#[cfg(not(standalone_engine))]
 use tauri::{AppHandle, Manager};
+#[cfg(not(standalone_engine))]
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 const FILE: &str = "local-mail-servers.json";
@@ -121,6 +123,7 @@ pub fn is_approved(host: &str, port: u16) -> bool {
             .contains(&server.host)
 }
 
+#[cfg(not(standalone_engine))]
 fn path(app: &AppHandle) -> Option<PathBuf> {
     match app.path().app_config_dir() {
         Ok(dir) => Some(dir.join(FILE)),
@@ -158,16 +161,51 @@ fn write(path: &Path, servers: &HashSet<Server>) -> std::io::Result<()> {
     std::fs::write(path, text)
 }
 
+#[cfg(not(standalone_engine))]
 fn save(app: &AppHandle) {
     let Some(path) = path(app) else { return };
+    save_to(&path);
+}
+
+fn save_to(path: &Path) {
     let servers = approved().read().unwrap_or_else(|e| e.into_inner()).clone();
     // Not saved means asked again after a restart, which is the safe side
-    if let Err(err) = write(&path, &servers) {
+    if let Err(err) = write(path, &servers) {
         log::warn!("could not save local mail servers: {err}");
     }
 }
 
+/// Where the terminal client's engine keeps the list (`keep_in`). The
+/// browser extension's host has none: it reads the desktop app's list and
+/// leaves the file to the app.
+#[cfg(any(desktop, standalone_engine))]
+static KEPT_IN: OnceLock<PathBuf> = OnceLock::new();
+
+/// Read the saved list from `path`, and save there what the user allows or
+/// takes back from now on. For the terminal client's engine, whose client
+/// asks the user itself, as the desktop window does.
+#[cfg(any(desktop, standalone_engine))]
+pub fn keep_in(path: PathBuf) {
+    load_from(Some(&path));
+    let _ = KEPT_IN.set(path);
+}
+
+/// Stop allowing `host` on `port` in the list `keep_in` named. Without one
+/// there is nothing to take back that outlasts this process.
+#[cfg(any(desktop, standalone_engine))]
+pub fn forget_kept(host: &str, port: u16) {
+    let Some(path) = KEPT_IN.get() else { return };
+    let removed = approved()
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&Server::new(host, port));
+    if removed {
+        save_to(path);
+    }
+}
+
 /// Read the saved list at startup, before the page can ask for anything.
+#[cfg(not(standalone_engine))]
 pub fn load(app: &AppHandle) {
     load_from(path(app).as_deref());
 }
@@ -207,9 +245,9 @@ static LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 /// Allow a server the engine has just refused, for as long as this process
 /// runs. For the browser extension's host, which has no window to ask in:
 /// the extension asks the user in a window of its own and then says so
-/// (host.rs). As with the dialog, only a server that was really tried can
+/// (host.rs). The terminal client does the same in the terminal. As with the dialog, only a server that was really tried can
 /// be allowed, and only on that port.
-#[cfg(desktop)]
+#[cfg(any(desktop, standalone_engine))]
 pub fn approve_refused(host: &str, port: u16) -> bool {
     let server = Server::new(host, port);
     if port == 0 || !super::net::valid_host(&server.host) || !was_refused(&server) {
@@ -219,6 +257,10 @@ pub fn approve_refused(host: &str, port: u16) -> bool {
         .write()
         .unwrap_or_else(|e| e.into_inner())
         .insert(server);
+    // (the terminal client's engine keeps it for the next start)
+    if let Some(path) = KEPT_IN.get() {
+        save_to(path);
+    }
     true
 }
 
@@ -227,6 +269,7 @@ pub const FILE_NAME: &str = FILE;
 
 /// Ask the user whether the app may connect to `host` on `port`, on this
 /// computer or the local network. Returns whether it may.
+#[cfg(not(standalone_engine))]
 pub async fn ask(app: &AppHandle, host: &str, port: u16) -> bool {
     let server = Server::new(host, port);
     if is_approved(&server.host, port) {
@@ -283,6 +326,7 @@ pub async fn ask(app: &AppHandle, host: &str, port: u16) -> bool {
 }
 
 /// Stop allowing `host` on `port`. Needs no dialog: it only takes access away.
+#[cfg(not(standalone_engine))]
 pub fn forget(app: &AppHandle, host: &str, port: u16) {
     let removed = approved()
         .write()

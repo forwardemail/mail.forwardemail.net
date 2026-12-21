@@ -15,6 +15,7 @@
  */
 import { exponentialBackoff } from '../backoff.js';
 import { i18n } from '../i18n';
+import { DEFAULT_LOCAL_WINDOW, fitRequest, looksLikeGibberish, requestBudget } from './limits';
 import { isLoopbackUrl, type AiApi, type AiAuth } from './providers';
 import type { ModelMessage } from './sdk';
 
@@ -26,6 +27,8 @@ export interface AiEndpoint {
   model: string;
   temperature?: number;
   maxTokens?: number;
+  /** The preset the address came from; 'ollama' is asked what its model can do. */
+  provider?: string;
 }
 
 export interface AiToolCall {
@@ -79,7 +82,8 @@ export type AiErrorCode =
   | 'aborted'
   | 'server'
   | 'bad_request'
-  | 'bad_response';
+  | 'bad_response'
+  | 'gibberish';
 
 /** Text for the person using the app, in the interface language (ui.utils.ai). */
 export const aiText = (key: string, params?: Record<string, unknown>): string =>
@@ -126,6 +130,11 @@ export interface AiRequestOptions {
 }
 
 const DEFAULT_TIMEOUT_MS = 60_000;
+/**
+ * A model on this computer is silent while it is loaded from disk and while
+ * it reads the request, which takes minutes without a graphics card.
+ */
+const LOCAL_TIMEOUT_MS = 300_000;
 const DEFAULT_RETRIES = 2;
 const MAX_RETRY_WAIT_MS = 8000;
 const RETRY_STATUSES = new Set([429, 502, 503, 529]);
@@ -310,7 +319,8 @@ async function send(
   const doFetch: FetchLike = options.fetch || ((input, init) => fetch(input, init));
   const sleep = options.sleep || defaultSleep;
   const retries = options.retries ?? DEFAULT_RETRIES;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutMs =
+    options.timeoutMs ?? (isLoopbackUrl(endpoint.baseUrl) ? LOCAL_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
   const controller = new AbortController();
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -380,6 +390,107 @@ async function send(
     done();
     throw errorFromResponse(response.status, text, endpoint);
   }
+}
+
+// ── What the model can take ──────────────────────────────────────────────
+
+export interface AiModelLimits {
+  /** The context window the model runs with, in tokens; null when not known. */
+  window: number | null;
+  /** Whether the model can call tools; null when the server does not say. */
+  tools: boolean | null;
+}
+
+const LIMITS_KEPT_MS = 5 * 60_000;
+const limitsCache = new Map<string, { at: number; limits: AiModelLimits; loaded: boolean }>();
+
+/** Forget what was learned about the models; for tests. */
+export const forgetModelLimits = (): void => limitsCache.clear();
+
+/** The address of an Ollama server's own API, when the endpoint is one. */
+function ollamaRoot(endpoint: AiEndpoint): string {
+  if (endpoint.api !== 'openai') return '';
+  try {
+    const url = new URL(endpoint.baseUrl.trim());
+    if (endpoint.provider !== 'ollama' && url.port !== '11434') return '';
+    return `${url.origin}${url.pathname.replace(/\/+$/, '').replace(/\/v1$/, '')}`;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * What the endpoint's model can take. An Ollama server is asked (its
+ * /api/show and /api/ps, at the same address the requests go to): whether
+ * the model calls tools, and the context window it is running with, which
+ * is usually far smaller than the one it was trained for. Any other server
+ * on this computer is taken to have the usual small window; a hosted
+ * provider is left to its own limits. Never throws.
+ */
+export async function modelLimits(
+  endpoint: AiEndpoint,
+  options: Pick<AiRequestOptions, 'fetch' | 'signal'> = {},
+): Promise<AiModelLimits> {
+  const root = ollamaRoot(endpoint);
+  if (!root) {
+    return { window: isLoopbackUrl(endpoint.baseUrl) ? DEFAULT_LOCAL_WINDOW : null, tools: null };
+  }
+  const key = `${root}\n${endpoint.model}`;
+  const known = limitsCache.get(key);
+  if (known && known.loaded && Date.now() - known.at < LIMITS_KEPT_MS) return known.limits;
+  const ask = async (path: string, body?: string): Promise<Json> => {
+    try {
+      const sent = await send({ ...endpoint, baseUrl: root }, path, body, {
+        fetch: options.fetch,
+        signal: options.signal,
+        retries: 0,
+        timeoutMs: 5000,
+      });
+      try {
+        return JSON.parse(await sent.response.text());
+      } finally {
+        sent.done();
+      }
+    } catch {
+      return null;
+    }
+  };
+  let limits = known && Date.now() - known.at < LIMITS_KEPT_MS ? known.limits : null;
+  if (!limits) {
+    const shown = await ask('/api/show', JSON.stringify({ model: endpoint.model }));
+    const capabilities = Array.isArray(shown?.capabilities) ? shown.capabilities : null;
+    const set = Number(/(?:^|\n)\s*num_ctx\s+(\d+)/.exec(String(shown?.parameters || ''))?.[1]);
+    const trained = Number(
+      Object.entries(shown?.model_info || {}).find(([name]) =>
+        name.endsWith('.context_length'),
+      )?.[1],
+    );
+    limits = {
+      window: Math.min(set || DEFAULT_LOCAL_WINDOW, trained || Infinity),
+      tools: capabilities ? capabilities.includes('tools') : null,
+    };
+  }
+  // Once the model is loaded the server says what it really runs with.
+  const running = await ask('/api/ps');
+  const mine = (Array.isArray(running?.models) ? running.models : []).find(
+    (entry: Json) => entry?.name === endpoint.model || entry?.model === endpoint.model,
+  );
+  const loaded = Number(mine?.context_length) > 0;
+  if (loaded) limits = { ...limits, window: Number(mine.context_length) };
+  limitsCache.set(key, { at: known && !loaded ? known.at : Date.now(), limits, loaded });
+  return limits;
+}
+
+/**
+ * How many characters a request to this endpoint may hold, or null when the
+ * provider is left to its own limit.
+ */
+export async function requestChars(
+  endpoint: AiEndpoint,
+  options: Pick<AiRequestOptions, 'fetch' | 'signal'> = {},
+): Promise<number | null> {
+  const { window } = await modelLimits(endpoint, options);
+  return window ? requestBudget(window, endpoint.maxTokens) : null;
 }
 
 // ── The request, as the AI SDK's fetch ───────────────────────────────────
@@ -585,6 +696,17 @@ export async function chat(
   endpointUrl(endpoint.baseUrl, path);
   if (options.signal?.aborted) throw new AiError('aborted', aiText('errors.cancelled'));
 
+  // Cut here to what the model can read, so the server does not cut it blindly.
+  const budget = await requestChars(endpoint, options);
+  if (options.signal?.aborted) throw new AiError('aborted', aiText('errors.cancelled'));
+  if (budget) {
+    messages = fitRequest(
+      messages,
+      budget,
+      options.tools?.length ? JSON.stringify(options.tools).length : 0,
+    );
+  }
+
   const sdk = await import('./sdk');
   let sent: Sent | undefined;
   // What went wrong before or while the answer was read, as an AiError.
@@ -749,6 +871,15 @@ export async function chat(
       'The model reached the limit on its answer before writing anything. Raise "Longest answer" in Settings > AI Assistant, or leave it empty.',
     );
   }
+  if (looksLikeGibberish(text)) {
+    // Not an answer: shown as one, it reads as the app being broken.
+    throw new AiError(
+      'gibberish',
+      i18n.t(`ui.aifix.${isLoopbackUrl(endpoint.baseUrl) ? 'gibberishLocal' : 'gibberish'}`, {
+        model: endpoint.model,
+      }),
+    );
+  }
   let raw: unknown[] | undefined;
   if (anthropic && toolCalls.length) {
     // The turn as the SDK holds it, thinking and its signature included.
@@ -798,7 +929,8 @@ export async function testConnection(
   // With the user's own settings, so the check fails the way real use would.
   await chat(endpoint, [{ role: 'user', content: 'Reply with the single word: OK' }], {
     retries: 0,
-    timeoutMs: 20_000,
+    // A model on this computer may first have to be loaded from disk.
+    timeoutMs: isLoopbackUrl(endpoint.baseUrl) ? 120_000 : 20_000,
     ...options,
   });
 }

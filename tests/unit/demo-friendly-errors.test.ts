@@ -126,6 +126,23 @@ describe('friendly demo mutation feedback', () => {
     );
   });
 
+  it('answers Filters in the demo without reaching the real API', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    await expect(Remote.request('SieveScripts', {}, { method: 'GET' })).resolves.toEqual([]);
+    await expect(Remote.request('EmailStatus', {}, { method: 'GET' })).resolves.toBeNull();
+    // An action the demo does not know is answered empty, not sent
+    await expect(Remote.request('SomethingNew', {}, { method: 'GET' })).resolves.toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it('names a blocked filter change in words, not by its API action', () => {
+    interceptDemoRequest('SieveScriptCreate');
+    expect(show.mock.calls[0][0]).toBe(
+      'This action isn’t available in the demo. Create an account to make changes.',
+    );
+  });
+
   it('propagates a stable marked error from Remote.request for UI suppression', async () => {
     await expect(Remote.request('MessageDelete')).rejects.toMatchObject({
       name: 'DemoBlockedError',

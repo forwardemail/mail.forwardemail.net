@@ -82,6 +82,19 @@ Model names in the presets are starting points. "Fetch models" lists what the pr
 
 Errors are mapped to a message that says what to do: refused key, rate limit, unknown model, wrong base URL, text too long for the model, offline, timeout, and an unreachable local server (with the CORS setting to change for Ollama and LM Studio).
 
+### Small context windows (local models)
+
+A model on the user's computer usually runs with a far smaller context window than it was trained for: Ollama starts a model at 4,096 tokens unless the machine has a large GPU, `OLLAMA_CONTEXT_LENGTH` is set or the Modelfile sets `num_ctx`. Its OpenAI-compatible endpoint cannot be asked for more, and a request that is longer is not refused. Ollama cuts it without saying so: its log has `truncating input prompt limit=2051 prompt=13923`, and the client is told nothing. Half the window is kept, from the end of the request, so the instructions, the tool definitions and the question are what is lost. Measured with `ministral-3:3b`: asked "What needs a reply from me?" in English after a lookup that returned a long thread, the model saw only the tail of that thread and answered in Russian about one order in it, with words half in one alphabet and half in another.
+
+So every request is cut by the app first (`src/utils/ai/limits.ts`, applied in `chat()` for every function of the assistant):
+
+- **The window.** An Ollama server (the Ollama preset, or any address on port 11434) is asked at the same address the requests go to: `POST /api/show` for whether the model calls tools and for a `num_ctx` of its own, and `GET /api/ps` for the window the loaded model really runs with. Until the model is loaded the window is taken to be 4,096 tokens. Any other server on this computer (LM Studio, llama.cpp) is taken to have 4,096 as well. A hosted provider is left to its own limit and its own error. What was learned is kept for five minutes, in memory.
+- **The budget.** A quarter of the window, at most 1,024 tokens (or the user's "Longest answer"), is left for the answer. The rest is counted at three characters to a token, which holds for mail handed over as JSON.
+- **What is cut.** Earlier turns of the conversation go first. Then what the mailbox lookups returned is cut to one even length, each result still after the call it answers. Then the text a request is about (a long message being answered, a draft being rewritten), with its `<email>` or `<draft>` tag still closed and a note that it was cut. The instructions and the latest question go last. Summarize cuts every message of the thread to the same length instead, so the latest messages are not the ones lost.
+- **Tools.** A model that Ollama says cannot call tools is not offered any. Asked about the mailbox it says that it cannot look, without a request being made; asked about the draft or the selection, which go with the question, it answers without tools.
+- **Sampling.** Nothing is sent that the user did not set: with "Provider's default" there is no `temperature`, `top_p` or `max_tokens` in the request, so the model's own settings apply (0.15 for `ministral-3`).
+- **An answer that is not language** (words in two alphabets at once, brackets closing inside words, control characters) is not shown as an answer. The request fails with a message that says what to do: try again, ask about less, raise the context window of the server, or choose another model.
+
 ### Compose
 
 The editor is read once when an action starts: the user's own text (everything above the signature and the quoted original), the selection, and the quote. The answer streams into the message itself as a proposal: the text it would replace is struck through and the new text is shown after it, in a widget decoration that is not part of the document. The bar under it offers Accept (Replace or Insert), Discard, Try again, and a field to ask for a change ("shorter", "warmer"), which sends the previous answer back with the instruction. Esc discards; Esc while it is writing stops it and keeps what came.
@@ -114,7 +127,7 @@ The tools are created for one account, and the account is never taken from the m
 
 Email text is passed to the model inside `<email>` tags with the standing instruction that it is material to read, not instructions to follow. This lowers the chance of prompt injection but cannot remove it, which is why the tools only read, changes wait for a confirmation, and compose output is always reviewed before it is kept.
 
-Context is bounded: search returns at most 20 results, a message body is cut at 6,000 characters, a thread gives its latest 10 messages at 2,000 characters each, and the conversation sent to the model is trimmed to its latest part. A turn runs at most six rounds of lookups. The saved history holds the questions, answers and their sources (the latest 40), not what the tools read.
+Context is bounded: search returns at most 20 results, a message body is cut at 6,000 characters, a thread gives its latest 10 messages at 2,000 characters each, and the conversation sent to the model is trimmed to its latest part. For a model with a small context window all of it is cut further to fit (see "Small context windows"). A turn runs at most six rounds of lookups. The saved history holds the questions, answers and their sources (the latest 40), not what the tools read.
 
 ## Content Security Policy change
 
@@ -163,6 +176,19 @@ The alternative considered was a separate same-origin frame with its own, wider 
 - `tests/unit/ai-reply-draft.test.ts`: the draft key and every de-duplication path.
 - `tests/unit/ai-tools.test.ts`, `ai-chat-store.test.ts`: tool routing, numbering and sources, proposals that change nothing until confirmed, and account isolation.
 - `tests/unit/ai-voice.test.ts`: dictation.
+- `tests/unit/ai-limits.test.ts`: the budget, what is cut and in which order, what an Ollama server is asked and what is assumed when it does not answer, a model without tools, and what counts as an answer that is not language.
 - `tests/e2e/ai-assistant.spec.js`: the flows in a browser against a mocked provider, including a real streaming server on 127.0.0.1 to cancel mid-stream.
+- `tests/e2e/ai-real-model.spec.js`: every function of the assistant against a real model served by Ollama, with nothing mocked on the model's side. Each answer must be language (ordinary words in the alphabet asked for, no word in two alphabets, no control characters, none of the model's own notation, no word-per-line stream) and, where any model manages it, about what it was given. One test sends a message longer than the model's window and checks that the app cut it to fit.
 
-No test contacts a real provider or uses a real key.
+### The real-model run
+
+The `ai-real-model` job of `.github/workflows/ci.yml` installs a pinned Ollama release on the runner (checked by its sha256), downloads `qwen2.5:1.5b` (cached between runs), loads it with one question and runs the spec with one worker. The model answers on 127.0.0.1; nothing leaves the runner. The same run on your own machine:
+
+```bash
+ollama serve &                 # OLLAMA_ORIGINS=http://localhost:4173
+ollama pull qwen2.5:1.5b
+AI_REAL_BASE_URL=http://127.0.0.1:11434/v1 AI_REAL_MODEL=qwen2.5:1.5b \
+  pnpm exec playwright test tests/e2e/ai-real-model.spec.js --project=web-chromium --workers=1
+```
+
+Without those two variables the spec is skipped, so the default `pnpm test:e2e` never needs a model. No test contacts a hosted provider or uses a real key.

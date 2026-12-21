@@ -1,6 +1,6 @@
 # Forward Email in the Terminal
 
-`forwardemail` runs the Forward Email webmail (mail, calendar, contacts and settings) inside a terminal. It is the same Svelte application as [mail.forwardemail.net](https://mail.forwardemail.net), with the same sign-in, encryption, workers and keyboard shortcuts. Instead of a browser engine, [TermDOM](https://github.com/bikeshaving/termdom) lays out and draws the page as text cells.
+`forwardemail` runs the Forward Email webmail (mail, calendar, contacts and settings) inside a terminal. It is the same Svelte application as [mail.forwardemail.net](https://mail.forwardemail.net), with the same sign-in, encryption, workers and keyboard shortcuts. Instead of a browser engine, [TermDOM](https://github.com/bikeshaving/termdom) lays out and draws the page as text cells. It signs in to Forward Email and to [any other provider](#other-email-providers) (Gmail, iCloud, Yahoo, Outlook, a server of your own), as the desktop app does.
 
 ```sh
 npm install -g forwardemail
@@ -15,6 +15,7 @@ forwardemail
   - [Manual download](#manual-download)
 - [Usage](#usage)
   - [Commands and options](#commands-and-options)
+  - [Other email providers](#other-email-providers)
   - [Keys and mouse](#keys-and-mouse)
   - [Plain text](#plain-text)
   - [Pictures](#pictures)
@@ -74,6 +75,8 @@ Standalone builds are available for:
 
 The Linux builds need glibc. On Alpine and other musl systems, install with npm instead. On an Apple Silicon Mac, the installer picks the arm64 build even when the shell runs under Rosetta.
 
+Each executable carries the mail engine for [other email providers](#other-email-providers), so there is nothing else to install.
+
 ### npm
 
 Requires Node.js 22 or later.
@@ -87,6 +90,8 @@ npx forwardemail --demo
 ```
 
 The npm package is a single JavaScript file of about 7 MB, plus the desktop notifier programs for macOS and Windows, with no dependencies. It runs anywhere Node.js does, including musl Linux, FreeBSD and other CPUs.
+
+The package does not include the mail engine for [other email providers](#other-email-providers), which is a program built for each system. Forward Email accounts work without it. To add it, run `forwardemail engine` once, or choose **Get the mail engine** when the sign-in screen offers it.
 
 ### Manual download
 
@@ -115,6 +120,7 @@ forwardemail --demo    # look around with sample data, no account needed
 | `forwardemail update`        | Updates to the latest version (`upgrade` works too).                                   |
 | `forwardemail logout`        | Signs out and deletes the session and local data stored on this device.                |
 | `forwardemail notifications` | Shows whether desktop notifications work here and what shows them. `--test` sends one. |
+| `forwardemail engine`        | Gets the mail engine for other email providers, or says where it is (see below).       |
 | `forwardemail help`          | Prints help.                                                                           |
 
 | Option               | What it does                                                                                      |
@@ -130,6 +136,33 @@ forwardemail --demo    # look around with sample data, no account needed
 | `-h`, `--help`       | Prints help, including where this machine keeps its data.                                         |
 
 `forwardemail` needs an interactive terminal. Running it with input or output redirected exits with an error.
+
+### Other email providers
+
+Sign in with an address at Gmail, iCloud, Yahoo, Outlook, Fastmail or any other provider, or on a mail server of your own, the same way as in the desktop app: enter the address, and the sign-in screen finds the provider's server settings and asks for the password. Where it finds none, it shows the server fields (IMAP server, port, security, username) to fill in. Several accounts can be signed in at once, at Forward Email and elsewhere, with **All inboxes** across them.
+
+Your password and your mail go from your computer straight to your provider. Nothing about such an account is sent to Forward Email: not the password, not the mail, not the address.
+
+What works for these accounts is what works in the desktop app: folders, reading, search, flags, moving, archiving and deleting, drafts, attachments, sending through the provider's SMTP server, new mail as it arrives (IMAP IDLE), and calendars and contacts over CalDAV and CardDAV where the provider has them. Sending, calendar and contacts are set up by themselves after sign-in where the provider publishes its servers, and under **Settings › Servers** otherwise.
+
+**The mail engine.** A program written for Node.js cannot speak IMAP and SMTP with the checks the desktop app makes, so the terminal client uses the desktop app's own mail engine, built as a small program (`forwardemail-engine`) that it starts when an account needs it. The standalone executables carry it. An npm install gets it with one command:
+
+```sh
+forwardemail engine
+```
+
+That downloads the engine for your system from the GitHub release of the version you run and checks it the way updates are checked (the signature of the release's `SHA256SUMS.txt`, then the file's checksum) before it is used. The sign-in screen offers the same download (**Get the mail engine**) when you enter an address at another provider and the engine is not there. After the client is updated, the engine is updated by itself the next time you start it. There are engines for Linux (x64 and arm64, glibc and musl), macOS (Intel and Apple Silicon) and Windows (x64 and arm64). On other systems, such as FreeBSD, only Forward Email accounts work.
+
+**Passwords.** Many providers refuse your normal password in a mail app and want an app password; the sign-in screen says so for the ones it knows. On the computer, the password is saved only sealed:
+
+- With a keychain (macOS Keychain, Windows Credential Manager, the Secret Service on Linux, such as GNOME Keyring or KWallet), everything the client saves (`local-storage.json`) is encrypted from the moment you add such an account, with a key that only the keychain holds. macOS asks once whether `forwardemail-engine` may use that key, and again after an update.
+- Without one (a server reached over SSH, a container), turn on **App Lock** in Settings and its PIN encrypts what is saved. Otherwise the account stays signed in until you quit, and the client tells you so: the password is then never written to disk.
+
+If the keychain is locked or gone when you start the client, it says so and stops, leaving your data as it is. `forwardemail logout` starts over.
+
+**Signing in through the provider's page** (Sign in with Google, Sign in with Microsoft) opens your browser and waits for you to finish there, so it needs a browser on the computer the client runs on. Over SSH, use an app password.
+
+**A server on your computer or network** (Proton Mail Bridge, Dovecot on a home server) is only connected to after you agree, on the bottom row: `127.0.0.1:1143 is on this computer or your network. Connect to it?`. The answer is kept in `local-mail-servers.json`. A server with a certificate of its own is shown with the certificate's fingerprint, to compare before you trust it.
 
 ### Keys and mouse
 
@@ -258,16 +291,18 @@ Notifications are off over SSH, since they would appear on the remote computer, 
 
 To keep the data somewhere else, such as an encrypted volume or a synced folder, pass `--data-dir <path>` or set `FORWARDEMAIL_HOME`. A leading `~` means your home directory, and the directory is created on first use. Use the same setting each time you run `forwardemail` (an alias such as `alias forwardemail='forwardemail --data-dir ~/secure/forwardemail'` helps), since each directory holds its own session. `forwardemail --help` prints the directory in use.
 
-| File                 | Contents                                                                                                                                                                    |
-| :------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `local-storage.json` | What the webmail keeps in a browser's `localStorage`: your session and settings. Readable only by you (mode `0600`). It holds the same data as a signed-in browser profile. |
-| `update.json`        | When updates were last checked.                                                                                                                                             |
-| `notifications.json` | Whether you allowed desktop notifications.                                                                                                                                  |
-| `notifier/`          | The standalone executable writes its notifier files here (the notifier program on macOS and Windows, the app icon) the first time it needs them.                            |
-| `user.css`           | Optional styles of your own (see below).                                                                                                                                    |
-| `forwardemail.log`   | Debug log, only written with `FORWARDEMAIL_DEBUG=1`.                                                                                                                        |
+| File                      | Contents                                                                                                                                                                                                                                                                                 |
+| :------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `local-storage.json`      | What the webmail keeps in a browser's `localStorage`: your session and settings. Readable only by you (mode `0600`). It holds the same data as a signed-in browser profile. Encrypted with a key in your keychain once you add an account at [another provider](#other-email-providers). |
+| `engine/`                 | The mail engine for other email providers: written here by a standalone executable the first time it is needed, or downloaded by `forwardemail engine`.                                                                                                                                  |
+| `local-mail-servers.json` | The mail servers on your computer or network that you allowed the client to connect to.                                                                                                                                                                                                  |
+| `update.json`             | When updates were last checked.                                                                                                                                                                                                                                                          |
+| `notifications.json`      | Whether you allowed desktop notifications.                                                                                                                                                                                                                                               |
+| `notifier/`               | The standalone executable writes its notifier files here (the notifier program on macOS and Windows, the app icon) the first time it needs them.                                                                                                                                         |
+| `user.css`                | Optional styles of your own (see below).                                                                                                                                                                                                                                                 |
+| `forwardemail.log`        | Debug log, only written with `FORWARDEMAIL_DEBUG=1`.                                                                                                                                                                                                                                     |
 
-Mail, contacts and the search index are cached in memory for the session. So are drafts and changes made while the network is down: they are sent when the connection is back, which the client checks every few seconds. Quitting before then loses them. Like the webmail, they are fetched again from the server when you start the app. `forwardemail logout` removes `local-storage.json`, `update.json`, `notifications.json`, `notifier/` and `forwardemail.log`, and leaves `user.css` alone. Downloads go to your Downloads folder, not here.
+Mail, contacts and the search index are cached in memory for the session. So are drafts and changes made while the network is down: they are sent when the connection is back, which the client checks every few seconds. Quitting before then loses them. Like the webmail, they are fetched again from the server when you start the app. `forwardemail logout` removes `local-storage.json`, `update.json`, `notifications.json`, `notifier/`, `engine/` and `forwardemail.log`, and leaves `user.css` alone. Downloads go to your Downloads folder, not here.
 
 ### Custom styles
 
@@ -342,7 +377,8 @@ The terminal client runs the webmail's own code, so features behave the same way
 - **Plain text** is the default for reading and writing (see [Plain text](#plain-text)).
 - **Fonts and font sizes** are the terminal's. Headings stand out by weight and color, not size.
 - **Passkeys** (WebAuthn) need a browser or the desktop app. To use App Lock in the terminal, unlock it with its PIN.
-- **Push notifications and the service worker** are unavailable. New mail arrives over the WebSocket connection while the app is open, and shows as a [desktop notification](#notifications) when the terminal is in the background.
+- **Push notifications and the service worker** are unavailable. New mail arrives over the WebSocket connection while the app is open (for an account at another provider, over its IMAP connection), and shows as a [desktop notification](#notifications) when the terminal is in the background.
+- **Other email providers** work as in the desktop app, through the same mail engine (see [Other email providers](#other-email-providers)). Signing in through a provider's own page needs a browser on the same computer.
 - **Drag and drop** reaches the terminal as pasted file paths, which the compose window turns into attachments (see [Attachments](#attachments)).
 - **Hover tooltips** appear in the bottom row rather than over the page, where they would cover the controls around them.
 - **Transparency and animation** are flattened: translucent colors are blended with the page background, and transitions jump to their end.
@@ -384,6 +420,7 @@ The webmail is built a second time for Node.js, and the result is a single Commo
    - downloads and outside links ([`src/cli/links.ts`](../src/cli/links.ts))
    - file inputs, file dialogs and dropped files ([`src/cli/attachments.ts`](../src/cli/attachments.ts)), and `FileReader` ([`src/cli/file-reader.ts`](../src/cli/file-reader.ts))
    - geometry scaled to the virtual pixel grid ([`src/cli/viewport.ts`](../src/cli/viewport.ts))
+   - the mail engine for accounts at other providers ([`src/cli/engine.ts`](../src/cli/engine.ts)): the desktop app's engine as a program of its own ([`src-tauri/engine`](../src-tauri/engine)), started when an account needs it and spoken to over its standard input and output, in the messages the browser extension's engine speaks ([Custom IMAP and SMTP](./custom-imap-smtp-architecture.md#terminal-client))
 
 The application code under `src/` runs as it is; the one addition for the terminal is the compose window's `data-attachment-bytes` attribute, which the attachment size limit reads. Everything specific to the terminal lives in `src/cli/`, and the browser and desktop builds do not include it.
 
@@ -397,11 +434,15 @@ pnpm build:cli                  # cli/dist/forwardemail.cjs
 pnpm cli --demo                 # run the build
 pnpm test:cli                   # build, then run tests/cli
 pnpm build:sea                  # standalone executable for this machine in cli/dist/
+pnpm build:engine               # the mail engine for other providers (needs Rust)
+pnpm test:engine                # its tests, against a mail server on this machine
 ```
+
+A client run from a checkout uses the engine in `src-tauri/engine/target` when it is built, and `FORWARDEMAIL_ENGINE=<path>` names another. `pnpm build:sea` puts the release build of the engine into the executable when there is one.
 
 `CLI_BUILD_DEV=1 pnpm build:cli` builds with `import.meta.env.DEV` set. `FORWARDEMAIL_DEBUG=1` logs console output and focus changes to `forwardemail.log`. `FORWARDEMAIL_DEBUG_DOM=<file>` writes the document's markup to a file every two seconds, which helps when a layout does not match the browser.
 
-The interactive tests in [`tests/cli/cli.e2e.test.js`](../tests/cli/cli.e2e.test.js) run the built client in a real pseudo-terminal (util-linux `script`) and read the screen through a headless xterm.js, as a user's terminal would. They click, type and wait for text on screen. They run on Linux; on other systems only the command-line tests run.
+The interactive tests in [`tests/cli/cli.e2e.test.js`](../tests/cli/cli.e2e.test.js) run the built client in a real pseudo-terminal (util-linux `script`) and read the screen through a headless xterm.js, as a user's terminal would. They click, type and wait for text on screen. They run on Linux; on other systems only the command-line tests run. [`tests/cli/engine.e2e.test.js`](../tests/cli/engine.e2e.test.js) signs in to an IMAP and SMTP server on the same machine through the real engine program, and checks that nothing about that account reaches the Forward Email API; [`tests/cli/engine.test.js`](../tests/cli/engine.test.js) drives the engine through the client's own code on every system. Both need the engine built (`pnpm test:engine` builds it) and are skipped without it, except on CI.
 
 When a component looks wrong in the terminal, fix it in `src/cli/terminal.css`, or in the stylesheet conversion when the cause is general, rather than in the component. That keeps the web and desktop apps unchanged.
 
@@ -412,7 +453,7 @@ The CLI shares the app's version and is released with it: nothing extra to run. 
 For every `v*` tag, [`release.yml`](../.github/workflows/release.yml) calls [`release-cli.yml`](../.github/workflows/release-cli.yml), which:
 
 1. builds and checks the bundle;
-2. builds the six standalone executables on native runners, smoke-tests each one, and uploads them gzipped with provenance attestations;
+2. builds the mail engine and the six standalone executables that carry it on native runners, smoke-tests each one, and uploads both gzipped with provenance attestations (`forwardemail-<system>-<cpu>.gz` and `forwardemail-engine-<system>-<cpu>.gz`; the Linux engines are static musl builds, so one file serves glibc and musl systems);
 3. uploads `install.sh` and `install.ps1`;
 4. publishes the npm package `forwardemail` at the same version, with [provenance](https://docs.npmjs.com/generating-provenance-statements). A prerelease version (`1.2.0-beta.1`) goes to the `next` dist-tag, as np would publish it.
 

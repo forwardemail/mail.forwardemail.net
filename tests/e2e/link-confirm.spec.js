@@ -54,7 +54,7 @@ async function setup(page, { setting, format } = {}) {
           contentType: 'application/json',
           body: JSON.stringify(LINK_BODY),
         })
-      : route.continue(),
+      : route.fallback(),
   );
   // Nothing may go to a link's site: the app only ever hands the address on.
   const contacted = [];

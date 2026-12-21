@@ -3592,7 +3592,8 @@
           "nextTab": "Következő lap",
           "prevTab": "Előző lap",
           "accountN": "Váltás a(z) {n}. fiókra",
-          "tabN": "Váltás a(z) {n}. lapra"
+          "tabN": "Váltás a(z) {n}. lapra",
+          "selectAll": "Összes üzenet bejelölése"
         },
         "categories": {
           "common": "Általános és üzenet",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Rövidítsd le a piszkozatomat",
         "explainSelection": "Magyarázd el a kijelölt szöveget"
       }
+    },
+    "aifix": {
+      "gibberish": "A(z) {model} olyan szöveget írt, amely nem nyelv. Próbálja újra, vagy válasszon másik modellt a Beállítások > AI-asszisztens menüben.",
+      "gibberishLocal": "A(z) {model} olyan szöveget írt, amely nem nyelv. Ez akkor fordul elő, ha a kérés hosszabb annál, amit a modell egyszerre el tud olvasni, vagy meghaladja ennek a modellnek a képességeit. Próbálja újra, kérdezzen kevesebb levélről, adjon a modellnek nagyobb kontextusablakot a kiszolgálóján (Ollama esetén állítsa be az OLLAMA_CONTEXT_LENGTH értékét), vagy válasszon másik modellt a Beállítások > AI-asszisztens menüben."
+    },
+    "qa": {
+      "calendar": {
+        "today": "Ma",
+        "month": "Hónap",
+        "week": "Hét",
+        "day": "Nap",
+        "date": "Dátum",
+        "noEvents": "Nincs esemény",
+        "nextPeriod": "Következő időszak",
+        "previousPeriod": "Előző időszak",
+        "chooseDate": "Dátum választása",
+        "selectView": "Nézet választása",
+        "nextMonth": "Következő hónap",
+        "previousMonth": "Előző hónap",
+        "allDayEvents": "Egész napos és többnapos események",
+        "moreEvents": "még {n} esemény: {date}",
+        "oneMoreEvent": "még 1 esemény: {date}",
+        "event": "esemény",
+        "events": "esemény",
+        "to": "–"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "A más szolgáltatóknál lévő leveleket a levelezőmotor olvassa: egy kis program, amely erről a számítógépről közvetlenül a szolgáltatójához csatlakozik. Ez a példány nem tartalmazza.",
+      "getEngine": "Levelezőmotor beszerzése",
+      "gettingEngine": "Letöltés…",
+      "orRun": "Vagy lépjen ki, és futtassa: {command}",
+      "engineMissing": "A levelezőmotor nincs telepítve. Lépjen ki, és futtassa: forwardemail engine",
+      "engineStopped": "A levelezőmotor leállt. Próbálja újra.",
+      "allowLocal": "A(z) {server} ezen a számítógépen vagy az Ön hálózatán található. Csatlakozik hozzá?",
+      "sessionOnly": "Ezen a számítógépen nincs kulcstartó, amellyel a jelszót le lehetne zárni, ezért ez a fiók csak a kilépésig marad bejelentkezve. A megtartásához kapcsolja be az Alkalmazászárat."
+    },
+    "unified2": {
+      "labelNotInAccount": "Nincs címkézve: {count} olyan fiókban, amelyben nincs „{label}” címke."
     }
   }
 }

@@ -289,7 +289,9 @@ export const Remote = {
       // so callers that expected a body get something useful (e.g. message/rfc822)
       return await response.text();
     } catch (error) {
-      console.error(`Remote.${action} failed:`, error);
+      // A message another device already deleted answers 404: callers drop
+      // the stale row, and it is still in the API error log.
+      if (error?.response?.status !== 404) console.error(`Remote.${action} failed:`, error);
 
       // ky throws HTTPError for non-2xx responses
       // For network errors, error.name will be 'TypeError'

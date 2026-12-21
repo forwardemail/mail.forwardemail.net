@@ -106,6 +106,29 @@ describe('WebSocket Manager – Multi-Account', () => {
       expect(mgr.connectionCount).toBe(2);
     });
 
+    it('opens no connection for the demo account, signed in beside it or alone', () => {
+      Accounts.getAll.mockReturnValue([
+        { email: 'demo@forwardemail.net', aliasAuth: 'demo@forwardemail.net:demo' },
+        { email: 'alice@example.com', aliasAuth: 'alice@example.com:pass1' },
+      ]);
+      Local.get.mockImplementation((key) =>
+        key === 'email'
+          ? 'demo@forwardemail.net'
+          : key === 'alias_auth'
+            ? 'demo@forwardemail.net:demo'
+            : null,
+      );
+
+      mgr = getWebSocketManager();
+      mgr.reconcile();
+
+      expect(createWebSocketClient).toHaveBeenCalledTimes(1);
+      expect(createWebSocketClient).toHaveBeenCalledWith({
+        email: 'alice@example.com',
+        password: 'pass1',
+      });
+    });
+
     it('includes the active account even if not in Accounts list', () => {
       Accounts.getAll.mockReturnValue([]);
       Local.get.mockImplementation((key) => {

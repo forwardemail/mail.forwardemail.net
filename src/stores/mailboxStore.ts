@@ -25,7 +25,13 @@ import { configureMoveUndo, forgetUndo, noteMoved, type UndoBatch } from '../uti
 import { formatFriendlyDate } from '../utils/date';
 import { normalizeMessageForCache, getMessageApiId } from '../utils/sync-helpers';
 import { cacheSentRecipients } from '../utils/contact-cache';
-import { assertAccountScoped } from '../utils/account-scope';
+import {
+  accountOfMessage,
+  assertAccountScoped,
+  normalizeAccount,
+  sameAccount,
+  sameMessage,
+} from '../utils/account-scope';
 import { getSyncSettings } from '../utils/sync-settings';
 import {
   sendSyncRequest,
@@ -47,6 +53,7 @@ import { nextCandidate } from '../svelte/mailbox/utils/mailbox-helpers.js';
 import { selectedConversation } from './mailboxActions';
 import {
   folders,
+  otherAccountFolders,
   selectedFolder,
   expandedFolders,
   folderContextMenu,
@@ -65,6 +72,7 @@ import {
   attachments,
   messageLoading,
   filteredMessages,
+  listOverride,
   setAnsweredFlagHook,
 } from './messageStore';
 import {
@@ -181,7 +189,29 @@ export const __resetUnreadTrackingForTests = () => {
   unreadRefreshTimer = null;
 };
 
-const activeAccountName = () => Local.get('email') || 'default';
+const activeAccountName = (): string => Local.get('email') || 'default';
+const isOnScreen = (account: string) => sameAccount(account, activeAccountName());
+// An account's folders: the sidebar's own for the account on screen, and
+// the ones All inboxes keeps for the others.
+const foldersOf = (account: string) =>
+  (isOnScreen(account) ? get(folders) : get(otherAccountFolders)[normalizeAccount(account)]) || [];
+
+/**
+ * Tells All inboxes that messages of an account changed here, so its rows
+ * follow at once: `removed` ids left the inbox, `rows` are in it with the
+ * fields given (read, starred, moved back), and `reload` asks for its list
+ * again. The account on screen is told too; its rows there come from the
+ * folder's own list only while that list is the whole inbox.
+ */
+const tellUnified = (
+  account: string,
+  change: { removed?: unknown[]; rows?: unknown[]; reload?: boolean },
+) => {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent('fe:account-mail-changed', { detail: { account, ...change } }),
+  );
+};
 
 // The folder a message on screen is in, for noting a read change against it.
 const findMessageFolder = (id: string): string | null => {
@@ -250,6 +280,39 @@ const addPendingDeletes: typeof pendingDeleteTracker.add = (ids, options) => {
   pushOptimisticOverlayAfter(PENDING_DELETE_TTL);
 };
 const filterPendingDeletes = pendingDeleteTracker.filter;
+// The id a message has now, for a row loaded before the server moved it
+// (an IMAP server numbers a moved message anew): a change made to that row
+// has to reach the message where it is.
+const currentId = <T>(id: T): T | string => pendingDeleteTracker.currentId(id);
+/**
+ * The row with the id its message has now. A list shown before the server
+ * answered a move (archive, then delete at once) still carries the old id;
+ * acting on that id left a second copy behind: the row moved again under the
+ * old id, beside the one the server's answer renamed.
+ */
+const withCurrentId = <M extends { id?: unknown }>(msg: M): M => {
+  const id = currentId(msg?.id);
+  if (id === msg?.id) return msg;
+  const ref = parseImapMessageId(String(id));
+  return { ...msg, id, ...(ref ? { uid: ref.uid } : {}) };
+};
+/** Drop the cached copy kept under an id the message no longer has. */
+const forgetStaleRow = async (account: string, staleId: unknown) => {
+  if (staleId == null) return;
+  await db.messages
+    .where('[account+id]')
+    .equals([account, staleId])
+    .delete()
+    .catch(() => {});
+  await db.messageBodies
+    .where('[account+id]')
+    .equals([account, staleId])
+    .delete()
+    .catch(() => {});
+  await searchStore.actions.removeFromIndex([staleId]).catch(() => {});
+};
+/** Test seam: forget the moves and deletes this module is waiting on. */
+export const __resetPendingDeletesForTests = () => pendingDeleteTracker.clear();
 export const getPendingDeleteIds = pendingDeleteTracker.getIds;
 // The server accepted these moves or deletes; their rows stay hidden for the
 // indexing grace window from now, then the tracker lets them go.
@@ -276,9 +339,18 @@ const addPendingFlagMutation: typeof pendingFlagTracker.add = (id, mutation) => 
   // moves with it until the server count includes it.
   if (id && typeof mutation?.is_unread === 'boolean') {
     const folder = findMessageFolder(String(id));
-    if (folder) unreadDeltas.read(activeAccountName(), String(id), folder, mutation.is_unread);
+    if (folder) {
+      unreadDeltas.read(
+        mutation.account || activeAccountName(),
+        String(id),
+        folder,
+        mutation.is_unread,
+      );
+    }
   }
   pendingFlagTracker.add(id, mutation);
+  const { account: owner, ...fields } = mutation || {};
+  tellUnified(owner || activeAccountName(), { rows: [{ id, ...fields }] });
   pushOptimisticOverlay();
   reprojectSearchResults();
 };
@@ -290,11 +362,16 @@ const applyPendingFlagMutations = pendingFlagTracker.apply;
  * this, so a stale copy from one source cannot undo a change another path
  * already hid.
  */
-const projectRows = <M extends object>(rows: M[], folder?: string): M[] =>
+const projectRows = <M extends object>(
+  rows: M[],
+  folder?: string,
+  account: string = activeAccountName(),
+): M[] =>
   applyPendingFlagMutations(
     pendingDeleteTracker.withMovedIn(
       filterPendingDeletes(rows as unknown as Record<string, unknown>[], folder),
       folder,
+      account,
     ),
   ) as unknown as M[];
 
@@ -501,10 +578,14 @@ const createMailboxStore = () => {
 
   // Close the reader and drop selections for messages that no longer exist
   // (deleted or moved by another client).
-  const clearRemovedSelection = (removedIds: Set<string>) => {
+  const clearRemovedSelection = (removedIds: Set<string>, account = activeAccountName()) => {
     if (!removedIds.size) return;
     const isRemoved = (id: unknown) => id != null && removedIds.has(String(id));
-    if (isRemoved(get(selectedMessage)?.id)) selectedMessage.set(null);
+    const open = get(selectedMessage) as { id?: unknown; account?: string } | null;
+    // (a message of another account with the same id stays open)
+    if (isRemoved(open?.id) && sameAccount(accountOfMessage(open), account)) {
+      selectedMessage.set(null);
+    }
     const conversation = get(selectedConversation) as {
       id?: unknown;
       messages?: Array<{ id?: unknown }>;
@@ -1043,6 +1124,9 @@ const createMailboxStore = () => {
   // touching the network. Returns true when the cache had folders. A failed read
   // is only logged: IndexedDB is a cache, and the network fetch can still fill
   // the list.
+  // The account whose folders the `folders` store holds.
+  let foldersOwner = '';
+
   const hydrateFoldersFromCache = async (account = Local.get('email') || 'default') => {
     let cached = [];
     try {
@@ -1058,6 +1142,7 @@ const createMailboxStore = () => {
     if (!cached?.length) return false;
     if ((Local.get('email') || 'default') !== account) return false;
     const mappedCached = buildFolderList(cached);
+    foldersOwner = account;
     folders.set(mappedCached);
     if (!get(selectedFolder)) {
       const inbox = mappedCached.find((f) => f.path?.toUpperCase?.() === 'INBOX');
@@ -1100,6 +1185,7 @@ const createMailboxStore = () => {
       const demoPromise = (async () => {
         const list = await requireMailBackend(Local.get('email') || '').listFolders();
         const mapped = buildFolderList(list, { fetchedAt: Date.now() });
+        foldersOwner = Local.get('email') || 'default';
         folders.set(mapped);
         const currentFolder = get(selectedFolder);
         if ((!currentFolder || currentFolder === '') && mapped.length) {
@@ -1182,6 +1268,7 @@ const createMailboxStore = () => {
           throw new Error('account_switched');
         }
 
+        foldersOwner = account;
         folders.set(mapped);
         unreadDeltas.covered(account, fetchedAt);
         // An account on a custom IMAP server hears about new mail from the
@@ -2889,83 +2976,72 @@ const createMailboxStore = () => {
     }
   };
 
-  const getArchiveFolderPath = () => {
+  // A folder list is replaced, never changed in place, so what was found in
+  // one is kept with it: with thousands of folders these lookups ran over the
+  // whole list several times for every row drawn.
+  const detectedFolders = new WeakMap<object, Map<string, string | undefined>>();
+  const detectFolder = (
+    list: Array<{ path?: string; name?: string; specialUse?: string }>,
+    use: string,
+    names: string[],
+  ): string | undefined => {
+    let found = detectedFolders.get(list);
+    if (!found) {
+      found = new Map();
+      detectedFolders.set(list, found);
+    }
+    if (!found.has(use)) {
+      // Strongest signal: IMAP specialUse flag, then the usual names
+      const match =
+        list.find((f) => f.specialUse === use) ||
+        list.find(
+          (f) =>
+            names.includes((f.path || '').toUpperCase()) ||
+            names.includes((f.name || '').toUpperCase()),
+        );
+      found.set(use, match?.path);
+    }
+    return found.get(use);
+  };
+
+  const getArchiveFolderPath = (currentAcct: string = activeAccountName()) => {
     // Check if user has set an account-specific custom archive folder
-    const currentAcct = Local.get('email') || 'default';
-    const customFolder = getEffectiveSettingValue('archive_folder', { account: currentAcct });
+    const customFolder = getEffectiveSettingValue('archive_folder', {
+      account: currentAcct,
+    }) as string;
 
     if (customFolder) {
       return customFolder;
     }
 
-    // Auto-detect from folder list
-    const list = get(folders) || [];
-
-    // Strongest signal: IMAP specialUse flag
-    const specialUseMatch = list.find((f) => f.specialUse === '\\Archive');
-    if (specialUseMatch) return specialUseMatch.path;
-
-    // Fall back to name-based detection
-    const match = list.find(
-      (f) =>
-        (f.path || '').toUpperCase() === 'ARCHIVE' || (f.name || '').toUpperCase() === 'ARCHIVE',
-    );
-    return match?.path || 'Archive';
+    return detectFolder(foldersOf(currentAcct), '\\Archive', ['ARCHIVE']) || 'Archive';
   };
 
-  const getTrashFolderPath = () => {
+  const getTrashFolderPath = (currentAcct: string = activeAccountName()) => {
     // Check if user has set an account-specific custom trash folder
-    const currentAcct = Local.get('email') || 'default';
-    const customFolder = getEffectiveSettingValue('trash_folder', { account: currentAcct });
+    const customFolder = getEffectiveSettingValue('trash_folder', {
+      account: currentAcct,
+    }) as string;
     if (customFolder) {
       return customFolder;
     }
 
-    // Auto-detect from folder list
-    const list = get(folders) || [];
-
-    // Strongest signal: IMAP specialUse flag
-    const specialUseMatch = list.find((f) => f.specialUse === '\\Trash');
-    if (specialUseMatch) return specialUseMatch.path;
-
-    // Fall back to name-based detection
-    const match = list.find(
-      (f) =>
-        (f.path || '').toUpperCase() === 'TRASH' ||
-        (f.name || '').toUpperCase() === 'TRASH' ||
-        (f.path || '').toUpperCase() === 'DELETED' ||
-        (f.name || '').toUpperCase() === 'DELETED',
-    );
-    return match?.path || 'Trash';
+    return detectFolder(foldersOf(currentAcct), '\\Trash', ['TRASH', 'DELETED']) || 'Trash';
   };
 
-  const getSentFolderPath = () => {
+  const getSentFolderPath = (currentAcct: string = activeAccountName()) => {
     // Check if user has set an account-specific custom sent folder
-    const currentAcct = Local.get('email') || 'default';
-    const customFolder = getEffectiveSettingValue('sent_folder', { account: currentAcct });
+    const customFolder = getEffectiveSettingValue('sent_folder', {
+      account: currentAcct,
+    }) as string;
 
     if (customFolder) {
       return customFolder;
     }
 
-    // Auto-detect from folder list
-    const list = get(folders) || [];
-
-    // Strongest signal: IMAP specialUse flag
-    const specialUseMatch = list.find((f) => f.specialUse === '\\Sent');
-    if (specialUseMatch) return specialUseMatch.path;
-
-    // Fall back to name-based detection
-    const match = list.find(
-      (f) =>
-        (f.path || '').toUpperCase() === 'SENT' ||
-        (f.name || '').toUpperCase() === 'SENT' ||
-        (f.path || '').toUpperCase() === 'SENT MAIL' ||
-        (f.name || '').toUpperCase() === 'SENT MAIL' ||
-        (f.path || '').toUpperCase() === 'SENT ITEMS' ||
-        (f.name || '').toUpperCase() === 'SENT ITEMS',
+    return (
+      detectFolder(foldersOf(currentAcct), '\\Sent', ['SENT', 'SENT MAIL', 'SENT ITEMS']) || 'Sent'
     );
-    return match?.path || 'Sent';
   };
 
   /**
@@ -2976,7 +3052,11 @@ const createMailboxStore = () => {
    * at "[Gmail]/Sent Mail").
    */
   const getKnownSentFolderPath = (account?: string | null): string | null => {
-    if (account && account !== (Local.get('email') || 'default')) return null;
+    const active = Local.get('email') || 'default';
+    if (account && account !== active) return null;
+    // Right after a switch the list on screen is still the last account's:
+    // its "Sent Mail" was asked of a Gmail account, over and over.
+    if (foldersOwner && foldersOwner !== active) return null;
     const path = getSentFolderPath();
     const list = get(folders) || [];
     return list.some((f) => f.path === path) ? path : null;
@@ -3059,22 +3139,7 @@ const createMailboxStore = () => {
       return customFolder;
     }
 
-    // Auto-detect from folder list
-    const list = get(folders) || [];
-
-    // Strongest signal: IMAP specialUse flag
-    const specialUseMatch = list.find((f) => f.specialUse === '\\Drafts');
-    if (specialUseMatch) return specialUseMatch.path;
-
-    // Fall back to name-based detection
-    const match = list.find(
-      (f) =>
-        (f.path || '').toUpperCase() === 'DRAFTS' ||
-        (f.name || '').toUpperCase() === 'DRAFTS' ||
-        (f.path || '').toUpperCase() === 'DRAFT' ||
-        (f.name || '').toUpperCase() === 'DRAFT',
-    );
-    return match?.path || 'Drafts';
+    return detectFolder(get(folders) || [], '\\Drafts', ['DRAFTS', 'DRAFT']) || 'Drafts';
   };
 
   const updateSelectedMessage = (msg) => {
@@ -3083,7 +3148,7 @@ const createMailboxStore = () => {
 
   const archiveMessage = async (msg) => {
     if (!msg?.id) return;
-    const target = getArchiveFolderPath();
+    const target = getArchiveFolderPath(accountOfMessage(msg));
     if (!target) return;
     return moveMessage(msg, target, { stayInFolder: true, demoAction: i18n.t('actions.archive') });
   };
@@ -3091,7 +3156,8 @@ const createMailboxStore = () => {
   const deleteMessage = async (msg, { permanent = false } = {}) => {
     if (!msg?.id) return;
 
-    const trashPath = getTrashFolderPath();
+    const account = accountOfMessage(msg);
+    const trashPath = getTrashFolderPath(account);
     const msgFolder = (msg.folder || '').toUpperCase();
     const trashUpper = (trashPath || '').toUpperCase();
     const isInTrash =
@@ -3111,23 +3177,23 @@ const createMailboxStore = () => {
     }
 
     // Permanent delete, already in trash, or trash folder not found - use DELETE API
-    const apiId = getMessageApiId(msg);
+    const apiId = currentId(getMessageApiId(msg));
     if (!apiId) return;
     if (await demoRefuses((demo) => demo.deleteMessage())) {
       return { success: false, blocked: true };
     }
 
-    const account = Local.get('email') || 'default';
     const recordId = msg.id;
 
     const originalSelected = get(selectedMessage);
 
     // Optimistic remove from store, before any await so the row goes at once
-    messages.update((list) => list.filter((m) => m.id !== msg.id));
-    addPendingDeletes([msg.id]);
+    messages.update((list) => list.filter((m) => !sameMessage(m, msg)));
+    addPendingDeletes([msg.id], { account });
+    tellUnified(account, { removed: [msg.id] });
     reprojectSearchResults();
     noteUnreadMove(account, msg, null);
-    if (originalSelected?.id === msg.id) {
+    if (sameMessage(originalSelected, msg)) {
       selectedMessage.set(null);
     }
 
@@ -3151,7 +3217,8 @@ const createMailboxStore = () => {
         .delete()
         .catch(() => {});
     }
-    await searchStore.actions.removeFromIndex([msg.id]).catch(() => {});
+    // (the search index is the account on screen's)
+    if (isOnScreen(account)) await searchStore.actions.removeFromIndex([msg.id]).catch(() => {});
 
     // Sync to server or queue for later. snapshot is the pre-delete row (not
     // the body — bodies are lazily refetched from the server on open, so
@@ -3198,8 +3265,17 @@ const createMailboxStore = () => {
    */
   const bulkDeleteMessages = async (messagesToDelete, { permanent = false } = {}) => {
     if (!messagesToDelete?.length) return { success: 0, failed: 0 };
+    return perAccount(messagesToDelete, (account, rows) =>
+      deleteInAccount(account, rows, { permanent }),
+    );
+  };
 
-    const trashPath = getTrashFolderPath();
+  const deleteInAccount = async (
+    account: string,
+    messagesToDelete,
+    { permanent = false } = {},
+  ): Promise<BulkResult> => {
+    const trashPath = getTrashFolderPath(account);
     const trashUpper = (trashPath || '').toUpperCase();
     const isTrashFolder = (folder) => {
       const folderUpper = (folder || '').toUpperCase();
@@ -3219,14 +3295,14 @@ const createMailboxStore = () => {
       // Move messages not in trash to trash
       let moveResults = { success: 0, failed: 0 };
       if (notInTrash.length) {
-        moveResults = await bulkMoveMessages(notInTrash, trashPath, {
+        moveResults = await moveInAccount(account, notInTrash, trashPath, {
           demoAction: i18n.t('ui.messages.demo.actions.MessageDelete'),
         });
       }
 
       // Permanently delete messages already in trash
       if (inTrash.length) {
-        const deleteResults = await bulkDeleteMessages(inTrash, { permanent: true });
+        const deleteResults = await deleteInAccount(account, inTrash, { permanent: true });
         return {
           success: moveResults.success + deleteResults.success,
           failed: moveResults.failed + deleteResults.failed,
@@ -3237,7 +3313,6 @@ const createMailboxStore = () => {
     }
 
     // Permanent delete - process with parallel API calls
-    const account = Local.get('email') || 'default';
     const validMessages = messagesToDelete.filter((msg) => msg?.id && getMessageApiId(msg));
 
     if (!validMessages.length) return { success: 0, failed: 0 };
@@ -3249,10 +3324,13 @@ const createMailboxStore = () => {
     // Optimistic UI update - remove all messages at once, before any await,
     // so the rows go the moment the user acts.
     const idsToRemove = new Set(validMessages.map((m) => m.id));
-    messages.update((list) => list.filter((m) => !idsToRemove.has(m.id)));
-    addPendingDeletes([...idsToRemove]);
+    if (isOnScreen(account)) {
+      messages.update((list) => list.filter((m) => !idsToRemove.has(m.id)));
+    }
+    addPendingDeletes([...idsToRemove], { account });
+    tellUnified(account, { removed: [...idsToRemove] });
     reprojectSearchResults();
-    clearRemovedSelection(new Set([...idsToRemove].map(String)));
+    clearRemovedSelection(new Set([...idsToRemove].map(String)), account);
     for (const msg of validMessages) noteUnreadMove(account, msg, null);
 
     // Rows as they are before the delete, so a delete that fails for good can
@@ -3295,7 +3373,7 @@ const createMailboxStore = () => {
       const chunk = validMessages.slice(i, i + CONCURRENCY);
       const chunkResults = await Promise.allSettled(
         chunk.map(async (msg) => {
-          const apiId = getMessageApiId(msg);
+          const apiId = currentId(getMessageApiId(msg));
           await applyIdRemap(
             account,
             await requireMailBackend(account).deleteMessage(apiId, {
@@ -3356,7 +3434,7 @@ const createMailboxStore = () => {
         const keys = deleteIds.map((id) => [account, id]);
         await db.messages.bulkDelete(keys);
         await db.messageBodies.bulkDelete(keys);
-        await searchStore.actions.removeFromIndex(deleteIds);
+        if (isOnScreen(account)) await searchStore.actions.removeFromIndex(deleteIds);
       } catch (err) {
         console.error('bulkDeleteMessages DB cleanup failed', err);
       }
@@ -3381,6 +3459,7 @@ const createMailboxStore = () => {
   const applyIdRemap = async (account: string, remap: IdRemap | void) => {
     const changes = Object.entries(remap || {}).filter(([from, to]) => from && to && from !== to);
     if (!changes.length) return;
+    pendingDeleteTracker.rename(changes);
     for (const [oldId, newId] of changes) {
       const ref = parseImapMessageId(newId);
       const patch = { id: newId, ...(ref ? { uid: ref.uid, folder: ref.folder } : {}) };
@@ -3412,6 +3491,7 @@ const createMailboxStore = () => {
       }
       if (ref) invalidateFolderInMemCache(account, ref.folder);
     }
+    tellUnified(account, { reload: true });
     if ((Local.get('email') || 'default') !== account) return;
     const renamed = new Map(changes);
     const rename = (m) => {
@@ -3446,18 +3526,23 @@ const createMailboxStore = () => {
       offerUndo = true,
     } = {},
   ) => {
+    // (a row shown before an earlier move of it came back: see withCurrentId)
+    const shown = msg;
+    msg = withCurrentId(msg);
+    const staleId = shown !== msg ? shown.id : null;
     const apiId = getMessageApiId(msg);
     if (!apiId) return { success: false };
     const target = targetOverride;
     if (!target || target === msg.folder) return { success: false };
+    const account = accountOfMessage(msg);
 
     // Prevent moving messages out of the active Sent folder (except to Trash)
     if (!allowFromSent) {
-      const sentPath = getSentFolderPath();
+      const sentPath = getSentFolderPath(account);
       const msgFolder = (msg.folder || '').toUpperCase();
       const sentUpper = (sentPath || '').toUpperCase();
       if (sentUpper && msgFolder === sentUpper) {
-        const trashPath = getTrashFolderPath();
+        const trashPath = getTrashFolderPath(account);
         const trashUpper = (trashPath || '').toUpperCase();
         if (target.toUpperCase() !== trashUpper) {
           const toasts = get(toastsRef);
@@ -3471,24 +3556,32 @@ const createMailboxStore = () => {
       return { success: false, blocked: true };
     }
 
-    const account = Local.get('email') || 'default';
     const recordId = msg.id;
     const result = { success: false };
 
-    const originalList = stayInFolder ? get(messages) : null;
+    // (All inboxes is the list on screen while it is open)
+    const originalList = stayInFolder ? get(listOverride) || get(messages) : null;
     const originalSelected = stayInFolder ? get(selectedMessage) : null;
     noteUnreadMove(account, msg, target);
 
     // Optimistic update
     if (stayInFolder) {
-      messages.update((list) => list.filter((m) => m.id !== msg.id));
+      const stale = staleId == null ? null : { ...msg, id: staleId };
+      messages.update((list) => list.filter((m) => !sameMessage(m, msg) && !sameMessage(m, stale)));
       addPendingDeletes([msg.id], {
         sourceFolder: msg.folder,
         targetFolder: target,
         row: { ...msg, folder: target, uid: null },
+        account,
       });
+      tellUnified(
+        account,
+        sameFolderPath(target, 'INBOX')
+          ? { rows: [{ ...msg, folder: target, uid: null }] }
+          : { removed: [msg.id] },
+      );
       reprojectSearchResults();
-      if (originalSelected?.id === msg.id) {
+      if (sameMessage(originalSelected, msg) || sameMessage(originalSelected, stale)) {
         // Apple Mail-style smart direction: if the message below is read
         // and the one above is unread, advance UP instead of down. Without
         // this we always advance down even when the user is reading from
@@ -3540,6 +3633,7 @@ const createMailboxStore = () => {
           updatedAt: Date.now(),
         };
         await db.messages.put(updated);
+        await forgetStaleRow(account, staleId);
         const bodyRecord = await db.messageBodies.get([account, recordId]);
         if (bodyRecord) {
           await db.messageBodies.put({
@@ -3548,11 +3642,11 @@ const createMailboxStore = () => {
             updatedAt: Date.now(),
           });
         }
-        await searchStore.actions.indexMessages([updated]);
+        if (isOnScreen(account)) await searchStore.actions.indexMessages([updated]);
       } catch {
         // IDB update is best-effort
       }
-    } else {
+    } else if (isOnScreen(account)) {
       await searchStore.actions.indexMessages([{ ...msg, folder: target }]).catch(() => {});
     }
 
@@ -3595,7 +3689,8 @@ const createMailboxStore = () => {
     // rather than waiting for the next websocket NEW_MESSAGE tick. Without
     // this users report "new emails don't show up until I click away and
     // back" after a drag-drop. Fire-and-forget: don't block the caller.
-    if (stayInFolder) {
+    // (The list underneath All inboxes is the account on screen's.)
+    if (stayInFolder && isOnScreen(account)) {
       void loadMessages().catch(() => {});
     }
 
@@ -3629,22 +3724,41 @@ const createMailboxStore = () => {
     return requireMailBackend(account).kind === 'imap' ? null : fallback;
   };
 
+  // `target` is a folder path, or a kind of folder ({ role }) for a selection
+  // across accounts: each account's messages go to its own Archive, Trash,
+  // Junk or Inbox.
   const bulkMoveMessages = async (
     messagesToMove,
-    target,
-    { demoAction = i18n.t('actions.move'), offerUndo = true, queueFailed = true } = {},
+    target: string | { role: FolderRole },
+    options: { demoAction?: string; offerUndo?: boolean; queueFailed?: boolean } = {},
   ) => {
     if (!target || !messagesToMove?.length) return { success: 0, failed: 0 };
+    return perAccount(messagesToMove, (account, rows) =>
+      moveInAccount(
+        account,
+        rows,
+        typeof target === 'string' ? target : folderByRole(account, target.role),
+        options,
+      ),
+    );
+  };
 
-    const account = Local.get('email') || 'default';
-    const sentPath = getSentFolderPath();
+  const moveInAccount = async (
+    account: string,
+    messagesToMove,
+    target: string,
+    { demoAction = i18n.t('actions.move'), offerUndo = true, queueFailed = true } = {},
+  ): Promise<BulkResult> => {
+    if (!target || !messagesToMove?.length) return { success: 0, failed: 0 };
+
+    const sentPath = getSentFolderPath(account);
     const sentUpper = (sentPath || '').toUpperCase();
-    const trashPath = getTrashFolderPath();
+    const trashPath = getTrashFolderPath(account);
     const trashUpper = (trashPath || '').toUpperCase();
     const targetUpper = target.toUpperCase();
 
     // Filter out messages that can't be moved (active sent folder unless moving to trash, same folder, no API id)
-    const validMessages = messagesToMove.filter((msg) => {
+    const filtered = messagesToMove.filter((msg) => {
       const msgFolder = (msg.folder || '').toUpperCase();
       if (sentUpper && msgFolder === sentUpper && targetUpper !== trashUpper) {
         return false;
@@ -3654,6 +3768,13 @@ const createMailboxStore = () => {
       return true;
     });
 
+    // (old ids of rows shown before an earlier move came back, by current id)
+    const staleIds = new Map<string, unknown>();
+    const validMessages = filtered.map((msg) => {
+      const current = withCurrentId(msg);
+      if (current !== msg) staleIds.set(String(current.id), msg.id);
+      return current;
+    });
     if (!validMessages.length) return { success: 0, failed: 0 };
 
     if (
@@ -3665,8 +3786,10 @@ const createMailboxStore = () => {
     }
 
     // Optimistic UI update - remove all messages at once
-    const idsToRemove = new Set(validMessages.map((m) => m.id));
-    messages.update((list) => list.filter((m) => !idsToRemove.has(m.id)));
+    const idsToRemove = new Set([...validMessages.map((m) => m.id), ...staleIds.values()]);
+    if (isOnScreen(account)) {
+      messages.update((list) => list.filter((m) => !idsToRemove.has(m.id)));
+    }
     // Per message: a selection can span folders (search results), and each
     // row is hidden only in the folder it left.
     for (const msg of validMessages) {
@@ -3674,10 +3797,17 @@ const createMailboxStore = () => {
         sourceFolder: msg.folder,
         targetFolder: target,
         row: { ...msg, folder: target, uid: null },
+        account,
       });
     }
+    tellUnified(
+      account,
+      sameFolderPath(target, 'INBOX')
+        ? { rows: validMessages.map((msg) => ({ ...msg, folder: target, uid: null })) }
+        : { removed: [...idsToRemove] },
+    );
     reprojectSearchResults();
-    clearRemovedSelection(new Set([...idsToRemove].map(String)));
+    clearRemovedSelection(new Set([...idsToRemove].map(String)), account);
     for (const msg of validMessages) noteUnreadMove(account, msg, target);
 
     // Invalidate in-memory folder cache so stale entries don't reappear on refresh
@@ -3716,8 +3846,12 @@ const createMailboxStore = () => {
       const chunk = validMessages.slice(i, i + CONCURRENCY);
       const chunkResults = await Promise.allSettled(
         chunk.map(async (msg) => {
-          const apiId = getMessageApiId(msg);
-          remaps.push(await requireMailBackend(account).moveMessage(apiId, target));
+          const apiId = currentId(getMessageApiId(msg));
+          const remap = await requireMailBackend(account).moveMessage(apiId, target);
+          // Known at once: the cached rows are renamed below, after the batch,
+          // and a change made meanwhile has to find the message.
+          pendingDeleteTracker.rename(Object.entries(remap || {}));
+          remaps.push(remap);
           return msg;
         }),
       );
@@ -3793,9 +3927,10 @@ const createMailboxStore = () => {
         if (bodyUpdates.length) {
           await db.messageBodies.bulkPut(bodyUpdates);
         }
+        for (const staleId of staleIds.values()) await forgetStaleRow(account, staleId);
 
         // Batch index for search
-        await searchStore.actions.indexMessages(messageUpdates);
+        if (isOnScreen(account)) await searchStore.actions.indexMessages(messageUpdates);
       } catch (err) {
         console.error('bulkMoveMessages DB update failed', err);
       }
@@ -3835,18 +3970,28 @@ const createMailboxStore = () => {
     return { success, failed };
   };
 
+  // A move can be undone in the account on screen, and in every account
+  // while All inboxes is the list on screen.
+  const canChangeNow = (account: string) => isOnScreen(account) || get(listOverride) !== null;
+
   // Undo of a move (utils/undo-move.ts): the messages go back to the folder
   // each came from, by the same path as any other move.
   const restoreMoved = async (batch: UndoBatch) => {
     const toasts = get(toastsRef);
-    if ((Local.get('email') || 'default') !== batch.account) {
+    if (!canChangeNow(batch.account)) {
       toasts?.show?.(i18n.t('ui.messages.mailboxStore.switchBackToUndo'), 'info');
       return false;
     }
     const byFolder = new Map<string, Record<string, unknown>[]>();
     for (const item of batch.items) {
       const rows = byFolder.get(item.from) || [];
-      rows.push({ ...item.message, id: item.id, folder: batch.to, uid: null });
+      rows.push({
+        ...item.message,
+        id: item.id,
+        folder: batch.to,
+        uid: null,
+        account: batch.account,
+      });
       byFolder.set(item.from, rows);
     }
     let restored = 0;
@@ -3860,7 +4005,7 @@ const createMailboxStore = () => {
       restored += result.success || 0;
       failed += result.failed || 0;
     }
-    if (restored) await loadMessages().catch(() => {});
+    if (restored && isOnScreen(batch.account)) await loadMessages().catch(() => {});
     if (failed) {
       toasts?.show?.(
         restored
@@ -3892,6 +4037,7 @@ const createMailboxStore = () => {
             dismiss: (id) => toasts.dismiss?.(id),
             restore: restoreMoved,
             currentAccount: () => Local.get('email') || 'default',
+            reaches: canChangeNow,
             tell: (message) => {
               toasts.show?.(message, 'info', { duration: 5000 });
             },
@@ -3916,6 +4062,8 @@ const createMailboxStore = () => {
     if (!type || !payload) return;
 
     const account = payload.account || Local.get('email') || 'default';
+    // All inboxes reads the account's rows again once they are put back.
+    setTimeout(() => tellUnified(account, { reload: true }), 1500);
     const id = payload.internalId ?? payload.messageId;
     if (id == null) return;
     const subjectLabel = payload.subject
@@ -4434,16 +4582,61 @@ const createMailboxStore = () => {
   /**
    * Get the spam/junk folder path
    */
-  const getSpamFolderPath = () => {
+  const getSpamFolderPath = (currentAcct: string = activeAccountName()) => {
     // Check if user has set an account-specific custom junk folder
-    const currentAcct = Local.get('email') || 'default';
-    const customFolder = getEffectiveSettingValue('junk_folder', { account: currentAcct });
+    const customFolder = getEffectiveSettingValue('junk_folder', {
+      account: currentAcct,
+    }) as string;
     if (customFolder) {
       return customFolder;
     }
 
-    return detectJunkFolder(get(folders) || []);
+    const list = foldersOf(currentAcct);
+    let found = detectedFolders.get(list);
+    if (!found) {
+      found = new Map();
+      detectedFolders.set(list, found);
+    }
+    if (!found.has('\\Junk')) found.set('\\Junk', detectJunkFolder(list) ?? undefined);
+    return found.get('\\Junk') ?? null;
   };
+
+  /**
+   * A selection in All inboxes can span accounts. Each account's messages
+   * are changed through its own backend, the accounts side by side, and the
+   * counts are added up.
+   */
+  type BulkResult = { success: number; failed: number; blocked?: boolean };
+  const perAccount = async <M extends { account?: string | null }>(
+    list: M[],
+    run: (account: string, rows: M[]) => Promise<BulkResult>,
+  ): Promise<BulkResult> => {
+    const groups = new Map<string, M[]>();
+    for (const msg of list) {
+      const account = accountOfMessage(msg);
+      groups.set(account, [...(groups.get(account) || []), msg]);
+    }
+    const results = await Promise.all([...groups].map(([account, rows]) => run(account, rows)));
+    return results.reduce(
+      (sum, result) => ({
+        success: sum.success + (result?.success || 0),
+        failed: sum.failed + (result?.failed || 0),
+        ...(sum.blocked || result?.blocked ? { blocked: true } : {}),
+      }),
+      { success: 0, failed: 0 },
+    );
+  };
+
+  /** Where a kind of folder is in an account: its own Archive, Trash or Junk. */
+  type FolderRole = 'archive' | 'trash' | 'spam' | 'inbox';
+  const folderByRole = (account: string, role: FolderRole): string =>
+    role === 'archive'
+      ? getArchiveFolderPath(account)
+      : role === 'trash'
+        ? getTrashFolderPath(account)
+        : role === 'spam'
+          ? getSpamFolderPath(account)
+          : 'INBOX';
 
   /**
    * Empty a folder by permanently deleting all messages
@@ -4764,6 +4957,10 @@ const createMailboxStore = () => {
       refreshSearch,
       addPendingFlagMutation,
       addPendingDeletes,
+      confirmFlagMutations,
+      folderByRole,
+      // Messages found to be gone from an account's server (All inboxes follows)
+      noteRemoved: (account: string, ids: unknown[]) => tellUnified(account, { removed: ids }),
       projectRows,
       revertFailedMutation,
       applyIdRemap,

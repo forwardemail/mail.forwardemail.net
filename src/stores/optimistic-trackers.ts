@@ -39,6 +39,8 @@ export interface PendingFlagMutation {
   is_starred?: boolean;
   is_answered?: boolean;
   labels?: string[];
+  /** The account the message is in, when the caller named it. */
+  account?: string;
 }
 
 /**
@@ -62,7 +64,18 @@ interface PendingDelete {
   row?: Record<string, unknown>;
   /** When the server accepted the change; the grace window counts from here. */
   settledAt?: number;
+  /** The account the message is in, when the caller named it. */
+  account?: string;
 }
+
+// Two accounts can hold a message with the same id (All inboxes lists both).
+// A change that names its account leaves a row stamped with another alone.
+const otherAccount = (mine: unknown, theirs: unknown) =>
+  typeof mine === 'string' &&
+  typeof theirs === 'string' &&
+  mine !== '' &&
+  theirs !== '' &&
+  mine.toLowerCase() !== theirs.toLowerCase();
 
 const rowTime = (row: Record<string, unknown>) =>
   Number(row.dateMs ?? (typeof row.date === 'number' ? row.date : Date.parse(String(row.date))));
@@ -87,19 +100,25 @@ export function createPendingDeleteTracker({
   settleGrace = PENDING_DELETE_SETTLE_GRACE,
 }: DeleteTrackerOptions = {}) {
   const pending: Map<string, PendingDelete> = new Map();
+  // New ids the server gave moved messages, kept as long as their entries.
+  const renamed: Map<string, string> = new Map();
 
   const prune = () => {
     const t = now();
     for (const [id, entry] of pending) {
       const expired =
         entry.settledAt !== undefined ? t - entry.settledAt > settleGrace : t - entry.ts > ttl;
-      if (expired) pending.delete(id);
+      if (expired) {
+        pending.delete(id);
+        renamed.delete(id);
+      }
     }
   };
 
   // A row is hidden when it is the stale copy in the folder the message left.
   // The moved copy in the target folder (the same id, as moves keep it) shows.
   const hides = (entry: PendingDelete, row: Record<string, unknown>, listFolder?: string) => {
+    if (otherAccount(entry.account, row.account)) return false;
     if (!entry.sourceFolder) return true;
     const rowFolder = (row.folder as string) || listFolder;
     if (!rowFolder) return true;
@@ -113,7 +132,13 @@ export function createPendingDeleteTracker({
         sourceFolder,
         targetFolder,
         row,
-      }: { sourceFolder?: string; targetFolder?: string; row?: Record<string, unknown> } = {},
+        account,
+      }: {
+        sourceFolder?: string;
+        targetFolder?: string;
+        row?: Record<string, unknown>;
+        account?: string;
+      } = {},
     ) {
       const t = now();
       for (const id of ids) {
@@ -122,6 +147,7 @@ export function createPendingDeleteTracker({
           ts: t,
           ...(sourceFolder ? { sourceFolder } : {}),
           ...(targetFolder && row ? { targetFolder, row } : {}),
+          ...(account ? { account } : {}),
         });
       }
     },
@@ -132,13 +158,21 @@ export function createPendingDeleteTracker({
      * cache and then vanished when the network list arrived. A row older than
      * everything in the list belongs on a later page and is left out.
      */
-    withMovedIn<M extends Record<string, unknown>>(msgs: M[], folder?: string): M[] {
+    withMovedIn<M extends Record<string, unknown>>(
+      msgs: M[],
+      folder?: string,
+      account?: string,
+    ): M[] {
       if (!folder || !pending.size) return msgs;
       prune();
       const present = new Set(msgs.map((m) => m.id));
       const incoming: Record<string, unknown>[] = [];
       for (const [id, entry] of pending) {
-        if (!entry.row || !sameFolder(entry.targetFolder, folder) || present.has(id)) continue;
+        if (!entry.row || !sameFolder(entry.targetFolder, folder)) continue;
+        // (on an IMAP server the moved copy has a new id: rename())
+        if (present.has(id) || present.has(entry.row.id)) continue;
+        // (a move made in another account is not this list's)
+        if (otherAccount(entry.account, account)) continue;
         incoming.push(entry.row);
       }
       if (!incoming.length) return msgs;
@@ -157,6 +191,37 @@ export function createPendingDeleteTracker({
         else next.splice(at, 0, row);
       }
       return next as M[];
+    },
+    /**
+     * The server gave moved messages new ids (an IMAP server numbers a
+     * message anew in each folder). The row shown in the target folder takes
+     * the new id, so it is not shown a second time once that folder's list
+     * has the message under it. The entry stays under the old id, which is
+     * what the source folder's stale copies carry.
+     */
+    rename(changes: Array<[string, string]>) {
+      for (const [from, to] of changes) {
+        if (!from || !to || from === to) continue;
+        const entry = pending.get(from);
+        if (!entry) continue;
+        renamed.set(from, to);
+        if (entry.row) entry.row = { ...entry.row, id: to };
+      }
+    },
+    /**
+     * The id a moved message has now. A list loaded before the move came
+     * back still names it by the old one, and a change made to that row
+     * (delete it right after archiving it) has to reach the message where
+     * it is, not miss it in the folder it left. Other ids come back as given.
+     */
+    currentId<T>(id: T): T | string {
+      if (id == null || id === '') return id;
+      prune();
+      let current = String(id);
+      for (let hops = 0; hops < 8 && renamed.has(current); hops += 1) {
+        current = renamed.get(current)!;
+      }
+      return current === String(id) ? id : current;
     },
     /** The server accepted the change for these ids; start their grace window. */
     settle(ids: string[]) {
@@ -193,9 +258,11 @@ export function createPendingDeleteTracker({
     // caller is about to restore the pre-mutation state instead.
     cancel(id: string) {
       pending.delete(id);
+      renamed.delete(id);
     },
     clear() {
       pending.clear();
+      renamed.clear();
     },
   };
 }
@@ -232,8 +299,8 @@ export function createPendingFlagTracker({
       if (!pending.size) return msgs;
       return msgs.map((msg) => {
         const p = pending.get(msg.id as string);
-        if (!p) return msg;
-        const { ts: _ts, ...overrides } = p;
+        if (!p || otherAccount(p.account, msg.account)) return msg;
+        const { ts: _ts, account: _account, ...overrides } = p;
         return { ...msg, ...overrides };
       });
     },
@@ -243,7 +310,7 @@ export function createPendingFlagTracker({
       for (const msg of serverMsgs) {
         const id = msg.id as string;
         const p = pending.get(id);
-        if (!p) continue;
+        if (!p || otherAccount(p.account, msg.account)) continue;
         const checks: boolean[] = [];
         if (p.is_unread !== undefined) checks.push(msg.is_unread === p.is_unread);
         if (p.is_starred !== undefined) checks.push(msg.is_starred === p.is_starred);
@@ -266,7 +333,7 @@ export function createPendingFlagTracker({
     snapshot(): Record<string, Omit<PendingFlagMutation, 'ts'>> {
       prune();
       const out: Record<string, Omit<PendingFlagMutation, 'ts'>> = {};
-      for (const [id, { ts: _ts, ...mutation }] of pending) out[id] = mutation;
+      for (const [id, { ts: _ts, account: _account, ...mutation }] of pending) out[id] = mutation;
       return out;
     },
     clear() {

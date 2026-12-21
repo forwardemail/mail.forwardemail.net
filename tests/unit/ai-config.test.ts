@@ -113,6 +113,7 @@ describe('what is stored for an account', () => {
       model: 'test-model',
       temperature: 0.2,
       maxTokens: 512,
+      provider: 'openai',
     });
     // Another account has none of it.
     expect(loadAiConfig(GRACE)).toEqual(DEFAULT_AI_CONFIG);

@@ -1,13 +1,16 @@
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { installEnvironment, type ImageMode } from './environment';
 import { installDevHooks } from './dev';
+import { MailEngine, findEngine, installEngine, keyForStorage, terminalEngine } from './engine';
 import { redirectConsole } from './logging';
 import { installFocus } from './focus';
 import { installHints } from './hints';
 import { createSystemNotifier } from './notifications';
 import { getPageMarkup, injectStyles } from './page';
+import { seal, unseal } from './storage';
 import { checkForTerminalUpdate, isStandaloneBinary } from './update';
 
 export interface StartOptions {
@@ -86,6 +89,8 @@ const ORIGIN = 'https://mail.forwardemail.net';
 interface Resume {
   url: string;
   session: string | null;
+  /** What the session file is sealed with (storage.ts), for this one start. */
+  key?: string;
 }
 
 function readResume(dataDir: string): { url?: string; sessionState?: Record<string, string> } {
@@ -105,7 +110,10 @@ function readResume(dataDir: string): { url?: string; sessionState?: Record<stri
         : null;
     if (session) {
       try {
-        sessionState = JSON.parse(fs.readFileSync(session, 'utf8'));
+        const text = fs.readFileSync(session, 'utf8');
+        sessionState = JSON.parse(
+          resume.key ? unseal(text, Buffer.from(resume.key, 'base64')) : text,
+        );
       } finally {
         fs.rmSync(session, { force: true });
       }
@@ -148,6 +156,18 @@ export async function startApp({
   // the app it is offline or back online, which a GitHub request must not.
   const nodeFetch = globalThis.fetch;
   const resume = readResume(dataDir);
+  // The mail engine for accounts at other providers, started when one is
+  // used. A storage file sealed for such an account is opened with the key
+  // the engine reads from the system's keychain (engine.ts).
+  const engine = new MailEngine({
+    dataDir,
+    find: () => findEngine(dataDir, version)?.program ?? null,
+  });
+  const fetchEngine = () => installEngine({ dataDir, version, fetchImpl: nodeFetch });
+  const storageKey = await keyForStorage(path.join(dataDir, 'local-storage.json'), engine);
+  // An engine kept from before an update of the client: the one for this
+  // version is fetched for the next start.
+  if (findEngine(dataDir, version)?.outdated) fetchEngine().catch(() => {});
 
   let restarting = false;
   // A page load: the app starts over at `url` in a fresh process, keeping
@@ -163,7 +183,11 @@ export async function startApp({
     }
     const session = path.join(dataDir, `session-${process.pid}.json`);
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(session, JSON.stringify(state), { mode: 0o600 });
+    // An account signed in for this session only is in there with its
+    // password, so the file is sealed with a key that only the new instance
+    // is given, and that instance removes the file once it has read it.
+    const key = randomBytes(32);
+    fs.writeFileSync(session, seal(JSON.stringify(state), key), { mode: 0o600 });
     env.localStorage.flush();
     await env.term.dispose();
 
@@ -172,7 +196,10 @@ export async function startApp({
     );
     const child = spawn(process.execPath, args, {
       stdio: 'inherit',
-      env: { ...process.env, [RESUME_VARIABLE]: JSON.stringify({ url, session }) },
+      env: {
+        ...process.env,
+        [RESUME_VARIABLE]: JSON.stringify({ url, session, key: key.toString('base64') }),
+      },
     });
     // The new instance owns the terminal; this one only waits for it.
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => {});
@@ -189,6 +216,7 @@ export async function startApp({
     reload: (url) => void restart(url),
     notifier: notifications ? createSystemNotifier({ dataDir, version }) : null,
     images,
+    storageKey,
   });
   injectStyles(env.document, dataDir);
   // A closed terminal window: the next screen write fails with EIO (or
@@ -205,6 +233,15 @@ export async function startApp({
   // Plain text by default for reading and writing (stores/settingsRegistry.ts),
   // and no web updater (main.ts): this client updates through update.ts.
   (globalThis as Record<string, unknown>).__FORWARDEMAIL_TERMINAL__ = true;
+  // Accounts at other providers reach their servers through this
+  // (src/backends/engine-bridge.ts).
+  (globalThis as Record<string, unknown>).__forwardemailEngine = terminalEngine({
+    engine,
+    confirm: (message) =>
+      Boolean((env.window as unknown as { confirm(text: string): boolean }).confirm(message)),
+    install: fetchEngine,
+    storage: env.localStorage,
+  });
   // Settings' "Check for Updates" asks this instead of the web updater, which
   // could only reload the same code while announcing the new version.
   (globalThis as Record<string, unknown>).__forwardemailCheckForUpdates = () =>

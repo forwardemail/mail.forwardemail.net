@@ -123,15 +123,6 @@
   z-index: 2;
 }
 
-/* All inboxes lies over the list (UnifiedInbox.svelte). What is under it is
- * out of the tab order and the accessibility tree, and keeps its scroll.
- * content-visibility also skips its layout and painting while it is covered:
- * the list keeps updating underneath, and was redrawn for nobody. */
-.fe-messages[data-unified] > :not(.fe-unified) {
-  visibility: hidden;
-  content-visibility: hidden;
-}
-
 .fe-reader {
   overflow-y: auto;
   overflow-x: hidden;
@@ -618,4 +609,28 @@ body.light-mode .fe-reader {
  */
 [data-conversation-row][data-unread='true']::before {
   background: var(--state-unread);
+}
+
+/* All inboxes: the account a row belongs to, in the colour and letters the
+ * account rail gives it. */
+.fe-row-account {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+/* Card rows: the checkbox shows only in selection mode (data-selecting on the
+ * list), set once on the list rather than on every row. */
+.fe-message-list-wrapper:not([data-selecting]) [data-slot='checkbox'].fe-select-box {
+  display: none;
 }

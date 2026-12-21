@@ -3592,7 +3592,8 @@
           "nextTab": "Next tab",
           "prevTab": "Previous tab",
           "accountN": "Switch to account {n}",
-          "tabN": "Switch to tab {n}"
+          "tabN": "Switch to tab {n}",
+          "selectAll": "Check all messages"
         },
         "categories": {
           "common": "Common & Message",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Make my draft shorter",
         "explainSelection": "Explain the selected text"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} wrote text that is not language. Try again, or choose another model in Settings > AI Assistant.",
+      "gibberishLocal": "{model} wrote text that is not language. This happens when a request is more than the model can read at once, or more than this model can handle. Try again, ask about less mail, give the model a larger context window on its server (for Ollama, set OLLAMA_CONTEXT_LENGTH), or choose another model in Settings > AI Assistant."
+    },
+    "qa": {
+      "calendar": {
+        "today": "Today",
+        "month": "Month",
+        "week": "Week",
+        "day": "Day",
+        "date": "Date",
+        "noEvents": "No events",
+        "nextPeriod": "Next period",
+        "previousPeriod": "Previous period",
+        "chooseDate": "Choose date",
+        "selectView": "Select view",
+        "nextMonth": "Next month",
+        "previousMonth": "Previous month",
+        "allDayEvents": "All-day and multi-day events",
+        "moreEvents": "{n} more events on {date}",
+        "oneMoreEvent": "1 more event on {date}",
+        "event": "event",
+        "events": "events",
+        "to": "to"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "Mail at other providers is read by the mail engine, a small program that connects from this computer straight to your provider. This copy came without it.",
+      "getEngine": "Get the mail engine",
+      "gettingEngine": "Downloading…",
+      "orRun": "Or quit and run: {command}",
+      "engineMissing": "The mail engine is not installed. Quit and run: forwardemail engine",
+      "engineStopped": "The mail engine stopped. Try again.",
+      "allowLocal": "{server} is on this computer or your network. Connect to it?",
+      "sessionOnly": "This computer has no keychain to seal the password with, so this account stays signed in until you quit. Turn on App Lock to keep it."
+    },
+    "unified2": {
+      "labelNotInAccount": "Not labelled: {count} in accounts that have no “{label}” label."
     }
   }
 }

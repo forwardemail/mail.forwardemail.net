@@ -3592,7 +3592,8 @@
           "nextTab": "Scheda successiva",
           "prevTab": "Scheda precedente",
           "accountN": "Passa all'account {n}",
-          "tabN": "Passa alla scheda {n}"
+          "tabN": "Passa alla scheda {n}",
+          "selectAll": "Spunta tutti i messaggi"
         },
         "categories": {
           "common": "Generali e messaggi",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Accorcia la mia bozza",
         "explainSelection": "Spiega il testo selezionato"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} ha scritto un testo che non è linguaggio. Riprova o scegli un altro modello in Impostazioni > Assistente IA.",
+      "gibberishLocal": "{model} ha scritto un testo che non è linguaggio. Succede quando una richiesta è più lunga di quanto il modello possa leggere in una volta, o è troppo per questo modello. Riprova, chiedi di meno posta, dai al modello una finestra di contesto più grande sul suo server (per Ollama imposta OLLAMA_CONTEXT_LENGTH) o scegli un altro modello in Impostazioni > Assistente IA."
+    },
+    "qa": {
+      "calendar": {
+        "today": "Oggi",
+        "month": "Mese",
+        "week": "Settimana",
+        "day": "Giorno",
+        "date": "Data",
+        "noEvents": "Nessun evento",
+        "nextPeriod": "Periodo successivo",
+        "previousPeriod": "Periodo precedente",
+        "chooseDate": "Scegli una data",
+        "selectView": "Scegli la vista",
+        "nextMonth": "Mese successivo",
+        "previousMonth": "Mese precedente",
+        "allDayEvents": "Eventi di un giorno intero e di più giorni",
+        "moreEvents": "Altri {n} eventi il {date}",
+        "oneMoreEvent": "Un altro evento il {date}",
+        "event": "evento",
+        "events": "eventi",
+        "to": "a"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "La posta degli altri provider viene letta dal motore di posta, un piccolo programma che si collega da questo computer direttamente al tuo provider. Questa copia non lo include.",
+      "getEngine": "Ottieni il motore di posta",
+      "gettingEngine": "Download in corso…",
+      "orRun": "Oppure esci ed esegui: {command}",
+      "engineMissing": "Il motore di posta non è installato. Esci ed esegui: forwardemail engine",
+      "engineStopped": "Il motore di posta si è arrestato. Riprova.",
+      "allowLocal": "{server} si trova su questo computer o nella tua rete. Connettersi?",
+      "sessionOnly": "Questo computer non ha un portachiavi con cui sigillare la password, quindi l'account resta connesso solo finché non esci. Attiva il Blocco dell'app per conservarlo."
+    },
+    "unified2": {
+      "labelNotInAccount": "Senza etichetta: {count} negli account che non hanno l’etichetta «{label}»."
     }
   }
 }

@@ -3592,7 +3592,8 @@
           "nextTab": "Następna karta",
           "prevTab": "Poprzednia karta",
           "accountN": "Przełącz na konto {n}",
-          "tabN": "Przełącz na kartę {n}"
+          "tabN": "Przełącz na kartę {n}",
+          "selectAll": "Zaznacz wszystkie wiadomości"
         },
         "categories": {
           "common": "Ogólne i wiadomości",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Skróć moją wersję roboczą",
         "explainSelection": "Wyjaśnij zaznaczony tekst"
       }
+    },
+    "aifix": {
+      "gibberish": "Model {model} napisał tekst, który nie jest językiem. Spróbuj ponownie lub wybierz inny model w Ustawienia > Asystent AI.",
+      "gibberishLocal": "Model {model} napisał tekst, który nie jest językiem. Dzieje się tak, gdy żądanie jest dłuższe, niż model potrafi przeczytać naraz, albo przerasta ten model. Spróbuj ponownie, zapytaj o mniejszą liczbę wiadomości, daj modelowi większe okno kontekstu na jego serwerze (w Ollama ustaw OLLAMA_CONTEXT_LENGTH) lub wybierz inny model w Ustawienia > Asystent AI."
+    },
+    "qa": {
+      "calendar": {
+        "today": "Dziś",
+        "month": "Miesiąc",
+        "week": "Tydzień",
+        "day": "Dzień",
+        "date": "Data",
+        "noEvents": "Brak wydarzeń",
+        "nextPeriod": "Następny okres",
+        "previousPeriod": "Poprzedni okres",
+        "chooseDate": "Wybierz datę",
+        "selectView": "Wybierz widok",
+        "nextMonth": "Następny miesiąc",
+        "previousMonth": "Poprzedni miesiąc",
+        "allDayEvents": "Wydarzenia całodniowe i wielodniowe",
+        "moreEvents": "{n} więcej wydarzeń w dniu {date}",
+        "oneMoreEvent": "1 wydarzenie więcej w dniu {date}",
+        "event": "wydarzenie",
+        "events": "wydarzenia",
+        "to": "do"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "Pocztę u innych dostawców odczytuje silnik poczty, mały program, który łączy się z tego komputera bezpośrednio z Twoim dostawcą. Ta kopia go nie zawiera.",
+      "getEngine": "Pobierz silnik poczty",
+      "gettingEngine": "Pobieranie…",
+      "orRun": "Albo zakończ i uruchom: {command}",
+      "engineMissing": "Silnik poczty nie jest zainstalowany. Zakończ i uruchom: forwardemail engine",
+      "engineStopped": "Silnik poczty zatrzymał się. Spróbuj ponownie.",
+      "allowLocal": "{server} znajduje się na tym komputerze lub w Twojej sieci. Połączyć się z nim?",
+      "sessionOnly": "Ten komputer nie ma pęku kluczy, którym można zapieczętować hasło, więc to konto pozostanie zalogowane tylko do zakończenia pracy. Włącz Blokadę aplikacji, aby je zachować."
+    },
+    "unified2": {
+      "labelNotInAccount": "Bez etykiety: {count} na kontach bez etykiety „{label}”."
     }
   }
 }

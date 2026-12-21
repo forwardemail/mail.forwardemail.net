@@ -5,15 +5,14 @@
  * rows are read from its own cache partition and refreshed through its own
  * backend, so an account on a custom server is only ever asked for by its own
  * IMAP engine and nothing here is written anywhere. Every row keeps the
- * account it came from, and opening one hands that account and the message's
- * id to the same code a tapped notification uses, which switches to the
- * account before it opens the message. Read, star, archive, delete, move and
- * reply then run in that account's mailbox as they always have.
+ * account it came from. The account on screen stays as it is: a message is
+ * opened, read, starred, archived, deleted, moved and answered through the
+ * backend of the account its row names (accountOfMessage).
  *
  * This file is the logic without the stores: which accounts are included,
- * how one account's rows are put together, how the accounts are merged, and
- * the two calls that leave the list (a page from a backend, a message to
- * open). src/stores/unifiedInbox.ts wires it to the app.
+ * how one account's rows are put together, how the accounts are merged, how
+ * a change made here is laid over them, and the call that leaves the list
+ * (a page from a backend). src/stores/unifiedInbox.ts wires it to the app.
  */
 import { normalizeAccount, sameAccount } from './account-scope';
 import { normalizeSortDate } from './message-sort';
@@ -153,24 +152,81 @@ export function accountInboxRows(
 }
 
 /**
- * Rows newest first, each row's date worked out once. A comparator that
- * parsed the date on every comparison made a Date per call, twice per
- * comparison, and the list is sorted again on every change to the mailbox.
+ * An account's rows after a change made here. `removed` ids are gone (the
+ * message was archived, deleted or moved away). Each of `rows` is laid over
+ * the row with its id: the fields given replace the row's (read, starred).
+ * With `add`, one given whole that is not listed is put in (a move undone
+ * brings the message back). The same array when nothing changed.
  */
-function newestFirst(rows: UnifiedRow[], tiebreak = false): UnifiedRow[] {
-  const dated = rows.map((row) => ({
-    row,
-    at: dateOf(row),
-    account: tiebreak ? normalizeAccount(row.account) : '',
-    id: tiebreak ? String(row.id) : '',
-  }));
-  dated.sort(
-    (a, b) =>
-      b.at - a.at ||
-      (a.account < b.account ? -1 : a.account > b.account ? 1 : 0) ||
-      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-  );
+export function changeAccountRows(
+  rows: UnifiedRow[],
+  account: string,
+  { removed = [], rows: changed = [] }: { removed?: unknown[]; rows?: UnifiedRow[] },
+  { add = false }: { add?: boolean } = {},
+): UnifiedRow[] {
+  const gone = new Set(removed.map(String));
+  const fields = new Map(changed.map((row) => [String(row.id), row]));
+  let touched = false;
+  const next: UnifiedRow[] = [];
+  for (const row of rows) {
+    const id = String(row.id);
+    if (gone.has(id)) {
+      touched = true;
+      continue;
+    }
+    const change = fields.get(id);
+    fields.delete(id);
+    if (change && Object.keys(change).some((key) => change[key] !== row[key])) {
+      touched = true;
+      next.push({ ...row, ...change, account: row.account });
+    } else {
+      next.push(row);
+    }
+  }
+  if (add) {
+    for (const row of fields.values()) {
+      // Only a whole row of this inbox: one that names its date.
+      if (row.date == null && row.dateMs == null) continue;
+      if (!sameFolderPath(row.folder, UNIFIED_FOLDER)) continue;
+      touched = true;
+      next.push({ ...row, account });
+    }
+  }
+  return touched ? next : rows;
+}
+
+/**
+ * One account's rows newest first, each row's date worked out once. A
+ * comparator that parsed the date on every comparison made a Date per call,
+ * twice per comparison, and the list is put together again on every change
+ * to the account. Rows of the same instant are in the order of their ids.
+ */
+function newestFirst(rows: UnifiedRow[]): UnifiedRow[] {
+  const dated = rows.map((row) => ({ row, at: dateOf(row), id: String(row.id) }));
+  dated.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return dated.map((entry) => entry.row);
+}
+
+/**
+ * Lists that are each in `compare` order, as one list in that order. Rows
+ * that compare equal come in the order of their lists. Each row is looked
+ * at once: with every account's rows already in order there is nothing to
+ * sort again when one account changes.
+ */
+export function mergeSorted<T>(lists: readonly T[][], compare: (a: T, b: T) => number): T[] {
+  const filled = lists.filter((list) => list.length);
+  if (filled.length <= 1) return filled[0] ? [...filled[0]] : [];
+  const at = filled.map(() => 0);
+  const merged: T[] = [];
+  for (;;) {
+    let pick = -1;
+    for (let i = 0; i < filled.length; i++) {
+      if (at[i] >= filled[i].length) continue;
+      if (pick < 0 || compare(filled[i][at[i]], filled[pick][at[pick]]) < 0) pick = i;
+    }
+    if (pick < 0) return merged;
+    merged.push(filled[pick][at[pick]++]);
+  }
 }
 
 /**
@@ -186,19 +242,43 @@ export function mergeUnified(parts: readonly UnifiedPart[]): {
   rows: UnifiedRow[];
   hasMore: boolean;
 } {
-  const seen = new Set<string>();
-  const all: UnifiedRow[] = [];
   const cutoff = unifiedCutoff(parts);
+  type Entry = { row: UnifiedRow; at: number; account: string };
+  // (an account listed twice shows each of its rows once)
+  const taken = new Map<string, Set<unknown>>();
+  const lists: Entry[][] = [];
   for (const part of parts) {
+    const account = normalizeAccount(part.account);
+    const keys = taken.get(account) || new Set<unknown>();
+    taken.set(account, keys);
+    const list: Entry[] = [];
+    let inOrder = true;
     for (const row of part.rows || []) {
       if (!sameAccount(row?.account, part.account)) continue;
-      const key = unifiedRowKey(row);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      if (dateOf(row) >= cutoff) all.push(row);
+      const key = getMessageKey(row) ?? '';
+      if (keys.has(key)) continue;
+      keys.add(key);
+      const at = dateOf(row);
+      if (at < cutoff) continue;
+      const last = list[list.length - 1];
+      if (last && (at > last.at || (at === last.at && String(row.id) < String(last.row.id)))) {
+        inOrder = false;
+      }
+      list.push({ row, at, account });
     }
+    // Each account's rows come newest first (accountInboxRows). A list that
+    // does not is put in order here, so the merge can rely on it.
+    if (!inOrder) {
+      const id = (entry: Entry) => String(entry.row.id);
+      list.sort((a, b) => b.at - a.at || (id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0));
+    }
+    lists.push(list);
   }
-  return { rows: newestFirst(all, true), hasMore: parts.some((part) => part.hasMore) };
+  const merged = mergeSorted(
+    lists,
+    (a, b) => b.at - a.at || (a.account < b.account ? -1 : a.account > b.account ? 1 : 0),
+  );
+  return { rows: merged.map((entry) => entry.row), hasMore: parts.some((part) => part.hasMore) };
 }
 
 /** The oldest date of an account's own rows, or Infinity when it has none. */
@@ -303,26 +383,4 @@ export async function fetchInboxPage(
     .filter(Boolean)
     .map((row) => ({ ...row, account })) as UnifiedRow[];
   return { rows, hasMore: list.length >= limit };
-}
-
-/** What a tapped notification hands to the app (notification-open.ts). */
-export interface UnifiedOpenTarget {
-  account: string;
-  folder: string;
-  messageId: string;
-}
-
-/**
- * Open a row: in the account that owns it, never the one on screen. `open`
- * is openNotificationTarget, which switches to the account first. False when
- * the row names no account or message.
- */
-export function openUnifiedRow(
-  row: UnifiedRow | null | undefined,
-  open: (target: UnifiedOpenTarget) => boolean,
-): boolean {
-  const account = typeof row?.account === 'string' ? row.account.trim() : '';
-  const messageId = row?.id == null ? '' : String(row.id);
-  if (!account || !messageId) return false;
-  return open({ account, folder: String(row?.folder || UNIFIED_FOLDER), messageId });
 }

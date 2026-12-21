@@ -7,5 +7,8 @@ fn main() {
         now.month() as u8,
         now.day()
     );
+    // Set only where the mail engine is built as the terminal client's own
+    // program (engine/build.rs), without the app around it.
+    println!("cargo::rustc-check-cfg=cfg(standalone_engine)");
     tauri_build::build()
 }

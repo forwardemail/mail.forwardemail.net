@@ -1,6 +1,6 @@
 <script lang="ts">
   import { formatStorage } from '../utils/format-storage';
-  import { readable, get, writable } from 'svelte/store';
+  import { derived, readable, get, writable } from 'svelte/store';
   import type { Readable, Unsubscriber } from 'svelte/store';
   import type { Message } from '../types/message';
   import { tick, onMount, onDestroy, untrack } from 'svelte';
@@ -94,7 +94,12 @@
   import { flagChangeBody } from '../utils/message-changes';
   import { queueOrRevertFailedChange, supersedeQueuedMutations } from '../utils/mutation-queue';
   import { getAuthHeaderForAccount } from '../utils/auth';
-  import { isActiveAccount } from '../utils/account-scope';
+  import {
+    accountOfMessage,
+    isActiveAccount,
+    sameAccount,
+    sameMessage,
+  } from '../utils/account-scope';
   import { prefetchMessages } from '../utils/sync-controller.js';
   import { getSyncSettings } from '../utils/sync-settings.js';
   import { parseMailto, mailtoToPrefill } from '../utils/mailto';
@@ -147,6 +152,7 @@
     messageViewFor,
     setSettingValue,
     localSettingsVersion,
+    fetchAccountData,
   } from '../stores/settingsStore';
   import { hasAnsweredFlag } from '../utils/threading';
   import {
@@ -186,6 +192,7 @@
     selectedConversationCount as selectedConversationCountStore,
     filteredConversations as filteredConversationsStore,
   } from '../stores/conversationStore';
+  import { loadWholeConversation } from '../utils/conversation-fill';
   import FolderContextMenu from './components/FolderContextMenu.svelte';
   import FolderActionModal from './components/FolderActionModal.svelte';
   import LabelChip from './components/LabelChip.svelte';
@@ -219,17 +226,24 @@
   import UnifiedInbox from './components/UnifiedInbox.svelte';
   import {
     closeUnified,
+    loadMoreUnified,
     openUnified,
+    refreshUnified,
     unifiedAccounts,
     unifiedAvailable,
+    unifiedList,
+    unifiedLoading,
     unifiedOpen,
     unifiedTree,
     keepUnifiedTreeFor,
+    unifiedOutlivesSwitch,
   } from '../stores/unifiedInbox';
-  import { unifiedUnread } from '../utils/unified-inbox';
+  import { otherAccountFolders } from '../stores/folderStore';
+  import { listOverride } from '../stores/messageStore';
+  import { unifiedRowKey, unifiedUnread } from '../utils/unified-inbox';
   import AppRail from './components/AppRail.svelte';
   import LanguagePicker from './components/LanguagePicker.svelte';
-  import { cachedInboxUnread } from '../utils/account-unread';
+  import { accountColor, accountInitials, cachedInboxUnread } from '../utils/account-unread';
   import PanelLeft from '@lucide/svelte/icons/panel-left';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Search from '@lucide/svelte/icons/search';
@@ -711,11 +725,15 @@
   // One span whose text changes, so a count that moves between unread and
   // total does not swap nodes in the list header.
   const listTitleCount = $derived(
-    layoutPreview && !outboxSelected && selectedFolderUnread > 0
-      ? $t('sidebar.unreadCount', { count: selectedFolderUnread.toLocaleString() })
-      : selectedFolderTotalCount != null
-        ? `(${selectedFolderTotalCount.toLocaleString()})`
-        : '',
+    $unifiedOpen
+      ? $unifiedAccounts.length === 1
+        ? $t('ui.mail.unified.oneAccount')
+        : $t('ui.mail.unified.manyAccounts', { count: $unifiedAccounts.length })
+      : layoutPreview && !outboxSelected && selectedFolderUnread > 0
+        ? $t('sidebar.unreadCount', { count: selectedFolderUnread.toLocaleString() })
+        : selectedFolderTotalCount != null
+          ? `(${selectedFolderTotalCount.toLocaleString()})`
+          : '',
   );
   // A send error the app wrote itself, in the reader's language; one from the
   // server is shown as it came.
@@ -740,6 +758,22 @@
     if (!tableView || !tableHeaders.length) return;
     const account = String($currentAccount || Local.get('email') || '');
     const folder = String($selectedFolder || '');
+    if ($unifiedOpen) {
+      // All inboxes: each account is asked for its own messages' headers.
+      const byAccount = new Map<string, Array<string | number>>();
+      for (const row of ($filteredMessages || []).slice(0, 200) as Array<{
+        id?: string | number;
+        account?: string;
+      }>) {
+        if (!row.account || row.id == null) continue;
+        byAccount.set(row.account, [...(byAccount.get(row.account) || []), row.id]);
+      }
+      const timer = setTimeout(() => {
+        for (const [owner, rowIds] of byAccount)
+          void loadHeaderValues(owner, folder, rowIds, tableHeaders);
+      }, 250);
+      return () => clearTimeout(timer);
+    }
     const ids = (
       ($threadingEnabled
         ? ($filteredConversations || []).map(
@@ -756,6 +790,22 @@
     tableColumns = next;
     saveColumns(next);
   }
+  // All inboxes in the table: the Account column joins the columns the first
+  // time. After that it is moved, resized or removed like any other, in the
+  // one set of columns every list shares.
+  const ACCOUNT_COLUMN_OFFERED_KEY = 'fe:unified-account-column';
+  $effect(() => {
+    if (!$unifiedOpen || !tableView) return;
+    try {
+      if (localStorage.getItem(ACCOUNT_COLUMN_OFFERED_KEY)) return;
+      localStorage.setItem(ACCOUNT_COLUMN_OFFERED_KEY, '1');
+    } catch {
+      return;
+    }
+    if (!tableColumns.some((column) => column.id === 'account')) {
+      setTableColumns([...tableColumns, { id: 'account' }]);
+    }
+  });
   const rowCardView = $derived(cardView && !powerDensity && !tableView);
   // View menu: how the list draws messages, and where the reader goes.
   const listStyle = $derived(tableView ? 'table' : cardView ? 'cards' : 'lines');
@@ -805,6 +855,26 @@
   // Derived IDs for active-message highlighting — using $derived ensures
   // Svelte 5 re-evaluates {#each} item classes when the selection changes.
   const activeMsgId = $derived($selectedMessage?.id ?? null);
+  // All inboxes: two accounts can each have a message with the same id.
+  // Rows are told apart by their account, and only the open one's is marked.
+  const activeMsgAccount = $derived(String($selectedMessage?.account || '').toLowerCase());
+  const isOpenAccount = (msg: { account?: string | null }) =>
+    !$unifiedOpen ||
+    !activeMsgAccount ||
+    String(msg?.account || '').toLowerCase() === activeMsgAccount;
+  const listKeyOf = (msg: { id?: unknown; account?: string | null }) =>
+    $unifiedOpen ? unifiedRowKey(msg as never) : msg.id;
+  // An account's two letters, read once per account and not once per row.
+  const accountLettersCache = new Map<string, string>();
+  const accountLetters = (email: string) => {
+    const key = email.toLowerCase();
+    let letters = accountLettersCache.get(key);
+    if (letters === undefined) {
+      letters = accountInitials(email, Local.get(`profile_name_${key}`) || '');
+      accountLettersCache.set(key, letters);
+    }
+    return letters;
+  };
   // A message the store opened by itself (the first one in a folder just
   // opened) comes with no conversation, so the row holding it is the open one.
   const activeConvId = $derived.by(() => {
@@ -910,7 +980,15 @@
   let blockedImageCount = writable(0);
   let pgpLocked = writable(false);
   let pgpHasKeys = writable(false);
-  let loading = chooseStore(source.state?.loading, mailboxView?.loading, false);
+  const folderLoading = chooseStore(source.state?.loading, mailboxView?.loading, false);
+  // (All inboxes: the list is loading while its accounts are first read. A
+  // refresh behind rows already shown is not "loading": it would hold back
+  // the older mail asked for by scrolling to the end.)
+  let loading = derived(
+    [folderLoading, unifiedOpen, unifiedLoading, unifiedList],
+    ([$folder, $unified, $unifiedBusy, $list]) =>
+      $unified ? $unifiedBusy && !$list.rows.length : Boolean($folder),
+  );
   let messageLoading = chooseStore(
     source.state?.messageLoading,
     mailboxView?.messageLoading,
@@ -943,7 +1021,11 @@
     };
   });
   let page = chooseWritableStore(source.state?.page, mailboxView?.page, 1);
-  let hasNextPage = chooseStore(source.state?.hasNextPage, mailboxView?.hasNextPage, false);
+  const folderHasNextPage = chooseStore(source.state?.hasNextPage, mailboxView?.hasNextPage, false);
+  let hasNextPage = derived(
+    [folderHasNextPage, unifiedOpen, unifiedList],
+    ([$folder, $unified, $list]) => ($unified ? $list.hasMore : Boolean($folder)),
+  );
   let accounts = storeToStore(mailboxView?.accounts, []);
   let currentAccount = storeToStore(mailboxView?.currentAccount, '');
   // What this account's server offers. An account on a custom IMAP server has
@@ -1344,12 +1426,23 @@
   $effect(() => {
     if (selectionMode && !($selectedConversationIds || []).length) selectionMode = false;
   });
+  // Escape lets go of the checked rows (however they were checked), after
+  // closing a menu that is open over the list.
   $effect(() => {
-    if (!selectionMode) return;
+    if (!selectionMode && !($selectedConversationIds || []).length) return;
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        clearSelection();
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('input, textarea, [contenteditable="true"], [role="dialog"]')) return;
+      if ($bulkMoveOpen || bulkLabelOpen || bulkMoreOpen || sortMenuOpen || labelMenuOpen) {
+        bulkMoveOpen?.set?.(false);
+        bulkLabelOpen = false;
+        bulkMoreOpen = false;
+        sortMenuOpen = false;
+        labelMenuOpen = false;
+        return;
       }
+      clearSelection();
     };
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
@@ -1565,10 +1658,12 @@
   // headers are then what the window is dragged by.
   const dragRegion = $derived(nativeShell && $titlebarOverlay ? '' : undefined);
   // The list toolbar goes away only once the list has settled as empty with
-  // no filter on. The preview needs the same answer in a second place, to
-  // decide which row carries the sidebar toggle.
+  // no filter or search on (a search that finds nothing kept moving the
+  // search field under the caret). The preview needs the same answer in a
+  // second place, to decide which row carries the sidebar toggle.
   const listToolbarVisible = $derived(
     Boolean(
+      $searchActiveStore ||
       $filteredConversations.length ||
       $filteredMessages.length ||
       !showEmptyState ||
@@ -1941,7 +2036,6 @@
   // folders (as Thunderbird's unified folders do), so it does not read as the
   // one account on screen. The account on screen shows its live folders; the
   // others what their cache last held. A folder opens in its own account.
-  let unifiedFolderLists = $state<Record<string, Array<Record<string, unknown>>>>({});
   const UNIFIED_COLLAPSED_KEY = 'fe:unified-sidebar-collapsed';
   let unifiedCollapsed = $state<string[]>(
     (() => {
@@ -1964,36 +2058,45 @@
       // private mode: kept for this visit only
     }
   };
-  $effect(() => {
-    if (!$unifiedTree) return;
-    const wanted = $unifiedAccounts.filter((a) => a !== $currentAccount);
-    let cancelled = false;
-    void Promise.all(
-      wanted.map(async (account) => {
-        let rows = await db.folders
-          .where('account')
-          .equals(account)
-          .toArray()
-          .catch(() => []);
-        // Never opened on this device: its server lists them (its own
-        // backend, its own credentials), and nothing is written to its cache.
-        if (!rows.length) {
-          rows = await (getMailBackend(account)?.listFolders?.() ?? Promise.resolve([])).catch(
-            () => [],
-          );
-        }
-        const built = mailboxStore.actions.buildFolderList?.(rows) || rows;
-        return [account, built] as const;
-      }),
-    ).then((entries) => {
-      if (!cancelled) unifiedFolderLists = Object.fromEntries(entries);
-    });
-    return () => {
-      cancelled = true;
-    };
-  });
   const unifiedFoldersOf = (account: string) =>
-    account === $currentAccount ? $folders : unifiedFolderLists[account] || [];
+    sameAccount(account, $currentAccount)
+      ? $folders
+      : $otherAccountFolders[account.toLowerCase()] || [];
+
+  // A kind of folder, for mail that may be of several accounts (All inboxes):
+  // each message goes to the folder of that kind in its own account.
+  type MoveTarget = string | { role: 'archive' | 'trash' | 'spam' | 'inbox' };
+  const ARCHIVE = { role: 'archive' } as const;
+  const SPAM = { role: 'spam' } as const;
+  const folderFor = (msg: { account?: string | null }, target: MoveTarget): string =>
+    typeof target === 'string'
+      ? target
+      : mailboxStore.actions.folderByRole(accountOfMessage(msg), target.role);
+
+  // All inboxes: where the messages given can be moved. Those of one account
+  // go to any of its folders. Messages of several go to a kind of folder
+  // every account has, each to its own account's.
+  const moveFoldersIn = (targets: Array<{ account?: string | null }>) => {
+    const owners = new Set(targets.map((m) => accountOfMessage(m).toLowerCase()));
+    if (owners.size > 1) {
+      return [
+        { path: $t('folders.archive'), target: ARCHIVE },
+        { path: $t('folders.spam'), target: SPAM },
+        { path: $t('folders.trash'), target: { role: 'trash' } as const },
+      ];
+    }
+    const account = targets[0] ? accountOfMessage(targets[0]) : $currentAccount;
+    return unifiedFoldersOf(account)
+      .filter((f: { path?: string }) => f.path && String(f.path).toUpperCase() !== 'INBOX')
+      .map((f: { path: string }) => ({ path: f.path, target: f.path as MoveTarget }));
+  };
+  // A dragged message drops only on a folder of its own account.
+  let dragOverAccount = $state('');
+  const acceptsDrop = (account: string) =>
+    Boolean(draggedItem) &&
+    (draggedItems.length ? draggedItems : [draggedItem]).every((item) =>
+      sameAccount(accountOfMessage(item as { account?: string }), account),
+    );
 
   // The folder opens in its own account and the sidebar stays as it is, every
   // account with its folders: picking one does not leave that view.
@@ -2184,13 +2287,45 @@
   );
   const remainingOutboxRecipientsCount = $derived(Math.max(0, outboxRecipientsList.length - 5));
 
-  const threadMessages = $derived(
-    $threadingEnabled && $selectedConversation
-      ? $selectedConversation.previewMessages || $selectedConversation.messages || []
-      : $selectedMessage
-        ? [$selectedMessage]
-        : [],
-  );
+  // The rest of the open conversation that the list has not loaded yet,
+  // asked of the server in the background while the folder has more pages.
+  let wholeThread = $state.raw<{ id: string; messages: Message[] } | null>(null);
+  // (an id, so the rows changing during a sync does not start it again)
+  const openThreadId = $derived($threadingEnabled ? $selectedConversation?.id || null : null);
+  $effect(() => {
+    const id = openThreadId;
+    if (!id || !$hasNextPage) return;
+    const known = untrack(
+      () => $selectedConversation?.previewMessages || $selectedConversation?.messages || [],
+    );
+    const subject = String(known[0]?.subject || '');
+    if (known.length < 2 && !/^\s*(re|fwd?|aw|sv|vs)\s*:/i.test(subject)) return;
+    if (untrack(() => wholeThread?.id) === id) return;
+    let current = true;
+    void loadWholeConversation(known, {
+      account: untrack(() => $currentAccount) || Local.get('email') || '',
+      folder: untrack(() => $selectedFolder),
+      isCurrent: () => current,
+    }).then((messages) => {
+      if (current && messages.length > known.length) wholeThread = { id, messages };
+    });
+    return () => {
+      current = false;
+    };
+  });
+  const threadMessages = $derived.by(() => {
+    if (!($threadingEnabled && $selectedConversation)) {
+      return $selectedMessage ? [$selectedMessage] : [];
+    }
+    const base = $selectedConversation.previewMessages || $selectedConversation.messages || [];
+    if (wholeThread?.id !== $selectedConversation.id) return base;
+    // The list's own rows stay (they carry the latest read and star state)
+    const shown = new Set(base.map((m) => String(m.id)));
+    const more = wholeThread.messages.filter((m) => !shown.has(String(m.id)));
+    if (!more.length) return base;
+    const when = (m) => Number(m?.dateMs ?? Date.parse(String(m?.date)) ?? 0);
+    return [...base, ...more].sort((a, b) => when(a) - when(b));
+  });
   // An encrypted message's real subject is known only to the open message
   // (set when it is decrypted). The conversation is built from the list rows,
   // which keep the sender's placeholder unless App Lock lets the real subject
@@ -2287,16 +2422,6 @@
         }
       : undefined,
   );
-
-  const storagePercent = () => {
-    let used, total;
-    const unsub = storageUsed.subscribe((v) => (used = v || 0));
-    const unsub2 = storageTotal.subscribe((v) => (total = v || 0));
-    unsub();
-    unsub2();
-    if (!total) return 0;
-    return Math.min(100, Math.round((used / total) * 100));
-  };
 
   let searchDebounceTimer = null;
   const onSearch = (val) => {
@@ -2513,7 +2638,10 @@
     const query = hash.indexOf('?');
     return (query > 0 ? hash.slice(0, query) : hash).indexOf('/') > 0;
   };
-  const writeMessageHistory = (state: { messageId: unknown; folder: unknown }, hash: string) => {
+  const writeMessageHistory = (
+    state: { messageId: unknown; folder: unknown; of?: unknown },
+    hash: string,
+  ) => {
     // On a desktop the full-screen reader is a layout choice, and each message
     // opened keeps its history entry as before.
     if (get(mobileReader) && isDrawerViewport() && urlShowsMessage()) {
@@ -2531,7 +2659,12 @@
     const markThreadRead = () => markConversationRead(conv);
 
     // Performance: Prevent reload if same message already selected
-    if (lastSelectedMessageId === lastMessage?.id && $selectedMessage?.id === lastMessage?.id) {
+    if (
+      lastSelectedMessageId === lastMessage?.id &&
+      $selectedMessage?.id === lastMessage?.id &&
+      // (All inboxes: the same id in another account is another message)
+      isOpenAccount(lastMessage)
+    ) {
       // A message the store opened by itself on a folder switch has no
       // conversation yet. The click selects it, so the row's actions and the
       // thread work, without loading the email again.
@@ -2618,7 +2751,12 @@
     actionMenuOpen = false;
 
     // Performance: Prevent reload if same message already selected
-    if (lastSelectedMessageId === msg?.id && $selectedMessage?.id === msg?.id) {
+    if (
+      lastSelectedMessageId === msg?.id &&
+      $selectedMessage?.id === msg?.id &&
+      // (All inboxes: the same id in another account is another message)
+      isOpenAccount(msg)
+    ) {
       // Already selected - skip reload but still handle UI state
       if (isProductivityLayout || isClassicMobileViewport()) {
         // Selected behind the closed reader (a search) and only now shown
@@ -2668,7 +2806,10 @@
     const folder = get(selectedFolder);
     if (updateUrl && msg?.id && folder) {
       const hash = buildHashUrl(folder, msg.id);
-      writeMessageHistory({ messageId: msg.id, folder }, hash);
+      writeMessageHistory(
+        { messageId: msg.id, folder, ...($unifiedOpen ? { of: msg.account } : {}) },
+        hash,
+      );
     }
   };
   const toggleThreadMessage = (msg) => {
@@ -2704,8 +2845,13 @@
     expandedThreadMessages.update(() => {
       return new Set(threadMessages.map((m) => m.id));
     });
-    // Load bodies for all messages
-    threadMessages.forEach((msg) => loadThreadMessageBody(msg));
+    // Load the bodies a few at a time: a thread of hundreds asked for them
+    // all at once and starved the open message's own requests.
+    const queue = [...threadMessages];
+    const next = async () => {
+      for (let msg = queue.shift(); msg; msg = queue.shift()) await loadThreadMessageBody(msg);
+    };
+    for (let i = 0; i < 4; i += 1) void next();
   };
 
   // Collapse all messages in a thread
@@ -2734,6 +2880,8 @@
   };
   const hasUserReplied = (conv) => Boolean(conv?.hasReply);
   const refresh = () => {
+    // All inboxes: every account is asked again, each through its own server.
+    if ($unifiedOpen) void refreshUnified();
     if (mailboxStore?.actions?.loadMessages) mailboxStore.actions.loadMessages();
     else mailboxView?.loadMessages?.();
   };
@@ -3017,16 +3165,36 @@
       releaseReaderHold?.();
     }
   };
-  const deleteSelected = async () => {
+  /**
+   * What Delete acts on in the reader: the open message, or for an open
+   * conversation the messages of it in the folder on screen. A conversation
+   * also shows its copies from other folders (the reply in Sent), and the
+   * newest of those is not the row the user chose: deleting it alone left
+   * the message in the folder.
+   */
+  const readerDeleteTargets = () => {
     const msg = getActiveMessage();
-    if (!msg) return;
+    const conv = readerConversation();
+    const folder = String($selectedFolder || '').toLowerCase();
+    const inFolder = (m: { folder?: string } | null) =>
+      Boolean(folder && m && String(m.folder || '').toLowerCase() === folder);
+    const here = (conv?.messages || []).filter(inFolder);
+    if (here.length) return dedupeMessagesHelper(here);
+    // (the conversation's messages are still loading: the row that was opened)
+    if (inFolder($selectedMessage)) return [$selectedMessage];
+    return msg ? [msg] : [];
+  };
+
+  const deleteSelected = async () => {
+    const targets = readerDeleteTargets();
+    if (!targets.length) return;
     const fallback = nextCandidate();
 
     const releaseReaderHold = isProductivityLayout && fallback ? holdReaderTransition() : null;
     if (isDemoMode()) {
       // Demo mutations are preflighted by the store and can be blocked, so
       // keep the current message until the delete is confirmed.
-      const result = await deleteMessages([msg]);
+      const result = await deleteMessages(targets);
       if (!result?.blocked && fallback) {
         if ($threadingEnabled) selectConversation(fallback);
         else selectMessage(fallback);
@@ -3043,7 +3211,7 @@
       } else {
         leaveReaderForList();
       }
-      await deleteMessages([msg]);
+      await deleteMessages(targets);
     } finally {
       releaseReaderHold?.();
     }
@@ -3064,7 +3232,7 @@
     // Reuse the standard move and delete flows so selection advance and
     // demo-mode preflight behave exactly like a normal move or delete.
     if (spamFolderPath && !shouldDeleteReportedSpam()) {
-      await moveReaderTo(spamFolderPath, { successToast: spamReportedText(address, false) });
+      await moveReaderTo(SPAM, { successToast: spamReportedText(address, false) });
       return;
     }
     await deleteSelected();
@@ -3361,8 +3529,16 @@
 
       // Wait for messages to load then select
       const trySelect = () => {
-        const currentMessages = get(messagesStore);
-        const msg = currentMessages.find((m) => String(m.id) === String(messageId));
+        // All inboxes: the rows on screen are every account's, and the
+        // history entry names the account of the message it shows.
+        const unified = get(unifiedOpen);
+        const currentMessages = unified ? get(filteredMessages) : get(messagesStore);
+        const owner = unified ? String(history.state?.of || '') : '';
+        const msg = currentMessages.find(
+          (m) =>
+            String(m.id) === String(messageId) &&
+            (!owner || sameAccount((m as { account?: string }).account, owner)),
+        );
         if (msg) {
           openListedMessage(msg);
           return true;
@@ -3377,6 +3553,9 @@
       // what a tapped notification used to do.
       const account = Local.get('email') || '';
       const openById = async () => {
+        // (All inboxes: a message not among its rows is not asked of the
+        // account on screen, which may not be the one it is in.)
+        if (get(unifiedOpen)) return;
         try {
           const res = await requireMailBackend(account || 'default').requestMessage(messageId, {
             folder: folder,
@@ -3726,6 +3905,7 @@
       selectNext,
       selectPrevious,
       toggleSelectCurrent,
+      selectAllRows,
       extendSelectionDown: () => extendSelection(1),
       extendSelectionUp: () => extendSelection(-1),
       archiveSelected,
@@ -3986,6 +4166,16 @@
     toggleSelection(item, null);
   };
 
+  // Ctrl/Cmd+A: check every row of the list.
+  const selectAllRows = () => {
+    const ids = visibleRows()
+      .map((it) => it?.id)
+      .filter((it) => it !== undefined && it !== null);
+    if (!ids.length) return;
+    selectionMode = true;
+    mailboxStore?.actions?.setSelectedIds?.(ids);
+  };
+
   // Shift+Down / Shift+Up: select from the anchor to one row further.
   const extendSelection = (offset) => {
     const ids = visibleRows()
@@ -4115,7 +4305,7 @@
       settlePull();
 
       try {
-        await reloadMessages();
+        await Promise.all([reloadMessages(), $unifiedOpen ? refreshUnified() : null]);
         showToast(i18n.t('list.refreshed'), 'success');
       } catch (err) {
         showMutationError(err, i18n.t('ui.mail.mailbox.toasts.refreshFailed'));
@@ -4690,7 +4880,8 @@
         // A thread or a selection goes in one optimistic step. Archiving its
         // messages one by one waited a round trip for each, so the row lingered
         // with its count going down.
-        const result = await mailboxStore.actions.bulkMoveMessages(targets, archivePath, {
+        // (Each account's messages go to that account's own Archive.)
+        const result = await mailboxStore.actions.bulkMoveMessages(targets, ARCHIVE, {
           demoAction: i18n.t('actions.archive'),
         });
         if (result?.blocked) return result;
@@ -4855,22 +5046,59 @@
     return [];
   };
   const contextLabelState = (label) => labelStateForTargets(label, getContextLabelTargets());
+  // Whether an account has a label (by its keyword). The account on screen's
+  // labels are loaded; another account's are what its cache holds, or what
+  // its own server lists when it was never opened here.
+  const accountHasLabel = async (account: string, keyword: string) => {
+    if (isActiveAccount(account)) return true;
+    const named = (rows: Array<Record<string, string>>) =>
+      rows.some(
+        (l) => canonicalizeLabelKeyword(l.id || l.keyword || l.value || l.name) === keyword,
+      );
+    const cached = (await db.labels
+      .where('account')
+      .equals(account)
+      .toArray()
+      .catch(() => [])) as Array<Record<string, string>>;
+    if (named(cached)) return true;
+    try {
+      const data = (await fetchAccountData({ account })) as {
+        settings?: { labels?: Array<Record<string, string>> };
+      };
+      return named(data?.settings?.labels || []);
+    } catch {
+      return false;
+    }
+  };
   const applyLabelToTargets = async (label) => {
     const id = getLabelId(label);
     if (!id) return;
-    const targets = getLabelTargets();
-    if (!targets.length) {
+    const all = getLabelTargets();
+    if (!all.length) {
       showToast(i18n.t('ui.mail.mailbox.labels.selectMessage'), 'info');
       labelMenuOpen = false;
       return;
     }
+    // Labels are an account's own. In All inboxes a message of another
+    // account gets the label when that account has one by the same name;
+    // the others are left as they are, and the notice says how many.
+    const keyword = canonicalizeLabelKeyword(id);
+    const owners = [...new Set(all.map((msg) => accountOfMessage(msg)))];
+    const has = new Map(
+      await Promise.all(
+        owners.map(async (owner) => [owner, await accountHasLabel(owner, keyword)] as const),
+      ),
+    );
+    const targets = all.filter((msg) => has.get(accountOfMessage(msg)));
+    const skipped = all.length - targets.length;
     const state = labelState(label);
     const action = state === 'all' ? 'remove' : 'add';
     const seen = new Set();
     let updated = 0;
     for (const msg of targets) {
-      if (!msg?.id || seen.has(msg.id)) continue;
-      seen.add(msg.id);
+      const key = `${accountOfMessage(msg)}\u0000${msg?.id}`;
+      if (!msg?.id || seen.has(key)) continue;
+      seen.add(key);
       try {
         if (mailboxView?.contextLabel) {
           await mailboxView.contextLabel(msg, id, { action, silent: true });
@@ -4880,18 +5108,22 @@
         console.warn('label apply failed', err);
       }
     }
-    if (updated) {
-      showToast(
-        i18n.t(
-          `ui.mail.mailbox.labels.${action === 'remove' ? 'removed' : 'applied'}${updated === 1 ? 'One' : 'Many'}`,
-          { count: updated },
-        ),
-        'success',
-      );
-      await mailboxView?.loadLabels?.();
+    if (updated || skipped) {
+      const done = updated
+        ? i18n.t(
+            `ui.mail.mailbox.labels.${action === 'remove' ? 'removed' : 'applied'}${updated === 1 ? 'One' : 'Many'}`,
+            { count: updated },
+          )
+        : '';
+      const left = skipped
+        ? i18n.t('ui.unified2.labelNotInAccount', { count: skipped, label: label?.name || id })
+        : '';
+      showToast([done, left].filter(Boolean).join(' '), skipped ? 'warning' : 'success');
+      if (updated) await mailboxView?.loadLabels?.();
     }
     labelMenuOpen = false;
   };
+
   const searchByLabel = (label) => {
     const id = getLabelId(label);
     if (!id) return;
@@ -5145,7 +5377,6 @@
     const messages = getSelectedMessagesFromConversations();
     if (!messages.length) return;
 
-    const archivePath = mailboxStore?.actions?.getArchiveFolderPath?.() || 'Archive';
     const total = messages.length;
     if (total > 5) {
       showToast(i18n.t('ui.mail.mailbox.toasts.archiving', { count: total }), 'info');
@@ -5155,7 +5386,7 @@
       // Use optimized bulk move if available
       if (mailboxStore?.actions?.bulkMoveMessages) {
         if (!isDemoMode()) advancePastRemoved(new Set(messages.map((m) => m.id)));
-        const result = await mailboxStore.actions.bulkMoveMessages(messages, archivePath, {
+        const result = await mailboxStore.actions.bulkMoveMessages(messages, ARCHIVE, {
           demoAction: i18n.t('actions.archive'),
         });
         if (result?.blocked) return;
@@ -5335,7 +5566,7 @@
     );
   };
 
-  const bulkMoveTo = async (path) => {
+  const bulkMoveTo = async (path: MoveTarget) => {
     if (!path) {
       showToast(i18n.t('bulk.pickFolder'), 'info');
       return;
@@ -5396,12 +5627,13 @@
     }
   };
   const moveReaderTo = async (
-    path,
+    target: MoveTarget,
     { successToast = i18n.t('notifications.messageMoved') } = {},
   ) => {
-    if (!path) return;
+    if (!target) return;
     const msg = getActiveMessage();
     if (!msg) return;
+    const path = folderFor(msg, target);
     const fallback = nextCandidate();
     const releaseReaderHold = isProductivityLayout && fallback ? holdReaderTransition() : null;
     readerMoveOpen = false;
@@ -5454,6 +5686,13 @@
   // back, and only while its account is still on screen. Restoring the whole
   // list from before could bring back another account's messages after a
   // switch, and the change was never retried.
+  // The rows a change is worked out from, as they are now: the folder's
+  // list, or every account's while All inboxes is the list (a row of another
+  // account is not in the folder's list, and its copy from before the last
+  // change would be changed again).
+  const rowsOnScreen = (): Message[] =>
+    (get(listOverride) as Message[] | null) ||
+    (source.state?.messages ? get(messagesStore) || [] : []);
   const recoverReadChange = async ({ err, account, previous, updated, apiId }) => {
     const payload = {
       messageId: apiId,
@@ -5483,7 +5722,8 @@
       return;
     }
     // The message is gone from the server; the next sync removes it here.
-    if (outcome === 'gone' || !isActiveAccount(account)) return;
+    // (put back only where its row is on screen: its own account, or All inboxes)
+    if (outcome === 'gone' || (!isActiveAccount(account) && !get(unifiedOpen))) return;
     // Clears the pending flag change and restores this one message
     await mailboxStore?.actions?.revertFailedMutation?.({
       type: 'toggleRead',
@@ -5543,9 +5783,9 @@
   ) => {
     if (!msg) return;
     // The account the change is made in, read before anything is awaited
-    const account = Local.get('email') || 'default';
-    const list = source.state?.messages ? get(messagesStore) || [] : [];
-    const current = list.find((m) => m.id === msg.id) || msg;
+    const account = accountOfMessage(msg);
+    const list = rowsOnScreen();
+    const current = list.find((m) => sameMessage(m, msg)) || msg;
     if (current.is_unread) return; // already unread
     const currentFlags = Array.isArray(current.flags) ? current.flags : [];
     const newFlags = currentFlags.filter((f) => f !== '\\Seen');
@@ -5557,13 +5797,14 @@
     };
     if (source.state?.messages?.update) {
       mailboxStore.state.messages.update((items: typeof list) =>
-        items.map((m) => (m.id === updated.id ? updated : m)),
+        items.map((m) => (sameMessage(m, updated) ? updated : m)),
       );
     }
     mailboxStore?.actions?.addPendingFlagMutation?.(updated.id, {
       is_unread: true,
       is_unread_index: 1,
       flags: updated.flags,
+      account,
     });
     const send = () =>
       sendReadChange({
@@ -5617,9 +5858,9 @@
   const bulkMarkAs = async (unread: boolean) => {
     const messages = getSelectedMessagesFromConversations();
     if (!messages.length) return;
-    const list = source.state?.messages ? get(messagesStore) || [] : [];
+    const list = rowsOnScreen();
     const targets = messages
-      .map((msg: Message) => list.find((m: Message) => m.id === msg.id) || msg)
+      .map((msg: Message) => list.find((m: Message) => sameMessage(m, msg)) || msg)
       .filter((current: Message) => Boolean(current.is_unread) !== unread);
     const schedule = createRequestLimiter(8);
     const mark = unread ? markMessageUnread : markMessageRead;
@@ -5695,9 +5936,11 @@
             openLabelModal();
           },
         },
-        folders: (availableMoveTargetsFromStore.length
-          ? availableMoveTargetsFromStore
-          : get(availableMoveTargets)) as { path: string; name?: string }[],
+        folders: ($unifiedOpen
+          ? moveFoldersIn([msg])
+          : availableMoveTargetsFromStore.length
+            ? availableMoveTargetsFromStore
+            : get(availableMoveTargets)) as { path: string; name?: string }[],
         labels: availableLabelsFromStore as {
           id?: string;
           keyword?: string;
@@ -5880,11 +6123,12 @@
         : [];
 
   // Move a set of messages in one optimistic step, advancing the reader first
-  const moveTargets = async (targets: Message[], path: string) => {
+  const moveTargets = async (targets: Message[], target: MoveTarget) => {
     if (targets.length > 1 && mailboxStore?.actions?.bulkMoveMessages) {
       if (!isDemoMode()) advancePastRemoved(new Set(targets.map((m) => m.id)));
-      return mailboxStore.actions.bulkMoveMessages(targets, path);
+      return mailboxStore.actions.bulkMoveMessages(targets, target);
     }
+    const path = folderFor(targets[0], target);
     if (mailboxStore?.actions?.moveMessage) {
       return mailboxStore.actions.moveMessage(targets[0], path, { stayInFolder: true });
     }
@@ -5911,12 +6155,12 @@
     if (!targets.length) return;
     if (targets.length > 5)
       showToast(i18n.t('ui.mail.mailbox.spam.reporting', { count: targets.length }), 'info');
-    const self = normalizeEmail(Local.get('email') || '');
     const toMove: Message[] = [];
     let reported = 0;
     let address: string | null = '';
     let error: unknown = null;
     for (const msg of targets) {
+      const self = normalizeEmail(accountOfMessage(msg));
       if (self && normalizeEmail(msg.from || '') === self) {
         toMove.push(msg);
         continue;
@@ -5949,7 +6193,7 @@
       return failed ? i18n.t('ui.mail.mailbox.spam.withUnreported', { text, count: failed }) : text;
     };
     if (spamFolderPath && !shouldDeleteReportedSpam()) {
-      const moved = await moveTargets(toMove, spamFolderPath);
+      const moved = await moveTargets(toMove, SPAM);
       if (moved?.blocked) return;
       clearSelection();
       // (as bulkMoveTo does; one message's move reconciles with the server)
@@ -6358,10 +6602,14 @@
     void $aiConfigVersion;
     return aiFeatureOn($currentAccount || Local.get('email'), 'summary');
   });
+  // Which message is open. The message itself is stored again when it is
+  // marked read or its labels change; what belongs to the open message (the
+  // summary, the Add to tasks form, the selected text) must outlast that.
+  const openMessageId = $derived($selectedMessage?.id);
   let aiSummaryOpen = $state(false);
   // Each message starts without one; pressing Summarize asks for it.
   $effect(() => {
-    void $selectedMessage?.id;
+    void openMessageId;
     aiSummaryOpen = false;
   });
 
@@ -6377,7 +6625,7 @@
     if (!isActive) addTaskOpen = false;
   });
   $effect(() => {
-    void $selectedMessage?.id;
+    void openMessageId;
     addTaskOpen = false;
   });
   // The copy on this device only: opening the mailbox asks the server for nothing.
@@ -6409,7 +6657,7 @@
     aiDock.state.selection.set(text);
   };
   $effect(() => {
-    void $selectedMessage?.id;
+    void openMessageId;
     taskSelection = null;
     addTaskText = '';
     aiDock.state.selection.set('');
@@ -6715,10 +6963,10 @@
   const toggleReadMessage = async (msg) => {
     if (!msg) return;
     // Marked by hand: a delayed read must not undo a Mark unread
-    if (get(selectedMessageStore)?.id === msg.id) cancelMarkRead();
-    const account = Local.get('email') || 'default';
-    const list = source.state?.messages ? get(messagesStore) || [] : [];
-    const current = list.find((m) => m.id === msg.id) || msg;
+    if (sameMessage(get(selectedMessageStore), msg)) cancelMarkRead();
+    const account = accountOfMessage(msg);
+    const list = rowsOnScreen();
+    const current = list.find((m) => sameMessage(m, msg)) || msg;
     const newIsUnread = !current.is_unread;
 
     // When threading is enabled and marking as READ, mark all messages in the thread
@@ -6748,24 +6996,25 @@
     };
     if (source.state?.messages?.update) {
       mailboxStore.state.messages.update((items: typeof list) =>
-        items.map((m) => (m.id === updated.id ? updated : m)),
+        items.map((m) => (sameMessage(m, updated) ? updated : m)),
       );
     }
     mailboxStore?.actions?.addPendingFlagMutation?.(updated.id, {
       is_unread: newIsUnread,
       is_unread_index: newIsUnread ? 1 : 0,
       flags: updated.flags,
+      account,
     });
     // As in markMessageRead: a message toggled from the context menu is not
     // necessarily the open one. Selecting it opened it in the reader, and
     // opening marks it read, which undid a Mark Unread straight away.
-    if (get(selectedMessageStore)?.id === updated.id) {
+    if (sameMessage(get(selectedMessageStore), updated)) {
       source.state?.selectedMessage?.set?.(updated);
     }
     if (typeof mailboxView?.messages === 'function') {
       try {
         const existing = mailboxView.messages?.() || [];
-        mailboxView.messages(existing.map((m) => (m.id === updated.id ? updated : m)));
+        mailboxView.messages(existing.map((m) => (sameMessage(m, updated) ? updated : m)));
       } catch {
         // ignore
       }
@@ -6790,9 +7039,9 @@
   // it limits how many requests go out together.
   const markMessageRead = async (msg, { schedule = null }: { schedule?: Schedule | null } = {}) => {
     if (!msg?.is_unread) return;
-    const account = Local.get('email') || 'default';
-    const list = source.state?.messages ? get(messagesStore) || [] : [];
-    const current = list.find((m) => m.id === msg.id) || msg;
+    const account = accountOfMessage(msg);
+    const list = rowsOnScreen();
+    const current = list.find((m) => sameMessage(m, msg)) || msg;
     if (!current.is_unread) return;
     const currentFlags = Array.isArray(current.flags) ? current.flags : [];
     const newFlags = new Set(currentFlags);
@@ -6807,24 +7056,25 @@
       // update() builds on a removal still waiting for its frame; a set() of
       // the list read above would bring the removed row back.
       mailboxStore.state.messages.update((items: typeof list) =>
-        items.map((m) => (m.id === updated.id ? updated : m)),
+        items.map((m) => (sameMessage(m, updated) ? updated : m)),
       );
     }
     mailboxStore?.actions?.addPendingFlagMutation?.(updated.id, {
       is_unread: false,
       is_unread_index: 0,
       flags: updated.flags,
+      account,
     });
     // Only refresh the reader when this is the message it shows. Opening a
     // thread marks every unread message in it, and setting the selection to
     // each one made the reader load them in turn and end on an older message.
-    if (get(selectedMessageStore)?.id === updated.id) {
+    if (sameMessage(get(selectedMessageStore), updated)) {
       source.state?.selectedMessage?.set?.(updated);
     }
     if (typeof mailboxView?.messages === 'function') {
       try {
         const existing = mailboxView.messages?.() || [];
-        mailboxView.messages(existing.map((m) => (m.id === updated.id ? updated : m)));
+        mailboxView.messages(existing.map((m) => (sameMessage(m, updated) ? updated : m)));
       } catch {
         // ignore
       }
@@ -6849,11 +7099,11 @@
     if (!conv) return;
     const msgs = Array.isArray(conv.messages) ? conv.messages : [];
     // Get the latest message list from the store for fresh is_unread state
-    const currentList = source.state?.messages ? get(messagesStore) || [] : [];
+    const currentList = rowsOnScreen();
     const targets = [];
     for (const message of msgs) {
       // Use the store's version of the message to get the latest is_unread state
-      const target = currentList.find((m) => m.id === message.id) || message;
+      const target = currentList.find((m) => sameMessage(m, message)) || message;
       if (target.is_unread) targets.push(target);
     }
     // markMessageRead makes its optimistic change before its first await, so
@@ -7199,10 +7449,12 @@
           if (resolvedFrom && resolvedFrom !== msg.from) {
             if (source.state?.messages?.update) {
               mailboxStore.state.messages.update((items: Message[]) =>
-                items.map((item) => (item.id === msg.id ? { ...item, from: resolvedFrom } : item)),
+                items.map((item) =>
+                  sameMessage(item, msg) ? { ...item, from: resolvedFrom } : item,
+                ),
               );
             }
-            const account = Local.get('email') || 'default';
+            const account = accountOfMessage(msg);
             db.messages
               .where('[account+id]')
               .equals([account, msg.id])
@@ -7220,7 +7472,7 @@
           const status = (err as { status?: number })?.status;
           const msg404 = status === 404 || /not (found|exist)/i.test(err?.message || '');
           if (msg404) {
-            pruneMessages([msg.id]);
+            pruneMessages([msg.id], accountOfMessage(msg));
             return;
           }
           mailboxView?.toasts?.show?.(
@@ -7257,14 +7509,22 @@
     }
   });
 
-  const pruneMessages = (ids: string[] = []) => {
+  // `account`: the one the messages are in, which All inboxes may show from
+  // another than the one on screen.
+  const pruneMessages = (
+    ids: string[] = [],
+    account: string = $currentAccount || Local.get('email') || 'default',
+  ) => {
     if (!Array.isArray(ids) || !ids.length) return;
-    if (source.state?.messages?.update) {
+    mailboxStore.actions.noteRemoved?.(account, ids);
+    // (the folder's own list holds only the mail of the account on screen)
+    const onScreen = isActiveAccount(account);
+    if (onScreen && source.state?.messages?.update) {
       mailboxStore.state.messages.update((items: Message[]) =>
         items.filter((m) => !ids.includes(m.id)),
       );
     }
-    if (typeof mailboxView?.messages === 'function') {
+    if (onScreen && typeof mailboxView?.messages === 'function') {
       try {
         const existing = mailboxView.messages?.() || [];
         mailboxView.messages(existing.filter((m) => !ids.includes(m.id)));
@@ -7273,7 +7533,6 @@
       }
     }
     // Remove stale entries from IndexedDB so they don't reappear on reload
-    const account = $currentAccount || Local.get('email') || 'default';
     for (const id of ids) {
       db.messages
         .where('[account+id]')
@@ -7288,6 +7547,10 @@
     }
   };
   const nextPage = () => {
+    if ($unifiedOpen) {
+      if ($hasNextPage) void loadMoreUnified();
+      return;
+    }
     if ($hasNextPage) {
       page.update((p) => p + 1);
       if (mailboxStore?.actions?.loadMessages) {
@@ -7485,8 +7748,10 @@
       mobileSearchOpen = false;
       outboxSelected = false;
       selectedOutboxItem = null;
-      selectionMode = false;
       lastSelectedMessageId = null;
+      // (All inboxes picked while the switch was finishing stays as it is)
+      if (unifiedOutlivesSwitch()) return;
+      selectionMode = false;
       collapseSidebarForMobile();
       tick().then(scrollMessageListToTop);
     };
@@ -7784,6 +8049,67 @@
     };
   });
 
+  // A long list is drawn in steps: the rows that fill the window at once and
+  // the rest over the next frames. Going to a folder, an account or All
+  // inboxes that already has hundreds of rows in memory is then not held up
+  // by rows nobody sees yet. The steps start over only when another list
+  // takes the place (not when a message is opened and closed).
+  const FIRST_ROWS = 24;
+  const MORE_ROWS = 48;
+  const drawnListKey = $derived(
+    `${$unifiedOpen ? 'all' : $currentAccount}|${$selectedFolder}|${$threadingEnabled}`,
+  );
+  const drawnListLength = $derived(
+    (($threadingEnabled ? $filteredConversations : $filteredMessages) || []).length,
+  );
+  let rowsDrawn = $state({ key: '', count: FIRST_ROWS });
+  const rowLimit = $derived(rowsDrawn.key === drawnListKey ? rowsDrawn.count : FIRST_ROWS);
+  $effect(() => {
+    const key = drawnListKey;
+    const total = drawnListLength;
+    const limit = rowLimit;
+    if (limit >= total) {
+      // (kept in step, so a list that grows by a page draws the page)
+      if (rowsDrawn.key !== key) rowsDrawn = { key, count: FIRST_ROWS };
+      return;
+    }
+    // Another list at once starts over, so going back to a list left a moment
+    // ago does not draw every row it had at once.
+    if (rowsDrawn.key !== key) {
+      rowsDrawn = { key, count: FIRST_ROWS };
+      return;
+    }
+    let frame = 0;
+    const more = () => {
+      // A click or key press just now is answered first: the next rows wait
+      // until the user's own change is on screen.
+      if (performance.now() - lastInputAt < INPUT_FIRST_MS) {
+        frame = requestAnimationFrame(more);
+        return;
+      }
+      rowsDrawn = { key, count: Math.min(total, limit + MORE_ROWS) };
+    };
+    frame = requestAnimationFrame(more);
+    return () => cancelAnimationFrame(frame);
+  });
+  const INPUT_FIRST_MS = 250;
+  let lastInputAt = 0;
+  $effect(() => {
+    const noteInput = () => {
+      lastInputAt = performance.now();
+    };
+    const options = { capture: true, passive: true };
+    for (const type of ['pointerdown', 'click', 'keydown']) {
+      window.addEventListener(type, noteInput, options);
+    }
+    return () => {
+      for (const type of ['pointerdown', 'click', 'keydown']) {
+        window.removeEventListener(type, noteInput, options);
+      }
+    };
+  });
+  const drawn = <T,>(list: T[]): T[] => (list.length > rowLimit ? list.slice(0, rowLimit) : list);
+
   // Scroll anchoring for the message list. WebKit (iOS, Safari) does not do
   // it: rows added or removed above the ones on screen (new mail at the top
   // while scrolled down, a message archived elsewhere, the oldest pages let go
@@ -7812,9 +8138,17 @@
     }
     return found;
   };
+  // (only within one list: another folder, account or All inboxes starts at
+  // its own place, and measuring the list being left forced its layout)
+  let anchoredList = '';
   $effect.pre(() => {
     void ($threadingEnabled ? $filteredConversations : $filteredMessages);
     listAnchor = null;
+    const list = drawnListKey;
+    if (list !== anchoredList) {
+      anchoredList = list;
+      return;
+    }
     const root = messageListWrapper;
     if (!root || root.scrollTop <= 0 || untrack(() => pullDistance) > 0) return;
     const row = listRowAt(root);
@@ -7838,6 +8172,24 @@
     const offset = row.getBoundingClientRect().top - root.getBoundingClientRect().top;
     const shift = offset - anchor.offset;
     if (Math.abs(shift) > 1) root.scrollTop += shift;
+  });
+
+  // All inboxes: the end of the list reached while its accounts were still
+  // being read (or while rows were being drawn) asks for more once that is
+  // done. The observer below only speaks when the end comes into view, and it
+  // was in view already, so scrolling there early left the list stuck.
+  $effect(() => {
+    if (!$unifiedOpen || $loading || !$hasNextPage) return;
+    void drawnListLength;
+    void rowLimit;
+    const root = messageListWrapper;
+    const sentinel = infiniteScrollSentinel;
+    if (!root || !sentinel) return;
+    const frame = requestAnimationFrame(() => {
+      const near = sentinel.getBoundingClientRect().top - root.getBoundingClientRect().bottom < 400;
+      if (near && rowLimit >= drawnListLength && !get(loading) && get(hasNextPage)) nextPage();
+    });
+    return () => cancelAnimationFrame(frame);
   });
 
   // Infinite scroll observer (all clients). Watches a 1px sentinel at the bottom
@@ -8246,11 +8598,35 @@
                 !outboxSelected &&
                 account === $currentAccount &&
                 $selectedFolder === folder.path}
-              <li class={shown ? 'bg-accent ring-1 ring-border' : ''}>
+              {@const refuses = Boolean(draggedItem) && !acceptsDrop(account)}
+              <!-- A message dragged here is moved to this folder when it is
+                   this account's; another account's folders refuse it. -->
+              <li
+                class={shown ? 'bg-accent ring-1 ring-border' : ''}
+                class:fe-drag-over={dragOverFolder === folder.path && dragOverAccount === account}
+                class:opacity-40={refuses}
+                data-drop-refused={refuses ? '' : undefined}
+                ondragenter={(e) => {
+                  if (!acceptsDrop(account)) return;
+                  dragOverAccount = account;
+                  handleFolderDragEnter(e, folder);
+                }}
+                ondragover={(e) => {
+                  if (!acceptsDrop(account)) return;
+                  dragOverAccount = account;
+                  handleFolderDragOver(e, folder);
+                }}
+                ondragleave={(e) => handleFolderDragLeave(e, folder)}
+                ondrop={(e) => {
+                  if (acceptsDrop(account)) void handleFolderDrop(e, folder);
+                }}
+              >
                 <button
                   type="button"
                   class={`flex items-center justify-between w-full px-3 py-1.5 text-sm ${shown ? 'text-fg-link font-medium' : 'hover:bg-accent'}`}
                   data-testid="unified-sidebar-folder"
+                  data-account={account}
+                  data-folder-path={folder.path}
                   aria-current={shown ? 'true' : undefined}
                   onclick={() => openUnifiedFolder(account, String(folder.path))}
                 >
@@ -8279,6 +8655,48 @@
       </li>
     {/each}
   </ul>
+{/snippet}
+
+{#snippet rowCheckbox(checked: boolean)}
+  <!-- A row's checkbox, drawn inline (lucide's square and square-check-big):
+       two icon components in every row were most of what a long list cost
+       to draw. -->
+  <svg
+    class="h-5 w-5"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <!-- all three always there, shown or hidden: checking a row adds and
+         removes no nodes -->
+    <path
+      d="M21 10.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.5"
+      display={checked ? undefined : 'none'}
+    />
+    <path d="m9 11 3 3L22 4" display={checked ? undefined : 'none'} />
+    <rect width="18" height="18" x="3" y="3" rx="2" display={checked ? 'none' : undefined} />
+  </svg>
+{/snippet}
+
+{#snippet accountMark(msg)}
+  <!-- All inboxes: whose message a row is, as the account rail marks the
+       account (its colour and letters). -->
+  {#if $unifiedOpen && msg?.account}
+    <span
+      class="fe-row-account"
+      style={`background:${accountColor(msg.account)}`}
+      data-tooltip={msg.account}
+      data-tooltip-position="left"
+      data-testid="row-account"
+    >
+      <span aria-hidden="true">{accountLetters(msg.account)}</span>
+      <span class="sr-only">{$t('ui.mail.unified.inAccount', { account: msg.account })}</span>
+    </span>
+  {/if}
 {/snippet}
 
 {#snippet sidebarToggle()}
@@ -8733,7 +9151,10 @@
               unified={$unifiedAvailable
                 ? { unread: unifiedUnreadCount, open: $unifiedOpen }
                 : undefined}
-              onUnified={() => ($unifiedOpen ? closeUnified() : showUnified())}
+              onUnified={() =>
+                // (open, but about to give way to an account just picked:
+                // picking it again keeps it)
+                unifiedOutlivesSwitch() ? closeUnified() : showUnified()}
               onSwitch={(email) => {
                 const account = ($accounts || []).find(
                   (a: { email?: string }) => a?.email === email,
@@ -9281,8 +9702,11 @@
               {/if}
             </div>
 
-            {#if $storageTotal > 0}
-              <!-- App Store and Google Play builds show the meter without the billing link. -->
+            {#if $storageTotal > 0 || accountCapabilities.storagePlan}
+              <!-- App Store and Google Play builds show the meter without the billing link.
+                   A Forward Email account keeps the meter's place while its
+                   figures load, so the links above it do not move up and
+                   then jump back under the pointer. -->
               <svelte:element
                 this={noBillingLink ? 'div' : 'a'}
                 href={noBillingLink ? undefined : 'https://forwardemail.net/my-account/billing'}
@@ -9292,15 +9716,18 @@
                 title={noBillingLink ? undefined : $t('sidebar.manageBilling')}
                 data-testid="sidebar-storage"
                 data-nearly-full={storageNearlyFull ? 'true' : undefined}
+                class:invisible={!($storageTotal > 0)}
+                aria-hidden={$storageTotal > 0 ? undefined : 'true'}
+                tabindex={$storageTotal > 0 ? undefined : -1}
               >
                 <div class="flex items-center justify-between text-xs text-muted-foreground mb-1">
                   <small>{$t('sidebar.storage')}</small>
-                  <small>{storagePercent()}%</small>
+                  <small>{storageUsedPercent}%</small>
                 </div>
                 <div class="h-1.5 w-full bg-secondary rounded-full overflow-hidden">
                   <div
                     class="h-full bg-primary transition-all rounded-full"
-                    style={`width:${storagePercent()}%`}
+                    style={`width:${storageUsedPercent}%`}
                   ></div>
                 </div>
                 <small class="text-xs text-muted-foreground mt-1">
@@ -9339,27 +9766,16 @@
             data-testid="message-list-pane"
             data-unified={$unifiedOpen ? '' : undefined}
           >
-            {#if $unifiedOpen}
-              <!-- All inboxes takes the list's place; the reader stays. -->
-              <UnifiedInbox
-                leading={nativeShell ? sidebarToggle : undefined}
-                {dragRegion}
-                onSettings={() => navigate('/mailbox/settings#general')}
-                {tableView}
-                columns={tableColumns}
-                onColumnsChange={setTableColumns}
-                onListStyle={isMobile ? undefined : setListStyle}
-                {readerPane}
-                onReaderPane={setReaderPane}
-              />
-            {/if}
             {#if nativeShell}
               <!-- Layout preview: the list's own header band replaces the top
                    bar. Sidebar toggle, search, and compose while the sidebar
                    (and its Compose button) is closed. -->
               {#if !searchInTitleRow}
+                <!-- Plain classes, not :has() in the CSS: a :has() rule made
+                     the browser restyle the whole page on every list change. -->
                 <div
                   class="fe-list-band"
+                  class:fe-list-band-toggle={!listToolbarVisible}
                   data-testid="list-band"
                   data-tauri-drag-region={dragRegion}
                 >
@@ -9379,6 +9795,7 @@
             {#if listToolbarVisible}
               <div
                 class="fe-list-toolbar flex items-center gap-3 px-4 py-2 border-b border-border bg-muted/30 relative z-40 overflow-visible"
+                class:fe-list-toolbar-search={searchInTitleRow}
                 data-tauri-drag-region={dragRegion}
               >
                 {#if nativeShell}
@@ -9682,12 +10099,33 @@
                 >
                   {outboxSelected
                     ? $t('folders.outbox')
-                    : layoutPreview
-                      ? selectedFolderLabel
-                      : $selectedFolder}{#if listTitleCount}
-                    <span class="text-xs text-muted-foreground/60 ml-1">{listTitleCount}</span>
+                    : $unifiedOpen
+                      ? $t('unified.title')
+                      : layoutPreview
+                        ? selectedFolderLabel
+                        : $selectedFolder}{#if listTitleCount}
+                    <span
+                      class="text-xs text-muted-foreground/60 ml-1"
+                      data-testid={$unifiedOpen ? 'unified-summary' : undefined}
+                    >
+                      {listTitleCount}
+                    </span>
                   {/if}
                 </span>
+                {#if $unifiedOpen}
+                  <!-- Back to the inbox of the account on screen. -->
+                  <button
+                    type="button"
+                    class="fe-list-action ml-1 inline-flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                    aria-label={$t('ui.mail.unified.closeAndShow', { account: $currentAccount })}
+                    data-tooltip={$t('common.close')}
+                    data-tooltip-position="bottom"
+                    data-testid="unified-close"
+                    onclick={() => closeUnified()}
+                  >
+                    <X class="h-4 w-4" />
+                  </button>
+                {/if}
                 {#if aiCatchUpAvailable}
                   <button
                     type="button"
@@ -9720,7 +10158,11 @@
               />
             {/if}
 
-            {#if selectedFolderRetention.effectiveDays && !outboxSelected}
+            {#if $unifiedOpen}
+              <UnifiedInbox onSettings={() => navigate('/mailbox/settings#general')} />
+            {/if}
+
+            {#if selectedFolderRetention.effectiveDays && !outboxSelected && !$unifiedOpen}
               <div
                 class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-2"
                 data-testid="retention-notice"
@@ -9871,11 +10313,12 @@
                     <div
                       class="absolute right-0 z-50 mt-1 min-w-[160px] max-h-[300px] overflow-y-auto border border-border bg-popover p-1 shadow-md"
                     >
-                      {#each availableMoveTargetsFromStore.length ? availableMoveTargetsFromStore : $availableMoveTargets as folder}
+                      {#each $unifiedOpen ? moveFoldersIn(getSelectedMessagesFromConversations()) : availableMoveTargetsFromStore.length ? availableMoveTargetsFromStore : $availableMoveTargets as folder}
                         <button
                           type="button"
                           class="flex items-center w-full px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer"
-                          onclick={() => bulkMoveTo(folder.path)}
+                          data-testid="bulk-move-target"
+                          onclick={() => bulkMoveTo(folder.target ?? folder.path)}
                         >
                           {folder.path || folder.name}
                         </button>
@@ -9890,6 +10333,7 @@
               class="fe-message-list-wrapper relative flex-1 min-h-0 overflow-y-auto"
               class:overflow-x-auto={tableView}
               class:fe-touch-list={touchPrimary}
+              data-selecting={selectionMode ? '' : undefined}
               bind:this={messageListWrapper}
             >
               {#if outboxSelected}
@@ -10082,7 +10526,7 @@
                       aria-label={$t('list.conversations')}
                       aria-multiselectable="true"
                     >
-                      {#each convList as conv (conv.id)}
+                      {#each drawn(convList) as conv (conv.id)}
                         <!-- Per-row state, so a tap, a swipe or a checked
                              message re-renders the rows it changes and not all
                              of them: the swipe values are read only by the row
@@ -10169,8 +10613,13 @@
                           <div
                             class={`flex items-center gap-3 cursor-pointer ${isMobile ? 'px-4' : 'px-3'} ${rowSwiping ? 'user-select-none' : ''} ${!isMobile ? 'cursor-grab active:cursor-grabbing' : ''}`}
                             data-conversation-row
+                            class:fe-row-card={layoutPreview && rowCardView && !isMobile}
                             data-testid="message-row"
                             data-message-id={conv.id}
+                            data-account={$unifiedOpen ? conv.account : undefined}
+                            data-latest-message-id={$unifiedOpen
+                              ? conv.messages?.[conv.messages.length - 1]?.id
+                              : undefined}
                             data-unread={conv.hasUnread || conv.is_unread ? 'true' : 'false'}
                             role="option"
                             aria-selected={isOpen || isChecked}
@@ -10313,6 +10762,7 @@
                                       </span>
                                     {/if}
                                   </div>
+                                  {@render accountMark(conv)}
                                   <RowStatusIcons
                                     replied={hasUserReplied(conv)}
                                     attachments={hasAttachments(conv)}
@@ -10333,7 +10783,7 @@
                                    mobile avatar above). -->
                               <button
                                 class={`relative w-8 h-8 rounded flex items-center justify-center shrink-0 transition-colors ${isChecked ? 'text-fg-link' : 'text-muted-foreground hover:text-foreground'}`}
-                                class:hidden={rowCardView && !selectionMode}
+                                class:fe-select-box={rowCardView}
                                 type="button"
                                 aria-label={isChecked ? $t('common.deselect') : $t('common.select')}
                                 data-slot="checkbox"
@@ -10341,17 +10791,13 @@
                                 onclick={(e) =>
                                   handleCheckboxClick(conv, e, $filteredConversations || [])}
                               >
-                                <CheckSquare class={isChecked ? 'h-5 w-5' : 'hidden h-5 w-5'} />
-                                <Square class={isChecked ? 'hidden h-5 w-5' : 'h-5 w-5'} />
+                                {@render rowCheckbox(isChecked)}
                               </button>
-                              <!-- Hidden, not removed, in selection mode: removing it
-                                   would rebuild part of every row on each toggle. -->
+                              <!-- In selection mode the list's data-selecting
+                                   swaps it for the checkbox (pages/mailbox.css):
+                                   one attribute, not a change to every row. -->
                               {#if layoutPreview && rowCardView}
-                                <span
-                                  class="fe-row-avatar"
-                                  aria-hidden="true"
-                                  hidden={selectionMode}
-                                >
+                                <span class="fe-row-avatar" aria-hidden="true">
                                   {getInitials(getConversationFromDisplay(conv))}
                                 </span>
                               {/if}
@@ -10402,6 +10848,7 @@
                                     <div
                                       class="flex items-center gap-1.5 shrink-0 text-muted-foreground"
                                     >
+                                      {@render accountMark(conv)}
                                       <RowStatusIcons
                                         replied={hasUserReplied(conv)}
                                         attachments={hasAttachments(conv)}
@@ -10516,8 +10963,9 @@
                                     <div
                                       class="flex-1 min-w-0 flex items-baseline gap-1 overflow-hidden"
                                     >
+                                      <!-- The subject keeps its room; the preview gives way first -->
                                       <span
-                                        class={`truncate ${conv.hasUnread || conv.is_unread ? 'font-medium' : ''}`}
+                                        class={`max-w-full shrink-0 truncate ${conv.hasUnread || conv.is_unread ? 'font-medium' : ''}`}
                                       >
                                         {@render marked(
                                           conv.displaySubject || conv.subject,
@@ -10543,6 +10991,7 @@
                                     <div
                                       class="fe-row-meta flex items-center gap-1.5 shrink-0 text-muted-foreground"
                                     >
+                                      {@render accountMark(conv)}
                                       <RowStatusIcons
                                         replied={hasUserReplied(conv)}
                                         attachments={hasAttachments(conv)}
@@ -10598,10 +11047,10 @@
                       aria-label={$t('list.messages')}
                       aria-multiselectable="true"
                     >
-                      {#each msgList as msg (msg.id)}
+                      {#each drawn(msgList) as msg (listKeyOf(msg))}
                         <!-- Per-row state, as in the conversation list. -->
                         {@const isChecked = selectedIdSet.has(msg.id)}
-                        {@const isOpen = activeMsgId === msg.id}
+                        {@const isOpen = activeMsgId === msg.id && isOpenAccount(msg)}
                         <article
                           role="presentation"
                           class={`fe-msg-row relative cursor-pointer hover:bg-accent/50 transition-colors ${isOpen || isChecked ? 'msg-active' : ''}`}
@@ -10617,8 +11066,11 @@
                           <div
                             class={`flex items-center gap-3 px-3 cursor-pointer ${!isMobile ? 'cursor-grab active:cursor-grabbing' : ''}`}
                             data-conversation-row
+                            class:fe-row-card={layoutPreview && rowCardView && !isMobile}
                             data-testid="message-row"
                             data-message-id={msg.id}
+                            data-account={$unifiedOpen ? msg.account : undefined}
+                            data-latest-message-id={$unifiedOpen ? msg.id : undefined}
                             data-unread={msg.is_unread ? 'true' : 'false'}
                             role="option"
                             aria-selected={isOpen || isChecked}
@@ -10648,7 +11100,7 @@
                                  otherwise (see the conversation list). -->
                             <button
                               class={`relative w-8 h-8 rounded flex items-center justify-center shrink-0 transition-colors ${isChecked ? 'text-fg-link' : 'text-muted-foreground hover:text-foreground'}`}
-                              class:hidden={rowCardView && !selectionMode}
+                              class:fe-select-box={rowCardView}
                               type="button"
                               aria-label={isChecked ? $t('common.deselect') : $t('common.select')}
                               data-slot="checkbox"
@@ -10656,11 +11108,10 @@
                               onclick={(e) =>
                                 handleCheckboxClick({ id: msg.id }, e, $filteredMessages || [])}
                             >
-                              <CheckSquare class={isChecked ? 'h-5 w-5' : 'hidden h-5 w-5'} />
-                              <Square class={isChecked ? 'hidden h-5 w-5' : 'h-5 w-5'} />
+                              {@render rowCheckbox(isChecked)}
                             </button>
                             {#if layoutPreview && rowCardView}
-                              <span class="fe-row-avatar" aria-hidden="true" hidden={selectionMode}>
+                              <span class="fe-row-avatar" aria-hidden="true">
                                 {getInitials(getMessageFromName(msg))}
                               </span>
                             {/if}
@@ -10697,6 +11148,7 @@
                                   <div
                                     class="flex items-center gap-1.5 shrink-0 text-muted-foreground"
                                   >
+                                    {@render accountMark(msg)}
                                     <RowStatusIcons
                                       replied={hasAnsweredFlag(msg)}
                                       attachments={hasAttachments(msg)}
@@ -10780,7 +11232,10 @@
                                   <div
                                     class="flex-1 min-w-0 flex items-baseline gap-1 overflow-hidden"
                                   >
-                                    <span class={`truncate ${msg.is_unread ? 'font-medium' : ''}`}>
+                                    <!-- The subject keeps its room; the preview gives way first -->
+                                    <span
+                                      class={`max-w-full shrink-0 truncate ${msg.is_unread ? 'font-medium' : ''}`}
+                                    >
                                       {@render marked(msg.subject, 'subject')}
                                     </span>
                                     {#if truncatePreview(msg.snippet || '', 80)}
@@ -10797,6 +11252,7 @@
                                   <div
                                     class="fe-row-meta flex items-center gap-1.5 shrink-0 text-muted-foreground"
                                   >
+                                    {@render accountMark(msg)}
                                     <RowStatusIcons
                                       replied={hasAnsweredFlag(msg)}
                                       attachments={hasAttachments(msg)}
@@ -11111,7 +11567,7 @@
                       : `max-height: ${contextSubmenuMaxHeight}px; transform: translateY(${contextSubmenuShiftY}px);`}
                     bind:this={contextMoveSubmenuEl}
                   >
-                    {#each availableMoveTargetsFromStore as folder}
+                    {#each $unifiedOpen ? moveFoldersIn(contextTargets()) : availableMoveTargetsFromStore as folder}
                       <button
                         type="button"
                         class="flex items-center w-full px-2 py-1.5 text-sm hover:bg-accent cursor-pointer"
@@ -11570,7 +12026,7 @@
                                 if (e.key === 'Escape') readerHeaderMoveOpen = false;
                               }}
                             >
-                              {#each availableMoveTargetsFromStore.length ? availableMoveTargetsFromStore : $availableMoveTargets as folder}
+                              {#each $unifiedOpen ? moveFoldersIn( [$selectedMessage] ) : availableMoveTargetsFromStore.length ? availableMoveTargetsFromStore : $availableMoveTargets as folder}
                                 <button
                                   type="button"
                                   role="menuitem"
@@ -11704,7 +12160,7 @@
                         <span class="ml-1 align-middle">
                           <UnsubscribeButton
                             nodemailer={readerNodemailer}
-                            account={Local.get('email') || ''}
+                            account={accountOfMessage($selectedMessage)}
                             onToast={showToast}
                           />
                         </span>
@@ -12039,7 +12495,7 @@
                                       : `absolute z-[101] min-w-[160px] border border-border bg-popover p-1 shadow-lg overflow-y-auto max-h-[300px] ${readerMoveMenuFlip ? 'right-full mr-1' : 'left-full ml-1'}`}
                                     style={actionMenuMobile ? '' : 'top: 0;'}
                                   >
-                                    {#each availableMoveTargetsFromStore as folder}
+                                    {#each $unifiedOpen ? moveFoldersIn( [$selectedMessage] ) : availableMoveTargetsFromStore as folder}
                                       <button
                                         type="button"
                                         class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer"
@@ -12201,7 +12657,10 @@
                       onError={(text) => showToast(text, 'error')}
                     />
                   {/if}
-                  <div class="space-y-1 text-sm fe-reader-meta">
+                  <div
+                    class="space-y-1 text-sm fe-reader-meta"
+                    class:fe-reader-meta-avatar={layoutPreview}
+                  >
                     {#if layoutPreview}
                       <span class="fe-reader-avatar" aria-hidden="true">
                         {getInitials(getMessageFromName($selectedMessage))}
@@ -13157,7 +13616,12 @@
                   </div>
                 </div>
               {:else}
-                <div class="px-3 py-2 text-sm text-muted-foreground">
+                <!-- Centred with its icon, as the list's own empty states -->
+                <div
+                  class="flex flex-col items-center justify-center py-16 text-center text-sm text-muted-foreground"
+                  data-testid="reader-empty"
+                >
+                  <MailIcon class="h-12 w-12 mb-4" aria-hidden="true" />
                   {$t('list.selectToPreview')}
                 </div>
               {/if}

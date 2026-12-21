@@ -122,6 +122,9 @@
     // macOS sends Control-click as contextmenu and then a click.
     if (event.ctrlKey) return;
     if (email !== current) onSwitch(email);
+    // All inboxes is on screen: the avatar of the account underneath closes
+    // it and shows that account's own inbox.
+    else if (unified?.open) onUnified?.();
     else if (onCurrent) onCurrent();
     else openMenu(email, event.currentTarget as HTMLElement);
   }
@@ -168,7 +171,8 @@
     </div>
   {/if}
   {#each accounts as account, index (account.email)}
-    {@const isCurrent = account.email === current}
+    <!-- While All inboxes is open it is the one marked, not an account. -->
+    {@const isCurrent = account.email === current && !unified?.open}
     {@const count = unread[account.email] || 0}
     {@const profile = profileOf(account.email)}
     <div class="fe-account-rail-item" data-current={isCurrent ? 'true' : undefined}>

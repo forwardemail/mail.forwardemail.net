@@ -23,6 +23,13 @@ import type { Message, Attachment } from '../types';
 export const messages = deferredWritable<Message[]>([]);
 
 /**
+ * All inboxes: the rows of every included account, shown by the message list
+ * in the place of the folder's own while it is open (null otherwise). Each
+ * row names its account. The folder's list stays as it is underneath.
+ */
+export const listOverride: Writable<Message[] | null> = writable(null);
+
+/**
  * Optimistically flag a message as replied-to in the in-memory list so the
  * reply indicator appears immediately. The reply paths already persist
  * `\Answered` to IndexedDB and the server, but the row renders from this
@@ -95,6 +102,7 @@ export const filteredMessages: Readable<Message[]> = derived(
     starredOnly,
     searchActive,
     sortOrder,
+    listOverride,
   ],
   ([
     $messages,
@@ -107,13 +115,14 @@ export const filteredMessages: Readable<Message[]> = derived(
     $starredOnly,
     $searchActive,
     $sortOrder,
+    $listOverride,
   ]) => {
     const selectedUpper = $selectedFolder?.toUpperCase();
     const base = $searchActive
       ? ($searchResults || []).filter(
           (m) => !$selectedFolder || m.folder?.toUpperCase() === selectedUpper,
         )
-      : ($messages || []).filter((m) => m.folder?.toUpperCase() === selectedUpper);
+      : $listOverride || ($messages || []).filter((m) => m.folder?.toUpperCase() === selectedUpper);
     // A message flagged \Deleted is waiting for EXPUNGE; hide it as Apple Mail
     // does, so a delete made by flagging (Thunderbird) shows at once.
     let list = base.filter((m) => !hasDeletedFlag(m.flags));

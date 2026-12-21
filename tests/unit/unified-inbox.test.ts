@@ -8,8 +8,9 @@ import {
   fetchInboxPage,
   includedAccounts,
   mergeUnified,
+  changeAccountRows,
+  mergeSorted,
   normalizeExcluded,
-  openUnifiedRow,
   unifiedAvailable,
   unifiedRowKey,
   unifiedUnread,
@@ -360,28 +361,92 @@ describe('refreshing an account goes through its own backend', () => {
   });
 });
 
-describe('opening a row acts in the account that owns it', () => {
-  it('hands the owning account, folder and message id to the opener', () => {
-    const open = vi.fn(() => true);
-    expect(openUnifiedRow(row(SUPPORT, 'msg-3', 1), open)).toBe(true);
-    expect(open).toHaveBeenCalledWith({ account: SUPPORT, folder: 'INBOX', messageId: 'msg-3' });
-  });
+describe("a change made here is laid over an account's rows", () => {
+  const rows = [
+    row(SUPPORT, 'a', 1, { is_unread: true }),
+    row(SUPPORT, 'b', 2),
+    row(SUPPORT, 'c', 3),
+  ];
 
-  it('opens the right one of two messages with the same id', () => {
-    const open = vi.fn(() => true);
-    const { rows } = mergeUnified([
-      { account: ALEX, rows: [row(ALEX, 'msg-3', 1)], hasMore: false },
-      { account: SUPPORT, rows: [row(SUPPORT, 'msg-3', 2)], hasMore: false },
+  it('takes out the messages that left the inbox', () => {
+    expect(ids(changeAccountRows(rows, SUPPORT, { removed: ['b'] }))).toEqual([
+      `${SUPPORT}:a`,
+      `${SUPPORT}:c`,
     ]);
-    openUnifiedRow(rows[1], open);
-    expect(open).toHaveBeenCalledWith(expect.objectContaining({ account: SUPPORT }));
   });
 
-  it('opens nothing for a row with no account or no id', () => {
-    const open = vi.fn(() => true);
-    expect(openUnifiedRow({ id: 'a1', folder: 'INBOX' }, open)).toBe(false);
-    expect(openUnifiedRow({ account: ALEX, folder: 'INBOX' }, open)).toBe(false);
-    expect(openUnifiedRow(null, open)).toBe(false);
-    expect(open).not.toHaveBeenCalled();
+  it('lays the fields given over the row with that id, and keeps the other rows as they are', () => {
+    const next = changeAccountRows(rows, SUPPORT, { rows: [{ id: 'a', is_unread: false }] });
+    expect(next[0]).toMatchObject({ id: 'a', account: SUPPORT, subject: 'a', is_unread: false });
+    expect(next[1]).toBe(rows[1]);
+    expect(next[2]).toBe(rows[2]);
+  });
+
+  it('returns the same list when nothing changes, so nothing is drawn again', () => {
+    expect(changeAccountRows(rows, SUPPORT, { removed: ['zzz'] })).toBe(rows);
+    expect(changeAccountRows(rows, SUPPORT, { rows: [{ id: 'a', is_unread: true }] })).toBe(rows);
+    // a change to a message that is not listed adds nothing by itself
+    expect(changeAccountRows(rows, SUPPORT, { rows: [{ id: 'new', is_unread: true }] })).toBe(rows);
+  });
+
+  it('puts back a whole message whose move was undone, under its own account', () => {
+    const back = { ...row(ALEX, 'd', 0), account: undefined } as UnifiedRow;
+    const next = changeAccountRows(rows, SUPPORT, { rows: [back] }, { add: true });
+    expect(next).toHaveLength(4);
+    expect(next[3]).toMatchObject({ id: 'd', account: SUPPORT });
+    // only a message of the inbox
+    const elsewhere = { ...back, id: 'e', folder: 'Archive' };
+    expect(changeAccountRows(rows, SUPPORT, { rows: [elsewhere] }, { add: true })).toBe(rows);
+  });
+});
+
+describe('lists already in order are merged without sorting them again', () => {
+  const byNumber = (a: number, b: number) => a - b;
+
+  it('merges in order and keeps equal rows in the order of their lists', () => {
+    expect(mergeSorted([[1, 4, 9], [2, 3, 10], [], [5]], byNumber)).toEqual([1, 2, 3, 4, 5, 9, 10]);
+    const tagged = mergeSorted(
+      [
+        [
+          { n: 1, from: 'a' },
+          { n: 2, from: 'a' },
+        ],
+        [
+          { n: 1, from: 'b' },
+          { n: 2, from: 'b' },
+        ],
+      ],
+      (x, y) => x.n - y.n,
+    );
+    expect(tagged.map((entry) => `${entry.n}${entry.from}`)).toEqual(['1a', '1b', '2a', '2b']);
+  });
+
+  it('compares each row a bounded number of times: five accounts of 20,000 rows', () => {
+    const lists = Array.from({ length: 5 }, (_, account) =>
+      Array.from({ length: 20_000 }, (_unused, i) => i * 5 + account),
+    );
+    let comparisons = 0;
+    const merged = mergeSorted(lists, (a, b) => {
+      comparisons += 1;
+      return a - b;
+    });
+    expect(merged).toHaveLength(100_000);
+    expect(merged.every((value, i) => value === i)).toBe(true);
+    // at most (lists - 1) comparisons a row; a full sort needs about 17
+    expect(comparisons).toBeLessThanOrEqual(100_000 * 4);
+  });
+
+  it('the merged list of five large inboxes is newest first, each account in its own order', () => {
+    const accounts = [ALEX, SUPPORT, SALES, 'ops@example.net', 'hr@example.net'];
+    const parts = accounts.map((account, a) => ({
+      account,
+      rows: Array.from({ length: 4000 }, (_unused, i) => row(account, `m${i}`, (i * 5 + a) / 1000)),
+      hasMore: false,
+    }));
+    const { rows: merged } = mergeUnified(parts);
+    expect(merged).toHaveLength(20_000);
+    for (let i = 1; i < merged.length; i++) {
+      expect(Number(merged[i - 1].date)).toBeGreaterThanOrEqual(Number(merged[i].date));
+    }
   });
 });

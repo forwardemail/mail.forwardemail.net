@@ -3592,7 +3592,8 @@
           "nextTab": "Próxima aba",
           "prevTab": "Aba anterior",
           "accountN": "Ir para a conta {n}",
-          "tabN": "Ir para a aba {n}"
+          "tabN": "Ir para a aba {n}",
+          "selectAll": "Marcar todas as mensagens"
         },
         "categories": {
           "common": "Geral e mensagens",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Encurte meu rascunho",
         "explainSelection": "Explique o texto selecionado"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} escreveu um texto que não é linguagem. Tente novamente ou escolha outro modelo em Configurações > Assistente de IA.",
+      "gibberishLocal": "{model} escreveu um texto que não é linguagem. Isso acontece quando uma solicitação é maior do que o modelo consegue ler de uma vez, ou é demais para este modelo. Tente novamente, pergunte sobre menos e-mails, dê ao modelo uma janela de contexto maior no servidor dele (no Ollama, defina OLLAMA_CONTEXT_LENGTH) ou escolha outro modelo em Configurações > Assistente de IA."
+    },
+    "qa": {
+      "calendar": {
+        "today": "Hoje",
+        "month": "Mês",
+        "week": "Semana",
+        "day": "Dia",
+        "date": "Data",
+        "noEvents": "Nenhum evento",
+        "nextPeriod": "Próximo período",
+        "previousPeriod": "Período anterior",
+        "chooseDate": "Escolher data",
+        "selectView": "Escolher visualização",
+        "nextMonth": "Próximo mês",
+        "previousMonth": "Mês anterior",
+        "allDayEvents": "Eventos de dia inteiro e de vários dias",
+        "moreEvents": "Mais {n} eventos em {date}",
+        "oneMoreEvent": "Mais 1 evento em {date}",
+        "event": "evento",
+        "events": "eventos",
+        "to": "até"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "O e-mail de outros provedores é lido pelo mecanismo de e-mail, um pequeno programa que se conecta deste computador diretamente ao seu provedor. Esta cópia veio sem ele.",
+      "getEngine": "Obter o mecanismo de e-mail",
+      "gettingEngine": "Baixando…",
+      "orRun": "Ou saia e execute: {command}",
+      "engineMissing": "O mecanismo de e-mail não está instalado. Saia e execute: forwardemail engine",
+      "engineStopped": "O mecanismo de e-mail parou. Tente novamente.",
+      "allowLocal": "{server} está neste computador ou na sua rede. Conectar a ele?",
+      "sessionOnly": "Este computador não tem um chaveiro para selar a senha, então esta conta permanece conectada só até você sair. Ative o Bloqueio do app para mantê-la."
+    },
+    "unified2": {
+      "labelNotInAccount": "Sem marcador: {count} em contas que não têm o marcador “{label}”."
     }
   }
 }

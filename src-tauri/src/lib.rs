@@ -1268,7 +1268,7 @@ pub fn run() {
     {
         let args: Vec<String> = std::env::args().collect();
         match mail::host::launch(&args) {
-            mail::host::Launch::Extension => mail::host::serve(),
+            mail::host::Launch::Extension => mail::host::serve(mail::host::Peer::extension()),
             mail::host::Launch::Stranger => std::process::exit(1),
             mail::host::Launch::App => {}
         }

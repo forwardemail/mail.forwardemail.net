@@ -5,7 +5,7 @@
  * The pseudo-terminal comes from util-linux `script`, so interactive tests
  * run on Linux; `canRunInteractive` says whether this machine can.
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -167,7 +167,7 @@ export function startTerminal({
   const screen = () => {
     const buffer = term.buffer.active;
     const lines = [];
-    for (let i = 0; i < rows; i++) {
+    for (let i = 0; i < term.rows; i++) {
       lines.push(buffer.getLine(buffer.viewportY + i)?.translateToString(true) ?? '');
     }
     return lines.join('\n');
@@ -300,6 +300,16 @@ export function startTerminal({
     wheel: (col, row, direction, times = 1) =>
       send(`\u001b[<${direction === 'down' ? 65 : 64};${col};${row}M`.repeat(times)),
     type: (keys) => send(keys),
+    // The terminal window is resized: its size changes and the client is
+    // told (SIGWINCH), as when the user drags the window's edge.
+    resize: (nextCols, nextRows) => {
+      const client = execFileSync('pgrep', ['-P', String(child.pid)], { encoding: 'utf8' })
+        .trim()
+        .split('\n')[0];
+      const tty = fs.readlinkSync(`/proc/${client}/fd/0`);
+      term.resize(nextCols, nextRows);
+      execFileSync('stty', ['-F', tty, 'cols', String(nextCols), 'rows', String(nextRows)]);
+    },
     // Resolves once the client has finished starting (see send).
     whenReady: async () => {
       while (!isReady() && !exited) await new Promise((resolve) => setTimeout(resolve, 50));

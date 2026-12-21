@@ -53,7 +53,10 @@ async function withStorageQuota(page, storageUsed = 1_073_741_824) {
 
 async function openSettings(page) {
   // (once the storage figures have loaded)
-  await expect(page.getByTestId('sidebar-storage')).toHaveCount(1, { timeout: 10_000 });
+  // (the meter keeps its place, hidden, until then)
+  await expect(page.locator('[data-testid="sidebar-storage"]:not([aria-hidden])')).toHaveCount(1, {
+    timeout: 10_000,
+  });
   // (the app rail's Settings in the desktop look, the sidebar's otherwise)
   await page.locator('[aria-label="Settings"]:visible').first().click();
   await expect(page.getByRole('button', { name: 'Delete account' })).toBeVisible({

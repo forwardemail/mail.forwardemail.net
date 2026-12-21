@@ -186,6 +186,17 @@ describe('command line', () => {
   });
 });
 
+// Back on the mailbox, all of it: a page is drawn a part at a time, so the
+// first message can be there while the sidebar still shows the page left.
+const mailboxDrawn = (session) =>
+  session.waitFor(
+    (text) =>
+      ['Welcome to Forward Email!', '▦ Calendar', 'Storage', '↑↓ Open'].every((part) =>
+        text.includes(part),
+      ),
+    { label: 'the mailbox' },
+  );
+
 // The rich-text formatting toolbar: bold, italic, underline.
 const FORMATTING = /B {2,3}I {2,3}U/;
 
@@ -355,19 +366,24 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
     await session.waitFor('Welcome to Forward Email!');
 
     session.click('Settings');
-    let screen = await session.waitFor('Appearance');
+    // (the page is drawn a part at a time: wait for the whole menu)
+    let screen = await session.waitFor(
+      (text) =>
+        ['Appearance', 'Privacy & Security', 'Keyboard Shortcuts'].every((t) => text.includes(t)),
+      { label: 'the settings menu' },
+    );
     expect(screen).toContain('Privacy & Security');
-    expect(screen).toContain('Keyboard Shortcuts');
 
     session.type(KEYS.escape);
     session.click('‹');
-    await session.waitFor('Welcome to Forward Email!');
+    await mailboxDrawn(session);
     session.click('Contacts');
-    screen = await session.waitFor('New Contact');
-    expect(screen).toContain('alice@example.com');
+    await session.waitFor('New Contact');
+    // (the list comes a moment after the page's header)
+    await session.waitFor('alice@example.com', { label: 'the contacts' });
 
     session.click('‹');
-    await session.waitFor('Welcome to Forward Email!');
+    await mailboxDrawn(session);
     session.click('Calendar');
     screen = await session.waitFor(
       (text) => ['Today', 'SUN', 'MON', 'SAT'].every((t) => text.includes(t)),
@@ -391,7 +407,7 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
     );
 
     session.click('‹');
-    await session.waitFor('Welcome to Forward Email!');
+    await mailboxDrawn(session);
     session.click('Calendar');
     const screen = await session.waitFor('Team Meeting', { label: 'the event in the month grid' });
     // The demo lunch is a week from today (src/utils/demo-data.js). The grid
@@ -469,7 +485,8 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
     session = startTerminal({ home: tempHome(), args: ['--demo'] });
     await session.waitFor('Welcome to Forward Email!');
 
-    // The sort menu opens beside its button, at its own width.
+    // The sort menu opens beside its button, at its own width: a column to
+    // sort by on each line, the one in use with its direction.
     session.click('⏷');
     const menu = await session.waitFor(
       (text) => text.includes('SORT BY') && text.includes('Reset to default'),
@@ -636,6 +653,53 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
     await session.waitFor((text) => text.split('\n').at(-1).trim().startsWith('Back'), {
       label: 'the button label on the bottom row',
     });
+  });
+
+  it('draws the label of a hovered button on the bottom row only, not as a tooltip over the page', async () => {
+    session = startTerminal({ home: tempHome(), args: ['--demo'] });
+    await session.waitFor('Welcome to Forward Email!');
+    session.type(KEYS.down);
+    await session.waitFor('To: Demo User');
+    const before = session.screen().split('\n');
+    const reply = session.locate('↩');
+    session.hover(reply.col, reply.row);
+    await session.waitFor((text) => text.split('\n').at(-1).trim().startsWith('Reply'), {
+      label: 'the button label on the bottom row',
+    });
+    // The page's tooltip comes a moment after the pointer stops.
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const lines = session.screen().split('\n');
+    expect(lines.at(-1).trim()).toMatch(/^Reply/);
+    // Its text, "Reply (R)", is nowhere above, and the search field at the
+    // top left (where it was drawn) is as it was.
+    expect(lines.slice(0, -1).join('\n')).not.toContain('Reply (R)');
+    expect(lines[0]).toContain('Search mail');
+    expect(lines[0]).toBe(before[0]);
+  });
+
+  it('lays the app out again for the new width when the terminal is resized, with no key or click', async () => {
+    session = startTerminal({ home: tempHome(), args: ['--demo'] });
+    await session.waitFor('Welcome to Forward Email!');
+    const desktop = (text) => text.split('\n')[0].includes('Search mail');
+    expect(desktop(session.screen())).toBe(true);
+
+    // Narrowed: the phone layout, with its tab bar and no sidebar. Nothing
+    // is typed or clicked in between.
+    session.resize(70, 36);
+    const phone = await session.waitFor(
+      (text) => !desktop(text) && /Inbox\s+Search\s+Compose\s+Settings/.test(text),
+      { label: 'the phone layout at 70 columns', timeout: 15_000 },
+    );
+    expect(phone).not.toContain('✎ Compose');
+    expect(phone).toContain('Welcome to Forwa');
+
+    // Widened again: the sidebar and the search field are back.
+    session.resize(120, 36);
+    const wide = await session.waitFor(
+      (text) => desktop(text) && text.includes('✎ Compose') && text.includes('▦ Calendar'),
+      { label: 'the desktop layout at 120 columns', timeout: 15_000 },
+    );
+    expect(wide).toContain('Welcome to Forward Email!');
   });
 
   it('reads Esc followed by another key in one burst as two key presses', async () => {

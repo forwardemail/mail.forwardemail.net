@@ -69,4 +69,23 @@ test.describe('demo tasks on a phone', () => {
     await expect(sheet).toHaveAttribute('data-layout', 'sheet');
     await expect(sheet.getByTestId('add-task-title')).not.toHaveValue('');
   });
+
+  test('Add to tasks stays open while the message is marked read behind it', async ({ page }) => {
+    // Marked read a moment after it is opened, as Settings > Reading allows.
+    await page.evaluate(() => localStorage.setItem('webmail_mark_read_delay', '1500'));
+    const unread = page.locator('[data-testid="message-row"][data-unread="true"]:visible').first();
+    const id = await unread.getAttribute('data-message-id');
+    await unread.click();
+    await openAddToTask(page);
+    const sheet = page.getByTestId('add-task-popover');
+    await expect(sheet).toBeVisible();
+    const title = await sheet.getByTestId('add-task-title').inputValue();
+
+    await expect(page.locator(`[data-message-id="${id}"]`).first()).toHaveAttribute(
+      'data-unread',
+      'false',
+    );
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByTestId('add-task-title')).toHaveValue(title);
+  });
 });

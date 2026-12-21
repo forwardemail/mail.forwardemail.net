@@ -72,6 +72,8 @@ describe.runIf(canRunInteractive)('contacts', () => {
 
   it('scrolls the details of a contact with the wheel', async () => {
     session = await openContacts(22);
+    // (the page is drawn a part at a time: the phone line comes with the rest)
+    await session.waitFor('+1-555-0101', { label: 'the phone number' });
     expect(session.screen()).not.toContain('Acme Corp');
     const { col, row } = session.locate('+1-555-0101');
     session.wheel(col, row, 'down', 8);

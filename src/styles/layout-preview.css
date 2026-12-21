@@ -904,9 +904,7 @@ html[data-layout-preview] .fe-list-band .fe-search-suggestions {
 
   /* With no title row above it the band is the only header row, and it
    * carries the sidebar toggle. */
-  html[data-layout-preview]
-    .fe-messages
-    > .fe-list-band:has(> [data-testid='list-sidebar-toggle']) {
+  html[data-layout-preview] .fe-messages > .fe-list-band.fe-list-band-toggle {
     padding-top: 10px;
   }
 
@@ -951,11 +949,11 @@ html[data-layout-preview] .fe-list-band .fe-search-suggestions {
   }
 
   /* Enough of the folder name and its count to read before the search narrows */
-  html[data-layout-preview] .fe-list-toolbar:has(> .fe-list-search) > .fe-list-title {
+  html[data-layout-preview] .fe-list-toolbar.fe-list-toolbar-search > .fe-list-title {
     min-width: 8rem;
   }
 
-  html[data-layout-preview] .fe-list-toolbar:has(> .fe-list-search) > .fe-list-actions {
+  html[data-layout-preview] .fe-list-toolbar.fe-list-toolbar-search > .fe-list-actions {
     order: 3;
     flex: 1 1 0;
     min-width: max-content;
@@ -1017,7 +1015,7 @@ html[data-layout-preview] .fe-list-band .fe-search-suggestions {
   }
 
   /* Rows that carry an avatar get the roomier card rhythm. */
-  html[data-layout-preview] [data-testid='message-row']:has(> .fe-row-avatar:not([hidden])) {
+  html[data-layout-preview] [data-testid='message-row'].fe-row-card {
     align-items: flex-start;
     gap: 11px;
     padding: 11px 10px;
@@ -1063,10 +1061,15 @@ html[data-layout-preview] .fe-row-avatar {
   font-size: var(--text-sm);
 }
 
-/* In selection mode the checkbox takes the avatar's place. The avatar stays in
- * the DOM (see Mailbox.svelte), so the display above must yield to [hidden]. */
-html[data-layout-preview] .fe-row-avatar[hidden] {
+/* In selection mode the checkbox takes the avatar's place, the same size in
+ * the same spot, so no row moves. The avatar stays in the DOM. */
+html[data-layout-preview] .fe-message-list-wrapper[data-selecting] .fe-row-avatar {
   display: none;
+}
+
+/* level with the avatar it stands in for */
+html[data-layout-preview] [data-slot='checkbox'].fe-select-box {
+  margin-top: 1px;
 }
 
 html[data-layout-preview] .fe-msg-row.msg-active .fe-row-avatar {
@@ -1076,14 +1079,15 @@ html[data-layout-preview] .fe-msg-row.msg-active .fe-row-avatar {
 /* Under the pointer a row's avatar gives way to its checkbox, so one message
  * can be picked without selecting them all first. Same size, same place. */
 @media (hover: hover) and (pointer: fine) {
+  /* (No test of the list's selection mode here: one in these hover rules
+   * made every row restyle when the mode changed.) */
   html[data-layout-preview]
-    [data-testid='message-row']:hover:has(> .fe-row-avatar:not([hidden]))
-    > [data-slot='checkbox'].hidden {
+    [data-testid='message-row'].fe-row-card:hover
+    > [data-slot='checkbox'].fe-select-box {
     display: flex;
-    margin-top: 1px;
   }
 
-  html[data-layout-preview] [data-testid='message-row']:hover > .fe-row-avatar:not([hidden]) {
+  html[data-layout-preview] [data-testid='message-row']:hover > .fe-row-avatar {
     display: none;
   }
 }
@@ -1171,14 +1175,14 @@ html[data-layout-preview].dark
 
 /* Sender block: initials, then name and address with the recipients under
  * them, and the date to the right. */
-html[data-layout-preview] .fe-reader-meta:has(> .fe-reader-avatar) {
+html[data-layout-preview] .fe-reader-meta.fe-reader-meta-avatar {
   display: grid;
   grid-template-columns: 38px minmax(0, 1fr) auto;
   column-gap: 12px;
   align-items: start;
 }
 
-html[data-layout-preview] .fe-reader-meta:has(> .fe-reader-avatar) > :not(.fe-reader-avatar) {
+html[data-layout-preview] .fe-reader-meta.fe-reader-meta-avatar > :not(.fe-reader-avatar) {
   grid-column: 2;
 }
 
@@ -1193,7 +1197,7 @@ html[data-layout-preview].dark .fe-reader-avatar {
   background: var(--surface-overlay);
 }
 
-html[data-layout-preview] .fe-reader-meta:has(> .fe-reader-avatar) > .fe-reader-date {
+html[data-layout-preview] .fe-reader-meta.fe-reader-meta-avatar > .fe-reader-date {
   grid-column: 3;
   grid-row: 1;
   margin-top: 0;
@@ -1206,7 +1210,7 @@ html[data-layout-preview] .fe-reader-meta:has(> .fe-reader-avatar) > .fe-reader-
  * under the sender: beside it, it left the address a column too narrow and
  * broke it in the middle. */
 @container (max-width: 480px) {
-  html[data-layout-preview] .fe-reader-meta:has(> .fe-reader-avatar) > .fe-reader-date {
+  html[data-layout-preview] .fe-reader-meta.fe-reader-meta-avatar > .fe-reader-date {
     grid-column: 2;
     grid-row: auto;
   }
@@ -1255,7 +1259,7 @@ html[data-layout-preview][data-titlebar-overlay]
 html[data-layout-preview][data-titlebar-overlay]
   .fe-shell-rails.fe-shell-collapsed
   .fe-messages
-  > .fe-list-band:has(> [data-testid='list-sidebar-toggle']) {
+  > .fe-list-band.fe-list-band-toggle {
   padding-left: var(--lp-lights-inset);
 }
 

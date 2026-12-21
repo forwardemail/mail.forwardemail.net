@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { mockMessages } from '../fixtures/mockData.js';
 import {
   setupAuthenticatedMailbox,
   navigateToMailbox,
@@ -14,29 +15,87 @@ import {
 // read, shown as it arrives, and stopped, and that every function of the
 // assistant gets something usable back from a real model.
 //
-// A model small enough to run here writes what it likes, so these check
-// what came back by its shape (an answer, in the right place, in the right
-// form, with no error), never by its words.
+// A model small enough to run here writes what it likes, so these never
+// check an answer word for word. They check that it is an answer: in the
+// right place and form, with no error, written in words of the language
+// asked for (`sane` below), and about what it was given where a model of any
+// size manages that.
 //
-// Not part of the default run. Start a server and a small model, then:
-//   AI_REAL_BASE_URL=http://127.0.0.1:11434/v1 AI_REAL_MODEL=qwen2.5:0.5b \
+// Not part of the default run (the "real model" job of ci.yml runs it with
+// Ollama on the runner). Start a server and a small model, then:
+//   AI_REAL_BASE_URL=http://127.0.0.1:11434/v1 AI_REAL_MODEL=qwen2.5:1.5b \
 //     pnpm exec playwright test tests/e2e/ai-real-model.spec.js --project=web-chromium
 
 const BASE_URL = process.env.AI_REAL_BASE_URL || '';
 const MODEL = process.env.AI_REAL_MODEL || '';
 const ACCOUNT = 'test@example.com';
+// An Ollama server's own API, where the app asks what the model can take.
+const SERVER = BASE_URL.replace(/\/v1\/?$/, '');
+
+/**
+ * What every answer of a real model must be: language. Mostly ordinary
+ * words in the expected alphabet, no word in two alphabets at once, no
+ * control characters, none of a model's own notation (thinking, tool
+ * calls, chat template marks) and no one-word-per-line stream.
+ */
+const sane = (text, { latin = true, lines = true, prose = true } = {}) => {
+  const value = String(text || '').trim();
+  expect(value, 'an answer').not.toBe('');
+  expect(value).not.toMatch(
+    /<\/?think>|<\/?tool_call>|\[\/?(TOOL_CALLS|INST|AVAILABLE_TOOLS)\]|<\|[a-z_]+\|>|<script/i,
+  );
+  // eslint-disable-next-line no-control-regex -- looking for exactly these
+  expect(value).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffd]/);
+  const words = value.split(/\s+/).filter(Boolean);
+  const mixed = words.filter((word) =>
+    (word.match(/\p{L}+/gu) || []).some(
+      (run) => /\p{Script=Latin}/u.test(run) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(run),
+    ),
+  );
+  expect(mixed, 'words in two alphabets at once').toEqual([]);
+  // Words as people write them: letters or digits, with ordinary punctuation.
+  const ordinary = words.filter((word) =>
+    /^[(<"'\u2018\u201c*_[-]*[\p{L}\p{N}][\p{L}\p{N}'\u2019@.:/+&%$\u20ac#-]*[)>"'\u2019\u201d*_\].,;:!?-]*$/u.test(
+      word,
+    ),
+  );
+  if (prose) {
+    expect(
+      ordinary.length / words.length,
+      `ordinary words in: ${value.slice(0, 300)}`,
+    ).toBeGreaterThan(0.8);
+  }
+  if (latin) {
+    const letters = value.match(/\p{L}/gu) || [];
+    const ours = letters.filter((letter) => /\p{Script=Latin}/u.test(letter));
+    expect(
+      ours.length / Math.max(1, letters.length),
+      'letters of the alphabet asked for',
+    ).toBeGreaterThan(0.9);
+  }
+  if (lines && words.length > 12) {
+    // Sentences, not a word or a fragment to a line.
+    const filled = value.split('\n').filter((line) => line.trim());
+    expect(words.length / filled.length).toBeGreaterThan(2.5);
+  }
+  return value;
+};
 
 test.describe('a real model on this computer', () => {
   test.skip(!BASE_URL || !MODEL, 'Set AI_REAL_BASE_URL and AI_REAL_MODEL to run');
   // A small model on a laptop's processor takes its time.
-  test.describe.configure({ timeout: 300_000, mode: 'serial' });
+  // One after another (the model answers one question at a time), each on its own:
+  // a test that fails does not stop the ones after it.
+  test.describe.configure({ timeout: 300_000, mode: 'default' });
 
   test.beforeEach(async ({ page }, testInfo) => {
     test.skip(isMobileProject(testInfo), 'Desktop only');
     await page.routeWebSocket(/\/v1\/ws/, () => {});
     await setupAuthenticatedMailbox(page);
-    // Past the mailbox mock, which claims every /v1/ path, to the real server.
+    // Past the mailbox mocks, which claim every /v1/ and /api/ path, to the
+    // real server.
     await page.route(`${BASE_URL}/**`, (route) => route.continue());
+    await page.route(`${SERVER}/api/**`, (route) => route.continue());
   });
 
   const enable = (page, features = {}) =>
@@ -76,7 +135,7 @@ test.describe('a real model on this computer', () => {
   const watchModel = (page) => {
     const sent = [];
     page.on('request', (request) => {
-      if (request.url().startsWith(BASE_URL) && request.method() === 'POST') {
+      if (request.url().startsWith(`${BASE_URL}/chat/`) && request.method() === 'POST') {
         sent.push(request.postDataJSON());
       }
     });
@@ -128,7 +187,7 @@ test.describe('a real model on this computer', () => {
     expect(wordsIn(text)).toBeGreaterThanOrEqual(min);
     // What a model thinks, and markup it writes, is not part of the text.
     expect(text).not.toMatch(/<\/?think>|<script|\*\*/);
-    return text;
+    return sane(text);
   };
 
   const openMessage = async (page, testInfo, subject = 'Welcome to Webmail') => {
@@ -178,6 +237,8 @@ test.describe('a real model on this computer', () => {
     expect(words.length).toBeGreaterThan(12);
     // Sentences, not a word to a line: what was streamed is what is kept.
     expect(words.length / lines.length).toBeGreaterThan(4);
+    sane(answer);
+    expect(answer).toMatch(/e-?mail|address|@/i);
     expect(answer.replace(/\s+/g, ' ')).toContain(longest.replace(/\s+/g, ' ').slice(0, 40));
   });
 
@@ -215,6 +276,9 @@ test.describe('a real model on this computer', () => {
     await expect(page.getByTestId('compose-ai-accept').first()).toBeVisible({ timeout: 240_000 });
     const text = await proposal.innerText();
     expect(text.split(/\s+/).filter(Boolean).length).toBeGreaterThan(8);
+    sane(text);
+    // It is about what was asked for.
+    expect(text).toMatch(/report|figures|friday|sam|thank/i);
   });
 
   test('the chat answers about the open message, which goes with the question', async ({
@@ -231,6 +295,7 @@ test.describe('a real model on this computer', () => {
     await expect(page.getByTestId('ai-chat-send')).toBeVisible(SLOW);
     await expect(page.getByTestId('ai-chat-error')).toHaveCount(0);
     expect(wordsIn(await answers(page).last().innerText())).toBeGreaterThan(1);
+    sane(await answers(page).last().innerText());
     // The model was told which message "this email" is.
     expect(JSON.stringify(sent[0].messages)).toContain('Welcome to Webmail');
     // The answer can be asked for again, and the conversation survives minimising.
@@ -258,6 +323,7 @@ test.describe('a real model on this computer', () => {
     expect(lines.length).toBeGreaterThan(0);
     expect(wordsIn(lines[0])).toBeGreaterThan(1);
     expect(lines.join(' ')).not.toMatch(/[{}]|<think>/);
+    for (const line of lines) sane(line);
   });
 
   test('sorts unread mail into groups', async ({ page }) => {
@@ -271,6 +337,8 @@ test.describe('a real model on this computer', () => {
     // Each unread message is in a group, once, under a heading.
     expect(await panel.getByTestId('ai-catch-up-item').count()).toBeGreaterThan(0);
     expect(await panel.locator('h3').count()).toBeGreaterThan(0);
+    // One line on each message, in words; the subject when the model gave none.
+    for (const item of await panel.getByTestId('ai-catch-up-item').allInnerTexts()) sane(item);
   });
 
   test('rewrites a message: improve, a tone, and a translation', async ({ page }) => {
@@ -295,6 +363,10 @@ test.describe('a real model on this computer', () => {
     await page.getByTestId('compose-ai').click();
     await page.getByTestId('compose-ai-translate').selectOption('Deutsch');
     const german = await proposed(page, { min: 3 });
+    // In German: a small model may decline, but in the language asked for.
+    expect(german).toMatch(
+      /\b(ich|und|die|der|das|den|sie|du|mir|bitte|bis|kann|kannst|können|nicht|keine|ein|eine|mit|zu|freitag|bericht|danke)\b/i,
+    );
     await expect(page.getByTestId('compose-ai-label').first()).toContainText('Deutsch');
     expect(german.toLowerCase()).not.toBe(mine);
     // Kept, it is the message, and undo brings the original back.
@@ -341,6 +413,8 @@ test.describe('a real model on this computer', () => {
     expect(subject.length).toBeLessThan(160);
     expect(subject).not.toContain('\n');
     expect(subject).not.toMatch(/^subject:/i);
+    sane(subject);
+    expect(subject).toMatch(/meet|budget|thursday|ten|10/i);
     await page.getByTestId('compose-ai-subject-use').click();
     await expect(compose(page).getByPlaceholder('Subject')).toHaveValue(subject);
   });
@@ -359,6 +433,7 @@ test.describe('a real model on this computer', () => {
     expect(JSON.stringify(sent[0].messages)).toContain('<email>');
     await page.getByTestId('compose-ai-accept').first().click();
     expect(wordsIn(await editorOf(page).innerText())).toBeGreaterThanOrEqual(3);
+    sane(await editorOf(page).innerText());
   });
 
   test('drafts a reply to the open message, for review', async ({ page }, testInfo) => {
@@ -373,6 +448,8 @@ test.describe('a real model on this computer', () => {
     expect(wordsIn(await editorOf(page).innerText())).toBeGreaterThanOrEqual(3);
     expect(sent.length).toBe(before + 1);
     await expect(editorOf(page)).not.toContainText('<think>');
+    // What the model wrote, above the quoted message.
+    sane((await editorOf(page).innerText()).split(/\n.*wrote:/)[0]);
   });
 
   test('turns a question in the search box into a search', async ({ page }) => {
@@ -389,5 +466,106 @@ test.describe('a real model on this computer', () => {
     const query = await box.inputValue();
     expect(query.trim().length).toBeGreaterThan(0);
     expect(query).not.toMatch(/<think>|\n/);
+    // A search has operators and quotes of its own: checked as text, not as prose.
+    sane(query, { lines: false, prose: false });
+    sane(hint, { lines: false });
+  });
+
+  test('the chat looks in the mailbox and answers in words about what it found', async ({
+    page,
+  }) => {
+    await enable(page);
+    const sent = watchModel(page);
+    await navigateToMailbox(page);
+    await page.getByTestId('ai-chat-button').click();
+    // The question the panel suggests, as a button.
+    await page.getByTestId('ai-chat-suggestions').getByRole('button').first().click();
+    await expect(page.getByTestId('ai-chat-stop')).toBeVisible();
+    await expect(page.getByTestId('ai-chat-send')).toBeVisible(SLOW);
+    await expect(page.getByTestId('ai-chat-error')).toHaveCount(0);
+    sane(await answers(page).last().innerText());
+    // The lookups are offered as tools, and nothing sets the model's sampling:
+    // "Provider's default" means the model's own temperature.
+    expect(sent[0].tools.map((tool) => tool.function.name)).toContain('search_messages');
+    for (const body of sent) {
+      for (const key of ['temperature', 'top_p', 'max_tokens', 'seed']) {
+        expect(body).not.toHaveProperty(key);
+      }
+    }
+
+    // Asked for a message that is there, it finds it and says so.
+    let found = '';
+    for (let attempt = 0; attempt < 3 && !/calendar|invite|meeting/i.test(found); attempt += 1) {
+      await page
+        .getByTestId('ai-chat-input')
+        .fill('Search my mail for "calendar" and tell me the subject of the message you find.');
+      await page.getByTestId('ai-chat-send').click();
+      await expect(page.getByTestId('ai-chat-stop')).toBeVisible();
+      await expect(page.getByTestId('ai-chat-send')).toBeVisible(SLOW);
+      await expect(page.getByTestId('ai-chat-error')).toHaveCount(0);
+      found = sane(await answers(page).last().innerText());
+    }
+    expect(found).toMatch(/calendar|invite|meeting/i);
+  });
+
+  test('a message longer than the model can read is cut to fit, not left to the server', async ({
+    page,
+    request,
+  }, testInfo) => {
+    // Twelve thousand characters is more than a 4,096-token window holds
+    // with room left for the reply. The server would cut it without a word.
+    const paragraph =
+      'Thanks for getting back to me so quickly. I went through the numbers again with the team and we still see a gap of roughly eight thousand between what was approved in September and what the vendors now quote for the first quarter. ';
+    const long = {
+      Uid: 'msg-long',
+      folder: 'INBOX',
+      Subject: 'Budget gap for the first quarter',
+      From: { Email: 'ana@example.com', Display: 'Ana Ruiz' },
+      snippet: 'Thanks for getting back to me so quickly.',
+      Date: new Date(Date.now() + 60_000).toISOString(),
+      flags: [],
+      has_attachment: false,
+    };
+    await page.route('**/v1/messages**', (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (route.request().method() !== 'GET') return route.fallback();
+      if (pathname.endsWith('/msg-long')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            html: `<p>Hi,</p><p>${paragraph.repeat(60)}</p><p>Can you confirm by Friday whether we go ahead?</p><p>Ana</p>`,
+            attachments: [],
+          }),
+        });
+      }
+      if (/\/v1\/messages\/[^/]+$/.test(pathname)) return route.fallback();
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([long, ...mockMessages]),
+      });
+    });
+    await enable(page, { autoDraft: true });
+    const sent = watchModel(page);
+    await openMessage(page, testInfo, 'Budget gap for the first quarter');
+    await page.getByRole('button', { name: 'Message actions' }).first().click();
+    await page.getByTestId('action-menu-ai-reply').click();
+    await expect(compose(page)).toBeVisible(SLOW);
+    sane((await editorOf(page).innerText()).split(/\n.*wrote:/)[0]);
+
+    // What the server says the model runs with decides how much was sent.
+    const running = await (await request.get(`${SERVER}/api/ps`)).json().catch(() => ({}));
+    const window = Number(running.models?.find((model) => model.name === MODEL)?.context_length);
+    test.skip(!window, 'Not an Ollama server: it does not say what the model runs with');
+    const room = (Math.min(window, 4096) - 1024) * 3;
+    const asked = sent[0].messages;
+    const size = asked.reduce((sum, message) => sum + message.content.length, 0);
+    if (window <= 4096) {
+      expect(size).toBeLessThanOrEqual(room);
+      expect(asked.at(-1).content).toContain('[cut: the rest was too long to include]');
+    }
+    // Cut or not, the message is still fenced as someone else's words.
+    expect(asked.at(-1).content.trimEnd().endsWith('</email>')).toBe(true);
   });
 });

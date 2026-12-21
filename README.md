@@ -84,7 +84,7 @@ irm https://github.com/forwardemail/mail.forwardemail.net/releases/latest/downlo
 npm install -g forwardemail
 ```
 
-Then run `forwardemail`, or `forwardemail --demo` to look around without an account. New mail shows as a desktop notification on macOS, Linux and Windows while the terminal is in the background. The standalone executables keep themselves up to date. See the [terminal client guide](./docs/CLI.md) for keys, notifications, where data is stored, updates and verification.
+Then run `forwardemail`, or `forwardemail --demo` to look around without an account. It signs in to Forward Email and to any other provider (Gmail, iCloud, Yahoo, Outlook, your own server), whose mail goes straight from your computer to that provider; an npm install adds that with `forwardemail engine`. New mail shows as a desktop notification on macOS, Linux and Windows while the terminal is in the background. The standalone executables keep themselves up to date. See the [terminal client guide](./docs/CLI.md) for keys, other providers, notifications, where data is stored, updates and verification.
 
 ### Linux package managers
 
@@ -307,8 +307,8 @@ All builds are handled by public [GitHub Actions](https://github.com/features/ac
 - **Real-time Updates**: Mailbox updates are pushed instantly via WebSockets.
 - **Cross-Platform Notifications**: Native desktop and mobile push notifications.
 - **Multi-account**: Login with multiple Forward Email accounts, alias auth, and optional API key override.
-- **All inboxes**: With more than one account signed in, one list with the inbox of every account you choose, newest first. A message opens, and is acted on, in the account it belongs to.
-- **Any mail provider**: Sign in to an account on any IMAP and SMTP server, in the desktop app or, with the [browser extension](./docs/browser-extension.md), in webmail. Mail goes from your computer straight to your provider.
+- **All inboxes**: With more than one account signed in, one list with the inbox of every account you choose, newest first. It is the same list as any mailbox: rows are checked and archived, deleted, moved or marked across accounts at once, and a message opens in place and is acted on in the account it belongs to, without switching accounts.
+- **Any mail provider**: Sign in to an account on any IMAP and SMTP server (Gmail, iCloud, Yahoo, Outlook or a server of your own), with its calendars and contacts over CalDAV and CardDAV where it has them: in the desktop and mobile apps, in the [terminal app](./docs/CLI.md), and in webmail with the [browser extension](./docs/browser-extension.md) and the desktop app. Mail and passwords go from your device straight to your provider, never through Forward Email ([how it works](./docs/custom-imap-smtp-architecture.md)).
 - **Mailbox**: Folders, message threading, bulk actions, keyboard shortcuts, attachment handling, PGP decryption.
 - **Views**: Cards, single lines, or a table with the columns you pick (any header too), dragged into order, resized and sorted by any column across the whole folder. The reading pane goes to the right, below the list, or away.
 - **Import and export**: Export chosen folders or everything as `.mbox` or `.eml` files (a ZIP when there are several). Import `.mbox`, `.eml`, Outlook `.pst` and exports from Gmail, Yahoo, Outlook and Proton; a message already in the folder is not added twice.

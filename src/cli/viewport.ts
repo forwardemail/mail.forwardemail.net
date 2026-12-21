@@ -137,11 +137,12 @@ export function installGeometry(win: AnyRecord) {
     }
   }
 
-  // Pointer coordinates. The engine's native <select> reads clientX from
-  // its own listener to find the option under the pointer; that read stays
-  // in cells.
+  // Pointer coordinates. The engine's native <select> reads clientX to find
+  // the option under the pointer, after the event has been dispatched (so
+  // with no currentTarget, only its target); that read stays in cells.
   const raw = (event: AnyRecord) => {
-    const target = event.currentTarget;
+    const target = event.currentTarget ?? event.target;
+    if (!event.currentTarget) return target?.localName === 'select';
     return Boolean(target) && (target.localName === 'select' || !inDocument(target));
   };
   const clientX = findDescriptor(MouseEvent.prototype, 'clientX')!.get!;

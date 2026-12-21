@@ -362,3 +362,26 @@ test.describe('Opening a push notification with App Lock', () => {
     expect(await activeAccount(page)).toBe('bob@example.com');
   });
 });
+
+test.describe('Opening a web notification while signed out', () => {
+  // The demo answers in the app; nothing may reach a real server.
+  test.use({ serviceWorkers: 'block' });
+
+  test('keeps the message it points at until the account is entered', async ({ page }) => {
+    await page.route('https://api.github.com/**', (route) =>
+      route.fulfill({ status: 404, contentType: 'application/json', body: '{}' }),
+    );
+    await page.route('**/v1/**', (route) => route.abort());
+    // A clicked web notification opens a new window at the mailbox, with its
+    // target in the address. Signed out, that window shows the sign-in page.
+    const target = encodeURIComponent(JSON.stringify({ folder: 'INBOX', messageId: 'demo-2' }));
+    await page.goto(`/mailbox?fe_notify=${target}`);
+    const demo = page.getByRole('button', { name: 'Try Demo' });
+    await expect(demo).toBeVisible({ timeout: 20_000 });
+    expect(page.url()).not.toContain('fe_notify');
+
+    await demo.click();
+    await expect(reader(page)).toContainText('Privacy settings to try', { timeout: 20_000 });
+    await expect(page).toHaveURL(/#INBOX\/demo-2$/);
+  });
+});

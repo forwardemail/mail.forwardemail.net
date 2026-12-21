@@ -41,6 +41,7 @@
     mailEngineAvailable,
     mailEngineEnabled,
     mailEngineSetup,
+    terminalEngine,
     type EngineSetup,
   } from '../backends/engine-bridge';
   import { finishAccountSetup } from '../backends/account-setup';
@@ -157,9 +158,35 @@
   });
   let setupCard = $state<HTMLElement | null>(null);
   let setupChecking = $state(false);
+  // (a browser that cannot have the extension, and a terminal client without
+  // its engine, say so only once an address at another provider is entered)
   const setupShown = $derived(
-    engineSetup !== 'ready' && (engineSetup !== 'unsupported' || Boolean(otherProvider)),
+    engineSetup !== 'ready' &&
+      ((engineSetup !== 'unsupported' && engineSetup !== 'terminal') || Boolean(otherProvider)),
   );
+
+  // The terminal client that came without its mail engine (an npm install)
+  // downloads it here, checked as its updates are, and starts over with the
+  // address kept.
+  let engineInstalling = $state(false);
+  let engineInstallError = $state('');
+  const installTerminalEngine = async () => {
+    const terminal = terminalEngine();
+    if (!terminal || engineInstalling) return;
+    engineInstalling = true;
+    engineInstallError = '';
+    try {
+      await terminal.install();
+      const url = new URL(window.location.href);
+      const address = (email || '').trim();
+      if (address) url.searchParams.set('email', address);
+      window.location.assign(url.toString());
+    } catch (error) {
+      engineInstallError = String((error as Error)?.message || error);
+    } finally {
+      engineInstalling = false;
+    }
+  };
 
   const refreshEngineSetup = async () => {
     if (!isTauri) engineSetup = await mailEngineSetup();
@@ -209,21 +236,42 @@
       });
   }
 
+  // A sign-in to another provider's server can wait a long time (a server
+  // that does not answer, a browser tab left open). Cancel stops waiting, and
+  // whatever answers afterwards is not saved.
+  let signInAbort: AbortController | null = null;
+  const cancelSignIn = () => {
+    signInAbort?.abort();
+    signInAbort = null;
+    submitRequest = false;
+    oauthWaiting = null;
+  };
+  const isCancelled = (error: unknown) => (error as Error)?.name === 'AbortError';
+
   const handleOAuth = async (provider: OAuthProvider) => {
     if (submitRequest || oauthWaiting) return;
     oauthWaiting = provider;
     submitError = '';
     submitErrorAdditional = '';
+    const abort = new AbortController();
+    signInAbort = abort;
     try {
-      const address = await signInWithOAuth(provider, { staySignedIn: signMe });
+      const address = await signInWithOAuth(provider, {
+        staySignedIn: signMe,
+        signal: abort.signal,
+      });
       // The calendar and contacts asked for with the mail (Google's), in the
       // background, as after any other sign-in.
       void finishAccountSetup(address);
       onSuccess?.('/mailbox');
     } catch (error) {
+      if (abort.signal.aborted || isCancelled(error)) return;
       submitError = imapSignInErrorText(error);
     } finally {
-      oauthWaiting = null;
+      if (signInAbort === abort) {
+        signInAbort = null;
+        oauthWaiting = null;
+      }
     }
   };
 
@@ -389,7 +437,7 @@
     }
   };
 
-  const signInToCustomServer = async (address: string) => {
+  const signInToCustomServer = async (address: string, signal: AbortSignal) => {
     // Enter pressed in a field submits before the field is left.
     tidyImapHost();
     followImapPort();
@@ -408,7 +456,7 @@
         password,
         ...(imapTrustedCert ? { trustedCert: imapTrustedCert } : {}),
       },
-      { staySignedIn: signMe },
+      { staySignedIn: signMe, signal },
     );
     // The outgoing, calendar and contacts servers are found while the inbox
     // is already open; the card above the message list shows how it went.
@@ -708,10 +756,12 @@
     submitError = '';
     submitErrorAdditional = '';
     certProblem = null;
+    const abort = new AbortController();
+    signInAbort = abort;
 
     try {
       if (customServer) {
-        if (!(await signInToCustomServer(trimmedEmail))) return;
+        if (!(await signInToCustomServer(trimmedEmail, abort.signal))) return;
       } else {
         await signInWithAliasPassword(trimmedEmail, password, { staySignedIn: signMe });
       }
@@ -722,6 +772,8 @@
 
       onSuccess?.('/mailbox');
     } catch (error) {
+      // Cancelled: the user moved on, and a later attempt may be running.
+      if (abort.signal.aborted || isCancelled(error)) return;
       // Not a failed sign-in: nothing was sent.
       if (error instanceof NotOnForwardEmailError) {
         if (error.kind === 'other') await refuseOther(error.domain, trimmedEmail);
@@ -765,7 +817,10 @@
         }
       }
     } finally {
-      submitRequest = false;
+      if (signInAbort === abort) {
+        signInAbort = null;
+        submitRequest = false;
+      }
     }
   };
 </script>
@@ -833,7 +888,31 @@
               {$t('login.setup.almostThere')}
             {/if}
           </p>
-          {#if engineSetup === 'unsupported'}
+          {#if engineSetup === 'terminal'}
+            <p class="mt-1">
+              {$t('login.setup.nothingSent', { provider: otherProvider })}
+              {$t('ui.termimap.engineNeeded')}
+            </p>
+            <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={engineInstalling}
+                onclick={installTerminalEngine}
+                data-testid="get-engine"
+              >
+                {engineInstalling ? $t('ui.termimap.gettingEngine') : $t('ui.termimap.getEngine')}
+              </Button>
+            </div>
+            {#if engineInstallError}
+              <p class="mt-2 text-destructive" role="alert" data-testid="get-engine-error">
+                {engineInstallError}
+              </p>
+            {/if}
+            <p class="mt-2 text-center">
+              {$t('ui.termimap.orRun', { command: terminalEngine()?.installCommand })}
+            </p>
+          {:else if engineSetup === 'unsupported'}
             <p class="mt-1">
               {$t('login.setup.unsupported')}
             </p>
@@ -864,7 +943,10 @@
               <li>{$t('login.setup.comeBack')}</li>
             </ol>
           {/if}
-          <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
+          <div
+            class="mt-3 flex flex-wrap items-center justify-center gap-2"
+            class:hidden={engineSetup === 'terminal'}
+          >
             {#if engineSetup === 'extension'}
               <Button
                 size="sm"
@@ -899,7 +981,7 @@
               </Button>
             {/if}
           </div>
-          {#if engineSetup !== 'unsupported'}
+          {#if engineSetup !== 'unsupported' && engineSetup !== 'terminal'}
             <p class="mt-2 text-center">
               <a
                 class="text-fg-link underline-offset-4 hover:underline"
@@ -1147,6 +1229,17 @@
         >
           {submitButtonText}
         </Button>
+        {#if (submitRequest && customServer) || oauthWaiting}
+          <Button
+            type="button"
+            variant="outline"
+            class="w-full"
+            data-testid="sign-in-cancel"
+            onclick={cancelSignIn}
+          >
+            {$t('common.cancel')}
+          </Button>
+        {/if}
 
         {#if submitError}
           <Alert.Root variant="destructive" id="login-error">

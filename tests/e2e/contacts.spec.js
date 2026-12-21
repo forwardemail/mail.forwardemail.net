@@ -141,6 +141,8 @@ test.describe('Contacts Search', () => {
     await navigateToContacts(page);
 
     await expect(page.getByText('754 contacts', { exact: true }).first()).toBeVisible();
+    // The list draws the rows on screen; the last page's contact is found by search
+    await page.getByPlaceholder('Search contacts').fill('Paged Contact 754');
     await expect(page.locator('li button').filter({ hasText: 'Paged Contact 754' })).toBeVisible();
 
     await page.close();
@@ -172,6 +174,7 @@ test.describe('Contacts Search', () => {
     });
 
     await expect(page.getByText('501 contacts', { exact: true }).first()).toBeVisible();
+    await page.getByPlaceholder('Search contacts').fill('Server Added');
     await expect(
       page.locator('li button').filter({ hasText: 'Server Added Contact' }),
     ).toBeVisible();

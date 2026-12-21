@@ -1,7 +1,41 @@
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const kData = Symbol('data');
+
+const SEALED_MARK = 'forwardemail-sealed-v1';
+
+/** Whether a storage file's text is sealed (seal()). */
+export function isSealed(text: string): boolean {
+  return text.startsWith(`{"${SEALED_MARK}"`);
+}
+
+/** `text` sealed with `key` (32 bytes): AES-256-GCM, as one line of JSON. */
+export function seal(text: string, key: Buffer): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const data = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
+  return JSON.stringify({
+    [SEALED_MARK]: {
+      iv: iv.toString('base64'),
+      tag: cipher.getAuthTag().toString('base64'),
+      data: data.toString('base64'),
+    },
+  });
+}
+
+/** The text seal() was given. Throws when the key is not the one it was sealed with. */
+export function unseal(sealed: string, key: Buffer): string {
+  const { iv, tag, data } = (JSON.parse(sealed) as Record<string, Record<string, string>>)[
+    SEALED_MARK
+  ];
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'));
+  decipher.setAuthTag(Buffer.from(tag, 'base64'));
+  return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()]).toString(
+    'utf8',
+  );
+}
 
 /**
  * Web Storage backed by a JSON file, so `localStorage` survives between runs
@@ -10,18 +44,27 @@ const kData = Symbol('data');
  *
  * Writes are coalesced and flushed synchronously on exit, so a burst of
  * setItem() calls costs one write.
+ *
+ * With a key the file is written sealed (seal() above). The client turns
+ * that on when an account at another provider is added, with a key the
+ * system's keychain holds (engine.ts), so that account's password is never
+ * on disk as it is.
  */
 export class FileStorage {
   [kData]: Map<string, string>;
   #file: string | null;
+  #key: Buffer | null;
   #timer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(file: string | null) {
+  constructor(file: string | null, key: Buffer | null = null) {
     this.#file = file;
+    this.#key = key;
     this[kData] = new Map();
     if (file) {
       try {
-        const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const text = fs.readFileSync(file, 'utf8');
+        // (a sealed file is only opened with its key: app.ts gets it first)
+        const parsed = JSON.parse(isSealed(text) && key ? unseal(text, key) : text);
         if (parsed && typeof parsed === 'object') {
           for (const [key, value] of Object.entries(parsed)) {
             this[kData].set(key, String(value));
@@ -37,6 +80,17 @@ export class FileStorage {
 
   get length(): number {
     return this[kData].size;
+  }
+
+  /** Whether the file is written sealed. */
+  get sealed(): boolean {
+    return this.#key !== null;
+  }
+
+  /** Write the file sealed with `key` from now on, starting now. */
+  seal(key: Buffer): void {
+    this.#key = key;
+    this.flush();
   }
 
   key(index: number): string | null {
@@ -73,7 +127,8 @@ export class FileStorage {
     const dir = path.dirname(this.#file);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const tmp = `${this.#file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(this[kData])), { mode: 0o600 });
+    const text = JSON.stringify(Object.fromEntries(this[kData]));
+    fs.writeFileSync(tmp, this.#key ? seal(text, this.#key) : text, { mode: 0o600 });
     fs.renameSync(tmp, this.#file);
   }
 
@@ -95,8 +150,8 @@ export class FileStorage {
  * Browsers expose stored keys as properties (`localStorage.foo`); a Proxy
  * gives the file-backed storage the same shape.
  */
-export function createStorage(file: string | null): Storage {
-  const storage = new FileStorage(file);
+export function createStorage(file: string | null, key: Buffer | null = null): Storage {
+  const storage = new FileStorage(file, key);
   return new Proxy(storage, {
     get(target, prop) {
       if (typeof prop === 'symbol' || prop in target) {

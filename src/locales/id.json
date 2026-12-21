@@ -3592,7 +3592,8 @@
           "nextTab": "Tab berikutnya",
           "prevTab": "Tab sebelumnya",
           "accountN": "Beralih ke akun {n}",
-          "tabN": "Beralih ke tab {n}"
+          "tabN": "Beralih ke tab {n}",
+          "selectAll": "Centang semua pesan"
         },
         "categories": {
           "common": "Umum & Pesan",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Persingkat draf saya",
         "explainSelection": "Jelaskan teks yang dipilih"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} menulis teks yang bukan bahasa. Coba lagi, atau pilih model lain di Pengaturan > Asisten AI.",
+      "gibberishLocal": "{model} menulis teks yang bukan bahasa. Ini terjadi ketika permintaan lebih panjang daripada yang dapat dibaca model sekaligus, atau terlalu berat bagi model ini. Coba lagi, tanyakan tentang lebih sedikit email, beri model jendela konteks yang lebih besar di servernya (untuk Ollama, atur OLLAMA_CONTEXT_LENGTH), atau pilih model lain di Pengaturan > Asisten AI."
+    },
+    "qa": {
+      "calendar": {
+        "today": "Hari ini",
+        "month": "Bulan",
+        "week": "Minggu",
+        "day": "Hari",
+        "date": "Tanggal",
+        "noEvents": "Tidak ada acara",
+        "nextPeriod": "Periode berikutnya",
+        "previousPeriod": "Periode sebelumnya",
+        "chooseDate": "Pilih tanggal",
+        "selectView": "Pilih tampilan",
+        "nextMonth": "Bulan berikutnya",
+        "previousMonth": "Bulan sebelumnya",
+        "allDayEvents": "Acara sepanjang hari dan beberapa hari",
+        "moreEvents": "{n} acara lainnya pada {date}",
+        "oneMoreEvent": "1 acara lainnya pada {date}",
+        "event": "acara",
+        "events": "acara",
+        "to": "sampai"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "Email di penyedia lain dibaca oleh mesin email, program kecil yang terhubung dari komputer ini langsung ke penyedia Anda. Salinan ini tidak menyertakannya.",
+      "getEngine": "Dapatkan mesin email",
+      "gettingEngine": "Mengunduh…",
+      "orRun": "Atau keluar dan jalankan: {command}",
+      "engineMissing": "Mesin email belum terpasang. Keluar dan jalankan: forwardemail engine",
+      "engineStopped": "Mesin email berhenti. Coba lagi.",
+      "allowLocal": "{server} ada di komputer ini atau di jaringan Anda. Hubungkan?",
+      "sessionOnly": "Komputer ini tidak memiliki keychain untuk menyegel kata sandi, jadi akun ini hanya tetap masuk sampai Anda keluar. Aktifkan Kunci Aplikasi untuk menyimpannya."
+    },
+    "unified2": {
+      "labelNotInAccount": "Tidak diberi label: {count} di akun yang tidak punya label “{label}”."
     }
   }
 }

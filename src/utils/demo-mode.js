@@ -61,6 +61,9 @@ const READ_ACTIONS = new Set([
   'CalendarEvents',
   'Labels',
   'Account',
+  'SieveScripts',
+  'SieveScript',
+  'EmailStatus',
 ]);
 
 // Write actions that are silently blocked (no toast) — background ops
@@ -88,6 +91,10 @@ const WRITE_ACTIONS = new Set([
   'LabelsCreate',
   'LabelsUpdate',
   'AccountUpdate',
+  'SieveScriptCreate',
+  'SieveScriptUpdate',
+  'SieveScriptDelete',
+  'SieveScriptActivate',
 ]);
 
 // ── Public API ────────────────────────────────────────────────────────────
@@ -374,9 +381,10 @@ export function interceptDemoRequest(action, params = {}, options = {}) {
     return { handled: true, result: { ok: false, demo: true, blocked: true } };
   }
 
-  // Unknown action — let it through (it will likely fail with fake auth,
-  // which is fine since the user is in demo mode)
-  return { handled: false };
+  // Anything else is answered empty here too. Let through, it reached the
+  // real API with the demo's made-up credentials: a request for nothing, and
+  // a few 401s in a row sign the demo out.
+  return { handled: true, result: null };
 }
 
 // ── Data Generators ───────────────────────────────────────────────────────
@@ -420,6 +428,10 @@ function getDemoData(action, params) {
 
     case 'Account':
       return generateAccountInfo();
+
+    // No filters in the demo account
+    case 'SieveScripts':
+      return [];
 
     default:
       return null;
@@ -549,5 +561,7 @@ const FRIENDLY_ACTIONS = new Set([
 ]);
 
 function getFriendlyActionName(action) {
-  return FRIENDLY_ACTIONS.has(action) ? i18n.t(`ui.messages.demo.actions.${action}`) : action;
+  return FRIENDLY_ACTIONS.has(action)
+    ? i18n.t(`ui.messages.demo.actions.${action}`)
+    : i18n.t('ui.messages.demo.thisAction');
 }

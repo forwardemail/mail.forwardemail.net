@@ -886,6 +886,44 @@
   // in the app's own DOM, so after this pass it gets the same treatment as a
   // quoted message (sanitizeQuotedHtml): nothing remote is loaded unless the
   // user allows remote images, and nothing is positioned over the app.
+  // The calendar library knows some of the app's languages only (none of
+  // Arabic, Finnish, Hebrew, Hungarian, Norwegian, Thai, Vietnamese). Where it
+  // has no word for one of its buttons, ours is used.
+  const CALENDAR_WORDS: Record<string, string> = {
+    Today: 'today',
+    Month: 'month',
+    Week: 'week',
+    Day: 'day',
+    Date: 'date',
+    'No events': 'noEvents',
+    'Next period': 'nextPeriod',
+    'Previous period': 'previousPeriod',
+    'Choose Date': 'chooseDate',
+    'Select View': 'selectView',
+    'Next month': 'nextMonth',
+    'Previous month': 'previousMonth',
+    'Full day- and multiple day events': 'allDayEvents',
+    'Link to {{n}} more events on {{date}}': 'moreEvents',
+    'Link to 1 more event on {{date}}': 'oneMoreEvent',
+    event: 'event',
+    events: 'events',
+    to: 'to',
+  };
+  const useOwnCalendarWords = (instance: unknown) => {
+    const app = (instance as { $app?: { translate?: (k: string, v?: object) => string } })?.$app;
+    const libraryWords = app?.translate;
+    if (!app || typeof libraryWords !== 'function') return;
+    // English, or a language the library has: its own words stay
+    if (String(i18n.currentLocale || 'en').startsWith('en')) return;
+    if (libraryWords('Today') !== 'Today') return;
+    app.translate = (key, vars) => {
+      const own = CALENDAR_WORDS[key];
+      return own
+        ? i18n.t(`ui.qa.calendar.${own}`, vars as Record<string, unknown>)
+        : libraryWords(key, vars);
+    };
+  };
+
   const sanitizeDescription = (value: string) =>
     sanitizeQuotedHtml(
       DOMPurify.sanitize(value || '', {
@@ -2011,7 +2049,27 @@
   };
 
   // Schedule-X ranges look like "2026-10-01 00:00"
+  // Week and Day open at the start of the working day, not at 1 AM with the
+  // day's events out of sight. Only a grid not scrolled yet is moved.
+  const DAY_STARTS_AT_HOUR = 7;
+  const scrollToWorkingDay = (tries = 20) => {
+    requestAnimationFrame(() => {
+      const view = document.querySelector<HTMLElement>('.sx-wrapper .sx__view-container');
+      const grid = view?.querySelector<HTMLElement>('.sx__week-grid');
+      // (the grid is drawn a moment after the view changes)
+      if (!grid?.offsetHeight) {
+        if (tries > 0) scrollToWorkingDay(tries - 1);
+        return;
+      }
+      if (!view || view.scrollTop > 0) return;
+      view.style.scrollBehavior = 'auto';
+      view.scrollTop = (grid.offsetHeight * DAY_STARTS_AT_HOUR) / 24;
+      view.style.scrollBehavior = '';
+    });
+  };
+
   const handleRangeUpdate = (range: { start: string; end: string }) => {
+    scrollToWorkingDay();
     const start = new Date(String(range?.start || '').replace(' ', 'T'));
     const end = new Date(String(range?.end || '').replace(' ', 'T'));
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return;
@@ -2849,9 +2907,11 @@
               onRangeUpdate: handleRangeUpdate,
             },
           });
+          useOwnCalendarWords(calendarInstance);
           calendarCreated = true;
           scheduleView = resolveDefaultView() as string;
           scheduleSelectedDay = new Date();
+          scrollToWorkingDay();
         } catch (err) {
           console.error('Failed to create calendar:', err);
           calendarInstance = null;
@@ -6612,12 +6672,6 @@
     overflow: hidden;
   }
 
-  /* Calendar content area - explicit height calculation */
-  .calendar-content {
-    height: calc(100vh - 65px);
-    height: calc(100dvh - 65px);
-  }
-
   .sx-wrapper {
     width: 100%;
     max-width: 100%;
@@ -6667,6 +6721,10 @@
     min-height: 0 !important;
     overflow-y: auto !important;
     overflow-x: hidden !important;
+    /* The day headers are drawn just after Week and Day scroll to the start
+       of the working day; without this the browser sometimes moved the
+       hours down by the headers' height, to 8 AM. */
+    overflow-anchor: none;
   }
 
   /* Month view - make weeks fill the grid evenly */
@@ -6754,7 +6812,15 @@
   }
 
   /* Dark mode calendar background and text colors */
+  /* The date field and the phone's agenda under the month were the library's
+     near-black (it sets the colour again on its own .is-dark element), not
+     the app's surface */
+  .sx-wrapper.is-dark :global(.is-dark) {
+    --sx-color-background: var(--surface-canvas) !important;
+  }
+
   .sx-wrapper.is-dark {
+    --sx-color-background: var(--surface-canvas) !important;
     --sx-color-surface: var(--surface-canvas) !important;
     --sx-color-on-surface: var(--fg-primary) !important;
     --sx-color-surface-container-low: var(--surface-raised) !important;

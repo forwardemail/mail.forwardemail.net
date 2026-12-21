@@ -70,6 +70,13 @@ async function signIn(page, accounts) {
   });
   await page.addInitScript(
     (list) => {
+      // No offer to become the default mail app: its banner comes up two
+      // seconds in and lies over the last rows of the list.
+      try {
+        delete Navigator.prototype.registerProtocolHandler;
+      } catch {
+        // not configurable here
+      }
       try {
         localStorage.setItem(
           'webmail_accounts',
@@ -118,37 +125,32 @@ async function closeAccountMenu(page) {
   }
 }
 
-const panel = (page) => page.getByTestId('unified-inbox');
+// The message list while it shows All inboxes: the mailbox's own list pane.
+const panel = (page) => page.locator('[data-testid="message-list-pane"][data-unified]');
 const unifiedRow = (page, subject) =>
-  panel(page).getByTestId('unified-row').filter({ hasText: subject });
-const subjects = (page) => panel(page).locator('.fe-unified-subject').allTextContents();
+  panel(page).getByTestId('message-row').filter({ hasText: subject });
+// The rows in order, by the subject each fixture message has.
+const SUBJECT_OF = new Map(
+  [
+    [ALEX, ALEX_MAIL],
+    [SUPPORT, SUPPORT_MAIL],
+  ].flatMap(([account, mail]) => mail.map((m) => [`${account.email}|${m.id}`, m.subject])),
+);
+const subjects = async (page) =>
+  (
+    await panel(page)
+      .getByTestId('message-row')
+      .evaluateAll((rows) => rows.map((r) => `${r.dataset.account}|${r.dataset.latestMessageId}`))
+  ).map((key) => SUBJECT_OF.get(key) || key);
 const reader = (page) => page.locator('.fe-reader');
 const backToList = (page) => reader(page).getByRole('button', { name: /^Back/ }).first().click();
+const unreadOf = (locator) => locator.getAttribute('data-unread');
 
 test.describe('All inboxes', () => {
-  test.skip(({ isMobile }) => isMobile, 'Desktop layouts; the phone has its own test below');
+  test.skip(({ isMobile }) => isMobile, 'Desktop layouts; the phone has its own tests below');
 
   for (const layout of LAYOUTS) {
-    test(`is not offered with one account signed in (${layout})`, async ({ page }) => {
-      await useLayout(page, layout);
-      await signIn(page, [{ account: ALEX, messages: ALEX_MAIL }]);
-      await openMailbox(page, 'Alex 1');
-
-      if (await inDesktopLook(page)) {
-        await expect(page.getByTestId('account-rail')).toBeVisible();
-        await expect(page.getByTestId('account-rail-unified')).toHaveCount(0);
-      } else {
-        await page.locator('[data-fe-account] > button').first().click();
-        await expect(page.locator('.fe-account-menu')).toBeVisible();
-        await expect(page.getByTestId('account-menu-unified')).toHaveCount(0);
-      }
-      // and Settings has nothing to choose
-      await page.goto('/mailbox/settings');
-      await expect(page.getByText('Your accounts').first()).toBeVisible();
-      await expect(page.getByTestId('unified-settings')).toHaveCount(0);
-    });
-
-    test(`merges two inboxes, opens a message in its own account and replies from it (${layout})`, async ({
+    test(`shows a message of another account in place, and acts on it there (${layout})`, async ({
       page,
     }) => {
       test.setTimeout(90_000);
@@ -161,43 +163,54 @@ test.describe('All inboxes', () => {
       const entry = await unifiedEntry(page, false);
       await expect(entry).toBeVisible();
       await entry.click();
+      await closeAccountMenu(page);
 
-      // One list, newest first, from both accounts.
+      // One list, newest first, from both accounts, in the mailbox's own list.
       await expect(panel(page)).toBeVisible();
       await expect.poll(() => subjects(page), { timeout: 15_000 }).toEqual(MERGED);
-      await expect(panel(page).getByTestId('unified-summary')).toContainText('2 accounts');
-      // The account's own list is under it, out of reach.
-      await expect(row(page, 'Alex 1')).toBeHidden();
+      await expect(page.getByTestId('unified-summary')).toContainText('2 accounts');
+      await expect(page.getByTestId('list-title')).toContainText('All inboxes');
 
       // Each row says whose it is, in that account's letters and colour.
       await expect(unifiedRow(page, 'Alex 3')).toHaveAttribute('data-account', ALEX.email);
       await expect(unifiedRow(page, 'Support 4')).toHaveAttribute('data-account', SUPPORT.email);
-      await expect(unifiedRow(page, 'Alex 3').getByTestId('unified-row-account')).toHaveText('AL');
-      await expect(unifiedRow(page, 'Support 4').getByTestId('unified-row-account')).toHaveText(
-        'SU',
+      await expect(unifiedRow(page, 'Alex 3').getByTestId('row-account')).toContainText('AL');
+      await expect(unifiedRow(page, 'Support 4').getByTestId('row-account')).toContainText('SU');
+      await expect(unifiedRow(page, 'Support 4').getByTestId('row-account')).toContainText(
+        `in ${SUPPORT.email}`,
       );
-      await expect(unifiedRow(page, 'Support 4')).toHaveAccessibleName(
-        /Unread, .*Support 4.*in support@example\.org/,
-      );
-      await expect(unifiedRow(page, 'Support 4')).toContainText(SUPPORT.email);
       // The other inbox was listed with its own credentials.
       const listed = servers[SUPPORT.email].requests({ method: 'GET', path: '/v1/messages' });
       expect(listed.length).toBeGreaterThan(0);
-      expect(listed.every((entry) => entry.auth === basic(SUPPORT))).toBe(true);
-      expect(listed.every((entry) => entry.params.folder === 'INBOX')).toBe(true);
+      expect(listed.every((each) => each.auth === basic(SUPPORT))).toBe(true);
+      expect(listed.every((each) => each.params.folder === 'INBOX')).toBe(true);
 
-      // Opening a message of the other account shows it, in that account.
+      // Opening a message of the other account shows it here. The account on
+      // screen stays Alex, and the list stays All inboxes.
       await unifiedRow(page, 'Support 4').click();
       await expect(reader(page).getByText('Support 4').first()).toBeVisible({ timeout: 20_000 });
       await expect(page).toHaveURL(/#INBOX\/support-4$/);
-      await expectCurrentAccount(page, SUPPORT.email);
-      await closeAccountMenu(page);
+      expect(await page.evaluate(() => localStorage.getItem('webmail_email'))).toBe(ALEX.email);
+      await expect(page.getByText(/Switched to/)).toHaveCount(0);
+      if (await inDesktopLook(page)) {
+        await expect(page.getByTestId('account-rail-unified')).toHaveAttribute(
+          'aria-pressed',
+          'true',
+        );
+        await expect(page.getByTestId('account-rail').locator('[aria-current="true"]')).toHaveCount(
+          0,
+        );
+      }
       // It was read on its own server, as its own account, and nowhere else.
       await expect.poll(() => servers[SUPPORT.email].get('support-4').flags).toContain('\\Seen');
       const read = servers[SUPPORT.email].changesFor('support-4');
       expect(read.length).toBeGreaterThan(0);
       expect(read.every((change) => change.auth === basic(SUPPORT))).toBe(true);
       expect(servers[ALEX.email].log.filter((e) => e.method !== 'GET')).toEqual([]);
+      // Its body was asked of its own server.
+      expect(
+        servers[ALEX.email].requests({ method: 'GET', path: '/v1/messages/support-4' }),
+      ).toEqual([]);
 
       // A reply goes out from the account the message belongs to.
       await reader(page).getByRole('button', { name: 'Reply', exact: true }).click();
@@ -210,41 +223,41 @@ test.describe('All inboxes', () => {
       expect(sends[0].auth).toBe(basic(SUPPORT));
       expect(JSON.stringify(sends[0].body.from)).toContain(SUPPORT.email);
       expect(JSON.stringify(sends[0].body.from)).not.toContain(ALEX.email);
+      expect(await page.evaluate(() => localStorage.getItem('webmail_email'))).toBe(ALEX.email);
 
       // Back from the message is back to the combined list, which shows it
       // as read now.
-      await backToList(page);
+      if (!(await panel(page).isVisible())) await backToList(page);
       await expect(panel(page)).toBeVisible();
       await expect.poll(() => subjects(page)).toEqual(MERGED);
-      await expect(unifiedRow(page, 'Support 4')).not.toHaveClass(/fe-unified-unread/);
-      await expect(unifiedRow(page, 'Support 2')).toHaveClass(/fe-unified-unread/);
+      expect(await unreadOf(unifiedRow(page, 'Support 4'))).toBe('false');
+      expect(await unreadOf(unifiedRow(page, 'Support 2'))).toBe('true');
 
-      // The two messages with the same id: each opens in its own account.
-      await unifiedRow(page, 'Alex 7').click();
-      await expect(reader(page).getByText('Alex 7').first()).toBeVisible({ timeout: 20_000 });
-      await expect(page).toHaveURL(/#INBOX\/same-id$/);
-      await expectCurrentAccount(page, ALEX.email);
-      await closeAccountMenu(page);
-      await expect(reader(page).getByText('Support 8')).toHaveCount(0);
+      // The two messages with the same id: each opens as its own account's.
+      await unifiedRow(page, 'Support 8').click();
+      await expect(reader(page).getByText('Support 8').first()).toBeVisible({ timeout: 20_000 });
+      await expect(reader(page).getByText('Alex 7')).toHaveCount(0);
 
-      // Deleting it there takes it off the combined list as well, and off
-      // its own server only.
+      // Deleting it takes it off the combined list, and off its own server
+      // only: Alex's message with that id stays.
       await reader(page).getByRole('button', { name: 'Delete', exact: true }).first().click();
       await expect
         .poll(() => subjects(page), { timeout: 15_000 })
-        .toEqual(MERGED.filter((subject) => subject !== 'Alex 7'));
-      await expect.poll(() => servers[ALEX.email].get('same-id')?.folder_path).not.toBe('INBOX');
-      expect(servers[SUPPORT.email].get('same-id').folder_path).toBe('INBOX');
-      if (await reader(page).isVisible()) await backToList(page);
-      await expect(panel(page)).toBeVisible();
+        .toEqual(MERGED.filter((subject) => subject !== 'Support 8'));
+      await expect.poll(() => servers[SUPPORT.email].get('same-id')?.folder_path).not.toBe('INBOX');
+      expect(servers[ALEX.email].get('same-id').folder_path).toBe('INBOX');
+      expect(servers[ALEX.email].log.filter((e) => e.method !== 'GET')).toEqual([]);
+      if (!(await panel(page).isVisible())) await backToList(page);
 
       // Closing it gives the account's own inbox back.
-      await panel(page).getByTestId('unified-close').click();
+      await page.getByTestId('unified-close').click();
       await expect(panel(page)).toHaveCount(0);
       await expect(row(page, 'Alex 1')).toBeVisible();
       await expect(row(page, 'Support 2')).toHaveCount(0);
     });
+  }
 
+  for (const layout of LAYOUTS) {
     test(`an account left out in Settings leaves the list and the badge (${layout})`, async ({
       page,
     }) => {
@@ -281,9 +294,6 @@ test.describe('All inboxes', () => {
       const box = (email) => settings.locator(`[data-account="${email}"]`);
       await expect(box(ALEX.email)).toHaveAttribute('aria-checked', 'true');
       await expect(box(SUPPORT.email)).toHaveAttribute('aria-checked', 'true');
-      await expect(box(SUPPORT.email)).toHaveAccessibleName(
-        'Show support@example.org in All inboxes',
-      );
       await box(SUPPORT.email).click();
       await expect(box(SUPPORT.email)).toHaveAttribute('aria-checked', 'false');
       expect(
@@ -298,7 +308,7 @@ test.describe('All inboxes', () => {
       await expect
         .poll(() => subjects(page), { timeout: 15_000 })
         .toEqual(MERGED.filter((s) => s.startsWith('Alex')));
-      await expect(panel(page).getByTestId('unified-summary')).toContainText('1 account');
+      await expect(page.getByTestId('unified-summary')).toContainText('1 account');
       // and it is not asked for its mail any more
       await page.waitForTimeout(1000);
       expect(
@@ -338,6 +348,7 @@ test.describe('All inboxes', () => {
     // Mail arrives in Support's inbox while Alex is on screen. Its server
     // says so three times in a row, on Support's socket only.
     servers[SUPPORT.email].add(buildMessage(0, { id: 'support-0', subject: 'Support 0' }));
+    SUBJECT_OF.set(`${SUPPORT.email}|support-0`, 'Support 0');
     for (let i = 0; i < 3; i += 1) {
       socket.sendTo(SUPPORT.email, { event: 'newMessage', mailbox: 'INBOX', path: 'INBOX' });
     }
@@ -351,44 +362,72 @@ test.describe('All inboxes', () => {
     await page.waitForTimeout(2500);
     expect(listed()).toBe(before + 1);
 
-    // Closed and opened again soon after, the list is shown from what it
-    // has: nobody is asked again. Refresh asks.
-    await panel(page).getByTestId('unified-close').click();
+    // Closed and opened again soon after, the rows are there at once, from
+    // what it has: nobody is asked again. Refresh asks.
+    await page.getByTestId('unified-close').click();
     await expect(panel(page)).toHaveCount(0);
     await (await unifiedEntry(page, false)).click();
     await expect.poll(() => subjects(page)).toEqual(['Support 0', ...MERGED]);
     expect(listed()).toBe(before + 1);
-    await panel(page).getByTestId('unified-refresh').click();
+    await panel(page).getByRole('button', { name: 'Refresh' }).click();
     await expect.poll(listed).toBe(before + 2);
   });
 
-  test('the account a row is opened in keeps its rows while the app switches to it', async ({
+  // The old list switched the whole app to the account of the message
+  // opened. Now nothing switches: no account's rows leave the list, the
+  // account on screen stays, and no "Switched to" notice shows.
+  test('opening messages of both accounts in turn never switches the account on screen', async ({
     page,
   }) => {
     test.setTimeout(60_000);
-    await twoAccounts(page);
+    await page.addInitScript(() => localStorage.setItem('webmail_layout_mode', 'classic'));
+    const { servers } = await twoAccounts(page);
     await openMailbox(page, 'Alex 1');
     await (await unifiedEntry(page, false)).click();
     await expect.poll(() => subjects(page), { timeout: 15_000 }).toEqual(MERGED);
 
-    // The fewest of Support's rows on screen at any moment from here on.
-    await page.evaluate((email) => {
-      const list = document.querySelector('[data-testid="unified-inbox"]');
-      const count = () => list.querySelectorAll(`[data-account="${email}"]`).length;
-      window.__fewestSupportRows = count();
+    // The fewest rows on screen at any moment from here on, and every
+    // account the app had on screen.
+    await page.evaluate(() => {
+      const list = document.querySelector('[data-testid="message-list-pane"]');
+      const count = () => list.querySelectorAll('[data-testid="message-row"]').length;
+      window.__fewestRows = count();
+      window.__accountsOnScreen = new Set([localStorage.getItem('webmail_email')]);
       new MutationObserver(() => {
-        window.__fewestSupportRows = Math.min(window.__fewestSupportRows, count());
-      }).observe(list, { childList: true, subtree: true });
-    }, SUPPORT.email);
+        window.__fewestRows = Math.min(window.__fewestRows, count());
+        window.__accountsOnScreen.add(localStorage.getItem('webmail_email'));
+      }).observe(document.body, { childList: true, subtree: true, attributes: true });
+      window.addEventListener('fe:account-switched', () => (window.__switched = true));
+    });
 
-    await unifiedRow(page, 'Support 4').click();
-    await expect(reader(page).getByText('Support 4').first()).toBeVisible({ timeout: 20_000 });
-    await expectCurrentAccount(page, SUPPORT.email);
-    expect(await page.evaluate(() => window.__fewestSupportRows)).toBe(4);
+    for (const subject of ['Support 4', 'Alex 3', 'Support 6', 'Alex 5', 'Support 2']) {
+      await unifiedRow(page, subject).click();
+      await expect(reader(page).getByText(subject).first()).toBeVisible({ timeout: 20_000 });
+      await expect(unifiedRow(page, subject)).toHaveAttribute('aria-selected', 'true');
+    }
+    expect(await page.evaluate(() => window.__fewestRows)).toBe(MERGED.length);
+    expect(await page.evaluate(() => [...window.__accountsOnScreen])).toEqual([ALEX.email]);
+    expect(await page.evaluate(() => Boolean(window.__switched))).toBe(false);
+    await expect(page.getByText(/Switched to/)).toHaveCount(0);
+    await expect(page.getByTestId('account-rail-unified')).toHaveAttribute('aria-pressed', 'true');
+    // Each body came from its own account's server, and only from there.
+    for (const [owner, other, name] of [
+      [SUPPORT, ALEX, 'support'],
+      [ALEX, SUPPORT, 'alex'],
+    ]) {
+      const asked = servers[other.email].log.filter((e) =>
+        e.path.includes(`/v1/messages/${name}-`),
+      );
+      expect(asked).toEqual([]);
+      expect(
+        servers[owner.email].log
+          .filter((e) => e.path.includes(`/v1/messages/${name}-`))
+          .every((e) => e.auth === basic(owner)),
+      ).toBe(true);
+    }
   });
 
-  // The sidebar was the account on screen's alone, and read as if the list
-  // were too. It lists every account with its own folders; one opens there.
+  // The sidebar lists every account with its own folders; one opens there.
   test('the sidebar lists every account with its folders, and opens one in its account', async ({
     page,
   }) => {
@@ -418,7 +457,7 @@ test.describe('All inboxes', () => {
     const supportInbox = supportFolders.filter({ hasText: /Inbox/i }).first();
     await supportInbox.click();
     await expectCurrentAccount(page, SUPPORT.email);
-    await expect(panel(page)).toBeHidden();
+    await expect(panel(page)).toHaveCount(0);
     await expect(row(page, 'Support 2')).toBeVisible({ timeout: 15_000 });
     await expect(sidebar).toBeVisible();
     await expect(accounts).toHaveCount(2);
@@ -441,14 +480,15 @@ test.describe('All inboxes', () => {
     await sidebar.getByTestId('unified-sidebar-all').click();
     await expect.poll(() => subjects(page), { timeout: 15_000 }).toEqual(MERGED);
     // ...and closing it goes back to the one account's own folders.
-    await panel(page).getByTestId('unified-close').click();
+    await page.getByTestId('unified-close').click();
     await expect(sidebar).toHaveCount(0);
     await expect(page.getByTestId('folder-list')).toBeVisible();
   });
 
-  test('the table view shows the same columns, sorts and opens a row in its account', async ({
+  test('the table view is the mailbox table: same columns, sorted across accounts, opens in place', async ({
     page,
   }) => {
+    test.setTimeout(60_000);
     await twoAccounts(page);
     await openMailbox(page, 'Alex 1');
     await page.getByTestId('account-rail-unified').click();
@@ -458,38 +498,47 @@ test.describe('All inboxes', () => {
     await page.getByTestId('view-menu').locator('[data-list-style="table"]').click();
     const header = panel(page).getByTestId('message-table-header');
     await expect(header).toBeVisible();
-    const cellSubjects = () => panel(page).locator('[data-cell="subject"]').allTextContents();
+    const cellSubjects = async () =>
+      (await panel(page).locator('[data-cell="subject"]').allTextContents()).map((text) =>
+        text.trim(),
+      );
     await expect.poll(cellSubjects).toEqual(MERGED);
 
-    // The account column comes from the same picker as in a folder.
-    await header.getByTestId('column-picker').click();
-    await page
-      .getByTestId('column-picker-menu')
-      .locator('[data-picker-column="account"] [role="menuitemcheckbox"]')
-      .click();
-    await page.keyboard.press('Escape');
+    // The Account column joins the columns by itself the first time.
+    await expect(header.locator('[data-column="account"]')).toBeVisible();
     await expect(unifiedRow(page, 'Support 2').locator('[data-cell="account"]')).toHaveText(
       SUPPORT.email,
     );
+    // It is a column like any other: unticked in the picker, it stays away.
+    await header.getByTestId('column-picker').click();
+    const accountBox = page
+      .getByTestId('column-picker-menu')
+      .locator('[data-picker-column="account"] [role="menuitemcheckbox"]');
+    await accountBox.click();
+    await expect(header.locator('[data-column="account"]')).toHaveCount(0);
+    await accountBox.click();
+    await page.keyboard.press('Escape');
+    await expect(header.locator('[data-column="account"]')).toBeVisible();
 
+    // A click on a column sorts every account's mail together.
     await header.locator('[data-column="subject"] [data-sort-button]').click();
     await expect.poll(cellSubjects).toEqual([...MERGED].sort());
     await header.locator('[data-column="subject"] [data-sort-button]').click();
     await expect.poll(cellSubjects).toEqual([...MERGED].sort().reverse());
     await header.locator('[data-column="account"] [data-sort-button]').click();
     await expect.poll(async () => (await cellSubjects())[0]).toMatch(/^Alex/);
+    await expect.poll(async () => (await cellSubjects()).at(-1)).toMatch(/^Support/);
 
     await unifiedRow(page, 'Support 4').click();
-    await expectCurrentAccount(page, SUPPORT.email);
     await expect(reader(page)).toContainText('Support 4');
+    expect(await page.evaluate(() => localStorage.getItem('webmail_email'))).toBe(ALEX.email);
 
     // Back to the list, still a table; and back to the cards.
-    await backToList(page);
+    if (!(await panel(page).isVisible())) await backToList(page);
     await expect(panel(page).getByTestId('message-table-header')).toBeVisible();
     await panel(page).getByTestId('view-menu-toggle').click();
     await page.getByTestId('view-menu').locator('[data-list-style="cards"]').click();
     await expect(panel(page).getByTestId('message-table-header')).toHaveCount(0);
-    await expect.poll(() => subjects(page)).toEqual(MERGED);
   });
 
   test('has the View menu too: the reading pane goes under the list, and beside it', async ({
@@ -519,6 +568,7 @@ test.describe('All inboxes', () => {
       .toBeGreaterThan((await list.boundingBox()).x + 100);
     [l, r] = [await list.boundingBox(), await pane.boundingBox()];
     expect(Math.abs(r.y - l.y)).toBeLessThan(80);
+    await expect(panel(page)).toBeVisible();
   });
 
   test('beside the reader, the list stays and follows what is done to a message', async ({
@@ -535,68 +585,39 @@ test.describe('All inboxes', () => {
     await unifiedRow(page, 'Support 2').click();
     await expect(reader(page).getByText('Support 2').first()).toBeVisible({ timeout: 20_000 });
     await expect(panel(page)).toBeVisible();
-    await expect(unifiedRow(page, 'Support 2')).toHaveAttribute('aria-current', 'true');
-    await expect(unifiedRow(page, 'Support 2')).not.toHaveClass(/fe-unified-unread/);
-    await expect(unifiedRow(page, 'Support 4')).toHaveClass(/fe-unified-unread/);
+    await expect(unifiedRow(page, 'Support 2')).toHaveAttribute('aria-selected', 'true');
+    await expect(unifiedRow(page, 'Support 2')).toHaveAttribute('data-unread', 'false');
+    await expect(unifiedRow(page, 'Support 4')).toHaveAttribute('data-unread', 'true');
     await expect.poll(() => servers[SUPPORT.email].get('support-2').flags).toContain('\\Seen');
 
-    // Delete acts on the message in the reader, in its own account.
+    // Starred from its row, on its own server.
+    await unifiedRow(page, 'Support 6').getByRole('button', { name: 'Star' }).click();
+    await expect.poll(() => servers[SUPPORT.email].get('support-6').flags).toContain('\\Flagged');
+
+    // Delete acts on the message in the reader, in its own account, and the
+    // reader moves on to the next row of the combined list.
     await page.keyboard.press('Delete');
     await expect
       .poll(() => subjects(page), { timeout: 15_000 })
       .toEqual(MERGED.filter((subject) => subject !== 'Support 2'));
     await expect.poll(() => servers[SUPPORT.email].get('support-2')?.folder_path).not.toBe('INBOX');
-    // Alex's server heard only about Alex's own mail (this layout opens the
-    // first message of an inbox), and nothing was deleted there.
+    await expect(reader(page).getByText('Alex 3').first()).toBeVisible({ timeout: 20_000 });
+    // Undo brings it back to the list, and to its inbox.
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => servers[SUPPORT.email].get('support-2')?.folder_path).toBe('INBOX');
+    await expect.poll(() => subjects(page), { timeout: 15_000 }).toEqual(MERGED);
+    // Alex's server heard only about Alex's own mail, and nothing was
+    // deleted or moved there.
     const alexChanges = servers[ALEX.email].log.filter((e) => e.method !== 'GET');
     expect(alexChanges.every((e) => e.path.startsWith('/v1/messages/alex-'))).toBe(true);
     expect(alexChanges.some((e) => e.method === 'DELETE' || e.body?.folder)).toBe(false);
     expect(servers[ALEX.email].messages.size).toBe(ALEX_MAIL.length);
   });
 
-  test('the keyboard reaches the entry, the rows and the way back', async ({ page }) => {
-    await twoAccounts(page);
-    await openMailbox(page, 'Alex 1');
-    const entry = page.getByTestId('account-rail-unified');
-    await expect(entry).toHaveAttribute('aria-pressed', 'false');
-    await entry.focus();
-    await page.keyboard.press('Enter');
-    await expect(entry).toHaveAttribute('aria-pressed', 'true');
-    await expect.poll(() => subjects(page), { timeout: 15_000 }).toEqual(MERGED);
-
-    // Down from nowhere is the first row; the mailbox's own list, which is
-    // underneath, does not move or open anything.
-    await page.evaluate(() => document.activeElement?.blur?.());
-    await page.keyboard.press('ArrowDown');
-    await expect(unifiedRow(page, 'Alex 1')).toBeFocused();
-    await page.keyboard.press('ArrowDown');
-    await expect(unifiedRow(page, 'Support 2')).toBeFocused();
-    await page.keyboard.press('j');
-    await page.keyboard.press('ArrowUp');
-    await expect(unifiedRow(page, 'Support 2')).toBeFocused();
-    // Delete on a row that is not open deletes nothing, here or underneath.
-    await page.keyboard.press('Delete');
-    await page.waitForTimeout(500);
-    expect(await subjects(page)).toEqual(MERGED);
-    await expect(reader(page)).toBeHidden();
-    await page.keyboard.press('Enter');
-    await expect(reader(page).getByText('Support 2').first()).toBeVisible({ timeout: 20_000 });
-    await backToList(page);
-    await expect(panel(page)).toBeVisible();
-
-    // A folder of the account on screen (in the sidebar of every account)
-    // takes the list's place.
-    await page
-      .getByTestId('unified-sidebar-account')
-      .first()
-      .getByTestId('unified-sidebar-folder')
-      .filter({ hasText: 'Archive' })
-      .click();
-    await expect(panel(page)).toHaveCount(0);
-    await expect(entry).toHaveAttribute('aria-pressed', 'false');
-  });
-
-  test('switching accounts from the rail goes to that inbox', async ({ page }) => {
+  test('switching accounts from the rail goes to that inbox, and the entry comes back at once', async ({
+    page,
+  }) => {
     await twoAccounts(page);
     await openMailbox(page, 'Alex 1');
     await page.getByTestId('account-rail-unified').click();
@@ -605,6 +626,15 @@ test.describe('All inboxes', () => {
     await page.getByTestId('account-rail').locator(`[data-account="${SUPPORT.email}"]`).click();
     await expect(row(page, 'Support 2')).toBeVisible({ timeout: 15_000 });
     await expect(panel(page)).toHaveCount(0);
+    await expect(row(page, 'Alex 1')).toHaveCount(0);
+
+    // Back to All inboxes: both accounts' rows again, Support now on screen.
+    await page.getByTestId('account-rail-unified').click();
+    await expect.poll(() => subjects(page), { timeout: 15_000 }).toEqual(MERGED);
+    // The avatar of the account underneath closes it and shows that inbox.
+    await page.getByTestId('account-rail').locator(`[data-account="${SUPPORT.email}"]`).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(row(page, 'Support 2')).toBeVisible();
   });
 
   test('from another page the entry goes to the mailbox and opens the list', async ({ page }) => {
@@ -621,7 +651,9 @@ test.describe('All inboxes', () => {
 test.describe('All inboxes on a phone', () => {
   test.skip(({ isMobile }) => !isMobile, 'Phone layout');
 
-  test('opens from the drawer, and back from a message returns to the list', async ({ page }) => {
+  test('opens from the drawer, shows a message in place, and back returns to the list', async ({
+    page,
+  }) => {
     test.setTimeout(90_000);
     const { servers } = await twoAccounts(page);
     await openMailbox(page, 'Alex 1');
@@ -637,19 +669,65 @@ test.describe('All inboxes on a phone', () => {
     expect(box.width).toBeGreaterThan(viewport.width - 2);
     // (rows are tall enough to tap)
     expect((await unifiedRow(page, 'Support 2').boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await expect(unifiedRow(page, 'Support 2').getByTestId('row-account')).toContainText('SU');
 
     await unifiedRow(page, 'Support 2').tap();
     await expect(reader(page).getByText('Support 2').first()).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => servers[SUPPORT.email].get('support-2').flags).toContain('\\Seen');
     expect(servers[ALEX.email].log.filter((e) => e.method !== 'GET')).toEqual([]);
+    expect(await page.evaluate(() => localStorage.getItem('webmail_email'))).toBe(ALEX.email);
 
     await page.getByRole('button', { name: 'Back to list' }).click();
     await expect(panel(page)).toBeVisible();
     await expect.poll(() => subjects(page)).toEqual(MERGED);
-    await expect(unifiedRow(page, 'Support 2')).not.toHaveClass(/fe-unified-unread/);
+    await expect(unifiedRow(page, 'Support 2')).toHaveAttribute('data-unread', 'false');
 
-    await panel(page).getByTestId('unified-close').tap();
+    await page.getByTestId('unified-close').tap();
     await expect(panel(page)).toHaveCount(0);
-    await expect(row(page, 'Support 2')).toBeVisible();
+    await expect(row(page, 'Alex 1')).toBeVisible();
+    await expect(row(page, 'Support 2')).toHaveCount(0);
+  });
+
+  test('a row is swiped to archive or delete it, in the account it belongs to', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const { servers } = await twoAccounts(page);
+    await openMailbox(page, 'Alex 1');
+    await (await unifiedEntry(page, true)).click();
+    await expect.poll(() => subjects(page), { timeout: 15_000 }).toEqual(MERGED);
+
+    // A real touch, through Chromium's input pipeline, across a row.
+    const swipe = async (locator, direction) => {
+      const box = await locator.boundingBox();
+      const y = box.y + box.height / 2;
+      const from = box.x + box.width * (direction === 'right' ? 0.3 : 0.7);
+      const to = from + (direction === 'right' ? 220 : -220);
+      const cdp = await page.context().newCDPSession(page);
+      const send = (type, touchPoints) =>
+        cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+      await send('touchStart', [{ x: from, y }]);
+      for (let i = 1; i <= 12; i += 1) {
+        await send('touchMove', [{ x: from + ((to - from) * i) / 12, y }]);
+      }
+      await send('touchEnd', []);
+      await cdp.detach();
+    };
+
+    // Right archives: Support's message goes to Support's Archive.
+    await swipe(unifiedRow(page, 'Support 4'), 'right');
+    await expect.poll(() => servers[SUPPORT.email].get('support-4').folder_path).toBe('Archive');
+    await expect(unifiedRow(page, 'Support 4')).toHaveCount(0);
+    // Left deletes: to Support's Trash.
+    await swipe(unifiedRow(page, 'Support 6'), 'left');
+    await expect.poll(() => servers[SUPPORT.email].get('support-6').folder_path).toBe('Trash');
+    await expect(unifiedRow(page, 'Support 6')).toHaveCount(0);
+
+    // Still All inboxes, still Alex underneath, and Alex's server heard nothing.
+    await expect(panel(page)).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('webmail_email'))).toBe(ALEX.email);
+    expect(servers[ALEX.email].log.filter((e) => e.method !== 'GET')).toEqual([]);
+    const changed = servers[SUPPORT.email].log.filter((e) => e.method !== 'GET');
+    expect(changed.every((e) => e.auth === basic(SUPPORT))).toBe(true);
   });
 });

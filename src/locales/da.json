@@ -3592,7 +3592,8 @@
           "nextTab": "Næste fane",
           "prevTab": "Forrige fane",
           "accountN": "Skift til konto {n}",
-          "tabN": "Skift til fane {n}"
+          "tabN": "Skift til fane {n}",
+          "selectAll": "Afkryds alle meddelelser"
         },
         "categories": {
           "common": "Almindelig og meddelelser",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Gør min kladde kortere",
         "explainSelection": "Forklar den markerede tekst"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} skrev tekst, der ikke er sprog. Prøv igen, eller vælg en anden model i Indstillinger > AI-assistent.",
+      "gibberishLocal": "{model} skrev tekst, der ikke er sprog. Det sker, når en forespørgsel er længere, end modellen kan læse på én gang, eller mere end denne model kan klare. Prøv igen, spørg om færre mails, giv modellen et større kontekstvindue på dens server (for Ollama: sæt OLLAMA_CONTEXT_LENGTH), eller vælg en anden model i Indstillinger > AI-assistent."
+    },
+    "qa": {
+      "calendar": {
+        "today": "I dag",
+        "month": "Måned",
+        "week": "Uge",
+        "day": "Dag",
+        "date": "Dato",
+        "noEvents": "Ingen begivenheder",
+        "nextPeriod": "Næste periode",
+        "previousPeriod": "Forrige periode",
+        "chooseDate": "Vælg dato",
+        "selectView": "Vælg visning",
+        "nextMonth": "Næste måned",
+        "previousMonth": "Forrige måned",
+        "allDayEvents": "Heldags- og flerdagsbegivenheder",
+        "moreEvents": "{n} flere begivenheder den {date}",
+        "oneMoreEvent": "1 begivenhed mere den {date}",
+        "event": "begivenhed",
+        "events": "begivenheder",
+        "to": "til"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "Mail hos andre udbydere læses af mailmotoren, et lille program, der forbinder fra denne computer direkte til din udbyder. Denne kopi kom uden den.",
+      "getEngine": "Hent mailmotoren",
+      "gettingEngine": "Downloader…",
+      "orRun": "Eller afslut og kør: {command}",
+      "engineMissing": "Mailmotoren er ikke installeret. Afslut og kør: forwardemail engine",
+      "engineStopped": "Mailmotoren stoppede. Prøv igen.",
+      "allowLocal": "{server} er på denne computer eller dit netværk. Vil du oprette forbindelse?",
+      "sessionOnly": "Denne computer har ingen nøglering til at forsegle adgangskoden med, så kontoen forbliver kun logget ind, indtil du afslutter. Slå Applås til for at beholde den."
+    },
+    "unified2": {
+      "labelNotInAccount": "Ikke mærket: {count} i konti, der ikke har mærkatet “{label}”."
     }
   }
 }

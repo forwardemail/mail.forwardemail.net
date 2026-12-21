@@ -15,6 +15,8 @@ import {
 } from '../backends/oauth';
 import { resetMailBackend } from '../backends';
 import { findMailRoute } from '../backends/autoconfig';
+import { terminalEngine } from '../backends/engine-bridge';
+import { hasDataKey } from './crypto-store.js';
 
 const LOGIN_FOLDERS_TIMEOUT_MS = 120_000;
 
@@ -121,6 +123,28 @@ export async function signInWithAliasPassword(
   Local.remove('locale');
 }
 
+let toasts: { show(message: string, type?: string): unknown } | null = null;
+/** Called from main.ts after the toast host is created. */
+export function setSignInToasts(host: typeof toasts): void {
+  toasts = host;
+}
+
+/**
+ * Whether a password for another provider may be saved on this computer.
+ * Everywhere but the terminal client that is the user's choice. The terminal
+ * client keeps what it saves in a file, so it saves such a password only
+ * sealed: by App Lock, or with a key the system's keychain holds
+ * (src/cli/engine.ts). On a computer with neither (a server reached over SSH)
+ * the account stays for this session and the user is told why.
+ */
+async function keptOnThisComputer(staySignedIn: boolean): Promise<boolean> {
+  const terminal = terminalEngine();
+  if (!staySignedIn || !terminal || hasDataKey()) return staySignedIn;
+  if (await terminal.sealStorage()) return true;
+  toasts?.show(i18n.t('ui.termimap.sessionOnly'), 'info');
+  return false;
+}
+
 /**
  * Sign in to an account on a custom IMAP server. The settings are checked by
  * signing in to the server, then stored on the account record. Throws the
@@ -133,12 +157,15 @@ export async function signInWithAliasPassword(
 export async function signInWithImap(
   email: string,
   settings: ImapSettings,
-  { staySignedIn }: { staySignedIn: boolean },
+  { staySignedIn, signal }: { staySignedIn: boolean; signal?: AbortSignal },
 ): Promise<void> {
   const imap = cleanImapSettings(settings);
   if (!email || !imap) throw new Error(i18n.t('ui.messages.aliasSignIn.fillInServer'));
 
   await testImapSettings(imap);
+  // Cancelled while the server was being reached: nothing is saved.
+  signal?.throwIfAborted();
+  const kept = await keptOnThisComputer(staySignedIn);
 
   if (isDemoMode()) {
     await cleanupDemoAccount();
@@ -150,13 +177,13 @@ export async function signInWithImap(
   resetMailBackend(email);
 
   Accounts.init();
-  if (!Accounts.add(email, { kind: 'imap', imap }, staySignedIn)) {
+  if (!Accounts.add(email, { kind: 'imap', imap }, kept)) {
     throw new Error(i18n.t('ui.messages.aliasSignIn.accountNotSaved'));
   }
   Accounts.setActive(email);
 
   Local.set('signMe', staySignedIn ? '1' : '0');
-  const store = staySignedIn ? Local : Session;
+  const store = kept ? Local : Session;
   store.set('email', email);
   Local.remove('locale');
 }
@@ -169,7 +196,7 @@ export async function signInWithImap(
  */
 export async function signInWithOAuth(
   provider: OAuthProvider,
-  { staySignedIn }: { staySignedIn: boolean },
+  { staySignedIn, signal }: { staySignedIn: boolean; signal?: AbortSignal },
 ): Promise<string> {
   // One consent for mail, calendar and contacts where the provider serves
   // them over CalDAV and CardDAV (Google); the user can untick any of them.
@@ -188,6 +215,9 @@ export async function signInWithOAuth(
 
   // Checked against the mail server with the token just issued.
   await testImapSettings({ ...imap, password: tokens.accessToken });
+  // Cancelled while waiting for the provider's page: nothing is saved.
+  signal?.throwIfAborted();
+  const kept = await keptOnThisComputer(staySignedIn);
 
   if (isDemoMode()) {
     await cleanupDemoAccount();
@@ -201,14 +231,14 @@ export async function signInWithOAuth(
   const saved = Accounts.add(
     email,
     { kind: 'imap', imap, smtp, oauth: { provider, refreshToken: tokens.refreshToken } },
-    staySignedIn,
+    kept,
   );
   if (!saved) throw new Error(i18n.t('ui.messages.aliasSignIn.accountNotSaved'));
   rememberAccessToken(email, tokens);
   Accounts.setActive(email);
 
   Local.set('signMe', staySignedIn ? '1' : '0');
-  const store = staySignedIn ? Local : Session;
+  const store = kept ? Local : Session;
   store.set('email', email);
   Local.remove('locale');
   return email;

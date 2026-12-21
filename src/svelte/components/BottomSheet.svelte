@@ -141,7 +141,7 @@
             }}
           >
             {#if action.icon}
-              <svelte:component this={action.icon} class="h-5 w-5" />
+              <action.icon class="h-5 w-5" />
             {/if}
             <span>{action.label}</span>
           </button>

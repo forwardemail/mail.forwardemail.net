@@ -20,8 +20,21 @@ vi.mock('../../src/utils/db', () => ({ db: {} }));
 vi.mock('../../src/stores/searchStore', () => ({ searchStore: { actions: {}, state: {} } }));
 
 import { aiChatStore } from '../../src/stores/aiChatStore';
-import { DEFAULT_AI_CONFIG, loadAiChat, saveAiChat, saveAiConfig } from '../../src/utils/ai/config';
+import {
+  DEFAULT_AI_CONFIG as OLLAMA_CONFIG,
+  loadAiChat,
+  saveAiChat,
+  saveAiConfig,
+} from '../../src/utils/ai/config';
 import type { MailboxReader } from '../../src/utils/ai/tools';
+
+// A local server that is not asked what its model can do (an Ollama one is:
+// see ai-limits.test.ts), so each test sees only the requests it is about.
+const DEFAULT_AI_CONFIG = {
+  ...OLLAMA_CONFIG,
+  provider: 'lmstudio',
+  baseUrl: 'http://localhost:1234/v1',
+};
 
 const ADA = 'ada@example.com';
 const GRACE = 'grace@example.com';

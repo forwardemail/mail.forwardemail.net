@@ -255,7 +255,7 @@ html[data-fe-ai-docked] body :is([data-fe-compose='full'], [data-fe-compose='cen
   }
 
   html[data-fe-ai-docked='push'][data-layout-preview]
-    .fe-list-toolbar:has(> .fe-list-search)
+    .fe-list-toolbar.fe-list-toolbar-search
     > .fe-list-title {
     min-width: 5rem;
   }
@@ -325,8 +325,10 @@ html[data-fe-ai-docked] .fe-bottom-overlay[class~='-translate-x-1/2'] {
  * at the bottom they would land on the panel's box or, moved aside for the
  * composer, on the composer's Send. */
 @media (min-width: 768px) {
-  body:has(.fe-ai-panel:not([data-mode='sheet']))
-    .fe-bottom-overlay:not([class~='-translate-x-1/2']) {
+  /* (No :not() here: with one, every change anywhere in the page made the
+   * browser restyle the whole page, which a long message list made slow.) */
+  body:has(.fe-ai-panel[data-mode='floating'], .fe-ai-panel[data-mode='docked'])
+    .fe-bottom-overlay.fe-toasts {
     top: 1rem;
     bottom: auto;
     left: auto;

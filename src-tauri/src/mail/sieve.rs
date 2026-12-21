@@ -688,7 +688,7 @@ mod tests {
     }
 
     fn run<F: std::future::Future>(fut: F) -> F::Output {
-        tauri::async_runtime::block_on(fut)
+        crate::mail::rt::block_on(fut)
     }
 
     // Dovecot Pigeonhole's greeting, as it is after STARTTLS.

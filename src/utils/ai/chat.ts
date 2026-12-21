@@ -6,11 +6,13 @@ import {
   AiError,
   aiText,
   chat,
+  modelLimits,
   type AiEndpoint,
   type AiMessage,
   type AiRequestOptions,
   type AiToolCall,
 } from './client';
+import { fitHistory as fitTo } from './limits';
 import { fence, systemMessage, UNTRUSTED_EMAIL_RULE } from './prompts';
 import { CHAT_STYLE_RULE, STYLE_RULE } from './style';
 import type { MailboxTools } from './tools';
@@ -20,13 +22,19 @@ const MAX_ROUNDS = 6;
 /** What is sent of an earlier conversation: about 12,000 tokens. */
 const HISTORY_CHARS = 48_000;
 
-const CHAT_RULES = (account: string, canPropose: boolean) =>
+const CHAT_RULES = (account: string, canPropose: boolean, canLookUp = true) =>
   [
     `You are an assistant inside a mail app, helping with the mailbox of ${account}.`,
-    'Use the tools to look things up in that mailbox before answering questions about its mail.',
-    canPropose
-      ? 'You cannot send, delete or change anything yourself. When the user asks to archive, move or mark messages as read, find them and call propose_action: the user confirms the change in the app. Never claim that something was changed.'
-      : 'The tools only read: you cannot send, move, delete or change anything, and you should say so if asked to.',
+    ...(canLookUp
+      ? [
+          'Use the tools to look things up in that mailbox before answering questions about its mail.',
+          canPropose
+            ? 'You cannot send, delete or change anything yourself. When the user asks to archive, move or mark messages as read, find them and call propose_action: the user confirms the change in the app. Never claim that something was changed.'
+            : 'The tools only read: you cannot send, move, delete or change anything, and you should say so if asked to.',
+        ]
+      : [
+          'You cannot look anything up in the mailbox and cannot change anything. Answer only from the text given below, and say so when a question needs mail you were not given. Never make up messages.',
+        ]),
     'Answer briefly. Plain paragraphs, with a "- " list or **bold** only where it helps; no headings or tables.',
     STYLE_RULE,
     CHAT_STYLE_RULE,
@@ -72,26 +80,9 @@ const excerptRule = (excerpt: ChatExcerpt) =>
       }. "My draft", "this draft", "this" and "this message" mean it. It is the user's own text, between <draft> tags; answer about it without looking it up:\n${fence('draft', excerpt.text, EXCERPT_CHARS)}`
     : `The user selected this text in the message they are reading. "This", "the selection" and "the selected text" mean it. It is between <email> tags; answer about it without looking it up:\n${fence('email', excerpt.text, EXCERPT_CHARS)}`;
 
-const size = (message: AiMessage) =>
-  message.content.length +
-  ('toolCalls' in message && message.toolCalls ? JSON.stringify(message.toolCalls).length : 0);
-
-/**
- * The latest part of a conversation that fits the budget. It is cut only in
- * front of a user's message, so a tool result is never sent without the
- * call it answers.
- */
-export function fitHistory(messages: AiMessage[], budget = HISTORY_CHARS): AiMessage[] {
-  let total = messages.reduce((sum, message) => sum + size(message), 0);
-  let start = 0;
-  while (total > budget) {
-    const next = messages.findIndex((message, index) => index > start && message.role === 'user');
-    if (next === -1) break;
-    for (let i = start; i < next; i += 1) total -= size(messages[i]);
-    start = next;
-  }
-  return messages.slice(start);
-}
+/** The latest part of a conversation that fits what is sent of one. */
+export const fitHistory = (messages: AiMessage[], budget = HISTORY_CHARS): AiMessage[] =>
+  fitTo(messages, budget);
 
 export interface ChatTurn {
   account: string;
@@ -117,7 +108,14 @@ export interface ChatTurn {
  */
 export async function runChatTurn(turn: ChatTurn): Promise<AiMessage[]> {
   const canPropose = turn.tools.specs.some((spec) => spec.name === 'propose_action');
-  const rules = CHAT_RULES(turn.account, canPropose);
+  // A model that cannot call tools is not offered any: it would answer the
+  // definitions with nonsense, or be refused. It can still answer about the
+  // draft or the selection, which go with the question.
+  const limits = await modelLimits(turn.endpoint, { ...turn.options, signal: turn.signal });
+  if (turn.signal?.aborted) throw new AiError('aborted', aiText('errors.cancelled'));
+  let tools: MailboxTools | null = limits.tools === false ? null : turn.tools;
+  if (!tools && !turn.excerpt) return [{ role: 'assistant', content: aiText('chat.noTools') }];
+  const rules = CHAT_RULES(turn.account, canPropose, Boolean(tools));
   const system = systemMessage(
     [rules, turn.focus && focusRule(turn.focus), turn.excerpt && excerptRule(turn.excerpt)]
       .filter(Boolean)
@@ -125,7 +123,6 @@ export async function runChatTurn(turn: ChatTurn): Promise<AiMessage[]> {
     turn.systemPrompt,
   );
   const added: AiMessage[] = [];
-  let tools: MailboxTools | null = turn.tools;
   for (let round = 0; ; round += 1) {
     // After enough lookups the model must answer with what it has. The tools
     // stay in the request, because the conversation refers to them.

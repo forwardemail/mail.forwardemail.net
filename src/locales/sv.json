@@ -3592,7 +3592,8 @@
           "nextTab": "Nästa flik",
           "prevTab": "Föregående flik",
           "accountN": "Byt till konto {n}",
-          "tabN": "Byt till flik {n}"
+          "tabN": "Byt till flik {n}",
+          "selectAll": "Bocka i alla meddelanden"
         },
         "categories": {
           "common": "Allmänt och meddelanden",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Korta ner mitt utkast",
         "explainSelection": "Förklara den markerade texten"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} skrev text som inte är språk. Försök igen eller välj en annan modell i Inställningar > AI-assistent.",
+      "gibberishLocal": "{model} skrev text som inte är språk. Det händer när en förfrågan är längre än modellen kan läsa på en gång, eller mer än den här modellen klarar. Försök igen, fråga om färre mejl, ge modellen ett större kontextfönster på dess server (för Ollama: ange OLLAMA_CONTEXT_LENGTH) eller välj en annan modell i Inställningar > AI-assistent."
+    },
+    "qa": {
+      "calendar": {
+        "today": "Idag",
+        "month": "Månad",
+        "week": "Vecka",
+        "day": "Dag",
+        "date": "Datum",
+        "noEvents": "Inga händelser",
+        "nextPeriod": "Nästa period",
+        "previousPeriod": "Föregående period",
+        "chooseDate": "Välj datum",
+        "selectView": "Välj vy",
+        "nextMonth": "Nästa månad",
+        "previousMonth": "Föregående månad",
+        "allDayEvents": "Heldags- och flerdagshändelser",
+        "moreEvents": "{n} fler händelser {date}",
+        "oneMoreEvent": "1 händelse till {date}",
+        "event": "händelse",
+        "events": "händelser",
+        "to": "till"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "E-post hos andra leverantörer läses av e-postmotorn, ett litet program som ansluter från den här datorn direkt till din leverantör. Den här kopian kom utan den.",
+      "getEngine": "Hämta e-postmotorn",
+      "gettingEngine": "Laddar ned…",
+      "orRun": "Eller avsluta och kör: {command}",
+      "engineMissing": "E-postmotorn är inte installerad. Avsluta och kör: forwardemail engine",
+      "engineStopped": "E-postmotorn stannade. Försök igen.",
+      "allowLocal": "{server} finns på den här datorn eller i ditt nätverk. Vill du ansluta?",
+      "sessionOnly": "Den här datorn har ingen nyckelring att försegla lösenordet med, så kontot förblir inloggat bara tills du avslutar. Slå på Applås för att behålla det."
+    },
+    "unified2": {
+      "labelNotInAccount": "Inte märkta: {count} i konton som saknar etiketten ”{label}”."
     }
   }
 }

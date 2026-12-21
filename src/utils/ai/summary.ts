@@ -18,10 +18,12 @@ import {
   AiError,
   aiText,
   chat,
+  requestChars,
   type AiEndpoint,
   type AiMessage,
   type AiRequestOptions,
 } from './client';
+import { cutText, evenCap } from './limits';
 import { systemMessage, UNTRUSTED_EMAIL_RULE } from './prompts';
 import { plainStyle, STYLE_RULE } from './style';
 import { createMailboxTools, createSourceBook, type ChatSource, type MailboxReader } from './tools';
@@ -51,15 +53,35 @@ const RULES = [
   UNTRUSTED_EMAIL_RULE,
 ].join(' ');
 
-const ASK = (account: string, today: string) =>
-  [
-    `The reader is ${account}. Today is ${today}.`,
-    'Reply with JSON only, in this shape:',
-    '{"points":[{"text":"…","refs":[1]}],"needs":[{"text":"…","due":"YYYY-MM-DDTHH:MM"}]}',
-    'points: at most 4 short sentences on what the conversation says. Each point is an object with its text and the ref numbers of the messages it comes from, never a plain string.',
-    'needs: at most 3 things the reader is asked to do, each with its deadline as an ISO date or date-time, or null. An empty list when nothing is asked of them.',
-    'A date written without a year, like "Jan 6" or "Friday", means the next one on or after today.',
-  ].join('\n');
+const ASK = [
+  'Summarize the conversation above. Reply with JSON only, in this shape:',
+  '{"points":[{"text":"…","refs":[1]}],"needs":[{"text":"…","due":"YYYY-MM-DDTHH:MM"}]}',
+  'points: at most 4 short sentences on what the conversation says. Each point is an object with its text and the ref numbers of the messages it comes from, never a plain string.',
+  'needs: at most 3 things the reader is asked to do, each with its deadline as an ISO date or date-time, or null. An empty list when nothing is asked of them.',
+  'A date written without a year, like "Jan 6" or "Friday", means the next one on or after today.',
+].join('\n');
+
+/** The JSON a model meant, when it left off the braces or added a comma. */
+const readJson = (text: string): Record<string, unknown> | null => {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  const tries = [
+    start !== -1 && end > start ? text.slice(start, end + 1) : '',
+    /"(points|needs)"\s*:/.test(text) ? `{${text.replace(/^[\s{]+|[\s},]+$/g, '')}}` : '',
+  ];
+  for (const candidate of tries) {
+    if (!candidate) continue;
+    for (const json of [candidate, candidate.replace(/,(\s*[\]}])/g, '$1')]) {
+      try {
+        const data = JSON.parse(json);
+        if (data && typeof data === 'object') return data;
+      } catch {
+        // The next way of reading it.
+      }
+    }
+  }
+  return null;
+};
 
 const cache = new Map<string, ThreadSummary>();
 const CACHE_SIZE = 50;
@@ -105,12 +127,11 @@ export function parseSummary(
 ): Pick<ThreadSummary, 'points' | 'needs'> {
   const text = String(answer || '')
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/```[a-z]*/gi, '')
     .trim();
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start !== -1 && end > start) {
-    try {
-      const data = JSON.parse(text.slice(start, end + 1));
+  {
+    const data = readJson(text) as { points?: unknown; needs?: unknown } | null;
+    if (data) {
       const points = (Array.isArray(data.points) ? data.points : [])
         .map(pointFields)
         .map((point: { text?: unknown; refs?: unknown }) => ({
@@ -120,24 +141,30 @@ export function parseSummary(
             .filter((source: ChatSource | undefined): source is ChatSource => Boolean(source))
             .slice(0, 5),
         }))
-        .filter((point: SummaryPoint) => point.text)
+        .filter((point: SummaryPoint) => /\p{L}{2}/u.test(point.text))
         .slice(0, 6);
       const needs = (Array.isArray(data.needs) ? data.needs : [])
         .map((need: { text?: unknown; due?: unknown }) => ({
           text: plainStyle(str(need?.text, 300)),
           due: validDue(need?.due),
         }))
-        .filter((need: SummaryNeed) => need.text)
+        .filter((need: SummaryNeed) => /\p{L}{2}/u.test(need.text))
         .slice(0, 4);
       if (points.length || needs.length) return { points, needs };
-    } catch {
-      // Not JSON after all: read it as lines below.
     }
   }
+  // Prose, or JSON too broken to read: its sentences, without the notation.
   const points = text
     .split('\n')
-    .map((line) => line.replace(/^\s*(?:[-*\u2022]|\d+[.)])\s*/, '').trim())
-    .filter((line) => line && !/^[{}[\]]/.test(line))
+    .map((line) =>
+      line
+        .replace(/^\s*(?:[-*\u2022]|\d+[.)])\s*/, '')
+        .replace(/^\s*"?(?:points|needs|text|refs|due)"?\s*:\s*/i, '')
+        .replace(/^[\s"'[\]{},]+|[\s"'[\]{},]+$/g, '')
+        .trim(),
+    )
+    // A line still holding JSON (an answer cut off mid-way) is notation, not a point.
+    .filter((line) => /\p{L}{2}/u.test(line) && !/[{}]|"\w+"\s*:/.test(line))
     .slice(0, 6)
     .map((line) => ({ text: plainStyle(line.slice(0, 400)), sources: [] }));
   return { points, needs: [] };
@@ -166,11 +193,37 @@ export async function summarizeThread(request: SummarizeRequest): Promise<Thread
   if (thread.error || !Array.isArray(thread.messages) || !thread.messages.length) {
     throw new AiError('empty', aiText('errors.notStoredForSummary'));
   }
+  const system = systemMessage(RULES, request.systemPrompt);
+  // The question comes after the conversation: a small model answers what it
+  // read last, and otherwise repeats the instructions back.
+  const about = `The reader is ${request.account}. Today is ${new Date().toISOString().slice(0, 10)}.`;
+  const ask = `${about}\n${ASK}`;
+  // A model with a small context window gets every message of the thread
+  // cut to the same length, rather than the thread cut off before its end.
+  const budget = await requestChars(request.endpoint, {
+    ...request.options,
+    signal: request.signal,
+  });
+  if (budget) {
+    const texts: string[] = thread.messages.map((message: { text?: string }) =>
+      String(message.text || ''),
+    );
+    const others =
+      system.content.length + ask.length + JSON.stringify(thread).length - texts.join('').length;
+    const cap = Math.max(
+      200,
+      evenCap(
+        texts.map((text) => text.length),
+        budget - others - 100,
+      ),
+    );
+    for (const message of thread.messages) message.text = cutText(String(message.text || ''), cap);
+  }
   const messages: AiMessage[] = [
-    systemMessage(RULES, request.systemPrompt),
+    system,
     {
       role: 'user',
-      content: `${ASK(request.account, new Date().toISOString().slice(0, 10))}\n\nThe conversation, oldest first:\n${JSON.stringify(thread)}`,
+      content: `${about}\n\nThe conversation, oldest first:\n${JSON.stringify(thread)}\n\n${ASK}`,
     },
   ];
   const result = await chat(request.endpoint, messages, {

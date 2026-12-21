@@ -3592,7 +3592,8 @@
           "nextTab": "Neste fane",
           "prevTab": "Forrige fane",
           "accountN": "Bytt til konto {n}",
-          "tabN": "Bytt til fane {n}"
+          "tabN": "Bytt til fane {n}",
+          "selectAll": "Huk av alle meldinger"
         },
         "categories": {
           "common": "Vanlig og meldinger",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Gjør utkastet mitt kortere",
         "explainSelection": "Forklar den merkede teksten"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} skrev tekst som ikke er språk. Prøv igjen, eller velg en annen modell i Innstillinger > AI-assistent.",
+      "gibberishLocal": "{model} skrev tekst som ikke er språk. Det skjer når en forespørsel er lengre enn modellen kan lese på én gang, eller mer enn denne modellen klarer. Prøv igjen, spør om færre e-poster, gi modellen et større kontekstvindu på serveren (for Ollama: sett OLLAMA_CONTEXT_LENGTH), eller velg en annen modell i Innstillinger > AI-assistent."
+    },
+    "qa": {
+      "calendar": {
+        "today": "I dag",
+        "month": "Måned",
+        "week": "Uke",
+        "day": "Dag",
+        "date": "Dato",
+        "noEvents": "Ingen hendelser",
+        "nextPeriod": "Neste periode",
+        "previousPeriod": "Forrige periode",
+        "chooseDate": "Velg dato",
+        "selectView": "Velg visning",
+        "nextMonth": "Neste måned",
+        "previousMonth": "Forrige måned",
+        "allDayEvents": "Heldags- og flerdagshendelser",
+        "moreEvents": "{n} hendelser til {date}",
+        "oneMoreEvent": "1 hendelse til {date}",
+        "event": "hendelse",
+        "events": "hendelser",
+        "to": "til"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "E-post hos andre leverandører leses av e-postmotoren, et lite program som kobler til fra denne datamaskinen direkte til leverandøren din. Denne kopien kom uten den.",
+      "getEngine": "Hent e-postmotoren",
+      "gettingEngine": "Laster ned…",
+      "orRun": "Eller avslutt og kjør: {command}",
+      "engineMissing": "E-postmotoren er ikke installert. Avslutt og kjør: forwardemail engine",
+      "engineStopped": "E-postmotoren stoppet. Prøv igjen.",
+      "allowLocal": "{server} er på denne datamaskinen eller i nettverket ditt. Vil du koble til?",
+      "sessionOnly": "Denne datamaskinen har ingen nøkkelring til å forsegle passordet med, så kontoen forblir pålogget bare til du avslutter. Slå på Applås for å beholde den."
+    },
+    "unified2": {
+      "labelNotInAccount": "Ikke merket: {count} i kontoer som ikke har etiketten «{label}»."
     }
   }
 }

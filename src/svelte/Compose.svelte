@@ -3099,7 +3099,7 @@
   // Not awaited: the send goes on to reset() the form, which clears
   // replyToMessageId, so the id is passed before anything is awaited.
   const markOriginalAsAnswered = () => {
-    void markOriginalAnswered(replyToMessageId);
+    void markOriginalAnswered(replyToMessageId, { account: sendOwnerAccount || undefined });
   };
 
   const saveSentCopyWrapper = async (payload: Record<string, unknown>) => {
@@ -3861,6 +3861,9 @@
     }
     if (resolvedPrefill.subject) subject = resolvedPrefill.subject as string;
     if (resolvedPrefill.from) selectFrom(resolvedPrefill.from as string);
+    // A reply or forward belongs to the account its message is in, which in
+    // All inboxes need not be the one on screen.
+    if (resolvedPrefill.account) draftAccount = resolvedPrefill.account as string;
     // Forwards arrive with the original's files already decoded (see
     // getForwardAttachments). Appended rather than assigned so a draft reopened
     // with attachments keeps them.
@@ -5605,7 +5608,15 @@
   {/if}
 
   {#if minimizedDrafts.length}
-    <div class="fe-minimized-drafts fixed bottom-4 right-4 z-40 flex flex-col gap-2">
+    <!-- Beside an open message window, not under it: the docked drafts were
+         hidden behind the second message being written. -->
+    <div
+      class="fe-minimized-drafts fixed bottom-4 right-4 z-40 flex flex-col gap-2"
+      style={visible && !minimized && floating && isDesktopViewport()
+        ? `right: ${(compact ? 650 : 560) + 32}px`
+        : undefined}
+      data-testid="minimized-drafts"
+    >
       {#each minimizedDrafts as draft ((draft as { key: string }).key)}
         <button
           type="button"

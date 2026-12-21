@@ -19,7 +19,9 @@
 //!   password
 //!
 //! The messages are the browsers' native messaging format: a length (four
-//! bytes, this computer's byte order) and that many bytes of JSON.
+//! bytes, this computer's byte order) and that many bytes of JSON. The
+//! terminal client (src/cli/engine.ts) starts the engine as a program of its
+//! own (engine/), with no app around it, and talks to it the same way.
 //!
 //! - request: `{"id": 7, "cmd": "imap_rows", "args": {...}}`
 //! - answer: `{"id": 7, "ok": true, "result": ...}` or
@@ -213,7 +215,11 @@ pub(super) async fn dispatch(
             let (host, port): (String, u16) = (get!("host"), get!("port"));
             answer(local_hosts::approve_refused(&host, port))
         }
-        "mail_forget_local" => answer(()),
+        "mail_forget_local" => {
+            let (host, port): (String, u16) = (get!("host"), get!("port"));
+            local_hosts::forget_kept(&host, port);
+            answer(())
+        }
         "mail_autoconfig" => answer(Box::pin(state.mail_autoconfig(get!("email"))).await?),
         "mail_route" => answer(Box::pin(state.mail_route(get!("email"))).await?),
         "mail_diagnose" => answer(Box::pin(state.mail_diagnose(get!("target"))).await?),
@@ -492,14 +498,46 @@ fn read_request(input: &mut impl Read) -> Option<Vec<u8>> {
     Some(message)
 }
 
-/// Answer the extension until it goes away. Never returns to the caller's
+/// The work of one of the peer's own commands.
+pub type OwnAnswer =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, MailError>> + Send>>;
+
+/// What differs between the programs on the other end.
+pub struct Peer {
+    /// The folder the list of local servers the user allowed is in.
+    pub settings: Option<PathBuf>,
+    /// Whether a server the user allows is added to that list. The terminal
+    /// client asks the user itself and keeps the answer; the extension reads
+    /// the desktop app's list and leaves it alone.
+    pub keeps_local_servers: bool,
+    /// A command of the peer's own, answered in place of a mail command.
+    /// Hands the arguments back for a name that is not one.
+    pub own: fn(&str, Map<String, Value>) -> Result<OwnAnswer, Map<String, Value>>,
+}
+
+impl Peer {
+    /// The browser extension: the desktop app's settings, nothing of its own.
+    pub fn extension() -> Self {
+        Self {
+            settings: config_dir(),
+            keeps_local_servers: false,
+            own: |_, args| Err(args),
+        }
+    }
+}
+
+/// Answer the peer until it goes away. Never returns to the caller's
 /// window code: the process ends with the conversation.
-pub fn serve() -> ! {
-    local_hosts::load_from(
-        config_dir()
-            .map(|dir| dir.join(local_hosts::FILE_NAME))
-            .as_deref(),
-    );
+pub fn serve(peer: Peer) -> ! {
+    let local_servers = peer
+        .settings
+        .as_ref()
+        .map(|dir| dir.join(local_hosts::FILE_NAME));
+    match local_servers {
+        Some(path) if peer.keeps_local_servers => local_hosts::keep_in(path),
+        path => local_hosts::load_from(path.as_deref()),
+    }
+    let own = peer.own;
     let state = Arc::new(MailState::default());
     // One thread writes, so a browser that reads slowly holds up no command
     // and no inbox watcher, only the answers behind it.
@@ -549,18 +587,20 @@ pub fn serve() -> ! {
             Some(Value::Object(args)) => args,
             _ => Map::new(),
         };
-        let Ok(permit) = tauri::async_runtime::block_on(running.clone().acquire_owned()) else {
+        let Ok(permit) = crate::mail::rt::block_on(running.clone().acquire_owned()) else {
             break;
         };
         let (state, notify, send) = (state.clone(), notify.clone(), send.clone());
         // Each command on its own, as in the desktop window: a download does
         // not hold up a list.
-        tauri::async_runtime::spawn(async move {
+        crate::mail::rt::spawn(async move {
             let _permit = permit;
-            let work =
-                tauri::async_runtime::spawn(
-                    async move { dispatch(&state, &notify, &cmd, args).await },
-                );
+            let work = crate::mail::rt::spawn(async move {
+                match own(&cmd, args) {
+                    Ok(answer) => answer.await,
+                    Err(args) => dispatch(&state, &notify, &cmd, args).await,
+                }
+            });
             let reply = match work.await {
                 Ok(Ok(result)) => json!({ "id": id, "ok": true, "result": result }),
                 Ok(Err(error)) => json!({ "id": id, "ok": false, "error": error }),

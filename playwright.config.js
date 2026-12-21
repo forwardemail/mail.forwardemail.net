@@ -14,6 +14,11 @@ import { defineConfig, devices } from '@playwright/test';
 
 const runWebkit = process.env.PW_RUN_WEBKIT === '1';
 const runFirefox = process.env.PW_RUN_FIREFOX === '1';
+// Speed budgets need the machine to themselves: next to other workers on a
+// 2-core runner a step takes several times as long. They run alone, after
+// the rest (`pnpm test:e2e:perf`), and not in the parallel run.
+const runPerf = process.env.PW_PERF === '1';
+const perfSpecs = [/qa-large-data\.spec/, /unified-inbox-perf\.spec/];
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -41,7 +46,18 @@ export default defineConfig({
     {
       name: 'web-chromium',
       use: { ...devices['Desktop Chrome'] },
+      testIgnore: perfSpecs,
     },
+    ...(runPerf
+      ? [
+          {
+            name: 'perf',
+            use: { ...devices['Desktop Chrome'] },
+            testMatch: perfSpecs,
+            fullyParallel: false,
+          },
+        ]
+      : []),
     ...(runFirefox
       ? [
           {
@@ -91,7 +107,8 @@ export default defineConfig({
         /mobile-search\.spec/,
         /link-confirm\.spec/,
         /search-ux\.spec/,
-        /unified-inbox\.spec/,
+        // All inboxes on a phone: the list, a row's swipes, and its look
+        /unified-inbox(-look)?\.spec/,
         /compose-recipient-suggestions\.spec/,
         // The assistant's sheet on a phone; the desktop tests skip here.
         /ai-dock\.spec/,
@@ -102,7 +119,12 @@ export default defineConfig({
     },
     {
       name: 'mobile-ios-web',
-      use: { ...devices['iPhone 14'] },
+      // No service worker here: Playwright cannot answer a service worker's
+      // requests in WebKit, so once the app's worker took over the page its
+      // API calls went past the tests' mock servers to the real API, which
+      // refused the test account and signed it out (search-ux, now and then
+      // or always, by how soon the worker was ready).
+      use: { ...devices['iPhone 14'], serviceWorkers: 'block' },
       // Skip mailbox.spec on iOS — it has rendering/timing differences on
       // WebKit (messages render differently than Chromium, selectors miss).
       // mobile-android-web (Pixel 7, Chromium) already covers mobile viewport

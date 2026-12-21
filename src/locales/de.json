@@ -3592,7 +3592,8 @@
           "nextTab": "Nächster Tab",
           "prevTab": "Vorheriger Tab",
           "accountN": "Zu Konto {n} wechseln",
-          "tabN": "Zu Tab {n} wechseln"
+          "tabN": "Zu Tab {n} wechseln",
+          "selectAll": "Alle Nachrichten anhaken"
         },
         "categories": {
           "common": "Allgemein und Nachricht",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Meinen Entwurf kürzen",
         "explainSelection": "Markierten Text erklären"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} hat Text geschrieben, der keine Sprache ist. Versuchen Sie es erneut oder wählen Sie ein anderes Modell unter Einstellungen > KI-Assistent.",
+      "gibberishLocal": "{model} hat Text geschrieben, der keine Sprache ist. Das passiert, wenn eine Anfrage länger ist, als das Modell auf einmal lesen kann, oder dieses Modell überfordert. Versuchen Sie es erneut, fragen Sie nach weniger E-Mails, geben Sie dem Modell auf seinem Server ein größeres Kontextfenster (bei Ollama OLLAMA_CONTEXT_LENGTH setzen) oder wählen Sie ein anderes Modell unter Einstellungen > KI-Assistent."
+    },
+    "qa": {
+      "calendar": {
+        "today": "Heute",
+        "month": "Monat",
+        "week": "Woche",
+        "day": "Tag",
+        "date": "Datum",
+        "noEvents": "Keine Termine",
+        "nextPeriod": "Nächster Zeitraum",
+        "previousPeriod": "Vorheriger Zeitraum",
+        "chooseDate": "Datum wählen",
+        "selectView": "Ansicht wählen",
+        "nextMonth": "Nächster Monat",
+        "previousMonth": "Vorheriger Monat",
+        "allDayEvents": "Ganztägige und mehrtägige Termine",
+        "moreEvents": "{n} weitere Termine am {date}",
+        "oneMoreEvent": "1 weiterer Termin am {date}",
+        "event": "Termin",
+        "events": "Termine",
+        "to": "bis"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "E-Mails bei anderen Anbietern liest die Mail-Engine, ein kleines Programm, das sich von diesem Computer direkt mit Ihrem Anbieter verbindet. Diese Kopie enthält sie nicht.",
+      "getEngine": "Mail-Engine holen",
+      "gettingEngine": "Wird heruntergeladen…",
+      "orRun": "Oder beenden und ausführen: {command}",
+      "engineMissing": "Die Mail-Engine ist nicht installiert. Beenden und ausführen: forwardemail engine",
+      "engineStopped": "Die Mail-Engine wurde beendet. Versuchen Sie es erneut.",
+      "allowLocal": "{server} befindet sich auf diesem Computer oder in Ihrem Netzwerk. Verbinden?",
+      "sessionOnly": "Dieser Computer hat keinen Schlüsselbund, mit dem das Passwort versiegelt werden kann. Das Konto bleibt daher nur bis zum Beenden angemeldet. Aktivieren Sie die App-Sperre, um es zu behalten."
+    },
+    "unified2": {
+      "labelNotInAccount": "Nicht beschriftet: {count} in Konten ohne das Label „{label}“."
     }
   }
 }

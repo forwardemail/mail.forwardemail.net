@@ -152,6 +152,19 @@ describe('sync worker client', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(portsHandedTo(syncWorker, 'connectDbPort')).toHaveLength(before + 1);
   });
+
+  it('keeps its db channel across an account switch', async () => {
+    const { getSyncWorker, ensureSyncWorkerReady, resetSyncWorkerReady } =
+      await import('../../src/utils/sync-worker-client.js');
+    const syncWorker = getSyncWorker() as unknown as FakeWorker;
+    const before = portsHandedTo(syncWorker, 'connectDbPort').length;
+
+    // A second channel makes the worker fail the writes still on the first.
+    resetSyncWorkerReady();
+    await ensureSyncWorkerReady();
+    expect(portsHandedTo(syncWorker, 'connectDbPort')).toHaveLength(before);
+    expect(portsHandedTo(syncWorker, 'init').length).toBeGreaterThan(1);
+  });
 });
 
 describe('search worker client', () => {

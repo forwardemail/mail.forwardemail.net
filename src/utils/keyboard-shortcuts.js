@@ -44,6 +44,12 @@ const DEFAULT_SHORTCUTS = {
   arrowdown: { action: 'next-message', label: 'Select next message', context: 'list' },
   arrowup: { action: 'previous-message', label: 'Select previous message', context: 'list' },
   x: { action: 'toggle-select', label: 'Check / uncheck message', context: 'list' },
+  'ctrl+a': {
+    action: 'select-all',
+    label: 'Check all messages',
+    context: 'list',
+    notInFields: true,
+  },
   'shift+arrowdown': {
     action: 'extend-selection-down',
     label: 'Check messages below',

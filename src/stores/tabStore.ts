@@ -123,7 +123,11 @@ export function openMessageTab(message: Message): string | null {
 
   // Reuse existing tab for the same message
   const existing = currentTabs.find(
-    (t) => t.type === 'message' && t.messageId === String(message.id),
+    (t) =>
+      t.type === 'message' &&
+      t.messageId === String(message.id) &&
+      // (All inboxes: two accounts can each have a message with this id)
+      (t.accountEmail || '').toLowerCase() === (message.account || '').toLowerCase(),
   );
   if (existing) {
     activateTab(existing.id);

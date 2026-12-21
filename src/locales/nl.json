@@ -3592,7 +3592,8 @@
           "nextTab": "Volgend tabblad",
           "prevTab": "Vorig tabblad",
           "accountN": "Naar account {n} gaan",
-          "tabN": "Naar tabblad {n} gaan"
+          "tabN": "Naar tabblad {n} gaan",
+          "selectAll": "Alle berichten aanvinken"
         },
         "categories": {
           "common": "Algemeen en bericht",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Maak mijn concept korter",
         "explainSelection": "Leg de geselecteerde tekst uit"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} schreef tekst die geen taal is. Probeer het opnieuw of kies een ander model in Instellingen > AI-assistent.",
+      "gibberishLocal": "{model} schreef tekst die geen taal is. Dat gebeurt wanneer een verzoek langer is dan het model in één keer kan lezen, of te veel is voor dit model. Probeer het opnieuw, vraag naar minder e-mail, geef het model een groter contextvenster op zijn server (stel bij Ollama OLLAMA_CONTEXT_LENGTH in) of kies een ander model in Instellingen > AI-assistent."
+    },
+    "qa": {
+      "calendar": {
+        "today": "Vandaag",
+        "month": "Maand",
+        "week": "Week",
+        "day": "Dag",
+        "date": "Datum",
+        "noEvents": "Geen afspraken",
+        "nextPeriod": "Volgende periode",
+        "previousPeriod": "Vorige periode",
+        "chooseDate": "Kies een datum",
+        "selectView": "Kies een weergave",
+        "nextMonth": "Volgende maand",
+        "previousMonth": "Vorige maand",
+        "allDayEvents": "Afspraken van een hele dag en meerdere dagen",
+        "moreEvents": "Nog {n} afspraken op {date}",
+        "oneMoreEvent": "Nog 1 afspraak op {date}",
+        "event": "afspraak",
+        "events": "afspraken",
+        "to": "tot"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "Mail bij andere providers wordt gelezen door de mailengine, een klein programma dat vanaf deze computer rechtstreeks verbinding maakt met je provider. Deze kopie bevat die niet.",
+      "getEngine": "Mailengine ophalen",
+      "gettingEngine": "Downloaden…",
+      "orRun": "Of sluit af en voer uit: {command}",
+      "engineMissing": "De mailengine is niet geïnstalleerd. Sluit af en voer uit: forwardemail engine",
+      "engineStopped": "De mailengine is gestopt. Probeer het opnieuw.",
+      "allowLocal": "{server} staat op deze computer of in je netwerk. Verbinding maken?",
+      "sessionOnly": "Deze computer heeft geen sleutelhanger om het wachtwoord mee te verzegelen, dus dit account blijft alleen aangemeld tot je afsluit. Zet Appvergrendeling aan om het te behouden."
+    },
+    "unified2": {
+      "labelNotInAccount": "Niet gelabeld: {count} in accounts zonder het label ‘{label}’."
     }
   }
 }

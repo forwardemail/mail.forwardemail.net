@@ -39,6 +39,8 @@ export interface EnvironmentOptions {
   notifier?: Notifier | null;
   /** How pictures are drawn (TermDOM's images option); "auto" when left out. */
   images?: ImageMode;
+  /** The key local-storage.json is sealed with, when it is (storage.ts). */
+  storageKey?: Buffer | null;
 }
 
 /**
@@ -219,7 +221,10 @@ export function installEnvironment(options: EnvironmentOptions) {
 
   // What the terminal document lacks, set on the window itself so it shadows
   // the engine's stubs ("A terminal has no indexed database").
-  const localStorage = createStorage(path.join(options.dataDir, 'local-storage.json'));
+  const localStorage = createStorage(
+    path.join(options.dataDir, 'local-storage.json'),
+    options.storageKey,
+  );
   const sessionStorage = createStorage(null);
   for (const [key, value] of Object.entries(options.sessionState ?? {})) {
     sessionStorage.setItem(key, value);
@@ -324,7 +329,11 @@ export function installEnvironment(options: EnvironmentOptions) {
     term,
     window: appWindow,
     document: term.document,
-    localStorage: localStorage as Storage & { flush(): void },
+    localStorage: localStorage as Storage & {
+      flush(): void;
+      readonly sealed: boolean;
+      seal(key: Buffer): void;
+    },
     sessionStorage,
   };
 }

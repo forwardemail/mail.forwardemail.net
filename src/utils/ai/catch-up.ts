@@ -107,7 +107,9 @@ export function groupCatchUp(answer: string, rows: CatchUpRow[]): CatchUpGroup[]
         folder: String(row.folder || 'INBOX'),
         from: clip(fromText(row.from), 120),
         subject,
-        line: place?.line || subject,
+        // A line with no words in it (a model repeating the "…" of the
+        // request) says nothing: the subject does.
+        line: place?.line && /[\p{L}\p{N}]{2}/u.test(place.line) ? place.line : subject,
       });
   });
   return groups.filter((group) => group.items.length);

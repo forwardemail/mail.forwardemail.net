@@ -3592,7 +3592,8 @@
           "nextTab": "Onglet suivant",
           "prevTab": "Onglet précédent",
           "accountN": "Passer au compte {n}",
-          "tabN": "Passer à l'onglet {n}"
+          "tabN": "Passer à l'onglet {n}",
+          "selectAll": "Cocher tous les messages"
         },
         "categories": {
           "common": "Général et message",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Raccourcir mon brouillon",
         "explainSelection": "Expliquer le texte sélectionné"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} a écrit un texte qui n’est pas du langage. Réessayez ou choisissez un autre modèle dans Paramètres > Assistant IA.",
+      "gibberishLocal": "{model} a écrit un texte qui n’est pas du langage. Cela arrive quand une demande est plus longue que ce que le modèle peut lire en une fois, ou dépasse ce que ce modèle sait faire. Réessayez, posez une question sur moins de courrier, donnez au modèle une fenêtre de contexte plus grande sur son serveur (pour Ollama, définissez OLLAMA_CONTEXT_LENGTH) ou choisissez un autre modèle dans Paramètres > Assistant IA."
+    },
+    "qa": {
+      "calendar": {
+        "today": "Aujourd’hui",
+        "month": "Mois",
+        "week": "Semaine",
+        "day": "Jour",
+        "date": "Date",
+        "noEvents": "Aucun événement",
+        "nextPeriod": "Période suivante",
+        "previousPeriod": "Période précédente",
+        "chooseDate": "Choisir une date",
+        "selectView": "Choisir la vue",
+        "nextMonth": "Mois suivant",
+        "previousMonth": "Mois précédent",
+        "allDayEvents": "Événements sur la journée et sur plusieurs jours",
+        "moreEvents": "{n} autres événements le {date}",
+        "oneMoreEvent": "1 autre événement le {date}",
+        "event": "événement",
+        "events": "événements",
+        "to": "au"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "Le courrier des autres fournisseurs est lu par le moteur de messagerie, un petit programme qui se connecte depuis cet ordinateur directement à votre fournisseur. Cette copie ne le contient pas.",
+      "getEngine": "Obtenir le moteur de messagerie",
+      "gettingEngine": "Téléchargement…",
+      "orRun": "Ou quittez et exécutez : {command}",
+      "engineMissing": "Le moteur de messagerie n'est pas installé. Quittez et exécutez : forwardemail engine",
+      "engineStopped": "Le moteur de messagerie s'est arrêté. Réessayez.",
+      "allowLocal": "{server} se trouve sur cet ordinateur ou sur votre réseau. S'y connecter ?",
+      "sessionOnly": "Cet ordinateur n'a pas de trousseau pour sceller le mot de passe : ce compte reste donc connecté jusqu'à ce que vous quittiez. Activez le Verrouillage de l'app pour le conserver."
+    },
+    "unified2": {
+      "labelNotInAccount": "Non étiquetés : {count} dans des comptes sans l’étiquette « {label} »."
     }
   }
 }

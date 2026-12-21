@@ -212,7 +212,17 @@ export async function fetchLatestRelease(
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal,
 ): Promise<Release> {
-  const response = await fetchImpl(`https://api.github.com/repos/${REPOSITORY}/releases/latest`, {
+  return fetchRelease('latest', fetchImpl, signal);
+}
+
+/** A release by its tag ("v1.2.3"), or the latest one. */
+export async function fetchRelease(
+  tag: string,
+  fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<Release> {
+  const which = tag === 'latest' ? 'latest' : `tags/${encodeURIComponent(tag)}`;
+  const response = await fetchImpl(`https://api.github.com/repos/${REPOSITORY}/releases/${which}`, {
     headers: { accept: 'application/vnd.github+json', 'user-agent': USER_AGENT },
     signal,
   });
@@ -333,9 +343,22 @@ export async function installBinary(
     publicKey?: string;
   } = {},
 ): Promise<string> {
-  const fetchImpl = options.fetchImpl ?? fetch;
   const target = options.target ?? process.execPath;
-  const name = `${assetName()}.gz`;
+  const binary = await downloadVerified(release, `${assetName()}.gz`, options);
+  return replaceProgram(target, binary, release.version);
+}
+
+/**
+ * One gzipped asset of a release, unpacked, after the checks every download
+ * of ours gets: the signature of the release's checksums, that they are the
+ * checksums of that release, and the asset's own checksum.
+ */
+export async function downloadVerified(
+  release: Release,
+  name: string,
+  options: { fetchImpl?: typeof fetch; signal?: AbortSignal; publicKey?: string } = {},
+): Promise<Buffer> {
+  const fetchImpl = options.fetchImpl ?? fetch;
   const asset = release.assets.find((item) => item.name === name);
   const sumsAsset = release.assets.find((item) => item.name === 'SHA256SUMS.txt');
   if (!asset) throw new Error(`Release ${release.tag} has no ${name} yet`);
@@ -364,8 +387,10 @@ export async function installBinary(
   if (actual !== expected) {
     throw new Error(`Checksum mismatch for ${name}: expected ${expected}, got ${actual}`);
   }
-  const binary = gunzipSync(compressed);
+  return gunzipSync(compressed);
+}
 
+function replaceProgram(target: string, binary: Buffer, version: string): string {
   const dir = path.dirname(target);
   const staged = path.join(dir, `.${path.basename(target)}.${process.pid}.new`);
   try {
@@ -400,7 +425,7 @@ export async function installBinary(
     }
     throw error;
   }
-  return release.version;
+  return version;
 }
 
 /**

@@ -40,6 +40,8 @@ interface Deps {
   folderName: (path: string) => string;
   /** The account on screen. An undo waits while another one is. */
   currentAccount?: () => string;
+  /** An account whose mail can be changed although it is not on screen (All inboxes). */
+  reaches?: (account: string) => boolean;
   /** Tell the user something, in a toast of its own. */
   tell?: (message: string) => void;
   now?: () => number;
@@ -55,6 +57,11 @@ const CARRY_MS = 4_000;
 interface Pending extends UndoBatch {
   lastAt: number;
   toastId: number | null;
+  /**
+   * Moves of the same action in other accounts. A selection across accounts
+   * (All inboxes) is moved account by account, and undone as one.
+   */
+  also: UndoBatch[];
 }
 
 let deps: Deps | null = null;
@@ -69,11 +76,12 @@ export function configureMoveUndo(next: Deps | null): void {
   restoring = false;
 }
 
-const describe = (batch: UndoBatch): string => {
+const describe = (batch: Pending): string => {
   const where = deps?.folderName(batch.to) || batch.to;
-  return batch.items.length === 1
+  const count = batch.also.reduce((sum, other) => sum + other.items.length, batch.items.length);
+  return count === 1
     ? i18n.t('ui.messages.undoMove.movedTo', { folder: where })
-    : i18n.t('ui.messages.undoMove.messagesMovedTo', { count: batch.items.length, folder: where });
+    : i18n.t('ui.messages.undoMove.messagesMovedTo', { count, folder: where });
 };
 
 const action = (): ToastAction => ({
@@ -85,11 +93,9 @@ const action = (): ToastAction => ({
 export function noteMoved(account: string, to: string, items: MovedMessage[]): void {
   if (!deps || !items.length) return;
   const at = now();
-  const joins =
-    pending &&
-    pending.account === account &&
-    pending.to === to &&
-    at - pending.lastAt <= UNDO_JOIN_MS;
+  const recent = pending && at - pending.lastAt <= UNDO_JOIN_MS;
+  const joins = recent && pending!.account === account && pending!.to === to;
+  const otherAccount = recent && pending!.account !== account;
   const previousToast = pending?.toastId ?? null;
   pending = {
     account,
@@ -97,6 +103,14 @@ export function noteMoved(account: string, to: string, items: MovedMessage[]): v
     items: joins ? [...pending!.items, ...items] : items,
     lastAt: at,
     toastId: null,
+    also: joins
+      ? pending!.also
+      : otherAccount
+        ? [
+            ...pending!.also.filter((other) => other.account !== account),
+            { account: pending!.account, to: pending!.to, items: pending!.items },
+          ]
+        : [],
   };
   if (previousToast != null) deps.dismiss(previousToast);
   pending.toastId = deps.show(describe(pending), action(), UNDO_WINDOW_MS) ?? null;
@@ -137,9 +151,12 @@ export async function undoLastMove(): Promise<boolean> {
   const batch = pendingUndo();
   const toastId = pending?.toastId ?? null;
   if (!batch || !deps || restoring) return false;
+  const batches = [batch, ...(pending?.also || [])];
   // On another account the moves are left as they are, to undo once back on
   // their own (within the time allowed).
-  if (deps.currentAccount && deps.currentAccount() !== batch.account) {
+  const reachable = (account: string) =>
+    !deps?.currentAccount || deps.currentAccount() === account || Boolean(deps.reaches?.(account));
+  if (!batches.every((each) => reachable(each.account))) {
     deps.tell?.(i18n.t('ui.messages.mailboxStore.switchBackToUndo'));
     return false;
   }
@@ -148,7 +165,8 @@ export async function undoLastMove(): Promise<boolean> {
   restoring = true;
   if (toastId != null) deps.dismiss(toastId);
   try {
-    return await deps.restore(batch);
+    const restored = await Promise.all(batches.map((each) => deps!.restore(each)));
+    return restored.some(Boolean);
   } finally {
     restoring = false;
   }

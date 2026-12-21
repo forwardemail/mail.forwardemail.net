@@ -46,7 +46,9 @@ const sameItems = (a, b) =>
   a.length === b.length &&
   a.every((item, idx) => item === b[idx]);
 
-export const createConversationGrouper = () => {
+// `account`: the conversations are one account's among several listed
+// together (All inboxes). Each is given the account and an id that names it.
+export const createConversationGrouper = ({ account = '' } = {}) => {
   let conversationCache = new Map();
 
   return (messages, sortOrder, replyTargets, replyMessageIndex) => {
@@ -65,6 +67,10 @@ export const createConversationGrouper = () => {
     tracer.stage('group_end', { conversations: grouped.length });
 
     const stable = grouped.map((conv) => {
+      if (account) {
+        conv.id = `${account}:${conv.id}`;
+        conv.account = account;
+      }
       conv.messages = deduplicateMessages(conv.messages);
       conv.is_unread = conv.hasUnread;
       // `hasReply` is already true when any message carries \Answered (set by

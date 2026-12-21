@@ -221,6 +221,18 @@ describe('recipient suggestions', () => {
       expect(remoteRequestMock).toHaveBeenCalledTimes(2);
     });
 
+    it('does not ask again right away for a Sent folder the server refused', async () => {
+      const folder = nextSentFolder();
+      remoteRequestMock.mockRejectedValue(new Error('Unknown Mailbox'));
+
+      expect(await cacheSentRecipients({ sentFolder: folder, force: true })).toBe(0);
+      expect(remoteRequestMock).toHaveBeenCalledTimes(1);
+      // The reply index forces a fetch on every list load while Sent is empty.
+      expect(await cacheSentRecipients({ sentFolder: folder, force: true })).toBe(0);
+      expect(await cacheSentRecipients({ sentFolder: folder })).toBe(0);
+      expect(remoteRequestMock).toHaveBeenCalledTimes(1);
+    });
+
     it('leaves messages moved out of Sent, or being deleted, where they are', async () => {
       const folder = nextSentFolder();
       // Moved to Trash a moment ago; the server still lists it in Sent.

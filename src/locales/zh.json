@@ -3592,7 +3592,8 @@
           "nextTab": "下一个标签页",
           "prevTab": "上一个标签页",
           "accountN": "切换到账户 {n}",
-          "tabN": "切换到标签页 {n}"
+          "tabN": "切换到标签页 {n}",
+          "selectAll": "勾选所有邮件"
         },
         "categories": {
           "common": "常用与邮件",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "把我的草稿改短",
         "explainSelection": "解释所选文字"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} 写出的内容不是正常语言。请重试，或在“设置 > AI 助手”中选择其他模型。",
+      "gibberishLocal": "{model} 写出的内容不是正常语言。当请求超出模型一次能读取的长度，或超出该模型的能力时，就会出现这种情况。请重试、询问更少的邮件、在服务器上为模型设置更大的上下文窗口（Ollama 请设置 OLLAMA_CONTEXT_LENGTH），或在“设置 > AI 助手”中选择其他模型。"
+    },
+    "qa": {
+      "calendar": {
+        "today": "今天",
+        "month": "月",
+        "week": "周",
+        "day": "日",
+        "date": "日期",
+        "noEvents": "没有日程",
+        "nextPeriod": "下一时段",
+        "previousPeriod": "上一时段",
+        "chooseDate": "选择日期",
+        "selectView": "选择视图",
+        "nextMonth": "下个月",
+        "previousMonth": "上个月",
+        "allDayEvents": "全天和多天日程",
+        "moreEvents": "{date} 还有 {n} 个日程",
+        "oneMoreEvent": "{date} 还有 1 个日程",
+        "event": "个日程",
+        "events": "个日程",
+        "to": "至"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "其他服务商的邮件由邮件引擎读取。它是一个小程序，从这台电脑直接连接到你的服务商。此副本未附带它。",
+      "getEngine": "获取邮件引擎",
+      "gettingEngine": "正在下载…",
+      "orRun": "或者退出并运行：{command}",
+      "engineMissing": "邮件引擎尚未安装。请退出并运行：forwardemail engine",
+      "engineStopped": "邮件引擎已停止。请重试。",
+      "allowLocal": "{server} 位于这台电脑或你的网络中。要连接吗？",
+      "sessionOnly": "这台电脑没有可用于封存密码的钥匙串，因此该账户只会保持登录到你退出为止。开启应用锁即可保留。"
+    },
+    "unified2": {
+      "labelNotInAccount": "未加标签：{count} 封邮件所在的账户没有“{label}”标签。"
     }
   }
 }

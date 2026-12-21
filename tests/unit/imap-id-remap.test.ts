@@ -108,7 +108,7 @@ vi.mock('../../src/stores/settingsRegistry', () => ({
   normalizeLayoutMode: (m: string) => m ?? 'list',
 }));
 
-import { mailboxStore } from '../../src/stores/mailboxStore';
+import { __resetPendingDeletesForTests, mailboxStore } from '../../src/stores/mailboxStore';
 import { imapMessageId } from '../../src/backends/imap-mapping';
 
 const ME = 'me@example.org';
@@ -135,6 +135,8 @@ beforeEach(() => {
   h.moveMessage.mockReset();
   mailboxStore.state.messages.setImmediate([]);
   mailboxStore.state.selectedMessage.set(null);
+  // (the tests reuse ids, which a server never does after a move)
+  __resetPendingDeletesForTests();
 });
 
 describe('applyIdRemap', () => {
@@ -217,6 +219,41 @@ describe('applyIdRemap', () => {
 // Dragging messages to a folder goes through the bulk move, which updates the
 // cache after the server has answered.
 describe('a bulk move on a server where the id changes', () => {
+  it('leaves one cached copy when a row still carrying the old id is moved on', async () => {
+    // Archived, and deleted at once from the Archive list shown before the
+    // server's answer renamed its row: the row on screen has the inbox id.
+    const inTrash = imapMessageId({ uidValidity: 41, uid: 9, folder: 'Trash' });
+    const cached = { id: inInbox, account: ME, folder: 'INBOX', uid: 12, subject: 'Lease' };
+    h.messages.set(inInbox, cached);
+    h.moveMessage.mockImplementation(async (id: string, target: string) =>
+      target === 'Archive' ? { [id]: inArchive } : { [id]: inTrash },
+    );
+    await mailboxStore.actions.bulkMoveMessages([{ ...cached }], 'Archive');
+    mailboxStore.state.messages.setImmediate([{ ...cached, folder: 'Archive' }] as never);
+    await mailboxStore.actions.bulkMoveMessages([{ ...cached, folder: 'Archive' }], 'Trash');
+
+    expect(h.moveMessage).toHaveBeenLastCalledWith(inArchive, 'Trash');
+    // One row, in the Trash, under the id the server gave it there; none left
+    // under the inbox id to show a second time.
+    expect([...h.messages.keys()]).toEqual([inTrash]);
+    expect(h.messages.get(inTrash)).toMatchObject({ folder: 'Trash', subject: 'Lease' });
+    // (the list on screen shrinks on the next frame)
+    await vi.waitFor(() => expect(get(mailboxStore.state.messages)).toEqual([]));
+  });
+
+  it('moves a row still carrying the old id where the message is now', async () => {
+    // Archived, then moved on from a copy of the row loaded before the server
+    // answered (a list on screen, a conversation): that copy names the inbox.
+    const cached = { id: inInbox, account: ME, folder: 'INBOX', uid: 12, subject: 'Lease' };
+    h.messages.set(inInbox, cached);
+    h.moveMessage.mockImplementation(async (id: string, target: string) =>
+      target === 'Archive' ? { [id]: inArchive } : {},
+    );
+    await mailboxStore.actions.bulkMoveMessages([{ ...cached }], 'Archive');
+    await mailboxStore.actions.bulkMoveMessages([{ ...cached, folder: 'Archive' }], 'Trash');
+    expect(h.moveMessage).toHaveBeenLastCalledWith(inArchive, 'Trash');
+  });
+
   it('leaves one row, in the new folder, under the new id', async () => {
     const cached = {
       id: inInbox,

@@ -3592,7 +3592,8 @@
           "nextTab": "次のタブ",
           "prevTab": "前のタブ",
           "accountN": "アカウント {n} に切り替え",
-          "tabN": "タブ {n} に切り替え"
+          "tabN": "タブ {n} に切り替え",
+          "selectAll": "すべてのメッセージをチェック"
         },
         "categories": {
           "common": "一般とメッセージ",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "下書きを短くして",
         "explainSelection": "選択したテキストを説明して"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} が言葉になっていない文章を書きました。もう一度試すか、設定 > AI アシスタントで別のモデルを選んでください。",
+      "gibberishLocal": "{model} が言葉になっていない文章を書きました。リクエストがモデルの一度に読める量を超えているか、このモデルには難しすぎる場合に起こります。もう一度試す、対象のメールを減らして質問する、サーバーでモデルのコンテキストウィンドウを大きくする（Ollama では OLLAMA_CONTEXT_LENGTH を設定）、または設定 > AI アシスタントで別のモデルを選んでください。"
+    },
+    "qa": {
+      "calendar": {
+        "today": "今日",
+        "month": "月",
+        "week": "週",
+        "day": "日",
+        "date": "日付",
+        "noEvents": "予定はありません",
+        "nextPeriod": "次の期間",
+        "previousPeriod": "前の期間",
+        "chooseDate": "日付を選択",
+        "selectView": "表示を選択",
+        "nextMonth": "翌月",
+        "previousMonth": "前月",
+        "allDayEvents": "終日および複数日の予定",
+        "moreEvents": "{date} の他の予定 {n} 件",
+        "oneMoreEvent": "{date} の他の予定 1 件",
+        "event": "件の予定",
+        "events": "件の予定",
+        "to": "〜"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "他のプロバイダーのメールは、メールエンジンという小さなプログラムが読み取ります。このコンピューターからプロバイダーへ直接接続します。このコピーには含まれていません。",
+      "getEngine": "メールエンジンを入手",
+      "gettingEngine": "ダウンロード中…",
+      "orRun": "または終了して次を実行: {command}",
+      "engineMissing": "メールエンジンがインストールされていません。終了して次を実行してください: forwardemail engine",
+      "engineStopped": "メールエンジンが停止しました。もう一度お試しください。",
+      "allowLocal": "{server} はこのコンピューターまたはお使いのネットワーク上にあります。接続しますか？",
+      "sessionOnly": "このコンピューターにはパスワードを封印するキーチェーンがないため、このアカウントは終了するまでのみサインインしたままになります。保持するにはアプリロックをオンにしてください。"
+    },
+    "unified2": {
+      "labelNotInAccount": "ラベルなし: 「{label}」ラベルがないアカウントの {count} 件。"
     }
   }
 }

@@ -35,13 +35,14 @@ pnpm release:desktop patch
 
 [`release.yml`](../.github/workflows/release.yml) calls [`release-cli.yml`](../.github/workflows/release-cli.yml) after the release is created. It attaches these assets to the same GitHub Release:
 
-| Asset                                        | What it is                                                                      |
-| -------------------------------------------- | ------------------------------------------------------------------------------- |
-| `forwardemail-{linux,darwin}-{x64,arm64}.gz` | Standalone executables (Node.js single executable applications)                 |
-| `forwardemail-win-{x64,arm64}.exe.gz`        | Standalone Windows executables, Authenticode-signed like the desktop installers |
-| `install.sh`, `install.ps1`                  | The one-line installers                                                         |
+| Asset                                        | What it is                                                                                                                                             |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `forwardemail-{linux,darwin}-{x64,arm64}.gz` | Standalone executables (Node.js single executable applications)                                                                                        |
+| `forwardemail-win-{x64,arm64}.exe.gz`        | Standalone Windows executables, Authenticode-signed like the desktop installers                                                                        |
+| `forwardemail-engine-{linux,darwin,win}-…gz` | The mail engine for other email providers, one per system and CPU. The executables above carry it; an npm install downloads it (`forwardemail engine`) |
+| `install.sh`, `install.ps1`                  | The one-line installers                                                                                                                                |
 
-The executables are listed in `SHA256SUMS.txt`, which the installers and the self-updater verify against, and they carry build provenance attestations. The same version is published to npm as `forwardemail` on every release, from the bundle CI built and tested; np itself does not publish. The installers and the updater only see a release once it is published, not while it is a draft. The [terminal client guide](./CLI.md#releasing) has the details.
+The executables and engines are listed in `SHA256SUMS.txt`, which the installers and the self-updater verify against, and they carry build provenance attestations. The same version is published to npm as `forwardemail` on every release, from the bundle CI built and tested; np itself does not publish. The installers and the updater only see a release once it is published, not while it is a draft. The [terminal client guide](./CLI.md#releasing) has the details.
 
 ## CI Pipeline
 

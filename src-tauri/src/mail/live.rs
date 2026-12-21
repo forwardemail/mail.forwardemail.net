@@ -47,7 +47,7 @@ fn port(name: &str) -> u16 {
 }
 
 fn run<F: std::future::Future>(fut: F) -> F::Output {
-    tauri::async_runtime::block_on(fut)
+    crate::mail::rt::block_on(fut)
 }
 
 /// The test server's certificate is its own. The engine proper only ever

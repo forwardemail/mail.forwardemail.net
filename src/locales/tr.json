@@ -3592,7 +3592,8 @@
           "nextTab": "Sonraki sekme",
           "prevTab": "Önceki sekme",
           "accountN": "{n}. hesaba geç",
-          "tabN": "{n}. sekmeye geç"
+          "tabN": "{n}. sekmeye geç",
+          "selectAll": "Tüm iletileri işaretle"
         },
         "categories": {
           "common": "Genel ve İleti",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Taslağımı kısalt",
         "explainSelection": "Seçili metni açıkla"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} dil olmayan bir metin yazdı. Yeniden deneyin veya Ayarlar > Yapay Zekâ Asistanı bölümünden başka bir model seçin.",
+      "gibberishLocal": "{model} dil olmayan bir metin yazdı. Bu, istek modelin bir kerede okuyabileceğinden uzun olduğunda veya bu model için fazla olduğunda olur. Yeniden deneyin, daha az e-posta hakkında sorun, modele sunucusunda daha büyük bir bağlam penceresi verin (Ollama için OLLAMA_CONTEXT_LENGTH ayarlayın) veya Ayarlar > Yapay Zekâ Asistanı bölümünden başka bir model seçin."
+    },
+    "qa": {
+      "calendar": {
+        "today": "Bugün",
+        "month": "Ay",
+        "week": "Hafta",
+        "day": "Gün",
+        "date": "Tarih",
+        "noEvents": "Etkinlik yok",
+        "nextPeriod": "Sonraki dönem",
+        "previousPeriod": "Önceki dönem",
+        "chooseDate": "Tarih seçin",
+        "selectView": "Görünüm seçin",
+        "nextMonth": "Sonraki ay",
+        "previousMonth": "Önceki ay",
+        "allDayEvents": "Tüm gün ve çok günlü etkinlikler",
+        "moreEvents": "{date} tarihinde {n} etkinlik daha",
+        "oneMoreEvent": "{date} tarihinde 1 etkinlik daha",
+        "event": "etkinlik",
+        "events": "etkinlik",
+        "to": "–"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "Diğer sağlayıcılardaki postayı posta motoru okur: bu bilgisayardan doğrudan sağlayıcınıza bağlanan küçük bir program. Bu kopya onsuz geldi.",
+      "getEngine": "Posta motorunu al",
+      "gettingEngine": "İndiriliyor…",
+      "orRun": "Ya da çıkıp şunu çalıştırın: {command}",
+      "engineMissing": "Posta motoru yüklü değil. Çıkıp şunu çalıştırın: forwardemail engine",
+      "engineStopped": "Posta motoru durdu. Yeniden deneyin.",
+      "allowLocal": "{server} bu bilgisayarda veya ağınızda. Bağlanılsın mı?",
+      "sessionOnly": "Bu bilgisayarda parolayı mühürleyecek bir anahtar zinciri yok, bu yüzden bu hesap yalnızca siz çıkana kadar oturumu açık kalır. Saklamak için Uygulama Kilidi'ni açın."
+    },
+    "unified2": {
+      "labelNotInAccount": "Etiketlenmedi: “{label}” etiketi olmayan hesaplarda {count}."
     }
   }
 }

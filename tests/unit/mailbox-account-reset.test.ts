@@ -295,4 +295,18 @@ describe('the Sent folder read from the server', () => {
     expect(mailboxStore.actions.getKnownSentFolderPath()).toBe('[Gmail]/Sent Mail');
     expect(mailboxStore.actions.getKnownSentFolderPath('someone-else@test.com')).toBeNull();
   });
+
+  it('is not the last account\u2019s while the new one\u2019s folders are still loading', async () => {
+    h.remoteRequest.mockResolvedValue([
+      { path: 'INBOX', name: 'Inbox' },
+      { path: 'Sent Mail', name: 'Sent Mail', special_use: '\\Sent' },
+    ]);
+    await mailboxStore.actions.loadFolders({ force: true });
+    expect(mailboxStore.actions.getKnownSentFolderPath()).toBe('Sent Mail');
+
+    // The switch has happened; the list on screen is still the first account's.
+    h.activeEmail = 'b@test.com';
+    expect(mailboxStore.actions.getKnownSentFolderPath()).toBeNull();
+    expect(mailboxStore.actions.getKnownSentFolderPath('b@test.com')).toBeNull();
+  });
 });

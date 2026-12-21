@@ -4405,7 +4405,9 @@
         {#if isTauriDesktop}
           <GlobalShortcutSettings onToast={(message, type) => toasts?.show?.(message, type)} />
         {/if}
-        <Card.Root class="hidden md:block">
+        <!-- Shown on every screen size: a link to #shortcuts on a phone (or a
+             phone with a keyboard) showed an empty page. -->
+        <Card.Root>
           <Card.Header class="flex flex-row items-start justify-between gap-4">
             <div>
               <Card.Title>{$t('ui.settings.shortcuts.title')}</Card.Title>

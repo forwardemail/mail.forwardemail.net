@@ -102,6 +102,13 @@
   let username = $state('');
   let password = $state('');
   let busy = $state<'' | 'find' | 'test' | 'save'>('');
+  // The look-up, test or save running now. Cancel moves it on, so an answer
+  // that arrives after Cancel changes nothing.
+  let run = 0;
+  const stop = () => {
+    run++;
+    busy = '';
+  };
   let error = $state('');
   let lookupNote = $state('');
   let found = $state<DavFound | null>(null);
@@ -149,7 +156,7 @@
     untrack(() => {
       readSaved(shown);
       editing = bare;
-      busy = '';
+      stop();
       fillForm();
     });
   });
@@ -178,8 +185,10 @@
     lookupNote = '';
     found = null;
     busy = 'find';
+    const mine = ++run;
     try {
       const suggestion = await findDavServers(account);
+      if (mine !== run) return;
       const address = suggestion?.[kind];
       if (!suggestion || !address) {
         lookupNote = i18n.t('ui.account.dav.noneFound', {
@@ -195,9 +204,10 @@
           : i18n.t('ui.account.dav.foundDns', { domain: domain() });
     } catch (err) {
       // The engine's own words: not a full address, or too many lookups.
-      lookupNote = (err as Error)?.message || i18n.t('ui.account.dav.lookupFailed');
+      if (mine === run)
+        lookupNote = (err as Error)?.message || i18n.t('ui.account.dav.lookupFailed');
     } finally {
-      busy = '';
+      if (mine === run) busy = '';
     }
   };
 
@@ -208,8 +218,10 @@
       error = i18n.t('ui.account.dav.errorMissing');
       return null;
     }
+    const mine = run;
     try {
       const result = await testDavServer(server);
+      if (mine !== run) return null;
       // The user chose the server this one sent them on to: show and save that.
       if (result.url) url = result.url;
       if (!result[kind === 'calendar' ? 'calendars' : 'contacts']) {
@@ -218,6 +230,7 @@
       }
       return result;
     } catch (err) {
+      if (mine !== run) return null;
       error = davErrorText(err, kind);
       const e = err as { kind?: string; fingerprint?: string };
       refusedCert = e?.kind === 'cert' && e.fingerprint ? e.fingerprint : '';
@@ -235,11 +248,14 @@
     error = '';
     found = null;
     busy = 'test';
+    const mine = ++run;
     try {
-      found = await check();
+      const result = await check();
+      if (mine !== run) return;
+      found = result;
       alsoOther = offerOther;
     } finally {
-      busy = '';
+      if (mine === run) busy = '';
     }
   };
 
@@ -254,9 +270,10 @@
     error = '';
     const wasOffered = found && offerOther ? alsoOther : null;
     busy = 'save';
+    const mine = ++run;
     try {
       const result = await check();
-      if (!result) return;
+      if (!result || mine !== run) return;
       found = result;
       // Ticked after a test, or offered for the first time by this check.
       const both = offerOther && (wasOffered ?? true);
@@ -287,7 +304,7 @@
       onToast?.(both ? i18n.t('ui.account.dav.bothAvailable') : text.available, 'success');
       onDone?.();
     } finally {
-      busy = '';
+      if (mine === run) busy = '';
     }
   };
 
@@ -441,11 +458,16 @@
         {/if}
       {/if}
       <div class="flex flex-wrap gap-2">
+        <!-- While a look-up, test or save runs, Cancel stops it and keeps the form -->
         <Button
           type="button"
           variant="ghost"
-          disabled={busy !== ''}
+          data-testid="dav-server-cancel"
           onclick={() => {
+            if (busy) {
+              stop();
+              return;
+            }
             editing = bare;
             fillForm();
             onDone?.();

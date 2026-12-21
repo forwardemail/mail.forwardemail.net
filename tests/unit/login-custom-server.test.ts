@@ -322,6 +322,28 @@ describe('an address elsewhere', () => {
     expect(h.accounts[0].smtp).toMatchObject({ host: 'mail.smallshop.example' });
   });
 
+  it('lets a sign-in to a server that does not answer be cancelled, and saves nothing', async () => {
+    let answer: () => void = () => {};
+    engine = (cmd, args) =>
+      cmd === 'mail_test' ? new Promise<void>((r) => (answer = r)) : world(cmd, args);
+    await continueAs(KIM);
+    type(passwordField()!, 'correct horse');
+    await submit();
+    expect(button('Signing in...').disabled).toBe(true);
+
+    (byTestId('sign-in-cancel') as HTMLButtonElement).click();
+    await settle();
+    expect(byTestId('sign-in-cancel')).toBeNull();
+    expect(button('Sign In').disabled).toBe(false);
+
+    // The server answers after all: the user is not signed in behind their back
+    answer();
+    await settle();
+    expect(landed).toEqual([]);
+    expect(h.accounts).toEqual([]);
+    expect(document.getElementById('login-error')).toBeNull();
+  });
+
   it('leaves the fields empty for the user when nothing is published', async () => {
     engine = (cmd, args) => (cmd === 'mail_autoconfig' ? null : world(cmd, args));
     await continueAs(KIM);

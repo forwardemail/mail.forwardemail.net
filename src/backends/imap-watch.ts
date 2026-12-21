@@ -11,7 +11,7 @@
 
 import { isActiveAccount } from '../utils/account-scope';
 import { accountForMailHandle } from './imap-engine';
-import { mailEngineIsExtension } from './engine-bridge';
+import { mailEngineIsExtension, terminalEngine } from './engine-bridge';
 import { onExtensionEvent } from './engine-extension';
 import { startEngineWakeWatch } from './engine-wake';
 import { ImapBackend } from './imap';
@@ -243,6 +243,14 @@ function listen(): Promise<void> {
   // In a browser the engine's news comes through the extension.
   if (!listening && mailEngineIsExtension()) {
     onExtensionEvent((event, payload) => {
+      if (event === 'mail:changed') void handleMailChanged(payload);
+    });
+    listening = Promise.resolve();
+  }
+  // In the terminal it comes from the engine program.
+  const terminal = terminalEngine();
+  if (!listening && terminal) {
+    terminal.listen((event, payload) => {
       if (event === 'mail:changed') void handleMailChanged(payload);
     });
     listening = Promise.resolve();

@@ -254,7 +254,9 @@ export async function ensureSyncWorkerReady() {
 
 export function resetSyncWorkerReady() {
   workerReady = false;
-  dbConnected = false;
+  // The worker and its channel to the database outlive a switch. Opening a
+  // second channel made the worker fail every write still on the first
+  // ("Database worker reconnected"): bodies it had just fetched were not cached.
   initializedAccount = null;
   // Reject all pending tasks/requests from the previous account
   // so in-flight operations don't resolve after an account switch

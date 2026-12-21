@@ -418,6 +418,7 @@ async function fetchSentPage(account, sentFolder, page) {
 const SENT_RETRY_MS = 15 * 60 * 1000;
 // A forced fetch (compose found nothing cached) still waits this long between tries.
 const SENT_FORCE_MIN_MS = 60 * 1000;
+const sentFailedAt = new Map();
 
 /**
  * Fetch the account's Sent folder from the server into the local message
@@ -452,6 +453,9 @@ export function cacheSentRecipients({
     await writeRecentRecord(account, { sentFetchedAt: { ...sentFetchedAt, [sentFolder]: at } });
   };
   const run = (async () => {
+    // A forced fetch skips the wait a failure sets below; without this a
+    // folder the server refuses was asked for again on every list load.
+    if (Date.now() - (sentFailedAt.get(key) || 0) < SENT_FORCE_MIN_MS) return 0;
     const { sentFetchedAt } = await readRecentRecord(account);
     const age = Date.now() - (Number(sentFetchedAt[sentFolder]) || 0);
     if (age < (force ? SENT_FORCE_MIN_MS : SENT_FETCH_TTL_MS)) return 0;
@@ -475,6 +479,7 @@ export function cacheSentRecipients({
     return added;
   })()
     .catch(async (err) => {
+      sentFailedAt.set(key, Date.now());
       warn('[contact-cache] Failed to cache sent messages for autocomplete', err);
       // Pages already written stay. Try again later, not on every folder load.
       await markFetched(Date.now() - SENT_FETCH_TTL_MS + SENT_RETRY_MS).catch(() => {});

@@ -1,0 +1,61 @@
+# The mail engine as a program of its own, for the terminal client
+# (src/cli/engine.ts, docs/CLI.md). The source is the app's (../src/mail),
+# built here without the app or Tauri around it, so the program is small and
+# runs where there is no desktop.
+[package]
+name = "forwardemail-engine"
+# Not the release's version, which is the app's (build.rs reads it from
+# ../Cargo.toml), so a release changes nothing here.
+version = "0.0.0"
+description = "Forward Email mail engine for the terminal client"
+authors = ["Forward Email <support@forwardemail.net>"]
+license = "BUSL-1.1"
+repository = "https://github.com/forwardemail/mail.forwardemail.net"
+edition = "2021"
+publish = false
+
+# A package of its own, not part of the app's: the app's builds do not see it.
+[workspace]
+
+[[bin]]
+name = "forwardemail-engine"
+path = "src/main.rs"
+
+# The same crates, at the same versions, as the app's Cargo.toml: this
+# package's Cargo.lock is the app's with what the engine does not use left out.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "process", "net", "io-util", "sync"] }
+socket2 = "0.6"
+log = "0.4"
+regex = "1"
+time = { version = "0.3", features = ["macros", "formatting"] }
+libdav = "=0.11.2"
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+http = "1"
+http-body-util = "0.1"
+async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
+async-channel = "2"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+futures-util = "0.3"
+utf7-imap = "0.3"
+base64 = "0.22"
+ring = "0.17"
+hickory-resolver = { version = "0.26", default-features = false, features = ["tokio", "system-config"] }
+quick-xml = "0.41"
+encoding_rs = "0.8"
+rustls-platform-verifier = "0.6"
+# The operating system's credential store, for the key the terminal client
+# seals saved passwords with (as the app's src/device_key.rs).
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
+
+# As the app's release profile, without the debug info: nothing reads a
+# crash report from this program.
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

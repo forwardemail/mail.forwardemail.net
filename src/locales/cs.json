@@ -3592,7 +3592,8 @@
           "nextTab": "Další karta",
           "prevTab": "Předchozí karta",
           "accountN": "Přepnout na účet {n}",
-          "tabN": "Přepnout na kartu {n}"
+          "tabN": "Přepnout na kartu {n}",
+          "selectAll": "Zaškrtnout všechny zprávy"
         },
         "categories": {
           "common": "Obecné a zprávy",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Zkrať můj koncept",
         "explainSelection": "Vysvětli vybraný text"
       }
+    },
+    "aifix": {
+      "gibberish": "Model {model} napsal text, který není jazykem. Zkuste to znovu, nebo zvolte jiný model v Nastavení > AI asistent.",
+      "gibberishLocal": "Model {model} napsal text, který není jazykem. Stává se to, když je požadavek delší, než model dokáže najednou přečíst, nebo je nad síly tohoto modelu. Zkuste to znovu, zeptejte se na méně pošty, dejte modelu na jeho serveru větší kontextové okno (u Ollamy nastavte OLLAMA_CONTEXT_LENGTH), nebo zvolte jiný model v Nastavení > AI asistent."
+    },
+    "qa": {
+      "calendar": {
+        "today": "Dnes",
+        "month": "Měsíc",
+        "week": "Týden",
+        "day": "Den",
+        "date": "Datum",
+        "noEvents": "Žádné události",
+        "nextPeriod": "Další období",
+        "previousPeriod": "Předchozí období",
+        "chooseDate": "Vyberte datum",
+        "selectView": "Vyberte zobrazení",
+        "nextMonth": "Další měsíc",
+        "previousMonth": "Předchozí měsíc",
+        "allDayEvents": "Celodenní a vícedenní události",
+        "moreEvents": "{n} dalších událostí dne {date}",
+        "oneMoreEvent": "1 další událost dne {date}",
+        "event": "událost",
+        "events": "události",
+        "to": "do"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "Poštu u jiných poskytovatelů čte poštovní jádro, malý program, který se z tohoto počítače připojuje přímo k vašemu poskytovateli. Tato kopie ho neobsahuje.",
+      "getEngine": "Získat poštovní jádro",
+      "gettingEngine": "Stahování…",
+      "orRun": "Nebo ukončete aplikaci a spusťte: {command}",
+      "engineMissing": "Poštovní jádro není nainstalováno. Ukončete aplikaci a spusťte: forwardemail engine",
+      "engineStopped": "Poštovní jádro se zastavilo. Zkuste to znovu.",
+      "allowLocal": "{server} je na tomto počítači nebo ve vaší síti. Připojit se k němu?",
+      "sessionOnly": "Tento počítač nemá klíčenku, kterou by šlo heslo zapečetit, takže tento účet zůstane přihlášen jen do ukončení aplikace. Chcete-li ho zachovat, zapněte Zámek aplikace."
+    },
+    "unified2": {
+      "labelNotInAccount": "Neoznačeno: {count} v účtech, které nemají štítek „{label}“."
     }
   }
 }

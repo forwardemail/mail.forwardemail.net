@@ -164,6 +164,41 @@ describe('the Servers list', () => {
     expect(toasts).toContain('Calendar is now available for this account.');
   });
 
+  it('lets a calendar test that is taking long be cancelled, and saves nothing it answers later', async () => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    engine = async (cmd) => {
+      if (cmd === 'dav_test') {
+        await held;
+        return { calendars: true, contacts: false, calendarHome: '/', contactsHome: null };
+      }
+      return null;
+    };
+    await show();
+    buttonIn(row('calendar'), 'Set up').click();
+    await settle();
+    type('dav-calendar-url', 'https://cal.smallshop.example');
+    (row('calendar').querySelector('form') as HTMLFormElement).requestSubmit();
+    await settle();
+    expect(buttonIn(row('calendar'), 'Checking…').disabled).toBe(true);
+
+    const cancel = row('calendar').querySelector(
+      '[data-testid="dav-server-cancel"]',
+    ) as HTMLButtonElement;
+    expect(cancel.disabled).toBe(false);
+    cancel.click();
+    await settle();
+    // Still open, ready to try again
+    expect(buttonIn(row('calendar'), 'Save').disabled).toBe(false);
+
+    answer();
+    await settle();
+    expect(h.accounts[0].caldav).toBeUndefined();
+    expect(toasts).toEqual([]);
+  });
+
   it('says why a server did not work', async () => {
     engine = (cmd) => {
       if (cmd === 'dav_autoconfig') {

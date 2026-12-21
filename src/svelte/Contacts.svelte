@@ -1,6 +1,6 @@
 <script lang="ts">
   import { titlebarOverlay } from '../utils/titlebar';
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, tick, untrack } from 'svelte';
   import type { Unsubscriber } from 'svelte/store';
   import { downloadFile } from '../utils/download';
   import { pickFiles } from '../utils/file-picker';
@@ -97,8 +97,17 @@
 
   let { navigate = () => {}, toasts = null, registerApi = () => {} }: Props = $props();
 
-  let contacts = $state<Contact[]>([]);
-  let filtered = $state<Contact[]>([]);
+  // Whole lists are replaced, never changed in place, so they are kept raw:
+  // a deep proxy over thousands of contacts made every read slow.
+  let contacts = $state.raw<Contact[]>([]);
+  let filtered = $state.raw<Contact[]>([]);
+  // The list draws only the rows around what is on screen, so an address
+  // book of thousands opens and scrolls at once. Spacers hold the rest.
+  const ROWS_AROUND = 60;
+  let listTop = $state(0);
+  let listHeight = $state(800);
+  // A row's height as drawn (it follows the text size), for the spacers
+  let rowHeight = $state(56);
   let selectedContact = $state<Contact | null>(null);
   let draft = $state<Contact | null>(null);
 
@@ -471,21 +480,65 @@
       return nameA.localeCompare(nameB);
     });
 
+  // Sorted once per change to the contacts, not on every key typed in search
+  let sortedFor: Contact[] | null = null;
+  let sorted: Contact[] = [];
   const applyFilter = () => {
     const q = (query || '').toLowerCase();
+    if (sortedFor !== contacts) {
+      sorted = sortByName(contacts);
+      sortedFor = contacts;
+    }
     if (!q) {
-      filtered = sortByName(contacts);
+      filtered = sorted;
       return;
     }
-    filtered = sortByName(
-      contacts.filter(
-        (c) =>
-          (c.name && c.name.toLowerCase().includes(q)) ||
-          c.emails.some((email) => email.toLowerCase().includes(q)) ||
-          (c.company && c.company.toLowerCase().includes(q)) ||
-          (c.phone && c.phone.toLowerCase().includes(q)) ||
-          (c.address && c.address.toLowerCase().includes(q)),
-      ),
+    filtered = sorted.filter(
+      (c) =>
+        (c.name && c.name.toLowerCase().includes(q)) ||
+        c.emails.some((email) => email.toLowerCase().includes(q)) ||
+        (c.company && c.company.toLowerCase().includes(q)) ||
+        (c.phone && c.phone.toLowerCase().includes(q)) ||
+        (c.address && c.address.toLowerCase().includes(q)),
+    );
+  };
+
+  // The rows drawn: those on screen and some either side.
+  const rowWindow = $derived.by(() => {
+    const total = filtered.length;
+    const start = Math.max(0, Math.floor(listTop / rowHeight) - ROWS_AROUND);
+    const end = Math.min(total, Math.ceil((listTop + listHeight) / rowHeight) + ROWS_AROUND);
+    return { start, end, rows: filtered.slice(start, end) };
+  });
+  // A row's height as drawn, read once rows are on screen (it is fractional
+  // and follows the text size)
+  const measureRow = () => {
+    const row = contactListEl?.querySelector<HTMLElement>('[data-testid="contact-item"]');
+    const height = row?.parentElement?.getBoundingClientRect().height || 0;
+    if (height > 0 && Math.abs(height - rowHeight) > 0.1) rowHeight = height;
+  };
+  $effect(() => {
+    if (rowWindow.rows.length) untrack(measureRow);
+  });
+  const onListScroll = () => {
+    if (!contactListEl) return;
+    listTop = contactListEl.scrollTop;
+    listHeight = contactListEl.clientHeight || listHeight;
+  };
+  // Bring a contact's row on screen, drawing it first if it is not drawn
+  const showContactRow = async (contact: Contact) => {
+    if (!contactListEl) return null;
+    const at = filtered.findIndex((c) => c.id === contact.id);
+    if (at < 0) return null;
+    const top = at * rowHeight;
+    const { scrollTop, clientHeight } = contactListEl;
+    if (top < scrollTop) contactListEl.scrollTop = top;
+    else if (top + rowHeight > scrollTop + clientHeight)
+      contactListEl.scrollTop = top + rowHeight - clientHeight;
+    onListScroll();
+    await tick();
+    return contactListEl.querySelector<HTMLElement>(
+      `[data-contact-id="${CSS.escape(String(contact.id))}"]`,
     );
   };
 
@@ -1089,11 +1142,10 @@
     event.preventDefault();
     if (!next || next.id === selectedContact?.id) return;
     selectContact(next);
-    const row = contactListEl.querySelector<HTMLElement>(
-      `[data-contact-id="${CSS.escape(String(next.id))}"]`,
-    );
-    row?.scrollIntoView({ block: 'nearest' });
-    if (contactListEl.contains(document.activeElement)) row?.focus();
+    const hadFocus = contactListEl.contains(document.activeElement);
+    void showContactRow(next).then((row) => {
+      if (hadFocus) row?.focus();
+    });
   };
 
   onDestroy(() => {
@@ -1224,6 +1276,7 @@
         data-testid="contact-list"
         data-loading={loading ? 'true' : 'false'}
         data-count={filtered.length}
+        onscroll={onListScroll}
       >
         {#if loading}
           <li class="p-4 text-center text-sm text-muted-foreground">{$t('ui.contacts.loading')}</li>
@@ -1232,7 +1285,10 @@
             {$t('ui.contacts.noneFound')}
           </li>
         {:else}
-          {#each filtered as contact (contact.id)}
+          {#if rowWindow.start > 0}
+            <li aria-hidden="true" style="height: {rowWindow.start * rowHeight}px"></li>
+          {/if}
+          {#each rowWindow.rows as contact (contact.id)}
             <li>
               <button
                 type="button"
@@ -1282,6 +1338,13 @@
               </button>
             </li>
           {/each}
+          {#if rowWindow.end < filtered.length}
+            <li
+              aria-hidden="true"
+              data-testid="contact-list-rest"
+              style="height: {(filtered.length - rowWindow.end) * rowHeight}px"
+            ></li>
+          {/if}
         {/if}
       </ul>
       {#if contactMenu}

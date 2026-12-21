@@ -89,7 +89,12 @@ export function opaqueFrameSupportConfirmed(): Promise<void> {
 
 /** The answer if already known this session, else null. */
 export function knownOpaqueFrameSupport(): boolean | null {
-  if (known === null) known = nativePlatform === 'windows' ? true : readSession();
+  // The terminal client is not asked either: it runs no script at all, in
+  // the app or in a frame (src/cli/frames.ts), so nothing in an email can
+  // reach the mail engine there, and the probe's runtime would never answer.
+  const terminal =
+    (globalThis as { __FORWARDEMAIL_TERMINAL__?: boolean }).__FORWARDEMAIL_TERMINAL__ === true;
+  if (known === null) known = nativePlatform === 'windows' || terminal ? true : readSession();
   return known;
 }
 

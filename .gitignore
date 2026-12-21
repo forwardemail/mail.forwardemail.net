@@ -63,3 +63,4 @@ dev-screenshots/
 cli/dist/
 cli/LICENSE.md
 cli/README.md
+src-tauri/engine/target/

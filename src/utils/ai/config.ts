@@ -275,6 +275,7 @@ export function aiEndpoint(account: string, config: AiConfig = loadAiConfig(acco
     model: config.model,
     temperature: config.temperature ?? undefined,
     maxTokens: config.maxTokens ?? undefined,
+    provider: config.provider,
   };
 }
 

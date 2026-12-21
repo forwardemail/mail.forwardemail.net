@@ -636,7 +636,7 @@ mod tests {
 
     #[test]
     fn connects_to_the_next_address_when_the_first_refuses() {
-        tauri::async_runtime::block_on(async {
+        crate::mail::rt::block_on(async {
             let refused = closed_port().await;
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let open = listener.local_addr().unwrap();
@@ -649,7 +649,7 @@ mod tests {
 
     #[test]
     fn reports_the_last_failure_when_no_address_answers() {
-        tauri::async_runtime::block_on(async {
+        crate::mail::rt::block_on(async {
             let first = closed_port().await;
             let second = closed_port().await;
             let error = connect_any(&[first, second], Duration::from_secs(5))
@@ -666,7 +666,7 @@ mod tests {
 
     #[test]
     fn localhost_reaches_a_server_listening_on_ipv4_only() {
-        tauri::async_runtime::block_on(async {
+        crate::mail::rt::block_on(async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
             connect_plain("localhost", port, true)
@@ -677,7 +677,7 @@ mod tests {
 
     #[test]
     fn refuses_localhost_unless_the_user_allowed_it() {
-        tauri::async_runtime::block_on(async {
+        crate::mail::rt::block_on(async {
             let error = connect_plain("localhost", 993, false).await.unwrap_err();
             assert_eq!(error.kind, "local");
             // Named, so the app can ask about this server and port
@@ -688,7 +688,7 @@ mod tests {
 
     #[test]
     fn reaches_a_local_server_the_user_allowed() {
-        tauri::async_runtime::block_on(async {
+        crate::mail::rt::block_on(async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
             // (an address no other test allows, since the list is shared)

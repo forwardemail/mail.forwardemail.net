@@ -101,7 +101,7 @@ import { DRAWER_MAX_WIDTH, getLayoutWidth } from '../utils/viewport-guard';
 import { sidebarOpen, filterByLabel } from './viewStore';
 import { isMemoryConstrained } from '../utils/memory-profile';
 import { isRecoveryBoot } from '../utils/boot-history';
-import { accountOfMessage } from '../utils/account-scope';
+import { accountOfMessage, isActiveAccount, sameMessage } from '../utils/account-scope';
 
 /**
  * Additional mailbox actions that were in MailboxView
@@ -229,7 +229,8 @@ const getUserEmails = () => {
  *      such as contact@ for mail sent to contact@. Addresses sent from before
  *      come first; with several others and none sent from before, the choice
  *      is not guessed (a colleague on the same domain is also in To);
- *   5. otherwise the account being viewed.
+ *   5. otherwise the account the message is in (in All inboxes, its own
+ *      and not the one on screen).
  * Compose sends with the catch-all password for a catch-all address.
  */
 export const pickOwnAddress = (msg: Record<string, unknown>): string => {
@@ -250,11 +251,17 @@ export const pickOwnAddress = (msg: Record<string, unknown>): string => {
     emailsIn(['x-original-to', 'delivered-to']).find(canSendAs) ||
     catchall.find((email) => remembered.has(email)) ||
     (catchall.length === 1 ? catchall[0] : '') ||
+    (typeof msg?.account === 'string' && selfEmails.has(normalizeEmail(msg.account))
+      ? msg.account
+      : '') ||
     get(currentAccount) ||
     Local.get('email') ||
     ''
   );
 };
+
+const ownAccountOf = (msg: Record<string, unknown> | null | undefined): string | undefined =>
+  typeof msg?.account === 'string' && msg.account ? msg.account : undefined;
 
 export const computeReplyTargets = (
   msg = {},
@@ -581,9 +588,10 @@ const sendMessageUpdate = async ({ account, apiId, type, send, payload }) => {
  */
 export const toggleRead = async (msg) => {
   if (!msg?.id) return;
-  // The account this change belongs to, kept for the whole call so a switch
-  // while it is in flight cannot send or queue it as another account.
-  const account = Local.get('email') || 'default';
+  // The account this change belongs to (a row of All inboxes names its own),
+  // kept for the whole call so a switch while it is in flight cannot send or
+  // queue it as another account.
+  const account = accountOfMessage(msg);
 
   const isUnread = msg.is_unread;
   const newFlags = isUnread
@@ -597,7 +605,7 @@ export const toggleRead = async (msg) => {
   // waiting for its frame, which that list predates.
   mailboxStore.state.messages.update((list) =>
     list.map((m) =>
-      m.id === msg.id
+      sameMessage(m, msg)
         ? { ...m, is_unread: nextUnread, is_unread_index: nextUnread ? 1 : 0, flags: newFlags }
         : m,
     ),
@@ -606,6 +614,7 @@ export const toggleRead = async (msg) => {
     is_unread: nextUnread,
     is_unread_index: nextUnread ? 1 : 0,
     flags: newFlags,
+    account,
   });
 
   // Invalidate in-memory folder cache so stale flags don't survive into
@@ -675,7 +684,7 @@ export const toggleRead = async (msg) => {
  */
 export const toggleStar = async (msg) => {
   if (!msg?.id) return;
-  const account = Local.get('email') || 'default';
+  const account = accountOfMessage(msg);
 
   const isStarred = msg.is_starred || (msg.flags || []).includes('\\Flagged');
   const newFlags = new Set(msg.flags || []);
@@ -690,11 +699,14 @@ export const toggleStar = async (msg) => {
   const messages = get(mailboxStore.state.messages);
   const newFlagsArr = Array.from(newFlags) as string[];
   mailboxStore.state.messages.update((list) =>
-    list.map((m) => (m.id === msg.id ? { ...m, is_starred: !isStarred, flags: newFlagsArr } : m)),
+    list.map((m) =>
+      sameMessage(m, msg) ? { ...m, is_starred: !isStarred, flags: newFlagsArr } : m,
+    ),
   );
   mailboxStore.actions.addPendingFlagMutation(msg.id, {
     is_starred: !isStarred,
     flags: newFlagsArr,
+    account,
   });
 
   // Invalidate in-memory folder cache so stale flags don't survive into
@@ -702,7 +714,7 @@ export const toggleStar = async (msg) => {
   mailboxStore.actions.invalidateFolderInMemCache?.(account, msg.folder);
 
   const currentSelected = get(mailboxStore.state.selectedMessage);
-  if (currentSelected?.id === msg.id) {
+  if (sameMessage(currentSelected, msg)) {
     mailboxStore.state.selectedMessage.set({
       ...currentSelected,
       is_starred: !isStarred,
@@ -714,7 +726,7 @@ export const toggleStar = async (msg) => {
   if (!apiId) {
     warn('toggleStar failed: missing message id');
     mailboxStore.state.messages.set(messages);
-    if (currentSelected?.id === msg.id) {
+    if (sameMessage(currentSelected, msg)) {
       mailboxStore.state.selectedMessage.set(currentSelected);
     }
     showMissingMessageIdToast('missingIdStar');
@@ -866,7 +878,7 @@ export const getMessageBodyForReply = async (msg) => {
   }
 
   // Otherwise fetch from the database cache
-  const account = Local.get('email') || 'default';
+  const account = accountOfMessage(msg);
   try {
     const cached = await db.messageBodies.get([account, msgId]);
     if (cached?.body) {
@@ -1246,6 +1258,9 @@ export const buildReplyPrefill = (msg, options: { replyAll?: boolean } = {}) => 
   return {
     subject: addReplyPrefix(msg?.subject),
     from: replyFromAddress,
+    // The account the message is in: its draft is kept there, and the
+    // message is flagged as answered there (All inboxes: not the one on screen).
+    account: ownAccountOf(msg),
     // Who wrote the message being answered, for the "On <date>, <sender>
     // wrote:" line. `from` above is the user's own sending address, and the
     // desktop compose window used to quote that, crediting the user.
@@ -1358,6 +1373,7 @@ export const forwardMessage = async (msg) => {
   composeModalRef.forward?.({
     subject: addForwardPrefix(msg?.subject),
     from: forwardFromAddress,
+    account: ownAccountOf(msg),
     html: quotedBody,
     attachments,
   });
@@ -1464,7 +1480,7 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
   if (!msg || !label) return;
   const msgId = msg?.id;
   const messageList = get(mailboxStore.state.messages) || [];
-  const latest = msgId != null ? messageList.find((entry) => entry?.id === msgId) : null;
+  const latest = msgId != null ? messageList.find((entry) => sameMessage(entry, msg)) : null;
   const targetMsg = latest || msg;
   // Canonicalize to the backend's stored form (lowercase) so the optimistic
   // value equals what the server persists — otherwise a "Work" tag shows now
@@ -1472,7 +1488,8 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
   const labelId = canonicalizeLabelKeyword(
     typeof label === 'object' ? label.id || label.keyword || label.value || label.name : label,
   );
-  const account = Local.get('email') || 'default';
+  // (a row of All inboxes names its own account)
+  const account = accountOfMessage(msg);
   const currentLabels = Array.isArray(targetMsg.labels)
     ? targetMsg.labels.map(canonicalizeLabelKeyword)
     : [];
@@ -1493,10 +1510,10 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
   // Optimistic update in memory
   const msgs = get(mailboxStore.state.messages);
   mailboxStore.state.messages.update((list) =>
-    list.map((m) => (m.id === msgId ? { ...m, labels: nextLabels } : m)),
+    list.map((m) => (sameMessage(m, targetMsg) ? { ...m, labels: nextLabels } : m)),
   );
   const selectedMsg = get(mailboxStore.state.selectedMessage);
-  if (selectedMsg?.id === msgId) {
+  if (sameMessage(selectedMsg, targetMsg)) {
     mailboxStore.state.selectedMessage.set({ ...selectedMsg, labels: nextLabels });
   }
 
@@ -1504,7 +1521,7 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
   if (!apiId) {
     warn('contextLabel failed: missing message id');
     mailboxStore.state.messages.set(msgs);
-    if (selectedMsg?.id === msgId) {
+    if (sameMessage(selectedMsg, targetMsg)) {
       mailboxStore.state.selectedMessage.set(selectedMsg);
     }
     if (!silent) {
@@ -1516,7 +1533,9 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
   // Held over list reloads until the server reports these labels. Without it
   // a refresh inside the backend's indexing lag put the old labels back, so a
   // chip vanished and then returned with the echo.
-  if (msgId != null) mailboxStore.actions.addPendingFlagMutation(msgId, { labels: nextLabels });
+  if (msgId != null) {
+    mailboxStore.actions.addPendingFlagMutation(msgId, { labels: nextLabels, account });
+  }
 
   // Update IDB cache immediately (optimistic)
   const candidateIds = new Set();
@@ -1553,7 +1572,9 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
     }
     toIndex = stored ? { ...stored, labels: nextLabels } : null;
   }
-  if (toIndex) await searchStore.actions.indexMessages([toIndex]).catch(() => {});
+  if (toIndex && isActiveAccount(account)) {
+    await searchStore.actions.indexMessages([toIndex]).catch(() => {});
+  }
 
   const labelList = get(availableLabels);
   const lbl = labelList.find(
@@ -2423,6 +2444,7 @@ const clearSensitiveClientStorage = (account?: string) => {
 export const signOut = async () => {
   const currentEmail = Local.get('email');
   accountMenuOpen.set(false);
+  if (currentEmail) accountSnapshots.delete(snapshotKey(currentEmail));
 
   // Remove only THIS account's WebSocket connection (other accounts keep theirs).
   // If this is the LAST account, destroy the entire updater.
@@ -2625,9 +2647,16 @@ const isSameAccount = (a: string, b: string): boolean =>
  * which then shows the account switched to. Without it the switch lands on
  * that account's inbox.
  */
+/**
+ * When an account was last asked for. A switch takes a moment, and All
+ * inboxes opened after the request outlives it (stores/unifiedInbox.ts).
+ */
+export let switchRequestedAt = 0;
+
 export const switchAccount = (accountObj, { stay = false }: { stay?: boolean } = {}) => {
   const requested = accountObj?.email || accountObj;
   if (!requested) return Promise.resolve();
+  switchRequestedAt = performance.now();
   const email = resolveAccountEmail(requested);
 
   // If a cooldown is active, replace the pending target (trailing call wins).
@@ -2747,11 +2776,68 @@ export const switchQuietlyNextTo = (email: string) => {
   quietSwitchTo = (email || '').toLowerCase();
 };
 
+/**
+ * What each account last showed in this window (its folders and the first
+ * rows of its inbox), so switching to it paints at once from memory while its
+ * cache and server are read behind. Kept in memory only: dropped when an
+ * account signs out and when App Lock locks. All inboxes offers the rows it
+ * holds for accounts not opened in this window yet (setAccountSnapshotSource).
+ */
+type AccountSnapshot = {
+  folders: unknown[];
+  messages: unknown[];
+  labels?: unknown[];
+  settingsLabels?: unknown[];
+};
+const accountSnapshots = new Map<string, AccountSnapshot>();
+let snapshotSource: ((account: string) => AccountSnapshot | null) | null = null;
+export const setAccountSnapshotSource = (source: typeof snapshotSource) => {
+  snapshotSource = source;
+};
+const snapshotKey = (account: string) => String(account || '').toLowerCase();
+const rememberAccount = (account: string) => {
+  // (an account being signed out is not kept)
+  if (!account || !Accounts.getAll().some((a) => isSameAccount(a.email, account))) return;
+  const folder = String(get(mailboxStore.state.selectedFolder) || '');
+  const own = (rows: unknown[]) =>
+    (rows || []).filter((row) =>
+      isSameAccount((row as { account?: string })?.account || account, account),
+    );
+  accountSnapshots.set(snapshotKey(account), {
+    folders: get(mailboxStore.state.folders) || [],
+    messages:
+      folder.toUpperCase() === 'INBOX'
+        ? own(get(mailboxStore.state.messages) || []).slice(0, 50)
+        : [],
+    labels: get(availableLabels) || [],
+    settingsLabels: get(settingsLabels) || [],
+  });
+};
+const recalledAccount = (account: string): AccountSnapshot | null => {
+  const kept = accountSnapshots.get(snapshotKey(account)) || null;
+  const offered = snapshotSource?.(account) || null;
+  if (!kept && !offered) return null;
+  const folders = kept?.folders?.length ? kept.folders : offered?.folders || [];
+  const messages = kept?.messages?.length ? kept.messages : offered?.messages || [];
+  // Only what is surely this account's, and only when there is a list to show.
+  const own = messages.filter((row) =>
+    isSameAccount((row as { account?: string })?.account || account, account),
+  );
+  if (!folders.length || !own.length) return null;
+  return { ...kept, folders, messages: own };
+};
+if (typeof window !== 'undefined') {
+  globalThis.addEventListener('fe:vault-locked', () => accountSnapshots.clear());
+}
+
 const performAccountSwitch = async (requestedEmail, { stay = false } = {}) => {
   // Per-account push: NO teardown on switch. All accounts keep their
   // registrations alive so push notifications arrive for every account.
   const email = resolveAccountEmail(requestedEmail);
 
+  // What the account being left shows, to come back to it at once.
+  const leaving = get(currentAccount) || Local.get('email') || '';
+  if (leaving && !isSameAccount(leaving, email)) rememberAccount(leaving);
   // Use Accounts.setActive to properly switch account credentials
   const switched = Accounts.setActive(email);
 
@@ -2771,21 +2857,34 @@ const performAccountSwitch = async (requestedEmail, { stay = false } = {}) => {
   // Bounded: IndexedDB can stall after iOS suspends the app, and an unbounded
   // wait here left the previous account on screen with nothing loading. On a
   // stall the switch continues without the cache and load() fetches.
-  const cached = await withDeadline(
-    preloadAccountCache(email),
-    4000,
-    'account cache preload',
-  ).catch((err) => {
-    warn('[switchAccount] cached data unavailable, loading from the network', err);
-    return {
-      folders: [],
-      defaultFolder: 'INBOX',
-      messages: [],
-      settings: null,
-      settingsLabels: [],
-      labels: [],
-    };
-  });
+  // Shown at once from memory when this window has seen the account (or All
+  // inboxes holds its rows); its cache is read behind and fills in the rest.
+  const recalled = recalledAccount(email);
+  const fromCache = () =>
+    withDeadline(preloadAccountCache(email), 4000, 'account cache preload').catch((err) => {
+      warn('[switchAccount] cached data unavailable, loading from the network', err);
+      return {
+        folders: [],
+        defaultFolder: 'INBOX',
+        messages: [],
+        settings: null,
+        settingsLabels: [],
+        labels: [],
+      };
+    });
+  const cached = recalled
+    ? {
+        folders: recalled.folders,
+        defaultFolder:
+          (recalled.folders as Array<{ path?: string }>).find(
+            (f) => f.path?.toUpperCase?.() === 'INBOX',
+          )?.path || 'INBOX',
+        messages: recalled.messages,
+        settings: null,
+        settingsLabels: recalled.settingsLabels || null,
+        labels: recalled.labels || [],
+      }
+    : await fromCache();
   // A newer switch started while the cache was read: let it win.
   if ((Local.get('email') || '') !== email) return;
 
@@ -2873,7 +2972,8 @@ const performAccountSwitch = async (requestedEmail, { stay = false } = {}) => {
   // Always set settingsLabels (even if empty) to prevent the previous
   // account's labels leaking into the new account's view. Without this,
   // switching A → B (B has no labels) would keep showing A's labels.
-  settingsLabels.set(cached.settingsLabels);
+  if (cached.settingsLabels) settingsLabels.set(cached.settingsLabels);
+  else settingsLabels.set([]);
 
   // Reset tabs for new account (desktop only)
   if (isTauriDesktop) {
@@ -2898,6 +2998,17 @@ const performAccountSwitch = async (requestedEmail, { stay = false } = {}) => {
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('fe:account-switched', { detail: { email } }));
+  }
+  // Shown from memory: the account's settings and labels come from its cache.
+  if (recalled) {
+    void fromCache().then((stored) => {
+      if ((Local.get('email') || '') !== email) return;
+      if (stored.settings) applySettings(stored.settings);
+      if (stored.settingsLabels?.length || !recalled.settingsLabels) {
+        settingsLabels.set(stored.settingsLabels || []);
+      }
+      if (stored.labels?.length) availableLabels.set(stored.labels);
+    });
   }
 
   // PHASE 4: Deferred non-blocking work
@@ -3300,9 +3411,11 @@ export const reportSpamMessage = async (msg) => {
     throw new Error(i18n.t('ui.messages.mailboxActions.originalNotAvailableToReport'));
   }
 
+  // Reported by the account the message is in (All inboxes: its own).
+  const owner = accountOfMessage(target);
   const payload = buildSpamReportEmail({
     reportAddress: address,
-    fromAddress: Local.get('email') || '',
+    fromAddress: owner === 'default' ? '' : owner,
     message: target,
     eml: eml || null,
     fallbackText,
@@ -3311,7 +3424,10 @@ export const reportSpamMessage = async (msg) => {
   const { queueEmail } = await import('../utils/outbox-service.js');
   // Quiet: "Reported to … and moved to Spam", with its Undo, is the notice.
   // "Message sent: Fwd: …" took its place a moment later.
-  await queueEmail(payload, { quiet: true });
+  await queueEmail(payload, {
+    quiet: true,
+    sendAs: isActiveAccount(owner) ? null : owner,
+  });
   return { address };
 };
 

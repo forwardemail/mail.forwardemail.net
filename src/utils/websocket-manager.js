@@ -26,6 +26,7 @@
 
 import { createWebSocketClient } from './websocket-client.js';
 import { Accounts, Local } from './storage';
+import { DEMO_EMAIL } from './demo-data';
 import { rememberAccountAlias } from './alias-accounts.js';
 
 // ── Singleton ─────────────────────────────────────────────────────────────
@@ -213,6 +214,11 @@ function createWebSocketManager() {
           desiredAccounts.set(activeEmail, parsed.password);
         }
       }
+
+      // The demo is answered in the app and has no account on the server:
+      // its socket was refused there, and a second refusal reads as an
+      // expired session, which signs the active account out.
+      desiredAccounts.delete(DEMO_EMAIL);
 
       // Connect accounts that don't have a client yet
       for (const [email, password] of desiredAccounts) {

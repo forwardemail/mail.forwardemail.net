@@ -25,6 +25,9 @@ Usage
   forwardemail logout          Sign out and delete local data on this computer
   forwardemail notifications   Show whether desktop notifications work here
                                (--test sends one)
+  forwardemail engine          Get the mail engine, for accounts at other
+                               providers (Gmail, iCloud, Yahoo, Outlook, your
+                               own server). An npm install comes without it.
 
 Options
   --demo                       Explore the interface with sample data
@@ -95,6 +98,7 @@ function runLogout(): number {
   // Only the files this client creates; FORWARDEMAIL_HOME may point anywhere.
   const files = ['local-storage.json', 'update.json', 'notifications.json', 'forwardemail.log'];
   fs.rmSync(path.join(dir, 'notifier'), { recursive: true, force: true });
+  fs.rmSync(path.join(dir, 'engine'), { recursive: true, force: true });
   let removed = 0;
   for (const name of files) {
     const file = path.join(dir, name);
@@ -108,6 +112,25 @@ function runLogout(): number {
       ? `Signed out and removed local data from ${dir}.`
       : `Nothing to remove; no session is stored in ${dir}.`,
   );
+  return 0;
+}
+
+/**
+ * Gets the mail engine for a copy that came without it (an npm install), or
+ * says where it is. A standalone executable carries its own.
+ */
+async function runEngine(): Promise<number> {
+  const { findEngine, installEngine } = await import('./engine');
+  const dataDir = getDataDir();
+  const found = findEngine(dataDir, VERSION);
+  if (found && !found.outdated) {
+    print(`The mail engine is installed: ${found.program}`);
+    return 0;
+  }
+  print(`Downloading the mail engine for Forward Email ${VERSION}…`);
+  const program = await installEngine({ dataDir, version: VERSION });
+  print(`Installed the mail engine: ${program}`);
+  print('Accounts at other providers now sign in from the sign-in screen: run forwardemail.');
   return 0;
 }
 
@@ -186,6 +209,7 @@ async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = positionals;
   if (command === 'update' || command === 'upgrade') return runUpdate();
   if (command === 'logout') return runLogout();
+  if (command === 'engine') return runEngine();
   if (command === 'notifications') {
     if (values['no-notifications']) process.env.FORWARDEMAIL_NOTIFICATIONS = '0';
     return runNotifications(Boolean(values.test));

@@ -3592,7 +3592,8 @@
           "nextTab": "Pestaña siguiente",
           "prevTab": "Pestaña anterior",
           "accountN": "Cambiar a la cuenta {n}",
-          "tabN": "Cambiar a la pestaña {n}"
+          "tabN": "Cambiar a la pestaña {n}",
+          "selectAll": "Marcar todos los mensajes"
         },
         "categories": {
           "common": "Común y mensajes",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Acorta mi borrador",
         "explainSelection": "Explica el texto seleccionado"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} escribió un texto que no es lenguaje. Inténtalo de nuevo o elige otro modelo en Ajustes > Asistente de IA.",
+      "gibberishLocal": "{model} escribió un texto que no es lenguaje. Ocurre cuando una solicitud es más larga de lo que el modelo puede leer de una vez, o es demasiado para este modelo. Inténtalo de nuevo, pregunta sobre menos correo, da al modelo una ventana de contexto mayor en su servidor (en Ollama, define OLLAMA_CONTEXT_LENGTH) o elige otro modelo en Ajustes > Asistente de IA."
+    },
+    "qa": {
+      "calendar": {
+        "today": "Hoy",
+        "month": "Mes",
+        "week": "Semana",
+        "day": "Día",
+        "date": "Fecha",
+        "noEvents": "No hay eventos",
+        "nextPeriod": "Periodo siguiente",
+        "previousPeriod": "Periodo anterior",
+        "chooseDate": "Elegir fecha",
+        "selectView": "Elegir vista",
+        "nextMonth": "Mes siguiente",
+        "previousMonth": "Mes anterior",
+        "allDayEvents": "Eventos de todo el día y de varios días",
+        "moreEvents": "{n} eventos más el {date}",
+        "oneMoreEvent": "1 evento más el {date}",
+        "event": "evento",
+        "events": "eventos",
+        "to": "a"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "El correo de otros proveedores lo lee el motor de correo, un pequeño programa que se conecta desde este equipo directamente con tu proveedor. Esta copia vino sin él.",
+      "getEngine": "Obtener el motor de correo",
+      "gettingEngine": "Descargando…",
+      "orRun": "O sal y ejecuta: {command}",
+      "engineMissing": "El motor de correo no está instalado. Sal y ejecuta: forwardemail engine",
+      "engineStopped": "El motor de correo se detuvo. Inténtalo de nuevo.",
+      "allowLocal": "{server} está en este equipo o en tu red. ¿Conectar?",
+      "sessionOnly": "Este equipo no tiene un llavero con el que sellar la contraseña, así que esta cuenta seguirá iniciada solo hasta que salgas. Activa el Bloqueo de la app para conservarla."
+    },
+    "unified2": {
+      "labelNotInAccount": "Sin etiquetar: {count} en cuentas que no tienen la etiqueta «{label}»."
     }
   }
 }

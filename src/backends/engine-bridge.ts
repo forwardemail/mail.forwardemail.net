@@ -65,12 +65,38 @@ export function onMailEngineReset(reset: () => void): void {
 }
 
 /**
- * The engine is in the desktop and phone apps, and in a browser with the
- * Forward Email extension (engine-extension.ts). A browser without the
- * extension has none.
+ * The engine in the terminal client: a program the client starts and talks
+ * to (src/cli/engine.ts), which puts this on globalThis before the app loads.
+ * `present` is false for a copy that came without the program (an npm
+ * install) until the user gets it with `installCommand` or `install()`.
+ */
+export interface TerminalEngine {
+  readonly present: boolean;
+  readonly installCommand: string;
+  invoke: Invoke;
+  listen(listener: (event: string, payload: unknown) => void): () => void;
+  onClosed(hook: () => void): void;
+  install(): Promise<void>;
+  /**
+   * Whether what the client saves on this computer is sealed with a key
+   * from the system's keychain, turning that on first where it can be.
+   */
+  sealStorage(): Promise<boolean>;
+}
+
+export const terminalEngine = (): TerminalEngine | null =>
+  (globalThis as { __forwardemailEngine?: TerminalEngine }).__forwardemailEngine ?? null;
+
+/**
+ * The engine is in the desktop and phone apps, in a browser with the
+ * Forward Email extension (engine-extension.ts), and in the terminal client
+ * that has its engine program. A browser without the extension has none.
  */
 export const mailEngineAvailable = (): boolean =>
-  Boolean(invokeOverride) || Boolean(isTauri) || extensionPresent();
+  Boolean(invokeOverride) ||
+  Boolean(isTauri) ||
+  extensionPresent() ||
+  Boolean(terminalEngine()?.present);
 
 /** Where the extension and the app it needs are downloaded, and how to set them up. */
 export const ENGINE_HELP_URL =
@@ -92,6 +118,8 @@ onMailEngineReset(() => {
 // kept by the modules that use the engine are dropped, as when a test swaps
 // the engine, and the next command signs in again.
 onExtensionClosed(() => resetHooks.forEach((reset) => reset()));
+// The same when the terminal client's engine program stopped.
+terminalEngine()?.onClosed(() => resetHooks.forEach((reset) => reset()));
 
 /**
  * Whether this app has the mail engine and this window may use it. Every
@@ -121,22 +149,24 @@ export function mailEngineEnabled(): Promise<boolean> {
  * What a browser still needs before an address at another provider can sign
  * in here, so the sign-in form can say exactly that:
  *
- *   ready        nothing (and always, in the apps and the terminal client)
+ *   ready        nothing (and always, in the apps)
+ *   terminal     the terminal client came without its engine program
  *   unsupported  this browser has no such extension (Safari, a phone)
  *   extension    the extension is not installed, or is off for this page
  *   app          the extension is here, the Forward Email app is not
  *   update       the app is from before it had the mail engine
  *   error        the extension or the app did not answer as it should
  */
-export type EngineSetup = 'ready' | 'unsupported' | 'extension' | 'app' | 'update' | 'error';
+export type EngineSetup =
+  'ready' | 'terminal' | 'unsupported' | 'extension' | 'app' | 'update' | 'error';
 
 export async function mailEngineSetup(
   userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent || '',
 ): Promise<EngineSetup> {
-  // (the terminal client is no browser: it has nothing to install)
-  const terminal =
-    (globalThis as { __FORWARDEMAIL_TERMINAL__?: boolean }).__FORWARDEMAIL_TERMINAL__ === true;
-  if (invokeOverride || isTauri || terminal) return 'ready';
+  if (invokeOverride || isTauri) return 'ready';
+  // (the terminal client is no browser: its engine is a program beside it)
+  const terminal = terminalEngine();
+  if (terminal) return terminal.present ? 'ready' : 'terminal';
   if (!extensionPresent()) {
     // Safari is the only browser that says "Safari" without also naming
     // Chrome or Chromium.
@@ -156,6 +186,8 @@ export async function invokeEngine<T>(cmd: string, args: Record<string, unknown>
   try {
     if (invokeOverride) return (await invokeOverride(cmd, args)) as T;
     if (!isTauri && extensionPresent()) return (await invokeExtension(cmd, args)) as T;
+    const terminal = terminalEngine();
+    if (terminal) return (await terminal.invoke(cmd, args)) as T;
     const { invoke } = await import('@tauri-apps/api/core');
     return await invoke<T>(cmd, args);
   } catch (err) {

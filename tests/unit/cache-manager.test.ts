@@ -16,7 +16,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('../../src/utils/storage.js', () => ({
-  Local: { get: () => 'me@test.com', set: vi.fn() },
+  // Only the signed-in address is stored; the cache settings are not saved yet.
+  Local: { get: (key: string) => (key === 'email' ? 'me@test.com' : null), set: vi.fn() },
 }));
 vi.mock('../../src/utils/logger.ts', () => ({ warn: vi.fn() }));
 // evictOldest scans [account+id] a page at a time and asks only for summary

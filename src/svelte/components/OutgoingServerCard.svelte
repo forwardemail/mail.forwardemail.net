@@ -74,6 +74,13 @@
   let refusedCert = $state('');
   let confirmingRemove = $state(false);
   let busy = $state<'' | 'test' | 'save'>('');
+  // The test or save running now. Cancel moves it on, so an answer that
+  // arrives after Cancel changes nothing.
+  let run = 0;
+  const stop = () => {
+    run++;
+    busy = '';
+  };
   let error = $state('');
   let tested = $state(false);
 
@@ -118,7 +125,7 @@
       saved = smtpSettingsFor(shown);
       incoming = imapSettingsFor(shown);
       editing = bare;
-      busy = '';
+      stop();
       fillForm();
     });
   });
@@ -180,10 +187,12 @@
       return null;
     }
     refusedCert = '';
+    const mine = run;
     try {
       await testSmtpSettings(settings);
-      return settings;
+      return mine === run ? settings : null;
     } catch (err) {
+      if (mine !== run) return null;
       error = imapSignInErrorText(err);
       const e = err as { kind?: string; fingerprint?: string };
       if (e?.kind === 'cert' && e.fingerprint) refusedCert = e.fingerprint;
@@ -201,10 +210,12 @@
     error = '';
     tested = false;
     busy = 'test';
+    const mine = ++run;
     try {
-      tested = Boolean(await check());
+      const ok = Boolean(await check());
+      if (mine === run) tested = ok;
     } finally {
-      busy = '';
+      if (mine === run) busy = '';
     }
   };
 
@@ -212,9 +223,10 @@
     error = '';
     tested = false;
     busy = 'save';
+    const mine = ++run;
     try {
       const settings = await check();
-      if (!settings) return;
+      if (!settings || mine !== run) return;
       if (!saveSmtpSettings(account, settings)) {
         error = i18n.t('ui.account.server.saveFailed');
         return;
@@ -227,7 +239,7 @@
       onToast?.(i18n.t('ui.account.outgoing.saved', { account, host: settings.host }), 'success');
       onDone?.();
     } finally {
-      busy = '';
+      if (mine === run) busy = '';
     }
   };
 
@@ -387,12 +399,17 @@
         </p>
       {/if}
       <div class="flex flex-wrap gap-2">
-        {#if editing}
+        <!-- While a test or save runs, Cancel stops it and keeps the form -->
+        {#if editing || busy}
           <Button
             type="button"
             variant="ghost"
-            disabled={busy !== ''}
+            data-testid="outgoing-server-cancel"
             onclick={() => {
+              if (busy) {
+                stop();
+                return;
+              }
               editing = bare;
               fillForm();
               onDone?.();

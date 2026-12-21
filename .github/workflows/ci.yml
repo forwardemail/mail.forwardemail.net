@@ -141,6 +141,122 @@ jobs:
       - name: E2E tests
         run: pnpm test:e2e
 
+      - name: Speed budgets (alone, one worker)
+        run: pnpm test:e2e:perf
+
+  # The AI Assistant against a real model: Ollama on the runner with a small
+  # model that can call tools, and tests/e2e/ai-real-model.spec.js driving
+  # every function of the assistant through it (docs/ai-assistant.md, "Tests").
+  # Nothing leaves the runner: the model answers on 127.0.0.1.
+  ai-real-model:
+    if: ${{ !startsWith(github.event.head_commit.message, 'chore(release):') }}
+    name: AI assistant (real model)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      # The release is pinned and checked. To move it, change both values:
+      # the checksum is sha256 of ollama-linux-amd64.tar.zst of that release.
+      OLLAMA_VERSION: '0.40.24'
+      OLLAMA_SHA256: '0c19ca9dd31b1c942442ddbe2eb901a9961ee55d127e3d0828f34cb4beef2245'
+      # About 1 GB, calls tools, and answers in a few seconds on the runner's
+      # four cores. Smaller ones (qwen2.5:0.5b) do not answer about the
+      # mailbox reliably enough to assert on.
+      AI_REAL_MODEL: 'qwen2.5:1.5b'
+      AI_REAL_BASE_URL: 'http://127.0.0.1:11434/v1'
+      OLLAMA_HOST: '127.0.0.1:11434'
+      OLLAMA_ORIGINS: 'http://localhost:4173'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      OLLAMA_KEEP_ALIVE: '60m'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      # Only the server and its CPU runner are unpacked: the GPU libraries are
+      # most of the archive and the runner has no GPU.
+      - name: Install Ollama
+        run: |
+          for i in 1 2 3; do
+            if curl -sSfL --retry 3 -o "$RUNNER_TEMP/ollama.tar.zst" "https://github.com/ollama/ollama/releases/download/v${OLLAMA_VERSION}/ollama-linux-amd64.tar.zst"; then break; fi
+            sleep $((i*10))
+          done
+          echo "${OLLAMA_SHA256}  $RUNNER_TEMP/ollama.tar.zst" | sha256sum --check -
+          mkdir -p "$RUNNER_TEMP/ollama"
+          tar --zstd -xf "$RUNNER_TEMP/ollama.tar.zst" -C "$RUNNER_TEMP/ollama" \
+            --wildcards --exclude='lib/ollama/cuda*' --exclude='lib/ollama/mlx*' --exclude='lib/ollama/vulkan*'
+          rm "$RUNNER_TEMP/ollama.tar.zst"
+          echo "$RUNNER_TEMP/ollama/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/ollama/bin/ollama" --version
+
+      - name: Cache the model
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.ollama/models
+          key: ollama-model-${{ env.AI_REAL_MODEL }}-v1
+
+      # The server is given a minute to answer, and the model three tries to
+      # download; then one question loads it, so no test waits for that.
+      - name: Start Ollama with the model
+        run: |
+          nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf -m 2 "http://$OLLAMA_HOST/api/version" > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf -m 5 "http://$OLLAMA_HOST/api/version"
+          for i in 1 2 3; do
+            if ollama pull "$AI_REAL_MODEL"; then break; fi
+            if [ "$i" = 3 ]; then echo "Could not download $AI_REAL_MODEL"; exit 1; fi
+            sleep $((i*15))
+          done
+          ollama show "$AI_REAL_MODEL"
+          for i in 1 2 3; do
+            if curl -sf -m 300 "$AI_REAL_BASE_URL/chat/completions" -H 'content-type: application/json' \
+              -d "{\"model\":\"$AI_REAL_MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the single word: OK\"}]}"; then break; fi
+            if [ "$i" = 3 ]; then echo "$AI_REAL_MODEL did not answer"; exit 1; fi
+            sleep 10
+          done
+          ollama ps
+
+      # One worker: the model answers one question at a time.
+      - name: The assistant, against the model
+        timeout-minutes: 30
+        run: pnpm exec playwright test tests/e2e/ai-real-model.spec.js --project=web-chromium --workers=1
+
+      - name: Show the Ollama log
+        if: failure()
+        run: tail -n 300 "$RUNNER_TEMP/ollama.log" || true
+
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ai-real-model-report
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The terminal client (forwardemail CLI): builds the bundle, runs its tests
   # (the end-to-end ones drive it in a pseudo-terminal) and makes sure the
   # standalone executable still builds and starts.
@@ -156,7 +272,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    # (the mail engine is compiled here; a cold build takes most of this)
+    timeout-minutes: 50
     permissions:
       contents: read
     defaults:
@@ -182,11 +299,52 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The mail engine the client starts for accounts at other providers
+      # (src-tauri/engine): the desktop app's engine as a program of its
+      # own. Its tests start it as the client does and sign in to a mail
+      # server on this machine through it; the client's tests below then
+      # sign in through the same program.
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          targets: ${{ runner.os == 'Linux' && 'x86_64-unknown-linux-musl' || '' }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        continue-on-error: true
+        with:
+          workspaces: src-tauri/engine -> target
+          shared-key: engine-v1
+          cache-bin: false
+
+      - name: Build and test the mail engine
+        run: pnpm test:engine
+
+      # As a release builds it for Linux: for musl, linked statically, so
+      # one file runs on glibc and musl systems. Built here so that a
+      # dependency that stops building that way fails before a release.
+      - name: Build the mail engine as released for Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y musl-tools
+          cd src-tauri/engine
+          cargo build --locked --target x86_64-unknown-linux-musl
+          built=target/x86_64-unknown-linux-musl/debug/forwardemail-engine
+          test "$("$built" --version)" = "$(node -p 'require("../../package.json").version')"
+          if ldd "$built" 2>&1 | grep -q '=>'; then
+            echo "::error::the musl build of the mail engine is not statically linked"
+            ldd "$built"
+            exit 1
+          fi
+
       - name: Build and test the CLI
+        env:
+          FORWARDEMAIL_TEST_ENGINE: ${{ github.workspace }}/src-tauri/engine/target/debug/forwardemail-engine${{ runner.os == 'Windows' && '.exe' || '' }}
         run: pnpm test:cli
 
       - name: Build the standalone executable
-        run: node scripts/build-sea.mjs --output "cli/dist/forwardemail${{ runner.os == 'Windows' && '.exe' || '' }}"
+        run: node scripts/build-sea.mjs --output "cli/dist/forwardemail${{ runner.os == 'Windows' && '.exe' || '' }}" --engine "src-tauri/engine/target/debug/forwardemail-engine${{ runner.os == 'Windows' && '.exe' || '' }}"
 
       - name: Run the standalone executable
         env:
@@ -203,6 +361,10 @@ jobs:
             program="$(sed -n 's/^  program: //p' "$RUNNER_TEMP/notifications.txt")"
             node -e 'process.exit(require("fs").existsSync(process.argv[1]) ? 0 : 1)' "$program"
           fi
+          # Its mail engine is written out of the executable too, and runs.
+          "$exe" engine | tee "$RUNNER_TEMP/engine.txt"
+          engine="$(sed -n 's/^The mail engine is installed: //p' "$RUNNER_TEMP/engine.txt" | tr -d '\r')"
+          test "$("$engine" --version | tr -d '\r')" = "$(node -p 'require("./package.json").version')"
 
       # The same check release-cli.yml runs before attaching the installer to
       # a release, so a failure shows up here instead of in the release.
@@ -358,6 +520,12 @@ jobs:
       - name: Mail engine tests
         working-directory: src-tauri
         run: cargo test --lib mail
+
+      # The terminal client's engine program (src-tauri/engine) is built from
+      # a lock file of its own, which must name no crate or version that the
+      # app's, audited above, does not.
+      - name: The terminal engine's dependencies are the app's
+        run: node scripts/check-engine-lock.mjs
 
       - name: Mail engine tests against a real server
         run: pnpm test:mail-engine

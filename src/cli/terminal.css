@@ -273,9 +273,13 @@ input.opacity-0 {
 
 /*
  * Hover tooltips repeat a control's label. In a terminal they cover the
- * cells around the control and sit in the way of the next click.
+ * cells around the control and sit in the way of the next click. The label
+ * is on the bottom row instead (hints.ts). The page's own tooltip
+ * (utils/tooltip-layer.ts) has no size here, so it was drawn over the top
+ * left of the screen.
  */
-[data-slot='tooltip-content'] {
+[data-slot='tooltip-content'],
+.fe-tooltip-layer {
   display: none !important;
 }
 
@@ -520,10 +524,15 @@ input.opacity-0 {
 /*
  * Settings choice chips hide their radio with opacity and draw the pill
  * around it. A character grid has no pill to draw, so show the radio itself
- * and let the chip read as a plain labelled radio.
+ * and let the chip read as a plain labelled radio: "(x) Light". The input
+ * also has opacity-0, which the rule for invisible overlays above hides, so
+ * this one names the element too, to come after it at the same weight.
  */
-.choice-chip-input {
+input.choice-chip-input {
+  display: inline-block !important;
   position: static !important;
   opacity: 1 !important;
+  /* (the terminal build draws opacity-0 as visibility: hidden) */
+  visibility: visible !important;
   appearance: auto !important;
 }

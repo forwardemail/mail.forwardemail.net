@@ -70,8 +70,13 @@ export function throttledDerived<S extends Readable<unknown>[], T>(
   fn: (values: StoreValues<S>) => T,
   initialValue: T,
   delay: number = 16,
+  // Changes made together in one task (an account switch sets a dozen
+  // stores) are computed once at its end, instead of at the first of them
+  // and again `delay` later.
+  { coalesce = false }: { coalesce?: boolean } = {},
 ): Readable<T> {
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let queued = false;
   let lastRun = -Infinity;
   let latest: unknown;
 
@@ -85,9 +90,20 @@ export function throttledDerived<S extends Readable<unknown>[], T>(
         set(fn(latest as StoreValues<S>));
       };
       if (timer === null && Date.now() - lastRun >= delay) {
-        run();
+        if (!coalesce) {
+          run();
+          return;
+        }
+        if (!queued) {
+          queued = true;
+          queueMicrotask(() => {
+            queued = false;
+            if (timer === null) run();
+          });
+        }
         return;
       }
+      if (queued) return;
       if (timer === null) {
         timer = setTimeout(run, Math.max(0, lastRun + delay - Date.now()));
       }

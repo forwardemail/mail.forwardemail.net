@@ -143,6 +143,10 @@ test.describe('the search in effect, on a phone', () => {
   test('a search that finds nothing still shows the query to change or clear', async ({ page }) => {
     await open(page);
     await search(page, true, 'zzzunfindable');
+    // The rows go as soon as the query is typed (the loaded list is filtered
+    // by it at once); the search itself answers a moment later. Cleared
+    // before that answer, the test raced it.
+    await expect(page.getByText('No results found')).toBeVisible();
     await expect(page.locator('[data-conversation-row]')).toHaveCount(0);
     await expect(page.getByTestId('mobile-search-bar-query')).toHaveText('zzzunfindable');
     await page.getByTestId('mobile-search-bar-clear').click();

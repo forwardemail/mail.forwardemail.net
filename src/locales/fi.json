@@ -3592,7 +3592,8 @@
           "nextTab": "Seuraava välilehti",
           "prevTab": "Edellinen välilehti",
           "accountN": "Vaihda tiliin {n}",
-          "tabN": "Vaihda välilehteen {n}"
+          "tabN": "Vaihda välilehteen {n}",
+          "selectAll": "Valitse kaikki viestit"
         },
         "categories": {
           "common": "Yleiset ja viestit",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Lyhennä luonnostani",
         "explainSelection": "Selitä valittu teksti"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} kirjoitti tekstiä, joka ei ole kieltä. Yritä uudelleen tai valitse toinen malli kohdasta Asetukset > Tekoälyavustaja.",
+      "gibberishLocal": "{model} kirjoitti tekstiä, joka ei ole kieltä. Näin käy, kun pyyntö on pidempi kuin malli pystyy kerralla lukemaan tai liikaa tälle mallille. Yritä uudelleen, kysy pienemmästä määrästä postia, anna mallille suurempi konteksti-ikkuna sen palvelimella (Ollamassa aseta OLLAMA_CONTEXT_LENGTH) tai valitse toinen malli kohdasta Asetukset > Tekoälyavustaja."
+    },
+    "qa": {
+      "calendar": {
+        "today": "Tänään",
+        "month": "Kuukausi",
+        "week": "Viikko",
+        "day": "Päivä",
+        "date": "Päivämäärä",
+        "noEvents": "Ei tapahtumia",
+        "nextPeriod": "Seuraava jakso",
+        "previousPeriod": "Edellinen jakso",
+        "chooseDate": "Valitse päivämäärä",
+        "selectView": "Valitse näkymä",
+        "nextMonth": "Seuraava kuukausi",
+        "previousMonth": "Edellinen kuukausi",
+        "allDayEvents": "Koko päivän ja usean päivän tapahtumat",
+        "moreEvents": "{n} muuta tapahtumaa {date}",
+        "oneMoreEvent": "1 muu tapahtuma {date}",
+        "event": "tapahtuma",
+        "events": "tapahtumaa",
+        "to": "–"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "Muiden palveluntarjoajien postin lukee postimoottori, pieni ohjelma, joka yhdistää tältä tietokoneelta suoraan palveluntarjoajaasi. Tässä kopiossa sitä ei ole.",
+      "getEngine": "Hanki postimoottori",
+      "gettingEngine": "Ladataan…",
+      "orRun": "Tai lopeta ja suorita: {command}",
+      "engineMissing": "Postimoottoria ei ole asennettu. Lopeta ja suorita: forwardemail engine",
+      "engineStopped": "Postimoottori pysähtyi. Yritä uudelleen.",
+      "allowLocal": "{server} on tällä tietokoneella tai verkossasi. Yhdistetäänkö siihen?",
+      "sessionOnly": "Tällä tietokoneella ei ole avainnippua, jolla salasanan voisi sinetöidä, joten tili pysyy kirjautuneena vain siihen asti, kun lopetat. Ota Sovelluslukitus käyttöön, jos haluat säilyttää sen."
+    },
+    "unified2": {
+      "labelNotInAccount": "Ei merkitty: {count} tileillä, joilla ei ole tunnistetta ”{label}”."
     }
   }
 }

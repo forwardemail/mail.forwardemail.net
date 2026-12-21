@@ -34,8 +34,8 @@ const todo = (uid, summary, lines = []) =>
   ].join('\r\n');
 
 /** A calendar server holding two lists and the tasks given. */
-async function fakeCalendarServer(page, { failUpdates = false } = {}) {
-  const today = new Date();
+async function fakeCalendarServer(page, { failUpdates = false, now = new Date() } = {}) {
+  const today = new Date(now);
   const calendars = [
     { id: 'personal', name: 'Personal', color: '#2f9e44' },
     { id: 'tasks', name: 'DEFAULT_TASK_CALENDAR_NAME' },
@@ -165,6 +165,8 @@ test.describe('Tasks page', () => {
     await quick.press('Enter');
     await expect(quick).toHaveValue('');
 
+    // (the field clears at once; the request reaches the server a moment later)
+    await expect.poll(() => server.writes.filter((w) => w.method === 'POST').length).toBe(1);
     const post = server.writes.find((w) => w.method === 'POST');
     expect(post.body.calendar_id).toBe('tasks');
     expect(post.body.ical).toContain('BEGIN:VTODO');
@@ -296,10 +298,7 @@ test.describe('on a phone or in a narrow window', () => {
     if (!isMobileProject(testInfo)) await page.setViewportSize({ width: 600, height: 900 });
   });
 
-  const nextMonday = () => {
-    const now = new Date();
-    return addDays(now, (1 - now.getDay() + 7) % 7 || 7);
-  };
+  const nextMonday = (now) => addDays(now, (1 - now.getDay() + 7) % 7 || 7);
 
   test('/tasks opens the tasks tab in Calendar, with the tasks in one column', async ({ page }) => {
     await fakeCalendarServer(page);
@@ -315,7 +314,13 @@ test.describe('on a phone or in a narrow window', () => {
   });
 
   test('adds a task at the bottom, edits it in a sheet and ticks it off', async ({ page }) => {
-    const server = await fakeCalendarServer(page);
+    // A Wednesday: on a Sunday "next week" is tomorrow, the due date the task
+    // already has, so choosing it rightly changes nothing
+    const now = new Date();
+    now.setDate(now.getDate() + ((3 - now.getDay() + 7) % 7));
+    now.setHours(10, 0, 0, 0);
+    await page.clock.setFixedTime(now);
+    const server = await fakeCalendarServer(page, { now });
     await page.goto('/calendar#tasks');
     const compact = page.getByTestId('tasks-compact');
     await expect(compact.getByTestId('tasks-group-today')).toBeVisible({ timeout: 15000 });
@@ -326,7 +331,7 @@ test.describe('on a phone or in a narrow window', () => {
     await expect.poll(() => server.writes.filter((w) => w.method === 'POST').length).toBe(1);
     const post = server.writes.find((w) => w.method === 'POST');
     expect(post.body.ical).toContain('SUMMARY:Call Sam about the venue');
-    expect(post.body.ical).toContain(`DUE;VALUE=DATE:${dayStamp(addDays(new Date(), 1))}`);
+    expect(post.body.ical).toContain(`DUE;VALUE=DATE:${dayStamp(addDays(now, 1))}`);
 
     await compact.getByTestId('tasks-view-upcoming').click();
     const added = row(page, 'Call Sam about the venue');
@@ -340,7 +345,7 @@ test.describe('on a phone or in a narrow window', () => {
       .poll(() => server.writes.filter((w) => w.method === 'PUT').length)
       .toBeGreaterThan(0);
     expect(server.writes.find((w) => w.method === 'PUT').body.ical).toContain(
-      `DUE;VALUE=DATE:${dayStamp(nextMonday())}`,
+      `DUE;VALUE=DATE:${dayStamp(nextMonday(now))}`,
     );
     await sheet.getByTestId('task-detail-close').click();
     await expect(sheet).toHaveCount(0);

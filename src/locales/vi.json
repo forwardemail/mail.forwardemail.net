@@ -3592,7 +3592,8 @@
           "nextTab": "Thẻ tiếp theo",
           "prevTab": "Thẻ trước đó",
           "accountN": "Chuyển sang tài khoản {n}",
-          "tabN": "Chuyển sang thẻ {n}"
+          "tabN": "Chuyển sang thẻ {n}",
+          "selectAll": "Chọn tất cả thư"
         },
         "categories": {
           "common": "Chung và thư",
@@ -4177,6 +4178,45 @@
         "shortenDraft": "Rút gọn bản nháp của tôi",
         "explainSelection": "Giải thích văn bản đã chọn"
       }
+    },
+    "aifix": {
+      "gibberish": "{model} đã viết văn bản không phải là ngôn ngữ. Hãy thử lại hoặc chọn mô hình khác trong Cài đặt > Trợ lý AI.",
+      "gibberishLocal": "{model} đã viết văn bản không phải là ngôn ngữ. Điều này xảy ra khi yêu cầu dài hơn mức mô hình có thể đọc trong một lần, hoặc quá sức với mô hình này. Hãy thử lại, hỏi về ít thư hơn, cấp cho mô hình cửa sổ ngữ cảnh lớn hơn trên máy chủ của nó (với Ollama, đặt OLLAMA_CONTEXT_LENGTH) hoặc chọn mô hình khác trong Cài đặt > Trợ lý AI."
+    },
+    "qa": {
+      "calendar": {
+        "today": "Hôm nay",
+        "month": "Tháng",
+        "week": "Tuần",
+        "day": "Ngày",
+        "date": "Ngày",
+        "noEvents": "Không có sự kiện",
+        "nextPeriod": "Kỳ tiếp theo",
+        "previousPeriod": "Kỳ trước",
+        "chooseDate": "Chọn ngày",
+        "selectView": "Chọn chế độ xem",
+        "nextMonth": "Tháng sau",
+        "previousMonth": "Tháng trước",
+        "allDayEvents": "Sự kiện cả ngày và nhiều ngày",
+        "moreEvents": "Thêm {n} sự kiện vào {date}",
+        "oneMoreEvent": "Thêm 1 sự kiện vào {date}",
+        "event": "sự kiện",
+        "events": "sự kiện",
+        "to": "đến"
+      }
+    },
+    "termimap": {
+      "engineNeeded": "Thư ở các nhà cung cấp khác được đọc bởi bộ máy thư, một chương trình nhỏ kết nối từ máy tính này thẳng tới nhà cung cấp của bạn. Bản sao này không kèm theo nó.",
+      "getEngine": "Tải bộ máy thư",
+      "gettingEngine": "Đang tải xuống…",
+      "orRun": "Hoặc thoát rồi chạy: {command}",
+      "engineMissing": "Bộ máy thư chưa được cài đặt. Thoát rồi chạy: forwardemail engine",
+      "engineStopped": "Bộ máy thư đã dừng. Hãy thử lại.",
+      "allowLocal": "{server} nằm trên máy tính này hoặc trong mạng của bạn. Kết nối tới đó?",
+      "sessionOnly": "Máy tính này không có chuỗi khóa để niêm phong mật khẩu, nên tài khoản này chỉ duy trì đăng nhập cho đến khi bạn thoát. Bật Khóa ứng dụng để giữ lại."
+    },
+    "unified2": {
+      "labelNotInAccount": "Chưa gắn nhãn: {count} trong các tài khoản không có nhãn “{label}”."
     }
   }
 }
