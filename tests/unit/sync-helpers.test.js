@@ -315,3 +315,27 @@ describe('cached rows after changes made elsewhere', () => {
     expect(normalizeMessageForCache({ id: 'm2', flags: ['\\Deleted'] }).is_unread_index).toBe(0);
   });
 });
+
+describe('the snippet of a hostile message', () => {
+  // Each of these made a pattern scan to the end again from every "<": about
+  // 20 seconds for 100 KB, in the worker every account shares.
+  it.each(['<', '<p', '<style>', '<script', '<br '])(
+    'is made in linear time for %j repeated',
+    (piece) => {
+      const text = piece.repeat(Math.ceil(150_000 / piece.length));
+      const started = performance.now();
+      normalizeMessageForCache({ id: '1', nodemailer: { text } }, 'INBOX', 'a@example.com');
+      expect(performance.now() - started).toBeLessThan(1000);
+    },
+  );
+
+  it('still leaves out tags, styles and scripts', () => {
+    const snippet = (html) =>
+      normalizeMessageForCache({ id: '1', nodemailer: { html } }, 'INBOX', 'a@example.com').snippet;
+    expect(
+      snippet('<style type="text/css">p{color:red}</style><p class="a">Hello <b>there</b></p>'),
+    ).toBe('Hello there');
+    expect(snippet('<p>Hi</p><script>if (a < b) run()</script><div>Bye</div>')).toBe('Hi Bye');
+    expect(snippet('Costs 3 < 5 today')).toBe('Costs 3 < 5 today');
+  });
+});

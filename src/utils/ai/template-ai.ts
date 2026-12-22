@@ -9,7 +9,7 @@
 import { chat, type AiEndpoint, type AiRequestOptions } from './client';
 import { fence, systemMessage, UNTRUSTED_EMAIL_RULE } from './prompts';
 import { plainStyle, STYLE_RULE } from './style';
-import { cleanBlankName } from '../templates';
+import { blankPattern, cleanBlankName } from '../templates';
 
 type Options = Pick<AiRequestOptions, 'fetch' | 'signal'>;
 
@@ -105,11 +105,13 @@ export function parseSuggestions(answer: string, message: string): BlankSuggesti
   const data = readObject(answer);
   const list = Array.isArray(data?.blanks) ? data.blanks : [];
   const out: BlankSuggestion[] = [];
+  // (words that are in a blank already are no use as one)
+  const written = message.replace(blankPattern(), '\n');
   for (const item of list as { text?: unknown; name?: unknown }[]) {
     const text = String(item?.text ?? '').trim();
     const name = cleanBlankName(item?.name);
     if (!name || text.length < 2 || text.length > 300 || /[\u27e6\u27e7\n]/.test(text)) continue;
-    if (!message.includes(text)) continue;
+    if (!written.includes(text)) continue;
     if (out.some((other) => other.text.includes(text) || text.includes(other.text))) continue;
     out.push({ text, name });
     if (out.length === 8) break;

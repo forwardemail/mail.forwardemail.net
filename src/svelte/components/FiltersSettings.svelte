@@ -114,6 +114,7 @@
   // website, so reload whenever this view is shown again: first mount, the
   // settings page coming back, an account switch, or the window regaining
   // focus. Unsaved edits are left alone; saving checks the server first.
+  const hasEdits = () => dirty || Boolean(editing);
   let lastAccount = '';
   $effect(() => {
     const shown = visible;
@@ -129,7 +130,7 @@
         editingApplyExisting = false;
         pendingExistingRuleIds.clear();
       }
-      if (shown && !dirty) loadFilters();
+      if (shown && !dirty) loadFilters(undefined, hasEdits);
     });
   });
 
@@ -140,7 +141,7 @@
       if (document.visibilityState !== 'visible' || !visible || dirty || editing) return;
       if (Date.now() - lastRefresh < 2000) return;
       lastRefresh = Date.now();
-      loadFilters();
+      loadFilters(undefined, hasEdits);
     };
     window.addEventListener('focus', refreshIfShown);
     document.addEventListener('visibilitychange', refreshIfShown);
@@ -386,6 +387,7 @@
             <li class="flex items-start gap-3 p-3">
               <Checkbox
                 checked={rule.enabled}
+                disabled={$filtersSaving}
                 onCheckedChange={(v) => toggleRule(index, Boolean(v))}
                 aria-label={$t('ui.cards.filters.enableRule', { name: rule.name })}
               />
@@ -402,7 +404,7 @@
                   variant="ghost"
                   size="icon"
                   class="h-8 w-8"
-                  disabled={index === 0}
+                  disabled={index === 0 || $filtersSaving}
                   aria-label={$t('ui.cards.filters.moveUp')}
                   onclick={() => moveRule(index, -1)}
                   data-tooltip={$t('ui.cards.filters.moveUp')}
@@ -413,7 +415,7 @@
                   variant="ghost"
                   size="icon"
                   class="h-8 w-8"
-                  disabled={index === rules.length - 1}
+                  disabled={index === rules.length - 1 || $filtersSaving}
                   aria-label={$t('ui.cards.filters.moveDown')}
                   onclick={() => moveRule(index, 1)}
                   data-tooltip={$t('ui.cards.filters.moveDown')}
@@ -424,6 +426,7 @@
                   variant="ghost"
                   size="icon"
                   class="h-8 w-8"
+                  disabled={$filtersSaving}
                   aria-label={$t('ui.cards.filters.editFilter')}
                   onclick={() => openEdit(rule, index)}
                   data-tooltip={$t('ui.cards.filters.editFilter')}
@@ -434,6 +437,7 @@
                   variant="ghost"
                   size="icon"
                   class="h-8 w-8"
+                  disabled={$filtersSaving}
                   aria-label={$t('ui.cards.filters.deleteFilter')}
                   onclick={() => removeRule(index)}
                   data-tooltip={$t('ui.cards.filters.deleteFilter')}
@@ -450,7 +454,13 @@
       {/if}
 
       <div class="flex flex-wrap items-center gap-2">
-        <Button variant="outline" onclick={openNew} disabled={$managedScriptUnreadable}>
+        <Button
+          variant="outline"
+          onclick={openNew}
+          disabled={$managedScriptUnreadable ||
+            $filtersSaving ||
+            ($filtersLoading && !rules.length)}
+        >
           <Plus class="mr-2 h-4 w-4" />
           {$t('ui.cards.filters.addFilter')}
         </Button>

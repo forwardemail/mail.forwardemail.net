@@ -35,6 +35,7 @@ private const val EVENT_TEMPORARY_UNAVAILABLE = "temporary-unavailable"
 private const val EVENT_NOTIFICATION_TAPPED = "notification-tapped"
 private const val NOTIFICATION_CHANNEL = "new-mail"
 private const val DEFAULT_INSTANCE = "forward-email"
+private const val PREVIEW_NONE = "none"
 
 // Set on the launch intent of the notifications this plugin draws.
 private const val EXTRA_NOTIFICATION_TAP = "net.forwardemail.NOTIFICATION_TAP"
@@ -42,7 +43,10 @@ private const val EXTRA_NOTIFICATION_TAP = "net.forwardemail.NOTIFICATION_TAP"
 private const val EXTRA_FCM_MESSAGE_ID = "google.message_id"
 // The payload fields that say what a notification is about (the server's
 // buildPayload in forwardemail.net helpers/send-push-notification.js).
-private val TAP_FIELDS = arrayOf("event", "alias_id", "message_id", "mailbox", "notificationId")
+// Mail in temporary storage has no message_id; the page finds it by its
+// subject and sender.
+private val TAP_FIELDS =
+  arrayOf("event", "alias_id", "message_id", "mailbox", "notificationId", "subject", "sender")
 
 /**
  * Notification taps waiting for the page.
@@ -114,6 +118,11 @@ class RegistrationArgs {
 @InvokeArg
 class UnregisterArgs {
   var instance: String = DEFAULT_INSTANCE
+}
+
+@InvokeArg
+class PreviewArgs {
+  var level: String = PREVIEW_NONE
 }
 
 @TauriPlugin
@@ -236,6 +245,14 @@ class UnifiedPushPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve()
   }
 
+  /** Settings > Privacy & Security: what an alert drawn here may show. */
+  @Command
+  fun setPreview(invoke: Invoke) {
+    val args = invoke.parseArgs(PreviewArgs::class.java)
+    UnifiedPushStore.savePreviewLevel(activity.applicationContext, args.level)
+    invoke.resolve()
+  }
+
   private fun validRegistrationArgs(args: RegistrationArgs, invoke: Invoke): Boolean {
     if (args.vapidPublicKey.isBlank()) {
       invoke.reject("unifiedpush_vapid_public_key_required")
@@ -329,7 +346,11 @@ class ForwardEmailPushService : PushService() {
 
     val deliveredToForeground = UnifiedPushPlugin.instance?.emitMessage(instance, payload) == true
     if (!deliveredToForeground) {
-      val displayed = !UnifiedPushPlugin.isForeground && showNotification(payload)
+      // The server marks events that only refresh data (read, moved, deleted)
+      // as silent. They are queued for the page and never shown.
+      val displayed = !UnifiedPushPlugin.isForeground &&
+        !payload.optBoolean("silent") &&
+        showNotification(payload)
       UnifiedPushStore.enqueueMessage(this, instance, payload, displayed)
     }
   }
@@ -384,8 +405,16 @@ class ForwardEmailPushService : PushService() {
       )
     }
 
-    val title = payload.optString("title").take(128).ifBlank { "Forward Email" }
-    val body = payload.optString("body").take(512).ifBlank { "You have new mail" }
+    // The title is the sender; the body is the subject, then a preview line.
+    val level = UnifiedPushStore.getPreviewLevel(this)
+    val sender = if (level == PREVIEW_NONE) "" else payload.optString("title")
+    val text = when (level) {
+      "full" -> payload.optString("body")
+      "sender_subject" -> payload.optString("body").substringBefore('\n')
+      else -> ""
+    }
+    val title = sender.take(128).ifBlank { "Forward Email" }
+    val body = text.take(512).ifBlank { "You have new mail" }
     val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       Notification.Builder(this, NOTIFICATION_CHANNEL)
     } else {
@@ -415,7 +444,21 @@ private object UnifiedPushStore {
   private const val PREFS = "forward_email_unified_push"
   private const val KEY_SUBSCRIPTION = "subscription"
   private const val KEY_MESSAGES = "queued_messages"
+  private const val KEY_PREVIEW = "preview_level"
   private const val MAX_MESSAGES = 50
+
+  fun savePreviewLevel(context: Context, level: String) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      .edit()
+      .putString(KEY_PREVIEW, level)
+      .apply()
+  }
+
+  /** The most private level until the page has said which one applies. */
+  fun getPreviewLevel(context: Context): String {
+    return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      .getString(KEY_PREVIEW, null) ?: PREVIEW_NONE
+  }
 
   fun saveSubscription(context: Context, instance: String, endpoint: PushEndpoint): JSONObject {
     val subscription = JSONObject().apply {

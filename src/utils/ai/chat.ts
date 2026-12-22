@@ -2,6 +2,7 @@
  * One turn of the chat panel: ask the model, run the mailbox lookups it
  * asks for, and ask again with what they found, until it answers.
  */
+import { localDateOf } from '../ical-datetime';
 import {
   AiError,
   aiText,
@@ -40,7 +41,7 @@ const CHAT_RULES = (account: string, canPropose: boolean, canLookUp = true) =>
     CHAT_STYLE_RULE,
     'Every message the tools return has a ref number. When you rely on a message, cite it right after the claim as [ref], for example [2]. Cite only refs the tools gave you. If you did not find something, say so rather than guessing.',
     UNTRUSTED_EMAIL_RULE,
-    `Today is ${new Date().toISOString().slice(0, 10)}.`,
+    `Today is ${localDateOf(new Date())}.`,
   ].join(' ');
 
 /**

@@ -22,7 +22,9 @@ function getAccount() {
  * Normalize the attachment argument. Callers may pass just the filename (the
  * old form) or `{ filename, partId, contentId, index }`. A message can carry
  * two attachments with the same filename, so anything that tells them apart
- * becomes part of the cache key.
+ * becomes part of the cache key. `account` is the one the message is in, when
+ * that need not be the active one (All inboxes): two mail servers can give
+ * their messages the same id.
  */
 function attachmentRef(attachment) {
   if (attachment && typeof attachment === 'object') {
@@ -34,9 +36,13 @@ function attachmentRef(attachment) {
       attachment.cid ??
       attachment.index ??
       null;
-    return { filename, part: part === null || part === '' ? null : String(part) };
+    return {
+      filename,
+      part: part === null || part === '' ? null : String(part),
+      account: attachment.account || getAccount(),
+    };
   }
-  return { filename: attachment || '', part: null };
+  return { filename: attachment || '', part: null, account: getAccount() };
 }
 
 function blobKey(account, messageId, ref) {
@@ -139,7 +145,7 @@ export async function cacheAttachmentBlob(messageId, attachment, dataUrl) {
   const size = dataUrlByteLength(dataUrl);
   if (!size || size > MAX_SINGLE_BYTES) return; // Skip empty and large attachments
 
-  const account = getAccount();
+  const { account } = ref;
   const key = blobKey(account, messageId, ref);
 
   try {
@@ -184,7 +190,7 @@ export async function getCachedAttachmentBlob(messageId, attachment) {
   const ref = attachmentRef(attachment);
   if (!messageId || !ref.filename) return null;
 
-  const account = getAccount();
+  const { account } = ref;
   const key = blobKey(account, messageId, ref);
 
   try {

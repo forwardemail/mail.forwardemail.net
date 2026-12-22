@@ -220,7 +220,12 @@ const decodeBEncoded = (input, charset) => {
 export function decodeMimeHeader(value = '') {
   if (!value || typeof value !== 'string') return value || '';
   const encodedWord = /=\?([^?]+)\?([bBqQ])\?([^?]*)\?=/g;
-  return value.replace(encodedWord, (match, charset, encoding, text) => {
+  // The space between two encoded words is not part of the text (RFC 2047 6.2).
+  const joined = value.replace(
+    /(=\?[^?]+\?[bBqQ]\?[^?]*\?=)\s+(?==\?[^?]+\?[bBqQ]\?[^?]*\?=)/g,
+    '$1',
+  );
+  return joined.replace(encodedWord, (match, charset, encoding, text) => {
     // Empty payload (`=?utf-8?B??=`) — would silently collapse the whole
     // encoded-word to '' and erase the header. Surface the raw token so the
     // caller at least sees *something* and we have telemetry, rather than

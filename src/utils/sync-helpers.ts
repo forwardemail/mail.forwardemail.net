@@ -24,15 +24,18 @@ type RawMessage = Record<string, unknown> & {
 /**
  * Strip HTML tags, style/script blocks, and HTML entities from a string,
  * then collapse whitespace and truncate to produce a clean plaintext snippet.
+ * Any sender can write what this reads, so no pattern may scan to the end of
+ * the text again from every "<": a tag stops at the next "<", and a style or
+ * script block that never closes runs to the end once.
  */
 function stripHtmlToPlaintext(html: string, maxLen = 160): string {
   if (!html) return '';
   const cleaned = String(html)
-    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[^<>]*>[\s\S]*?(?:<\/style>|$)/gi, ' ')
+    .replace(/<script[^<>]*>[\s\S]*?(?:<\/script>|$)/gi, ' ')
     .replace(/<br\s*\/?>/gi, ' ')
-    .replace(/<\/?(p|div|li|tr|td|th|h[1-6]|blockquote|pre)[^>]*>/gi, ' ')
-    .replace(/<[^>]+>/g, '')
+    .replace(/<\/?(p|div|li|tr|td|th|h[1-6]|blockquote|pre)[^<>]*>/gi, ' ')
+    .replace(/<[^<>]+>/g, '')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')

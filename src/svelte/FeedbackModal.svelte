@@ -77,10 +77,12 @@
   });
 
   // Lazy-load native logs only when the user opts in (and only on Tauri).
+  // A failed read is tried again when the box is ticked again.
   $effect(() => {
-    if (consentNativeLogs && isTauri && !nativeLogs && !nativeLogsLoading) {
-      nativeLogsLoading = true;
+    if (!consentNativeLogs) {
       nativeLogsError = '';
+    } else if (isTauri && !nativeLogs && !nativeLogsLoading && !nativeLogsError) {
+      nativeLogsLoading = true;
       readRecentLogs(65536)
         .then((tail: string) => {
           nativeLogs = tail || '(log file is empty)';
@@ -228,8 +230,11 @@
     }
   }
 
-  function downloadDiagnostics() {
-    downloadFile(previewJson, `webmail-feedback-${correlationId}.json`, 'application/json');
+  async function downloadDiagnostics() {
+    const filename = `webmail-feedback-${correlationId}.json`;
+    if ((await downloadFile(previewJson, filename, 'application/json')) === false) {
+      submitError = i18n.t('ui.messages.mailService.saveFailed', { filename });
+    }
   }
 
   const feedbackTypeOptions: { value: FeedbackType; label: string }[] = $derived([

@@ -60,17 +60,17 @@ vi.mock('../../src/utils/unified-push.js', () => ({
   unregisterUnifiedPush: vi.fn(() => Promise.resolve()),
 }));
 
+vi.mock('@tauri-apps/api/core', () => ({
+  addPluginListener: vi.fn(async (plugin, event, callback) => {
+    callbacks[`${plugin}|${event}`] = callback;
+    return listenerCleanup;
+  }),
+  invoke: vi.fn(async () => null),
+}));
+
 vi.mock('tauri-plugin-remote-push-api', () => ({
   getToken: vi.fn(() => Promise.resolve('fcm-device-token-1234567890')),
   requestPermission: vi.fn(() => Promise.resolve({ granted: true })),
-  onTokenRefresh: vi.fn(async (callback) => {
-    callbacks.tokenRefresh = callback;
-    return listenerCleanup;
-  }),
-  onNotificationReceived: vi.fn(async (callback) => {
-    callbacks.received = callback;
-    return listenerCleanup;
-  }),
 }));
 
 describe('native push tap normalization', () => {
@@ -88,9 +88,9 @@ describe('native push tap normalization', () => {
     vi.restoreAllMocks();
   });
 
-  it('marks system-displayed only when the FCM message carried a notification block', async () => {
+  it('never marks a message Firebase handed to the app as drawn by the system', async () => {
     await expect(initPushNotifications()).resolves.toBe(true);
-    expect(callbacks.received).toBeTypeOf('function');
+    expect(callbacks['remote-push|notification-received']).toBeTypeOf('function');
     // Taps are not taken from the FCM plugin: they arrive on the launch
     // intent and are read by initPushTapHandling (push-tap-handling.test.js).
     expect(callbacks.tapped).toBeUndefined();
@@ -104,20 +104,15 @@ describe('native push tap normalization', () => {
       notificationId: '123e4567-e89b-12d3-a456-426614174200',
       mailbox: 'INBOX',
     };
-    // Alert push: the OS drew this one, the client must not draw again.
-    callbacks.received({ data, notification: { title: 'John', body: 'Hi' } });
+    // Alert push in the foreground: Firebase leaves it to the app to show.
+    callbacks['remote-push|notification-received']({
+      data,
+      notification: { title: 'John', body: 'Hi' },
+    });
     // Data-only push: nothing was drawn, the client stays free to draw.
-    callbacks.received({ data });
+    callbacks['remote-push|notification-received']({ data });
 
     globalThis.removeEventListener('fe:push-notification', listener);
-    expect(delivered).toEqual([
-      {
-        ...data,
-        displayedBySystem: true,
-      },
-      {
-        ...data,
-      },
-    ]);
+    expect(delivered).toEqual([{ ...data }, { ...data }]);
   });
 });

@@ -32,6 +32,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::pick_distributor,
             commands::drain_messages,
             commands::take_pending_taps,
+            commands::set_preview,
             commands::unregister
         ])
         .setup(|app, api| {

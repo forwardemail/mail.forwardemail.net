@@ -16,10 +16,10 @@
 
   let { value = $bindable(''), onChange, id, placeholder, disabled = false }: Props = $props();
 
-  // Source the full IANA list when the runtime supports it. Fall back to a
-  // hand-curated short list for older browsers / web views so the dropdown
-  // is never empty.
-  const FALLBACK_ZONES = [
+  // Source the full IANA list when the runtime supports it, with these added:
+  // Chromium lists some zones by their old name only (Asia/Calcutta) and has
+  // no UTC. Older browsers / web views get just this list.
+  const COMMON_ZONES = [
     'UTC',
     'America/New_York',
     'America/Chicago',
@@ -31,6 +31,7 @@
     'America/Vancouver',
     'America/Mexico_City',
     'America/Sao_Paulo',
+    'America/Argentina/Buenos_Aires',
     'Europe/London',
     'Europe/Paris',
     'Europe/Berlin',
@@ -38,13 +39,16 @@
     'Europe/Rome',
     'Europe/Amsterdam',
     'Europe/Stockholm',
+    'Europe/Kyiv',
     'Europe/Moscow',
     'Africa/Cairo',
     'Africa/Johannesburg',
     'Asia/Dubai',
     'Asia/Karachi',
     'Asia/Kolkata',
+    'Asia/Kathmandu',
     'Asia/Bangkok',
+    'Asia/Ho_Chi_Minh',
     'Asia/Singapore',
     'Asia/Hong_Kong',
     'Asia/Shanghai',
@@ -60,12 +64,14 @@
       const intlAny = Intl as unknown as { supportedValuesOf?: (k: string) => string[] };
       if (typeof intlAny.supportedValuesOf === 'function') {
         const zones = intlAny.supportedValuesOf('timeZone');
-        if (Array.isArray(zones) && zones.length > 0) return zones;
+        if (Array.isArray(zones) && zones.length > 0) {
+          return [...new Set([...zones, ...COMMON_ZONES])].sort();
+        }
       }
     } catch {
       // ignore — use fallback
     }
-    return FALLBACK_ZONES;
+    return COMMON_ZONES;
   })();
 
   let open = $state(false);

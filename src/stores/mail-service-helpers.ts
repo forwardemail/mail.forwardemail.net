@@ -236,6 +236,8 @@ export function sanitizeAttachments(list: unknown[]): Attachment[] {
           a.type ||
           'application/octet-stream') as string,
         needsDownload: (a.needsDownload || false) as boolean,
+        // Where a part left on the server is fetched from (downloadAttachment)
+        ...(a.partId ? { partId: a.partId, partEncoding: a.partEncoding } : {}),
       } as Attachment;
     })
     .filter((a) => a.name);

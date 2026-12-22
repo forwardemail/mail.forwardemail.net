@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "Gỡ các khóa PGP đã lưu?",
         "clearConfirmDescription": "Mọi khóa PGP và cụm mật khẩu đã lưu trên thiết bị này cho tài khoản này sẽ bị gỡ, cùng với các bản đã giải mã của thư mã hóa. Hãy giữ một bản sao của khóa nào bạn còn cần. Bạn vẫn đăng nhập.",
         "removeKeys": "Gỡ khóa",
-        "keyRemoved": "Đã gỡ khóa mã hóa."
+        "keyRemoved": "Đã gỡ khóa mã hóa.",
+        "removeConfirm": "Khóa PGP \"{name}\" và cụm mật khẩu của nó sẽ bị gỡ khỏi thiết bị này, cùng với các bản đã giải mã của thư mã hóa. Nếu bạn không có bản sao của khóa, thư được mã hóa cho khóa này sẽ không bao giờ đọc lại được."
       },
       "markRead": {
         "immediately": "Ngay lập tức",
@@ -1391,7 +1392,8 @@
         "updatedOne": "Đã cập nhật {count} sự kiện",
         "importFailed": "Không nhập được lịch: {error}",
         "inviteQueuedOne": "Đã đưa lời mời cho {count} người tham dự vào hàng đợi.",
-        "invitesQueuedMany": "Đã đưa lời mời cho {count} người tham dự vào hàng đợi."
+        "invitesQueuedMany": "Đã đưa lời mời cho {count} người tham dự vào hàng đợi.",
+        "importedSome": "Sự kiện đã nhập: {count}. Không nhập được: {failed}."
       },
       "a11y": {
         "newEventDialog": "Đã mở hộp thoại sự kiện mới",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "Không tìm thấy thư mục Thư rác",
           "movedMessages": "Đã chuyển {count} thư",
           "loadTimeout": "Tải thư quá thời gian. Vui lòng thử lại.",
-          "loadMessageFailed": "Không thể tải thư"
+          "loadMessageFailed": "Không thể tải thư",
+          "deleteInTrash": "Thư đã nằm trong thùng rác sẽ bị xóa vĩnh viễn. Không thể hoàn tác thao tác này."
         },
         "spam": {
           "reportedOneMoved": "Đã báo cáo đến {address} và chuyển đến {folder}",
@@ -2964,7 +2967,8 @@
           "imageMany": "{count} hình ảnh",
           "and": "{first} và {second}",
           "blocked": "Đã chặn {what}"
-        }
+        },
+        "dropToMove": "Thả để chuyển vào đây"
       },
       "outbox": {
         "error": "Lỗi: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "Không mở được vị trí lưu cho \"{filename}\". Vui lòng thử lại.",
         "unlock": "Mở khóa",
         "unlockYubiKeyDescription": "Nhập mã PIN của YubiKey hoặc thẻ thông minh để giải mã thư này. Sau đó hãy chạm vào khóa nếu nó nhấp nháy.",
-        "unlockYubiKeyTitle": "Mở khóa YubiKey của bạn"
+        "unlockYubiKeyTitle": "Mở khóa YubiKey của bạn",
+        "downloadFailed": "Không tải xuống được \"{filename}\". Hãy kiểm tra kết nối rồi thử lại."
       },
       "mailTransfer": {
         "accountNotReady": "Tài khoản này chưa sẵn sàng.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "Không thể mở thư gốc",
         "missingIdReadStatus": "Không thể cập nhật trạng thái đã đọc: thiếu ID thư trên máy chủ.",
         "missingIdStar": "Không thể cập nhật dấu sao: thiếu ID thư trên máy chủ.",
-        "missingIdLabels": "Không thể cập nhật nhãn: thiếu ID thư trên máy chủ."
+        "missingIdLabels": "Không thể cập nhật nhãn: thiếu ID thư trên máy chủ.",
+        "forwardAttachmentsMissing": "Không tải được các tệp đính kèm gốc. Hãy đính kèm lại trước khi gửi"
       },
       "mailboxStore": {
         "aMessage": "một thư",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "Thư này chưa được lưu trên thiết bị này nên không thể tóm tắt.",
           "noSummary": "Mô hình không trả về bản tóm tắt. Hãy thử lại hoặc thử mô hình khác.",
           "noSearch": "Mô hình không tạo được truy vấn tìm kiếm cho yêu cầu đó. Hãy thử từ khác.",
-          "writeFirst": "Hãy viết một phần thư trước."
+          "writeFirst": "Hãy viết một phần thư trước.",
+          "noChat": "{host} không hỗ trợ trả lời trò chuyện với cấu hình hiện tại ({status}).{detail}",
+          "limitBeforeText": "Mô hình đã đạt giới hạn câu trả lời trước khi viết được gì. Hãy tăng \"Độ dài câu trả lời tối đa\" trong Cài đặt > Trợ lý AI, hoặc để trống."
         },
         "chat": {
           "noTools": "Mô hình này không dùng được công cụ nên tôi không thể xem hộp thư. Hãy chọn mô hình hỗ trợ công cụ trong Cài đặt > Trợ lý AI.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(không có tiêu đề)"
         },
         "compose": {
-          "insertedInstead": "Bạn đã sửa đoạn văn bản đó trong lúc trợ lý đang viết, nên bản của trợ lý được thêm vào thay vì thay thế bản của bạn"
+          "insertedInstead": "Bạn đã sửa đoạn văn bản đó trong lúc trợ lý đang viết, nên bản của trợ lý được thêm vào thay vì thay thế bản của bạn",
+          "cutOff": "Mô hình đã đạt giới hạn câu trả lời nên thiếu phần cuối. Hãy chọn đoạn ngắn hơn, hoặc tăng \"Độ dài câu trả lời tối đa\" trong Cài đặt > Trợ lý AI.",
+          "linkLost": "Văn bản mới đã bỏ mất một liên kết của bạn. Hoàn tác để lấy lại",
+          "done": {
+            "improve": "Đã cải thiện",
+            "shorten": "Đã rút gọn",
+            "expand": "Đã mở rộng",
+            "fix": "Đã sửa",
+            "rewrite": "Đã viết lại",
+            "friendly": "Đã làm thân thiện hơn",
+            "formal": "Đã làm trang trọng hơn",
+            "direct": "Đã làm thẳng thắn hơn",
+            "confident": "Đã làm tự tin hơn",
+            "translate": "Đã dịch sang {language}",
+            "reply": "Trả lời",
+            "draft": "Bản nháp"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "Cần có tên.",
-        "invalid": "Dùng chữ cái, chữ số, _, - hoặc .; bắt đầu bằng chữ cái, chữ số hoặc $. Không có khoảng trắng hay dấu câu."
+        "invalid": "Dùng chữ cái, chữ số, _, - hoặc .; bắt đầu bằng chữ cái, chữ số hoặc $. Không có khoảng trắng hay dấu câu.",
+        "reserved": "Các hệ thống thư dùng tên này. Hãy chọn tên khác."
       },
       "mailtoHandler": {
         "noResponse": "Không có phản hồi từ trình xử lý gốc",
@@ -4062,7 +4087,9 @@
         "completedOn": "Hoàn thành {date}",
         "addedOn": "Đã thêm {date}",
         "deleted": "Đã xóa công việc.",
-        "emailNotOnDevice": "Thư đó không có trên thiết bị này. Hãy tìm trong hộp thư."
+        "emailNotOnDevice": "Thư đó không có trên thiết bị này. Hãy tìm trong hộp thư.",
+        "deleteTitle": "Xóa công việc?",
+        "deleteBody": "Công việc này sẽ bị xóa vĩnh viễn. Không thể hoàn tác."
       },
       "add": {
         "task": "Công việc",
@@ -4220,7 +4247,8 @@
       "engineMissing": "Bộ máy thư chưa được cài đặt. Thoát rồi chạy: forwardemail engine",
       "engineStopped": "Bộ máy thư đã dừng. Hãy thử lại.",
       "allowLocal": "{server} nằm trên máy tính này hoặc trong mạng của bạn. Kết nối tới đó?",
-      "sessionOnly": "Máy tính này không có chuỗi khóa để niêm phong mật khẩu, nên tài khoản này chỉ duy trì đăng nhập cho đến khi bạn thoát. Bật Khóa ứng dụng để giữ lại."
+      "sessionOnly": "Máy tính này không có chuỗi khóa để niêm phong mật khẩu, nên tài khoản này chỉ duy trì đăng nhập cho đến khi bạn thoát. Bật Khóa ứng dụng để giữ lại.",
+      "quitUnsent": "Có một thư chưa được gửi và sẽ bị mất. Vẫn thoát?"
     },
     "unified2": {
       "labelNotInAccount": "Chưa gắn nhãn: {count} trong các tài khoản không có nhãn “{label}”."

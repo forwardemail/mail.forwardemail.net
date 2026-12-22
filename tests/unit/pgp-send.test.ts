@@ -151,9 +151,11 @@ describe('buildEncryptedPayload', () => {
 
     await buildEncryptedPayload(base);
 
-    const [{ recipientKeys }] = hoisted.requestPgpEncryption.mock.calls[0] as [
-      { recipientKeys: string[] },
+    const [{ recipientKeys, from }] = hoisted.requestPgpEncryption.mock.calls[0] as [
+      { recipientKeys: string[]; from: string },
     ];
+    // (the address picks the key to sign with)
+    expect(from).toBe('me@example.com');
     expect(recipientKeys).toHaveLength(2);
     expect(recipientKeys.some((k) => k.includes('mine'))).toBe(true);
   });

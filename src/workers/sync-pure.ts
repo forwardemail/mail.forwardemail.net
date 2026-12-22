@@ -124,7 +124,8 @@ export function hasMeaningfulDraft(draft: DraftLike): boolean {
     (draft.cc && draft.cc.length > 0) ||
     (draft.bcc && draft.bcc.length > 0) ||
     (draft.subject && draft.subject.trim()) ||
-    (draft.body && draft.body.trim())
+    (draft.body && draft.body.trim()) ||
+    (draft.attachments && draft.attachments.length > 0)
   );
 }
 
@@ -378,6 +379,25 @@ export function isPgpLockedStatus(status: CachedBodyStatus | null | undefined): 
 }
 
 /**
+ * A message with attachments and no text (a scan sent from a printer): its
+ * empty body is all there is to download.
+ */
+function isAttachmentOnlyBody(status: CachedBodyStatus | null | undefined): boolean {
+  return Boolean(
+    status &&
+    !status.hasBody &&
+    !status.pgpLocked &&
+    status.attachmentsResolved &&
+    status.attachmentCount,
+  );
+}
+
+/** Whether a cached or downloaded body can be shown without asking again. */
+export function hasReadableBody(record: CachedBodyLike | null | undefined): boolean {
+  return Boolean(record?.body) || isAttachmentOnlyBody(cachedBodyStatus(record));
+}
+
+/**
  * Determine which messages still need their body fetched.
  * A body is re-fetched if:
  *   - not cached,
@@ -396,6 +416,7 @@ export function worklistFromHeaders<H extends HeaderLike>(
   headers.slice(0, limit).forEach((msg, idx) => {
     const entry = bodies[idx];
     const status = isBodyStatus(entry) ? entry : cachedBodyStatus(entry as CachedBodyLike);
+    if (isAttachmentOnlyBody(status)) return;
     if (!status?.hasBody || status.bodyIsPgp) {
       worklist.push(msg);
       return;
@@ -579,13 +600,18 @@ export function metadataPassDone({
   limit,
   inserted,
   updated,
+  changesOnly = false,
 }: {
   filtered: boolean;
   rows: number;
   limit: number;
   inserted: number;
   updated: number;
+  changesOnly?: boolean;
 }): boolean {
+  // An IMAP page of changes is cut from the list of changed UIDs, and comes
+  // back short when one of them was expunged since. Only an empty one ends it.
+  if (changesOnly) return rows === 0;
   if (filtered) return rows < limit;
   return inserted === 0 && updated === 0;
 }

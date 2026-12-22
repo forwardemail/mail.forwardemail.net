@@ -22,7 +22,7 @@
 import { htmlToPlainText } from '../sanitize.js';
 import { getConversationId, normalizeSubject } from '../threading';
 import { aiText, type AiTool, type AiToolCall } from './client';
-import { clip } from './prompts';
+import { fence } from './prompts';
 
 type Row = Record<string, unknown>;
 
@@ -104,9 +104,6 @@ export function createSourceBook(first = 1) {
 
 export type SourceBook = ReturnType<typeof createSourceBook>;
 
-const fenced = (content: string, max: number) =>
-  `<email>\n${clip(content, max).replace(/<\/?email>/gi, '')}\n</email>`;
-
 /** A message's text, or why there is none to give. */
 function readable(row: Row, body: Row | null | undefined, max: number): string {
   const raw = String(body?.body || body?.textContent || '');
@@ -115,7 +112,7 @@ function readable(row: Row, body: Row | null | undefined, max: number): string {
   }
   const content = htmlToPlainText(raw).trim() || text(row.snippet, 500);
   return content
-    ? fenced(content, max)
+    ? fence('email', content, max)
     : '[The text of this message is not stored on this device yet.]';
 }
 

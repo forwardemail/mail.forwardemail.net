@@ -6,9 +6,12 @@ const bridge = vi.hoisted(() => ({ permission: 'granted' }));
 const store = vi.hoisted(() => new Map());
 const lock = vi.hoisted(() => ({ enabled: false, locked: false }));
 const shared = vi.hoisted(() => []);
+const phone = vi.hoisted(() => ({ is: false, levels: [] }));
 
 vi.mock('../../src/utils/platform.js', () => ({
-  isTauriMobile: false,
+  get isTauriMobile() {
+    return phone.is;
+  },
   isTauriMacOS: false,
   isTauri: false,
 }));
@@ -42,6 +45,10 @@ vi.mock('../../src/utils/crypto-store.js', () => ({
 vi.mock('../../src/utils/web-push.js', () => ({
   sharePushPreviewWithServiceWorker: vi.fn((preview) => shared.push(preview)),
 }));
+vi.mock('../../src/utils/unified-push.js', () => ({
+  setUnifiedPushPreview: vi.fn(async (level) => phone.levels.push(level)),
+}));
+vi.mock('../../src/backends/mail-background', () => ({ syncBackgroundAccounts: vi.fn() }));
 vi.mock('../../src/utils/push-notifications.js', () => ({ getPushProviderForAccount: () => null }));
 vi.mock('../../src/utils/notification-open.ts', () => ({
   openNotificationTarget: vi.fn(),
@@ -53,6 +60,7 @@ import {
   newMailWording,
   notificationPreviewLevel,
   setNotificationToasts,
+  shareNotificationPreview,
 } from '../../src/utils/notification-manager.js';
 import { notify } from '../../src/utils/notification-bridge.js';
 
@@ -118,6 +126,22 @@ describe('notification privacy levels', () => {
     lock.enabled = false;
     lock.locked = true;
     expect(notificationPreviewLevel()).toBe('sender');
+  });
+
+  it('tells the Android push plugin the level for alerts it draws itself', async () => {
+    store.clear();
+    store.set('notification_preview_unlocked', 'full');
+    phone.is = true;
+    phone.levels.length = 0;
+    lock.locked = false;
+    lock.enabled = false;
+    shareNotificationPreview();
+    await vi.waitFor(() => expect(phone.levels).toEqual(['full']));
+    // The app locks while it is away, so the locked choice applies.
+    lock.enabled = true;
+    shareNotificationPreview();
+    await vi.waitFor(() => expect(phone.levels).toEqual(['full', 'none']));
+    phone.is = false;
   });
 
   it('ignores a saved value it does not know', () => {

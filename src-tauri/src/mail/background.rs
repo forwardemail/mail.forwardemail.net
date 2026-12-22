@@ -569,29 +569,28 @@ async fn sign_in(account: &Watched, shared: &Shared) -> Result<Session, MailErro
     result
 }
 
-/// Look at the inbox on an open connection and remember how far it was read.
-async fn look_and_mark(
-    session: &mut Session,
-    account: &Watched,
-    preview: Preview,
-    shared: &Shared,
-) -> Result<(bool, Vec<Arrived>), MailError> {
-    let key = account.key();
-    let before = locked(shared).marks.get(&key).copied();
-    let (mark, arrived) = look(session, &account.email, before, preview).await?;
-    locked(shared).marks.insert(key, mark);
-    Ok((before != Some(mark), arrived))
-}
-
+/// Look at an account's inbox once, for no longer than `limit`. How far it
+/// was read is given back with the mail and not remembered here: remembered
+/// without the mail being told of, that mail would never be.
 async fn check_account(
     account: &Watched,
     preview: Preview,
     shared: &Shared,
-) -> Result<Vec<Arrived>, MailError> {
-    let mut session = sign_in(account, shared).await?;
-    let arrived = look_and_mark(&mut session, account, preview, shared).await;
-    let _ = tokio::time::timeout(Duration::from_secs(5), session.logout()).await;
-    arrived.map(|(_, arrived)| arrived)
+    limit: Duration,
+) -> Result<(Mark, Vec<Arrived>), MailError> {
+    let until = tokio::time::Instant::now() + limit;
+    let (mut session, looked) = tokio::time::timeout_at(until, async {
+        let mut session = sign_in(account, shared).await?;
+        let before = locked(shared).marks.get(&account.key()).copied();
+        let looked = look(&mut session, &account.email, before, preview).await;
+        Ok::<_, MailError>((session, looked))
+    })
+    .await
+    .map_err(|_| MailError::timeout("looking for new mail"))??;
+    // A slow goodbye does not take away what was found.
+    let goodbye = until.min(tokio::time::Instant::now() + Duration::from_secs(5));
+    let _ = tokio::time::timeout_at(goodbye, session.logout()).await;
+    looked
 }
 
 /// Forget what was kept for accounts that are no longer in the list.
@@ -627,11 +626,8 @@ async fn check(config: &Config, shared: &Shared, limit: Duration) -> Outcome {
     let looks = config.accounts.iter().map(|account| {
         let shared = shared.clone();
         async move {
-            let found =
-                tokio::time::timeout(limit, check_account(account, config.preview, &shared))
-                    .await
-                    .unwrap_or_else(|_| Err(MailError::timeout("looking for new mail")));
-            (account.email.clone(), found)
+            let found = check_account(account, config.preview, &shared, limit).await;
+            (account, found)
         }
     });
     let mut mail = Vec::new();
@@ -639,12 +635,13 @@ async fn check(config: &Config, shared: &Shared, limit: Duration) -> Outcome {
     let mut looked = 0;
     for (account, found) in futures_util::future::join_all(looks).await {
         match found {
-            Ok(arrived) => {
+            Ok((mark, arrived)) => {
                 looked += 1;
+                locked(shared).marks.insert(account.key(), mark);
                 mail.extend(arrived);
             }
             Err(err) => failed.push(Failed {
-                account,
+                account: account.email.clone(),
                 kind: err.kind,
             }),
         }
@@ -681,7 +678,11 @@ async fn watch_connected(
     let mut session = sign_in(account, shared).await?;
     let idle = imap::has_capability(&mut session, "IDLE").await?;
     loop {
-        let (moved, arrived) = look_and_mark(&mut session, account, preview, shared).await?;
+        let key = account.key();
+        let before = locked(shared).marks.get(&key).copied();
+        let (mark, arrived) = look(&mut session, &account.email, before, preview).await?;
+        locked(shared).marks.insert(key, mark);
+        let moved = before != Some(mark);
         // A full round trip worked, so the next failure starts from a short wait.
         *retry = watch::FIRST_RETRY;
         if moved {
@@ -831,8 +832,9 @@ pub fn check_json(config: &str, state: &str, dir: &str, seconds: u64, run: u64) 
         let round = std::pin::pin!(check(&config, &shared, limit));
         match futures_util::future::select(round, std::pin::pin!(stopped(run))).await {
             futures_util::future::Either::Left((outcome, _)) => outcome,
-            // Cut short: nothing is announced, and what was learned on the
-            // way (a refused password) is still kept.
+            // Cut short: nothing is announced, so no inbox counts as read
+            // further than before, and what was learned on the way (a
+            // refused password) is still kept.
             futures_util::future::Either::Right(_) => Outcome {
                 state: locked(&shared).clone(),
                 mail: Vec::new(),

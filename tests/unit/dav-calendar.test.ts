@@ -399,6 +399,15 @@ describe('writing', () => {
     expect(created.summary).toBe('Party');
   });
 
+  it('names an event after the whole of a UID folded over two lines', async () => {
+    const uid = 'A'.repeat(112);
+    const created = (await calendarBackendFor(ADA)!.createEvent(
+      davId(WORK),
+      ics(`${uid.slice(0, 71)}\r\n ${uid.slice(71)}`, 'Outlook'),
+    )) as { id: string };
+    expect(hrefOfDavId(created.id)).toBe(`${WORK}${uid}.ics`);
+  });
+
   it('gives an event with an unusual UID a safe name of its own', async () => {
     const backend = calendarBackendFor(ADA)!;
     const created = (await backend.createEvent(davId(WORK), ics('a/../../b c', 'Odd'))) as {
@@ -623,5 +632,23 @@ describe('reading iCalendar text into the fields the screen uses', () => {
 
   it('gives back nothing for text that is not iCalendar', () => {
     expect(eventRecordFromIcal('not a calendar', `${WORK}x.ics`, WORK, null)).toBeNull();
+  });
+});
+
+describe('events other apps wrote', () => {
+  it('shows the other events when one has a date that cannot be read', async () => {
+    server.write(`${WORK}broken.ics`, ics('broken', 'Broken', 'DTSTART:20261105'));
+    const events = (await calendarBackendFor(ADA)!.listEvents(null)) as Array<{ uid: string }>;
+    expect(events.map((e) => e.uid).sort()).toEqual(['dentist', 'review', 'standup']);
+  });
+
+  it('ends an event that has a DURATION and no end', () => {
+    const text = ics('long', 'Long', 'DTSTART;TZID=Europe/Berlin:20261105T120000').replace(
+      'DTEND:20261105T130000Z',
+      'DURATION:PT1H30M',
+    );
+    const record = eventRecordFromIcal(text, `${WORK}long.ics`, WORK, null)!;
+    expect(record.start_date).toBe('2026-11-05T11:00:00.000Z');
+    expect(record.end_date).toBe('2026-11-05T12:30:00.000Z');
   });
 });

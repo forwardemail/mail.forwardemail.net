@@ -14,6 +14,7 @@
  * the same summary without asking again, and a new reply makes a new one.
  * Nothing of it is written to disk.
  */
+import { localDateOf } from '../ical-datetime';
 import {
   AiError,
   aiText,
@@ -35,7 +36,7 @@ export interface SummaryPoint {
 
 export interface SummaryNeed {
   text: string;
-  /** ISO date or date-time, or null when the conversation gives none. */
+  /** ISO date-time (midnight here for a day without a time), or null when there is none. */
   due: string | null;
 }
 
@@ -105,7 +106,9 @@ const str = (value: unknown, max: number) =>
 const validDue = (value: unknown): string | null => {
   const text = str(value, 40);
   if (!/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?/.test(text)) return null;
-  return Number.isNaN(new Date(text).getTime()) ? null : text;
+  if (Number.isNaN(new Date(text).getTime())) return null;
+  // A date alone would be read as midnight UTC, the day before in the Americas.
+  return text.length === 10 ? `${text}T00:00` : text;
 };
 
 /**
@@ -196,7 +199,7 @@ export async function summarizeThread(request: SummarizeRequest): Promise<Thread
   const system = systemMessage(RULES, request.systemPrompt);
   // The question comes after the conversation: a small model answers what it
   // read last, and otherwise repeats the instructions back.
-  const about = `The reader is ${request.account}. Today is ${new Date().toISOString().slice(0, 10)}.`;
+  const about = `The reader is ${request.account}. Today is ${localDateOf(new Date())}.`;
   const ask = `${about}\n${ASK}`;
   // A model with a small context window gets every message of the thread
   // cut to the same length, rather than the thread cut off before its end.

@@ -23,10 +23,15 @@ apps:
   forwardemail-mail:
     command: usr/bin/forwardemail-desktop
     desktop: usr/share/applications/Forward Email.desktop
+    # Display access (x11, wayland, opengl, desktop), GTK and WebKitGTK with
+    # its helper processes at the path they are looked up in.
+    extensions: [gnome]
     plugs:
       - home
       - network
       - network-status
+      # The device key that seals saved passwords and keys is in the keyring.
+      - password-manager-service
 
 parts:
   forwardemail-mail:
@@ -58,8 +63,6 @@ parts:
       - xz-utils
     stage-packages:
       - libayatana-appindicator3-1
-      - librsvg2-2
-      - libwebkit2gtk-4.1-0
       - xdg-utils
     override-build: |
       set -eux
@@ -73,7 +76,7 @@ parts:
       export PATH="$CARGO_HOME/bin:$PATH"
       curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 
-      # core24 apt ships Node 18, which is below the ">=20" engines floor in
+      # core24 apt ships Node 18, which is below the ">=22" engines floor in
       # package.json, and its nodejs package carries no corepack shim. Install
       # the same Node major the GitHub workflows pin and put it first on PATH.
       node_version=22.14.0

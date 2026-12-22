@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   request: vi.fn(),
   bulkPut: vi.fn((_rows: unknown) => Promise.resolve()),
   cached: new Map<string, Record<string, unknown>>(),
+  folders: [] as Array<Record<string, unknown>>,
   init: vi.fn((): Promise<unknown> => Promise.resolve()),
   health: vi.fn((): Promise<unknown> =>
     Promise.resolve({ healthy: true, needsRebuild: false, needsIncrementalSync: false }),
@@ -55,6 +56,7 @@ vi.mock('../../src/utils/db', () => ({
       bulkPut: (rows: unknown) => h.bulkPut(rows),
     },
     messageBodies: { bulkGet: () => Promise.resolve([]) },
+    folders: { where: () => ({ equals: () => ({ toArray: async () => h.folders }) }) },
   },
 }));
 vi.mock('../../src/utils/search-service', () => ({
@@ -240,5 +242,46 @@ describe('server search results', () => {
     const rows = h.bulkPut.mock.calls[0][0] as Row[];
     expect(rows.map((r) => r.id)).toEqual(['srv-2']);
     expect(rows[0]).toMatchObject({ account: 'me@x.test', folder: 'INBOX' });
+  });
+});
+
+describe('operators in a search', () => {
+  it('asks the server for each side of OR and joins the answers', async () => {
+    const store = await loadStore();
+    h.request.mockImplementation(async (_action: string, params: Row) =>
+      params.search === 'invoice'
+        ? [apiMessage('a', 'Invoice march'), apiMessage('c', 'Invoice and receipt')]
+        : [apiMessage('b', 'Receipt april'), apiMessage('c', 'Invoice and receipt')],
+    );
+
+    const either = await store.actions.search('invoice OR receipt', { folder: 'INBOX' });
+    expect(either.map((r) => r.id).sort()).toEqual(['a', 'b', 'c']);
+
+    const without = await store.actions.search('invoice NOT receipt', { folder: 'INBOX' });
+    expect(without.map((r) => r.id)).toEqual(['a']);
+  });
+
+  it('keeps a server hit whose word is only in the body', async () => {
+    const store = await loadStore();
+    h.request.mockResolvedValue([apiMessage('srv-1', 'Hello')]);
+    const rows = await store.actions.search('contract AND is:unread', { folder: 'INBOX' });
+    expect(rows.map((r) => r.id)).toEqual(['srv-1']);
+  });
+
+  it('drops a cached row the server says no longer matches', async () => {
+    const store = await loadStore();
+    h.workerSearch.mockResolvedValue({
+      results: [{ id: 'srv-1', folder: 'INBOX', subject: 'Invoice', is_unread: true }],
+    });
+    h.request.mockResolvedValue([apiMessage('srv-1', 'Invoice', { flags: ['\\Seen'] })]);
+    expect(await store.actions.search('invoice is:unread', { folder: 'INBOX' })).toEqual([]);
+  });
+
+  it('asks for a folder typed in another case by its real name', async () => {
+    const store = await loadStore();
+    h.folders = [{ path: 'INBOX' }, { path: 'Archive' }];
+    h.request.mockResolvedValue([]);
+    await store.actions.search('in:archive invoice', { folder: 'INBOX' });
+    expect(h.request.mock.calls[0][1]).toMatchObject({ folder: 'Archive', search: 'invoice' });
   });
 });

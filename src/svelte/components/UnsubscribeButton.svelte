@@ -22,7 +22,7 @@
     sendOneClickUnsubscribe,
   } from '../../utils/list-unsubscribe';
   import { openExternalUrl } from '../../utils/external-links.js';
-  import { Local } from '../../utils/storage';
+  import { activeAccount, isActiveAccount } from '../../utils/account-scope';
   import { i18n, t } from '../../utils/i18n';
 
   interface Props {
@@ -84,16 +84,21 @@
       }
 
       if (options.mail) {
-        const from = account || Local.get('email') || '';
+        const from = account || activeAccount();
         const { queueEmail } = await import('../../utils/outbox-service.js');
-        await queueEmail({
-          from,
-          to: [options.mail.to],
-          subject: options.mail.subject,
-          text: options.mail.body,
-          // Not something to keep in Sent
-          save_sent: false,
-        });
+        await queueEmail(
+          {
+            from,
+            to: [options.mail.to],
+            subject: options.mail.subject,
+            text: options.mail.body,
+            // Not something to keep in Sent
+            save_sent: false,
+          },
+          // In All inboxes the message may be another account's: it is sent
+          // through that account's server, with its login.
+          { sendAs: isActiveAccount(from) ? null : from },
+        );
         done = i18n.t('ui.mail.unsubscribe.requestSent');
         onToast?.(
           i18n.t('ui.mail.unsubscribe.requestSentTo', { target: options.mail.to }),

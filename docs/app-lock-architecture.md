@@ -35,7 +35,7 @@ flowchart TB
     end
 
     subgraph DataEncryption["Data Encryption"]
-        DEK["DEK (in memory only)"]
+        DEK["DEK (in memory, and in<br/>sessionStorage while unlocked)"]
         IDB["IndexedDB records"]
         LS["Sensitive localStorage<br/>(api_key, pgp_keys, etc.)"]
     end
@@ -49,17 +49,18 @@ flowchart TB
 
 ### Key Hierarchy
 
-| Layer           | Algorithm                      | Purpose                                              |
-| --------------- | ------------------------------ | ---------------------------------------------------- |
-| KEK (PIN)       | Argon2id (memory=64 MB, ops=3) | Derives key-encryption key from user PIN             |
-| KEK (Passkey)   | BLAKE2b-256                    | Derives key-encryption key from WebAuthn PRF output  |
-| DEK wrapping    | XSalsa20-Poly1305 (libsodium)  | Encrypts/decrypts the DEK with the KEK               |
-| Data encryption | XSalsa20-Poly1305 (libsodium)  | Encrypts IndexedDB values and sensitive localStorage |
+| Layer         | Algorithm                        | Purpose                                             |
+| ------------- | -------------------------------- | --------------------------------------------------- |
+| KEK (PIN)     | Argon2id (memory=256 MiB, ops=3) | Derives key-encryption key from user PIN            |
+| KEK (Passkey) | BLAKE2b-256                      | Derives key-encryption key from WebAuthn PRF output |
+| DEK wrapping  | XSalsa20-Poly1305 (libsodium)    | Encrypts/decrypts the DEK with the KEK              |
+| localStorage  | XSalsa20-Poly1305 (libsodium)    | Encrypts sensitive localStorage values with the DEK |
+| IndexedDB     | AES-256-GCM (WebCrypto)          | Encrypts records with a subkey derived from the DEK |
 
 ### Encrypted Value Format
 
-The app prefixes encrypted values with a magic header to distinguish them from
-plaintext, which allows safe handling during migrations:
+The app prefixes encrypted localStorage values with a magic header to
+distinguish them from plaintext, which allows safe handling during migrations:
 
 ```
 \x00ENC\x01 || nonce (24 bytes) || ciphertext
@@ -153,15 +154,18 @@ When the timer fires, it calls `crypto-store.lock()`, which:
 
 The lock screen implements progressive lockout after failed attempts:
 
-| Attempts | Lockout Duration             |
-| -------- | ---------------------------- |
-| 1–4      | None                         |
-| 5        | 30 seconds                   |
-| 6        | 1 minute                     |
-| 7        | 5 minutes                    |
-| 8        | 15 minutes                   |
-| 9        | 30 minutes                   |
-| 10+      | Permanent (restart required) |
+| Attempts | Lockout Duration |
+| -------- | ---------------- |
+| 1–2      | None             |
+| 3        | 30 seconds       |
+| 4        | 1 minute         |
+| 5        | 2 minutes        |
+| 6        | 5 minutes        |
+| 7        | 10 minutes       |
+| 8        | 30 minutes       |
+| 9+       | 1 hour           |
+
+It is never permanent, and nothing is wiped.
 
 Lockout state is persisted in `localStorage` to survive page refreshes.
 Both PIN and passkey failures count toward the same attempt counter.
@@ -221,9 +225,11 @@ back to PIN-only mode.
 
 ## Security Considerations
 
-- **DEK never persisted in plaintext**: Only the encrypted DEK is stored.
-  The plaintext DEK exists only in JavaScript memory while the app is unlocked.
-- **Argon2id parameters**: 64 MB memory, 3 iterations. High enough to resist
+- **DEK never written to localStorage in plaintext**: Only the encrypted DEK is
+  stored there. While the app is unlocked, the plaintext DEK is in JavaScript
+  memory and in the tab's `sessionStorage`, so a reload does not ask again. Both
+  copies are cleared on lock, and the tab's when it closes.
+- **Argon2id parameters**: 256 MiB memory, 3 iterations. High enough to resist
   brute-force on a stolen `localStorage` dump while remaining fast on modern
   devices (~200 ms).
 - **No server round-trip**: Lock/unlock is entirely client-side. A compromised

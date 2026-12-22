@@ -95,4 +95,21 @@ describe('mobile search screen', () => {
     expect(input.getAttribute('autocapitalize')).toBe('off');
     expect(input.getAttribute('spellcheck')).toBe('false');
   });
+
+  it('leaves Enter on a result to that result, and searches with Enter in the field', async () => {
+    const onSearch = vi.fn();
+    const onClose = vi.fn();
+    await show({ query: 'invoice', results: [invoice], onSearch, onClose });
+    const enter = () =>
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+
+    onSearch.mockClear();
+    const onResult = enter();
+    $('mobile-search-result')!.dispatchEvent(onResult);
+    expect(onResult.defaultPrevented).toBe(false);
+    expect(onSearch).not.toHaveBeenCalled();
+
+    document.querySelector('input')!.dispatchEvent(enter());
+    expect(onSearch).toHaveBeenCalledWith('invoice');
+  });
 });

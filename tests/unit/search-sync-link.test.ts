@@ -188,3 +188,19 @@ describe('sync-controller connectSearchWorker', () => {
     expect(connect).toHaveBeenCalledTimes(4);
   });
 });
+
+describe('sync progress after a database recovery', () => {
+  it('still reaches the page from the worker started next', async () => {
+    vi.resetModules();
+    vi.doUnmock('../../src/utils/sync-worker-client.js');
+    const client = await import('../../src/utils/sync-worker-client.js');
+    const onProgress = vi.fn();
+    client.onSyncProgress(onProgress);
+    await client.ensureSyncWorkerReady();
+    client.terminateSyncWorker();
+
+    const restarted = (await client.ensureSyncWorkerReady()) as unknown as FakeWorker;
+    restarted.onmessage?.({ data: { type: 'progress', folder: 'INBOX', total: 10 } });
+    expect(onProgress).toHaveBeenCalledTimes(1);
+  });
+});

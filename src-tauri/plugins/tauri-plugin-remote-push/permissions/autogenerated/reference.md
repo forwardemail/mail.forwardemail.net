@@ -6,6 +6,8 @@ Default permissions for the remote-push plugin
 
 - `allow-get-token`
 - `allow-request-permission`
+- `allow-register-listener`
+- `allow-remove-listener`
 
 ## Permission Table
 
@@ -63,6 +65,32 @@ Allows retrieving the push notification token
 <td>
 
 Allows requesting user permission for notifications
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`remote-push:allow-register-listener`
+
+</td>
+<td>
+
+Allows listening for push messages and token changes
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`remote-push:allow-remove-listener`
+
+</td>
+<td>
+
+Allows removing a push listener
 
 </td>
 </tr>

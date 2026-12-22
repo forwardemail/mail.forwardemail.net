@@ -11,6 +11,8 @@
  * signal: a meridiem (3pm) or a colon (14:30).
  */
 
+import { toDateKey } from './mini-month';
+
 export interface ParsedNaturalLanguage {
   title: string;
   date?: string;
@@ -19,8 +21,6 @@ export interface ParsedNaturalLanguage {
   endTime?: string;
   endMeridiem?: string;
 }
-
-const toISODate = (d: Date): string => d.toISOString().split('T')[0];
 
 export function parseNaturalLanguage(
   input: string,
@@ -36,26 +36,41 @@ export function parseNaturalLanguage(
   if (tomorrowMatch) {
     const tomorrow = new Date(now);
     tomorrow.setDate(tomorrow.getDate() + 1);
-    result.date = toISODate(tomorrow);
+    result.date = toDateKey(tomorrow);
     result.title = input.replace(/\btomorrow\b/i, '').trim();
   } else if (todayMatch) {
-    result.date = toISODate(now);
+    result.date = toDateKey(now);
     result.title = input.replace(/\btoday\b/i, '').trim();
   }
 
-  // Require a clear time signal. Two ordered alternatives, both capturing groups
+  // Require a clear time signal. Three ordered alternatives, all capturing groups
   // in the same order [full, h1, m1, mer1, h2, m2, mer2] so the destructuring
   // below is shared:
-  //   1. meridiem form — "3pm", "3:30 pm", "9am-10am" (am/pm REQUIRED on start)
-  //   2. colon form    — "14:30", "9:45-10:15"        (a colon, am/pm optional)
-  // A bare number with neither ("2025", "5") matches nothing and stays in the title.
+  //   1. shared meridiem — "9-10am", "11:30-1pm"      (am/pm on the end only)
+  //   2. meridiem form   — "3pm", "3:30 pm", "9am-10am" (am/pm REQUIRED on start)
+  //   3. colon form      — "14:30", "9:45-10:15"      (a colon, am/pm optional)
+  // A bare number with neither ("2025", "5") matches nothing and stays in the
+  // title, and so does a number before a word ("2 amplifiers").
   const timeMatch =
     input.match(
-      /(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*[-–]\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?/i,
-    ) || input.match(/(\d{1,2}):(\d{2})\s*(am|pm)?(?:\s*[-–]\s*(\d{1,2}):(\d{2})\s*(am|pm)?)?/i);
+      /\b(1[0-2]|0?[1-9])(?::(\d{2}))?()\s*[-–]\s*(1[0-2]|0?[1-9])(?::(\d{2}))?\s*(am|pm)\b/i,
+    ) ||
+    input.match(
+      /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b(?:\s*[-–]\s*(\d{1,2})(?::(\d{2}))?(?:\s*(am|pm))?\b)?/i,
+    ) ||
+    input.match(
+      /\b(\d{1,2}):(\d{2})(?:\s*(am|pm))?\b(?:\s*[-–]\s*(\d{1,2}):(\d{2})(?:\s*(am|pm))?\b)?/i,
+    );
 
   if (timeMatch) {
-    const [, h1, m1 = '00', mer1, h2, m2 = '00', mer2] = timeMatch;
+    const [, h1, m1 = '00', ownMer1, h2, m2 = '00', mer2] = timeMatch;
+    let mer1 = ownMer1;
+    if (!mer1 && h2 && mer2) {
+      // "9-10am" is a morning, "11-1pm" starts before noon
+      const minutes = (h: string, m: string) => (Number(h) % 12) * 60 + Number(m);
+      const crosses = minutes(h1, m1) > minutes(h2, m2);
+      mer1 = crosses ? (/^am$/i.test(mer2) ? 'pm' : 'am') : mer2;
+    }
 
     let startH = parseInt(h1, 10);
     const startM = m1;

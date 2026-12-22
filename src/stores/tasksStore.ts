@@ -25,6 +25,7 @@ import {
   completionIcal,
   newTaskUid,
   taskFromRecord,
+  taskKey,
   type TaskFields,
   type TaskItem,
 } from '../utils/tasks/task-model';
@@ -87,8 +88,20 @@ let generation = 0;
 let inflight: Promise<void> | null = null;
 let hydrated = '';
 
-/** Optimistic changes the server has not confirmed: null is a delete. */
-const pending = new Map<string, { token: number; task: TaskItem | null; insert?: boolean }>();
+/**
+ * Optimistic changes the server has not confirmed, by the task's key where the
+ * server has it: null is a delete. `at` is its key here, another one while it
+ * moves to another list.
+ */
+const pending = new Map<
+  string,
+  { token: number; task: TaskItem | null; at: string; insert?: boolean }
+>();
+const pendingKey = (task: TaskItem): string => {
+  const at = taskKey(task);
+  for (const [key, entry] of pending) if (entry.at === at) return key;
+  return at;
+};
 let token = 0;
 const writeChains = new Map<string, Promise<unknown>>();
 
@@ -124,11 +137,20 @@ function listsFrom(records: unknown[]): TaskList[] {
 
 const overlay = (tasks: TaskItem[]) => {
   if (!pending.size) return tasks;
+  const shown = new Set<string>();
   const out = tasks
-    .map((task) => (pending.has(task.id) ? pending.get(task.id)!.task : task))
-    .filter((task): task is TaskItem => Boolean(task));
-  for (const [id, entry] of pending) {
-    if (entry.insert && entry.task && !out.some((t) => t.id === id || t.uid === entry.task!.uid)) {
+    .map((task) => {
+      const entry = pending.get(pendingKey(task));
+      return entry ? entry.task : task;
+    })
+    // (a task being moved can be listed where it was and where it goes)
+    .filter((task): task is TaskItem => {
+      if (!task || shown.has(taskKey(task))) return false;
+      shown.add(taskKey(task));
+      return true;
+    });
+  for (const entry of pending.values()) {
+    if (entry.insert && entry.task && !out.some((t) => t.uid === entry.task!.uid)) {
       out.push(entry.task);
     }
   }
@@ -276,17 +298,24 @@ const serialize = (id: string, run: () => Promise<unknown>) => {
   return next;
 };
 
-const replaceTask = (id: string, task: TaskItem | null) =>
-  update((state) => ({
-    ...state,
-    tasks: task
-      ? state.tasks.some((t) => t.id === id)
-        ? state.tasks.map((t) => (t.id === id ? task : t))
-        : [...state.tasks, task]
-      : state.tasks.filter((t) => t.id !== id),
-  }));
+/** Put `task` in the place of the one with this key, or take that one away. */
+const replaceTask = (key: string, task: TaskItem | null) =>
+  update((state) => {
+    const isOld = (t: TaskItem) => taskKey(t) === key;
+    if (!task) return { ...state, tasks: state.tasks.filter((t) => !isOld(t)) };
+    // (moved to a list that has a copy of it, it takes the place of that copy)
+    const rest = state.tasks.filter((t) => isOld(t) || taskKey(t) !== taskKey(task));
+    return {
+      ...state,
+      tasks: rest.some(isOld) ? rest.map((t) => (isOld(t) ? task : t)) : [...rest, task],
+    };
+  });
 
-const findTask = (id: string) => get(tasksState).tasks.find((task) => task.id === id) || null;
+/** The task with this id, in the list named when the id alone may not tell. */
+const findTask = (id: string, calendarId?: string) =>
+  get(tasksState).tasks.find(
+    (task) => task.id === id && (!calendarId || task.calendarId === calendarId),
+  ) || null;
 
 const failure = (err: unknown, fallback: string) => {
   if (isDemoBlockedError(err)) return new Error(i18n.t('ui.tasksPage.errors.demo'));
@@ -321,8 +350,9 @@ export async function createTask(fields: TaskFields, listId: string): Promise<Ta
     component_type: 'VTODO',
   })!;
   const mine = ++token;
-  pending.set(provisional.id, { token: mine, task: provisional, insert: true });
-  replaceTask(provisional.id, provisional);
+  const key = taskKey(provisional);
+  pending.set(key, { token: mine, task: provisional, at: key, insert: true });
+  replaceTask(key, provisional);
   try {
     const response = (await backend(account).createEvent(listId, ical)) as Record<
       string,
@@ -333,7 +363,7 @@ export async function createTask(fields: TaskFields, listId: string): Promise<Ta
     const real = result.id
       ? taskFromRecord({ component_type: 'VTODO', ical, calendar_id: listId, ...result })
       : null;
-    pending.delete(provisional.id);
+    pending.delete(key);
     update((s) => ({
       ...s,
       tasks: s.tasks
@@ -345,41 +375,60 @@ export async function createTask(fields: TaskFields, listId: string): Promise<Ta
     tellCalendar();
     return real || provisional;
   } catch (err) {
-    pending.delete(provisional.id);
-    replaceTask(provisional.id, null);
+    pending.delete(key);
+    replaceTask(key, null);
     throw failure(err, i18n.t('ui.tasksPage.errors.addFailed'));
   }
 }
 
-async function write(task: TaskItem, ical: string, fallback: string): Promise<TaskItem> {
+async function write(
+  task: TaskItem,
+  ical: string,
+  fallback: string,
+  listId = task.calendarId,
+): Promise<TaskItem> {
   const account = get(tasksState).account;
   const next = taskFromRecord({
     id: task.id,
-    calendar_id: task.calendarId,
+    calendar_id: listId,
     ical,
     component_type: 'VTODO',
     created: task.created,
   })!;
   const mine = ++token;
-  pending.set(task.id, { token: mine, task: next });
-  replaceTask(task.id, next);
+  const key = pendingKey(task);
+  const at = taskKey(next);
+  pending.set(key, { token: mine, task: next, at });
+  replaceTask(taskKey(task), next);
   try {
-    await serialize(task.id, () => backend(account).updateEvent(task.id, task.calendarId, ical));
-    if (pending.get(task.id)?.token === mine) pending.delete(task.id);
+    const response = (await serialize(task.id, () =>
+      backend(account).updateEvent(task.id, listId, ical),
+    )) as Record<string, unknown> | null;
+    // A CalDAV server gives a task another id in another list.
+    const id = String(response?.id || task.id);
+    const saved = id === task.id ? next : { ...next, id };
+    if (pending.get(key)?.token === mine) {
+      pending.delete(key);
+      if (saved !== next && account === get(tasksState).account) replaceTask(at, saved);
+    }
     tellCalendar();
-    return next;
+    return saved;
   } catch (err) {
     // A later change sends the whole task, so only the latest rolls back.
-    if (pending.get(task.id)?.token === mine) {
-      pending.delete(task.id);
-      if (account === get(tasksState).account) replaceTask(task.id, task);
+    if (pending.get(key)?.token === mine) {
+      pending.delete(key);
+      if (account === get(tasksState).account) replaceTask(at, task);
     }
     throw failure(err, fallback);
   }
 }
 
-export async function updateTask(id: string, fields: TaskFields): Promise<TaskItem> {
-  const task = findTask(id);
+export async function updateTask(
+  id: string,
+  fields: TaskFields,
+  calendarId?: string,
+): Promise<TaskItem> {
+  const task = findTask(id, calendarId);
   if (!task) throw new Error(i18n.t('ui.tasksPage.errors.gone'));
   if (id.startsWith('pending:')) throw new Error(i18n.t('ui.tasksPage.errors.stillAdding'));
   return write(
@@ -389,8 +438,12 @@ export async function updateTask(id: string, fields: TaskFields): Promise<TaskIt
   );
 }
 
-export async function setTaskDone(id: string, done: boolean): Promise<TaskItem> {
-  const task = findTask(id);
+export async function setTaskDone(
+  id: string,
+  done: boolean,
+  calendarId?: string,
+): Promise<TaskItem> {
+  const task = findTask(id, calendarId);
   if (!task) throw new Error(i18n.t('ui.tasksPage.errors.gone'));
   if (task.done === done) return task;
   return write(
@@ -402,47 +455,40 @@ export async function setTaskDone(id: string, done: boolean): Promise<TaskItem> 
   );
 }
 
-export async function deleteTask(id: string): Promise<void> {
-  const task = findTask(id);
+export async function deleteTask(id: string, calendarId?: string): Promise<void> {
+  const task = findTask(id, calendarId);
   if (!task) return;
   const account = get(tasksState).account;
   const mine = ++token;
-  pending.set(id, { token: mine, task: null });
-  replaceTask(id, null);
+  const key = pendingKey(task);
+  const at = taskKey(task);
+  pending.set(key, { token: mine, task: null, at });
+  replaceTask(at, null);
   try {
     await serialize(id, () => backend(account).deleteEvent(id, task.calendarId));
-    if (pending.get(id)?.token === mine) pending.delete(id);
+    if (pending.get(key)?.token === mine) pending.delete(key);
     tellCalendar();
   } catch (err) {
-    if (pending.get(id)?.token === mine) {
-      pending.delete(id);
-      if (account === get(tasksState).account) replaceTask(id, task);
+    if (pending.get(key)?.token === mine) {
+      pending.delete(key);
+      if (account === get(tasksState).account) replaceTask(at, task);
     }
     throw failure(err, i18n.t('ui.tasksPage.errors.deleteFailed'));
   }
 }
 
-/** Put a task in another list: added there, then removed from this one. */
-export async function moveTask(id: string, listId: string): Promise<TaskItem> {
-  const task = findTask(id);
+/** Put a task in another list, with all that is stored in it. */
+export async function moveTask(id: string, listId: string, calendarId?: string): Promise<TaskItem> {
+  const task = findTask(id, calendarId);
   if (!task) throw new Error(i18n.t('ui.tasksPage.errors.gone'));
   if (task.calendarId === listId) return task;
-  const moved = await createTask(
-    {
-      title: task.title,
-      notes: task.notes,
-      due: task.due,
-      dueHasTime: task.dueHasTime,
-      done: task.done,
-      completedAt: task.completedAt,
-      priority: task.priority,
-      reminder: task.reminder,
-      email: task.email,
-    },
+  if (id.startsWith('pending:')) throw new Error(i18n.t('ui.tasksPage.errors.stillAdding'));
+  return write(
+    task,
+    task.ical || buildTaskIcal(task, { uid: task.uid }),
+    i18n.t('ui.tasksPage.errors.saveFailed'),
     listId,
   );
-  await deleteTask(id);
-  return moved;
 }
 
 export async function createTaskList(name: string): Promise<void> {

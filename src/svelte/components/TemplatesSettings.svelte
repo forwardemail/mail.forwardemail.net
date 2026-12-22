@@ -110,6 +110,14 @@
     if (added < 0) onToast(i18n.t('templates.saveFailed'), 'error');
     else onToast(i18n.t('templates.imported', { count: added }), 'success');
   };
+
+  const exportTemplates = async () => {
+    const filename = 'templates.json';
+    const saved = await downloadFile(templatesToFile($templates), filename, 'application/json');
+    if (saved === false) {
+      onToast(i18n.t('ui.messages.mailService.saveFailed', { filename }), 'error');
+    }
+  };
 </script>
 
 <Card.Root>
@@ -207,8 +215,7 @@
     <Button
       variant="outline"
       disabled={!$templates.length}
-      onclick={() =>
-        downloadFile(templatesToFile($templates), 'templates.json', 'application/json')}
+      onclick={exportTemplates}
       data-testid="template-export"
     >
       {$t('templates.export')}

@@ -37,6 +37,17 @@ test.describe('Deleting one message of a conversation', () => {
       .map((entry) => entry.body?.folder)
       .filter(Boolean);
 
+  test('archiving the conversation says so when the server cannot be reached', async ({ page }) => {
+    await page.route('**/v1/messages/**', (route) =>
+      route.request().method() === 'PUT' ? route.abort() : route.fallback(),
+    );
+    await row(page, 'Trip plans').click({ button: 'right' });
+    await page.locator('[data-context-menu]').getByText('Archive', { exact: true }).click();
+    await expect(row(page, 'Trip plans')).toHaveCount(0);
+    // (once each request has been tried again)
+    await expect(page.getByText('Archived 3 messages')).toBeVisible({ timeout: 20_000 });
+  });
+
   test('moves that message to Trash and keeps the others open', async ({ page }) => {
     await row(page, 'Trip plans').click();
     await expect(inThread(page)).toHaveCount(3);
@@ -83,5 +94,36 @@ test.describe('Deleting one message of a conversation', () => {
     await row(page, 'Weekly digest').click();
     await expect(reader(page).getByText('Weekly digest').first()).toBeVisible();
     await expect(page.getByTestId('thread-message-delete')).toHaveCount(0);
+  });
+
+  test('stays in the conversation in the desktop app too, and opens no tab', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.__TAURI_OS_PLUGIN_INTERNALS__ = { platform: 'linux' };
+      window.__TAURI_INTERNALS__ = {
+        invoke: async () => null,
+        transformCallback: () => 0,
+        unregisterCallback() {},
+        convertFileSrc: (path) => path,
+        postMessage() {},
+        metadata: {
+          currentWindow: { label: 'main' },
+          currentWebview: { label: 'main', windowLabel: 'main' },
+          windows: [{ label: 'main' }],
+          webviews: [{ label: 'main', windowLabel: 'main' }],
+        },
+        plugins: {},
+      };
+    });
+    await page.reload();
+    await row(page, 'Trip plans').click();
+    await expect(inThread(page)).toHaveCount(3);
+    const open = reader(page).locator('article[data-message-id]:has(.fe-reader-body)');
+    const openId = await open.getAttribute('data-message-id');
+
+    await open.getByTestId('thread-message-delete').click();
+
+    await expect(inThread(page)).toHaveCount(2);
+    await expect(reader(page).locator(`article[data-message-id="${openId}"]`)).toHaveCount(0);
+    await expect(reader(page).getByText('Trip plans').first()).toBeVisible();
   });
 });

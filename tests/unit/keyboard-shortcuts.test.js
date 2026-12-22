@@ -43,6 +43,21 @@ describe('keyboard shortcuts', () => {
     ).toBe(false);
   });
 
+  it('takes the next key pressed as a new shortcut, not a key being released', () => {
+    const captured = vi.fn();
+    const send = (type, key, keyCode) => {
+      const event = new KeyboardEvent(type, { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'keyCode', { value: keyCode });
+      document.body.dispatchEvent(event);
+    };
+    // Enter on the Edit button starts the capture while the key is still down.
+    manager.startCapture(captured);
+    send('keyup', 'Enter', 13);
+    expect(captured).not.toHaveBeenCalled();
+    send('keydown', 'j', 74);
+    expect(captured).toHaveBeenCalledWith('j');
+  });
+
   it('follows the send key when it is rebound in Settings', () => {
     manager.updateShortcut('ctrl+enter', 'ctrl+shift+enter');
     expect(manager.matches(press('Enter', { ctrlKey: true }), 'send-message')).toBe(false);
@@ -585,5 +600,28 @@ describe('go to a folder from the keyboard', () => {
     expect(listed['go-inbox']).toMatch(/^g\s+i$/i);
     expect(listed['go-sent']).toMatch(/^g\s+t$/i);
     expect(listed['go-drafts']).toMatch(/^g\s+d$/i);
+  });
+
+  it('leaves plain keys to a drop-down list that has the focus', () => {
+    const next = vi.fn();
+    manager.on('next-message', next);
+    manager.setContext('list');
+    const select = document.createElement('select');
+    document.body.append(select);
+    const down = press('ArrowDown', { keyCode: 40 });
+    select.dispatchEvent(down);
+    expect(next).not.toHaveBeenCalled();
+    expect(down.defaultPrevented).toBe(false);
+    select.remove();
+
+    document.body.dispatchEvent(press('ArrowDown', { keyCode: 40 }));
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('runs G then I right after another key', () => {
+    const inbox = vi.fn();
+    manager.on('go-inbox', inbox);
+    for (const key of ['x', 'g', 'i']) document.body.dispatchEvent(press(key));
+    expect(inbox).toHaveBeenCalledOnce();
   });
 });

@@ -1,6 +1,6 @@
 /**
  * Android lists an app for "send email to" (ACTION_SENDTO with a mailto:
- * address) only with an intent filter for it. The generated project is rebuilt
+ * address) and for sharing text (ACTION_SEND) only with an intent filter for it. The generated project is rebuilt
  * from scratch, so scripts/configure-android-mail-app.cjs adds it every build.
  */
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -64,6 +64,7 @@ function filtersOf(xml, activity) {
     actions: [...f.getElementsByTagName('action')].map((a) => a.getAttribute('android:name')),
     categories: [...f.getElementsByTagName('category')].map((c) => c.getAttribute('android:name')),
     schemes: [...f.getElementsByTagName('data')].map((d) => d.getAttribute('android:scheme')),
+    types: [...f.getElementsByTagName('data')].map((d) => d.getAttribute('android:mimeType')),
   }));
 }
 
@@ -79,10 +80,22 @@ describe('the Android mail app filter', () => {
       actions: ['android.intent.action.SENDTO'],
       categories: ['android.intent.category.DEFAULT'],
       schemes: ['mailto'],
+      types: [null],
     });
     // the browser's VIEW filter and the launcher stay as they were
-    expect(filtersOf(xml, '.MainActivity')).toHaveLength(3);
+    expect(filtersOf(xml, '.MainActivity')).toHaveLength(4);
     expect(filtersOf(xml, '.OtherActivity')).toEqual([]);
+  });
+
+  it('puts the main activity in the share sheet for text', () => {
+    const { file, run } = fixture();
+    expect(run().status).toBe(0);
+    expect(filtersOf(readFileSync(file, 'utf8'), '.MainActivity')).toContainEqual({
+      actions: ['android.intent.action.SEND'],
+      categories: ['android.intent.category.DEFAULT'],
+      schemes: [null],
+      types: ['text/plain'],
+    });
   });
 
   it('adds it once, however many builds run', () => {

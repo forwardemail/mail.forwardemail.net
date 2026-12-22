@@ -105,7 +105,8 @@ export const clauseFromToken = (token = '') => {
     case 'before':
     case 'after':
     case 'on': {
-      const ts = Date.parse(value);
+      // A plain date is the user's own day: alone, it is read as midnight UTC.
+      const ts = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value);
       if (!Number.isFinite(ts)) return { type: 'unknown', value: raw, negated };
       return { type: 'date', field: key, value: ts, negated };
     }
@@ -129,62 +130,92 @@ export const clauseFromToken = (token = '') => {
   }
 };
 
+// Between two terms with no operator. It binds last, so in
+// "invoice OR receipt is:unread" the filter applies to both words.
+const IMPLICIT_AND = ' ';
+
 const precedence = (op) => {
   if (op === 'NOT') return 3;
   if (op === 'AND') return 2;
   if (op === 'OR') return 1;
-  return 0;
+  if (op === IMPLICIT_AND) return 0;
+  return -1;
 };
 
 const toAst = (tokens = []) => {
   const output = [];
   const ops = [];
+  let afterOperand = false;
+
+  const pushOperator = (op) => {
+    while (ops.length && precedence(ops[ops.length - 1]) >= precedence(op)) {
+      output.push(ops.pop());
+    }
+    ops.push(op);
+  };
+  // An operator still waiting for its right side ("invoice OR" while typing)
+  const dropUnfinished = () => {
+    while (!afterOperand && ops.length && ops[ops.length - 1] !== '(') ops.pop();
+  };
+  const startOperand = () => {
+    if (afterOperand) pushOperator(IMPLICIT_AND);
+    afterOperand = false;
+  };
 
   tokens.forEach((token) => {
     if (token === '(') {
+      startOperand();
       ops.push(token);
       return;
     }
     if (token === ')') {
+      dropUnfinished();
       while (ops.length && ops[ops.length - 1] !== '(') {
         output.push(ops.pop());
       }
       ops.pop(); // discard '('
+      afterOperand = true;
       return;
     }
 
     const upper = token.toUpperCase();
     if (isOperator(upper)) {
-      while (
-        ops.length &&
-        isOperator(ops[ops.length - 1]) &&
-        precedence(ops[ops.length - 1]) >= precedence(upper)
-      ) {
-        output.push(ops.pop());
+      // NOT stands before its operand, so nothing is complete to its left
+      if (upper === 'NOT') {
+        startOperand();
+        ops.push(upper);
+      } else {
+        pushOperator(upper);
+        afterOperand = false;
       }
-      ops.push(upper);
       return;
     }
 
+    startOperand();
     output.push(clauseFromToken(token));
+    afterOperand = true;
   });
 
+  dropUnfinished();
   while (ops.length) {
-    output.push(ops.pop());
+    const op = ops.pop();
+    if (op !== '(') output.push(op);
   }
 
   // Build AST from RPN
   const stack = [];
   output.forEach((item) => {
-    if (typeof item === 'string' && isOperator(item)) {
-      const op = item;
+    if (typeof item === 'string') {
+      const op = item === IMPLICIT_AND ? 'AND' : item;
       if (op === 'NOT') {
         const right = stack.pop();
-        stack.push({ type: 'NOT', right });
+        if (right) stack.push({ type: 'NOT', right });
       } else {
         const right = stack.pop();
         const left = stack.pop();
-        stack.push({ type: op, left, right });
+        // One side missing ("OR invoice"): the other stands alone
+        if (left && right) stack.push({ type: op, left, right });
+        else if (right) stack.push(right);
       }
     } else {
       stack.push({ type: 'CLAUSE', clause: item });
@@ -273,7 +304,7 @@ const matchesClause = (msg = {}, clause = {}) => {
     }
     case 'date': {
       const dateMs = msg.dateMs || msg.date || null;
-      if (!dateMs) return false;
+      if (!dateMs) return applyNegation(false);
       const target = clause.value;
       if (clause.field === 'before') return applyNegation(dateMs < target);
       if (clause.field === 'after') return applyNegation(dateMs > target);
@@ -293,7 +324,7 @@ const matchesClause = (msg = {}, clause = {}) => {
         (Array.isArray(msg.attachments)
           ? msg.attachments.reduce((sum, att) => sum + (att.size || 0), 0)
           : 0);
-      if (!size || Number.isNaN(size)) return false;
+      if (!size || Number.isNaN(size)) return applyNegation(false);
       if (clause.op === '>=') return applyNegation(size >= clause.bytes);
       if (clause.op === '<=') return applyNegation(size <= clause.bytes);
       if (clause.op === '>') return applyNegation(size > clause.bytes);
@@ -321,13 +352,20 @@ const evaluateAst = (ast, msg) => {
   }
 };
 
-export function parseSearchQuery(raw = '') {
-  const tokens = tokenize(raw || '');
-  const hasBooleanTokens = tokens.some(
-    (t) => isOperator(t.toUpperCase()) || t === '(' || t === ')',
-  );
-  const ast = toAst(tokens);
+const isPositiveText = (clause) => clause.type === 'text' && !clause.negated;
 
+const FLATTENED_FLAGS = ['read', 'unread', 'starred', 'flagged'];
+const FOLDER_FLAGS = ['spam', 'junk', 'trash', 'deleted'];
+
+// Clauses the flattened filters below cannot express. They are checked one by
+// one (filters.clauses).
+const needsOwnCheck = (clause) =>
+  clause.negated ||
+  (clause.type === 'date' && clause.field === 'on') ||
+  (clause.type === 'flag' && !FLATTENED_FLAGS.includes(clause.flag));
+
+/** The search text of a list of clauses, and their filters flattened. */
+const collectClauses = (clauses, checked = needsOwnCheck) => {
   const filters = {
     from: [],
     to: [],
@@ -343,18 +381,16 @@ export function parseSearchQuery(raw = '') {
     after: null,
     size: null,
     scope: null,
-    hasBoolean: hasBooleanTokens,
-    ast,
+    hasBoolean: false,
+    ast: null,
+    clauses: clauses.filter(checked),
   };
 
   const textParts = [];
 
-  tokens.forEach((token) => {
-    const upper = token.toUpperCase();
-    if (isOperator(upper) || token === '(' || token === ')') return;
-    const clause = clauseFromToken(token);
+  clauses.forEach((clause) => {
     if (clause.negated) {
-      return; // tracked in AST; skip populating flattened filters
+      return; // only in filters.clauses
     }
     if (clause.type === 'text') {
       textParts.push(clause.value);
@@ -375,8 +411,9 @@ export function parseSearchQuery(raw = '') {
           filters.subject.push(value);
           break;
         case 'folder':
-          filters.folder = value;
-          filters.scope = value;
+          // The name as typed: folder names are case-sensitive on the server
+          filters.scope = value === 'anywhere' ? 'all' : value;
+          filters.folder = filters.scope === 'all' ? 'all' : clause.value;
           break;
         case 'label':
           filters.labels.push(value);
@@ -386,10 +423,15 @@ export function parseSearchQuery(raw = '') {
       }
     }
     if (clause.type === 'flag') {
-      const flag = clause.flag.toLowerCase();
+      const flag = clause.flag;
       if (flag === 'unread') filters.isUnread = true;
       if (flag === 'read') filters.isUnread = false;
       if (flag === 'starred' || flag === 'flagged') filters.isStarred = true;
+      // Names a folder, so the folder that is open cannot be the one searched
+      if (FOLDER_FLAGS.includes(flag) && !filters.folder) {
+        filters.folder = 'all';
+        filters.scope = 'all';
+      }
     }
     if (clause.type === 'has') {
       if (clause.value === 'attachment' || clause.value === 'attachments') {
@@ -405,12 +447,76 @@ export function parseSearchQuery(raw = '') {
     }
   });
 
-  return {
-    text: textParts.join(' ').trim(),
-    filters,
-    ast,
-  };
+  // Nothing to read a message's row for: the index knows its words and folder
+  const wordsOnly = clauses.every(
+    (clause) => !clause.negated && (clause.type === 'text' || clause.field === 'folder'),
+  );
+
+  return { text: textParts.join(' ').trim(), filters, wordsOnly };
+};
+
+const MAX_BRANCHES = 8;
+
+/**
+ * The alternatives of a boolean query, each a list of clauses that must all
+ * hold: "(a OR b) AND NOT c" gives [a, -c] and [b, -c]. Null past MAX_BRANCHES.
+ */
+const alternatives = (ast, negate = false) => {
+  if (!ast) return [[]];
+  if (ast.type === 'CLAUSE') {
+    const { clause } = ast;
+    return [[negate ? { ...clause, negated: !clause.negated } : clause]];
+  }
+  if (ast.type === 'NOT') return alternatives(ast.right, !negate);
+  const left = alternatives(ast.left, negate);
+  const right = left && alternatives(ast.right, negate);
+  if (!left || !right) return null;
+  const either = (ast.type === 'OR') !== negate;
+  if ((either ? left.length + right.length : left.length * right.length) > MAX_BRANCHES) {
+    return null;
+  }
+  return either ? [...left, ...right] : left.flatMap((l) => right.map((r) => [...l, ...r]));
+};
+
+/**
+ * Parse a query. `branches` is what a search runs: one { text, filters,
+ * wordsOnly } per alternative of the query (a single one without operators). `text` goes to
+ * the index or the server, and applySearchFilters with the branch's filters
+ * checks the rest. The words are left out of that check, since a match in the
+ * body does not show in a list row.
+ */
+export function parseSearchQuery(raw = '') {
+  const tokens = tokenize(raw || '');
+  const isOperatorToken = (t) => isOperator(t.toUpperCase()) || t === '(' || t === ')';
+  const hasBoolean = tokens.some(isOperatorToken);
+  const ast = toAst(tokens);
+  const { text, filters, wordsOnly } = collectClauses(
+    tokens.filter((t) => !isOperatorToken(t)).map(clauseFromToken),
+  );
+  Object.assign(filters, { hasBoolean, ast });
+
+  let branches = [{ text, filters, wordsOnly }];
+  if (hasBoolean) {
+    const parts = alternatives(ast);
+    branches = parts
+      ? parts.map((clauses) => collectClauses(clauses, (clause) => !isPositiveText(clause)))
+      : // Too many alternatives to look up one by one: check every cached row
+        [{ text: '', filters, wordsOnly: false }];
+  }
+
+  return { text, filters, ast, branches };
 }
+
+const dateOf = (msg) => {
+  const ms = Number(msg?.dateMs || msg?.date) || Date.parse(msg?.date);
+  return Number.isFinite(ms) ? ms : 0;
+};
+
+/** The newest `limit` matches: a cut in index order kept the oldest ones. */
+export const newestMatches = (messages = [], limit = 200) =>
+  messages.length > limit
+    ? [...messages].sort((a, b) => dateOf(b) - dateOf(a)).slice(0, limit)
+    : messages;
 
 export function applySearchFilters(messages = [], filters = {}) {
   const {
@@ -427,6 +533,7 @@ export function applySearchFilters(messages = [], filters = {}) {
     size = null,
     ast = null,
     hasBoolean = false,
+    clauses = [],
   } = filters || {};
 
   const normalizedFolder = typeof folder === 'string' ? folder.toLowerCase() : null;
@@ -441,6 +548,7 @@ export function applySearchFilters(messages = [], filters = {}) {
     if (ast && hasBoolean) {
       return evaluateAst(ast, msg);
     }
+    if (!clauses.every((clause) => matchesClause(msg, clause))) return false;
 
     if (isUnread === true && !msg.is_unread) return false;
     if (isUnread === false && msg.is_unread) return false;

@@ -166,3 +166,25 @@ describe('fetchAppleProfileCredentials', () => {
     await expect(fetchAppleProfileCredentials(qr, fetchImpl)).rejects.toThrow(/did not match/);
   });
 });
+
+describe('a Thunderbird code of another mail server', () => {
+  const code = (server: string) =>
+    thunderbirdQr('support@example.com', 'pw').replace('imap.forwardemail.net', server);
+
+  it('is not taken, whatever the address: its password belongs to that server', () => {
+    for (const server of [
+      'imap.other.example',
+      'imap.notforwardemail.net',
+      'forwardemail.net.other.example',
+      '',
+    ]) {
+      expect(parseAccountQr(code(server), HOSTS), server).toBeNull();
+    }
+  });
+
+  it('is taken from the server this app is set up for', () => {
+    expect(parseAccountQr(code('IMAP.forwardemail.net'), HOSTS)?.email).toBe('support@example.com');
+    const selfHosted = allowedProfileHosts('https://api.mail.example.org');
+    expect(parseAccountQr(code('imap.mail.example.org'), selfHosted)?.kind).toBe('thunderbird');
+  });
+});

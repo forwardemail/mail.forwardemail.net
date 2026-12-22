@@ -714,6 +714,11 @@ fn register_under(home: &Path, program: &Path) -> Vec<PathBuf> {
     done
 }
 
+/// Without it a console program started by the app, which has no console of
+/// its own, opens one on screen for as long as it runs.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 /// On Windows a browser finds the registration through the registry: a key
 /// under the user's own settings that names the file.
 #[cfg(windows)]
@@ -740,7 +745,9 @@ pub fn register(program: &Path) -> Vec<PathBuf> {
             continue;
         }
         let key = format!(r"HKCU\{key}\NativeMessagingHosts\{HOST_NAME}");
+        use std::os::windows::process::CommandExt;
         let added = std::process::Command::new("reg")
+            .creation_flags(CREATE_NO_WINDOW)
             .args(["add", &key, "/ve", "/t", "REG_SZ", "/d"])
             .arg(&path)
             .arg("/f")

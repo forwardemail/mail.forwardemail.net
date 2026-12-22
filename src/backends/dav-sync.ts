@@ -209,6 +209,7 @@ export class DavCollectionSync<R> {
     const next = changes.full ? new Map<string, Held<R>>() : new Map(this.held);
     for (const href of changes.deleted) next.delete(href);
     const toFetch: string[] = [];
+    let incomplete = false;
     for (const { href, etag } of changes.changed) {
       const known = this.held.get(href);
       if (known && etag && known.etag === etag) next.set(href, known);
@@ -219,7 +220,15 @@ export class DavCollectionSync<R> {
       if (!isCurrent()) return null;
       for (const item of fetched) {
         if (!item.data) {
-          next.delete(item.href);
+          if (item.status && item.status !== 404 && item.status !== 410) {
+            // Still on the server, which could not give it just now. Keep the
+            // copy from before, if any, and ask again on the next sync.
+            incomplete = true;
+            const known = this.held.get(item.href);
+            if (known) next.set(item.href, known);
+          } else {
+            next.delete(item.href);
+          }
           continue;
         }
         const record = this.toRecord(item.data, item.href, item.etag);
@@ -233,9 +242,10 @@ export class DavCollectionSync<R> {
       changes.token !== this.token ||
       (marker || null) !== this.marker;
     this.held = next;
-    this.token = changes.token;
+    // The old token makes the server report what it could not give again.
+    if (!incomplete) this.token = changes.token;
     // A collection that reports no token of its own is asked every time.
-    this.marker = marker || null;
+    this.marker = incomplete ? null : marker || null;
     if (changed) await this.save();
     return this.records();
   }

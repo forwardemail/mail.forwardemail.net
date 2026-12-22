@@ -46,18 +46,21 @@ export async function saveFileDialog(opts: SaveDialogOptions = {}): Promise<stri
  * @param content - String or binary data to download
  * @param filename - Suggested filename
  * @param mime - MIME type (default: 'text/plain')
- * @returns true if the download was initiated
+ * @returns true once the file is saved (on the web, handed to the browser),
+ *   false when that failed, null when the save dialog was cancelled
  */
-export function downloadFile(
+export async function downloadFile(
   content: string | ArrayBuffer | Uint8Array,
   filename: string,
   mime: string = 'text/plain',
-): boolean {
+): Promise<boolean | null> {
   if (isTauri) {
-    downloadFileTauri(content, filename).catch((err) =>
-      console.warn('[downloadFile] Tauri save failed:', err),
-    );
-    return true;
+    try {
+      return (await downloadFileTauri(content, filename)) ? true : null;
+    } catch (err) {
+      console.warn('[downloadFile] Tauri save failed:', err);
+      return false;
+    }
   }
 
   try {
@@ -81,10 +84,11 @@ export function downloadFile(
 // when passed to writeFile in a single call.
 const TAURI_WRITE_CHUNK_SIZE = 512 * 1024;
 
+/** False when the save dialog was cancelled. */
 async function downloadFileTauri(
   content: string | ArrayBuffer | Uint8Array,
   filename: string,
-): Promise<void> {
+): Promise<boolean> {
   // Defer dialog to next tick — opening NSSavePanel from inside the
   // originating click handler can crash the webview process on macOS.
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -92,18 +96,19 @@ async function downloadFileTauri(
   const { writeFile } = await import('@tauri-apps/plugin-fs');
 
   const filePath = await saveFileDialog({ defaultPath: filename });
-  if (!filePath) return;
+  if (!filePath) return false;
 
   const data =
     typeof content === 'string' ? new TextEncoder().encode(content) : new Uint8Array(content);
 
   if (data.byteLength <= TAURI_WRITE_CHUNK_SIZE) {
     await writeFile(filePath, data);
-    return;
+    return true;
   }
 
   for (let offset = 0; offset < data.byteLength; offset += TAURI_WRITE_CHUNK_SIZE) {
     const chunk = data.subarray(offset, Math.min(offset + TAURI_WRITE_CHUNK_SIZE, data.byteLength));
     await writeFile(filePath, chunk, { append: offset > 0 });
   }
+  return true;
 }

@@ -130,8 +130,8 @@ export const bindExternalLinkInterceptor = ({
   }
 
   const handler = (event) => {
-    const link = event.target?.closest?.('a');
-    if (!link || event.defaultPrevented || link.hasAttribute('download')) {
+    const link = event.target?.closest?.('a, area');
+    if (!link || event.defaultPrevented) {
       return;
     }
 
@@ -153,6 +153,9 @@ export const bindExternalLinkInterceptor = ({
       : '';
 
     if (currentLocation && url.origin === currentLocation.origin) {
+      // The browser saves a same-origin download. It ignores the attribute on
+      // any other origin and would open the page in place of the app.
+      if (link.hasAttribute('download')) return;
       event.preventDefault();
       event.stopPropagation();
       if (nextPath !== currentPath) {
@@ -163,6 +166,8 @@ export const bindExternalLinkInterceptor = ({
     }
 
     event.preventDefault();
+    // A click in text being written places the cursor
+    if (link.isContentEditable) return;
     event.stopPropagation();
     Promise.resolve(openExternal(url.toString())).catch((error) => {
       log?.('[external-links] Failed to open URL:', error);

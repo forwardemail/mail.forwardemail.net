@@ -53,12 +53,19 @@ export async function sendThroughSmtp(
 // Gmail and Microsoft 365 (Exchange, Outlook.com) file everything sent
 // through their servers in Sent themselves. A second copy from here would
 // show every message twice. Exchange files its copy a moment after the send,
-// so the search in appendSentCopy can miss it; these hosts skip the copy.
-const SERVER_KEEPS_SENT = /(^|\.)(gmail\.com|googlemail\.com|office365\.com|outlook\.com)$/i;
+// so the search in appendSentCopy can miss it; these hosts skip the copy. That
+// is their own Sent, so it only counts when the mailbox is there too.
+const SERVERS_KEEP_SENT = [
+  /(^|\.)(gmail\.com|googlemail\.com)$/i,
+  /(^|\.)(office365\.com|outlook\.com)$/i,
+];
 
 export function serverKeepsSentCopy(account: string): boolean {
   const smtp = smtpSettingsFor(account);
-  return Boolean(smtp && SERVER_KEEPS_SENT.test(smtp.host));
+  const imap = imapSettingsFor(account);
+  return Boolean(
+    smtp && imap && SERVERS_KEEP_SENT.some((host) => host.test(smtp.host) && host.test(imap.host)),
+  );
 }
 
 /**

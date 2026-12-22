@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  detectAttachmentKeywords,
   extractUserContent,
   shouldShowAttachmentReminder,
 } from '../../src/utils/attachment-reminder';
@@ -27,5 +28,23 @@ describe('attachment reminder with plain text quotes', () => {
       attachments: [],
     });
     expect(r.shouldRemind).toBe(true);
+  });
+});
+
+describe('attachment reminder keywords', () => {
+  const reminds = (body) =>
+    shouldShowAttachmentReminder({ subject: '', body, attachments: [] }).shouldRemind;
+
+  it('finds a keyword that ends a paragraph or a line', () => {
+    expect(reminds('<p>Report attached</p><p>Thanks</p>')).toBe(true);
+    expect(reminds('<p>Report attached<br>Thanks</p>')).toBe(true);
+    expect(reminds('<ul><li>Report attached</li><li>Thanks</li></ul>')).toBe(true);
+  });
+
+  it('finds whole words in any alphabet', () => {
+    expect(detectAttachmentKeywords('Смотрите вложение, пожалуйста').found).toBe(true);
+    expect(detectAttachmentKeywords('en pièce jointe').found).toBe(true);
+    expect(detectAttachmentKeywords('the reattachment surgery').found).toBe(false);
+    expect(detectAttachmentKeywords('перевложение').found).toBe(false);
   });
 });

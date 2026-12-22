@@ -14,9 +14,14 @@
  * jsdom test environment. The DEK envelope (libsodium-native buffers) is the
  * meaningful crypto path and round-trips fine.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
+  changePin,
+  disableLock,
+  getSodium,
+  setupWithPasskey,
   setupWithPin,
+  unlockWithPasskey,
   unlockWithPin,
   lock,
   encryptValue,
@@ -25,6 +30,13 @@ import {
   isUnlocked,
   isVaultConfigured,
 } from '../../src/utils/crypto-store.js';
+
+// The database side has its own tests (idb-crypto-bridge.test.ts).
+vi.mock('../../src/utils/db-crypto-bridge.js', () => ({
+  syncDbCryptoState: async () => {},
+  encryptAllIdbData: async () => {},
+  decryptAllIdbData: async () => {},
+}));
 
 const PIN = '135790';
 
@@ -70,4 +82,54 @@ describe('crypto-store vault', () => {
     expect(ok).toBeFalsy();
     expect(isUnlocked()).toBe(false);
   }, 20_000);
+
+  it('keeps the passkey unlock when the PIN changes', async () => {
+    const sodium = await getSodium();
+    // jsdom's TextEncoder makes arrays libsodium does not take as its own.
+    const fromString = vi
+      .spyOn(sodium, 'from_string')
+      .mockImplementation((text: string) => sodium.from_hex(Buffer.from(text).toString('hex')));
+    const prf = sodium.randombytes_buf(32);
+    await unlockWithPin(PIN);
+    await setupWithPasskey(prf);
+    expect(await changePin(PIN, '864209')).toBe(true);
+
+    lock();
+    expect(await unlockWithPasskey(prf)).toBe(true);
+    lock();
+    expect(await unlockWithPin(PIN)).toBe(false);
+    expect(await unlockWithPin('864209')).toBe(true);
+    fromString.mockRestore();
+  }, 60_000);
+
+  // Last: it ends with App Lock off.
+  it('turning the lock off decrypts every value, past one it cannot open', async () => {
+    const sodium = await getSodium();
+    const dek = sodium.from_base64(sessionStorage.getItem('webmail_lock_session_dek')!);
+    // from_hex: libsodium accepts only byte arrays it made itself under jsdom.
+    const seal = (text: string, key: Uint8Array) => {
+      const nonce = sodium.randombytes_buf(sodium.crypto_secretbox_NONCEBYTES);
+      const box = sodium.crypto_secretbox_easy(
+        sodium.from_hex(Buffer.from(text).toString('hex')),
+        nonce,
+        key,
+      );
+      return `\x00ENC\x01${sodium.to_base64(
+        sodium.from_hex(sodium.to_hex(nonce) + sodium.to_hex(box)),
+      )}`;
+    };
+    const names = ['a', 'b', 'c', 'd', 'e'].map((name) => `webmail_pgp_keys_${name}`);
+    for (const name of names) localStorage.setItem(name, seal(`keys ${name}`, dek));
+    // One sealed with a key that is gone, stored just before ones that open.
+    const stored = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!);
+    const first = stored.find((name) => names.includes(name))!;
+    localStorage.setItem(first, seal('lost', sodium.crypto_secretbox_keygen()));
+
+    await disableLock();
+
+    for (const name of names) {
+      expect(localStorage.getItem(name), name).toBe(name === first ? null : `keys ${name}`);
+    }
+    expect(isVaultConfigured()).toBe(false);
+  });
 });

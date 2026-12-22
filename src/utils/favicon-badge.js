@@ -192,6 +192,8 @@ export async function updateFaviconBadge(count) {
     }
 
     const img = await loadFaviconImage();
+    // (the count changed while the icon loaded)
+    if (n !== currentCount) return;
     const { canvas, ctx } = getCanvas();
     if (!ctx) return;
 

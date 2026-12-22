@@ -135,6 +135,12 @@ export function extractUserContent(html) {
     }
   });
 
+  // textContent joins paragraphs and lines with nothing between them, which
+  // ran the last word of one into the first word of the next.
+  doc
+    .querySelectorAll('p, div, br, li, td, th, pre, blockquote, h1, h2, h3, h4, h5, h6')
+    .forEach((el) => el.after('\n'));
+
   // Plain text mode has no HTML quote elements. Quoted lines there start with ">"
   // (optionally nested, e.g. "> > text"), so drop them before keyword detection.
   const text = doc.body?.textContent || '';
@@ -175,10 +181,10 @@ export function detectAttachmentKeywords(text, languages = null) {
           return { found: true, keyword, language: lang };
         }
       } else {
-        // Create word boundary regex for Latin scripts
-        // This prevents matching "attachment" inside "reattachment" etc.
+        // Match whole words, so "attachment" is not found inside "reattachment".
+        // \b only knows ASCII letters: it never matches beside a Cyrillic one.
         const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const regex = new RegExp(`\\b${escaped}\\b`, 'i');
+        const regex = new RegExp(`(?:^|[^\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'iu');
         if (regex.test(text)) {
           return { found: true, keyword, language: lang };
         }

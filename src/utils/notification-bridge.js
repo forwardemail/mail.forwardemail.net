@@ -318,7 +318,8 @@ export async function initNotificationChannels() {
       importance: 4,
       visibility: 0,
       vibration: true,
-      sound: 'default',
+      // No `sound`: it names a res/raw file, and one that does not exist makes
+      // the channel silent. Without it Android plays its notification sound.
     });
     await mod.createChannel({
       id: 'sync-status',

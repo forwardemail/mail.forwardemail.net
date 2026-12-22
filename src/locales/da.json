@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "Fjern gemte PGP-nøgler?",
         "clearConfirmDescription": "Alle PGP-nøgler og adgangssætninger, der er gemt på denne enhed til denne konto, fjernes sammen med de dekrypterede kopier af krypterede meddelelser. Behold en kopi af de nøgler, du stadig har brug for. Du forbliver logget ind.",
         "removeKeys": "Fjern nøgler",
-        "keyRemoved": "Krypteringsnøglen er fjernet."
+        "keyRemoved": "Krypteringsnøglen er fjernet.",
+        "removeConfirm": "PGP-nøglen \"{name}\" og dens adgangssætning fjernes fra denne enhed sammen med de dekrypterede kopier af krypterede meddelelser. Hvis du ikke har en kopi af nøglen, kan meddelelser, der er krypteret til den, aldrig læses igen."
       },
       "markRead": {
         "immediately": "Med det samme",
@@ -1391,7 +1392,8 @@
         "updatedOne": "{count} begivenhed er opdateret",
         "importFailed": "Kalenderen kunne ikke importeres: {error}",
         "inviteQueuedOne": "Invitation er sat i kø til {count} deltager.",
-        "invitesQueuedMany": "Invitationer er sat i kø til {count} deltagere."
+        "invitesQueuedMany": "Invitationer er sat i kø til {count} deltagere.",
+        "importedSome": "Importerede begivenheder: {count}. Ikke importeret: {failed}."
       },
       "a11y": {
         "newEventDialog": "Dialogen for ny begivenhed er åbnet",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "Spam-mappen blev ikke fundet",
           "movedMessages": "{count} meddelelser er flyttet",
           "loadTimeout": "Indlæsningen af meddelelsen tog for lang tid. Prøv igen.",
-          "loadMessageFailed": "Meddelelsen kunne ikke indlæses"
+          "loadMessageFailed": "Meddelelsen kunne ikke indlæses",
+          "deleteInTrash": "Meddelelser, der allerede er i papirkurven, slettes permanent. Dette kan ikke fortrydes."
         },
         "spam": {
           "reportedOneMoved": "Rapporteret til {address} og flyttet til {folder}",
@@ -2964,7 +2967,8 @@
           "imageMany": "{count} billeder",
           "and": "{first} og {second}",
           "blocked": "Blokeret: {what}"
-        }
+        },
+        "dropToMove": "Slip for at flytte hertil"
       },
       "outbox": {
         "error": "Fejl: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "Der kunne ikke åbnes en placering at gemme \"{filename}\" på. Prøv igen.",
         "unlock": "Lås op",
         "unlockYubiKeyDescription": "Indtast PIN til din YubiKey eller dit smartcard for at dekryptere denne meddelelse. Rør ved nøglen bagefter, hvis den blinker.",
-        "unlockYubiKeyTitle": "Lås din YubiKey op"
+        "unlockYubiKeyTitle": "Lås din YubiKey op",
+        "downloadFailed": "\"{filename}\" kunne ikke downloades. Kontrollér din forbindelse, og prøv igen."
       },
       "mailTransfer": {
         "accountNotReady": "Denne konto er ikke klar endnu.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "Den oprindelige meddelelse kunne ikke åbnes",
         "missingIdReadStatus": "Læsestatus kunne ikke opdateres: serverens meddelelses-id mangler.",
         "missingIdStar": "Stjernemarkeringen kunne ikke opdateres: serverens meddelelses-id mangler.",
-        "missingIdLabels": "Mærkaterne kunne ikke opdateres: serverens meddelelses-id mangler."
+        "missingIdLabels": "Mærkaterne kunne ikke opdateres: serverens meddelelses-id mangler.",
+        "forwardAttachmentsMissing": "De oprindelige vedhæftede filer kunne ikke indlæses. Vedhæft dem igen, før du sender"
       },
       "mailboxStore": {
         "aMessage": "en meddelelse",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "Denne meddelelse er endnu ikke gemt på denne enhed, så den kan ikke opsummeres.",
           "noSummary": "Modellen returnerede intet resumé. Prøv igen, eller prøv en anden model.",
           "noSearch": "Modellen gav ingen søgning til det. Prøv med andre ord.",
-          "writeFirst": "Skriv først noget af meddelelsen."
+          "writeFirst": "Skriv først noget af meddelelsen.",
+          "noChat": "{host} tilbyder ikke chatsvar med sin nuværende opsætning ({status}).{detail}",
+          "limitBeforeText": "Modellen nåede grænsen for sit svar, før den skrev noget. Hæv \"Længste svar\" i Indstillinger > AI-assistent, eller lad feltet være tomt."
         },
         "chat": {
           "noTools": "Denne model kan ikke bruge værktøjer, så jeg kan ikke søge i postkassen. Vælg en model med understøttelse af værktøjer i Indstillinger > AI-assistent.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(intet emne)"
         },
         "compose": {
-          "insertedInstead": "Du ændrede teksten, mens assistenten skrev, så dens version blev tilføjet i stedet for at erstatte din"
+          "insertedInstead": "Du ændrede teksten, mens assistenten skrev, så dens version blev tilføjet i stedet for at erstatte din",
+          "cutOff": "Modellen nåede grænsen for sit svar, så slutningen mangler. Markér en kortere del, eller hæv \"Længste svar\" i Indstillinger > AI-assistent.",
+          "linkLost": "Den nye tekst udelod et link, du havde. Fortryd henter det tilbage",
+          "done": {
+            "improve": "Forbedret",
+            "shorten": "Forkortet",
+            "expand": "Uddybet",
+            "fix": "Rettet",
+            "rewrite": "Omskrevet",
+            "friendly": "Gjort venligere",
+            "formal": "Gjort mere formel",
+            "direct": "Gjort mere direkte",
+            "confident": "Gjort mere selvsikker",
+            "translate": "Oversat til {language}",
+            "reply": "Svar",
+            "draft": "Kladde"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "Navn er påkrævet.",
-        "invalid": "Brug bogstaver, tal, _, - eller .; start med et bogstav, et tal eller $. Ingen mellemrum eller tegnsætning."
+        "invalid": "Brug bogstaver, tal, _, - eller .; start med et bogstav, et tal eller $. Ingen mellemrum eller tegnsætning.",
+        "reserved": "Mailsystemer bruger selv dette navn. Vælg et andet."
       },
       "mailtoHandler": {
         "noResponse": "Intet svar fra den native handler",
@@ -4062,7 +4087,9 @@
         "completedOn": "Udført {date}",
         "addedOn": "Tilføjet {date}",
         "deleted": "Opgaven er slettet.",
-        "emailNotOnDevice": "Den e-mail findes ikke på denne enhed. Søg efter den i postkassen."
+        "emailNotOnDevice": "Den e-mail findes ikke på denne enhed. Søg efter den i postkassen.",
+        "deleteTitle": "Slet opgave?",
+        "deleteBody": "Denne opgave fjernes permanent. Det kan ikke fortrydes."
       },
       "add": {
         "task": "Opgave",
@@ -4220,7 +4247,8 @@
       "engineMissing": "Mailmotoren er ikke installeret. Afslut og kør: forwardemail engine",
       "engineStopped": "Mailmotoren stoppede. Prøv igen.",
       "allowLocal": "{server} er på denne computer eller dit netværk. Vil du oprette forbindelse?",
-      "sessionOnly": "Denne computer har ingen nøglering til at forsegle adgangskoden med, så kontoen forbliver kun logget ind, indtil du afslutter. Slå Applås til for at beholde den."
+      "sessionOnly": "Denne computer har ingen nøglering til at forsegle adgangskoden med, så kontoen forbliver kun logget ind, indtil du afslutter. Slå Applås til for at beholde den.",
+      "quitUnsent": "En besked er ikke sendt endnu og vil gå tabt. Vil du afslutte alligevel?"
     },
     "unified2": {
       "labelNotInAccount": "Ikke mærket: {count} i konti, der ikke har mærkatet “{label}”."

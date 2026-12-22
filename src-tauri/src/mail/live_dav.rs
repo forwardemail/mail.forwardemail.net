@@ -132,6 +132,48 @@ fn opened_for_one_kind_it_finds_only_that_and_says_when_there_is_none() {
 
 #[test]
 #[ignore = "needs the test server: pnpm test:mail-engine"]
+fn an_account_name_with_a_space_in_it_can_be_opened() {
+    run(async {
+        let start = format!("https://{}/spaced/", host());
+        let account = dav::discover(
+            &settings(&start, PASSWORD),
+            test_connect(),
+            Some(Kind::Calendar),
+        )
+        .await
+        .expect("discovery");
+        let home = "/spaced/cal/Ada Lovelace/";
+        assert_eq!(account.found().calendar_home.as_deref(), Some(home));
+        let calendars = account.collections(Kind::Calendar).await.unwrap();
+        assert_eq!(calendars.len(), 1);
+        assert_eq!(
+            calendars[0].href,
+            format!("{home}team_shared_by_Bob Stone/")
+        );
+        assert!(calendars[0].read_only);
+        assert_eq!(calendars[0].components, ["VEVENT"]);
+    });
+}
+
+#[test]
+#[ignore = "needs the test server: pnpm test:mail-engine"]
+fn a_home_that_could_not_be_asked_for_is_not_taken_for_none() {
+    run(async {
+        for only in [Some(Kind::Calendar), Some(Kind::Contacts), None] {
+            for (path, kind) in [("cut", "network"), ("away", "moved")] {
+                let start = format!("https://{}/{path}/", host());
+                let err = dav::discover(&settings(&start, PASSWORD), test_connect(), only)
+                    .await
+                    .err()
+                    .expect("no home was found");
+                assert_eq!(err.kind, kind, "{}", err.message);
+            }
+        }
+    });
+}
+
+#[test]
+#[ignore = "needs the test server: pnpm test:mail-engine"]
 fn the_password_is_not_sent_to_another_host_a_redirect_leads_to() {
     run(async {
         reset().await;

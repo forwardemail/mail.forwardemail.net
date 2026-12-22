@@ -417,3 +417,77 @@ test.describe('the words of a search, marked in the rows found', () => {
     await expect(march.locator('mark')).toHaveText(['Résumé']);
   });
 });
+
+// in:all (and Starred) lists mail of every folder, whichever folder is open
+// underneath: what a row offers and how it opens go by the message's folder.
+test.describe('a search of every folder, from another folder', () => {
+  test.skip(({ isMobile }) => isMobile, 'Desktop');
+
+  let server;
+  test.beforeEach(async ({ page }) => {
+    // Three panes: the list stays beside the reader.
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem('webmail_layout_mode', 'classic');
+      } catch {
+        // sandboxed frame
+      }
+    });
+    await setupAuthenticatedMailbox(page);
+    await installMockSocket(page);
+    server = await installMailServer(page, {
+      messages: [
+        buildMessage(1, { subject: 'Plain inbox mail' }),
+        buildMessage(2, { subject: 'Report received' }),
+        buildMessage(3, { subject: 'Report draft', folder: 'Drafts' }),
+        buildMessage(4, { subject: 'Report in trash', folder: 'Trash' }),
+      ],
+    });
+    await openMailbox(page, 'Plain inbox mail');
+  });
+  const openFolder = async (page, path, subject) => {
+    await page.evaluate((hash) => (window.location.hash = hash), path);
+    await expect(row(page, subject)).toBeVisible({ timeout: 15_000 });
+  };
+  const searchEverywhere = async (page) => {
+    await page.getByPlaceholder('Search mail').fill('subject:report in:all');
+    for (const subject of ['Report received', 'Report draft', 'Report in trash']) {
+      await expect(row(page, subject)).toBeVisible({ timeout: 15_000 });
+    }
+  };
+  const composer = (page) => page.getByTestId('compose-modal');
+  const menu = (page) => page.locator('[data-context-menu]');
+
+  test('with Drafts open, received mail opens to read and only a draft opens to edit', async ({
+    page,
+  }) => {
+    await openFolder(page, 'Drafts', 'Report draft');
+    await searchEverywhere(page);
+    await row(page, 'Report received').click();
+    await expect(page.locator('.fe-reader').getByText('Report received').first()).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(composer(page)).toHaveCount(0);
+    await row(page, 'Report received').dblclick();
+    await expect(composer(page)).toHaveCount(0);
+    expect(server.changesFor('msg-2')).toEqual([]);
+
+    await row(page, 'Report draft').click();
+    await expect(composer(page)).toBeVisible();
+  });
+
+  test('the row menu offers what fits the folder of the message', async ({ page }) => {
+    await searchEverywhere(page);
+    await row(page, 'Report in trash').click({ button: 'right' });
+    await expect(menu(page).getByText('Delete permanently')).toBeVisible();
+    // (a click beside the menu closes it)
+    await page.mouse.click(5, 5);
+    await expect(menu(page)).toHaveCount(0);
+
+    await openFolder(page, 'Trash', 'Report in trash');
+    await searchEverywhere(page);
+    await row(page, 'Report received').click({ button: 'right' });
+    await expect(menu(page).getByText('Report spam')).toBeVisible();
+    await expect(menu(page).getByText('Delete permanently')).toHaveCount(0);
+  });
+});

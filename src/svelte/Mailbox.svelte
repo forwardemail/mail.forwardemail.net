@@ -28,6 +28,7 @@
     getReplyToList,
     extractDisplayName,
     normalizeEmail,
+    recipientsToList,
   } from '../utils/address.ts';
   import { truncatePreview } from '../utils/preview';
   import {
@@ -64,8 +65,11 @@
     storeToWritableStore,
     chooseStore,
     chooseWritableStore,
+    accountMessageKey,
     dedupeMessages as dedupeMessagesHelper,
     resolveDeleteTargets as resolveDeleteTargetsHelper,
+    readerDeleteTargets,
+    readerActionTarget,
     nextCandidate as nextCandidateHelper,
     openConversation,
     getVisibleFolders,
@@ -134,7 +138,7 @@
     indexProgress,
     reportSpamMessage,
     shouldDeleteReportedSpam,
-    verifySignedMessage,
+    checkOpenSignature,
     toggleStar,
     openServerDraft,
     draftReplyWithAssistant,
@@ -171,6 +175,7 @@
     searchActive as searchActiveFallbackStore,
     searching as searchingFallbackStore,
     filteredMessages as filteredMessagesStore,
+    listFolder,
     loading as loadingStore,
     messageLoading as messageLoadingStore,
     page as pageStore,
@@ -864,6 +869,9 @@
     String(msg?.account || '').toLowerCase() === activeMsgAccount;
   const listKeyOf = (msg: { id?: unknown; account?: string | null }) =>
     $unifiedOpen ? unifiedRowKey(msg as never) : msg.id;
+  // What a checked row is remembered by. (A conversation's id names its account.)
+  const selectionIdOf = (item) =>
+    item?.id === undefined || item?.id === null || $threadingEnabled ? item?.id : listKeyOf(item);
   // An account's two letters, read once per account and not once per row.
   const accountLettersCache = new Map<string, string>();
   const accountLetters = (email: string) => {
@@ -1080,6 +1088,7 @@
   let folderOperationInProgress = storeToStore(source.state?.folderOperationInProgress, false);
 
   // Performance: Track last selected message to prevent unnecessary reloads
+  // (by accountMessageKey, as is the one being loaded)
   let lastSelectedMessageId = null;
   let messageLoadInProgress = false;
   let messageLoadSequence = 0;
@@ -1305,12 +1314,12 @@
   let iframeEdgeBackGesture = false;
 
   // Drag and drop state
-  let draggedItem = $state<unknown>(null);
+  let draggedItem = $state.raw<unknown>(null);
   // Set to the full multi-select group when the user drags a row that's
   // part of an active multi-selection. Single-row drags hold a one-item
   // array. The drop handler iterates this list so shift-click + drag
   // moves the entire set in one gesture.
-  let draggedItems = $state<unknown[]>([]);
+  let draggedItems = $state.raw<unknown[]>([]);
   let dragOverFolder = $state<string | null>(null);
   let dragEnterCounter = 0;
   let dragScrollInterval: ReturnType<typeof setInterval> | null = null;
@@ -1318,6 +1327,9 @@
   async function loadOutboxItems() {
     try {
       outboxItems = await listOutbox();
+      if (selectedOutboxItem) {
+        selectedOutboxItem = outboxItems.find((it) => it.id === selectedOutboxItem?.id) || null;
+      }
       outboxStats = await getOutboxStats();
     } catch {}
   }
@@ -1497,7 +1509,8 @@
   const expandedThreadMessages = writable(new Set());
 
   // Cache message bodies for thread messages (Gmail-like - keeps bodies loaded when expanded)
-  // Map of messageId -> { body: string, attachments: array, loading: boolean }
+  // Map of accountMessageKey -> { body: string, attachments: array, loading: boolean }
+  // (All inboxes: two accounts can each have a message with the same id)
   const threadMessageBodies = writable(new Map());
   // Bodies are processed HTML, often with inline images as data URLs, and
   // this map used to keep every one ever expanded until the account changed.
@@ -1523,12 +1536,13 @@
   // moves to the thread cache so its article keeps showing it, rather than
   // falling back to the snippet and loading it again. Runs before anything
   // clears the reader body.
-  const stashLeavingThreadBody = (nextId: string | undefined) => {
-    const leavingId = (get(selectedMessage) as Message | null)?.id;
+  const stashLeavingThreadBody = (next: Message | undefined) => {
+    const leaving = get(selectedMessage) as Message | null;
+    const leavingId = leaving?.id && accountMessageKey(leaving);
     const leavingBody = get(messageBody);
     if (
       !leavingId ||
-      leavingId === nextId ||
+      leavingId === accountMessageKey(next) ||
       !leavingBody ||
       !get(expandedThreadMessages).has(leavingId) ||
       get(threadMessageBodies).get(leavingId)?.body
@@ -1540,31 +1554,29 @@
       withThreadBody(map, leavingId, {
         body: leavingBody,
         attachments: leavingAttachments,
+        trackingPixels: get(trackingPixelCount),
+        blockedImages: get(blockedImageCount),
         loading: false,
       }),
     );
   };
 
-  // Check if a thread message has its body cached
-  const getThreadMessageBody = (msgId) => {
-    const bodies = get(threadMessageBodies);
-    return bodies.get(msgId);
-  };
-
   // Load and cache a thread message body
   const loadThreadMessageBody = async (msg) => {
     if (!msg?.id) return;
+    const key = accountMessageKey(msg);
 
     const loadAccount = Local.get('email') || 'default';
 
     const bodies = get(threadMessageBodies);
-    if (bodies.has(msg.id) && !bodies.get(msg.id)?.loading) {
+    const known = bodies.get(key);
+    if (known && !known.loading && !known.error) {
       return; // Already loaded
     }
 
     // Mark as loading
     threadMessageBodies.update((map) =>
-      withThreadBody(map, msg.id, { body: '', attachments: [], loading: true }),
+      withThreadBody(map, key, { body: '', attachments: [], loading: true }),
     );
 
     try {
@@ -1574,8 +1586,8 @@
           // Process quoted content for collapsible display
           const processedBody = processQuotedContent(body, { collapseByDefault: true });
           threadMessageBodies.update((map) =>
-            withThreadBody(map, msg.id, {
-              ...(map.get(msg.id) || {}),
+            withThreadBody(map, key, {
+              ...(map.get(key) || {}),
               body: processedBody,
               textPart: extras?.textPart || '',
               loading: false,
@@ -1593,23 +1605,49 @@
             : (textPart) => {
                 if ((Local.get('email') || 'default') !== loadAccount) return;
                 threadMessageBodies.update((map) =>
-                  withThreadBody(map, msg.id, { ...(map.get(msg.id) || {}), textPart }),
+                  withThreadBody(map, key, { ...(map.get(key) || {}), textPart }),
                 );
               },
         onAttachments: (atts) => {
           if ((Local.get('email') || 'default') !== loadAccount) return;
           threadMessageBodies.update((map) =>
-            withThreadBody(map, msg.id, { ...(map.get(msg.id) || {}), attachments: atts || [] }),
+            withThreadBody(map, key, { ...(map.get(key) || {}), attachments: atts || [] }),
+          );
+        },
+        onImageStatus: (status) => {
+          if ((Local.get('email') || 'default') !== loadAccount) return;
+          threadMessageBodies.update((map) =>
+            withThreadBody(map, key, {
+              ...(map.get(key) || {}),
+              trackingPixels: status.trackingPixelCount || 0,
+              blockedImages: status.blockedRemoteImageCount || 0,
+            }),
           );
         },
       });
+      // (a failed request ends without a body, and without throwing)
+      if (get(threadMessageBodies).get(key)?.loading) throw new Error('No message body');
     } catch (err) {
       if ((Local.get('email') || 'default') !== loadAccount) return;
       console.warn('[loadThreadMessageBody] Failed to load body for message:', msg.id, err);
       threadMessageBodies.update((map) =>
-        withThreadBody(map, msg.id, { body: '', attachments: [], loading: false, error: true }),
+        withThreadBody(map, key, { body: '', attachments: [], loading: false, error: true }),
       );
     }
+  };
+
+  // Show the blocked images of an expanded message that is not the open one
+  const loadThreadMessageImages = (id: string, { includeTrackingPixels = false } = {}) => {
+    threadMessageBodies.update((map) => {
+      const entry = map.get(id);
+      if (!entry?.body) return map;
+      return withThreadBody(map, id, {
+        ...entry,
+        body: restoreBlockedImages(entry.body, { includeTrackingPixels }),
+        trackingPixels: includeTrackingPixels ? 0 : entry.trackingPixels,
+        blockedImages: 0,
+      });
+    });
   };
 
   // Reference to message list container for scrolling. $state so the infinite-
@@ -1953,7 +1991,7 @@
             name: att.name || att.filename || '',
             size: formatAttachmentSize(att.size),
           })),
-          account: Local.get('email') || '',
+          account: accountOfMessage(msg),
         },
         // (the apps cannot open a tab of their own: they print from a frame)
         { useTab: !isTauri },
@@ -2220,33 +2258,8 @@
   });
 
   // Helper to split comma-separated email strings
-  const splitEmailString = (list) => {
-    if (!Array.isArray(list) || list.length === 0) return [];
-
-    // If we have a single string element containing commas, split it
-    if (list.length === 1 && typeof list[0] === 'string' && list[0].includes(',')) {
-      return list[0]
-        .split(',')
-        .map((email) => email.trim())
-        .filter(Boolean);
-    }
-
-    // Otherwise, check each element and split if needed
-    const result = [];
-    list.forEach((item) => {
-      if (typeof item === 'string' && item.includes(',')) {
-        result.push(
-          ...item
-            .split(',')
-            .map((email) => email.trim())
-            .filter(Boolean),
-        );
-      } else {
-        result.push(item);
-      }
-    });
-    return result;
-  };
+  const splitEmailString = (list) =>
+    Array.isArray(list) ? list.flatMap((item) => recipientsToList(item)) : [];
 
   // Compute recipients list for condensed display
   const recipientsList = $derived(
@@ -2303,7 +2316,8 @@
     if (untrack(() => wholeThread?.id) === id) return;
     let current = true;
     void loadWholeConversation(known, {
-      account: untrack(() => $currentAccount) || Local.get('email') || '',
+      // (All inboxes: the conversation can be another account's)
+      account: accountOfMessage(known[0]),
       folder: untrack(() => $selectedFolder),
       isCurrent: () => current,
     }).then((messages) => {
@@ -2660,7 +2674,7 @@
 
     // Performance: Prevent reload if same message already selected
     if (
-      lastSelectedMessageId === lastMessage?.id &&
+      lastSelectedMessageId === accountMessageKey(lastMessage) &&
       $selectedMessage?.id === lastMessage?.id &&
       // (All inboxes: the same id in another account is another message)
       isOpenAccount(lastMessage)
@@ -2692,11 +2706,11 @@
 
     // Allow switching while a message load is in flight.
 
-    lastSelectedMessageId = lastMessage?.id;
+    lastSelectedMessageId = accountMessageKey(lastMessage);
 
     // Clear body/attachments BEFORE updating selectedMessage to prevent stale content
     // from the previous message flashing with the new message's subject/sender.
-    stashLeavingThreadBody(lastMessage?.id);
+    stashLeavingThreadBody(lastMessage);
     source.state?.messageBody?.set?.('');
     source.state?.attachments?.set?.([]);
     updateSelectedConversation(conv);
@@ -2714,7 +2728,7 @@
     // thread opened with every message collapsed, its body loaded but not
     // shown until clicked, and expanding then built a fresh frame. Set here,
     // in the click handler, not in an effect (the old auto-expand looped).
-    if (lastMessage?.id) expandedThreadMessages.set(new Set([lastMessage.id]));
+    if (lastMessage?.id) expandedThreadMessages.set(new Set([accountMessageKey(lastMessage)]));
 
     // Reset loading state before loading new message to prevent skeleton flicker
     source.state?.messageLoading?.set?.(false);
@@ -2737,9 +2751,11 @@
     }
   };
   // Auto-select conversation removed (was causing loops) - user must click to select
-  const selectMessage = (msg, { updateUrl = true } = {}) => {
+  // `inPlace`: the reader moves by itself (past a deleted message, or within a
+  // conversation), which stays in the reader on desktop too.
+  const selectMessage = (msg, { updateUrl = true, inPlace = false } = {}) => {
     // Desktop: open message in its own tab (Thunderbird-style)
-    if (isTauriDesktop && msg?.id) {
+    if (isTauriDesktop && msg?.id && !inPlace) {
       openMessageTab(msg);
       // Desktop returns here before the shared prefetch call below, so warm the
       // neighbours' bodies on this path too — otherwise desktop never prefetches.
@@ -2752,7 +2768,7 @@
 
     // Performance: Prevent reload if same message already selected
     if (
-      lastSelectedMessageId === msg?.id &&
+      lastSelectedMessageId === accountMessageKey(msg) &&
       $selectedMessage?.id === msg?.id &&
       // (All inboxes: the same id in another account is another message)
       isOpenAccount(msg)
@@ -2769,7 +2785,7 @@
 
     // Allow switching while a message load is in flight.
 
-    lastSelectedMessageId = msg?.id;
+    lastSelectedMessageId = accountMessageKey(msg);
 
     // The reader shows the selected conversation's thread whenever there is
     // one. A message opened on its own (a notification, a link, a message
@@ -2788,7 +2804,7 @@
     // Clear body/attachments BEFORE updating selectedMessage to prevent stale content
     // from the previous message flashing with the new message's subject/sender.
     // loadMessage() will populate the body from cache or network.
-    stashLeavingThreadBody(msg?.id);
+    stashLeavingThreadBody(msg);
     source.state?.messageBody?.set?.('');
     source.state?.attachments?.set?.([]);
     source.state?.selectedMessage?.set?.(msg);
@@ -2814,16 +2830,17 @@
   };
   const toggleThreadMessage = (msg) => {
     if (!msg?.id) return;
+    const key = accountMessageKey(msg);
 
     // Gmail-like behavior: toggle expansion independently without affecting other messages
-    const wasExpanded = $expandedThreadMessages.has(msg.id);
+    const wasExpanded = $expandedThreadMessages.has(key);
 
     expandedThreadMessages.update((set) => {
       const next = new Set(set);
-      if (next.has(msg.id)) {
-        next.delete(msg.id);
+      if (next.has(key)) {
+        next.delete(key);
       } else {
-        next.add(msg.id);
+        next.add(key);
       }
       return next;
     });
@@ -2834,16 +2851,11 @@
     }
   };
 
-  // Check if a thread message is expanded
-  const isThreadMessageExpanded = (msgId) => {
-    return $expandedThreadMessages.has(msgId);
-  };
-
   // Expand all messages in a thread
   const expandAllThreadMessages = () => {
     if (!threadMessages?.length) return;
     expandedThreadMessages.update(() => {
-      return new Set(threadMessages.map((m) => m.id));
+      return new Set(threadMessages.map(accountMessageKey));
     });
     // Load the bodies a few at a time: a thread of hundreds asked for them
     // all at once and starved the open message's own requests.
@@ -2880,6 +2892,7 @@
   };
   const hasUserReplied = (conv) => Boolean(conv?.hasReply);
   const refresh = () => {
+    if (outboxSelected) void loadOutboxItems();
     // All inboxes: every account is asked again, each through its own server.
     if ($unifiedOpen) void refreshUnified();
     if (mailboxStore?.actions?.loadMessages) mailboxStore.actions.loadMessages();
@@ -2955,23 +2968,26 @@
   // different, older thread (see openConversation).
   const readerConversation = () =>
     $threadingEnabled ? openConversation($selectedConversation, $selectedMessage) : null;
-  const getActiveMessage = () => {
-    const conv = readerConversation();
-    if (conv) return conv.messages?.slice?.(-1)?.[0] || $selectedMessage;
-    return $selectedMessage;
-  };
+  const getActiveMessage = () =>
+    readerActionTarget({
+      conversation: readerConversation(),
+      selectedMessage: $selectedMessage,
+      listFolder: $listFolder,
+      isInSent: (m) => isSentFolder(m.folder),
+    });
   const selectByOffset = (offset) => {
     const list = ($threadingEnabled ? $filteredConversations : $filteredMessages) || [];
     if (!list.length) return;
-    const currentId = $threadingEnabled ? $selectedConversation?.id : $selectedMessage?.id;
-    let idx = list.findIndex((item) => item.id === currentId);
+    let idx = $threadingEnabled
+      ? list.findIndex((item) => item.id === $selectedConversation?.id)
+      : list.findIndex((item) => sameMessage(item, $selectedMessage));
     // With no message open (back in the list), go on from the row that has
     // the keyboard focus.
     if (idx === -1) {
       const focusedId = document.activeElement
         ?.closest?.('[data-conversation-row]')
-        ?.getAttribute('data-message-id');
-      if (focusedId) idx = list.findIndex((item: { id: unknown }) => String(item.id) === focusedId);
+        ?.getAttribute('data-row-key');
+      if (focusedId) idx = list.findIndex((item) => String(selectionIdOf(item)) === focusedId);
     }
     if (idx === -1) idx = offset > 0 ? -1 : list.length;
     const nextIndex = Math.min(Math.max(idx + offset, 0), list.length - 1);
@@ -3014,13 +3030,16 @@
   // them, open the nearest row that stays (below first, then above), or clear
   // the reader when none does. Without this the reader kept showing a message
   // that had left the list.
-  const advancePastRemoved = (removedIds: Set<string>) => {
-    if (!removedIds?.size) return;
+  const advancePastRemoved = (removed: Message[]) => {
+    if (!removed?.length) return;
+    // (All inboxes: the same id in another account is another message)
+    const removedKeys = new Set(removed.map(accountMessageKey));
+    const isRemoved = (m) => removedKeys.has(accountMessageKey(m));
     const openId = $selectedMessage?.id;
     const openConv = $selectedConversation;
     const isOpenRemoved =
-      (openId && removedIds.has(openId)) ||
-      (openConv?.messages?.length && openConv.messages.every((m) => removedIds.has(m.id)));
+      (openId && isRemoved($selectedMessage)) ||
+      (openConv?.messages?.length && openConv.messages.every(isRemoved));
     if (!isOpenRemoved) return;
     // A search can select a message behind the closed reader. Removing it
     // from the list must not open a neighbour or add a history entry.
@@ -3031,11 +3050,9 @@
     }
     const list = ($threadingEnabled ? $filteredConversations : $filteredMessages) || [];
     const stays = (item) =>
-      item?.messages?.length
-        ? item.messages.some((m) => !removedIds.has(m.id))
-        : !removedIds.has(item?.id);
-    const currentId = $threadingEnabled ? openConv?.id : openId;
-    const idx = list.findIndex((item) => item.id === currentId);
+      item?.messages?.length ? item.messages.some((m) => !isRemoved(m)) : !isRemoved(item);
+    const currentId = selectionIdOf($threadingEnabled ? openConv : $selectedMessage);
+    const idx = list.findIndex((item) => selectionIdOf(item) === currentId);
     const advance = readerAdvance();
     let next = null;
     const below = () => {
@@ -3061,7 +3078,7 @@
       return;
     }
     if ($threadingEnabled) selectConversation(next);
-    else selectMessage(next);
+    else selectMessage(next, { inPlace: true });
   };
 
   const selectNextWithinConversation = () => {
@@ -3078,7 +3095,7 @@
 
     // If we can move to next message in conversation
     if (currentIdx >= 0 && currentIdx < conv.messages.length - 1) {
-      selectMessage(conv.messages[currentIdx + 1]);
+      selectMessage(conv.messages[currentIdx + 1], { inPlace: true });
       return true;
     }
 
@@ -3099,7 +3116,7 @@
 
     // If we can move to previous message in conversation
     if (currentIdx > 0) {
-      selectMessage(conv.messages[currentIdx - 1]);
+      selectMessage(conv.messages[currentIdx - 1], { inPlace: true });
       return true;
     }
 
@@ -3146,12 +3163,13 @@
       // Select next message immediately (before the async operation)
       if (fallback) {
         if ($threadingEnabled) selectConversation(fallback);
-        else selectMessage(fallback);
+        else selectMessage(fallback, { inPlace: true });
       } else {
         leaveReaderForList();
       }
       if (selectedMessages.length) clearSelection();
-      await archiveMessages(targets, { reload: false });
+      const archived = await archiveMessages(targets, { reload: false });
+      if (!archived.success) return;
       showMoveToast(
         targets.length > 1
           ? i18n.t('ui.mail.mailbox.toasts.archivedMessages', { count: targets.length })
@@ -3165,28 +3183,13 @@
       releaseReaderHold?.();
     }
   };
-  /**
-   * What Delete acts on in the reader: the open message, or for an open
-   * conversation the messages of it in the folder on screen. A conversation
-   * also shows its copies from other folders (the reply in Sent), and the
-   * newest of those is not the row the user chose: deleting it alone left
-   * the message in the folder.
-   */
-  const readerDeleteTargets = () => {
-    const msg = getActiveMessage();
-    const conv = readerConversation();
-    const folder = String($selectedFolder || '').toLowerCase();
-    const inFolder = (m: { folder?: string } | null) =>
-      Boolean(folder && m && String(m.folder || '').toLowerCase() === folder);
-    const here = (conv?.messages || []).filter(inFolder);
-    if (here.length) return dedupeMessagesHelper(here);
-    // (the conversation's messages are still loading: the row that was opened)
-    if (inFolder($selectedMessage)) return [$selectedMessage];
-    return msg ? [msg] : [];
-  };
-
   const deleteSelected = async () => {
-    const targets = readerDeleteTargets();
+    const targets = readerDeleteTargets({
+      conversation: readerConversation(),
+      selectedMessage: $selectedMessage,
+      listFolder: $listFolder,
+      isInTrash,
+    });
     if (!targets.length) return;
     const fallback = nextCandidate();
 
@@ -3197,7 +3200,7 @@
       const result = await deleteMessages(targets);
       if (!result?.blocked && fallback) {
         if ($threadingEnabled) selectConversation(fallback);
-        else selectMessage(fallback);
+        else selectMessage(fallback, { inPlace: true });
       }
       releaseReaderHold?.();
       return;
@@ -3207,7 +3210,7 @@
       // moves on while the delete syncs in the background.
       if (fallback) {
         if ($threadingEnabled) selectConversation(fallback);
-        else selectMessage(fallback);
+        else selectMessage(fallback, { inPlace: true });
       } else {
         leaveReaderForList();
       }
@@ -3231,7 +3234,7 @@
     }
     // Reuse the standard move and delete flows so selection advance and
     // demo-mode preflight behave exactly like a normal move or delete.
-    if (spamFolderPath && !shouldDeleteReportedSpam()) {
+    if (folderFor(msg, SPAM) && !shouldDeleteReportedSpam(accountOfMessage(msg))) {
       await moveReaderTo(SPAM, { successToast: spamReportedText(address, false) });
       return;
     }
@@ -3286,22 +3289,6 @@
     (message as { nodemailer?: { date?: string } } | null)?.nodemailer?.date ||
     null;
 
-  const signedChecksInFlight = new Set<string>();
-  const checkSignedOnly = async (msg: Message) => {
-    if (signedChecksInFlight.has(msg.id)) return;
-    signedChecksInFlight.add(msg.id);
-    try {
-      const signature = await verifySignedMessage(msg);
-      if (!signature) return;
-      const shown = get(selectedMessage) as Message | null;
-      if (shown?.id === msg.id) {
-        source.state?.selectedMessage?.set?.({ ...shown, pgpSignature: signature });
-      }
-    } finally {
-      signedChecksInFlight.delete(msg.id);
-    }
-  };
-
   // Block sender: a filter that files the sender's future mail into Junk,
   // after the user confirms. The open message moves there too.
   let blockSenderTarget = $state<Message | null>(null);
@@ -3310,9 +3297,21 @@
     blockSenderTarget ? normalizeEmail(blockSenderTarget.from || '') : '',
   );
 
+  // The Junk folder of the account the message is in
+  const blockSenderFolder = $derived(blockSenderTarget ? folderFor(blockSenderTarget, SPAM) : '');
+  const blockSenderFolderName = $derived.by(() => {
+    if (!blockSenderTarget || !blockSenderFolder) return '';
+    const folder = unifiedFoldersOf(accountOfMessage(blockSenderTarget)).find(
+      (f: { path?: string; name?: string }) => f.path === blockSenderFolder,
+    );
+    return folder?.name || blockSenderFolder;
+  });
+
   const confirmBlockSender = async () => {
     const msg = blockSenderTarget;
     const address = blockSenderAddress;
+    const spamFolder = blockSenderFolder;
+    const spamName = blockSenderFolderName;
     if (!msg || !address || blockingSender) return;
     if (isDemoMode()) {
       blockSenderTarget = null;
@@ -3321,7 +3320,7 @@
     }
     blockingSender = true;
     try {
-      const result = await blockSender(address, spamFolderPath);
+      const result = await blockSender(address, spamFolder, accountOfMessage(msg));
       if (!result.ok) {
         showToast(result.message, 'error');
         return;
@@ -3329,11 +3328,11 @@
       blockSenderTarget = null;
       const summary = result.already
         ? i18n.t('ui.mail.mailbox.block.already', { address })
-        : i18n.t('ui.mail.mailbox.block.done', { address, folder: spamFolderName });
+        : i18n.t('ui.mail.mailbox.block.done', { address, folder: spamName });
       // Only the message the block was asked from, and only if it is still open
-      const stillOpen = getActiveMessage()?.id === msg.id;
-      if (stillOpen && !readerIsSpamOrJunk && spamFolderPath) {
-        await moveReaderTo(spamFolderPath, { successToast: summary });
+      const stillOpen = sameMessage(getActiveMessage(), msg);
+      if (stillOpen && !readerIsSpamOrJunk && spamFolder) {
+        await moveReaderTo(SPAM, { successToast: summary });
       } else {
         showToast(summary, 'success');
       }
@@ -3370,6 +3369,7 @@
       await reportSpamTargets(selectedMessages);
       return;
     }
+    if (readerIsSpamOrJunk) return;
     await reportSpamFromReader();
   };
 
@@ -3909,7 +3909,14 @@
       extendSelectionDown: () => extendSelection(1),
       extendSelectionUp: () => extendSelection(-1),
       archiveSelected,
-      deleteSelected,
+      // The Delete key: the checked messages, or else the open one
+      deleteSelected: ({ permanent = false } = {}) => {
+        if (getSelectedMessagesFromConversations().length) return bulkDelete({ permanent });
+        if (!permanent) return deleteSelected();
+        const msg = get(selectedMessageStore);
+        return msg && mailboxView?.deleteMessage?.(msg, { permanent });
+      },
+      refresh,
       backToList: () => {
         if ($selectedMessage || get(mobileReader)) closeReaderFullscreen({ clearSelection: true });
       },
@@ -3926,8 +3933,13 @@
         return markConversationRead(conv);
       },
       // The M shortcut, so it acts like the toolbar toggle: on the current
-      // read state, and cancelling a delayed read of the open message.
-      toggleReadSelected: () => toggleReadMessage(get(selectedMessageStore)),
+      // read state, and cancelling a delayed read of the open message. The
+      // checked messages come first: read if any is unread, else unread.
+      toggleReadSelected: () => {
+        const checked = getSelectedMessagesFromConversations();
+        if (!checked.length) return toggleReadMessage(get(selectedMessageStore));
+        return bulkMarkAs(!checked.some((m) => m.is_unread));
+      },
       markJunkSelected,
       markNotJunkSelected: markNotSpam,
       printOpenMessage,
@@ -3997,7 +4009,7 @@
       clearSelection();
       return;
     }
-    const ids = (list || []).map((item) => item?.id).filter(Boolean);
+    const ids = (list || []).map(selectionIdOf).filter(Boolean);
     if (!ids.length) return;
     selectionMode = true;
     mailboxStore?.actions?.setSelectedIds?.(ids);
@@ -4052,7 +4064,7 @@
     // (selectAllVisible). Selection highlight + the action bar are both driven
     // by selectedConversationIds, independent of selectionMode.
     if (mailboxStore?.actions?.toggleConversationSelection) {
-      mailboxStore.actions.toggleConversationSelection(item);
+      mailboxStore.actions.toggleConversationSelection({ id: selectionIdOf(item) });
     }
     mailboxView?.toggleConversationSelection?.(item, event);
   };
@@ -4067,7 +4079,7 @@
     const isAdditive = !!(event?.metaKey || event?.ctrlKey);
     const isRange = !!event?.shiftKey;
     if (!isAdditive && !isRange) {
-      lastSelectionAnchorId = item?.id ?? null;
+      lastSelectionAnchorId = selectionIdOf(item) ?? null;
       open();
       return;
     }
@@ -4076,9 +4088,9 @@
     event?.preventDefault?.();
     event?.stopPropagation?.();
     if (isRange && lastSelectionAnchorId) {
-      const ids = (list || []).map((it) => it?.id).filter(Boolean);
+      const ids = (list || []).map(selectionIdOf).filter(Boolean);
       const anchorIdx = ids.indexOf(lastSelectionAnchorId);
-      const targetIdx = ids.indexOf(item?.id);
+      const targetIdx = ids.indexOf(selectionIdOf(item));
       if (anchorIdx >= 0 && targetIdx >= 0) {
         const [lo, hi] = anchorIdx <= targetIdx ? [anchorIdx, targetIdx] : [targetIdx, anchorIdx];
         const rangeIds = ids.slice(lo, hi + 1);
@@ -4089,7 +4101,7 @@
       }
     }
     // Additive (cmd/ctrl) — or shift+click without an anchor — falls back to toggle.
-    lastSelectionAnchorId = item?.id ?? null;
+    lastSelectionAnchorId = selectionIdOf(item) ?? null;
     toggleSelection(item, event);
   };
 
@@ -4098,10 +4110,10 @@
   // last one clicked and this one, keeping the rest, as Gmail does.
   const handleCheckboxClick = (item, event, list) => {
     event?.stopPropagation?.();
-    const id = item?.id ?? null;
+    const id = selectionIdOf(item) ?? null;
     if (id === null) return;
     if (event?.shiftKey && lastSelectionAnchorId !== null && lastSelectionAnchorId !== id) {
-      const ids = (list || []).map((it) => it?.id).filter((it) => it !== undefined && it !== null);
+      const ids = (list || []).map(selectionIdOf).filter((it) => it !== undefined && it !== null);
       const anchorIdx = ids.indexOf(lastSelectionAnchorId);
       const targetIdx = ids.indexOf(id);
       if (anchorIdx >= 0 && targetIdx >= 0) {
@@ -4138,19 +4150,21 @@
   // The open conversation or message, or else the row with the keyboard focus.
   const currentRowId = () => {
     const list = visibleRows();
-    const openId = $threadingEnabled ? $selectedConversation?.id : $selectedMessage?.id;
-    if (openId !== undefined && list.some((item) => item?.id === openId)) return openId;
+    const openId = selectionIdOf($threadingEnabled ? $selectedConversation : $selectedMessage);
+    if (openId !== undefined && list.some((item) => selectionIdOf(item) === openId)) return openId;
     const focusedId = document.activeElement
       ?.closest?.('[data-conversation-row]')
-      ?.getAttribute('data-message-id');
-    const focused = focusedId ? list.find((item) => String(item?.id) === focusedId) : null;
-    return focused ? focused.id : null;
+      ?.getAttribute('data-row-key');
+    const focused = focusedId
+      ? list.find((item) => String(selectionIdOf(item)) === focusedId)
+      : null;
+    return focused ? selectionIdOf(focused) : null;
   };
 
   const scrollRowIntoView = (id) => {
     if (id === null || id === undefined) return;
     const row = document.querySelector(
-      `[data-conversation-row][data-message-id="${CSS.escape(String(id))}"]`,
+      `[data-conversation-row][data-row-key="${CSS.escape(String(id))}"]`,
     );
     row?.scrollIntoView?.({ block: 'nearest' });
   };
@@ -4159,7 +4173,7 @@
   const toggleSelectCurrent = () => {
     const id = currentRowId();
     if (id === null) return;
-    const item = visibleRows().find((it) => it?.id === id);
+    const item = visibleRows().find((it) => selectionIdOf(it) === id);
     if (!item) return;
     lastSelectionAnchorId = id;
     selectionCursorId = id;
@@ -4169,7 +4183,7 @@
   // Ctrl/Cmd+A: check every row of the list.
   const selectAllRows = () => {
     const ids = visibleRows()
-      .map((it) => it?.id)
+      .map(selectionIdOf)
       .filter((it) => it !== undefined && it !== null);
     if (!ids.length) return;
     selectionMode = true;
@@ -4179,7 +4193,7 @@
   // Shift+Down / Shift+Up: select from the anchor to one row further.
   const extendSelection = (offset) => {
     const ids = visibleRows()
-      .map((it) => it?.id)
+      .map(selectionIdOf)
       .filter((it) => it !== undefined && it !== null);
     if (ids.length === 0) return;
     const selected = $selectedConversationIds || [];
@@ -4334,6 +4348,13 @@
     return distance > 0 ? MAX_SWIPE + resistedOverflow : -(MAX_SWIPE + resistedOverflow);
   };
 
+  // Mail already in Archive has nowhere to go, and sent mail stays in Sent.
+  const canArchiveRow = (item) =>
+    (item?.messages?.length ? item.messages : [item]).some((m) => {
+      const folder = m?.folder || $selectedFolder;
+      return folder !== folderFor(m, ARCHIVE) && normalizeFolderKey(folder) !== sentFolderKey;
+    });
+
   const handleSwipeStart = (e, item) => {
     swipeCandidateId = null;
     if (!swipesEnabled()) return;
@@ -4359,7 +4380,8 @@
 
     const currentX = e.touches[0].clientX;
     const currentY = e.touches[0].clientY;
-    const deltaX = currentX - swipeStartX;
+    const movedX = currentX - swipeStartX;
+    const deltaX = movedX > 0 && !canArchiveRow(item) ? 0 : movedX;
     const deltaY = currentY - swipeStartY;
 
     // Determine if this is a horizontal or vertical swipe
@@ -4412,7 +4434,12 @@
     const shouldTrigger =
       distance > SWIPE_THRESHOLD || (velocity > VELOCITY_THRESHOLD && distance > 60);
 
-    if (shouldTrigger && swiping) {
+    const asksFirst = direction === 'left' && anyInTrash([item]);
+    if (shouldTrigger && swiping && asksFirst) {
+      confirmDeleteFromTrash([item], () => deleteMessages([item]));
+    }
+
+    if (shouldTrigger && swiping && !asksFirst) {
       triggerHaptic('medium');
       swipeAnimating = true;
       // Animate off screen with spring-like motion
@@ -4431,7 +4458,7 @@
           resetAfterRemoval();
           try {
             const result = await archiving;
-            if (!result?.blocked) showMoveToast(i18n.t('list.archived'), 'success');
+            if (result?.success) showMoveToast(i18n.t('list.archived'), 'success');
           } catch (err) {
             showMutationError(err, i18n.t('ui.mail.mailbox.toasts.archiveFailed'));
           }
@@ -4484,9 +4511,9 @@
     // single-row drag and we only carry the one item.
     const selectedIds = $selectedConversationIds || [];
     const list = ($threadingEnabled ? $filteredConversations : $filteredMessages) || [];
-    if (selectedIds.length > 1 && selectedIds.includes(item.id)) {
+    if (selectedIds.length > 1 && selectedIds.includes(selectionIdOf(item))) {
       const selectedSet = new Set(selectedIds);
-      draggedItems = list.filter((c) => selectedSet.has(c.id));
+      draggedItems = list.filter((c) => selectedSet.has(selectionIdOf(c)));
       // Keep the clicked item authoritative for any single-item code paths
       // that still read draggedItem.
       draggedItem = item;
@@ -4660,7 +4687,7 @@
     if (wasSelected) {
       if (advancingReader) {
         if ($threadingEnabled) selectConversation(fallback);
-        else selectMessage(fallback);
+        else selectMessage(fallback, { inPlace: true });
       } else {
         mailboxStore?.state?.selectedMessage?.set?.(null);
         mailboxStore?.state?.selectedConversation?.set?.(null);
@@ -4673,17 +4700,20 @@
       const messagesToMove = filteredItems.flatMap((item) =>
         item.messages && item.messages.length > 0 ? item.messages : [item],
       );
-      const totalMessageCount = messagesToMove.length;
+      let totalMessageCount = messagesToMove.length;
       if (mailboxStore?.actions?.bulkMoveMessages) {
         // One optimistic removal for the whole drop. Moving one message at a
         // time waited a round trip each, so a dragged thread shrank row by row.
         const result = await mailboxStore.actions.bulkMoveMessages(messagesToMove, targetFolder);
-        if (result?.blocked) return;
+        totalMessageCount = movedCount(result);
+        if (!totalMessageCount) return;
       } else if (mailboxStore?.actions?.moveMessage) {
         for (const msg of messagesToMove) {
           await mailboxStore.actions.moveMessage(msg, targetFolder, { stayInFolder: true });
         }
       }
+      // (the checked rows were dragged: they are gone, and so are their checks)
+      if (itemsToMove.length > 1) clearSelection();
 
       if (totalMessageCount === 1) {
         showMoveToast(i18n.t('ui.mail.mailbox.toasts.movedTo', { folder: folder.name }), 'success');
@@ -4871,9 +4901,11 @@
     return archiveMessages(targets);
   };
 
+  // `success` is false when nothing was moved, as for mail already in Archive.
   const archiveMessages = async (messages, { reload = true } = {}) => {
     const targets = dedupeMessagesHelper(messages);
-    if (!targets.length) return;
+    if (!targets.length) return { success: false };
+    let success = false;
     try {
       const archivePath = mailboxStore?.actions?.getArchiveFolderPath?.();
       if (targets.length > 1 && archivePath && mailboxStore?.actions?.bulkMoveMessages) {
@@ -4884,7 +4916,9 @@
         const result = await mailboxStore.actions.bulkMoveMessages(targets, ARCHIVE, {
           demoAction: i18n.t('actions.archive'),
         });
-        if (result?.blocked) return result;
+        if (result?.blocked) return { success: false, blocked: true };
+        // (a move the server did not get is queued, and its row has gone too)
+        success = result?.success > 0 || result?.failed > 0;
       } else {
         for (const target of targets) {
           let result;
@@ -4894,11 +4928,13 @@
             result = await mailboxView.archiveMessage(target);
           }
           if (result?.blocked) return result;
+          if (result?.success) success = true;
         }
       }
       if (reload) {
         await reloadMessages();
       }
+      return { success };
     } catch (err) {
       console.error('Archive failed', err);
       throw err;
@@ -4911,7 +4947,7 @@
     const threadingOn = $threadingEnabled ?? true;
     if (!threadingOn) {
       const msgs = get(filteredMessages) || [];
-      return msgs.filter((m) => ids.includes(m.id));
+      return msgs.filter((m) => ids.includes(selectionIdOf(m)));
     }
     const convs = get(filteredConversations) || [];
     const byId = new Map(convs.map((c) => [c.id, c]));
@@ -4920,12 +4956,7 @@
       const conv = byId.get(id);
       if (conv?.messages?.length) selected.push(...conv.messages);
     });
-    const seen = new Set();
-    return selected.filter((m) => {
-      if (!m?.id || seen.has(m.id)) return false;
-      seen.add(m.id);
-      return true;
-    });
+    return dedupeMessagesHelper(selected);
   };
 
   const showToast = (msg, type = 'info', options?: Record<string, unknown>) =>
@@ -5385,7 +5416,7 @@
     try {
       // Use optimized bulk move if available
       if (mailboxStore?.actions?.bulkMoveMessages) {
-        if (!isDemoMode()) advancePastRemoved(new Set(messages.map((m) => m.id)));
+        if (!isDemoMode()) advancePastRemoved(messages);
         const result = await mailboxStore.actions.bulkMoveMessages(messages, ARCHIVE, {
           demoAction: i18n.t('actions.archive'),
         });
@@ -5437,7 +5468,6 @@
       try {
         const result = await retryOutboxItem(item.id);
         await loadOutboxItems();
-        selectedOutboxItem = outboxItems.find((entry) => entry.id === item.id) || null;
         if (result?.success === false && result.error) showToast(result.error, 'error');
       } catch (err) {
         console.error('[Mailbox] Failed to retry outbox item:', err);
@@ -5463,12 +5493,10 @@
     confirmDialogVisible = true;
   };
 
+  // (its text stays while it fades out)
   const hideConfirmDialog = () => {
     confirmDialogVisible = false;
-    confirmDialogTitle = '';
-    confirmDialogMessage = '';
     confirmDialogAction = null;
-    confirmDialogDanger = false;
   };
 
   const confirmAction = async () => {
@@ -5477,7 +5505,7 @@
     if (action) await action();
   };
 
-  const deleteMessages = async (messagesToDelete) => {
+  const deleteMessages = async (messagesToDelete, { permanent = false } = {}) => {
     const targets = resolveDeleteTargetsHelper(messagesToDelete);
     if (!targets.length) return;
 
@@ -5488,15 +5516,17 @@
       // The messages store uses deferredWritable which automatically defers
       // .set() calls that shrink the array through requestAnimationFrame,
       // preventing the macOS 26+ WebKit use-after-free crash. See deferred-store.ts.
-      const idsToRemove = new Set<string>(targets.map((m) => m.id));
-      advancePastRemoved(idsToRemove);
-      messagesStore.update((list: Message[]) => list.filter((m) => !idsToRemove.has(m.id)));
+      const removedKeys = new Set(targets.map(accountMessageKey));
+      advancePastRemoved(targets);
+      messagesStore.update((list: Message[]) =>
+        list.filter((m) => !removedKeys.has(accountMessageKey(m))),
+      );
       clearSelection();
     }
 
     try {
       if (mailboxStore?.actions?.bulkDeleteMessages) {
-        const result = await mailboxStore.actions.bulkDeleteMessages(targets);
+        const result = await mailboxStore.actions.bulkDeleteMessages(targets, { permanent });
         if (result?.blocked) return result;
         const { failed } = result;
         // Reconcile with the server in the background, matching archive.
@@ -5513,7 +5543,7 @@
       } else {
         for (const msg of targets) {
           if (mailboxStore?.actions?.deleteMessage) {
-            await mailboxStore.actions.deleteMessage(msg);
+            await mailboxStore.actions.deleteMessage(msg, { permanent });
           } else {
             await mailboxView?.deleteMessage?.(msg);
           }
@@ -5536,7 +5566,9 @@
     if (!conv || !rest.length) return deleteMessages([message]);
     if (!isDemoMode()) {
       // (the reader moves on to another conversation when its open message goes)
-      if ($selectedMessage?.id === message.id) selectMessage(rest[rest.length - 1]);
+      if ($selectedMessage?.id === message.id) {
+        selectMessage(rest[rest.length - 1], { inPlace: true });
+      }
       const without = (list) => (list || []).filter((m) => m.id !== message.id);
       updateSelectedConversation({
         ...conv,
@@ -5547,9 +5579,43 @@
     return deleteMessages([message]);
   };
 
-  const bulkDelete = async () => {
+  // Deleting what is already in Trash erases it, so it is asked about first.
+  const isInTrash = (m) => {
+    const folder = m.folder || $selectedFolder;
+    return (
+      normalizeFolderKey(folder) === normalizeFolderKey(folderFor(m, { role: 'trash' })) ||
+      matchesFolderKey(folder, ['TRASH', 'DELETED', 'DELETED ITEMS'])
+    );
+  };
+  const anyInTrash = (items) => resolveDeleteTargetsHelper(items).some(isInTrash);
+  const confirmDeleteFromTrash = (items, action: () => unknown) => {
+    const count = resolveDeleteTargetsHelper(items).length;
+    showConfirmDialog(
+      conversationsText('deleteTitle', count),
+      i18n.t('ui.mail.mailbox.toasts.deleteInTrash'),
+      action,
+      true,
+    );
+  };
+
+  const bulkDelete = async ({ permanent = false } = {}) => {
     const messages = getSelectedMessagesFromConversations();
     if (!messages.length) return;
+
+    if (permanent) {
+      showConfirmDialog(
+        conversationsText('deleteTitle', messages.length),
+        i18n.t('contextMenu.permanentDelete'),
+        () => deleteMessages(messages, { permanent }),
+        true,
+      );
+      return;
+    }
+
+    if (anyInTrash(messages)) {
+      confirmDeleteFromTrash(messages, () => deleteMessages(messages));
+      return;
+    }
 
     const count = messages.length;
     showConfirmDialog(
@@ -5585,7 +5651,7 @@
     try {
       // Use optimized bulk move if available
       if (mailboxStore?.actions?.bulkMoveMessages) {
-        if (!isDemoMode()) advancePastRemoved(new Set(messages.map((m) => m.id)));
+        if (!isDemoMode()) advancePastRemoved(messages);
         const { success, failed } = await mailboxStore.actions.bulkMoveMessages(messages, path);
         clearSelection();
         void reloadMessages();
@@ -5644,7 +5710,7 @@
     const advanceFirst = fallback && !isDemoMode();
     if (advanceFirst) {
       if ($threadingEnabled) selectConversation(fallback);
-      else selectMessage(fallback);
+      else selectMessage(fallback, { inPlace: true });
     } else if (!fallback && !isDemoMode()) {
       leaveReaderForList();
     }
@@ -5663,7 +5729,7 @@
         showMoveToast(successToast, 'success');
         if (fallback && !advanceFirst) {
           if ($threadingEnabled) selectConversation(fallback);
-          else selectMessage(fallback);
+          else selectMessage(fallback, { inPlace: true });
         }
       }
       // moveMessage reconciles with the server itself; a second full reload
@@ -5925,7 +5991,7 @@
           onArchive: contextArchive,
           onDelete: contextDelete,
           onReportSpam:
-            !listIsSpamOrJunk && !listIsSentFolder && !isDraftMessage(msg)
+            !isSpamFolder(rowFolder(msg)) && !isSentFolder(rowFolder(msg)) && !isDraftMessage(msg)
               ? contextReportSpam
               : undefined,
           onMoveTo: contextMoveTo,
@@ -5948,10 +6014,10 @@
           name?: string;
           label?: string;
         }[],
-        isArchiveFolder: matchesFolderKey($selectedFolder, ['ARCHIVE']),
-        isDraftFolder: listIsDraftFolder,
-        isTrashFolder: listIsTrashFolder,
-        isSpamFolder: listIsSpamOrJunk,
+        isArchiveFolder: matchesFolderKey(rowFolder(msg), ['ARCHIVE']),
+        isDraftFolder: isDraftFolder(rowFolder(msg)),
+        isTrashFolder: isTrashFolder(rowFolder(msg)),
+        isSpamFolder: isSpamFolder(rowFolder(msg)),
       });
       if (shown) return; // Native menu handled it
     }
@@ -6100,8 +6166,9 @@
       : [contextMenuMessage];
     closeContextMenu();
     try {
-      await archiveMessages(messageToArchive);
-      showToast(
+      const archived = await archiveMessages(messageToArchive);
+      if (!archived.success) return;
+      showMoveToast(
         messageToArchive.length > 1
           ? i18n.t('ui.mail.mailbox.toasts.archivedMessages', { count: messageToArchive.length })
           : i18n.t('list.archived'),
@@ -6122,10 +6189,16 @@
         ? [contextMenuMessage]
         : [];
 
+  // How many messages a move took out of the list. One the server did not get
+  // is queued, and its row has gone too. None when the move was refused (a
+  // demo, or mail in Sent, which the store says), so it is not confirmed.
+  const movedCount = (result) =>
+    result?.blocked ? 0 : Number(result?.success || 0) + Number(result?.failed || 0);
+
   // Move a set of messages in one optimistic step, advancing the reader first
   const moveTargets = async (targets: Message[], target: MoveTarget) => {
     if (targets.length > 1 && mailboxStore?.actions?.bulkMoveMessages) {
-      if (!isDemoMode()) advancePastRemoved(new Set(targets.map((m) => m.id)));
+      if (!isDemoMode()) advancePastRemoved(targets);
       return mailboxStore.actions.bulkMoveMessages(targets, target);
     }
     const path = folderFor(targets[0], target);
@@ -6141,9 +6214,13 @@
     closeContextMenu();
     // deleteMessages removes the rows, advances the reader and reconciles
     // with the server in the background.
-    const result = await deleteMessages(targets);
-    if (result?.blocked) return;
-    if (result) showMoveToast(i18n.t('list.deleted'), 'success');
+    const remove = async () => {
+      const result = await deleteMessages(targets);
+      if (result?.blocked) return;
+      if (result) showMoveToast(i18n.t('list.deleted'), 'success');
+    };
+    if (anyInTrash(targets)) confirmDeleteFromTrash(targets, remove);
+    else await remove();
   };
 
   // Reports each message, then moves them to Spam (or deletes them, as the
@@ -6157,7 +6234,7 @@
       showToast(i18n.t('ui.mail.mailbox.spam.reporting', { count: targets.length }), 'info');
     const toMove: Message[] = [];
     let reported = 0;
-    let address: string | null = '';
+    const addresses = new Set<string | null>();
     let error: unknown = null;
     for (const msg of targets) {
       const self = normalizeEmail(accountOfMessage(msg));
@@ -6168,7 +6245,7 @@
       try {
         const result = await reportSpamMessage(msg);
         if (!result) continue;
-        address = result.address;
+        addresses.add(result.address);
         reported++;
         toMove.push(msg);
       } catch (err) {
@@ -6183,6 +6260,8 @@
     const failed = targets.length - toMove.length;
     // With no report address (a custom mail server, unless one is set) the
     // messages are only moved or deleted, and the toast must not claim more.
+    // Messages of several accounts can go to different addresses.
+    const address = addresses.size === 1 ? [...addresses][0] : null;
     const done = (deleted: boolean) => {
       const key = `${address ? 'reported' : 'plain'}${reported === 1 ? 'One' : 'Many'}${deleted ? 'Deleted' : 'Moved'}`;
       const text = i18n.t(`ui.mail.mailbox.spam.${key}`, {
@@ -6192,18 +6271,23 @@
       });
       return failed ? i18n.t('ui.mail.mailbox.spam.withUnreported', { text, count: failed }) : text;
     };
-    if (spamFolderPath && !shouldDeleteReportedSpam()) {
-      const moved = await moveTargets(toMove, SPAM);
+    // Moved or deleted as the account each message is in is set to
+    const toJunk = toMove.filter(
+      (m) => folderFor(m, SPAM) && !shouldDeleteReportedSpam(accountOfMessage(m)),
+    );
+    const toDelete = toMove.filter((m) => !toJunk.includes(m));
+    if (toJunk.length) {
+      const moved = await moveTargets(toJunk, SPAM);
       if (moved?.blocked) return;
       clearSelection();
       // (as bulkMoveTo does; one message's move reconciles with the server)
-      if (toMove.length > 1) void reloadMessages();
-      showMoveToast(done(false), failed ? 'warning' : 'success');
-      return;
+      if (toJunk.length > 1) void reloadMessages();
     }
-    const deleted = await deleteMessages(toMove);
-    if (deleted?.blocked) return;
-    showMoveToast(done(true), failed ? 'warning' : 'success');
+    if (toDelete.length) {
+      const deleted = await deleteMessages(toDelete);
+      if (deleted?.blocked) return;
+    }
+    showMoveToast(done(!toJunk.length), failed ? 'warning' : 'success');
   };
 
   const contextReportSpam = async () => {
@@ -6217,16 +6301,17 @@
   const contextMoveTo = async (path) => {
     const targets = contextTargets();
     if (!path || !targets.length) return;
+    let count = targets.length;
     closeContextMenu();
     try {
       if (mailboxStore?.actions?.moveMessage || mailboxStore?.actions?.bulkMoveMessages) {
-        const moved = await moveTargets(targets, path);
-        if (moved?.blocked) return;
+        count = movedCount(await moveTargets(targets, path));
+        if (!count) return;
       } else if (mailboxView?.contextMoveTo) await mailboxView.contextMoveTo(path);
       else if (mailboxView?.bulkMoveTo) await mailboxView.bulkMoveTo(path);
-      showToast(
-        targets.length > 1
-          ? i18n.t('ui.mail.mailbox.toasts.movedMessages', { count: targets.length })
+      showMoveToast(
+        count > 1
+          ? i18n.t('ui.mail.mailbox.toasts.movedMessages', { count })
           : i18n.t('notifications.messageMoved'),
         'success',
       );
@@ -6438,47 +6523,50 @@
     return folderKey === 'DRAFTS' || folderKey === 'DRAFT';
   };
 
+  // By the message's own folder: a search lists mail of every folder whichever
+  // one is open, and received mail must never open as a draft.
   const isDraftMessage = (msg) =>
-    msg && (isDraftFolder(msg.folder) || isDraftFolder(get(selectedFolder)));
+    msg && isDraftFolder(msg.folder || msg.folder_path || $listFolder);
 
   const readerFolderPath = $derived(
     $selectedMessage?.folder || $selectedMessage?.folder_path || $selectedFolder || '',
   );
-  const readerFolderKey = $derived(normalizeFolderKey(readerFolderPath));
+  // Archive, Report spam and Not spam act on the message received, also when
+  // the open one is the user's own later reply in Sent (getActiveMessage).
+  const actionFolderPath = $derived.by(() => {
+    const target = getActiveMessage();
+    return target?.folder || target?.folder_path || $selectedFolder || '';
+  });
   const sentFolderKey = $derived(normalizeFolderKey(sentFolderPath));
   const trashFolderKey = $derived(normalizeFolderKey(trashFolderPath));
   const archiveFolderKey = $derived(normalizeFolderKey(archiveFolderPath));
-  const listFolderKey = $derived(normalizeFolderKey($selectedFolder));
-  const listIsSentFolder = $derived(
+  const isSentFolder = (folder) =>
     sentFolderKey
-      ? listFolderKey === sentFolderKey
-      : matchesFolderKey($selectedFolder, ['SENT', 'SENT MAIL', 'SENT ITEMS']),
-  );
-  const readerIsSentFolder = $derived(
-    sentFolderKey
-      ? readerFolderKey === sentFolderKey
-      : matchesFolderKey(readerFolderPath, ['SENT', 'SENT MAIL', 'SENT ITEMS']),
-  );
-  const readerIsTrashFolder = $derived(
-    trashFolderKey
-      ? readerFolderKey === trashFolderKey
-      : matchesFolderKey(readerFolderPath, ['TRASH', 'DELETED', 'DELETED ITEMS']),
-  );
+      ? normalizeFolderKey(folder) === sentFolderKey
+      : matchesFolderKey(folder, ['SENT', 'SENT MAIL', 'SENT ITEMS']);
+  const isTrashFolder = (folder) => matchesFolderKey(folder, ['TRASH', 'DELETED', 'DELETED ITEMS']);
+  const isAccountTrash = (folder) =>
+    trashFolderKey ? normalizeFolderKey(folder) === trashFolderKey : isTrashFolder(folder);
+  const isSpamFolder = (folder) => matchesFolderKey(folder, ['SPAM', 'JUNK']);
+  // The folder a row of the list is in, for its menu.
+  const rowFolder = (msg) => $listFolder || msg?.folder || '';
+  const listIsSentFolder = $derived(isSentFolder($listFolder));
+  const readerIsSentFolder = $derived(isSentFolder(readerFolderPath));
+  const readerIsTrashFolder = $derived(isAccountTrash(readerFolderPath));
   const readerIsArchiveFolder = $derived(
     archiveFolderKey
-      ? readerFolderKey === archiveFolderKey
-      : matchesFolderKey(readerFolderPath, ['ARCHIVE']),
+      ? normalizeFolderKey(actionFolderPath) === archiveFolderKey
+      : matchesFolderKey(actionFolderPath, ['ARCHIVE']),
   );
   const readerIsDraftFolder = $derived(isDraftFolder(readerFolderPath));
-  const readerIsSpamFolder = $derived(matchesFolderKey(readerFolderPath, ['SPAM']));
-  const readerIsJunkFolder = $derived(matchesFolderKey(readerFolderPath, ['JUNK']));
+  const readerIsSpamFolder = $derived(matchesFolderKey(actionFolderPath, ['SPAM']));
+  const readerIsJunkFolder = $derived(matchesFolderKey(actionFolderPath, ['JUNK']));
   const readerIsSpamOrJunk = $derived(readerIsSpamFolder || readerIsJunkFolder);
+  const canReportSpam = $derived(
+    !readerIsSpamOrJunk && !isDraftFolder(actionFolderPath) && !isSentFolder(actionFolderPath),
+  );
   const canArchive = $derived(
-    !readerIsArchiveFolder &&
-      !readerIsSentFolder &&
-      !readerIsDraftFolder &&
-      !readerIsTrashFolder &&
-      !readerIsSpamOrJunk,
+    canReportSpam && !readerIsArchiveFolder && !isAccountTrash(actionFolderPath),
   );
   const canToggleRead = $derived(
     !readerIsSentFolder && !readerIsDraftFolder && !readerIsTrashFolder && !readerIsSpamOrJunk,
@@ -6489,9 +6577,6 @@
   const canViewOriginal = $derived(!readerIsDraftFolder);
   const canEditDraft = $derived($selectedMessage && isDraftMessage($selectedMessage));
   const canNotSpam = $derived(readerIsSpamOrJunk);
-  const canReportSpam = $derived(
-    !readerIsSpamOrJunk && !readerIsDraftFolder && !readerIsSentFolder,
-  );
   const showReaderMenuDivider = $derived(canReply || canForward || canEditDraft || canToggleRead);
   // Settings > Appearance > Layout > Customize message view. Re-read when a local
   // setting changes; the folder decides which of the chosen ones apply.
@@ -6554,7 +6639,12 @@
     // "…" button (and Summarize, with the assistant on), and a little room is
     // kept between them.
     let room =
-      (readerHeadWidth || 0) + 40 - (readerFolderWidth || 60) - 38 - 24 - (aiSummaryOn ? 38 : 0);
+      (readerHeadWidth || 0) +
+      40 -
+      (readerFolderWidth || 60) -
+      38 -
+      24 -
+      (readerSummaryOn ? 38 : 0);
     let fit = 0;
     for (const id of readerBandCandidates) {
       // (Reply is drawn with its word, the others as icons, 2px apart)
@@ -6575,11 +6665,9 @@
   );
 
   // ── Bulk-action bar folder awareness ─────────────────────────────────────
-  const listIsSpamOrJunk = $derived(matchesFolderKey($selectedFolder, ['SPAM', 'JUNK']));
-  const listIsTrashFolder = $derived(
-    matchesFolderKey($selectedFolder, ['TRASH', 'DELETED', 'DELETED ITEMS']),
-  );
-  const listIsDraftFolder = $derived(isDraftFolder($selectedFolder));
+  const listIsSpamOrJunk = $derived(isSpamFolder($listFolder));
+  const listIsTrashFolder = $derived(isTrashFolder($listFolder));
+  const listIsDraftFolder = $derived(isDraftFolder($listFolder));
 
   // Retention notice for the folder in view. Only Trash and Junk carry a
   // window, so describeFolderRetention returns no days for everything else and
@@ -6595,11 +6683,20 @@
   );
 
   // ── AI Assistant: "Draft reply with AI" for the open message ──
+  // By the settings of the account the message is in, which in All inboxes
+  // need not be the one on screen: its mail goes to no other account's provider.
+  const readerAccount = $derived(
+    String($selectedMessage?.account || $currentAccount || Local.get('email') || ''),
+  );
   const aiAutoDraftOn = $derived.by(() => {
     void $aiConfigVersion;
-    return aiFeatureOn($currentAccount || Local.get('email'), 'autoDraft');
+    return aiFeatureOn(readerAccount, 'autoDraft');
   });
   // "Summarize" in the reader (components/AiSummaryCard.svelte).
+  const readerSummaryOn = $derived.by(() => {
+    void $aiConfigVersion;
+    return aiFeatureOn(readerAccount, 'summary');
+  });
   const aiSummaryOn = $derived.by(() => {
     void $aiConfigVersion;
     return aiFeatureOn($currentAccount || Local.get('email'), 'summary');
@@ -6618,7 +6715,12 @@
   // "Add to tasks" in the reader, and the tasks an email already has, for
   // any account with a calendar. On a phone the form is a sheet from the
   // bottom, and selected text gets no bubble (the system's own menu is there).
-  const tasksInReader = $derived(Boolean(accountCapabilities.calendar));
+  // The tasks are those of the account on screen, so a message of another
+  // account is not offered as one.
+  const tasksOn = $derived(Boolean(accountCapabilities.calendar));
+  const tasksOwn = (account: unknown) =>
+    !account || sameAccount(account as string, $currentAccount || Local.get('email'));
+  const tasksInReader = $derived(tasksOn && tasksOwn(readerAccount));
   const addTaskSheet = $derived(isTauriMobile || viewportWidth <= DRAWER_MAX_WIDTH);
   const selectionTasksOn = $derived(tasksInReader && !addTaskSheet && !touchPrimary);
   let addTaskOpen = $state(false);
@@ -6633,7 +6735,7 @@
   // The copy on this device only: opening the mailbox asks the server for nothing.
   $effect(() => {
     const account = $currentAccount;
-    if (tasksInReader && account) void hydrateTasks(account);
+    if (tasksOn && account) void hydrateTasks(account);
   });
   const readerTasks = $derived(
     tasksInReader && $selectedMessage
@@ -6644,6 +6746,10 @@
         })
       : [],
   );
+  const readerHasCalendar = $derived.by(() => {
+    void $capabilitiesVersion;
+    return capabilitiesFor(readerAccount).calendar;
+  });
   // Text selected in the email: a bubble beside it offers to make it a task.
   let taskSelection = $state<{
     text: string;
@@ -6655,8 +6761,8 @@
     rect: { top: number; left: number; width: number; height: number } | null,
   ) => {
     taskSelection = selectionTasksOn && text && rect ? { text, rect } : null;
-    // (the assistant can be asked about the selected text)
-    aiDock.state.selection.set(text);
+    // (the assistant can be asked about the selected text, as aiChatFocus)
+    aiDock.state.selection.set(tasksOwn(readerAccount) ? text : '');
   };
   $effect(() => {
     void openMessageId;
@@ -6687,7 +6793,7 @@
 
   // The mark on a list row whose message, or one in its thread, has a task.
   const rowTaskState = (item: Record<string, any> | null): 'open' | 'done' | null => {
-    if (!tasksInReader || !$tasksByEmail.size || !item) return null;
+    if (!tasksOn || !$tasksByEmail.size || !item || !tasksOwn(item.account)) return null;
     const messages = item.messages?.length ? item.messages : [item];
     let state: 'open' | 'done' | null = null;
     for (const message of messages) {
@@ -6803,10 +6909,11 @@
       }));
   };
 
-  // The message on screen, which "this email" means to the chat.
+  // The message on screen, which "this email" means to the chat. The chat is
+  // the account on screen's, so another account's message is not given to it.
   const aiChatFocus = $derived.by(() => {
     const msg = $selectedMessageStore;
-    if (!msg?.id) return null;
+    if (!msg?.id || !tasksOwn(msg.account)) return null;
     const sender = msg.from as unknown;
     const from =
       typeof sender === 'string' ? sender : (sender as { text?: string } | null)?.text || '';
@@ -6859,7 +6966,7 @@
 
   const openDraftFromMessage = async (msg) => {
     if (!msg || !mailboxView?.composeModal?.open) return;
-    const account = $currentAccount || Local.get('email') || 'default';
+    const account = accountOfMessage(msg);
     const candidates = [msg.id, msg.message_id, msg.header_message_id, msg.uid].filter(Boolean);
     let draft = null;
     try {
@@ -6870,7 +6977,7 @@
     }
     if (draft?.id) {
       // Local draft exists - open it with source message ID for deletion when discarded
-      mailboxView.composeModal.open({ draftId: draft.id, sourceMessageId: msg.id });
+      mailboxView.composeModal.open({ draftId: draft.id, sourceMessageId: msg.id, account });
       return;
     }
     // No local record: the draft was written by another client or through
@@ -7165,13 +7272,14 @@
       return;
     }
 
-    if (messageLoadInProgress && activeMessageId === msg.id) {
+    const messageKey = accountMessageKey(msg);
+    if (messageLoadInProgress && activeMessageId === messageKey) {
       return;
     }
 
     const previousAbort = messageLoadAbort;
     const previousMessageId = activeMessageId;
-    if (previousAbort && previousMessageId && previousMessageId !== msg.id) {
+    if (previousAbort && previousMessageId && previousMessageId !== messageKey) {
       previousAbort.abort();
     }
 
@@ -7181,7 +7289,7 @@
     // load's onLoading(false) callback is ignored (due to isActiveLoad() check).
     source.state?.messageLoading?.set?.(false);
 
-    stashLeavingThreadBody(msg.id);
+    stashLeavingThreadBody(msg);
 
     // Clear previous message state immediately when switching messages.
     // This prevents showing stale content from the previous message.
@@ -7195,7 +7303,7 @@
 
     // Track the active load so stale completions don't clobber UI
     messageLoadInProgress = true;
-    activeMessageId = msg.id;
+    activeMessageId = messageKey;
     const loadId = ++messageLoadSequence;
     activeMessageLoad = loadId;
     const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -7257,9 +7365,9 @@
           if (!isActive) {
             return;
           }
-          // Extra safety: verify the message ID still matches the selected message
+          // Extra safety: verify the message is still the selected one
           const currentSelected = source.state?.selectedMessage ? get(selectedMessage) : null;
-          if (currentSelected?.id !== msg.id) {
+          if (!sameMessage(currentSelected, msg)) {
             return;
           }
           // Process quoted content for collapsible display
@@ -7446,7 +7554,7 @@
             !msg.pgpEncrypted &&
             isPgpSignedNodemailer((meta as { nodemailer?: unknown }).nodemailer)
           ) {
-            void checkSignedOnly(msg);
+            void checkOpenSignature(msg);
           }
           if (resolvedFrom && resolvedFrom !== msg.from) {
             if (source.state?.messages?.update) {
@@ -7591,8 +7699,8 @@
 
   // Loads this message's images and every later one from the same sender
   const alwaysLoadRemoteImages = () => {
-    const from = (get(selectedMessage) as Message | null)?.from;
-    if (from) trustImageSender(from);
+    const msg = get(selectedMessage) as Message | null;
+    if (msg?.from) trustImageSender(msg.from, accountOfMessage(msg));
     loadRemoteImages();
   };
 
@@ -7871,7 +7979,7 @@
         });
 
         listen('menu:check-mail', () => {
-          reloadMessages();
+          refresh();
         }).then((unlisten) => {
           checkMailUnlisten = unlisten;
         });
@@ -8029,8 +8137,8 @@
       // so if the id doesn't match, this was an external store update.
       mailboxSubscriptions.push(
         source.state.selectedMessage.subscribe((msg) => {
-          if (msg && msg.id && msg.id !== lastSelectedMessageId) {
-            lastSelectedMessageId = msg.id;
+          if (msg && msg.id && accountMessageKey(msg) !== lastSelectedMessageId) {
+            lastSelectedMessageId = accountMessageKey(msg);
             loadMessage(msg);
           }
         }),
@@ -8235,7 +8343,7 @@
           if (conv) {
             selected.push(conv);
           } else {
-            const msg = msgs.find((m: { id: string }) => m.id === id);
+            const msg = msgs.find((m: { id: string }) => selectionIdOf(m) === id);
             if (msg)
               selected.push({
                 id: msg.id,
@@ -8487,6 +8595,68 @@
   </div>
 {/snippet}
 
+{#snippet inviteCard()}
+  {#if parsedInvite}
+    <div class="mb-4" class:invisible={!$messageBody}>
+      <!-- What was found and answered belongs to one invite. -->
+      {#key parsedInvite}
+        <CalendarInviteCard
+          invite={parsedInvite}
+          account={readerAccount}
+          calendar={readerHasCalendar}
+          sender={normalizeEmail(extractAddressList($selectedMessage, 'from')[0] || '')}
+        />
+      {/key}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet blockedImagesBar({ pixels, images, hidden = false, onLoad, onAlways, onLoadAll })}
+  <div
+    class="flex items-center gap-3 p-3 mb-4 bg-state-caution/10 border border-state-caution/20 text-sm"
+    class:invisible={hidden}
+  >
+    <ImageIcon class="h-4.5 w-4.5" />
+    <span>
+      {#if pixels > 0 || images > 0}
+        {blockedImagesText(pixels, images)}
+      {:else}
+        {$t('reader.imagesBlocked')}
+      {/if}
+    </span>
+    <div style="display: flex; gap: 8px;">
+      {#if images > 0}
+        <button
+          class="inline-flex items-center justify-center px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
+          type="button"
+          onclick={onLoad}
+        >
+          {$t('reader.loadImages')}
+        </button>
+        {#if onAlways}
+          <button
+            class="inline-flex items-center justify-center px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
+            type="button"
+            onclick={onAlways}
+          >
+            {$t('reader.alwaysFromSender')}
+          </button>
+        {/if}
+      {/if}
+      {#if pixels > 0}
+        <button
+          class="inline-flex items-center justify-center px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
+          type="button"
+          onclick={onLoadAll}
+          title={$t('reader.loadAllWarning')}
+        >
+          {$t('reader.loadAll')}
+        </button>
+      {/if}
+    </div>
+  </div>
+{/snippet}
+
 {#snippet messageFormatBar()}
   <!-- How the open message is shown, and a switch for this message only.
        Plain text never loads images, so the blocked-images bar is not shown
@@ -8606,6 +8776,7 @@
               <li
                 class={shown ? 'bg-accent ring-1 ring-border' : ''}
                 class:fe-drag-over={dragOverFolder === folder.path && dragOverAccount === account}
+                data-drop-label={$t('ui.mail.mailbox.dropToMove')}
                 class:opacity-40={refuses}
                 data-drop-refused={refuses ? '' : undefined}
                 ondragenter={(e) => {
@@ -9254,7 +9425,7 @@
                       {#if unifiedUnreadCount > 0}
                         <span
                           class="ml-auto text-xs font-semibold tabular-nums"
-                          aria-label={`${unifiedUnreadCount} unread`}
+                          aria-label={$t('sidebar.unreadCount', { count: unifiedUnreadCount })}
                           data-testid="account-menu-unified-badge"
                         >
                           {unifiedUnreadCount > 99 ? '99+' : unifiedUnreadCount}
@@ -9392,6 +9563,7 @@
                       class={`relative transition-colors ${!outboxSelected && $selectedFolder === folder.path ? 'bg-accent ring-1 ring-border' : ''}`}
                       class:has-children={hasChildren(folder)}
                       class:fe-drag-over={dragOverFolder === folder.path}
+                      data-drop-label={$t('ui.mail.mailbox.dropToMove')}
                       data-testid="folder-item"
                       data-folder-path={folder.path}
                       oncontextmenu={(e) => handleFolderContextMenu(e, folder)}
@@ -9818,7 +9990,7 @@
                       selectedIdSet.size >=
                         ($threadingEnabled ? $filteredConversations : $filteredMessages).length &&
                       ($threadingEnabled ? $filteredConversations : $filteredMessages).every(
-                        (item) => selectedIdSet.has(item.id),
+                        (item) => selectedIdSet.has(selectionIdOf(item)),
                       )}
                     <button
                       class={`fe-list-action inline-flex items-center justify-center h-11 w-11 transition-colors disabled:opacity-40 disabled:pointer-events-none ${allSelected ? 'bg-accent text-fg-link' : selectionMode ? 'bg-accent/50 text-accent-foreground' : 'hover:bg-accent hover:text-accent-foreground'}`}
@@ -10236,7 +10408,7 @@
                 >
                   <X class={bulkIcon} />
                 </button>
-                {#if !matchesFolderKey( $selectedFolder, ['ARCHIVE'] ) && !listIsSpamOrJunk && !listIsDraftFolder && !listIsTrashFolder}
+                {#if !matchesFolderKey( $listFolder, ['ARCHIVE'] ) && !listIsSpamOrJunk && !listIsDraftFolder && !listIsTrashFolder}
                   <button
                     class={bulkButton}
                     type="button"
@@ -10266,7 +10438,7 @@
                   aria-label={$t('bulk.deleteSelected')}
                   data-tooltip={$withShortcut($t('bulk.deleteSelected'), 'delete')}
                   data-tooltip-position="bottom"
-                  onclick={bulkDelete}
+                  onclick={() => bulkDelete()}
                 >
                   <Trash2 class={bulkIcon} />
                 </button>
@@ -10395,7 +10567,12 @@
                                 </span>
                               {/if}
                             </div>
-                            <div class="flex-1 min-w-0 flex flex-col gap-1">
+                            <button
+                              type="button"
+                              class="flex-1 min-w-0 flex flex-col gap-1 text-left"
+                              data-testid="outbox-item"
+                              onclick={() => selectOutboxItem(item)}
+                            >
                               <div class="flex items-center gap-1.5">
                                 <span class="font-medium truncate">
                                   {item.emailData?.subject || $t('messages.noSubject')}
@@ -10416,7 +10593,7 @@
                                   <small>{outboxErrorText(item.lastError)}</small>
                                 </div>
                               {/if}
-                            </div>
+                            </button>
                             <div class="flex items-center gap-2 shrink-0">
                               <span class="text-xs text-muted-foreground whitespace-nowrap">
                                 {formatCompactDate(item.createdAt)}
@@ -10620,6 +10797,7 @@
                             class:fe-row-card={layoutPreview && rowCardView && !isMobile}
                             data-testid="message-row"
                             data-message-id={conv.id}
+                            data-row-key={conv.id}
                             data-account={$unifiedOpen ? conv.account : undefined}
                             data-latest-message-id={$unifiedOpen
                               ? conv.messages?.[conv.messages.length - 1]?.id
@@ -11053,7 +11231,7 @@
                     >
                       {#each drawn(msgList) as msg (listKeyOf(msg))}
                         <!-- Per-row state, as in the conversation list. -->
-                        {@const isChecked = selectedIdSet.has(msg.id)}
+                        {@const isChecked = selectedIdSet.has(selectionIdOf(msg))}
                         {@const isOpen = activeMsgId === msg.id && isOpenAccount(msg)}
                         <article
                           role="presentation"
@@ -11073,6 +11251,7 @@
                             class:fe-row-card={layoutPreview && rowCardView && !isMobile}
                             data-testid="message-row"
                             data-message-id={msg.id}
+                            data-row-key={selectionIdOf(msg)}
                             data-account={$unifiedOpen ? msg.account : undefined}
                             data-latest-message-id={$unifiedOpen ? msg.id : undefined}
                             data-unread={msg.is_unread ? 'true' : 'false'}
@@ -11109,8 +11288,7 @@
                               aria-label={isChecked ? $t('common.deselect') : $t('common.select')}
                               data-slot="checkbox"
                               onmousedown={preventShiftTextSelection}
-                              onclick={(e) =>
-                                handleCheckboxClick({ id: msg.id }, e, $filteredMessages || [])}
+                              onclick={(e) => handleCheckboxClick(msg, e, $filteredMessages || [])}
                             >
                               {@render rowCheckbox(isChecked)}
                             </button>
@@ -11535,9 +11713,13 @@
                 onclick={contextDelete}
               >
                 <Trash2 class="h-4.5 w-4.5 mr-2" />
-                <span>{$t('actions.delete')}</span>
+                <span>
+                  {isTrashFolder(rowFolder(contextMenuMessage))
+                    ? $t('contextMenu.permanentDelete')
+                    : $t('actions.delete')}
+                </span>
               </button>
-              {#if !listIsSpamOrJunk && !listIsDraftFolder && !listIsSentFolder && !isDraftMessage(contextMenuMessage)}
+              {#if !isSpamFolder(rowFolder(contextMenuMessage)) && !isSentFolder(rowFolder(contextMenuMessage)) && !isDraftMessage(contextMenuMessage)}
                 <button
                   type="button"
                   class="flex items-center w-full px-2 py-1.5 text-sm hover:bg-accent cursor-pointer"
@@ -11786,7 +11968,9 @@
                           ? $t('outbox.sent')
                           : selectedOutboxItem.status === 'failed'
                             ? $t('outbox.failed')
-                            : selectedOutboxItem.status}
+                            : selectedOutboxItem.status === 'scheduled'
+                              ? formatScheduledTime(selectedOutboxItem.sendAt)
+                              : selectedOutboxItem.status}
                   </span>
                   {#if selectedOutboxItem.status !== 'sending'}
                     <Tooltip.Root>
@@ -11795,16 +11979,9 @@
                           class="fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
                           type="button"
                           aria-label={$t('actions.delete')}
-                          onclick={() => {
-                            handleDeleteOutbox(selectedOutboxItem);
-                            selectedOutboxItem = null;
-                          }}
+                          onclick={() => handleDeleteOutbox(selectedOutboxItem)}
                         >
-                          <svg class="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-                            <path
-                              d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
-                            />
-                          </svg>
+                          <Trash2 class="h-4 w-4" />
                         </button>
                       </Tooltip.Trigger>
                       <Tooltip.Content><p>{$t('actions.delete')}</p></Tooltip.Content>
@@ -11837,9 +12014,13 @@
                   class="prose prose-sm dark:prose-invert max-w-none min-w-0 break-words wrap-anywhere [overflow-wrap:anywhere] [&_pre]:whitespace-pre-wrap [&_pre]:break-all [&_img]:max-w-full overflow-x-auto [contain:paint]"
                   bind:this={outboxMessageBodyContainer}
                 >
-                  {@html sanitizeOutboxHtml(
-                    selectedOutboxItem.emailData?.html || selectedOutboxItem.emailData?.text || '',
-                  )}
+                  {#if selectedOutboxItem.emailData?.html}
+                    {@html sanitizeOutboxHtml(selectedOutboxItem.emailData.html)}
+                  {:else}
+                    <div class="whitespace-pre-wrap">
+                      {selectedOutboxItem.emailData?.text || ''}
+                    </div>
+                  {/if}
                 </div>
                 {#if selectedOutboxItem.emailData?.attachments?.length}
                   <div class="flex flex-wrap gap-2 mt-4 pt-4 border-t border-border">
@@ -12195,13 +12376,13 @@
                         bind:offsetWidth={readerFolderWidth}
                       >
                         {$threadingEnabled && $selectedConversation
-                          ? $selectedFolder || $selectedMessage.folder
+                          ? $listFolder || $selectedMessage.folder
                           : $selectedMessage.folder || $selectedFolder}
                       </div>
                       {#if !readerTopBar}
                         {@render quickActions(false)}
                       {/if}
-                      {#if aiSummaryOn}
+                      {#if readerSummaryOn}
                         <button
                           class="fe-reader-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground {aiSummaryOpen
                             ? 'bg-accent'
@@ -12404,13 +12585,13 @@
                                   <span>{$t('list.reportSpam')}</span>
                                 </button>
                               {/if}
-                              {#if canReportSpam && normalizeEmail($selectedMessage.from || '')}
+                              {#if canReportSpam && normalizeEmail(getActiveMessage()?.from || '')}
                                 <button
                                   type="button"
                                   class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
                                   onclick={() => {
                                     actionMenuOpen = false;
-                                    blockSenderTarget = $selectedMessage;
+                                    blockSenderTarget = getActiveMessage();
                                   }}
                                   data-testid="action-menu-block-sender"
                                 >
@@ -12621,9 +12802,9 @@
                       </div>
                     </div>
                   </div>
-                  {#if aiSummaryOn && aiSummaryOpen && $selectedMessage?.id}
+                  {#if readerSummaryOn && aiSummaryOpen && $selectedMessage?.id}
                     <AiSummaryCard
-                      account={$currentAccount || Local.get('email') || ''}
+                      account={readerAccount}
                       messageId={String($selectedMessage.id)}
                       subject={threadSubject || $selectedMessage.subject || ''}
                       version={String($selectedMessage.date || $selectedMessage.dateMs || '')}
@@ -13033,9 +13214,10 @@
                   </div>
                   <div class="divide-y divide-border">
                     {#each threadMessages as message (message.id)}
-                      {@const isExpanded = $expandedThreadMessages.has(message.id)}
+                      {@const threadKey = accountMessageKey(message)}
+                      {@const isExpanded = $expandedThreadMessages.has(threadKey)}
                       {@const isSelected = message.id === $selectedMessage?.id}
-                      {@const cachedBody = $threadMessageBodies.get(message.id)}
+                      {@const cachedBody = $threadMessageBodies.get(threadKey)}
                       <article
                         class={`p-4 ${isExpanded ? 'border border-border shadow-sm bg-card mb-3' : ''} ${isSelected ? 'ring-2 ring-primary/20' : ''}`}
                         data-message-id={message.id}
@@ -13183,50 +13365,16 @@
                               {/if}
                               {@render messageFormatBar()}
                               {#if $hasBlockedImages && !readerView.plainText}
-                                <div
-                                  class="flex items-center gap-3 p-3 mb-4 bg-state-caution/10 border border-state-caution/20 text-sm"
-                                  class:invisible={!$messageBody}
-                                >
-                                  <ImageIcon class="h-4.5 w-4.5" />
-                                  <span>
-                                    {#if $trackingPixelCount > 0 || $blockedImageCount > 0}
-                                      {blockedImagesText($trackingPixelCount, $blockedImageCount)}
-                                    {:else}
-                                      {$t('reader.imagesBlocked')}
-                                    {/if}
-                                  </span>
-                                  <div style="display: flex; gap: 8px;">
-                                    {#if $blockedImageCount > 0}
-                                      <button
-                                        class="inline-flex items-center justify-center px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
-                                        type="button"
-                                        onclick={loadRemoteImages}
-                                      >
-                                        {$t('reader.loadImages')}
-                                      </button>
-                                      {#if $selectedMessage?.from}
-                                        <button
-                                          class="inline-flex items-center justify-center px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
-                                          type="button"
-                                          onclick={alwaysLoadRemoteImages}
-                                        >
-                                          {$t('reader.alwaysFromSender')}
-                                        </button>
-                                      {/if}
-                                    {/if}
-                                    {#if $trackingPixelCount > 0}
-                                      <button
-                                        class="inline-flex items-center justify-center px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
-                                        type="button"
-                                        onclick={loadAllIncludingPixels}
-                                        title={$t('reader.loadAllWarning')}
-                                      >
-                                        {$t('reader.loadAll')}
-                                      </button>
-                                    {/if}
-                                  </div>
-                                </div>
+                                {@render blockedImagesBar({
+                                  pixels: $trackingPixelCount,
+                                  images: $blockedImageCount,
+                                  hidden: !$messageBody,
+                                  onLoad: loadRemoteImages,
+                                  onAlways: $selectedMessage?.from ? alwaysLoadRemoteImages : null,
+                                  onLoadAll: loadAllIncludingPixels,
+                                })}
                               {/if}
+                              {@render inviteCard()}
                               <EmailIframe
                                 html={$messageBody}
                                 messageId={$selectedMessage?.id || $selectedMessage?.uid || ''}
@@ -13252,6 +13400,23 @@
                               </div>
                             </div>
                           {:else if cachedBody?.body}
+                            {#if (cachedBody.trackingPixels || cachedBody.blockedImages) && !messageViewFor(messageFormat, cachedBody.textPart).plainText}
+                              {@render blockedImagesBar({
+                                pixels: cachedBody.trackingPixels || 0,
+                                images: cachedBody.blockedImages || 0,
+                                onLoad: () => loadThreadMessageImages(threadKey),
+                                onAlways: message.from
+                                  ? () => {
+                                      trustImageSender(message.from, accountOfMessage(message));
+                                      loadThreadMessageImages(threadKey);
+                                    }
+                                  : null,
+                                onLoadAll: () =>
+                                  loadThreadMessageImages(threadKey, {
+                                    includeTrackingPixels: true,
+                                  }),
+                              })}
+                            {/if}
                             <EmailIframe
                               html={cachedBody.body}
                               messageId={message?.id || message?.uid || ''}
@@ -13287,11 +13452,11 @@
                       msg.id === $selectedMessage?.id
                         ? readerAttachments
                         : filterDownloadableAttachments(
-                            $threadMessageBodies.get(msg.id)?.attachments || [],
+                            $threadMessageBodies.get(accountMessageKey(msg))?.attachments || [],
                             {
                               plainText: messageViewFor(
                                 messageFormat,
-                                $threadMessageBodies.get(msg.id)?.textPart,
+                                $threadMessageBodies.get(accountMessageKey(msg))?.textPart,
                               ).plainText,
                             },
                           )
@@ -13474,61 +13639,16 @@
                       {/if}
                       {@render messageFormatBar()}
                       {#if $hasBlockedImages && !readerView.plainText}
-                        <div
-                          class="flex items-center gap-3 p-3 mb-4 bg-state-caution/10 border border-state-caution/20 text-sm"
-                          class:invisible={!$messageBody}
-                        >
-                          <ImageIcon class="h-4.5 w-4.5" />
-                          <span>
-                            {#if $trackingPixelCount > 0 || $blockedImageCount > 0}
-                              {blockedImagesText($trackingPixelCount, $blockedImageCount)}
-                            {:else}
-                              {$t('reader.imagesBlocked')}
-                            {/if}
-                          </span>
-                          <div style="display: flex; gap: 8px;">
-                            {#if $blockedImageCount > 0}
-                              <button
-                                class="inline-flex items-center justify-center px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
-                                type="button"
-                                onclick={loadRemoteImages}
-                              >
-                                {$t('reader.loadImages')}
-                              </button>
-                              {#if $selectedMessage?.from}
-                                <button
-                                  class="inline-flex items-center justify-center px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
-                                  type="button"
-                                  onclick={alwaysLoadRemoteImages}
-                                >
-                                  {$t('reader.alwaysFromSender')}
-                                </button>
-                              {/if}
-                            {/if}
-                            {#if $trackingPixelCount > 0}
-                              <button
-                                class="inline-flex items-center justify-center px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
-                                type="button"
-                                onclick={loadAllIncludingPixels}
-                                title={$t('reader.loadAllWarning')}
-                              >
-                                {$t('reader.loadAll')}
-                              </button>
-                            {/if}
-                          </div>
-                        </div>
+                        {@render blockedImagesBar({
+                          pixels: $trackingPixelCount,
+                          images: $blockedImageCount,
+                          hidden: !$messageBody,
+                          onLoad: loadRemoteImages,
+                          onAlways: $selectedMessage?.from ? alwaysLoadRemoteImages : null,
+                          onLoadAll: loadAllIncludingPixels,
+                        })}
                       {/if}
-                      {#if parsedInvite}
-                        <div class="mb-4" class:invisible={!$messageBody}>
-                          <CalendarInviteCard
-                            invite={parsedInvite}
-                            calendar={accountCapabilities.calendar}
-                            sender={normalizeEmail(
-                              extractAddressList($selectedMessage, 'from')[0] || '',
-                            )}
-                          />
-                        </div>
-                      {/if}
+                      {@render inviteCard()}
                       <EmailIframe
                         html={$messageBody}
                         messageId={$selectedMessage?.id || $selectedMessage?.uid || ''}
@@ -13656,61 +13776,7 @@
           onSave={saveLabelModal}
           onClearError={clearLabelModalError}
         />
-        <KeyboardShortcutsModal
-          bind:visible={shortcutsHelpOpen}
-          onClose={() => (shortcutsHelpOpen = false)}
-        />
         <LinkConfirmDialog bind:this={linkConfirm} resetKey={linkConfirmKey} />
-
-        <!-- Confirmation Dialog -->
-        {#if confirmDialogVisible}
-          <div
-            class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center"
-            role="presentation"
-            tabindex="-1"
-            onclick={(e) => {
-              if (e.target === e.currentTarget) hideConfirmDialog();
-            }}
-            onkeydown={(e) => e.key === 'Escape' && hideConfirmDialog()}
-          >
-            <div
-              class="bg-background border border-border shadow-lg max-w-md w-full mx-4 p-6"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="confirm-title"
-              data-testid="confirm-dialog"
-            >
-              <div class="text-lg font-semibold mb-4">
-                <h3 id="confirm-title">{confirmDialogTitle}</h3>
-              </div>
-              <div class="text-sm text-muted-foreground mb-6">
-                <p>{confirmDialogMessage}</p>
-              </div>
-              <div class="flex justify-end gap-2">
-                <button
-                  class="inline-flex items-center justify-center px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
-                  type="button"
-                  data-testid="confirm-dialog-cancel"
-                  onclick={hideConfirmDialog}
-                >
-                  {$t('common.cancel')}
-                </button>
-                <button
-                  class={confirmDialogDanger
-                    ? 'inline-flex items-center justify-center px-4 py-2 text-sm font-medium bg-destructive text-destructive-foreground hover:bg-destructive/90'
-                    : 'inline-flex items-center justify-center px-4 py-2 text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90'}
-                  type="button"
-                  data-testid="confirm-dialog-confirm"
-                  onclick={confirmAction}
-                >
-                  {$t('common.confirm')}
-                </button>
-              </div>
-            </div>
-          </div>
-        {/if}
-
-        <AboutDialog bind:open={aboutDialogOpen} />
 
         <!-- Full-size image attachment preview. Arrow keys step through the
              other images on the same message; Escape and the close button come
@@ -13873,6 +13939,40 @@
   {/if}
 </Tooltip.Provider>
 
+<!-- (asked for from the app's menu or a key, on any page and in a message tab) -->
+<AboutDialog bind:open={aboutDialogOpen} />
+<KeyboardShortcutsModal
+  bind:visible={shortcutsHelpOpen}
+  onClose={() => (shortcutsHelpOpen = false)}
+/>
+
+<!-- (the Delete key asks in a message tab too) -->
+<Dialog.Root
+  open={confirmDialogVisible}
+  onOpenChange={(open) => {
+    if (!open) hideConfirmDialog();
+  }}
+>
+  <Dialog.Content class="sm:max-w-md" data-testid="confirm-dialog">
+    <Dialog.Header>
+      <Dialog.Title>{confirmDialogTitle}</Dialog.Title>
+      <Dialog.Description>{confirmDialogMessage}</Dialog.Description>
+    </Dialog.Header>
+    <Dialog.Footer>
+      <Button variant="ghost" data-testid="confirm-dialog-cancel" onclick={hideConfirmDialog}>
+        {$t('common.cancel')}
+      </Button>
+      <Button
+        variant={confirmDialogDanger ? 'destructive' : 'default'}
+        data-testid="confirm-dialog-confirm"
+        onclick={confirmAction}
+      >
+        {$t('common.confirm')}
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
 <Dialog.Root
   open={Boolean(blockSenderTarget)}
   onOpenChange={(open) => {
@@ -13887,7 +13987,9 @@
     </Dialog.Header>
     <div class="py-2 text-sm text-muted-foreground space-y-2">
       <p>
-        {$t('ui.mail.mailbox.block.message', { folder: spamFolderName || $t('folders.spam') })}
+        {$t('ui.mail.mailbox.block.message', {
+          folder: blockSenderFolderName || $t('folders.spam'),
+        })}
       </p>
       <p>{$t('reader.blockUndo')}</p>
     </div>
@@ -14495,9 +14597,9 @@
 
   /* Show move preview on folder hover */
   .fe-drag-over::after {
-    content: 'Drop to move here';
+    content: attr(data-drop-label);
     position: absolute;
-    right: 12px;
+    inset-inline-end: 12px;
     top: 50%;
     transform: translateY(-50%);
     font-size: 11px;

@@ -4,7 +4,7 @@
  * task while the header said "Syncing" some other folder.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 
 const h = vi.hoisted(() => ({
   activeEmail: 'a@test.com',
@@ -117,5 +117,39 @@ describe('selectFolder', () => {
     await vi.waitFor(() =>
       expect(h.syncFolderOnDemand).toHaveBeenCalledWith('Work', 'a@test.com', { metadata: true }),
     );
+  });
+});
+
+describe('a search that names where to look', () => {
+  it('shows its results from every folder, and picking a folder leaves it', async () => {
+    const { selectedFolder } = await import('../../src/stores/folderStore');
+    const { query } = await import('../../src/stores/viewStore');
+    const { filteredMessages, listFolder, searchActive, searchResults } =
+      await import('../../src/stores/messageStore');
+    h.remoteRequest.mockImplementation(() => new Promise(() => {}));
+    selectedFolder.set('INBOX');
+    searchResults.set([
+      { id: '1', folder: 'INBOX', flags: ['\\Flagged'] },
+      { id: '2', folder: 'Archive', flags: ['\\Flagged'] },
+    ] as never);
+    searchActive.set(true);
+
+    query.set('budget');
+    expect(get(filteredMessages).map((m) => m.id)).toEqual(['1']);
+    expect(get(listFolder)).toBe('INBOX');
+    query.set('is:starred in:all');
+    expect(
+      get(filteredMessages)
+        .map((m) => m.id)
+        .sort(),
+    ).toEqual(['1', '2']);
+    // The list is of no one folder, unless every result is in the same one.
+    expect(get(listFolder)).toBe('');
+    searchResults.set([{ id: '2', folder: 'Archive', flags: ['\\Flagged'] }] as never);
+    expect(get(listFolder)).toBe('Archive');
+
+    mailboxStore.actions.selectFolder('Work');
+    expect(get(searchActive)).toBe(false);
+    expect(get(query)).toBe('');
   });
 });

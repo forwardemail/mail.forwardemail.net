@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 
 const lock = vi.hoisted(() => ({
   unlockWithPin: vi.fn(),
+  hasPasskey: false,
 }));
 
 vi.mock('../../src/utils/crypto-store.js', () => ({
@@ -10,11 +11,11 @@ vi.mock('../../src/utils/crypto-store.js', () => ({
   isUnlocked: () => false,
   unlockWithPin: (...args: unknown[]) => lock.unlockWithPin(...args),
   unlockWithPasskey: vi.fn(),
-  getLockPrefs: () => ({ enabled: true, pinLength: 4, hasPasskey: false }),
+  getLockPrefs: () => ({ enabled: true, pinLength: 4, hasPasskey: lock.hasPasskey }),
 }));
 vi.mock('../../src/utils/passkey-auth.js', () => ({
-  isWebAuthnAvailable: () => false,
-  hasPasskeyCredential: () => false,
+  isWebAuthnAvailable: () => lock.hasPasskey,
+  hasPasskeyCredential: () => lock.hasPasskey,
   authenticatePasskey: vi.fn(),
 }));
 
@@ -25,6 +26,7 @@ let overlay: HTMLElement;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  lock.hasPasskey = false;
   sessionStorage.clear();
   localStorage.removeItem('webmail_lockout');
   appRoot = document.createElement('div');
@@ -124,5 +126,39 @@ describe('<LockScreen />', () => {
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Too many attempts'));
     expect(digit('1')).toBeDisabled();
+  });
+
+  it('takes a PIN from the keypad again once the lockout is over', async () => {
+    lock.unlockWithPin.mockResolvedValue(true);
+    localStorage.setItem(
+      'webmail_lockout',
+      JSON.stringify({ attempts: 3, lockoutUntil: Date.now() + 1200 }),
+    );
+    render(LockScreen, { target: overlay });
+    await waitFor(() => expect(digit('1')).toBeDisabled());
+
+    await waitFor(() => expect(digit('1')).toBeEnabled(), { timeout: 4000 });
+    for (const value of ['1', '2', '3', '4']) {
+      await tap(digit(value));
+    }
+    await waitFor(() => expect(lock.unlockWithPin).toHaveBeenCalledWith('1234'));
+  });
+
+  it('lets the keyboard reach and press its own buttons, and nothing else', async () => {
+    lock.hasPasskey = true;
+    render(LockScreen, { target: overlay });
+    const passkey = await screen.findByRole('button', { name: /passkey/i });
+
+    // fireEvent answers false when the default action was prevented.
+    expect(await fireEvent.keyDown(document.body, { key: 'Tab' })).toBe(true);
+    passkey.focus();
+    expect(document.activeElement).toBe(passkey);
+    expect(await fireEvent.keyDown(passkey, { key: 'Enter' })).toBe(true);
+    expect(await fireEvent.keyDown(passkey, { key: ' ' })).toBe(true);
+
+    // Everything else is still kept from the app behind, and digits still count.
+    expect(await fireEvent.keyDown(document.body, { key: 'Enter' })).toBe(false);
+    expect(await fireEvent.keyDown(passkey, { key: '7' })).toBe(false);
+    expect(screen.getByLabelText(/PIN entry, 1 of 4/)).toBeInTheDocument();
   });
 });

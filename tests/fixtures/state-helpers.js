@@ -52,6 +52,7 @@ const listItem = (msg) => ({
 });
 
 const rawFor = (msg) =>
+  msg.raw ||
   [
     `From: ${msg.from[0].name} <${msg.from[0].address}>`,
     `To: ${ACCOUNT}`,

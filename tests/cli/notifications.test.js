@@ -129,6 +129,15 @@ describe('system notifier', () => {
       expect(call[1]).toBe('Invoice "May" · Please find attached');
       expect(call).toContain('--app-name');
       expect(call[call.indexOf('--app-name') + 1]).toBe('Forward Email');
+      // Notification services read markup in the body: it is shown as text.
+      await notifier.show({
+        title: 'Eve',
+        body: '<a href="https://example.com">Invoice</a> & more',
+      });
+      expect(fake.calls()[1].slice(0, 2)).toEqual([
+        'Eve',
+        '&lt;a href="https://example.com"&gt;Invoice&lt;/a&gt; &amp; more',
+      ]);
     },
   );
 });
@@ -170,7 +179,7 @@ describe('clicking a system notification', () => {
       let clicked = 0;
       const shown = await notifier.show({
         title: 'New email from Alice',
-        body: 'Quarterly plan',
+        body: '<b>Quarterly</b> plan',
         onClick: () => clicked++,
       });
       expect(shown).toBe(true);
@@ -178,7 +187,7 @@ describe('clicking a system notification', () => {
       const args = fake.args();
       expect(args).toContain('--action=default=Open');
       expect(args).toContain('--wait');
-      expect(args.slice(-2)).toEqual(['New email from Alice', 'Quarterly plan']);
+      expect(args.slice(-2)).toEqual(['New email from Alice', '&lt;b&gt;Quarterly&lt;/b&gt; plan']);
     },
   );
 

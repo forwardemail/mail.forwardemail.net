@@ -58,12 +58,33 @@ test.describe('Multi-VCF Upload Fixes', () => {
     await expect(page.locator('[data-testid="toast"]').first()).toBeVisible({ timeout: 5000 });
   });
 
-  test('should increase file size limit to 25MB', async ({ page }) => {
-    // Verify the UI affords importing a file (the actual 25MB limit is
-    // enforced in JS, not the DOM attribute).
-    await page.getByRole('button', { name: /Import/i }).click();
-    const fileInput = page.locator('input[type="file"][accept*="vcf"]');
-    await expect(fileInput).toBeAttached();
+  // A valid vCard file padded to `size` bytes with text outside the card.
+  const paddedVCard = (size) => {
+    const card = 'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Padded Person\r\nEND:VCARD\r\n';
+    return {
+      name: 'padded.vcf',
+      mimeType: 'text/vcard',
+      buffer: Buffer.from(card.padEnd(size, '\n')),
+    };
+  };
+
+  test('should import a file of several megabytes', async ({ page }) => {
+    await importVCard(page, paddedVCard(6 * 1024 * 1024));
+    await verifyContactInList(page, { name: 'Padded Person' });
+  });
+
+  test('should refuse a file over 25MB without sending anything', async ({ page }) => {
+    const posts = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().includes('/v1/contacts'))
+        posts.push(request);
+    });
+    await importVCard(page, paddedVCard(25 * 1024 * 1024 + 1));
+    await expect(page.locator('[data-testid="toast"]').first()).toContainText(
+      'Maximum size is 25MB',
+    );
+    expect(posts).toEqual([]);
+    await verifyContactNotInList(page, 'Padded Person');
   });
 });
 

@@ -4,6 +4,7 @@ import { Local } from './storage.js';
 import { db } from './db';
 import { folders as foldersStore } from '../stores/folderStore.ts';
 import { resolveSentFolder } from './sent-folder.js';
+import { accountRequestOptions } from './send-as';
 import { warn } from './logger.ts';
 
 export const buildSentCopyPayload = (
@@ -82,7 +83,7 @@ export const saveSentCopy = async (
   warn('[saveSentCopy] Resolved folder: %s', payload.folder);
 
   const response = await Remote.request('MessageCreate', payload, {
-    ...requestOptions,
+    ...accountRequestOptions(account, requestOptions),
     method: 'POST',
     pathOverride: '/v1/messages',
   });

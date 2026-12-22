@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import { parseNaturalLanguage } from '../../src/utils/calendar-nlp';
 
 const NOW = new Date('2026-06-15T12:00:00Z');
@@ -92,5 +92,59 @@ describe('parseNaturalLanguage — dates', () => {
 
   it('returns null for empty input', () => {
     expect(parseNaturalLanguage('', NOW)).toBeNull();
+  });
+});
+
+describe('parseNaturalLanguage: the day is the one on this device', () => {
+  const zone = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = zone;
+    if (zone === undefined) delete process.env.TZ;
+  });
+
+  it('is today in the evening west of UTC, and in the morning east of it', () => {
+    process.env.TZ = 'America/Chicago';
+    const evening = new Date('2026-12-21T19:30:00-06:00');
+    expect(parseNaturalLanguage('Lunch today', evening)?.date).toBe('2026-12-21');
+    expect(parseNaturalLanguage('Call mom tomorrow 3pm', evening)?.date).toBe('2026-12-22');
+    process.env.TZ = 'Asia/Tokyo';
+    const morning = new Date('2026-12-21T07:00:00+09:00');
+    expect(parseNaturalLanguage('Lunch today', morning)?.date).toBe('2026-12-21');
+  });
+});
+
+describe('parseNaturalLanguage: words that start with am or pm', () => {
+  it.each(['Buy 2 amplifiers', 'Meet 3 American clients', 'Order 10 pmags'])(
+    'keeps "%s" as it is',
+    (title) => {
+      const r = parseNaturalLanguage(title, NOW);
+      expect(r?.title).toBe(title);
+      expect(r?.startTime).toBeUndefined();
+    },
+  );
+
+  it('does not take a number before a word as the end of a range', () => {
+    const r = parseNaturalLanguage('3pm - 5k run', NOW);
+    expect(r?.startTime).toBe('03:00');
+    expect(r?.endTime).toBeUndefined();
+  });
+});
+
+describe('parseNaturalLanguage: a range with am/pm on its end only', () => {
+  it.each([
+    ['9-10am standup', '09:00', 'AM', '10:00', 'AM'],
+    ['standup 2-3pm', '02:00', 'PM', '03:00', 'PM'],
+    ['11-1pm standup', '11:00', 'AM', '01:00', 'PM'],
+    ['standup 11:30-12:15pm', '11:30', 'AM', '12:15', 'PM'],
+    ['10pm-1am standup', '10:00', 'PM', '01:00', 'AM'],
+    ['12-1pm standup', '12:00', 'PM', '01:00', 'PM'],
+  ])('%s', (title, start, startMer, end, endMer) => {
+    expect(parseNaturalLanguage(title, NOW)).toEqual({
+      title: 'standup',
+      startTime: start,
+      startMeridiem: startMer,
+      endTime: end,
+      endMeridiem: endMer,
+    });
   });
 });

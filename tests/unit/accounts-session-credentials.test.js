@@ -181,3 +181,47 @@ describe('credentials across tabs', () => {
     expect(Local.get('email')).toBe(ALIAS_ACCOUNT.email);
   });
 });
+
+describe('signing in again to an account on a custom server', () => {
+  const ADA = 'ada@example.com';
+  const imap = (password) => ({
+    host: 'imap.gmail.com',
+    port: 993,
+    security: 'tls',
+    username: ADA,
+    password,
+  });
+  const caldav = { url: 'https://dav.example.com/cal/', username: ADA, auth: 'bearer' };
+  const carddav = { url: 'https://dav.example.com/card/', username: ADA, password: 'pw' };
+  const grant = { provider: 'google', refreshToken: 'dav-refresh' };
+  const stored = () => Accounts.getAll().find((a) => a.email === ADA);
+
+  beforeEach(() => {
+    localMap.clear();
+    sessionMap = new Map();
+    Accounts.add(ADA, { kind: 'imap', imap: imap('old') }, true);
+    Accounts.setField(ADA, 'caldav', caldav);
+    Accounts.setField(ADA, 'carddav', carddav);
+  });
+
+  it('keeps the provider sign-in of its calendar and contacts', () => {
+    Accounts.setField(ADA, 'davOAuth', grant);
+    Accounts.add(ADA, { kind: 'imap', imap: imap('new') }, true);
+    expect(stored()).toMatchObject({ imap: imap('new'), caldav, carddav, davOAuth: grant });
+  });
+
+  it('drops a server that takes a token when no provider sign-in is left', () => {
+    Accounts.setField(ADA, 'oauth', grant);
+    Accounts.add(ADA, { kind: 'imap', imap: imap('new') }, true);
+    expect(stored().caldav).toBeUndefined();
+    expect(stored().carddav).toEqual(carddav);
+  });
+
+  it('replaces it with a new sign-in on the provider’s page', () => {
+    Accounts.setField(ADA, 'davOAuth', grant);
+    const oauth = { provider: 'google', refreshToken: 'new-refresh' };
+    Accounts.add(ADA, { kind: 'imap', imap: imap(''), oauth }, true);
+    expect(stored()).toMatchObject({ oauth, caldav });
+    expect(stored().davOAuth).toBeUndefined();
+  });
+});

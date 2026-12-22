@@ -220,7 +220,7 @@
                 <p class="truncate text-sm font-medium">{current.subject}</p>
               {/if}
               <div
-                class="fe-rich-text prose prose-sm dark:prose-invert min-h-0 max-w-none flex-1 overflow-y-auto break-words text-sm"
+                class="fe-rich-text prose prose-sm dark:prose-invert min-h-0 max-w-none flex-1 overflow-y-auto break-words text-sm [contain:paint]"
                 data-testid="template-preview"
               >
                 <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized by cleanTemplateHtml -->

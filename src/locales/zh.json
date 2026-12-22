@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "移除已保存的 PGP 密钥？",
         "clearConfirmDescription": "此设备上为此账户保存的所有 PGP 密钥和密码短语都将被移除，加密邮件的解密副本也会一并移除。请备份仍需要的密钥。您将保持登录状态。",
         "removeKeys": "移除密钥",
-        "keyRemoved": "加密密钥已移除。"
+        "keyRemoved": "加密密钥已移除。",
+        "removeConfirm": "PGP 密钥“{name}”及其密码短语将从此设备移除，加密邮件的解密副本也会一并移除。如果您没有该密钥的副本，用它加密的邮件将永远无法再读取。"
       },
       "markRead": {
         "immediately": "立即",
@@ -1391,7 +1392,8 @@
         "updatedOne": "已更新 {count} 个事件",
         "importFailed": "导入日历失败：{error}",
         "inviteQueuedOne": "已为 {count} 位参与者将邀请加入队列。",
-        "invitesQueuedMany": "已为 {count} 位参与者将邀请加入队列。"
+        "invitesQueuedMany": "已为 {count} 位参与者将邀请加入队列。",
+        "importedSome": "已导入日程：{count} 个。未能导入：{failed} 个。"
       },
       "a11y": {
         "newEventDialog": "已打开新建事件对话框",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "未找到垃圾邮件文件夹",
           "movedMessages": "已移动 {count} 封邮件",
           "loadTimeout": "邮件加载超时。请重试。",
-          "loadMessageFailed": "无法加载邮件"
+          "loadMessageFailed": "无法加载邮件",
+          "deleteInTrash": "已在“已删除”中的邮件将被永久删除。此操作无法撤销。"
         },
         "spam": {
           "reportedOneMoved": "已举报到 {address}，并移至 {folder}",
@@ -2964,7 +2967,8 @@
           "imageMany": "{count} 张图片",
           "and": "{first}和{second}",
           "blocked": "已屏蔽{what}"
-        }
+        },
+        "dropToMove": "拖放到此处以移动"
       },
       "outbox": {
         "error": "错误：{message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "无法为“{filename}”打开保存位置。请重试。",
         "unlock": "解锁",
         "unlockYubiKeyDescription": "输入 YubiKey 或智能卡的 PIN 以解密此邮件。如果密钥闪烁，请随后触碰它。",
-        "unlockYubiKeyTitle": "解锁您的 YubiKey"
+        "unlockYubiKeyTitle": "解锁您的 YubiKey",
+        "downloadFailed": "无法下载“{filename}”。请检查网络连接后重试。"
       },
       "mailTransfer": {
         "accountNotReady": "此账户尚未就绪。",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "无法打开原始邮件",
         "missingIdReadStatus": "无法更新已读状态：缺少服务器邮件 ID。",
         "missingIdStar": "无法更新星标：缺少服务器邮件 ID。",
-        "missingIdLabels": "无法更新标签：缺少服务器邮件 ID。"
+        "missingIdLabels": "无法更新标签：缺少服务器邮件 ID。",
+        "forwardAttachmentsMissing": "无法加载原始附件。请在发送前重新添加附件"
       },
       "mailboxStore": {
         "aMessage": "一封邮件",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "此邮件尚未存储在此设备上，因此无法生成摘要。",
           "noSummary": "模型没有返回摘要。请重试，或换一个模型。",
           "noSearch": "模型未能据此生成搜索。请换些词试试。",
-          "writeFirst": "请先写一部分邮件内容。"
+          "writeFirst": "请先写一部分邮件内容。",
+          "noChat": "{host} 当前的配置不提供聊天回复（{status}）。{detail}",
+          "limitBeforeText": "模型还没写出内容就达到了回答长度上限。请在设置 > AI 助手中调高“最长回答”，或将其留空。"
         },
         "chat": {
           "noTools": "此模型无法使用工具，因此我无法查看邮箱。请在设置 > AI 助手中选择支持工具的模型。",
@@ -3436,7 +3444,23 @@
           "noSubject": "（无主题）"
         },
         "compose": {
-          "insertedInstead": "助手撰写期间您修改了那段文字，因此助手的版本已添加进来，而没有替换您的内容"
+          "insertedInstead": "助手撰写期间您修改了那段文字，因此助手的版本已添加进来，而没有替换您的内容",
+          "cutOff": "模型达到了回答长度上限，因此缺少结尾。请选择较短的部分，或在设置 > AI 助手中调高“最长回答”。",
+          "linkLost": "新文本丢失了您原有的一个链接。撤销即可恢复",
+          "done": {
+            "improve": "已润色",
+            "shorten": "已缩短",
+            "expand": "已扩写",
+            "fix": "已修正",
+            "rewrite": "已改写",
+            "friendly": "已改得更友好",
+            "formal": "已改得更正式",
+            "direct": "已改得更直接",
+            "confident": "已改得更自信",
+            "translate": "已翻译为 {language}",
+            "reply": "回复",
+            "draft": "草稿"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "名称为必填项。",
-        "invalid": "请使用字母、数字、_、- 或 .，并以字母、数字或 $ 开头。不能包含空格或标点。"
+        "invalid": "请使用字母、数字、_、- 或 .，并以字母、数字或 $ 开头。不能包含空格或标点。",
+        "reserved": "邮件系统自身使用此名称。请选择其他名称。"
       },
       "mailtoHandler": {
         "noResponse": "原生处理程序没有响应",
@@ -4062,7 +4087,9 @@
         "completedOn": "完成于 {date}",
         "addedOn": "添加于 {date}",
         "deleted": "任务已删除。",
-        "emailNotOnDevice": "该邮件不在此设备上。请在邮箱中搜索。"
+        "emailNotOnDevice": "该邮件不在此设备上。请在邮箱中搜索。",
+        "deleteTitle": "删除任务？",
+        "deleteBody": "此任务将被永久移除，且无法撤销。"
       },
       "add": {
         "task": "任务",
@@ -4220,7 +4247,8 @@
       "engineMissing": "邮件引擎尚未安装。请退出并运行：forwardemail engine",
       "engineStopped": "邮件引擎已停止。请重试。",
       "allowLocal": "{server} 位于这台电脑或你的网络中。要连接吗？",
-      "sessionOnly": "这台电脑没有可用于封存密码的钥匙串，因此该账户只会保持登录到你退出为止。开启应用锁即可保留。"
+      "sessionOnly": "这台电脑没有可用于封存密码的钥匙串，因此该账户只会保持登录到你退出为止。开启应用锁即可保留。",
+      "quitUnsent": "有一封邮件尚未发送，退出后将会丢失。仍要退出吗？"
     },
     "unified2": {
       "labelNotInAccount": "未加标签：{count} 封邮件所在的账户没有“{label}”标签。"

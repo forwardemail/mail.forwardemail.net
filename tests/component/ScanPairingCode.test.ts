@@ -213,6 +213,49 @@ describe('<ScanPairingCode />', () => {
     expect(localMap.size).toBe(0);
   });
 
+  it('releases a camera that starts after the user has left', async () => {
+    const stop = vi.fn();
+    const decode = vi.fn(async () => []);
+    let allow: (stream: unknown) => void = () => {};
+    const getUserMedia = vi.fn(() => new Promise((resolve) => (allow = resolve)));
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    const { unmount } = render(ScanPairingCode, {
+      props: {
+        onCancel: vi.fn(),
+        onDone: vi.fn(),
+        createDecoder: async () => ({ kind: 'replay', decode, close: vi.fn() }),
+      },
+    });
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalled());
+    await fireEvent.click(screen.getByTestId('pairing-close'));
+    unmount();
+
+    allow({ getTracks: () => [{ stop }] });
+    await waitFor(() => expect(stop).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(decode).not.toHaveBeenCalled();
+  });
+
+  it('never asks for the camera when the user left before the scanner loaded', async () => {
+    grantCamera();
+    const close = vi.fn();
+    let ready: (decoder: QrDecoder) => void = () => {};
+    const { unmount } = render(ScanPairingCode, {
+      props: {
+        onCancel: vi.fn(),
+        onDone: vi.fn(),
+        createDecoder: () => new Promise<QrDecoder>((resolve) => (ready = resolve)),
+      },
+    });
+    unmount();
+    ready({ kind: 'replay', decode: async () => [], close } as QrDecoder);
+    await waitFor(() => expect(close).toHaveBeenCalled());
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+  });
+
   it('names expiry specifically rather than as a generic read failure', async () => {
     grantCamera();
     const stale = Math.floor(Date.now() / 1000) - 3600;

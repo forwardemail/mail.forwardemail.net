@@ -338,6 +338,24 @@ describe('an account on a custom IMAP server', () => {
     expect(only('imap_append')).toEqual([]);
   });
 
+  it.each([
+    ['imap.example.org', 'smtp.gmail.com'],
+    ['imap.example.org', 'smtp.office365.com'],
+    ['outlook.office365.com', 'smtp.gmail.com'],
+  ])('saves the Sent copy on %s when the mail went out through %s', async (imapHost, smtpHost) => {
+    h.accounts = [
+      {
+        email: 'ada@example.com',
+        kind: 'imap',
+        imap: { ...IMAP, host: imapHost },
+        smtp: { ...SMTP, host: smtpHost },
+      },
+    ];
+    await queueEmail(email, { skipProcess: true });
+    expect(await processOutbox()).toMatchObject({ sent: 1 });
+    expect(only('imap_append')).toHaveLength(1);
+  });
+
   it('does not save a second copy when another server already filed one', async () => {
     h.accounts = [{ email: 'ada@example.com', kind: 'imap', imap: IMAP, smtp: SMTP }];
     h.folders = [{ path: 'Sent Items', specialUse: '\\Sent' }];

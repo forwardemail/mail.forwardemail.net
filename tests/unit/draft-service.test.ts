@@ -192,6 +192,18 @@ describe('list/delete/clear', () => {
     expect(await listDrafts()).toEqual([]);
   });
 
+  it('deleteDraft waits for a save under way and returns the server id it got', async () => {
+    let release: (v: unknown) => void = () => {};
+    h.remoteRequest.mockImplementationOnce(() => new Promise((r) => (release = r)));
+    const saving = saveDraft({ ...content, id: 'd1' });
+    await vi.waitFor(() => expect(h.remoteRequest).toHaveBeenCalledTimes(1));
+    const deleting = deleteDraft('d1');
+    release({ id: 'srv-1' });
+    await saving;
+    expect(await deleting).toBe('srv-1');
+    expect(h.draftsStore.size).toBe(0);
+  });
+
   it('deleteDraft surfaces a wrapped error on failure', async () => {
     const { db } = await import('../../src/utils/db');
     (db.drafts.delete as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('locked'));
@@ -227,6 +239,12 @@ describe('draftHasContent', () => {
   it('counts real body text, even inside markup', () => {
     expect(draftHasContent({ to: [], subject: '', body: '<p>hi</p>' })).toBe(true);
     expect(draftHasContent({ to: [], subject: '', body: 'hi', isPlainText: true })).toBe(true);
+  });
+
+  it('reads a body of nothing but openings at once', () => {
+    const started = performance.now();
+    expect(draftHasContent({ to: [], subject: '', body: '<'.repeat(100_000) })).toBe(true);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   it('counts an image-only rich body as content', () => {
@@ -304,6 +322,23 @@ describe('createAutosaveTimer', () => {
     t.markBaseline();
     await t.saveNow();
     expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('says which save is still under way when stopped, and starts no other', async () => {
+    vi.useRealTimers();
+    let release: (v: unknown) => void = () => {};
+    h.remoteRequest.mockImplementationOnce(() => new Promise((r) => (release = r)));
+    const data = { ...content, id: 'd1' };
+    const t = createAutosaveTimer(() => data);
+    expect(t.stop()).toBeNull();
+    void t.saveNow();
+    await vi.waitFor(() => expect(h.remoteRequest).toHaveBeenCalledTimes(1));
+    data.body = 'edited while in-flight';
+    void t.saveNow();
+    const saving = t.stop();
+    release({ id: 'srv-1' });
+    await saving;
+    expect(h.remoteRequest).toHaveBeenCalledTimes(1);
   });
 
   it('serializes concurrent saves so a second POST cannot race the first', async () => {

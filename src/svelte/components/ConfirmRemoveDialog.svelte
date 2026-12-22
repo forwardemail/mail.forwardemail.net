@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * Asks before a server's settings are removed from this device, in the
-   * app's own dialog rather than the browser's confirm(), which the desktop
-   * webview shows as a bare system box with the page address as its title.
+   * Asks before something is removed, in the app's own dialog. Never use the
+   * browser's confirm() for this: in the desktop and iOS apps it asks nothing
+   * and its answer is always truthy.
    */
   import * as Dialog from '$lib/components/ui/dialog';
   import { Button } from '$lib/components/ui/button';
@@ -11,12 +11,23 @@
   interface Props {
     open: boolean;
     title: string;
-    /** What happens to the account afterwards. */
-    consequence: string;
+    /** What happens afterwards. */
+    consequence?: string;
+    /** A second line. By default: only this device's settings are removed. */
+    note?: string;
+    /** The button that goes ahead: "Remove" by default. */
+    confirmLabel?: string;
     onConfirm: () => void;
   }
 
-  let { open = $bindable(false), title, consequence, onConfirm }: Props = $props();
+  let {
+    open = $bindable(false),
+    title,
+    consequence = '',
+    note = $t('ui.mail.confirmRemove.body'),
+    confirmLabel = $t('ui.mail.confirmRemove.remove'),
+    onConfirm,
+  }: Props = $props();
 </script>
 
 <Dialog.Root bind:open>
@@ -24,10 +35,12 @@
     <Dialog.Header>
       <Dialog.Title>{title}</Dialog.Title>
     </Dialog.Header>
-    <div class="space-y-2 py-2 text-sm text-muted-foreground">
-      <p>{consequence}</p>
-      <p>{$t('ui.mail.confirmRemove.body')}</p>
-    </div>
+    {#if consequence || note}
+      <div class="space-y-2 py-2 text-sm text-muted-foreground">
+        {#if consequence}<p>{consequence}</p>{/if}
+        {#if note}<p>{note}</p>{/if}
+      </div>
+    {/if}
     <Dialog.Footer>
       <Button variant="ghost" onclick={() => (open = false)}>{$t('common.cancel')}</Button>
       <Button
@@ -38,7 +51,7 @@
           onConfirm();
         }}
       >
-        {$t('ui.mail.confirmRemove.remove')}
+        {confirmLabel}
       </Button>
     </Dialog.Footer>
   </Dialog.Content>

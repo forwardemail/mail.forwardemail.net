@@ -171,6 +171,29 @@ test.describe('All inboxes: selecting messages of several accounts', () => {
     expect(await accountOnScreen(page)).toBe(ALEX.email);
   });
 
+  test('Report spam moves or deletes each message as its own account is set to', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.addInitScript((email) => {
+      localStorage.setItem(`webmail_spam_report_delete_${email}`, 'true');
+    }, SUPPORT.email);
+    const { servers, sends } = await three(page);
+    await openAllInboxes(page, 'alex 1', ALL.length);
+
+    await check(page, 'support 2');
+    await check(page, 'sales 3');
+    await bulk(page).getByRole('button', { name: 'Report spam' }).click();
+
+    // Deleted (to Trash) in one account, moved to Spam in the other. The
+    // account on screen moves to Spam, and that went for all of them.
+    await expect.poll(() => folderOf(servers[SUPPORT.email], 'support-2')).toBe('Trash');
+    await expect.poll(() => folderOf(servers[SALES.email], 'sales-3')).toBe('Spam');
+    await expect
+      .poll(() => sends.map((s) => s.auth).sort())
+      .toEqual([basic(SUPPORT), basic(SALES)].sort());
+  });
+
   test('Move offers one account its folders, and several accounts the folders they share', async ({
     page,
   }) => {
@@ -419,5 +442,135 @@ test.describe('All inboxes: selecting messages of several accounts', () => {
       expect(changed.every((e) => e.auth === basic(owner))).toBe(true);
     }
     expect(await accountOnScreen(page)).toBe(ALEX.email);
+  });
+});
+
+test.describe('All inboxes: a message is acted on in its own account', () => {
+  test.skip(({ isMobile }) => isMobile, 'Desktop');
+
+  const two = (page) =>
+    signIn(page, [
+      { account: ALEX, messages: [buildMessage(1, { id: 'same-id', subject: 'alex 1' })] },
+      {
+        account: SUPPORT,
+        folders: [
+          { path: 'INBOX', name: 'INBOX', special_use: '\\Inbox' },
+          { path: 'Junk mail', name: 'Junk mail', special_use: '\\Junk' },
+          { path: 'Trash', name: 'Trash', special_use: '\\Trash' },
+        ],
+        messages: [buildMessage(2, { id: 'same-id', subject: 'support 2' })],
+      },
+    ]);
+
+  test('without conversations, checking one of two messages with one id deletes only that one', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => localStorage.setItem('webmail_conversation_view', 'false'));
+    const { servers } = await two(page);
+    await openAllInboxes(page, 'alex 1', 2);
+
+    await check(page, 'support 2');
+    await expect.poll(() => checkedCount(page)).toBe(1);
+    await bulk(page).getByRole('button', { name: 'Delete selected' }).click();
+    await page.getByTestId('confirm-dialog-confirm').click();
+
+    await expect.poll(() => folderOf(servers[SUPPORT.email], 'same-id')).toBe('Trash');
+    await expect(unifiedRow(page, 'support 2')).toHaveCount(0);
+    await expect(unifiedRow(page, 'alex 1')).toBeVisible();
+    expect(changes(servers[ALEX.email])).toEqual([]);
+  });
+
+  test('Block sender writes the filter and moves the message in the account it is in', async ({
+    page,
+  }) => {
+    const writes = [];
+    const { servers } = await two(page);
+    await page.route('**/v1/sieve-scripts**', (route) => {
+      const request = route.request();
+      if (request.method() === 'GET') {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+      }
+      writes.push({ auth: request.headers().authorization, body: request.postDataJSON() });
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: '{"id":"s1","name":"x","is_active":true}',
+      });
+    });
+    await openAllInboxes(page, 'alex 1', 2);
+    // (Support's folders are read when its account is first shown)
+    await expect.poll(() => servers[SUPPORT.email].folderLists().length).toBeGreaterThan(0);
+    await unifiedRow(page, 'support 2').click();
+    await expect(reader(page).getByText('support 2').first()).toBeVisible({ timeout: 20_000 });
+    await reader(page).getByRole('button', { name: 'Message actions' }).first().click();
+    await page.getByTestId('action-menu-block-sender').click();
+    await page.getByTestId('block-sender-confirm').click();
+
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0].auth).toBe(basic(SUPPORT));
+    expect(writes[0].body.content).toContain('"Junk mail"');
+    await expect.poll(() => folderOf(servers[SUPPORT.email], 'same-id')).toBe('Junk mail');
+    expect(changes(servers[ALEX.email])).toEqual([]);
+  });
+
+  test('the AI entries follow the settings of the account the message is in', async ({ page }) => {
+    await page.addInitScript((account) => {
+      localStorage.setItem(
+        `webmail_ai_config_${account}`,
+        JSON.stringify({
+          enabled: true,
+          provider: 'openai-compatible',
+          baseUrl: 'https://ai.example.test/v1',
+          model: 'test-model',
+          features: { compose: true, chat: false, autoDraft: true, summary: true, voice: false },
+        }),
+      );
+      localStorage.setItem(`webmail_ai_key_${account}`, 'sk-test-not-a-key');
+    }, ALEX.email);
+    await two(page);
+    await openAllInboxes(page, 'alex 1', 2);
+    const entry = page.getByRole('button', { name: 'Draft reply with AI' });
+    const menu = () => reader(page).getByRole('button', { name: 'Message actions' }).first();
+
+    await unifiedRow(page, 'alex 1').click();
+    await expect(reader(page).getByText('alex 1').first()).toBeVisible({ timeout: 20_000 });
+    await menu().click();
+    await expect(entry).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await openAllInboxes(page, 'alex 1', 2);
+    await unifiedRow(page, 'support 2').click();
+    await expect(reader(page).getByText('support 2').first()).toBeVisible({ timeout: 20_000 });
+    await menu().click();
+    await expect(page.getByTestId('action-menu-block-sender')).toBeVisible();
+    await expect(entry).toHaveCount(0);
+  });
+
+  test('the assistant is asked about the open message only when it is of the account on screen', async ({
+    page,
+  }) => {
+    await page.addInitScript((account) => {
+      localStorage.setItem(
+        `webmail_ai_config_${account}`,
+        JSON.stringify({
+          enabled: true,
+          provider: 'ollama',
+          baseUrl: 'http://127.0.0.1:9/v1',
+          model: 'test-model',
+          features: { compose: true, chat: true, autoDraft: false, summary: false, voice: false },
+        }),
+      );
+      localStorage.setItem('webmail_layout_mode', 'classic');
+    }, ALEX.email);
+    await two(page);
+    await openAllInboxes(page, 'alex 1', 2);
+    await page.getByTestId('ai-chat-button').click();
+    const about = page.getByTestId('ai-chat-focus');
+
+    await unifiedRow(page, 'alex 1').click();
+    await expect(about).toContainText('alex 1');
+    await unifiedRow(page, 'support 2').click();
+    await expect(reader(page).getByText('support 2').first()).toBeVisible({ timeout: 20_000 });
+    await expect(about).toHaveCount(0);
   });
 });

@@ -263,6 +263,18 @@ describe('signing out of one session-only account', () => {
     ]);
   });
 
+  // main.ts adds its listeners once per page load, and this page stays.
+  it('keeps the app-wide event listeners while another account is signed in', async () => {
+    const { cleanupCustomEventListeners } = await import('../../src/main');
+    vi.mocked(cleanupCustomEventListeners).mockClear();
+    signInSessionOnly('front-desk@example.com');
+    signInSessionOnly('night-shift@example.com');
+    await signOut();
+    expect(cleanupCustomEventListeners).not.toHaveBeenCalled();
+    await signOut();
+    expect(cleanupCustomEventListeners).toHaveBeenCalledTimes(1);
+  });
+
   // A search worker writes its index on a debounce and when flushed (the
   // account switch retires it with a flush). Told only after the cache was
   // deleted, it wrote the signed-out account's index back.

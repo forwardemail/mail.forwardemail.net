@@ -50,7 +50,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 
 /// Where the engine's tasks run: the app's own runtime, or, in the terminal
 /// client's engine program (engine/), the one that program starts.
@@ -295,8 +295,9 @@ pub struct MailState {
     sends: StdMutex<VecDeque<Instant>>,
     lookups: StdMutex<VecDeque<Instant>>,
     counter: AtomicU64,
-    /// Held while a sign-in page is open, so there is one at a time.
-    signing_in: Mutex<()>,
+    /// Told when a sign-in page is opened, so that one still waiting for its
+    /// answer gives up: there is one at a time.
+    signing_in: Notify,
     /// Calendar and contacts servers, by handle (dav.rs).
     davs: Mutex<HashMap<String, DavEntry>>,
 }
@@ -540,14 +541,34 @@ impl MailState {
         let provider = oauth::provider(&provider)
             .ok_or_else(|| MailError::input("That sign-in is not available in this build"))?
             .asking_also(&provider, &access)?;
+        self.newest_sign_in(provider, open).await
+    }
+
+    /// Sign in with `provider`, in place of a sign-in still waiting. Its page
+    /// may have been closed or cancelled, which nothing tells the engine, and
+    /// it would hold up another try until it timed out.
+    async fn newest_sign_in(
+        &self,
+        provider: oauth::Provider,
+        open: impl FnOnce(&str) -> Result<(), MailError>,
+    ) -> Result<oauth::Tokens, MailError> {
+        use futures_util::future::{select, Either};
+
         self.note_sign_in()?;
-        let _one_at_a_time = self
-            .signing_in
-            .try_lock()
-            .map_err(|_| MailError::new("rate", "A sign-in is already open in your browser"))?;
-        let pending = oauth::begin(provider).await?;
-        open(&pending.url)?;
-        oauth::finish(pending, oauth::SIGN_IN_TIMEOUT).await
+        self.signing_in.notify_waiters();
+        let replaced = std::pin::pin!(self.signing_in.notified());
+        let signed_in = std::pin::pin!(async {
+            let pending = oauth::begin(provider).await?;
+            open(&pending.url)?;
+            oauth::finish(pending, oauth::SIGN_IN_TIMEOUT).await
+        });
+        match select(signed_in, replaced).await {
+            Either::Left((result, _)) => result,
+            Either::Right(_) => Err(MailError::new(
+                "cancelled",
+                "Another sign-in was started in its place",
+            )),
+        }
     }
 
     pub(super) async fn mail_watch(
@@ -1353,6 +1374,35 @@ mod tests {
             assert!(state.note_sign_in().is_ok());
         }
         assert_eq!(state.note_sign_in().unwrap_err().kind, "rate");
+    }
+
+    #[tokio::test]
+    async fn a_new_sign_in_takes_the_place_of_one_still_waiting() {
+        let state = Arc::new(MailState::default());
+        let start = || {
+            let (opened, page) = tokio::sync::oneshot::channel();
+            let state = state.clone();
+            let task = tokio::spawn(async move {
+                let provider = oauth::test_provider(8085, "app", "alice@example.com");
+                state
+                    .newest_sign_in(provider, |url| {
+                        let _ = opened.send(url.to_string());
+                        Ok(())
+                    })
+                    .await
+            });
+            (task, page)
+        };
+        let soon = Duration::from_secs(5);
+        let (first, page) = start();
+        page.await.expect("the first page opens");
+        // Its tab was closed. The next try opens a page of its own at once.
+        let (second, page) = start();
+        page.await.expect("the second page opens");
+        let first = tokio::time::timeout(soon, first).await.unwrap().unwrap();
+        assert_eq!(first.err().unwrap().kind, "cancelled");
+        assert!(!second.is_finished());
+        second.abort();
     }
 
     #[tokio::test]

@@ -47,7 +47,11 @@
     if (isCompleted(task)) return false;
     const due = (task.end || task.start) as string | undefined;
     if (!due) return false;
-    return new Date(due) < new Date();
+    const date = new Date(due);
+    const limit = new Date();
+    // Midnight stands for a due date without a time: due until that day ends.
+    if (!date.getHours() && !date.getMinutes()) limit.setHours(0, 0, 0, 0);
+    return date < limit;
   };
 
   const taskTitle = (task: Task): string =>
@@ -62,7 +66,7 @@
   </div>
 {:else}
   <div class="flex flex-col gap-1">
-    {#each tasks as task (task.id)}
+    {#each tasks as task (`${task.calendarId}:${task.id}`)}
       {@const completed = isCompleted(task)}
       {@const due = (task.end || task.start) as string | undefined}
       {@const overdue = isOverdue(task)}

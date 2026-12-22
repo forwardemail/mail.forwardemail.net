@@ -103,12 +103,13 @@ export function createPendingDeleteTracker({
   // New ids the server gave moved messages, kept as long as their entries.
   const renamed: Map<string, string> = new Map();
 
+  const isExpired = (entry: PendingDelete, t = now()) =>
+    entry.settledAt !== undefined ? t - entry.settledAt > settleGrace : t - entry.ts > ttl;
+
   const prune = () => {
     const t = now();
     for (const [id, entry] of pending) {
-      const expired =
-        entry.settledAt !== undefined ? t - entry.settledAt > settleGrace : t - entry.ts > ttl;
-      if (expired) {
+      if (isExpired(entry, t)) {
         pending.delete(id);
         renamed.delete(id);
       }
@@ -143,6 +144,14 @@ export function createPendingDeleteTracker({
       const t = now();
       for (const id of ids) {
         if (!id) continue;
+        // (a new id given in the account this entry was for is not this one's)
+        if (otherAccount(pending.get(id)?.account, account)) renamed.delete(id);
+        // An earlier move gave the message this id (rename()): it has gone on
+        // from there, so that move no longer puts its row in the folder.
+        for (const [from, to] of renamed) {
+          const entry = to === id && from !== id ? pending.get(from) : undefined;
+          if (entry?.row?.id === id && !otherAccount(entry.account, account)) delete entry.row;
+        }
         pending.set(id, {
           ts: t,
           ...(sourceFolder ? { sourceFolder } : {}),
@@ -197,13 +206,14 @@ export function createPendingDeleteTracker({
      * message anew in each folder). The row shown in the target folder takes
      * the new id, so it is not shown a second time once that folder's list
      * has the message under it. The entry stays under the old id, which is
-     * what the source folder's stale copies carry.
+     * what the source folder's stale copies carry. `account` is the one the
+     * messages are in: another account's entry with the same id is not theirs.
      */
-    rename(changes: Array<[string, string]>) {
+    rename(changes: Array<[string, string]>, account?: string) {
       for (const [from, to] of changes) {
         if (!from || !to || from === to) continue;
         const entry = pending.get(from);
-        if (!entry) continue;
+        if (!entry || otherAccount(entry.account, account)) continue;
         renamed.set(from, to);
         if (entry.row) entry.row = { ...entry.row, id: to };
       }
@@ -212,13 +222,15 @@ export function createPendingDeleteTracker({
      * The id a moved message has now. A list loaded before the move came
      * back still names it by the old one, and a change made to that row
      * (delete it right after archiving it) has to reach the message where
-     * it is, not miss it in the folder it left. Other ids come back as given.
+     * it is, not miss it in the folder it left. Other ids come back as given,
+     * and so does the id of a message in another account than the moved one.
      */
-    currentId<T>(id: T): T | string {
+    currentId<T>(id: T, account?: string): T | string {
       if (id == null || id === '') return id;
       prune();
       let current = String(id);
       for (let hops = 0; hops < 8 && renamed.has(current); hops += 1) {
+        if (otherAccount(pending.get(current)?.account, account)) break;
         current = renamed.get(current)!;
       }
       return current === String(id) ? id : current;
@@ -244,6 +256,14 @@ export function createPendingDeleteTracker({
         return !entry || !hides(entry, m, listFolder);
       });
       return next.length === msgs.length ? msgs : next;
+    },
+    /** Whether a move took the message to a folder other than `folder`. */
+    movedOutOf(folder: string, id: string, account?: string): boolean {
+      // (asked for every message of a folder: no prune() of them all each time)
+      const entry = pending.get(id);
+      if (!entry?.targetFolder || isExpired(entry)) return false;
+      if (otherAccount(entry.account, account)) return false;
+      return !sameFolder(entry.targetFolder, folder);
     },
     has(id: string) {
       prune();

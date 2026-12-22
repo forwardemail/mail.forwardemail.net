@@ -99,6 +99,10 @@ export const getMessageFromName = (msg) => extractDisplayName(getFromDisplay(msg
  */
 export const getMessageToName = (msg) => extractDisplayName(getToDisplay(msg));
 
+// Whole characters: an emoji is two UTF-16 units, and half of one is drawn as
+// a broken character.
+const firstChars = (text, count) => [...text].slice(0, count).join('');
+
 /**
  * Get initials from email sender
  * @param {string} from - From field (name or email)
@@ -115,17 +119,17 @@ export const getInitials = (from) => {
 
   // If it's just an email, use first two letters
   if (source.includes('@')) {
-    return source.substring(0, 2).toUpperCase();
+    return firstChars(source, 2).toUpperCase();
   }
 
   // If it's a name, get initials from first and last name
   const parts = source.trim().split(/\s+/).filter(Boolean);
   if (parts.length >= 2) {
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    return (firstChars(parts[0], 1) + firstChars(parts[parts.length - 1], 1)).toUpperCase();
   }
 
   // Single word name - take first two letters
-  return source.substring(0, 2).toUpperCase() || '??';
+  return firstChars(source, 2).toUpperCase() || '??';
 };
 
 /**
@@ -138,9 +142,9 @@ export const getProfileInitials = (name) => {
   if (!trimmed) return '';
   const parts = trimmed.split(/\s+/);
   if (parts.length >= 2) {
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    return (firstChars(parts[0], 1) + firstChars(parts[parts.length - 1], 1)).toUpperCase();
   }
-  return trimmed.substring(0, 2).toUpperCase();
+  return firstChars(trimmed, 2).toUpperCase();
 };
 
 /**

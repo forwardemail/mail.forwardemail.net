@@ -5,8 +5,8 @@
  * stepped through, which took seconds for a few hundred series.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { expandRecurringMaster } from '../../src/utils/recurrence';
-import { buildVTimezone } from '../../src/utils/ical-datetime';
+import { addExdateToMaster, expandRecurringMaster } from '../../src/utils/recurrence';
+import { buildVTimezone, zoneOffsetMinutes } from '../../src/utils/ical-datetime';
 
 const original = process.env.TZ;
 afterAll(() => {
@@ -132,3 +132,76 @@ for (const device of ['UTC', 'America/Los_Angeles', 'Asia/Tokyo', 'Europe/Berlin
     });
   });
 }
+
+describe('a series from Outlook or Exchange', () => {
+  const outlook = (param: string, extra: string[] = []) =>
+    [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      'UID:outlook',
+      'DTSTAMP:20260101T000000Z',
+      `DTSTART;TZID=${param}:20260223T100000`,
+      `DTEND;TZID=${param}:20260223T110000`,
+      'RRULE:FREQ=WEEKLY;COUNT=5',
+      ...extra,
+      'SUMMARY:Standup',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+  const spring = (ical: string) => starts(ical, '2026-01-01T00:00:00Z', '2026-06-01T00:00:00Z');
+  const NEW_YORK = [
+    '2026-02-23T15:00:00.000Z',
+    '2026-03-02T15:00:00.000Z',
+    '2026-03-09T14:00:00.000Z',
+    '2026-03-16T14:00:00.000Z',
+    '2026-03-23T14:00:00.000Z',
+  ];
+  const DISPLAY = '"(UTC-05:00) Eastern Time (US & Canada)"';
+
+  for (const device of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
+    for (const param of ['Eastern Standard Time', '"eastern standard time"', DISPLAY]) {
+      it(`has every date with ${param} on a device in ${device}`, () => {
+        process.env.TZ = device;
+        expect(spring(outlook(param))).toEqual(NEW_YORK);
+      });
+
+      it(`goes without a deleted date with ${param} on a device in ${device}`, () => {
+        process.env.TZ = device;
+        const ical = addExdateToMaster(outlook(param), new Date(NEW_YORK[2]));
+        expect(ical).toMatch(/EXDATE;TZID=.*:20260309T100000\r\n/);
+        expect(spring(ical)).toEqual(NEW_YORK.filter((_, i) => i !== 2));
+      });
+    }
+
+    it(`has every date in a zone nobody knows, by the clock in ${device}`, () => {
+      process.env.TZ = device;
+      const ical = outlook('Customized Time Zone', [
+        'EXDATE;TZID=Customized Time Zone:20260302T100000',
+      ]);
+      expect(spring(ical)).toEqual(
+        [23, 23 + 14, 23 + 21, 23 + 28].map((day) => new Date(2026, 1, day, 10).toISOString()),
+      );
+    });
+  }
+
+  it('in UTC may leave out a date in a Windows zone', () => {
+    process.env.TZ = 'UTC';
+    const ical = outlook('X', ['EXDATE;TZID=Eastern Standard Time:20260302T100000']).replace(
+      /;TZID=X:(\d+)T1(\d)0000/g,
+      ':$1T1$20000Z',
+    );
+    const at15 = ical.replace('T100000Z', 'T150000Z').replace('T110000Z', 'T160000Z');
+    expect(spring(at15)).toHaveLength(4);
+  });
+});
+
+it('knows the Windows zone names, each as a zone of its own', () => {
+  const at = new Date('2026-07-01T00:00:00Z');
+  expect(zoneOffsetMinutes('W. Europe Standard Time', at)).toBe(120);
+  expect(zoneOffsetMinutes('India Standard Time', at)).toBe(330);
+  expect(zoneOffsetMinutes('US Mountain Standard Time', at)).toBe(-420);
+  expect(zoneOffsetMinutes('UTC-11', at)).toBe(-660);
+  expect(zoneOffsetMinutes('tzone://Microsoft/Utc', at)).toBe(0);
+  expect(zoneOffsetMinutes('Customized Time Zone', at)).toBeNull();
+});

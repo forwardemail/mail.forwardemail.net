@@ -69,8 +69,9 @@ screenshots** as well (see §6).
 - **No analytics, crash reporting or ad SDKs.** The iOS app and the Google-free Android build have
   no third-party SDKs. The Play build includes Firebase Cloud Messaging, which sends Google a
   Firebase installation ID, the app version and the Firebase user agent.
-- **Remote images** in mail load from the sender's servers unless the user turns on **Block all
-  external images by default**. Tracking pixels are blocked by default. There is no image proxy.
+- **Remote images** in mail are blocked by default. The user can load them for a message or a
+  sender, or turn **Block all external images by default** off; they then load from the sender's
+  servers. Tracking pixels are blocked by default. There is no image proxy.
 
 **On the server (forwardemail.net):**
 

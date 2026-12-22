@@ -6,6 +6,11 @@ import { mockFolders, mockMessages, mockMessageBodies } from './mockData.js';
  * Intercepts API calls so tests run without a real backend.
  */
 export async function setupAuthenticatedMailbox(page) {
+  // page.route does not cover WebSockets, so without this the app signs in to
+  // the real server with the fake credentials. The newest route wins: a spec
+  // that answers the socket itself registers its own after this call.
+  await page.routeWebSocket(/\/v1\/ws/, () => {});
+
   // Set auth tokens in localStorage before navigating
   // Uses the webmail_ prefix that the storage layer expects
   await page.addInitScript(() => {

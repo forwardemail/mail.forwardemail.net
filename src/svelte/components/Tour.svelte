@@ -9,6 +9,7 @@
   import { Button } from '$lib/components/ui/button';
   import { t } from '../../utils/i18n';
   import { isTauri } from '../../utils/platform.js';
+  import { isVaultLocked } from '../../utils/crypto-store.js';
   import { keyboardShortcuts } from '../../utils/keyboard-shortcuts';
   import { findTarget, placeCard, tourStops, type Box, type TourStop } from '../../utils/tour';
 
@@ -93,7 +94,8 @@
   };
 
   const onKeydown = (event: KeyboardEvent) => {
-    if (!stops.length) return;
+    // Under the lock screen the keys are for the PIN.
+    if (!stops.length || isVaultLocked()) return;
     event.stopImmediatePropagation();
     if (event.key === 'Escape') {
       event.preventDefault();

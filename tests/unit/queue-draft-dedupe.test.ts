@@ -36,7 +36,8 @@ vi.mock('../../src/utils/db', () => ({
   },
 }));
 
-const { saveDraft, syncPendingDrafts } = await import('../../src/utils/draft-service.js');
+const { deleteDraft, saveDraft, syncPendingDrafts } =
+  await import('../../src/utils/draft-service.js');
 
 const deferred = () => {
   let resolve!: () => void;
@@ -97,6 +98,26 @@ describe('one server draft per draft', () => {
     await Promise.all([sync, save]);
 
     expect(actions()).toEqual([['MessageUpdate', '/v1/messages/srv-worker']]);
+  });
+
+  it('stays deleted when the sync worker was uploading it, and gives its server id', async () => {
+    h.drafts.set('d4', { id: 'd4', account: 'me@test.com', subject: 'Hi', syncStatus: 'pending' });
+    const worker = deferred();
+    h.sendSyncTask.mockImplementation(async () => {
+      const read = h.drafts.get('d4');
+      await worker.promise;
+      h.drafts.set('d4', { ...read, id: 'd4', serverId: 'srv-worker', syncStatus: 'synced' });
+    });
+
+    const sync = syncPendingDrafts();
+    await new Promise((r) => setTimeout(r, 0));
+    const deleted = deleteDraft('d4');
+    await new Promise((r) => setTimeout(r, 0));
+    worker.resolve();
+    await sync;
+
+    expect(await deleted).toBe('srv-worker');
+    expect(h.drafts.has('d4')).toBe(false);
   });
 
   it('starts the sync worker only after a save in flight has finished', async () => {

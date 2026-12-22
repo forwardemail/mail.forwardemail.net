@@ -1,11 +1,14 @@
 import { readable, writable } from 'svelte/store';
+import { accountOfMessage, sameMessage } from '../../../utils/account-scope';
 
 /**
- * Executes an action when Enter or Space key is pressed
+ * Executes an action when Enter or Space key is pressed on the element itself.
+ * A control inside it (a row's checkbox, a folder's arrow) keeps its own keys.
  * @param {KeyboardEvent} event - The keyboard event
  * @param {Function} action - The action to execute
  */
 export const activateOnKeys = (event, action) => {
+  if (event?.target !== event?.currentTarget) return;
   if (event?.key === 'Enter' || event?.key === ' ') {
     event.preventDefault();
     event.stopPropagation();
@@ -62,16 +65,24 @@ export const chooseWritableStore = (storeCandidate, fallbackCandidate, fallback 
 };
 
 /**
- * Removes duplicate messages by ID
+ * One message among those of several accounts, which can share an id.
+ * @param {Object} msg - Message object
+ * @returns {string} Its account and id
+ */
+export const accountMessageKey = (msg) => `${accountOfMessage(msg).toLowerCase()}\u0000${msg?.id}`;
+
+/**
+ * Removes duplicate messages by account and ID
  * @param {Array} messages - Array of message objects
  * @returns {Array} Deduplicated array of messages
  */
 export const dedupeMessages = (messages = []) => {
   const seen = new Set();
   return (messages || []).filter((msg) => {
-    const id = msg?.id;
-    if (!id || seen.has(id)) return false;
-    seen.add(id);
+    if (!msg?.id) return false;
+    const key = accountMessageKey(msg);
+    if (seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
 };
@@ -89,6 +100,69 @@ export const resolveDeleteTargets = (items = []) =>
       return [item];
     }),
   );
+
+/**
+ * What Delete acts on in the reader: the open message, or for an open
+ * conversation the messages of it in the folder on screen. A conversation
+ * also shows its copies from other folders (the reply in Sent), and the
+ * newest of those is not the row the user chose: deleting it alone left
+ * the message in the folder.
+ *
+ * Search results from several folders have no such folder. The whole row goes
+ * then, as with its menu, except what is in Trash already: that would be
+ * erased, unasked.
+ *
+ * @param {Object} options - Options object
+ * @param {Object|null} options.conversation - The open conversation, if any
+ * @param {Object|null} options.selectedMessage - Message the reader shows
+ * @param {string} options.listFolder - Folder of the list ('' for several)
+ * @param {Function} options.isInTrash - Whether a message is in Trash
+ * @returns {Array} Flat array of message objects
+ */
+export const readerDeleteTargets = ({
+  conversation = null,
+  selectedMessage = null,
+  listFolder = '',
+  isInTrash = () => false,
+}) => {
+  const all = conversation?.messages || [];
+  if (!listFolder && all.length) {
+    const kept = all.filter((m) => !isInTrash(m));
+    return dedupeMessages(kept.length ? kept : all);
+  }
+  const folder = String(listFolder || selectedMessage?.folder || '').toLowerCase();
+  const inFolder = (m) => Boolean(folder && m && String(m.folder || '').toLowerCase() === folder);
+  const here = all.filter(inFolder);
+  if (here.length) return dedupeMessages(here);
+  // (the conversation's messages are still loading: the row that was opened)
+  if (inFolder(selectedMessage)) return [selectedMessage];
+  const active = all[all.length - 1] || selectedMessage;
+  return active ? [active] : [];
+};
+
+/**
+ * The one message the reader's other actions (Archive, Move, Report spam,
+ * labels) act on: the newest of the open conversation. Search results from
+ * several folders also hold the user's own replies, which cannot be moved or
+ * be spam, so there it is the newest one not in Sent, if any.
+ *
+ * @param {Object} options - Options object
+ * @param {Object|null} options.conversation - The open conversation, if any
+ * @param {Object|null} options.selectedMessage - Message the reader shows
+ * @param {string} options.listFolder - Folder of the list ('' for several)
+ * @param {Function} options.isInSent - Whether a message is in Sent
+ * @returns {Object|null} The message
+ */
+export const readerActionTarget = ({
+  conversation = null,
+  selectedMessage = null,
+  listFolder = '',
+  isInSent = () => false,
+}) => {
+  const all = conversation?.messages || [];
+  const received = listFolder ? [] : all.filter((m) => !isInSent(m));
+  return received[received.length - 1] || all[all.length - 1] || selectedMessage;
+};
 
 /**
  * Returns the next candidate message/conversation for selection.
@@ -126,7 +200,7 @@ export const openConversation = (selectedConversation, selectedMessage) => {
     ...(selectedConversation.previewMessages || []),
   ];
   if (!members.length) return selectedConversation;
-  return members.some((m) => m?.id === openId) ? selectedConversation : null;
+  return members.some((m) => sameMessage(m, selectedMessage)) ? selectedConversation : null;
 };
 
 export const nextCandidate = ({
@@ -147,12 +221,12 @@ export const nextCandidate = ({
     if (idx === -1 && selectedMessage?.id) {
       idx = list.findIndex(
         (item) =>
-          item.id === selectedMessage.id ||
-          item.messages?.some?.((m) => m?.id === selectedMessage.id),
+          sameMessage(item, selectedMessage) ||
+          item.messages?.some?.((m) => sameMessage(m, selectedMessage)),
       );
     }
   } else {
-    idx = list.findIndex((item) => item.id === selectedMessage?.id);
+    idx = list.findIndex((item) => sameMessage(item, selectedMessage));
   }
   if (idx === -1) return list[0] || null;
 

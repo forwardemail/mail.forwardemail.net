@@ -7,7 +7,7 @@ describe('createMessageId', () => {
   });
 
   it('reads the address out of a From header with a display name', () => {
-    expect(createMessageId('Shaun <shaun@warman.life>')).toMatch(/@warman\.life>$/);
+    expect(createMessageId('Jane <me@example.org>')).toMatch(/@example\.org>$/);
   });
 
   it('writes a domain with non-English letters in its ASCII form', () => {

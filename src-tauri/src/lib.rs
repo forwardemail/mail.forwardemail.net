@@ -1040,30 +1040,29 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .icon(icon)
         .icon_as_template(cfg!(target_os = "macos"))
         .menu(&menu)
-        .show_menu_on_left_click(true)
         .tooltip("Forward Email")
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "tray_compose" => {
+                global_shortcut::focus_main_window(app);
                 if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
                     let _ = window.emit("menu:new-message", ());
                 }
             }
             "tray_check_mail" => {
+                global_shortcut::focus_main_window(app);
                 if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
                     let _ = window.emit("menu:check-mail", ());
                 }
             }
             "tray_show_hide" => {
                 if let Some(window) = app.get_webview_window("main") {
-                    if window.is_visible().unwrap_or(false) {
+                    // A minimized window still counts as visible.
+                    if window.is_visible().unwrap_or(false)
+                        && !window.is_minimized().unwrap_or(false)
+                    {
                         let _ = window.hide();
                     } else {
-                        let _ = window.show();
-                        let _ = window.set_focus();
+                        global_shortcut::focus_main_window(app);
                     }
                 }
             }
@@ -1072,12 +1071,18 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             }
             _ => {}
         })
+        // On Windows a left click opens the window and a right click the menu;
+        // elsewhere every click opens the menu.
+        .show_menu_on_left_click(!cfg!(windows))
         .on_tray_icon_event(|tray, event| {
-            if let tauri::tray::TrayIconEvent::Click { .. } = event {
-                let app = tray.app_handle();
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
+            if let tauri::tray::TrayIconEvent::Click {
+                button: tauri::tray::MouseButton::Left,
+                button_state: tauri::tray::MouseButtonState::Up,
+                ..
+            } = event
+            {
+                if cfg!(windows) {
+                    global_shortcut::focus_main_window(tray.app_handle());
                 }
             }
         })
@@ -1308,10 +1313,7 @@ pub fn run() {
         builder = builder
             .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
                 // Focus existing window and forward arguments.
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
+                global_shortcut::focus_main_window(app);
                 // Only forward args that pass deep-link validation.
                 let safe_args: Vec<String> = args
                     .iter()
@@ -1577,6 +1579,7 @@ pub fn run() {
             mail::dav_create_address_book,
             mail::dav_set_property,
             renderer_watchdog::renderer_heartbeat,
+            renderer_watchdog::renderer_watchdog_pause,
             renderer_watchdog::renderer_watchdog_status,
             #[cfg(target_os = "macos")]
             file_picker_macos::pick_files_macos,

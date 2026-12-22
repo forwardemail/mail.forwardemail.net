@@ -24,6 +24,7 @@
     saveCatchallCredential,
     type CatchallCredential,
   } from '../../utils/catchall-credentials';
+  import ConfirmRemoveDialog from './ConfirmRemoveDialog.svelte';
   import { i18n, t } from '../../utils/i18n';
 
   interface Props {
@@ -92,8 +93,16 @@
     onToast?.(i18n.t('ui.account.catchall.saved', { domain: result.domain }), 'success');
   };
 
+  let confirmingRemove = $state(false);
+  let removing = $state('');
+
   const remove = (domain: string) => {
-    if (!confirm(i18n.t('ui.account.catchall.removeConfirm', { domain }))) return;
+    removing = domain;
+    confirmingRemove = true;
+  };
+
+  const removeConfirmed = () => {
+    const domain = removing;
     removeCatchallCredential(domain);
     saved = readSaved();
     onToast?.(i18n.t('ui.account.catchall.removed', { domain }), 'success');
@@ -240,3 +249,10 @@
     </p>
   </Card.Content>
 </Card.Root>
+
+<ConfirmRemoveDialog
+  bind:open={confirmingRemove}
+  title={$t('ui.account.catchall.removeConfirm', { domain: removing })}
+  note=""
+  onConfirm={removeConfirmed}
+/>

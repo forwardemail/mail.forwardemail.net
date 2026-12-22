@@ -133,3 +133,72 @@ describe('third-party spm reply structure', () => {
     expect(toggles, 'a second toggle row renders as visible junk above the quote').toBe(1);
   });
 });
+
+describe('attribution lines', () => {
+  const toggles = (line: string) => {
+    const { body } = new DOMParser().parseFromString(
+      processQuotedContent(`<p>Hi</p><p>${line}</p><p>&gt; quoted</p>`),
+      'text/html',
+    );
+    return body.querySelectorAll('.fe-quote-toggle').length;
+  };
+
+  it.each([
+    'Bob &lt;bob@example.com&gt; wrote:',
+    'On Mon, Jan 5, 2026 at 9:00 AM Bob &lt;bob@example.com&gt; wrote:',
+    'On Mon, Jan 5, 2026 at\n 9:00 AM Bob\n wrote:',
+    'On\nMonday, Bob  wrote: ',
+    'From: Bob',
+    'Sent: Monday',
+  ])('collapses the quote under "%s"', (line) => {
+    expect(toggles(line)).toBe(1);
+  });
+
+  it.each(['Bob wrote: hello', 'wrote:', 'First line\nBob\nsays he wrote:', 'From:'])(
+    'does not read "%s" as one',
+    (line) => {
+      expect(toggles(line)).toBe(0);
+    },
+  );
+
+  it.each([
+    ['"<@"', '&lt;@'.repeat(1500)],
+    ['spaces', `On${' '.repeat(2000)}x`],
+    ['"at"', `On x${' at x'.repeat(50000)}\ny wrote:`],
+  ])('takes no time over a long paragraph of %s', (_name, text) => {
+    const start = performance.now();
+    processQuotedContent(`<p>${text}</p>`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+});
+
+describe('text the sender wrote around a quote', () => {
+  const hidden = (html: string) => {
+    const doc = new DOMParser().parseFromString(processQuotedContent(html), 'text/html');
+    return [...doc.querySelectorAll('.fe-quote-content')].map((el) => el.textContent).join(' ');
+  };
+
+  it('keeps an answer below the quote in view', () => {
+    const text = hidden(
+      '<div>Hi Bob,</div>' +
+        '<div class="gmail_quote"><blockquote>When can we meet?</blockquote></div>' +
+        '<div>Yes, but only after 3pm.</div><div>Please bring the contract.</div>',
+    );
+    expect(text).toContain('When can we meet?');
+    expect(text).not.toContain('after 3pm');
+    expect(text).not.toContain('contract');
+  });
+
+  it('does not take a line that only looks like a header for a quote', () => {
+    expect(hidden('<p>Opening hours</p><p>From: 5pm to 7pm</p><p>See you there.</p>')).toBe('');
+  });
+
+  it('still collapses an original message under its header lines', () => {
+    const text = hidden(
+      '<p>Fine by me.</p><p>-----Original Message-----</p>' +
+        '<p>From: ann@example.com</p><p>Sent: Monday</p><p>Is it?</p>',
+    );
+    expect(text).toContain('Is it?');
+    expect(text).not.toContain('Fine by me.');
+  });
+});

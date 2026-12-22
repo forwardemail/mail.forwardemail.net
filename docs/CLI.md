@@ -302,7 +302,7 @@ To keep the data somewhere else, such as an encrypted volume or a synced folder,
 | `user.css`                | Optional styles of your own (see below).                                                                                                                                                                                                                                                 |
 | `forwardemail.log`        | Debug log, only written with `FORWARDEMAIL_DEBUG=1`.                                                                                                                                                                                                                                     |
 
-Mail, contacts and the search index are cached in memory for the session. So are drafts and changes made while the network is down: they are sent when the connection is back, which the client checks every few seconds. Quitting before then loses them. Like the webmail, they are fetched again from the server when you start the app. `forwardemail logout` removes `local-storage.json`, `update.json`, `notifications.json`, `notifier/`, `engine/` and `forwardemail.log`, and leaves `user.css` alone. Downloads go to your Downloads folder, not here.
+Mail, contacts and the search index are cached in memory for the session. So are drafts and changes made while the network is down: they are sent when the connection is back, which the client checks every few seconds. Quitting before then loses them, and the client asks first if one is a message to send. A message that Undo Send holds is sent when you quit. Like the webmail, they are fetched again from the server when you start the app. `forwardemail logout` removes `local-storage.json`, `update.json`, `notifications.json`, `notifier/`, `engine/` and `forwardemail.log`, and leaves `user.css` alone. Downloads go to your Downloads folder, not here.
 
 ### Custom styles
 
@@ -448,6 +448,8 @@ When a component looks wrong in the terminal, fix it in `src/cli/terminal.css`, 
 
 ## Releasing
 
+Only `major.minor.patch` versions are released. `release.yml` stops at a prerelease tag (`v1.2.0-beta.1`), since every release becomes Latest and reaches all users.
+
 The CLI shares the app's version and is released with it: nothing extra to run. `pnpm release` (np) bumps `cli/package.json` along with the rest, commits, and pushes the `v*` tag; the build fails if the two versions differ. np itself does not publish to npm (`"publish": false`); CI publishes the package it built and tested.
 
 For every `v*` tag, [`release.yml`](../.github/workflows/release.yml) calls [`release-cli.yml`](../.github/workflows/release-cli.yml), which:
@@ -455,7 +457,7 @@ For every `v*` tag, [`release.yml`](../.github/workflows/release.yml) calls [`re
 1. builds and checks the bundle;
 2. builds the mail engine and the six standalone executables that carry it on native runners, smoke-tests each one, and uploads both gzipped with provenance attestations (`forwardemail-<system>-<cpu>.gz` and `forwardemail-engine-<system>-<cpu>.gz`; the Linux engines are static musl builds, so one file serves glibc and musl systems);
 3. uploads `install.sh` and `install.ps1`;
-4. publishes the npm package `forwardemail` at the same version, with [provenance](https://docs.npmjs.com/generating-provenance-statements). A prerelease version (`1.2.0-beta.1`) goes to the `next` dist-tag, as np would publish it.
+4. publishes the npm package `forwardemail` at the same version, with [provenance](https://docs.npmjs.com/generating-provenance-statements).
 
 `SHA256SUMS.txt` and its signature `SHA256SUMS.txt.sig` are written afterwards by the release's checksums job (the signature needs the `TAURI_SIGNING_PRIVATE_KEY` secret; without it the job fails and terminal clients do not update to that release). The file ends with the version of the release (`# version: 1.2.3`), which the updater requires. GNU `sha256sum -c` and `shasum -c` skip that line; BusyBox does not, so check single files as shown under "Verifying downloads". The installers and the updater find the release through GitHub's `releases/latest`, so they only see a release after it is published (not while it is a draft or prerelease).
 
@@ -465,7 +467,7 @@ Before the first release, give the workflow a way to publish to npm. The `forwar
 
 If neither is set up, the npm job fails, and with it the release run's summary; the GitHub release and its executables are published regardless. Set one up and re-run **Release CLI** for that version.
 
-A manual run for a version older than npm's `latest` publishes it under the `previous` dist-tag, so `latest` never moves backwards.
+A manual run for a prerelease version publishes it under the `next` dist-tag. One for a version older than npm's `latest` publishes it under the `previous` dist-tag, so `latest` never moves backwards.
 
 | Setting                                                                                | Kind     | Purpose                                                                                                                                                     |
 | :------------------------------------------------------------------------------------- | :------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |

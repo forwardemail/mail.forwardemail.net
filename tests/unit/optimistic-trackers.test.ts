@@ -138,6 +138,39 @@ describe('createPendingDeleteTracker', () => {
     expect(t.filter([{ id: 'imap-1-1-INBOX', folder: 'INBOX' }], 'INBOX')).toEqual([]);
   });
 
+  it('does not bring back a message moved on an IMAP server and then erased there', () => {
+    const t = createPendingDeleteTracker();
+    const account = 'a@example.com';
+    const row = { id: 'imap-1-5-INBOX', folder: 'Trash', dateMs: 200 };
+    t.add([row.id], { sourceFolder: 'INBOX', targetFolder: 'Trash', row, account });
+    t.rename([[row.id, 'imap-1-9-Trash']], account);
+    t.settle([row.id]);
+    const inTrash = () => t.withMovedIn(t.filter([], 'Trash'), 'Trash', account);
+
+    // Another account's message with that id says nothing about this one
+    t.add(['imap-1-9-Trash'], { account: 'b@example.com' });
+    expect(inTrash()).toHaveLength(1);
+
+    t.add(['imap-1-9-Trash'], { account });
+    t.settle(['imap-1-9-Trash']);
+    expect(inTrash()).toEqual([]);
+    expect(t.filter([{ id: row.id, folder: 'INBOX' }], 'INBOX')).toEqual([]);
+  });
+
+  it('does not follow a move made in another account, whose message has the same id', () => {
+    const t = createPendingDeleteTracker();
+    t.add(['x'], { account: 'a@example.com', sourceFolder: 'INBOX' });
+    t.rename([['x', 'y']], 'a@example.com');
+    expect(t.currentId('x', 'a@example.com')).toBe('y');
+    expect(t.currentId('x', 'A@Example.com')).toBe('y');
+    expect(t.currentId('x', 'b@example.com')).toBe('x');
+
+    // The answer to one account's move is not the other's new id either
+    t.add(['z'], { account: 'b@example.com', sourceFolder: 'INBOX' });
+    t.rename([['z', 'w']], 'a@example.com');
+    expect(t.currentId('z', 'b@example.com')).toBe('z');
+  });
+
   it('leaves a moved row out of a page it is older than', () => {
     const t = createPendingDeleteTracker();
     t.add(['a'], {
@@ -161,6 +194,28 @@ describe('createPendingDeleteTracker', () => {
     t.add(['a'], { sourceFolder: 'Archive' });
     expect(t.filter([{ id: 'a', folder: 'INBOX' }])).toEqual([{ id: 'a', folder: 'INBOX' }]);
     expect(t.filter([{ id: 'a', folder: 'Archive' }])).toEqual([]);
+  });
+
+  it('says a message moved out until its entry expires', () => {
+    const clock = makeClock();
+    const t = createPendingDeleteTracker({ now: clock.now, settleGrace: 90 });
+    t.add(['a'], { sourceFolder: 'Trash', targetFolder: 'INBOX', row: { id: 'a' } });
+    t.settle(['a']);
+    clock.advance(90);
+    expect(t.movedOutOf('Trash', 'a')).toBe(true);
+    expect(t.movedOutOf('INBOX', 'a')).toBe(false);
+    clock.advance(1);
+    expect(t.movedOutOf('Trash', 'a')).toBe(false);
+  });
+
+  it('takes a very large folder in one go', () => {
+    const t = createPendingDeleteTracker();
+    const ids = Array.from({ length: 20_000 }, (_, i) => `m${i}`);
+    const began = performance.now();
+    t.add(ids);
+    for (const id of ids) t.movedOutOf('Trash', id);
+    // (seconds when each id goes through all the others)
+    expect(performance.now() - began).toBeLessThan(500);
   });
 
   it('clear() removes everything', () => {

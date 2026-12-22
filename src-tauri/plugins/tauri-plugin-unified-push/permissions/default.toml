@@ -7,6 +7,7 @@ permissions = [
   "allow-drain-messages",
   "allow-take-pending-taps",
   "allow-unregister",
-  "allow-registerListener",
-  "allow-removeListener",
+  "allow-set-preview",
+  "allow-register-listener",
+  "allow-remove-listener",
 ]

@@ -6,6 +6,7 @@
  * it depends on the compose component still being mounted.
  */
 
+import { initializeDatabase } from './db';
 import { deleteDraft } from './draft-service';
 import { createPendingSendQueue, type PendingSendRecord, type SubmitResult } from './pending-send';
 import { commitHeldSend, getOutboxItem, queueEmail } from './outbox-service';
@@ -31,9 +32,10 @@ function dispatch(name: string, detail: unknown) {
 
 async function discardDrafts(record: PendingSendRecord): Promise<void> {
   const account = record.account || 'default';
+  let serverDraftId = record.serverDraftId;
   if (record.draftId) {
     try {
-      await deleteDraft(record.draftId, { account });
+      serverDraftId = (await deleteDraft(record.draftId, { account })) || serverDraftId;
     } catch (error) {
       console.warn('[pending-send] Failed to delete the local draft after send:', error);
     }
@@ -41,9 +43,7 @@ async function discardDrafts(record: PendingSendRecord): Promise<void> {
 
   const ids = new Set<string>();
   if (record.sourceMessageId) ids.add(record.sourceMessageId);
-  if (record.serverDraftId && record.serverDraftId !== record.sourceMessageId) {
-    ids.add(record.serverDraftId);
-  }
+  if (serverDraftId) ids.add(serverDraftId);
   if (!ids.size) return;
 
   const [{ requireMailBackend }, { db }] = await Promise.all([
@@ -71,6 +71,9 @@ async function discardDrafts(record: PendingSendRecord): Promise<void> {
 
 async function submitRecord(record: PendingSendRecord): Promise<SubmitResult> {
   const account = record.account || 'default';
+  // Opening the database can put outbox rows back (db-recovery.js). Looked for
+  // before that, this one would seem to have been removed.
+  await initializeDatabase();
   let item = await getOutboxItem(record.id, account);
   // The row was written and is gone again: Undo removed it, or its account
   // signed out. Putting it back from this record is how an undone message

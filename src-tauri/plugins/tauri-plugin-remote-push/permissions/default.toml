@@ -2,7 +2,9 @@
 description = "Default permissions for the remote-push plugin"
 permissions = [
   "allow-get-token",
-  "allow-request-permission"
+  "allow-request-permission",
+  "allow-register-listener",
+  "allow-remove-listener"
 ]
 
 [[permission]]
@@ -14,3 +16,13 @@ commands.allow = ["get_token"]
 identifier = "allow-request-permission"
 description = "Allows requesting user permission for notifications"
 commands.allow = ["request_permission"]
+
+[[permission]]
+identifier = "allow-register-listener"
+description = "Allows listening for push messages and token changes"
+commands.allow = ["register_listener"]
+
+[[permission]]
+identifier = "allow-remove-listener"
+description = "Allows removing a push listener"
+commands.allow = ["remove_listener"]

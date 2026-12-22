@@ -807,3 +807,44 @@ describe('a series kept in UTC, renamed on a device in another zone', () => {
     expect(line(out, 'SEQUENCE')).toBe('SEQUENCE:3');
   });
 });
+
+describe('a series that has a DURATION and no end', () => {
+  it('keeps its length when only the title changes', () => {
+    const event = (lines: string[]) =>
+      text(['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:d', ...lines, 'END:VEVENT', 'END:VCALENDAR']);
+    const form = (summary: string) =>
+      event([
+        'DTSTART:20261006T100000Z',
+        'DTEND:20261006T110000Z',
+        'RRULE:FREQ=WEEKLY',
+        `SUMMARY:${summary}`,
+      ]);
+    const merged = mergeEditedIcal(
+      event(['DTSTART:20261006T100000Z', 'DURATION:PT1H', 'RRULE:FREQ=WEEKLY', 'SUMMARY:Old']),
+      form('New'),
+      { opened: form('Old') },
+    );
+    expect(merged).toContain('SUMMARY:New');
+    expect(merged).toContain('DURATION:PT1H');
+  });
+});
+
+describe('a series with no end at all', () => {
+  const event = (lines: string[]) =>
+    text(['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:p', ...lines, 'END:VEVENT', 'END:VCALENDAR']);
+  const form = (start: string, end: string) =>
+    event([`DTSTART:${start}`, `DTEND:${end}`, 'RRULE:FREQ=WEEKLY', 'SUMMARY:Pill']);
+  const stored = event(['DTSTART:20270105T100000Z', 'RRULE:FREQ=WEEKLY', 'SUMMARY:Pill']);
+  const opened = form('20270105T100000Z', '20270106T100000Z');
+
+  it('still has none after it moved to another time', () => {
+    const out = mergeEditedIcal(stored, form('20270105T110000Z', '20270106T110000Z'), { opened });
+    expect(out).toContain('DTSTART:20270105T110000Z');
+    expect(out).not.toContain('DTEND');
+  });
+
+  it('gets the length the user gives it', () => {
+    const out = mergeEditedIcal(stored, form('20270105T110000Z', '20270105T113000Z'), { opened });
+    expect(out).toContain('DTEND:20270105T113000Z');
+  });
+});

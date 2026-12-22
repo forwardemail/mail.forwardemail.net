@@ -7,6 +7,8 @@ import {
   chooseWritableStore,
   dedupeMessages,
   resolveDeleteTargets,
+  readerDeleteTargets,
+  readerActionTarget,
   nextCandidate,
   openConversation,
   getVisibleFolders,
@@ -54,6 +56,27 @@ describe('mailbox-helpers', () => {
       activateOnKeys(event, action);
 
       expect(action).not.toHaveBeenCalled();
+    });
+
+    it('leaves the keys of a button inside the row to that button', () => {
+      const action = vi.fn();
+      const row = document.createElement('div');
+      row.innerHTML = '<button type="button">Select</button>';
+      row.addEventListener('keydown', (event) => activateOnKeys(event, action));
+
+      const press = (target, key) => {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        target.dispatchEvent(event);
+        return event;
+      };
+
+      // (prevented, the browser would not click the button)
+      expect(press(row.firstChild, 'Enter').defaultPrevented).toBe(false);
+      expect(press(row.firstChild, ' ').defaultPrevented).toBe(false);
+      expect(action).not.toHaveBeenCalled();
+
+      expect(press(row, 'Enter').defaultPrevented).toBe(true);
+      expect(action).toHaveBeenCalledOnce();
     });
 
     it('handles null event gracefully', () => {
@@ -189,6 +212,17 @@ describe('mailbox-helpers', () => {
       expect(result.map((m) => m.id)).toEqual(['msg-1', 'msg-2', 'msg-3']);
     });
 
+    it('keeps the messages of two accounts that share an id', () => {
+      const messages = [
+        { id: '3', account: 'a@example.com' },
+        { id: '3', account: 'b@example.org' },
+        { id: '3', account: 'B@example.org' },
+      ];
+
+      expect(dedupeMessages(messages)).toEqual([messages[0], messages[1]]);
+      expect(resolveDeleteTargets([messages[1]])).toEqual([messages[1]]);
+    });
+
     it('filters out messages without ID', () => {
       const messages = [
         { id: 'msg-1', subject: 'Test 1' },
@@ -209,6 +243,66 @@ describe('mailbox-helpers', () => {
     it('handles null/undefined', () => {
       expect(dedupeMessages(null)).toEqual([]);
       expect(dedupeMessages(undefined)).toEqual([]);
+    });
+  });
+
+  describe('readerActionTarget', () => {
+    const received = { id: 'in', folder: 'INBOX' };
+    const reply = { id: 'out', folder: 'Sent' };
+    const target = (messages, listFolder) =>
+      readerActionTarget({
+        conversation: { id: 'c', messages },
+        selectedMessage: messages[messages.length - 1],
+        listFolder,
+        isInSent: (m) => m.folder === 'Sent',
+      })?.id;
+
+    it('takes the received mail, not the later reply, in results from several folders', () => {
+      expect(target([{ id: 'older', folder: 'INBOX' }, received, reply], '')).toBe('in');
+    });
+
+    it('takes the newest message of the folder on screen, or when all are in Sent', () => {
+      expect(target([received, { id: 'newer', folder: 'INBOX' }], 'INBOX')).toBe('newer');
+      expect(target([received, reply], 'Sent')).toBe('out');
+      expect(target([reply], '')).toBe('out');
+    });
+
+    it('takes the open message when there is no conversation', () => {
+      expect(readerActionTarget({ selectedMessage: reply })).toBe(reply);
+      expect(readerActionTarget({})).toBeNull();
+    });
+  });
+
+  describe('readerDeleteTargets', () => {
+    const received = { id: 'in', folder: 'INBOX' };
+    const reply = { id: 'out', folder: 'Sent' };
+    const trashed = { id: 'gone', folder: 'Trash' };
+    const isInTrash = (m) => m.folder === 'Trash';
+    const targets = (messages, listFolder) =>
+      readerDeleteTargets({
+        conversation: { id: 'c', messages },
+        selectedMessage: messages[messages.length - 1],
+        listFolder,
+        isInTrash,
+      }).map((m) => m.id);
+
+    it('takes the messages in the folder on screen, not the reply in Sent', () => {
+      expect(targets([received, reply], 'INBOX')).toEqual(['in']);
+    });
+
+    it('takes the whole row for results from several folders', () => {
+      expect(targets([received, reply], '')).toEqual(['in', 'out']);
+    });
+
+    it('does not erase the copy in Trash along with the rest', () => {
+      expect(targets([received, trashed], '')).toEqual(['in']);
+      expect(targets([trashed], '')).toEqual(['gone']);
+    });
+
+    it('takes the open message when there is no conversation', () => {
+      expect(readerDeleteTargets({ selectedMessage: reply, listFolder: 'INBOX' })).toEqual([reply]);
+      expect(readerDeleteTargets({ selectedMessage: reply })).toEqual([reply]);
+      expect(readerDeleteTargets({})).toEqual([]);
     });
   });
 
@@ -294,6 +388,17 @@ describe('mailbox-helpers', () => {
       it('list opens nothing', () => {
         expect(pick('list')).toBeNull();
       });
+    });
+
+    it("goes on from the open message, not from another account's with its id", () => {
+      const list = [
+        { id: '3', account: 'a@example.com' },
+        { id: '4', account: 'a@example.com' },
+        { id: '3', account: 'b@example.com' },
+        { id: '5', account: 'b@example.com' },
+      ];
+      const selectedMessage = { id: '3', account: 'b@example.com' };
+      expect(nextCandidate({ list, selectedMessage, advance: 'below' }).id).toBe('5');
     });
 
     it('returns next item in threaded mode', () => {

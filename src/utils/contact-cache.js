@@ -10,6 +10,7 @@ import { extractDisplayName, isValidEmail, normalizeEmail, recipientsToList } fr
 import { normalizeMessageForCache } from './sync-helpers';
 import { lightweightListSupported } from './api-capabilities';
 import { isDemoMode } from './demo-mode';
+import { parseVCard } from './vcard-parse.ts';
 
 /**
  * Contact Cache
@@ -125,7 +126,8 @@ function normalizeContact(raw) {
   if (!emails.length) return [];
 
   // API returns full_name; also handle name/Name/firstName+lastName
-  let name = raw.full_name || raw.name || raw.Name || '';
+  // (full_name is the text of the card, with its backslashes: "Doe\\, John")
+  let name = parseVCard(raw.content).name || raw.full_name || raw.name || raw.Name || '';
   if (!name && raw.firstName) {
     name = [raw.firstName, raw.lastName].filter(Boolean).join(' ');
   }
@@ -298,7 +300,9 @@ export async function upsertMultipleContactsInCache(contacts) {
 const RECENT_KEY_PREFIX = 'recent_recipients_v1_';
 const RECENT_MAX_ENTRIES = 1000;
 const SENT_SCAN_LIMIT = 1000;
-const SENT_PAGE_SIZE = 200;
+// The most messages the API returns per page. Asking for more would make every
+// full page look like the last one.
+const SENT_PAGE_SIZE = 100;
 // How often Sent is fetched from the server for this cache when the mailbox
 // has not synced it (the folder was never opened on this device).
 const SENT_FETCH_TTL_MS = 6 * 60 * 60 * 1000;
@@ -560,8 +564,11 @@ export async function getRecentRecipients({ sentFolder = null } = {}) {
 /**
  * Record the recipients of a message sent from this device so they are
  * suggested right away, before the Sent folder syncs and while offline.
+ *
+ * @param {Array} addresses
+ * @param {string} [account] - who sent it; defaults to the active account
  */
-export async function mergeRecentAddresses(addresses) {
+export async function mergeRecentAddresses(addresses, account = getAccount()) {
   const parsed = uniqueByEmail(
     (addresses || []).flatMap((addr) =>
       parseRecipients(
@@ -570,7 +577,6 @@ export async function mergeRecentAddresses(addresses) {
     ),
   );
   if (!parsed.length) return;
-  const account = getAccount();
   const map = new Map((await readRecent(account)).map((entry) => [entry.email, entry]));
   tally(map, parsed, Date.now());
   const entries = [...map.values()]

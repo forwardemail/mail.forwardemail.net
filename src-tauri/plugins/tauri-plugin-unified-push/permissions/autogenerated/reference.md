@@ -10,8 +10,9 @@ Allows the Forward Email Android app to manage UnifiedPush registration, distrib
 - `allow-drain-messages`
 - `allow-take-pending-taps`
 - `allow-unregister`
-- `allow-registerListener`
-- `allow-removeListener`
+- `allow-set-preview`
+- `allow-register-listener`
+- `allow-remove-listener`
 
 ## Permission Table
 
@@ -129,25 +130,12 @@ Denies the register command without any pre-configured scope.
 <tr>
 <td>
 
-`unified-push:allow-registerListener`
+`unified-push:allow-register-listener`
 
 </td>
 <td>
 
-Enables the registerListener command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`unified-push:deny-registerListener`
-
-</td>
-<td>
-
-Denies the registerListener command without any pre-configured scope.
+Enables the register_listener command without any pre-configured scope.
 
 </td>
 </tr>
@@ -155,12 +143,12 @@ Denies the registerListener command without any pre-configured scope.
 <tr>
 <td>
 
-`unified-push:allow-removeListener`
+`unified-push:deny-register-listener`
 
 </td>
 <td>
 
-Enables the removeListener command without any pre-configured scope.
+Denies the register_listener command without any pre-configured scope.
 
 </td>
 </tr>
@@ -168,12 +156,51 @@ Enables the removeListener command without any pre-configured scope.
 <tr>
 <td>
 
-`unified-push:deny-removeListener`
+`unified-push:allow-remove-listener`
 
 </td>
 <td>
 
-Denies the removeListener command without any pre-configured scope.
+Enables the remove_listener command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`unified-push:deny-remove-listener`
+
+</td>
+<td>
+
+Denies the remove_listener command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`unified-push:allow-set-preview`
+
+</td>
+<td>
+
+Enables the set_preview command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`unified-push:deny-set-preview`
+
+</td>
+<td>
+
+Denies the set_preview command without any pre-configured scope.
 
 </td>
 </tr>

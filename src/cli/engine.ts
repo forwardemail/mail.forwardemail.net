@@ -72,6 +72,17 @@ function place(dataDir: string, version: string, program: Uint8Array): string {
     // Another instance may have put it there first (and on Windows be running it).
     if (!isProgram(target)) throw error;
   }
+  // Earlier versions' copies, not a newer one: a window left open across an
+  // update writes its own again. One may still be running in another window,
+  // which Windows cannot delete: best effort.
+  for (const other of installed(dataDir)) {
+    if (compareVersions(other, version) >= 0) continue;
+    try {
+      fs.rmSync(path.join(engineDir(dataDir), other), { recursive: true, force: true });
+    } catch {
+      // left for a later run
+    }
+  }
   return target;
 }
 
@@ -164,16 +175,6 @@ export async function installEngine(options: {
   if (process.platform === 'darwin') {
     const signed = spawnSync('codesign', ['--verify', program], { stdio: 'ignore' });
     if (signed.status !== 0) spawnSync('codesign', ['--sign', '-', program], { stdio: 'ignore' });
-  }
-  // Earlier versions' copies. One may still be running in another window,
-  // which Windows cannot delete: best effort.
-  for (const other of installed(dataDir)) {
-    if (other === version) continue;
-    try {
-      fs.rmSync(path.join(engineDir(dataDir), other), { recursive: true, force: true });
-    } catch {
-      // left for a later run
-    }
   }
   return program;
 }

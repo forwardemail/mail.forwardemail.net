@@ -673,7 +673,9 @@ test.describe('in the mailbox and the reader', () => {
     const bodies = await provider(page, (body) => {
       const list = body.messages.at(-1).content;
       const n = (subject) =>
-        Number(list.match(new RegExp(`(\\d+)\\. <email>From: [^\\n]*\\nSubject: ${subject}`))[1]);
+        Number(
+          list.match(new RegExp(`(\\d+)\\. <email>\\s*From: [^\\n]*\\nSubject: ${subject}`))[1],
+        );
       return JSON.stringify({
         items: [
           { n: n('Starred important message'), group: 'reply', line: 'Boss wants a review' },

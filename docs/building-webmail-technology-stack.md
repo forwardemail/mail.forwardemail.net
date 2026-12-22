@@ -31,7 +31,7 @@ flowchart LR
 | Components  | shadcn/ui    | via Bits UI ^2.15 | Accessible, composable primitives                                          |
 | TypeScript  | TypeScript   | ^5.3              | Strict mode, worker typing                                                 |
 | Package Mgr | pnpm         | ^9.0              | Fast, disk-efficient, strict                                               |
-| Node        | Node.js      | 20 LTS            | Stable, long-term support                                                  |
+| Node        | Node.js      | 22+               | Stable, long-term support                                                  |
 
 ## Data & Storage
 

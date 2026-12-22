@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import ICAL from '../../src/utils/ical';
 import {
   parseIcs,
   isCalendarAttachment,
@@ -565,5 +566,285 @@ describe('emailed invites cannot schedule on the user’s behalf', () => {
     const unknown = unfold(mergeReplyIntoIcs(sampleIcs, reply, ''));
     expect(unknown).not.toMatch(/stranger@example\.net/);
     expect(unknown).toMatch(/PARTSTAT=NEEDS-ACTION[^\r\n]*:mailto:bob@example\.com/);
+  });
+});
+
+describe('an invitation with a TZID and no VTIMEZONE', () => {
+  const inZone = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:zone@example.com',
+    'DTSTART;TZID=America/New_York:20261203T150000',
+    'DURATION:PT1H',
+    'SUMMARY:Call',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  it('is read in that zone, not in this device one', () => {
+    const invite = parseIcs(inZone)!;
+    expect(invite.startDate?.toISOString()).toBe('2026-12-03T20:00:00.000Z');
+    expect(invite.endDate?.toISOString()).toBe('2026-12-03T21:00:00.000Z');
+  });
+
+  it('is read in the zone Outlook names', () => {
+    for (const name of ['Eastern Standard Time', '"(UTC-05:00) Eastern Time (US & Canada)"']) {
+      const invite = parseIcs(inZone.replace('America/New_York', name))!;
+      expect(invite.startDate?.toISOString()).toBe('2026-12-03T20:00:00.000Z');
+    }
+  });
+});
+
+describe('a reply for one date of a series', () => {
+  const series = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:weekly@example.com',
+    'DTSTAMP:20260101T000000Z',
+    'DTSTART;TZID=America/New_York:20260504T110000',
+    'DTEND;TZID=America/New_York:20260504T120000',
+    'SUMMARY:Weekly sync',
+    'RRULE:FREQ=WEEKLY;BYDAY=MO',
+    'ORGANIZER:mailto:alice@example.com',
+    'ATTENDEE;PARTSTAT=ACCEPTED:mailto:bob@example.com',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+  // (named in UTC, as some apps do)
+  const declined = (date: string) =>
+    [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'METHOD:REPLY',
+      'BEGIN:VEVENT',
+      'UID:weekly@example.com',
+      `RECURRENCE-ID:${date}`,
+      'DTSTAMP:20260102T000000Z',
+      'ATTENDEE;PARTSTAT=DECLINED:mailto:bob@example.com',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+
+  it('is kept on that date and leaves the series accepted', () => {
+    const merged = unfold(
+      mergeReplyIntoIcs(series, declined('20260511T150000Z'), 'bob@example.com'),
+    );
+    const [master, override, ...rest] = merged.split('BEGIN:VEVENT').slice(1);
+    expect(rest).toEqual([]);
+    expect(master).toContain('RRULE:');
+    expect(master).toContain('PARTSTAT=ACCEPTED');
+    expect(override).toContain('RECURRENCE-ID;TZID=America/New_York:20260511T110000');
+    expect(override).toContain('DTSTART;TZID=America/New_York:20260511T110000');
+    expect(override).toContain('DTEND;TZID=America/New_York:20260511T120000');
+    expect(override).toContain('SUMMARY:Weekly sync');
+    expect(override).toContain('PARTSTAT=DECLINED');
+    expect(override).not.toContain('RRULE');
+  });
+
+  it('changes nothing when the series has no such date', () => {
+    const merged = mergeReplyIntoIcs(series, declined('20260512T150000Z'), 'bob@example.com');
+    expect(merged).not.toContain('DECLINED');
+    expect(merged).not.toContain('RECURRENCE-ID');
+  });
+});
+
+// Anyone can send an invite, and it is read when the email is opened.
+describe('invites made to take forever', () => {
+  const invite = (zoneRules: string[], events: string[]) =>
+    [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//test//EN',
+      'METHOD:REQUEST',
+      'BEGIN:VTIMEZONE',
+      'TZID:x',
+      ...zoneRules.flatMap((rule) => [
+        'BEGIN:STANDARD',
+        'DTSTART:19700101T000000',
+        'TZOFFSETFROM:+0200',
+        'TZOFFSETTO:+0100',
+        rule,
+        'END:STANDARD',
+      ]),
+      'END:VTIMEZONE',
+      ...events.flatMap((lines, i) => [
+        'BEGIN:VEVENT',
+        `UID:${i}@example.com`,
+        lines,
+        'END:VEVENT',
+      ]),
+      'END:VCALENDAR',
+    ].join('\r\n');
+  const at = (start: string) => `DTSTART;TZID=x:${start}\r\nDTEND;TZID=x:${start}`;
+  const took = (run: () => void) => {
+    const began = performance.now();
+    run();
+    return performance.now() - began;
+  };
+
+  it.each([
+    ['a day that never comes', 'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30'],
+    ['every second', 'FREQ=SECONDLY'],
+    ['a second that never comes', 'FREQ=SECONDLY;BYMONTH=2;BYMONTHDAY=30'],
+    ['a huge interval', 'FREQ=DAILY;INTERVAL=999999999999999'],
+    ['weeks and repeated months', `FREQ=YEARLY;BYWEEKNO=2;BYMONTH=${Array(20).fill(1)}`],
+    ['months ical.js cannot count', 'FREQ=MONTHLY;INTERVAL=999999999999'],
+    ['20000 weekdays', `FREQ=WEEKLY;BYDAY=${Array(20000).fill('MO')}`],
+    [
+      '20000 days of 20000 months',
+      `FREQ=YEARLY;BYMONTH=${Array(20000).fill(1)};BYMONTHDAY=${Array(20000).fill(1)}`,
+    ],
+  ])('returns for a zone that changes on %s', (_, rule) => {
+    let parsed: ReturnType<typeof parseIcs> = null;
+    expect(
+      took(() => (parsed = parseIcs(invite([`RRULE:${rule}`], [at('20270111T100000')])))),
+    ).toBeLessThan(2000);
+    // (the zone's own standard offset)
+    expect(parsed!.startDate!.toISOString()).toBe('2027-01-11T09:00:00.000Z');
+  });
+
+  it.each([
+    ['rules without a match', 'RRULE:FREQ=YEARLY;UNTIL=20400101;BYDAY=MO;BYMONTHDAY=30;BYMONTH=2'],
+    ['quick rules', 'RRULE:FREQ=DAILY;COUNT=2'],
+    ['many changes', 'RRULE:FREQ=MINUTELY;UNTIL=19700103T000000'],
+  ])('shares one time limit between all zones and events: %s', (_, rule) => {
+    const ics = invite(
+      Array(400).fill(rule),
+      Array.from({ length: 800 }, (_, i) => at(`${2040 + i * 6}0111T100000`)),
+    );
+    const cal = new ICAL.Component(ICAL.parse(ics));
+    expect(
+      took(() => {
+        for (const event of cal.getAllSubcomponents('vevent')) {
+          (event.getFirstPropertyValue('dtstart') as ICAL.Time).toJSDate();
+        }
+      }),
+    ).toBeLessThan(2000);
+  });
+
+  it('returns for an event that lasts for ages', () => {
+    const lines = `DTSTART:20270111T100000Z\r\nDURATION:P${'9'.repeat(15)}D`;
+    let parsed: ReturnType<typeof parseIcs> = null;
+    expect(took(() => (parsed = parseIcs(invite([], [lines]))))).toBeLessThan(2000);
+    expect(parsed!.startDate!.toISOString()).toBe('2027-01-11T10:00:00.000Z');
+    expect(parsed!.endDate).toBeNull();
+  });
+
+  describe('with an ordinary zone that only the invite knows', () => {
+    const zone = [
+      'BEGIN:VTIMEZONE',
+      'TZID:Office',
+      'BEGIN:STANDARD',
+      'DTSTART:16010101T020000',
+      'TZOFFSETFROM:-0400',
+      'TZOFFSETTO:-0500',
+      'RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=1SU;BYMONTH=11',
+      'END:STANDARD',
+      'BEGIN:DAYLIGHT',
+      'DTSTART:16010101T020000',
+      'TZOFFSETFROM:-0500',
+      'TZOFFSETTO:-0400',
+      'RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=2SU;BYMONTH=3',
+      'END:DAYLIGHT',
+      'END:VTIMEZONE',
+    ];
+    const times = (start: string, end: string) => {
+      const parsed = parseIcs(
+        [
+          'BEGIN:VCALENDAR',
+          ...zone,
+          'BEGIN:VEVENT',
+          'UID:a@example.com',
+          `DTSTART;TZID=Office:${start}`,
+          `DTEND;TZID=Office:${end}`,
+          'END:VEVENT',
+          'END:VCALENDAR',
+        ].join('\r\n'),
+      );
+      return [parsed!.startDate!.toISOString(), parsed!.endDate!.toISOString()];
+    };
+
+    it('converts winter and summer times', () => {
+      expect(times('20270111T100000', '20270711T100000')).toEqual([
+        '2027-01-11T15:00:00.000Z',
+        '2027-07-11T14:00:00.000Z',
+      ]);
+    });
+
+    it('gives the same times on a very slow device', () => {
+      // (every look at the clock is a second later)
+      let now = performance.now();
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000));
+      try {
+        expect(times('20270712T100000', '20280112T100000')).toEqual([
+          '2027-07-12T14:00:00.000Z',
+          '2028-01-12T15:00:00.000Z',
+        ]);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it('converts dates around 1970 and long before', () => {
+      expect(times('19700101T100000', '19690711T100000')).toEqual([
+        '1970-01-01T15:00:00.000Z',
+        '1969-07-11T14:00:00.000Z',
+      ]);
+      expect(times('20270711T100000', '19500711T100000')).toEqual([
+        '2027-07-11T14:00:00.000Z',
+        '1950-07-11T14:00:00.000Z',
+      ]);
+    });
+
+    it('converts any number of dates in one calendar', () => {
+      const cal = new ICAL.Component(
+        ICAL.parse(['BEGIN:VCALENDAR', ...zone, 'END:VCALENDAR'].join('\r\n')),
+      );
+      const office = new ICAL.Timezone(cal.getFirstSubcomponent('vtimezone')!);
+      const summer = new ICAL.Time({ year: 2027, month: 7, day: 11, hour: 10 }, office);
+      const winter = new ICAL.Time({ year: 2027, month: 1, day: 11, hour: 10 }, office);
+      const offsets = new Set<number>();
+      for (let i = 0; i < 100_000; i += 1) offsets.add(office.utcOffset(summer));
+      expect([...offsets]).toEqual([-4 * 3600]);
+      expect(office.utcOffset(winter)).toBe(-5 * 3600);
+    });
+
+    it('has the right offset up to and from the second it changes', () => {
+      const cal = new ICAL.Component(
+        ICAL.parse(['BEGIN:VCALENDAR', ...zone, 'END:VCALENDAR'].join('\r\n')),
+      );
+      const office = new ICAL.Timezone(cal.getFirstSubcomponent('vtimezone')!);
+      const hours = (time: string) => office.utcOffset(ICAL.Time.fromDateTimeString(time)) / 3600;
+      expect(hours('2027-03-14T01:59:59')).toBe(-5);
+      expect(hours('2027-03-14T03:00:00')).toBe(-4);
+      expect(hours('2027-11-07T00:59:59')).toBe(-4);
+      expect(hours('2027-11-07T02:00:00')).toBe(-5);
+    });
+
+    it('has room for many such zones in one calendar', () => {
+      const cal = new ICAL.Component(
+        ICAL.parse(
+          [
+            'BEGIN:VCALENDAR',
+            ...Array.from({ length: 30 }, (_, i) => [
+              ...zone.map((line) => line.replace('Office', `Office ${i}`)),
+              'BEGIN:VEVENT',
+              `DTSTART;TZID=Office ${i}:20270711T100000`,
+              `DTEND;TZID=Office ${i}:20570111T100000`,
+              'END:VEVENT',
+            ]).flat(),
+            'END:VCALENDAR',
+          ].join('\r\n'),
+        ),
+      );
+      for (const event of cal.getAllSubcomponents('vevent')) {
+        const at = (name: string) =>
+          (event.getFirstPropertyValue(name) as ICAL.Time).toJSDate().toISOString();
+        expect(at('dtstart')).toBe('2027-07-11T14:00:00.000Z');
+        expect(at('dtend')).toBe('2057-01-11T15:00:00.000Z');
+      }
+    });
   });
 });

@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "Eltávolítja a mentett PGP-kulcsokat?",
         "clearConfirmDescription": "Az ezen az eszközön ehhez a fiókhoz mentett összes PGP-kulcs és jelszó eltávolításra kerül, a titkosított üzenetek visszafejtett másolataival együtt. Őrizzen meg másolatot minden kulcsról, amelyre még szüksége van. Bejelentkezve marad.",
         "removeKeys": "Kulcsok eltávolítása",
-        "keyRemoved": "A titkosítási kulcs eltávolítva."
+        "keyRemoved": "A titkosítási kulcs eltávolítva.",
+        "removeConfirm": "A(z) „{name}” PGP-kulcs és a jelszava eltávolításra kerül erről az eszközről, a titkosított üzenetek visszafejtett másolataival együtt. Ha nincs másolata a kulcsról, a hozzá titkosított üzenetek soha többé nem lesznek olvashatók."
       },
       "markRead": {
         "immediately": "Azonnal",
@@ -1391,7 +1392,8 @@
         "updatedOne": "{count} esemény frissítve",
         "importFailed": "A naptár importálása nem sikerült: {error}",
         "inviteQueuedOne": "Meghívó sorba állítva {count} résztvevőnek.",
-        "invitesQueuedMany": "Meghívók sorba állítva {count} résztvevőnek."
+        "invitesQueuedMany": "Meghívók sorba állítva {count} résztvevőnek.",
+        "importedSome": "Importált események: {count}. Nem importált: {failed}."
       },
       "a11y": {
         "newEventDialog": "Új esemény párbeszédablak megnyitva",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "A Levélszemét mappa nem található",
           "movedMessages": "{count} üzenet áthelyezve",
           "loadTimeout": "Az üzenet betöltése időtúllépés miatt megszakadt. Próbálja újra.",
-          "loadMessageFailed": "Az üzenet nem tölthető be"
+          "loadMessageFailed": "Az üzenet nem tölthető be",
+          "deleteInTrash": "A már kukában lévő üzenetek véglegesen törlődnek. Ez nem vonható vissza."
         },
         "spam": {
           "reportedOneMoved": "Jelentve ide: {address}, és áthelyezve ide: {folder}",
@@ -2964,7 +2967,8 @@
           "imageMany": "{count} kép",
           "and": "{first} és {second}",
           "blocked": "{what} letiltva"
-        }
+        },
+        "dropToMove": "Engedje el az áthelyezéshez"
       },
       "outbox": {
         "error": "Hiba: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "A(z) „{filename}” mentési helye nem nyitható meg. Próbálja újra.",
         "unlock": "Feloldás",
         "unlockYubiKeyDescription": "Adja meg a YubiKey vagy az intelligens kártya PIN-kódját az üzenet visszafejtéséhez. Ezután érintse meg a kulcsot, ha villog.",
-        "unlockYubiKeyTitle": "YubiKey feloldása"
+        "unlockYubiKeyTitle": "YubiKey feloldása",
+        "downloadFailed": "A(z) „{filename}” nem tölthető le. Ellenőrizze a kapcsolatot, és próbálja újra."
       },
       "mailTransfer": {
         "accountNotReady": "Ez a fiók még nem áll készen.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "Az eredeti üzenet nem nyitható meg",
         "missingIdReadStatus": "Az olvasottsági állapot nem frissíthető: hiányzik a szerveroldali üzenetazonosító.",
         "missingIdStar": "A csillag nem frissíthető: hiányzik a szerveroldali üzenetazonosító.",
-        "missingIdLabels": "A címkék nem frissíthetők: hiányzik a szerveroldali üzenetazonosító."
+        "missingIdLabels": "A címkék nem frissíthetők: hiányzik a szerveroldali üzenetazonosító.",
+        "forwardAttachmentsMissing": "Az eredeti mellékletek nem tölthetők be. Küldés előtt csatolja őket újra"
       },
       "mailboxStore": {
         "aMessage": "egy üzenet",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "Ez az üzenet még nincs ezen az eszközön tárolva, ezért nem foglalható össze.",
           "noSummary": "A modell nem adott összefoglalót. Próbálja újra, vagy próbáljon másik modellt.",
           "noSearch": "A modell ehhez nem adott keresést. Próbálja más szavakkal.",
-          "writeFirst": "Előbb írjon meg valamennyit az üzenetből."
+          "writeFirst": "Előbb írjon meg valamennyit az üzenetből.",
+          "noChat": "A(z) {host} a jelenlegi beállításaival nem kínál csevegési válaszokat ({status}).{detail}",
+          "limitBeforeText": "A modell elérte a válasz korlátját, mielőtt bármit írt volna. Növelje a „Leghosszabb válasz” értékét a Beállítások > MI-asszisztens részen, vagy hagyja üresen."
         },
         "chat": {
           "noTools": "Ez a modell nem tud eszközöket használni, ezért nem tudok a postafiókban keresni. Válasszon eszköztámogatással rendelkező modellt a Beállítások > MI-asszisztens részen.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(nincs tárgy)"
         },
         "compose": {
-          "insertedInstead": "Ön módosította ezt a szöveget, miközben az asszisztens írt, ezért az ő változata nem felülírta az Önét, hanem mellé került"
+          "insertedInstead": "Ön módosította ezt a szöveget, miközben az asszisztens írt, ezért az ő változata nem felülírta az Önét, hanem mellé került",
+          "cutOff": "A modell elérte a válasz korlátját, ezért hiányzik a vége. Jelöljön ki rövidebb részletet, vagy növelje a „Leghosszabb válasz” értékét a Beállítások > MI-asszisztens részen.",
+          "linkLost": "Az új szövegből kimaradt egy hivatkozás. A visszavonással visszahozható",
+          "done": {
+            "improve": "Javítva",
+            "shorten": "Lerövidítve",
+            "expand": "Kibővítve",
+            "fix": "Kijavítva",
+            "rewrite": "Átírva",
+            "friendly": "Barátságosabb változat",
+            "formal": "Hivatalosabb változat",
+            "direct": "Lényegre törőbb változat",
+            "confident": "Magabiztosabb változat",
+            "translate": "Lefordítva erre: {language}",
+            "reply": "Válasz",
+            "draft": "Piszkozat"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "A név kötelező.",
-        "invalid": "Használjon betűket, számjegyeket, _, - vagy . karaktert; betűvel, számjeggyel vagy $ jellel kezdődjön. Szóköz és írásjel nélkül."
+        "invalid": "Használjon betűket, számjegyeket, _, - vagy . karaktert; betűvel, számjeggyel vagy $ jellel kezdődjön. Szóköz és írásjel nélkül.",
+        "reserved": "Ezt a nevet maguk a levelezőrendszerek használják. Válasszon másikat."
       },
       "mailtoHandler": {
         "noResponse": "Nincs válasz a natív kezelőtől",
@@ -4062,7 +4087,9 @@
         "completedOn": "Befejezve: {date}",
         "addedOn": "Hozzáadva: {date}",
         "deleted": "Feladat törölve.",
-        "emailNotOnDevice": "Ez az e-mail nincs ezen az eszközön. Keressen rá a postafiókban."
+        "emailNotOnDevice": "Ez az e-mail nincs ezen az eszközön. Keressen rá a postafiókban.",
+        "deleteTitle": "Törli a feladatot?",
+        "deleteBody": "Ez a feladat véglegesen el lesz távolítva. Ez nem vonható vissza."
       },
       "add": {
         "task": "Feladat",
@@ -4220,7 +4247,8 @@
       "engineMissing": "A levelezőmotor nincs telepítve. Lépjen ki, és futtassa: forwardemail engine",
       "engineStopped": "A levelezőmotor leállt. Próbálja újra.",
       "allowLocal": "A(z) {server} ezen a számítógépen vagy az Ön hálózatán található. Csatlakozik hozzá?",
-      "sessionOnly": "Ezen a számítógépen nincs kulcstartó, amellyel a jelszót le lehetne zárni, ezért ez a fiók csak a kilépésig marad bejelentkezve. A megtartásához kapcsolja be az Alkalmazászárat."
+      "sessionOnly": "Ezen a számítógépen nincs kulcstartó, amellyel a jelszót le lehetne zárni, ezért ez a fiók csak a kilépésig marad bejelentkezve. A megtartásához kapcsolja be az Alkalmazászárat.",
+      "quitUnsent": "Egy üzenet még nem lett elküldve, és el fog veszni. Mégis kilép?"
     },
     "unified2": {
       "labelNotInAccount": "Nincs címkézve: {count} olyan fiókban, amelyben nincs „{label}” címke."

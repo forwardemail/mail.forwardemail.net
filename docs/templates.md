@@ -8,7 +8,7 @@ composer. Settings > Templates holds the list.
 `src/utils/templates.ts` has the type, the limits (100 templates, 20,000
 characters each) and everything that needs no storage and no page;
 `template-html.ts` beside it cleans and searches the HTML. A template is sanitized
-HTML without pictures, a name, an optional `/shortcut`, an optional subject and
+HTML without pictures, style sheets and quotes, a name, an optional `/shortcut`, an optional subject and
 optionally the one account it is for.
 
 The parts that change each time are **blanks**, plain text in the message:
@@ -16,7 +16,8 @@ The parts that change each time are **blanks**, plain text in the message:
 text and the desktop compose window. `src/utils/template-blanks.ts` draws them
 as chips with ProseMirror decorations, so the chip itself is never in the
 message. `⟦@first_name⟧` and `⟦@today⟧` are filled in when the template is
-used; a first name that is not known becomes an ordinary blank.
+used; a first name that is not known becomes an ordinary blank, and so does one
+that could not be filled in because only part of it is formatted.
 
 Only the user's own text counts. A blank in the signature or the quoted message
 is left alone (`editorOwnEnd` in `src/utils/ai/compose-edit.ts`).
@@ -35,7 +36,8 @@ is left alone (`editorOwnEnd` in `src/utils/ai/compose-edit.ts`).
 The device setting `mail_templates` (`src/stores/templatesStore.ts`).
 
 - **Sync to another device (QR):** both lists are merged and the last edit of a
-  template wins. Past 16 KB they stay behind, so the code still scans; Export
+  template wins. Templates kept for an account that is not in the code stay
+  behind. Past 16 KB they stay behind, so the code still scans; Export
   and Import move any number by file. A file never names the user's accounts.
 - **Signing out** of an account removes the templates kept for that account.
   The last sign-out removes all of them.

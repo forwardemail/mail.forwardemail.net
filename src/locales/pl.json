@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "Usunąć zapisane klucze PGP?",
         "clearConfirmDescription": "Każdy klucz PGP i hasło zapisane na tym urządzeniu dla tego konta zostaną usunięte wraz z odszyfrowanymi kopiami zaszyfrowanych wiadomości. Zachowaj kopię każdego klucza, którego jeszcze potrzebujesz. Pozostajesz zalogowany.",
         "removeKeys": "Usuń klucze",
-        "keyRemoved": "Klucz szyfrowania usunięty."
+        "keyRemoved": "Klucz szyfrowania usunięty.",
+        "removeConfirm": "Klucz PGP „{name}” i jego hasło zostaną usunięte z tego urządzenia wraz z odszyfrowanymi kopiami zaszyfrowanych wiadomości. Jeśli nie masz kopii klucza, zaszyfrowanych nim wiadomości nigdy już nie da się odczytać."
       },
       "markRead": {
         "immediately": "Natychmiast",
@@ -1391,7 +1392,8 @@
         "updatedOne": "Zaktualizowano {count} wydarzenie",
         "importFailed": "Nie udało się zaimportować kalendarza: {error}",
         "inviteQueuedOne": "Zaproszenie dodane do kolejki dla {count} uczestnika.",
-        "invitesQueuedMany": "Zaproszenia dodane do kolejki dla uczestników: {count}."
+        "invitesQueuedMany": "Zaproszenia dodane do kolejki dla uczestników: {count}.",
+        "importedSome": "Zaimportowane wydarzenia: {count}. Niezaimportowane: {failed}."
       },
       "a11y": {
         "newEventDialog": "Otwarto okno nowego wydarzenia",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "Nie znaleziono folderu spamu",
           "movedMessages": "Przeniesiono wiadomości: {count}",
           "loadTimeout": "Przekroczono czas wczytywania wiadomości. Spróbuj ponownie.",
-          "loadMessageFailed": "Nie można wczytać wiadomości"
+          "loadMessageFailed": "Nie można wczytać wiadomości",
+          "deleteInTrash": "Wiadomości, które są już w koszu, zostaną trwale usunięte. Tej operacji nie można cofnąć."
         },
         "spam": {
           "reportedOneMoved": "Zgłoszono na adres {address} i przeniesiono do: {folder}",
@@ -2964,7 +2967,8 @@
           "imageMany": "Obrazy: {count}",
           "and": "{first} i {second}",
           "blocked": "Zablokowano: {what}"
-        }
+        },
+        "dropToMove": "Upuść, aby przenieść tutaj"
       },
       "outbox": {
         "error": "Błąd: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "Nie udało się otworzyć lokalizacji zapisu dla pliku „{filename}”. Spróbuj ponownie.",
         "unlock": "Odblokuj",
         "unlockYubiKeyDescription": "Wpisz PIN swojego YubiKey lub karty inteligentnej, aby odszyfrować tę wiadomość. Po wpisaniu dotknij klucza, jeśli miga.",
-        "unlockYubiKeyTitle": "Odblokuj YubiKey"
+        "unlockYubiKeyTitle": "Odblokuj YubiKey",
+        "downloadFailed": "Nie udało się pobrać pliku „{filename}”. Sprawdź połączenie i spróbuj ponownie."
       },
       "mailTransfer": {
         "accountNotReady": "To konto nie jest jeszcze gotowe.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "Nie można otworzyć oryginalnej wiadomości",
         "missingIdReadStatus": "Nie można zaktualizować stanu przeczytania: brak identyfikatora wiadomości na serwerze.",
         "missingIdStar": "Nie można zaktualizować gwiazdki: brak identyfikatora wiadomości na serwerze.",
-        "missingIdLabels": "Nie można zaktualizować etykiet: brak identyfikatora wiadomości na serwerze."
+        "missingIdLabels": "Nie można zaktualizować etykiet: brak identyfikatora wiadomości na serwerze.",
+        "forwardAttachmentsMissing": "Nie udało się wczytać oryginalnych załączników. Dołącz je ponownie przed wysłaniem"
       },
       "mailboxStore": {
         "aMessage": "wiadomość",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "Ta wiadomość nie jest jeszcze zapisana na tym urządzeniu, więc nie można jej podsumować.",
           "noSummary": "Model nie zwrócił podsumowania. Spróbuj ponownie lub wybierz inny model.",
           "noSearch": "Model nie utworzył z tego wyszukiwania. Spróbuj innych słów.",
-          "writeFirst": "Najpierw napisz część wiadomości."
+          "writeFirst": "Najpierw napisz część wiadomości.",
+          "noChat": "{host} w obecnej konfiguracji nie oferuje odpowiedzi czatu ({status}).{detail}",
+          "limitBeforeText": "Model osiągnął limit odpowiedzi, zanim cokolwiek napisał. Zwiększ „Najdłuższa odpowiedź” w Ustawienia > Asystent AI albo pozostaw to pole puste."
         },
         "chat": {
           "noTools": "Ten model nie obsługuje narzędzi, więc nie mogę przeszukać skrzynki. Wybierz model obsługujący narzędzia w Ustawienia > Asystent AI.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(brak tematu)"
         },
         "compose": {
-          "insertedInstead": "Ten tekst został przez Ciebie zmieniony, gdy asystent pisał, więc jego wersja została dodana, zamiast zastąpić Twoją"
+          "insertedInstead": "Ten tekst został przez Ciebie zmieniony, gdy asystent pisał, więc jego wersja została dodana, zamiast zastąpić Twoją",
+          "cutOff": "Model osiągnął limit odpowiedzi, więc brakuje zakończenia. Zaznacz krótszy fragment albo zwiększ „Najdłuższa odpowiedź” w Ustawienia > Asystent AI.",
+          "linkLost": "W nowym tekście brakuje linku, który był w Twoim. Cofnięcie go przywróci",
+          "done": {
+            "improve": "Poprawiono",
+            "shorten": "Skrócono",
+            "expand": "Rozszerzono",
+            "fix": "Skorygowano",
+            "rewrite": "Przeredagowano",
+            "friendly": "Bardziej przyjazna wersja",
+            "formal": "Bardziej formalna wersja",
+            "direct": "Bardziej bezpośrednia wersja",
+            "confident": "Bardziej pewna siebie wersja",
+            "translate": "Przetłumaczono na: {language}",
+            "reply": "Odpowiedź",
+            "draft": "Szkic"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "Nazwa jest wymagana.",
-        "invalid": "Używaj liter, cyfr, _, - lub .; zacznij od litery, cyfry lub $. Bez spacji i znaków interpunkcyjnych."
+        "invalid": "Używaj liter, cyfr, _, - lub .; zacznij od litery, cyfry lub $. Bez spacji i znaków interpunkcyjnych.",
+        "reserved": "Tej nazwy używają same systemy pocztowe. Wybierz inną."
       },
       "mailtoHandler": {
         "noResponse": "Brak odpowiedzi od natywnego programu obsługi",
@@ -4062,7 +4087,9 @@
         "completedOn": "Ukończono {date}",
         "addedOn": "Dodano {date}",
         "deleted": "Zadanie usunięte.",
-        "emailNotOnDevice": "Tego e-maila nie ma na tym urządzeniu. Wyszukaj go w skrzynce pocztowej."
+        "emailNotOnDevice": "Tego e-maila nie ma na tym urządzeniu. Wyszukaj go w skrzynce pocztowej.",
+        "deleteTitle": "Usunąć zadanie?",
+        "deleteBody": "To zadanie zostanie trwale usunięte. Tej operacji nie można cofnąć."
       },
       "add": {
         "task": "Zadanie",
@@ -4220,7 +4247,8 @@
       "engineMissing": "Silnik poczty nie jest zainstalowany. Zakończ i uruchom: forwardemail engine",
       "engineStopped": "Silnik poczty zatrzymał się. Spróbuj ponownie.",
       "allowLocal": "{server} znajduje się na tym komputerze lub w Twojej sieci. Połączyć się z nim?",
-      "sessionOnly": "Ten komputer nie ma pęku kluczy, którym można zapieczętować hasło, więc to konto pozostanie zalogowane tylko do zakończenia pracy. Włącz Blokadę aplikacji, aby je zachować."
+      "sessionOnly": "Ten komputer nie ma pęku kluczy, którym można zapieczętować hasło, więc to konto pozostanie zalogowane tylko do zakończenia pracy. Włącz Blokadę aplikacji, aby je zachować.",
+      "quitUnsent": "Wiadomość nie została jeszcze wysłana i zostanie utracona. Zakończyć mimo to?"
     },
     "unified2": {
       "labelNotInAccount": "Bez etykiety: {count} na kontach bez etykiety „{label}”."

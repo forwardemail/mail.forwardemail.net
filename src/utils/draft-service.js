@@ -224,6 +224,8 @@ async function saveDraftNow(account, id, draftData, options) {
     // kept on this device only; the send flags that message \Answered
     replyToMessageId: draftData.replyToMessageId || null,
     replyToMessageFolder: draftData.replyToMessageFolder || null,
+    encrypt: Boolean(draftData.encrypt),
+    sign: Boolean(draftData.sign),
     priority: draftData.priority || 'normal',
     requestReadReceipt: draftData.requestReadReceipt || false,
     serverId: draftData.serverId || storedServerId,
@@ -275,10 +277,13 @@ async function saveDraftNow(account, id, draftData, options) {
 /**
  * Get a draft by ID
  * @param {string} id - Draft ID
+ * @param {string} [forAccount] - whose draft (default: the active account)
  * @returns {Promise<Object|undefined>} The draft or undefined
  */
-export async function getDraft(id) {
-  const account = getAccount();
+export async function getDraft(id, forAccount) {
+  const account = forAccount || getAccount();
+  // A save still under way holds what was written last. (This never rejects.)
+  await draftChains.get(`${account}\u0000${id}`);
   return db.drafts.get([account, id]);
 }
 
@@ -305,16 +310,22 @@ export async function listDrafts() {
  * @param {string} id - Draft ID
  * @param {Object} [options]
  * @param {string} [options.account] - whose draft (default: the active account)
- * @returns {Promise<void>}
+ * @returns {Promise<string|null>} the draft's id on the server, if it has one
  */
 export async function deleteDraft(id, { account: forAccount } = {}) {
   const account = forAccount || getAccount();
-  try {
-    await db.drafts.delete([account, id]);
-  } catch (err) {
-    console.error('[Draft Service] Failed to delete draft:', err);
-    throw new Error(`Failed to delete draft: ${err?.message || 'Unknown error'}`);
-  }
+  // A save or a sync still under way would write the draft back once it
+  // finished, and only then is the server copy it made known.
+  return withDraftLock(account, id, async () => {
+    try {
+      const stored = await db.drafts.get([account, id]);
+      await db.drafts.delete([account, id]);
+      return stored?.serverId || null;
+    } catch (err) {
+      console.error('[Draft Service] Failed to delete draft:', err);
+      throw new Error(`Failed to delete draft: ${err?.message || 'Unknown error'}`);
+    }
+  });
 }
 
 /**
@@ -351,6 +362,8 @@ function computeHash(data) {
     attachments: (data.attachments || []).map((att) => `${att.name || ''}-${att.size || 0}`),
     priority: data.priority,
     requestReadReceipt: data.requestReadReceipt,
+    encrypt: Boolean(data.encrypt),
+    sign: Boolean(data.sign),
   });
 }
 
@@ -368,7 +381,7 @@ function bodyHasContent(body, isPlainText) {
   if (isPlainText) return true;
   if (/<(img|video|audio)\b/i.test(body)) return true;
   return !!body
-    .replace(/<[^>]*>/g, ' ')
+    .replace(/<[^<>]*>/g, ' ')
     .replace(/&(nbsp|#160);/gi, ' ')
     .trim();
 }
@@ -581,7 +594,7 @@ export function createAutosaveTimer(getDraftData, handlers = {}) {
         // If another save was requested while in-flight, run once more so
         // the latest content is persisted. By now serverId is set, so the
         // follow-up becomes a PUT instead of a duplicate POST.
-        if (pendingSave) {
+        if (pendingSave && !stopped) {
           pendingSave = false;
           return await runSave();
         }
@@ -603,6 +616,7 @@ export function createAutosaveTimer(getDraftData, handlers = {}) {
         if (dirty) checkAndSave().catch(() => {});
       }, AUTOSAVE_INTERVAL);
     },
+    /** @returns {Promise<unknown>|null} the save still under way, if any */
     stop() {
       stopped = true;
       if (timer) {
@@ -613,6 +627,7 @@ export function createAutosaveTimer(getDraftData, handlers = {}) {
         clearTimeout(debounceTimer);
         debounceTimer = null;
       }
+      return inFlight;
     },
     saveNow: checkAndSave,
     markDirty() {

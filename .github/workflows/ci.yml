@@ -47,6 +47,8 @@ jobs:
 
       - name: Comment clear-manifest warning
         if: github.event_name == 'pull_request' && steps.clear_check.outputs.has_warning == 'true'
+        # A pull request from a fork gets a read-only token and cannot comment.
+        continue-on-error: true
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           # The warning text is derived from the PR diff. Read it from the

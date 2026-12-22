@@ -66,10 +66,23 @@ type AddressInput = string | AddressObject | AddressObject[] | null | undefined;
  * A quote that never closes (a name the app stored unquoted, e.g.
  * `Screen 27" Deals <d@x>`) is split again with quotes as plain text, as
  * angleAddr does, so it does not swallow the addresses after it.
+ * A name stored unquoted can also hold the comma itself ("Doe, John <j@x>"):
+ * text with no address before a `name <address>` is the start of that name.
  */
-const splitAddressString = (str: string, plain = false): string[] => {
+export const splitAddressString = (str: string, plain = false): string[] => {
   const parts: string[] = [];
   let current = '';
+  const push = () => {
+    let part = current.trim();
+    current = '';
+    if (!part) return;
+    if (part.includes('<')) {
+      while (parts.length && !/[@<]/.test(parts[parts.length - 1])) {
+        part = `${parts.pop()}, ${part}`;
+      }
+    }
+    parts.push(part);
+  };
   let inQuotes = false;
   let inAngle = 0;
   for (let i = 0; i < str.length; i++) {
@@ -84,16 +97,13 @@ const splitAddressString = (str: string, plain = false): string[] => {
       inAngle--;
       current += ch;
     } else if (!inQuotes && inAngle === 0 && ch === ',') {
-      const trimmed = current.trim();
-      if (trimmed) parts.push(trimmed);
-      current = '';
+      push();
     } else {
       current += ch;
     }
   }
   if (inQuotes && !plain) return splitAddressString(str, true);
-  const trimmed = current.trim();
-  if (trimmed) parts.push(trimmed);
+  push();
   return parts;
 };
 
@@ -217,7 +227,10 @@ export const extractAddressList = (
     if (normalized.length) return normalized;
   }
 
-  const rawHeaderValue = findHeaderValue(msg?.raw, headerField);
+  // The header block only: the body, or a message attached to this one, can
+  // hold lines that look like headers.
+  const rawHeaders = String(msg?.raw || '').split(/\r?\n\r?\n/, 1)[0];
+  const rawHeaderValue = findHeaderValue(rawHeaders, headerField);
   if (rawHeaderValue) {
     const normalized = normalizeHeaderValue(rawHeaderValue);
     if (normalized.length) return normalized;
@@ -260,7 +273,7 @@ export const extractAddressList = (
       findHeaderValue(msg?.header, 'sender') ||
       findHeaderLineValue(msg?.nodemailer?.headerLines, 'sender') ||
       findHeaderLineValue(msg?.headerLines, 'sender') ||
-      findHeaderValue(msg?.raw, 'sender');
+      findHeaderValue(rawHeaders, 'sender');
     if (senderHeader) {
       const normalized = normalizeHeaderValue(senderHeader);
       if (normalized.length) return normalized;
@@ -448,9 +461,9 @@ export const dedupeAddresses = (list: (string | AddressObject)[] = []): string[]
 
 /**
  * Extract display name from email address
- * - "Shaun Warman" <shaunw.dev@gmail.com> -> "Shaun Warman"
- * - <shaunw.dev@gmail.com> -> "shaunw.dev@gmail.com"
- * - shaunw.dev@gmail.com -> "shaunw.dev@gmail.com"
+ * - "Jane Doe" <jane@example.com> -> "Jane Doe"
+ * - <jane@example.com> -> "jane@example.com"
+ * - jane@example.com -> "jane@example.com"
  */
 export const extractDisplayName = (from: AddressInput): string => {
   const normalizeFrom = (value: unknown): string => {
@@ -529,4 +542,12 @@ export const isValidEmail = (email: string): boolean => {
   // (the lookahead keeps a long domain from making the match quadratic)
   const emailRegex = /^[^\s@]+@(?=[^\s@]+$)[^\s@]+\.[^\s@]+$/;
   return emailRegex.test(normalized);
+};
+
+/** The address a typed link leads to: "example.com" and "name@example.com" get their scheme. */
+export const linkHref = (typed: string): string => {
+  const value = typed.trim();
+  // (no dot in a scheme, or "example.com:8080" would have one)
+  if (/^[a-z][a-z\d+-]*:/i.test(value)) return value;
+  return isValidEmail(value) && !value.includes('/') ? `mailto:${value}` : `https://${value}`;
 };

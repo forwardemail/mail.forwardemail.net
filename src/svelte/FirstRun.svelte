@@ -59,7 +59,9 @@
   ]);
   const texts = $derived([
     $t('firstRun.lookText'),
-    $t('firstRun.notifyText'),
+    permission === 'unsupported' && !isTauri
+      ? $t('ui.cards.push.unsupportedWeb')
+      : $t('firstRun.notifyText'),
     $t('firstRun.privacyText'),
     $t('firstRun.readyText'),
   ]);

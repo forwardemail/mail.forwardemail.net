@@ -1,4 +1,5 @@
 // @vitest-environment node
+import PostalMime from 'postal-mime';
 import { describe, expect, it } from 'vitest';
 import { readPst } from '../../src/utils/pst';
 import { readArchives } from '../../src/utils/mail-archive';
@@ -164,6 +165,45 @@ describe('Outlook data files', () => {
     expect(head).not.toMatch(/^Bcc:/m);
     expect(head).not.toMatch(/^X-Added:/m);
     expect(head).toContain('Message-ID: <id@example.test> X-Added: yes\r\n');
+  });
+
+  it('keeps names with a comma whole, and drops the mark before a subject', async () => {
+    const made = writePst(
+      [
+        { nid: TOP, parent: 0x122, name: 'Oberste Ebene der Outlook-Datendatei' },
+        { nid: INBOX, parent: TOP, name: 'Posteingang' },
+      ],
+      [
+        {
+          nid: 0x200024,
+          parent: INBOX,
+          props: [
+            { id: 0x001a, type: S, value: 'IPM.Note' },
+            { id: 0x0037, type: S, value: '\u0001\u0005RE: Budget' },
+            { id: 0x0c1a, type: S, value: 'Doe, John "JD" (Sales)' },
+            { id: 0x5d01, type: S, value: 'john@example.test' },
+          ],
+        },
+        {
+          nid: 0x200044,
+          parent: TOP,
+          props: [
+            { id: 0x001a, type: S, value: 'IPM.Note' },
+            { id: 0x0c1a, type: S, value: 'Doe, John' },
+          ],
+        },
+      ],
+    );
+    const all = [];
+    for await (const m of readPst(async (o, l) => made.slice(o, o + l), 'Outlook.pst')) all.push(m);
+    expect(text(all[0].raw)).toContain('Subject: RE: Budget\r\n');
+    expect((await PostalMime.parse(all[0].raw)).from).toEqual({
+      name: 'Doe, John "JD" (Sales)',
+      address: 'john@example.test',
+    });
+    expect((await PostalMime.parse(all[1].raw)).from?.name).toBe('Doe, John');
+    // Outlook's own top folder is left out, whatever its language.
+    expect(all.map((m) => m.folder)).toEqual(['Posteingang', 'INBOX']);
   });
 
   it('gives up on an index whose pages point at each other', async () => {

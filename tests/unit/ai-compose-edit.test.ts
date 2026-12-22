@@ -24,6 +24,7 @@ import {
   readTextarea,
   type ApplyTarget,
 } from '../../src/utils/ai/compose-edit';
+import { htmlToPlainText } from '../../src/utils/sanitize.js';
 import { cleanOutput, clip, composeMessages, estimateTokens } from '../../src/utils/ai/prompts';
 
 // The composer's quote of the original message: an atom holding its HTML.
@@ -271,6 +272,34 @@ describe('the plain text editor', () => {
   });
 });
 
+describe('a quote that is ordinary text, as in a reopened draft', () => {
+  const line = 'On Mon, Jan 5, 2026, Sam Example wrote:';
+
+  it('is told from the user’s text in the plain text editor', () => {
+    const element = document.createElement('textarea');
+    element.value = htmlToPlainText(
+      `<p>Yes.</p><p>${line}</p><blockquote><p>Can you?</p></blockquote>`,
+    );
+    const snapshot = readTextarea(element);
+    expect(snapshot.own.text).toBe('Yes.');
+    expect(snapshot.quoted).toBe(`${line}\nCan you?`);
+
+    element.value = 'On Monday, you wrote:\nmore of mine';
+    expect(readTextarea(element).own.text).toBe(element.value);
+  });
+
+  it('is told from the user’s text in the rich editor', () => {
+    make(`<p>Yes.</p><p>${line}</p><p>&gt; Can you?</p><p>&gt; Today?</p>`);
+    const snapshot = readEditor(editor);
+    expect(snapshot.own.text).toBe('Yes.');
+    expect(snapshot.quoted).toBe(`${line}\nCan you?\nToday?`);
+    expect(editorOwnEnd(editor)).toBe(snapshot.own.to);
+
+    make('<p>We need</p><p>&gt;50 chairs</p><p>by Friday</p>');
+    expect(readEditor(editor).own.text).toContain('by Friday');
+  });
+});
+
 describe('what is sent to the model', () => {
   it('wraps the message being answered as untrusted material', () => {
     const [system, user] = composeMessages({
@@ -343,6 +372,13 @@ describe('an answer from the chat put into the message', () => {
     editor.commands.setTextSelection(8);
     insertIntoEditor(editor, 'on Friday.');
     expect(editor.getHTML()).toBe('<p>See you on Friday.</p>');
+  });
+
+  it('keeps quotes, "&" and "<" as they are in that line', () => {
+    make('<p>He said</p>');
+    editor.commands.setTextSelection(8);
+    insertIntoEditor(editor, '"yes" & <left>');
+    expect(editor.getText()).toBe('He said "yes" & <left>');
   });
 
   it('never goes into the quoted original: it stops above it', () => {

@@ -166,7 +166,7 @@ To use it by hand:
 2. Load `dist-extension/chrome-mv3-dev` as an unpacked extension. Its id is
    always `efabmafhppaiemldgjfnamjelepgjeca`, from the public key in
    `extension/wxt.config.ts`, which is the id the app's registration names.
-3. `pnpm dev` and open `http://localhost:5173`. The sign-in form offers
+3. `pnpm dev` and open `http://localhost:5174`. The sign-in form offers
    other providers, and Settings shows the Servers section, as in the
    desktop app.
 

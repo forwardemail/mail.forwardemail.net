@@ -9,6 +9,9 @@ vi.mock('../../src/utils/platform.js', () => ({
   },
 }));
 
+const updater = vi.hoisted(() => ({ check: vi.fn(async () => null) }));
+vi.mock('@tauri-apps/plugin-updater', () => updater);
+
 import {
   handleWsNewRelease,
   checkForUpdates,
@@ -26,84 +29,52 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ── extractVersionFromRelease (tested indirectly via handleWsNewRelease) ──
+// ── newRelease payloads ───────────────────────────────────────────────────
 
-describe('handleWsNewRelease payload parsing', () => {
-  // handleWsNewRelease is a no-op when isTauriDesktop is false,
-  // so we test the extraction logic by enabling the Tauri flag
-  // and checking whether _autoCheckCallback is invoked.
+describe('handleWsNewRelease', () => {
+  // The server announces a release; the update check has to run at once.
+  // The scheduled first check waits 10 s, so any call here is the event's.
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-  it('is a no-op when not on Tauri desktop', () => {
+  beforeEach(async () => {
+    updater.check.mockClear();
+    mockIsTauriDesktop = true;
+    await initAutoUpdater();
+  });
+
+  it.each([
+    ['{ release: { tagName } }', { release: { tagName: 'v2.0.0' } }],
+    ['{ release: { tag_name } }', { release: { tag_name: 'v2.0.0' } }],
+    ['{ release: { version } }', { release: { version: '2.0.0' } }],
+    ['{ tagName }', { tagName: 'v2.0.0' }],
+    ['{ tag_name }', { tag_name: 'v2.0.0' }],
+    ['{ version }', { version: '2.0.0' }],
+    ['{ tag }', { tag: 'v2.0.0' }],
+  ])('checks for an update on %s', async (_shape, payload) => {
+    handleWsNewRelease(payload);
+    await vi.waitFor(() => expect(updater.check).toHaveBeenCalledTimes(1));
+  });
+
+  it.each([
+    ['null', null],
+    ['undefined', undefined],
+    ['an empty object', {}],
+    ['an empty release', { release: {} }],
+    ['unrelated fields', { foo: 'bar' }],
+    ['a string', 'string'],
+    ['a number', 42],
+    ['a boolean', true],
+  ])('ignores %s', async (_name, payload) => {
+    handleWsNewRelease(payload);
+    await settle();
+    expect(updater.check).not.toHaveBeenCalled();
+  });
+
+  it('does nothing outside the desktop app', async () => {
     mockIsTauriDesktop = false;
-    // Should not throw
-    expect(() => handleWsNewRelease({ release: { tagName: 'v1.0.0' } })).not.toThrow();
-  });
-
-  it('extracts version from nested { release: { tagName } } shape', () => {
-    mockIsTauriDesktop = true;
-    const callback = vi.fn();
-
-    // Set up the auto-check callback by calling initAutoUpdater
-    // (it's a no-op for the actual updater since we mock platform,
-    //  but we can test the callback wiring)
-    initAutoUpdater({ onUpdateAvailable: callback });
-
-    // Replace _autoCheckCallback by calling handleWsNewRelease
-    // If extraction works, it should trigger the callback
     handleWsNewRelease({ release: { tagName: 'v2.0.0' } });
-
-    // The callback is async (doCheck), so we just verify no error
-    // and the function ran without throwing
-  });
-
-  it('extracts version from nested { release: { tag_name } } shape', () => {
-    mockIsTauriDesktop = true;
-    expect(() => handleWsNewRelease({ release: { tag_name: 'v2.0.0' } })).not.toThrow();
-  });
-
-  it('extracts version from nested { release: { version } } shape', () => {
-    mockIsTauriDesktop = true;
-    expect(() => handleWsNewRelease({ release: { version: '2.0.0' } })).not.toThrow();
-  });
-
-  it('extracts version from flattened { tagName } shape', () => {
-    mockIsTauriDesktop = true;
-    expect(() => handleWsNewRelease({ tagName: 'v2.0.0' })).not.toThrow();
-  });
-
-  it('extracts version from flattened { tag_name } shape', () => {
-    mockIsTauriDesktop = true;
-    expect(() => handleWsNewRelease({ tag_name: 'v2.0.0' })).not.toThrow();
-  });
-
-  it('extracts version from flattened { version } shape', () => {
-    mockIsTauriDesktop = true;
-    expect(() => handleWsNewRelease({ version: '2.0.0' })).not.toThrow();
-  });
-
-  it('extracts version from flattened { tag } shape', () => {
-    mockIsTauriDesktop = true;
-    expect(() => handleWsNewRelease({ tag: 'v2.0.0' })).not.toThrow();
-  });
-
-  it('ignores null/undefined data', () => {
-    mockIsTauriDesktop = true;
-    expect(() => handleWsNewRelease(null)).not.toThrow();
-    expect(() => handleWsNewRelease(undefined)).not.toThrow();
-  });
-
-  it('ignores data with no extractable version', () => {
-    mockIsTauriDesktop = true;
-    expect(() => handleWsNewRelease({})).not.toThrow();
-    expect(() => handleWsNewRelease({ release: {} })).not.toThrow();
-    expect(() => handleWsNewRelease({ foo: 'bar' })).not.toThrow();
-  });
-
-  it('ignores non-object data', () => {
-    mockIsTauriDesktop = true;
-    expect(() => handleWsNewRelease('string')).not.toThrow();
-    expect(() => handleWsNewRelease(42)).not.toThrow();
-    expect(() => handleWsNewRelease(true)).not.toThrow();
+    await settle();
+    expect(updater.check).not.toHaveBeenCalled();
   });
 });
 

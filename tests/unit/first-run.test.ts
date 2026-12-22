@@ -42,6 +42,18 @@ describe('the first run', () => {
     expect(get(firstRunStage)).toBe('off');
   });
 
+  it('is offered again at the next sign-in when it was cut short', () => {
+    signIn('ann@example.com');
+    // Closed before the end, with the account kept for the window only.
+    endTour();
+    localStorage.removeItem('webmail_accounts');
+    sessionStorage.clear();
+    noteBoot();
+    expect(get(firstRunStage)).toBe('off');
+    signIn('ann@example.com');
+    expect(get(firstRunStage)).toBe('setup');
+  });
+
   it('never bothers someone who was signed in before it existed', () => {
     Accounts.add('ann@example.com', { aliasAuth: 'ann@example.com:pw' }, true);
     noteBoot();

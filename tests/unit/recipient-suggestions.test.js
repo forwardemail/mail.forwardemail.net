@@ -172,7 +172,7 @@ describe('recipient suggestions', () => {
 
       expect(remoteRequestMock).toHaveBeenCalledWith(
         'MessageList',
-        expect.objectContaining({ folder, page: 1, limit: 200 }),
+        expect.objectContaining({ folder, page: 1, limit: 100 }),
         expect.objectContaining({ method: 'GET', pathOverride: '/v1/messages' }),
       );
       expect(recents).toEqual([
@@ -196,7 +196,7 @@ describe('recipient suggestions', () => {
       await run('bulkPut', 'messages', {
         records: [sent(folder, 'r1', 5, { to: 'kept@example.com', subject: 'from sync' })],
       });
-      const page1 = Array.from({ length: 200 }, (_, i) => ({
+      const page1 = Array.from({ length: 100 }, (_, i) => ({
         id: `p${i}`,
         to: `person${i}@example.com`,
         date: 1000 + i,
@@ -206,7 +206,7 @@ describe('recipient suggestions', () => {
         .mockResolvedValueOnce(page1)
         .mockResolvedValueOnce([{ id: 'last', to: 'last@example.com', date: 9 }]);
 
-      expect(await cacheSentRecipients({ sentFolder: folder })).toBe(200);
+      expect(await cacheSentRecipients({ sentFolder: folder })).toBe(100);
       expect(remoteRequestMock).toHaveBeenCalledTimes(2);
       expect(remoteRequestMock.mock.calls[1][1]).toMatchObject({ page: 2 });
       const r1 = await run('get', 'messages', { key: [ACCOUNT, 'r1'] });
@@ -254,9 +254,23 @@ describe('recipient suggestions', () => {
       expect(await run('get', 'messages', { key: [ACCOUNT, 'new'] })).toMatchObject({ folder });
     });
 
+    it('reads on past the most messages the API returns in one page', async () => {
+      const all = Array.from({ length: 250 }, (_, i) => ({
+        id: `n${i}`,
+        to: `n${i}@example.com`,
+        date: 1000 - i,
+      }));
+      remoteRequestMock.mockImplementation(async (action, { page, limit }) => {
+        const size = Math.min(limit, 100);
+        return all.slice((page - 1) * size, page * size);
+      });
+
+      expect(await cacheSentRecipients({ sentFolder: nextSentFolder() })).toBe(250);
+    });
+
     it('stops paging at a page with nothing new', async () => {
       const folder = nextSentFolder();
-      const page = Array.from({ length: 200 }, (_, i) => ({
+      const page = Array.from({ length: 100 }, (_, i) => ({
         id: `k${i}`,
         to: 'k@example.com',
         date: i,
@@ -272,14 +286,14 @@ describe('recipient suggestions', () => {
 
     it('keeps pages fetched before a failure and waits before trying again', async () => {
       const folder = nextSentFolder();
-      const page1 = Array.from({ length: 200 }, (_, i) => ({
+      const page1 = Array.from({ length: 100 }, (_, i) => ({
         id: `f${i}`,
         to: 'f@example.com',
         date: i,
       }));
       remoteRequestMock.mockResolvedValueOnce(page1).mockRejectedValueOnce(new Error('503'));
 
-      expect(await cacheSentRecipients({ sentFolder: folder })).toBe(200);
+      expect(await cacheSentRecipients({ sentFolder: folder })).toBe(100);
       expect(await run('get', 'messages', { key: [ACCOUNT, 'f0'] })).toMatchObject({ folder });
 
       // Not again on the next folder load.
@@ -314,6 +328,14 @@ describe('recipient suggestions', () => {
       expect(recents).toEqual([
         expect.objectContaining({ email: 'pat@example.com', name: 'Pat', count: 1 }),
       ]);
+    });
+
+    it('keeps them under the account that sent, not the one on screen', async () => {
+      await mergeRecentAddresses(['theirs@example.com'], 'other@example.com');
+
+      expect(await getRecentRecipients()).toEqual([]);
+      localGetMock.mockImplementation((key) => (key === 'email' ? 'other@example.com' : null));
+      expect((await getRecentRecipients()).map((r) => r.email)).toEqual(['theirs@example.com']);
     });
 
     it('does not double count a message that is also in Sent', async () => {

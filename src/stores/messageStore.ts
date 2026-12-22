@@ -4,6 +4,7 @@ import { deferredWritable } from '../utils/deferred-store';
 import { shallowArrayEqual } from '../utils/store-utils.ts';
 import { sortMessages } from '../utils/message-sort.ts';
 import { hasDeletedFlag } from '../utils/sync-helpers';
+import { parseSearchQuery } from '../utils/search-query';
 import { selectedFolder } from './folderStore';
 import {
   query,
@@ -90,6 +91,14 @@ export const messageLoading: Writable<boolean> = writable(false);
 
 let lastFilteredMessages: Message[] = [];
 
+// A search that names where to look (in:all, in:Archive) is not limited to the
+// open folder; its results are already the ones asked for.
+const searchNamesFolder: Readable<boolean> = derived(
+  [query, searchActive],
+  ([$query, $searchActive]) =>
+    Boolean($searchActive) && Boolean(parseSearchQuery($query || '').filters.folder),
+);
+
 export const filteredMessages: Readable<Message[]> = derived(
   [
     messages,
@@ -103,6 +112,7 @@ export const filteredMessages: Readable<Message[]> = derived(
     searchActive,
     sortOrder,
     listOverride,
+    searchNamesFolder,
   ],
   ([
     $messages,
@@ -116,12 +126,12 @@ export const filteredMessages: Readable<Message[]> = derived(
     $searchActive,
     $sortOrder,
     $listOverride,
+    $searchNamesFolder,
   ]) => {
     const selectedUpper = $selectedFolder?.toUpperCase();
+    const anyFolder = !$selectedFolder || $searchNamesFolder;
     const base = $searchActive
-      ? ($searchResults || []).filter(
-          (m) => !$selectedFolder || m.folder?.toUpperCase() === selectedUpper,
-        )
+      ? ($searchResults || []).filter((m) => anyFolder || m.folder?.toUpperCase() === selectedUpper)
       : $listOverride || ($messages || []).filter((m) => m.folder?.toUpperCase() === selectedUpper);
     // A message flagged \Deleted is waiting for EXPUNGE; hide it as Apple Mail
     // does, so a delete made by flagging (Thunderbird) shows at once.
@@ -155,5 +165,18 @@ export const filteredMessages: Readable<Message[]> = derived(
 
     lastFilteredMessages = sorted;
     return sorted;
+  },
+);
+
+/**
+ * The folder the listed messages are in: the open one, or for a search that
+ * names where to look the one its results share ('' when they are in several).
+ */
+export const listFolder: Readable<string> = derived(
+  [selectedFolder, searchNamesFolder, filteredMessages],
+  ([$selectedFolder, $searchNamesFolder, $filteredMessages]) => {
+    if (!$searchNamesFolder) return $selectedFolder || '';
+    const folder = $filteredMessages[0]?.folder || '';
+    return $filteredMessages.every((m) => m.folder === folder) ? folder : '';
   },
 );

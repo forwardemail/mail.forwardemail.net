@@ -4,6 +4,7 @@ import {
   navigateToMailbox,
   setupAuthenticatedMailbox,
 } from '../fixtures/mailbox-helpers.js';
+import { buildMessage, installMailServer } from '../fixtures/state-helpers.js';
 
 // Swipe a row to archive or delete it, pull the list to refresh, and swipe
 // in an open message to the next one. These were set by the phone width
@@ -158,5 +159,44 @@ test.describe('Phone inbox', () => {
     await expect(page).toHaveURL(/#INBOX\/msg-1/);
     await page.goBack();
     await expect(page).toHaveURL(inbox);
+  });
+});
+
+test.describe('swiping where the action differs', () => {
+  test.use(touchDevice(820, 1180));
+
+  test('a row in Archive or Sent is not archived again, and Trash asks before it erases', async ({
+    page,
+  }) => {
+    const server = await installMailServer(page, {
+      messages: [
+        buildMessage(1, { subject: 'Filed', folder: 'Archive' }),
+        buildMessage(2, { subject: 'Mailed', folder: 'Sent Mail' }),
+        buildMessage(3, { subject: 'Thrown away', folder: 'Trash' }),
+      ],
+    });
+    const open = async (folder, subject) => {
+      await page.goto('/');
+      await page.goto(`/mailbox#${encodeURIComponent(folder)}`);
+      await expect(rowFor(page, subject)).toBeVisible();
+    };
+
+    for (const [folder, subject, id] of [
+      ['Archive', 'Filed', 'msg-1'],
+      ['Sent Mail', 'Mailed', 'msg-2'],
+    ]) {
+      await open(folder, subject);
+      await swipeAcross(page, rowFor(page, subject), 'right');
+      await page.waitForTimeout(600);
+      await expect(page.getByText('Archived', { exact: true })).toHaveCount(0);
+      expect(server.changesFor(id)).toEqual([]);
+    }
+
+    await open('Trash', 'Thrown away');
+    await swipeAcross(page, rowFor(page, 'Thrown away'), 'left');
+    await expect(page.getByTestId('confirm-dialog')).toContainText('deleted permanently');
+    expect(server.changesFor('msg-3')).toEqual([]);
+    await page.getByTestId('confirm-dialog-confirm').click();
+    await expect.poll(() => server.changesFor('msg-3').map((e) => e.method)).toEqual(['DELETE']);
   });
 });

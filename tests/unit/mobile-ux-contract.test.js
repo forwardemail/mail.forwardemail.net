@@ -66,7 +66,7 @@ describe('friendly demo mailbox mutation contract', () => {
 
     expect(demo).toContain('options?.demoAction || getFriendlyActionName(action)');
     // Every label save goes through one helper, which hands the wording on.
-    expect(store).toContain("{ method: 'PUT', demoAction }");
+    expect(store).toContain("method: 'PUT', demoAction }");
     expect(store).toContain("saveLabelList(account, updatedLabels, 'Create label')");
     expect(store).toContain("saveLabelList(account, updatedLabels, 'Update label')");
     expect(store).toContain("saveLabelList(account, updatedLabels, 'Delete label')");

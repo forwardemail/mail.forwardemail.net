@@ -30,6 +30,8 @@ const hoisted = vi.hoisted(() => {
     resetSyncWorkerReady: vi.fn(),
     clearMailServiceState: vi.fn(),
     decryptRawMessage: vi.fn(async () => ''),
+    decryptedAttachments: vi.fn(async (): Promise<unknown[]> => []),
+    getSetting: vi.fn((): unknown => undefined),
     queueEmail: vi.fn(async () => ({})),
     resetForAccount: vi.fn(),
     clearFolderMessageCache: vi.fn(),
@@ -255,7 +257,11 @@ vi.mock('../../src/stores/searchStore', () => ({
 vi.mock('../../src/stores/mailService', () => ({
   clearMailServiceState: (...a: unknown[]) => hoisted.clearMailServiceState(...a),
   decryptRawMessage: (...a: unknown[]) => hoisted.decryptRawMessage(...a),
+  decryptedAttachments: (...a: unknown[]) => hoisted.decryptedAttachments(...a),
 }));
+
+const draftReplyWithAi = vi.hoisted(() => vi.fn(async () => ({ draftId: 'd1', existing: false })));
+vi.mock('../../src/utils/ai/reply-draft', () => ({ draftReplyWithAi }));
 
 vi.mock('../../src/utils/outbox-service.js', () => ({
   queueEmail: (...a: unknown[]) => hoisted.queueEmail(...a),
@@ -295,7 +301,7 @@ vi.mock('../../src/stores/settingsStore', () => {
     effectiveLayoutMode: stubReadable,
     setSettingValue: vi.fn().mockResolvedValue(undefined),
     // (the spam report address: unset, so the default)
-    getEffectiveSettingValue: vi.fn(() => undefined),
+    getEffectiveSettingValue: (...a: unknown[]) => hoisted.getSetting(...a),
   };
 });
 
@@ -377,6 +383,7 @@ vi.mock('../../src/utils/db', () => {
 // --- import the module under test -----------------------------------------
 
 import {
+  draftReplyWithAssistant,
   computeReplyTargets,
   buildReplyPrefill,
   pickOwnAddress,
@@ -407,6 +414,8 @@ import {
   downloadOriginal,
   viewOriginal,
   reportSpamMessage,
+  shouldDeleteReportedSpam,
+  checkOpenSignature,
   verifySignedMessage,
 } from '../../src/stores/mailboxActions.ts';
 import { downloadFile } from '../../src/utils/download';
@@ -545,6 +554,11 @@ describe('pickOwnAddress (reply and forward From)', () => {
 });
 
 describe('computeReplyTargets', () => {
+  it('replies to a sender whose stored name holds a comma', () => {
+    const msg = { from: 'Doe, John <john@corp.test>', folder: 'INBOX' };
+    expect(computeReplyTargets(msg).to).toEqual(['Doe, John <john@corp.test>']);
+  });
+
   it('picks the sender for simple reply', () => {
     const msg = { from: ['alice@example.com'], to: ['user@example.com'] };
     const out = computeReplyTargets(msg);
@@ -1464,16 +1478,87 @@ describe('getForwardAttachments', () => {
 
   // The forward is still worth opening without them; the user can re-attach.
   it('returns nothing when the fetch fails instead of blocking the forward', async () => {
+    const toasts = { show: vi.fn(), dismiss: vi.fn() };
+    setToasts(toasts);
     hoisted.remoteRequest.mockRejectedValueOnce(new Error('offline'));
 
     expect(await getForwardAttachments(msg)).toEqual([]);
+    // Not silently: the user would send it without the files.
+    expect(toasts.show).toHaveBeenCalledWith(
+      expect.stringContaining("Couldn't load the original attachments"),
+      'warning',
+    );
+  });
+
+  // The server lists the parts of the encrypted envelope, which nobody else
+  // can open.
+  describe('of a message encrypted with PGP', () => {
+    const RAW =
+      'From: a@example.com\r\nSubject: Hi\r\n\r\n-----BEGIN PGP MESSAGE-----\r\nx\r\n-----END PGP MESSAGE-----\r\n';
+    const encrypted = { ...msg, account: 'me@example.org', pgpEncrypted: true };
+
+    it('takes the files from the decrypted message', async () => {
+      hoisted.remoteRequest.mockResolvedValue({
+        raw: RAW,
+        attachments: [{ filename: 'encrypted.asc', content: 'SGVsbG8=' }],
+      });
+      hoisted.decryptedAttachments.mockResolvedValueOnce([
+        { filename: 'report.pdf', contentType: 'application/pdf', content: 'SGVsbG8=' },
+      ]);
+      const out = await getForwardAttachments(encrypted);
+      expect(out.map((a) => a.filename)).toEqual(['report.pdf']);
+      expect(hoisted.decryptedAttachments).toHaveBeenCalledWith(RAW, {
+        account: 'me@example.org',
+      });
+    });
+
+    it('does so for one this device has not decrypted before', async () => {
+      const envelope = [
+        { filename: 'version.txt', contentType: 'application/pgp-encrypted', content: 'SGVsbG8=' },
+        {
+          filename: 'encrypted.asc',
+          contentType: 'application/octet-stream',
+          content: 'SGVsbG8=',
+        },
+      ];
+      const raw = RAW.replace(
+        'Subject: Hi',
+        'Subject: Hi\r\nContent-Type: multipart/encrypted; protocol="application/pgp-encrypted"',
+      );
+      hoisted.remoteRequest.mockResolvedValue({ raw, attachments: envelope });
+      hoisted.decryptedAttachments.mockResolvedValueOnce([
+        { filename: 'report.pdf', contentType: 'application/pdf', content: 'SGVsbG8=' },
+      ]);
+      const out = await getForwardAttachments({ ...encrypted, pgpEncrypted: undefined });
+      expect(out.map((a) => a.filename)).toEqual(['report.pdf']);
+    });
+
+    it('keeps an attached .pgp file of a message that is not encrypted', async () => {
+      hoisted.remoteRequest.mockResolvedValue({
+        raw: 'From: a@example.com\r\nContent-Type: multipart/mixed; boundary="b"\r\n\r\n--b--\r\n',
+        attachments: [
+          { filename: 'plan.pgp', contentType: 'application/pgp-encrypted', content: 'SGVsbG8=' },
+        ],
+      });
+      const out = await getForwardAttachments({ ...encrypted, pgpEncrypted: undefined });
+      expect(out.map((a) => a.filename)).toEqual(['plan.pgp']);
+    });
+
+    it('attaches nothing and says so when it cannot be decrypted', async () => {
+      const toasts = { show: vi.fn(), dismiss: vi.fn() };
+      setToasts(toasts);
+      hoisted.remoteRequest.mockResolvedValue({ raw: RAW });
+      hoisted.decryptedAttachments.mockRejectedValueOnce(new Error('no key'));
+      expect(await getForwardAttachments(encrypted)).toEqual([]);
+      expect(toasts.show).toHaveBeenCalledWith(expect.any(String), 'warning');
+    });
   });
 });
 
-// The desktop compose window can't take updateReplyBody, so it builds the quote
-// from the prefill alone. It used to quote prefill.from, which is the user's own
-// sending address, and every reply read "On <date>, <me> wrote:".
-describe('replyTo attribution', () => {
+// The desktop compose window can't take updateReplyBody, so it opens with the
+// quote from the prefill. It used to build one from prefill.from, which is the
+// user's own sending address, and every reply read "On <date>, <me> wrote:".
+describe('replyTo quote', () => {
   const composeRef = { forward: vi.fn(), reply: vi.fn(), open: vi.fn(), updateReplyBody: vi.fn() };
 
   beforeEach(() => {
@@ -1496,17 +1581,49 @@ describe('replyTo attribution', () => {
     },
   };
 
-  it('hands the original sender to compose separately from the sending address', async () => {
+  it('credits the original sender in the quote handed to a compose window', async () => {
     await replyTo(incoming);
 
     const prefill = composeRef.reply.mock.calls[0][0];
     expect(prefill.from).toBe('user@example.com');
-    const quoted = buildReplyQuotedBody(
-      { from: prefill.quoteFrom, date: prefill.date },
-      '<p>body</p>',
-    );
+    const quoted = await prefill.quotedBody;
     expect(quoted).toContain('Jane Guest &lt;jane@guests.example&gt; wrote:');
     expect(quoted).not.toContain('user@example.com');
+  });
+
+  it('quotes the message replied to or forwarded, not the one that is open', async () => {
+    mailboxStore.state.selectedMessage.set({ id: 'open', apiId: 'srv-open', folder: 'INBOX' });
+    mailboxStore.state.messageBody.set('<p>Private text of the open message</p>');
+    vi.mocked(db.messageBodies.get).mockResolvedValue({ body: '<p>Is Tuesday free?</p>' });
+    const quoteIn = (html: string) => {
+      const encoded = /data-raw-html="([^"]*)"/.exec(html)?.[1] || '';
+      return decodeURIComponent(escape(atob(encoded)));
+    };
+
+    await replyTo(incoming);
+    const reply = await composeRef.reply.mock.calls[0][0].quotedBody;
+    expect(quoteIn(reply)).toBe('<p>Is Tuesday free?</p>');
+
+    composeRef.forward.mockClear();
+    await forwardMessage(incoming);
+    const forward = composeRef.forward.mock.calls[0][0].html;
+    expect(quoteIn(forward)).toBe('<p>Is Tuesday free?</p>');
+    expect(forward).toContain('Subject: Guest booking');
+
+    mailboxStore.state.selectedMessage.set(null);
+    mailboxStore.state.messageBody.set('');
+  });
+
+  it('hands over the quote only once the reply is open', async () => {
+    let opened = () => {};
+    composeRef.reply.mockReturnValueOnce(new Promise<void>((resolve) => (opened = resolve)));
+    const replying = replyTo(incoming);
+    await composeRef.reply.mock.calls[0][0].quotedBody;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(composeRef.updateReplyBody).not.toHaveBeenCalled();
+    opened();
+    await replying;
+    expect(composeRef.updateReplyBody).toHaveBeenCalledTimes(1);
   });
 
   it('credits the original sender in the in-page quote too', async () => {
@@ -1554,6 +1671,19 @@ describe('buildReplyPrefill', () => {
     expect(prefill.references).toBe(
       '<root@acme.example> <second@acme.example> <CAF3k9=abc@mail.acme.example>',
     );
+  });
+
+  it('does not list the Message-ID twice when the references already end in it', () => {
+    const references = '<root@acme.example> <CAF3k9=abc@mail.acme.example>';
+    expect(buildReplyPrefill({ ...thread, references }).references).toBe(references);
+  });
+
+  it('starts the references with the Message-ID when the message has none', () => {
+    for (const references of [undefined, null, '']) {
+      expect(buildReplyPrefill({ ...thread, references }).references).toBe(
+        '<CAF3k9=abc@mail.acme.example>',
+      );
+    }
   });
 
   it('never offers the id the server keeps the message under as a Message-ID', () => {
@@ -1801,6 +1931,17 @@ describe('openServerDraft', () => {
     expect(hoisted.toastShow).toHaveBeenCalledWith(expect.stringContaining('draft'), 'warning');
   });
 
+  it('stays with its account when another is switched to while it loads', async () => {
+    hoisted.remoteRequest.mockImplementationOnce(async () => {
+      hoisted.localStore.set('email', 'other@example.com');
+      return detail;
+    });
+
+    await openServerDraft(row);
+
+    expect(composeRef.open.mock.calls[0][0].account).toBe('user@example.com');
+  });
+
   it('does nothing without a server id to bind to', async () => {
     await openServerDraft({ subject: 'no id' });
 
@@ -1954,6 +2095,17 @@ describe('the original of an encrypted message', () => {
     expect(downloadFile).toHaveBeenCalledWith(DECRYPTED, 'Prize-decrypted.eml', 'message/rfc822');
   });
 
+  it('says so when the download could not be saved, and nothing when the user cancelled', async () => {
+    const toasts = { show: vi.fn(), dismiss: vi.fn() };
+    setToasts(toasts);
+    vi.mocked(downloadFile).mockResolvedValueOnce(null);
+    await downloadOriginal(message);
+    expect(toasts.show).not.toHaveBeenCalled();
+    vi.mocked(downloadFile).mockResolvedValueOnce(false);
+    await downloadOriginal(message);
+    expect(toasts.show).toHaveBeenCalledWith(expect.any(String), 'error');
+  });
+
   it('shows the text kept on this device when the server copy is out of reach', async () => {
     (globalThis as { __FORWARDEMAIL_TERMINAL__?: boolean }).__FORWARDEMAIL_TERMINAL__ = true;
     hoisted.remoteRequest.mockRejectedValue(new Error('offline'));
@@ -2010,12 +2162,18 @@ describe('verifySignedMessage', () => {
   const msg = { id: 'm1', folder: 'INBOX' } as never;
 
   beforeEach(() => {
+    // The mail parser needs the ArrayBuffer its bytes are made of; jsdom has another
+    vi.stubGlobal('ArrayBuffer', new TextEncoder().encode('').buffer.constructor);
     hoisted.gpgEnabled = false;
     hoisted.messagesModify.mockResolvedValue(1);
     hoisted.requestPgpSignatureCheck.mockResolvedValue({
       success: true,
       signature: { status: 'unverified', signers: [] },
     });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('reads the source out of the JSON the API answers raw=true with', async () => {
@@ -2029,6 +2187,27 @@ describe('verifySignedMessage', () => {
     hoisted.remoteRequest.mockResolvedValue(SIGNED_RAW);
     await verifySignedMessage(msg);
     expect(hoisted.requestPgpSignatureCheck).toHaveBeenCalledWith({ raw: SIGNED_RAW });
+  });
+
+  it('takes an earlier result back when the signature does not cover what is shown', async () => {
+    hoisted.remoteRequest.mockResolvedValue(SIGNED_RAW);
+    hoisted.messagesModify.mockClear();
+    hoisted.requestPgpSignatureCheck.mockResolvedValue({ success: false, reason: 'not_signed' });
+    expect(await verifySignedMessage(msg)).toBeNull();
+    expect(hoisted.messagesModify).toHaveBeenCalledWith({ pgpSignature: null });
+  });
+
+  it('leaves an earlier result alone when the check could not run', async () => {
+    hoisted.remoteRequest.mockResolvedValue(SIGNED_RAW);
+    hoisted.messagesModify.mockClear();
+    hoisted.requestPgpSignatureCheck.mockRejectedValue(new Error('worker gone'));
+    expect(await verifySignedMessage(msg)).toBeUndefined();
+    // (an encrypted message: decrypting it found what there is to say)
+    hoisted.remoteRequest.mockResolvedValue(
+      SIGNED_RAW.replace('hello', '-----BEGIN PGP MESSAGE-----'),
+    );
+    expect(await verifySignedMessage(msg)).toBeUndefined();
+    expect(hoisted.messagesModify).not.toHaveBeenCalled();
   });
 
   it("checks with the user's gpg keyring when the YubiKey option is on", async () => {
@@ -2087,5 +2266,126 @@ describe('verifySignedMessage', () => {
     // The app's own check could not run at all
     hoisted.requestPgpSignatureCheck.mockRejectedValue(new Error('worker gone'));
     expect((await verifySignedMessage(msg))?.status).toBe('invalid');
+  });
+
+  it('shows a result only on the message it is of, when two accounts share an id', async () => {
+    const id = 'imap-1-7-INBOX';
+    const first = { id, folder: 'INBOX', account: 'one@example.com' };
+    const second = { id, folder: 'INBOX', account: 'two@example.com' };
+    const open = mailboxStore.state.selectedMessage;
+    const verified = { status: 'verified', signers: ['a@x.com'] };
+    const unverified = { status: 'unverified', signers: [] };
+    hoisted.remoteRequest.mockResolvedValue(SIGNED_RAW);
+    const answers: ((signature: unknown) => void)[] = [];
+    hoisted.requestPgpSignatureCheck.mockReset().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answers.push((signature) => resolve({ success: true, signature }));
+        }),
+    );
+
+    open.set(first);
+    const checks = [checkOpenSignature(first as never), checkOpenSignature(first as never)];
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    // The other account's message is opened while the first is being checked
+    open.set(second);
+    checks.push(checkOpenSignature(second as never));
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+
+    answers[0](verified);
+    await checks[0];
+    expect(get(open)).toEqual(second);
+    answers[1](unverified);
+    await Promise.all(checks);
+    expect(get(open)).toEqual({ ...second, pgpSignature: unverified });
+  });
+});
+
+describe('draftReplyWithAssistant', () => {
+  it('writes and opens the draft as the account the message is in', async () => {
+    const open = vi.fn();
+    setComposeModal({ open });
+    hoisted.localStore.set('email', 'user@example.com');
+
+    await draftReplyWithAssistant({ id: '3', account: 'other@example.org', folder: 'INBOX' });
+
+    expect(draftReplyWithAi.mock.calls[0][0]).toMatchObject({ account: 'other@example.org' });
+    expect(open).toHaveBeenCalledWith({ draftId: 'd1', account: 'other@example.org' });
+  });
+});
+
+// All inboxes: the row acted on names its own account, and another one is on
+// screen (user@example.com, on Forward Email).
+describe('a message of an account that is not on screen', () => {
+  const IMAP = 'me@example.org';
+  const id = 'imap-1-57-SU5CT1g';
+  const message = { id, account: IMAP, folder: 'INBOX', subject: 'Hi', from: 'x@example.net' };
+  const source = (who: string) => `From: x@example.net\r\nSubject: Hi\r\n\r\nFor ${who}\r\n`;
+  const setting = (values: Record<string, unknown>) =>
+    hoisted.getSetting.mockImplementation(
+      ((key: string, { account }: { account: string }) => values[`${key}:${account}`]) as never,
+    );
+
+  beforeEach(() => {
+    hoisted.accountsGetAll.mockReturnValue([
+      { email: 'user@example.com' },
+      {
+        email: IMAP,
+        kind: 'imap',
+        imap: {
+          host: 'imap.example.org',
+          port: 993,
+          security: 'tls',
+          username: IMAP,
+          auth: 'xoauth2',
+        },
+      },
+    ] as never);
+    vi.mocked(db.messageBodies.get).mockImplementation((async ([account]: [string]) => ({
+      raw: source(account),
+      body: `<p>For ${account}</p>`,
+    })) as never);
+  });
+  afterEach(() => {
+    hoisted.accountsGetAll.mockReturnValue([]);
+    hoisted.getSetting.mockReset();
+    vi.mocked(db.messageBodies.get)
+      .mockReset()
+      .mockResolvedValue(null as never);
+  });
+
+  it("is not sent to Forward Email's abuse address when its server is another", async () => {
+    expect(await reportSpamMessage(message)).toEqual({ address: null });
+    expect(hoisted.queueEmail).not.toHaveBeenCalled();
+  });
+
+  it("is reported to its own account's address, with its own source", async () => {
+    setting({
+      [`spam_report_address:${IMAP}`]: 'abuse@example.org',
+      'spam_report_address:user@example.com': 'other@example.com',
+    });
+    expect(await reportSpamMessage(message)).toEqual({ address: 'abuse@example.org' });
+    const [payload, options] = hoisted.queueEmail.mock.calls[0] as unknown as [
+      { to: string[]; attachments: Array<{ content: string }> },
+      { sendAs: string },
+    ];
+    expect(payload.to).toEqual(['abuse@example.org']);
+    expect(options.sendAs).toBe(IMAP);
+    // Both accounts can hold a message with this id
+    expect(atob(payload.attachments[0].content)).toBe(source(IMAP));
+  });
+
+  it("is deleted or moved as its own account's setting says", () => {
+    setting({ [`spam_report_delete:${IMAP}`]: true });
+    expect(shouldDeleteReportedSpam(IMAP)).toBe(true);
+    expect(shouldDeleteReportedSpam('user@example.com')).toBe(false);
+  });
+
+  it('is quoted with its own body, not that of the open message with the same id', async () => {
+    mailboxStore.state.selectedMessage.set({ id, account: 'user@example.com' });
+    mailboxStore.state.messageBody.set('<p>Private</p>');
+    expect(await getMessageBodyForReply(message)).toContain(`For ${IMAP}`);
+    mailboxStore.state.selectedMessage.set(null);
+    mailboxStore.state.messageBody.set('');
   });
 });

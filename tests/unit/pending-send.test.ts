@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  persistPendingSend,
   createPendingSendQueue,
   dropPendingSendsForAccount,
   markPendingSendQueued,
@@ -316,6 +317,31 @@ describe('pending send queue', () => {
     expect(h.deleteDrafts).not.toHaveBeenCalled();
     expect(h.queue.list()).toEqual([]);
     expect(h.storage.getItem(PENDING_SEND_STORAGE_KEY)).toBeNull();
+  });
+
+  it('never sends a message it could only keep without its attachments', async () => {
+    const storage = memoryStorage();
+    persistPendingSend(
+      {
+        account: 'me@example.com',
+        dueAt: 1,
+        emailData: {
+          to: ['a@example.com'],
+          attachments: [{ filename: 'plan.pdf', content: 'a'.repeat(2_000_000) }],
+        },
+        draftId: 'draft_1',
+      },
+      storage,
+    );
+    const submit = vi.fn().mockResolvedValue({ ok: false, permanent: true });
+    const deleteDrafts = vi.fn();
+    const queue = createPendingSendQueue({ storage, submit, deleteDrafts });
+    await queue.recover();
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit.mock.calls[0][0]).toMatchObject({ draftId: 'draft_1', emailDataOmitted: true });
+    expect(submit.mock.calls[0][0].emailData).toBeUndefined();
+    expect(deleteDrafts).not.toHaveBeenCalled();
+    queue.stop();
   });
 
   it('keeps no copy of the message once the outbox has it', () => {

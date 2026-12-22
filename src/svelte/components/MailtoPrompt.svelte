@@ -32,8 +32,8 @@
   async function handleSetDefault() {
     const result = await registerAsMailtoHandler();
 
-    if (result.method === 'open_mail_settings') {
-      // macOS sandbox: show instructions inline, don't dismiss yet
+    if (result.method === 'open_mail_settings' || (result.success === false && result.message)) {
+      // What is left to do, or why it failed: show it inline, don't dismiss yet
       instructionMessage = result.message || null;
       markPromptShown(account);
     } else {

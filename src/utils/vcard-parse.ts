@@ -7,6 +7,7 @@
  */
 
 export interface ParsedVCard {
+  uid?: string;
   name?: string;
   emails: string[];
   phones: string[];
@@ -94,6 +95,7 @@ export function shownValue(key: string, keyPart: string, raw: string): string {
 
 export function parseVCard(content: string | null | undefined): ParsedVCard {
   const parsed: ParsedVCard = { emails: [], phones: [] };
+  let structuredName = '';
   if (!content) return parsed;
   // The form edits the first of each kind, so the first is the one shown.
   const first = <K extends keyof ParsedVCard>(field: K, value: ParsedVCard[K]) => {
@@ -106,13 +108,14 @@ export function parseVCard(content: string | null | undefined): ParsedVCard {
     const key = vcardPropKey(keyPart);
     const value = shownValue(key, keyPart, line.slice(colonIndex + 1));
 
-    if (key === 'FN') first('name', value);
-    else if (key === 'N' && !parsed.name) {
+    if (key === 'UID') first('uid', value.trim());
+    else if (key === 'FN') first('name', value);
+    else if (key === 'N' && !structuredName) {
       const [last, firstName, additional, prefix, suffix] = vcardComponents(
         line.slice(colonIndex + 1),
       ).map(unescapeVCardText);
       const parts = [prefix, firstName, additional, last, suffix].filter(Boolean);
-      if (parts.length) parsed.name = parts.join(' ').replace(/\s+/g, ' ').trim();
+      structuredName = parts.join(' ').replace(/\s+/g, ' ').trim();
     } else if (key === 'EMAIL') {
       if (value) parsed.emails.push(value);
     } else if (key === 'TEL') {
@@ -126,5 +129,7 @@ export function parseVCard(content: string | null | undefined): ParsedVCard {
     else if (key === 'PHOTO') first('photo', value);
     else if (key === 'ADR') first('address', value);
   }
+  // FN is the name to show, wherever N stands in the card.
+  first('name', structuredName);
   return parsed;
 }

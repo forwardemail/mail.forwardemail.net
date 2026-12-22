@@ -44,11 +44,15 @@ export function noteBoot(): void {
   if (remembered() === 'pending' && accountCount()) stage.set('setup');
 }
 
-/** After a sign-in. Only the first on a device that had none starts the setup. */
+/**
+ * After a sign-in. Only the first on a device that had none starts the setup,
+ * or one that was cut short before the account was signed out.
+ */
 export function noteSignIn(): void {
-  if (isDemoMode() || isTerminalClient() || remembered()) return;
+  const seen = remembered();
+  if (isDemoMode() || isTerminalClient() || (seen && seen !== 'pending')) return;
   if (accountCount() > 1) {
-    remember('existing');
+    if (!seen) remember('existing');
     return;
   }
   remember('pending');

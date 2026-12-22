@@ -92,7 +92,7 @@
   const handleKeydown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       handleClose();
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' && e.target === inputEl && !e.isComposing) {
       // Submit the search and return to the list to see results — the overlay
       // only renders suggestions, so staying open would hide the results.
       e.preventDefault();

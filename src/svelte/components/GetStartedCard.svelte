@@ -8,8 +8,11 @@
   import { t } from '../../utils/i18n';
   import { isTauri } from '../../utils/platform.js';
   import { isDemoMode } from '../../utils/demo-mode.js';
-  import { getPushNotificationStatus } from '../../utils/push-notifications.js';
-  import { isExistingDevice, startTour } from '../../stores/firstRun';
+  import {
+    getPushNotificationStatus,
+    subscribePushStatus,
+  } from '../../utils/push-notifications.js';
+  import { firstRunStage, isExistingDevice, startTour } from '../../stores/firstRun';
   import { templates } from '../../stores/templatesStore';
   import { isSignatureEmpty } from '../../utils/signature';
   import {
@@ -105,7 +108,7 @@
     visible = show;
   });
 
-  onMount(() => {
+  const refreshNotifications = () => {
     notificationsComplete = resolveNotificationComplete(null, webPermission());
     if (isTauri) {
       // Read-only status probe, fired after mount so no plugin call ever sits
@@ -121,7 +124,15 @@
           // Status is best effort; the item just stays incomplete.
         });
     }
+  };
+
+  // Notifications can be turned on while the card is up: in the setup over it,
+  // or further down in Settings.
+  $effect(() => {
+    void $firstRunStage;
+    refreshNotifications();
   });
+  onMount(() => subscribePushStatus(refreshNotifications));
 
   const dismiss = () => {
     void setSettingValue('get_started_dismissed', true);

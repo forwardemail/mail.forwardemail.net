@@ -6,7 +6,7 @@ import { mapMessageToDoc } from '../utils/search-mapping';
 import { Local } from '../utils/storage';
 import { i18n } from '../utils/i18n';
 import { db } from '../utils/db';
-import { parseSearchQuery, applySearchFilters } from '../utils/search-query';
+import { parseSearchQuery, applySearchFilters, newestMatches } from '../utils/search-query';
 import { SearchWorkerClient } from '../utils/search-worker-client';
 import { connectSearchWorker } from '../utils/sync-controller';
 import { indexProgress } from './mailboxActions';
@@ -586,9 +586,49 @@ const serverSearch = async (
 // behind that wait, so the search spun and nothing came back.
 const LOCAL_SEARCH_GRACE_MS = 1500;
 
+type SearchBranch = ReturnType<typeof parseSearchQuery>['branches'][number];
+
+// Where one alternative of a query looks: the folder it names, or the open one
+const branchScope = ({ filters }: SearchBranch, folder: string | null, crossFolder: boolean) => {
+  const effectiveFolder = filters.folder || folder;
+  return {
+    folder: effectiveFolder,
+    crossFolder: crossFolder || filters.scope === 'all' || effectiveFolder === 'all',
+  };
+};
+
+// The rows that pass the filters of one alternative of a query
+const matching = (
+  branch: SearchBranch,
+  rows: SearchResult[],
+  folder: string | null,
+  crossFolder: boolean,
+): SearchResult[] =>
+  applySearchFilters(rows || [], {
+    ...branch.filters,
+    folder: branchScope(branch, folder, crossFolder).folder,
+  });
+
+// The folder typed after in:, as the server spells it (its names are
+// case-sensitive). The name as typed when the folder list does not have it.
+const folderPath = async (account: string, typed: string): Promise<string> => {
+  try {
+    const rows = (await db.folders.where('account').equals(account).toArray()) as Array<{
+      path?: string;
+    }>;
+    const paths = rows.map((row) => String(row?.path || ''));
+    const wanted = typed.toLowerCase();
+    return (
+      paths.find((path) => path === typed) || paths.find((p) => p.toLowerCase() === wanted) || typed
+    );
+  } catch {
+    return typed;
+  }
+};
+
 interface LocalSearchRequest {
   q: string;
-  text: string;
+  branches: SearchBranch[];
   account: string;
   folder: string | null;
   crossFolder: boolean;
@@ -596,14 +636,79 @@ interface LocalSearchRequest {
   candidates: Message[];
 }
 
+// One alternative of a query on the main thread, before its filters
+const searchMainThread = async (
+  { text, filters, wordsOnly }: SearchBranch,
+  { folder: effectiveFolder, crossFolder: useCrossFolder }: ReturnType<typeof branchScope>,
+  account: string,
+  limit: number,
+  candidates: Message[],
+): Promise<SearchResult[]> => {
+  let localHits: SearchResult[] = [];
+  if (!text) {
+    // (a name typed after in: may differ in case from the indexed one)
+    if (useCrossFolder || !effectiveFolder || filters.folder) {
+      localHits = await db.messages.where('account').equals(account).toArray();
+    } else {
+      localHits = await db.messages
+        .where('[account+folder]')
+        .equals([account, effectiveFolder])
+        .toArray();
+    }
+  } else if (useCrossFolder || !candidates?.length) {
+    localHits = await searchService!.searchAllFolders(text, searchService!.size());
+    if (!useCrossFolder && effectiveFolder) {
+      localHits = localHits.filter(
+        (h) => (h.folder || '').toLowerCase() === effectiveFolder.toLowerCase(),
+      );
+    }
+    if (wordsOnly) localHits = newestMatches(localHits, limit);
+  } else {
+    localHits = searchService!.search(text, candidates, {
+      folder: effectiveFolder,
+      limit,
+      crossFolder: useCrossFolder,
+    });
+  }
+
+  // Hydrate from cache when we don't already have full message objects
+  if (!candidates?.length) {
+    const ids = Array.from(new Set((localHits || []).map((h) => h.id).filter(Boolean)));
+    if (ids.length) {
+      try {
+        const records = await db.messages.bulkGet(ids.map((id) => [account, id]));
+        const byId = new Map<string, SearchResult>();
+        records?.forEach((rec: SearchResult | undefined) => {
+          if (rec?.id) byId.set(rec.id, rec);
+        });
+        localHits = localHits.map((h) => {
+          const hydrated = byId.get(h.id);
+          if (hydrated) return hydrated;
+          const parsedDate =
+            typeof h.date === 'number'
+              ? h.date
+              : Number.isFinite(Date.parse(String(h.date) || ''))
+                ? Date.parse(String(h.date) || '')
+                : null;
+          return { ...h, dateMs: parsedDate, date: parsedDate || h.date || null } as SearchResult;
+        });
+      } catch (err) {
+        warn('[searchStore] hydrate results failed', err);
+      }
+    }
+  }
+
+  return localHits;
+};
+
 // The local half of a search: the worker's index, or the main thread when
 // there is no worker or it failed.
 const searchLocally = async ({
   q,
-  text,
+  branches,
   account,
-  folder: effectiveFolder,
-  crossFolder: useCrossFolder,
+  folder,
+  crossFolder,
   limit,
   candidates,
 }: LocalSearchRequest): Promise<SearchResult[]> => {
@@ -619,8 +724,8 @@ const searchLocally = async ({
       const res = await client.search({
         account,
         query: q,
-        folder: effectiveFolder,
-        crossFolder: useCrossFolder,
+        folder,
+        crossFolder,
         limit,
         candidateIds,
         includeBody: get(includeBody),
@@ -635,57 +740,13 @@ const searchLocally = async ({
   // Main-thread fallback if worker is unavailable or failed
   if (!localHits.length && (!client || workerSearchFailed)) {
     await ensureMainThreadService();
-
-    if (!text) {
-      if (useCrossFolder || !effectiveFolder) {
-        localHits = await db.messages.where('account').equals(account).toArray();
-      } else {
-        localHits = await db.messages
-          .where('[account+folder]')
-          .equals([account, effectiveFolder])
-          .toArray();
-      }
-    } else if (useCrossFolder || !candidates?.length) {
-      localHits = await searchService!.searchAllFolders(text, limit);
-      if (!useCrossFolder && effectiveFolder) {
-        localHits = localHits.filter(
-          (h) => (h.folder || '').toLowerCase() === effectiveFolder.toLowerCase(),
-        );
-      }
-    } else {
-      localHits = searchService!.search(text, candidates, {
-        folder: effectiveFolder,
-        limit,
-        crossFolder: useCrossFolder,
-      });
+    const found = new Map<string, SearchResult>();
+    for (const branch of branches) {
+      const scope = branchScope(branch, folder, crossFolder);
+      const hits = await searchMainThread(branch, scope, account, limit, candidates);
+      for (const hit of matching(branch, hits, folder, crossFolder)) found.set(hit.id, hit);
     }
-
-    // Hydrate from cache when we don't already have full message objects
-    if (!candidates?.length) {
-      const ids = Array.from(new Set((localHits || []).map((h) => h.id).filter(Boolean)));
-      if (ids.length) {
-        try {
-          const records = await db.messages.bulkGet(ids.map((id) => [account, id]));
-          const byId = new Map<string, SearchResult>();
-          records?.forEach((rec: SearchResult | undefined) => {
-            if (rec?.id) byId.set(rec.id, rec);
-          });
-          localHits = localHits.map((h) => {
-            const hydrated = byId.get(h.id);
-            if (hydrated) return hydrated;
-            const parsedDate =
-              typeof h.date === 'number'
-                ? h.date
-                : Number.isFinite(Date.parse(String(h.date) || ''))
-                  ? Date.parse(String(h.date) || '')
-                  : null;
-            return { ...h, dateMs: parsedDate, date: parsedDate || h.date || null } as SearchResult;
-          });
-        } catch (err) {
-          warn('[searchStore] hydrate results failed', err);
-        }
-      }
-    }
+    localHits = newestMatches([...found.values()], limit);
   }
 
   return localHits;
@@ -718,7 +779,7 @@ const search = async (
   // when it was issued, even if the user switches while it runs.
   const searchAccount = Local.get('email') || 'default';
   const parsed = parseSearchQuery(q || '');
-  const { text, filters, ast } = parsed;
+  const { text, filters, ast, branches } = parsed;
   query.set(q || '');
 
   const hasFilters =
@@ -740,9 +801,6 @@ const search = async (
     return [];
   }
 
-  const effectiveFolder = filters.folder || folder;
-  const useCrossFolder = crossFolder || filters.scope === 'all' || effectiveFolder === 'all';
-
   // ── Run local and server search in parallel ───────────────────────
   // Local search provides instant results from the FlexSearch index.
   // Server search provides comprehensive results including message
@@ -750,14 +808,22 @@ const search = async (
   // We merge both, with server results taking priority on duplicates.
   // The server request goes out first and never waits on the local index.
 
-  const serverFolder = useCrossFolder ? null : effectiveFolder;
-  const serverPromise = serverSearch(text, filters, serverFolder, limit, searchAccount);
+  const serverPromise = Promise.all(
+    branches.map(async (branch): Promise<ServerSearchOutcome> => {
+      const scope = branchScope(branch, folder, crossFolder);
+      let serverFolder = scope.crossFolder ? null : scope.folder;
+      if (serverFolder && branch.filters.folder) {
+        serverFolder = await folderPath(searchAccount, serverFolder);
+      }
+      return serverSearch(branch.text, branch.filters, serverFolder, limit, searchAccount);
+    }),
+  );
   const localPromise = searchLocally({
     q,
-    text,
+    branches,
     account: searchAccount,
-    folder: effectiveFolder,
-    crossFolder: useCrossFolder,
+    folder,
+    crossFolder,
     limit,
     candidates,
   }).catch((err) => {
@@ -765,10 +831,14 @@ const search = async (
     return [] as SearchResult[];
   });
 
-  const server = await serverPromise;
-  const serverHits = server.hits;
+  const outcomes = await serverPromise;
+  const serverHits = [
+    ...new Map<unknown, SearchResult>(
+      outcomes.flatMap((outcome) => outcome.hits).map((hit) => [hit.id, hit]),
+    ).values(),
+  ];
   let localHits: SearchResult[];
-  if (server.answered) {
+  if (outcomes.every((outcome) => outcome.answered)) {
     localHits = await withDeadline(localPromise, LOCAL_SEARCH_GRACE_MS, 'local search').catch(
       (err) => {
         // The index is still loading or the worker is stuck. What it finds
@@ -789,14 +859,20 @@ const search = async (
     return [];
   }
 
-  // Merge local + server results, then apply client-side filters
+  // Merge local + server results, then apply client-side filters. Each server
+  // answer is checked against its own alternative of the query, and the merged
+  // rows again, since the server's copy of a row replaces the local one.
+  const found = new Set(
+    outcomes
+      .flatMap((outcome, idx) => matching(branches[idx], outcome.hits, folder, crossFolder))
+      .concat(localHits)
+      .map((hit) => hit.id),
+  );
   const merged = mergeResults(localHits, serverHits);
-
-  const filtered = applySearchFilters(merged || [], {
-    ...filters,
-    folder: effectiveFolder,
-    ast,
-  });
+  const passing = new Set(
+    branches.flatMap((branch) => matching(branch, merged, folder, crossFolder)),
+  );
+  const filtered = merged.filter((hit) => found.has(hit.id) && passing.has(hit));
 
   // Also cache any new server-returned messages into IndexedDB so they
   // appear in subsequent local searches and the message list. Demo mode is

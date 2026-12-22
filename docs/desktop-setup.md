@@ -7,7 +7,7 @@ This guide is for **building the desktop app from source**. If you only want to 
 | Tool                        | Version                                  | Notes                                                                                                                  |
 | --------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | **Rust**                    | stable (via [rustup](https://rustup.rs)) | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh`                                                      |
-| **Node.js**                 | 20+                                      |                                                                                                                        |
+| **Node.js**                 | 22+                                      |                                                                                                                        |
 | **pnpm**                    | 9+                                       | `corepack enable && corepack prepare pnpm@latest --activate`                                                           |
 | **Xcode CLI tools** (macOS) | latest                                   | `xcode-select --install`                                                                                               |
 | **WebView2** (Windows)      | latest                                   | Pre-installed on Windows 11; [download](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) for Windows 10 |

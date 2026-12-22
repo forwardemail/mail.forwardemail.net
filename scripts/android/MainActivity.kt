@@ -3,6 +3,7 @@ package net.forwardemail.mail
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
@@ -27,13 +28,27 @@ import androidx.annotation.RequiresApi
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
+// The longest link the app accepts (MAX_DEEP_LINK_LEN in src-tauri/src/lib.rs).
+private const val MAX_DEEP_LINK_LENGTH = 8192
+
+// How often, and how many times, shared text is offered to a page that is not
+// ready for it yet: still loading, or signed out (five minutes in all).
+private const val SHARE_RETRY_MS = 500L
+private const val SHARE_MAX_ATTEMPTS = 600
+
 class MainActivity : TauriActivity() {
   private var webView: WebView? = null
-  private var pendingShareJs: String? = null
   private var crashClientInstallAttempts = 0
+  private val shareHandler = Handler(Looper.getMainLooper())
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
+    // Android ended the process and is bringing the activity back with the
+    // intent that first started it, or the user reopened it from Recents after
+    // leaving with Back. That tap, link or share was handled then.
+    val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+    if (savedInstanceState != null || fromHistory) intent = Intent(Intent.ACTION_MAIN)
+    openSendToAsLink(intent)
     super.onCreate(savedInstanceState)
     handleShareIntent(intent)
 
@@ -54,12 +69,6 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     this.webView = webView
-
-    // If a share intent arrived before the WebView was ready, execute it now
-    pendingShareJs?.let { js ->
-      webView.evaluateJavascript(js, null)
-      pendingShareJs = null
-    }
 
     // Trigger an initial insets pass now that the WebView exists
     ViewCompat.requestApplyInsets(findViewById(android.R.id.content))
@@ -93,14 +102,46 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onNewIntent(intent: Intent) {
+    openSendToAsLink(intent)
+    // When the process was gone, this runs before the plugins have loaded, and
+    // they read the activity's intent once they do.
+    setIntent(intent)
     super.onNewIntent(intent)
     handleShareIntent(intent)
+  }
+
+  override fun onDestroy() {
+    shareHandler.removeCallbacksAndMessages(null)
+    super.onDestroy()
+  }
+
+  // "Send email to" in another app sends ACTION_SENDTO, which the deep-link
+  // plugin ignores. Turn it into the ACTION_VIEW a browser sends for a mailto:
+  // link, with the fields the app put in extras added to the link.
+  private fun openSendToAsLink(intent: Intent) {
+    if (intent.action != Intent.ACTION_SENDTO) return
+    var link = intent.dataString ?: return
+    if (!link.startsWith("mailto:", ignoreCase = true)) return
+    val extras = listOf(
+      "to" to intent.getStringArrayExtra(Intent.EXTRA_EMAIL)?.joinToString(","),
+      "cc" to intent.getStringArrayExtra(Intent.EXTRA_CC)?.joinToString(","),
+      "bcc" to intent.getStringArrayExtra(Intent.EXTRA_BCC)?.joinToString(","),
+      "subject" to intent.getStringExtra(Intent.EXTRA_SUBJECT),
+      "body" to intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+    )
+    for ((key, value) in extras) {
+      if (value.isNullOrEmpty() || Regex("[?&]$key=", RegexOption.IGNORE_CASE).containsMatchIn(link)) continue
+      val longer = link + (if (link.contains('?')) "&" else "?") + key + "=" + Uri.encode(value)
+      if (longer.length <= MAX_DEEP_LINK_LENGTH) link = longer
+    }
+    intent.action = Intent.ACTION_VIEW
+    intent.data = Uri.parse(link)
   }
 
   private fun handleShareIntent(intent: Intent?) {
     if (intent?.action != Intent.ACTION_SEND) return
     val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: ""
-    val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
+    val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: ""
     if (subject.isEmpty() && text.isEmpty()) return
 
     val safeSubject = escapeForJs(subject)
@@ -109,15 +150,27 @@ class MainActivity : TauriActivity() {
     val js = """
       (function() {
         var payload = { subject: "$safeSubject", text: "$safeText" };
-        window.dispatchEvent(new CustomEvent('app:share-received', { detail: payload }));
+        return !window.dispatchEvent(
+          new CustomEvent('app:share-received', { detail: payload, cancelable: true })
+        );
       })();
     """.trimIndent()
 
+    // Only the newest share is kept.
+    shareHandler.removeCallbacksAndMessages(null)
+    offerShare(js, SHARE_MAX_ATTEMPTS)
+  }
+
+  // The page cancels the event once it has opened Compose with the text
+  // (onShareReceived in src/utils/tauri-bridge.js). Until then, ask again.
+  private fun offerShare(js: String, attemptsLeft: Int) {
+    if (attemptsLeft <= 0) return
+    val retry = { shareHandler.postDelayed({ offerShare(js, attemptsLeft - 1) }, SHARE_RETRY_MS) }
     val wv = webView
-    if (wv != null) {
-      wv.evaluateJavascript(js, null)
+    if (wv == null) {
+      retry()
     } else {
-      pendingShareJs = js
+      wv.evaluateJavascript(js) { taken -> if (taken != "true") retry() }
     }
   }
 

@@ -27,6 +27,7 @@ import { createToastHost } from './svelte/toastsHost';
 import { getEffectiveSettingValue } from './stores/settingsStore';
 import { installPasteNormalizer } from './utils/paste-normalizer';
 import { installNativeFeel } from './utils/native-feel';
+import { bindExternalLinkInterceptor } from './utils/external-links.js';
 import { installRuntimeErrorNotifier } from './utils/runtime-error-notifier';
 import { initDbCryptoBridge, setExternalIdbKey } from './utils/db-crypto-bridge.js';
 import { listenForComposeLockState } from './utils/compose-crypto-sync';
@@ -80,6 +81,9 @@ async function applyHandedOverIdbKey(idbKey: unknown) {
 // editor. See paste-normalizer.ts for details.
 installPasteNormalizer();
 installNativeFeel();
+// A link in the quoted message opens in the browser. Followed here, the site
+// would replace the message being written and run inside the app's window.
+bindExternalLinkInterceptor();
 
 // Block <input type="file"> — WebKit's runOpenPanel crashes Tauri on macOS.
 // File picking uses Tauri's dialog plugin instead (see file-picker.ts).

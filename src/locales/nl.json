@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "Opgeslagen PGP-sleutels verwijderen?",
         "clearConfirmDescription": "Elke PGP-sleutel en wachtwoordzin die op dit apparaat voor dit account is opgeslagen, wordt verwijderd, samen met de ontsleutelde kopieën van versleutelde berichten. Bewaar een kopie van elke sleutel die je nog nodig hebt. Je blijft aangemeld.",
         "removeKeys": "Sleutels verwijderen",
-        "keyRemoved": "Versleutelingssleutel verwijderd."
+        "keyRemoved": "Versleutelingssleutel verwijderd.",
+        "removeConfirm": "De PGP-sleutel \"{name}\" en de bijbehorende wachtwoordzin worden van dit apparaat verwijderd, samen met de ontsleutelde kopieën van versleutelde berichten. Als je geen kopie van de sleutel hebt, kunnen berichten die ervoor versleuteld zijn nooit meer worden gelezen."
       },
       "markRead": {
         "immediately": "Direct",
@@ -1391,7 +1392,8 @@
         "updatedOne": "{count} afspraak bijgewerkt",
         "importFailed": "Agenda importeren mislukt: {error}",
         "inviteQueuedOne": "Uitnodiging in de wachtrij voor {count} genodigde.",
-        "invitesQueuedMany": "Uitnodigingen in de wachtrij voor {count} genodigden."
+        "invitesQueuedMany": "Uitnodigingen in de wachtrij voor {count} genodigden.",
+        "importedSome": "Geïmporteerde afspraken: {count}. Niet geïmporteerd: {failed}."
       },
       "a11y": {
         "newEventDialog": "Dialoogvenster Nieuwe afspraak geopend",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "Spammap niet gevonden",
           "movedMessages": "{count} berichten verplaatst",
           "loadTimeout": "Het laden van het bericht duurde te lang. Probeer het opnieuw.",
-          "loadMessageFailed": "Kan bericht niet laden"
+          "loadMessageFailed": "Kan bericht niet laden",
+          "deleteInTrash": "Berichten die al in de prullenbak staan, worden definitief verwijderd. Dit kan niet ongedaan worden gemaakt."
         },
         "spam": {
           "reportedOneMoved": "Gemeld bij {address} en verplaatst naar {folder}",
@@ -2964,7 +2967,8 @@
           "imageMany": "{count} afbeeldingen",
           "and": "{first} en {second}",
           "blocked": "{what} geblokkeerd"
-        }
+        },
+        "dropToMove": "Laat los om hierheen te verplaatsen"
       },
       "outbox": {
         "error": "Fout: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "Kon geen opslaglocatie openen voor \"{filename}\". Probeer het opnieuw.",
         "unlock": "Ontgrendelen",
         "unlockYubiKeyDescription": "Voer de pincode van je YubiKey of smartcard in om dit bericht te ontsleutelen. Raak de sleutel daarna aan als die knippert.",
-        "unlockYubiKeyTitle": "Ontgrendel je YubiKey"
+        "unlockYubiKeyTitle": "Ontgrendel je YubiKey",
+        "downloadFailed": "Kon \"{filename}\" niet downloaden. Controleer je verbinding en probeer het opnieuw."
       },
       "mailTransfer": {
         "accountNotReady": "Dit account is nog niet gereed.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "Kan het oorspronkelijke bericht niet openen",
         "missingIdReadStatus": "Kan de leesstatus niet bijwerken: de bericht-id op de server ontbreekt.",
         "missingIdStar": "Kan de ster niet bijwerken: de bericht-id op de server ontbreekt.",
-        "missingIdLabels": "Kan de labels niet bijwerken: de bericht-id op de server ontbreekt."
+        "missingIdLabels": "Kan de labels niet bijwerken: de bericht-id op de server ontbreekt.",
+        "forwardAttachmentsMissing": "Kon de oorspronkelijke bijlagen niet laden. Voeg ze opnieuw toe voordat je verzendt"
       },
       "mailboxStore": {
         "aMessage": "een bericht",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "Dit bericht staat nog niet op dit apparaat en kan daarom niet worden samengevat.",
           "noSummary": "Het model gaf geen samenvatting. Probeer het opnieuw of kies een ander model.",
           "noSearch": "Het model kon hier geen zoekopdracht van maken. Probeer andere woorden.",
-          "writeFirst": "Schrijf eerst een stuk van het bericht."
+          "writeFirst": "Schrijf eerst een stuk van het bericht.",
+          "noChat": "{host} biedt met de huidige configuratie geen chatantwoorden ({status}).{detail}",
+          "limitBeforeText": "Het model bereikte de limiet van zijn antwoord voordat het iets schreef. Verhoog \"Langste antwoord\" in Instellingen > AI-assistent of laat het leeg."
         },
         "chat": {
           "noTools": "Dit model kan geen tools gebruiken, dus ik kan niet in de mailbox kijken. Kies een model met ondersteuning voor tools in Instellingen > AI-assistent.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(geen onderwerp)"
         },
         "compose": {
-          "insertedInstead": "Je hebt die tekst gewijzigd terwijl de assistent aan het schrijven was, dus is zijn versie toegevoegd in plaats van de jouwe te vervangen"
+          "insertedInstead": "Je hebt die tekst gewijzigd terwijl de assistent aan het schrijven was, dus is zijn versie toegevoegd in plaats van de jouwe te vervangen",
+          "cutOff": "Het model bereikte de limiet van zijn antwoord, dus het einde ontbreekt. Selecteer een korter deel of verhoog \"Langste antwoord\" in Instellingen > AI-assistent.",
+          "linkLost": "In de nieuwe tekst ontbreekt een link die je had. Met Ongedaan maken krijg je die terug",
+          "done": {
+            "improve": "Verbeterd",
+            "shorten": "Ingekort",
+            "expand": "Uitgebreid",
+            "fix": "Gecorrigeerd",
+            "rewrite": "Herschreven",
+            "friendly": "Vriendelijker gemaakt",
+            "formal": "Formeler gemaakt",
+            "direct": "Directer gemaakt",
+            "confident": "Zelfverzekerder gemaakt",
+            "translate": "Vertaald naar {language}",
+            "reply": "Antwoord",
+            "draft": "Concept"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "Naam is vereist.",
-        "invalid": "Gebruik letters, cijfers, _, - of .; begin met een letter, cijfer of $. Geen spaties of leestekens."
+        "invalid": "Gebruik letters, cijfers, _, - of .; begin met een letter, cijfer of $. Geen spaties of leestekens.",
+        "reserved": "Mailsystemen gebruiken deze naam zelf. Kies een andere."
       },
       "mailtoHandler": {
         "noResponse": "Geen reactie van de native handler",
@@ -4062,7 +4087,9 @@
         "completedOn": "Voltooid op {date}",
         "addedOn": "Toegevoegd op {date}",
         "deleted": "Taak verwijderd.",
-        "emailNotOnDevice": "Die e-mail staat niet op dit apparaat. Zoek ernaar in de mailbox."
+        "emailNotOnDevice": "Die e-mail staat niet op dit apparaat. Zoek ernaar in de mailbox.",
+        "deleteTitle": "Taak verwijderen?",
+        "deleteBody": "Deze taak wordt definitief verwijderd. Dit kan niet ongedaan worden gemaakt."
       },
       "add": {
         "task": "Taak",
@@ -4220,7 +4247,8 @@
       "engineMissing": "De mailengine is niet geïnstalleerd. Sluit af en voer uit: forwardemail engine",
       "engineStopped": "De mailengine is gestopt. Probeer het opnieuw.",
       "allowLocal": "{server} staat op deze computer of in je netwerk. Verbinding maken?",
-      "sessionOnly": "Deze computer heeft geen sleutelhanger om het wachtwoord mee te verzegelen, dus dit account blijft alleen aangemeld tot je afsluit. Zet Appvergrendeling aan om het te behouden."
+      "sessionOnly": "Deze computer heeft geen sleutelhanger om het wachtwoord mee te verzegelen, dus dit account blijft alleen aangemeld tot je afsluit. Zet Appvergrendeling aan om het te behouden.",
+      "quitUnsent": "Een bericht is nog niet verzonden en gaat verloren. Toch afsluiten?"
     },
     "unified2": {
       "labelNotInAccount": "Niet gelabeld: {count} in accounts zonder het label ‘{label}’."

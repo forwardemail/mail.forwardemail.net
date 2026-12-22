@@ -28,9 +28,7 @@ test.describe('web adapter: service worker', () => {
       return null;
     });
 
-    if (!reg) {
-      test.skip(true, 'SW not registered in this dev environment — vite dev may skip SW');
-    }
+    expect(reg, 'the service worker did not register').not.toBeNull();
     expect(reg!.scope).toContain('/');
   });
 });

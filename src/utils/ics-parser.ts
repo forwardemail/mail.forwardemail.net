@@ -1,4 +1,6 @@
-import ICAL from 'ical.js';
+import ICAL from './ical';
+import { zonedWallClockToUTC } from './ical-datetime';
+import { expandRecurringMaster, parseIcalDate, withOverrideAt } from './recurrence';
 
 export interface InviteAttendee {
   name?: string;
@@ -26,6 +28,8 @@ export interface ParsedInvite {
   allDay: boolean;
   method: string;
   recurrence: string | null;
+  /** Only about some occurrences of a series, not the series itself. */
+  occurrenceOnly: boolean;
   raw: string;
 }
 
@@ -84,6 +88,23 @@ export const fetchAttachmentText = async (href: string): Promise<string | null> 
   }
 };
 
+/** The instant of a time that names the zone `tzid`. */
+export const icalTimeToDate = (time: ICAL.Time, tzid: string | null): Date => {
+  if (!time.isDate && tzid) {
+    // ical.js only converts a TZID it has a VTIMEZONE for, and otherwise
+    // treats the time as floating. The zone database converts it properly.
+    const pad = (n: number, size = 2) => String(n).padStart(size, '0');
+    const utc = zonedWallClockToUTC(
+      `${pad(time.year, 4)}-${pad(time.month)}-${pad(time.day)}`,
+      `${pad(time.hour)}:${pad(time.minute)}`,
+      tzid,
+    );
+    if (utc) return utc;
+  }
+  // Floating time: the wall clock on this device, which is what it means.
+  return time.toJSDate();
+};
+
 export const parseIcs = (ics: string): ParsedInvite | null => {
   if (!ics || typeof ics !== 'string') return null;
   let comp: ICAL.Component;
@@ -123,8 +144,15 @@ export const parseIcs = (ics: string): ParsedInvite | null => {
 
   const startTime = event.startDate || null;
   const endTime = event.endDate || null;
-  const startDate = startTime ? startTime.toJSDate() : null;
-  const endDate = endTime ? endTime.toJSDate() : null;
+  const tzidOf = (name: string) =>
+    (vevent.getFirstProperty(name)?.getParameter('tzid') as string | undefined) || null;
+  const startDate = startTime ? icalTimeToDate(startTime, tzidOf('dtstart')) : null;
+  // (an end worked out from DURATION is in the zone of the start)
+  let endDate = endTime
+    ? icalTimeToDate(endTime, tzidOf(vevent.hasProperty('dtend') ? 'dtend' : 'dtstart'))
+    : null;
+  // (a DURATION can be longer than any date goes)
+  if (Number.isNaN(endDate?.getTime())) endDate = null;
   const allDay = !!(startTime && startTime.isDate);
 
   const rrule = vevent.getFirstPropertyValue('rrule');
@@ -145,6 +173,9 @@ export const parseIcs = (ics: string): ParsedInvite | null => {
     allDay,
     method: method.toUpperCase(),
     recurrence,
+    occurrenceOnly: comp
+      .getAllSubcomponents('vevent')
+      .every((part) => part.hasProperty('recurrence-id')),
     raw: ics,
   };
 };
@@ -269,30 +300,43 @@ export const buildReplyIcs = (
 //
 export const mergeReplyIntoIcs = (existingIcs: string, replyIcs: string, from?: string): string => {
   let existingCal: ICAL.Component;
-  let replyCal: ICAL.Component;
+  let replyVevents: ICAL.Component[];
+  // Which occurrence an event is about, as an instant: one side may name it
+  // in UTC and the other in a zone. Null for the event or series itself.
+  const occurrenceOf = (vevent: ICAL.Component): number | null => {
+    const prop = vevent.getFirstProperty('recurrence-id');
+    return (prop && parseIcalDate(prop.toICALString())?.getTime()) ?? null;
+  };
   try {
-    existingCal = new ICAL.Component(ICAL.parse(existingIcs));
-    replyCal = new ICAL.Component(ICAL.parse(replyIcs));
+    replyVevents = new ICAL.Component(ICAL.parse(replyIcs)).getAllSubcomponents('vevent');
+    // An answer for one date of a series goes on that date, which gets an
+    // event of its own when it has none yet.
+    let withDates = existingIcs;
+    for (const occurrence of replyVevents.map(occurrenceOf)) {
+      if (occurrence === null) continue;
+      const at = new Date(occurrence);
+      if (expandRecurringMaster(existingIcs, at, at).length) {
+        withDates = withOverrideAt(withDates, at);
+      }
+    }
+    existingCal = new ICAL.Component(ICAL.parse(withDates));
   } catch {
     return existingIcs;
   }
 
   const existingVevents = existingCal.getAllSubcomponents('vevent');
-  const replyVevents = replyCal.getAllSubcomponents('vevent');
   if (!existingVevents.length || !replyVevents.length) return existingIcs;
 
-  const getRecurrenceId = (vevent: ICAL.Component): string => {
-    const prop = vevent.getFirstProperty('recurrence-id');
-    return prop ? String(prop.getFirstValue()) : '';
-  };
-
   replyVevents.forEach((replyVevent) => {
-    const rid = getRecurrenceId(replyVevent);
+    const occurrence = occurrenceOf(replyVevent);
     const targetVevent =
-      existingVevents.find((v) => getRecurrenceId(v) === rid) ||
-      existingVevents.find((v) => !getRecurrenceId(v)) ||
+      existingVevents.find((v) => occurrenceOf(v) === occurrence) ||
+      existingVevents.find((v) => occurrenceOf(v) === null) ||
       existingVevents[0];
-    if (!targetVevent) return;
+    // (a date the series does not have: nobody declined the whole series)
+    if (occurrence !== null && occurrenceOf(targetVevent) !== occurrence) {
+      if (targetVevent.hasProperty('rrule') || targetVevent.hasProperty('recurrence-id')) return;
+    }
 
     let touched = false;
     replyVevent.getAllProperties('attendee').forEach((replyAttendeeProp) => {

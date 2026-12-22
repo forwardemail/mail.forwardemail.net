@@ -366,3 +366,16 @@ describe('<EmailIframe /> sandbox', () => {
     });
   });
 });
+
+describe('<EmailIframe /> beside another', () => {
+  it('ignores a link clicked in another message while it has no frame itself', () => {
+    const shown = vi.fn();
+    const empty = vi.fn();
+    render(EmailIframe, { props: { html: '<p>hi</p>', messageId: 'a', onLinkClick: shown } });
+    render(EmailIframe, { props: { html: '', messageId: 'b', onLinkClick: empty } });
+    expect(document.querySelectorAll('iframe.fe-email-iframe')).toHaveLength(1);
+    postFromIframe({ type: 'link', payload: { url: 'https://example.org/', isMailto: false } });
+    expect(shown).toHaveBeenCalledTimes(1);
+    expect(empty).not.toHaveBeenCalled();
+  });
+});

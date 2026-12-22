@@ -5,7 +5,8 @@ use tauri::{
 };
 
 use crate::models::{
-    DrainMessagesResult, PendingTapsResult, RegisterRequest, UnifiedPushState, UnregisterRequest,
+    DrainMessagesResult, PendingTapsResult, PreviewRequest, RegisterRequest, UnifiedPushState,
+    UnregisterRequest,
 };
 
 pub fn init<R: Runtime, C: DeserializeOwned>(
@@ -58,6 +59,13 @@ impl<R: Runtime> UnifiedPush<R> {
     pub async fn take_pending_taps(&self) -> crate::Result<PendingTapsResult> {
         self.0
             .run_mobile_plugin_async("takePendingTaps", ())
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn set_preview(&self, request: PreviewRequest) -> crate::Result<()> {
+        self.0
+            .run_mobile_plugin_async("setPreview", request)
             .await
             .map_err(Into::into)
     }

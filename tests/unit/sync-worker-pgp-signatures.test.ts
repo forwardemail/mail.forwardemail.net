@@ -103,6 +103,81 @@ describe('sync worker signature checking', () => {
     expect(result.signature).toEqual({ status: 'verified', signers: ['alice@example.com'] });
   });
 
+  it('hands the check to the reader with a message it downloads and decrypts', async () => {
+    const armored = await encryptTo(me.publicKey, INNER, alice.privateKey);
+    const raw = `Content-Type: text/plain\r\n\r\n${armored}`;
+    const fetched = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(JSON.stringify({ id: 'd1', raw })));
+    onmessage()({
+      data: {
+        type: 'request',
+        requestId: 'detail-1',
+        action: 'messageDetail',
+        payload: { account: 'me@x.test', folder: 'INBOX', message: { id: 'd1' } },
+      },
+    });
+    await vi.waitFor(() =>
+      expect(posted.find((m) => m.requestId === 'detail-1')).toMatchObject({
+        result: {
+          pgp: {
+            encrypted: true,
+            signed: true,
+            signature: { status: 'verified', signers: ['alice@example.com'] },
+          },
+        },
+      }),
+    );
+    fetched.mockRestore();
+  });
+
+  it('keeps what it found apart from messages decrypted at the same time', async () => {
+    const parts = Array.from(
+      { length: 60 },
+      (_, i) => `--b\r\nContent-Type: text/plain\r\n\r\nunsigned ${i}\r\n`,
+    ).join('');
+    const unsigned = await encryptTo(
+      me.publicKey,
+      `Content-Type: multipart/mixed; boundary=b\r\n\r\n${parts}--b--\r\n`,
+    );
+    const signedByAlice = await encryptTo(me.publicKey, INNER, alice.privateKey);
+    const raw = `Content-Type: text/plain\r\n\r\n${unsigned}`;
+    const fetched = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(JSON.stringify({ id: 'd2', raw })));
+    // A browser reads a Blob in a later task, so parsing leaves gaps
+    const read = Blob.prototype.arrayBuffer;
+    const slowRead = vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(async function (
+      this: Blob,
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      return read.call(this);
+    });
+    try {
+      onmessage()({
+        data: {
+          type: 'request',
+          requestId: 'detail-2',
+          action: 'messageDetail',
+          payload: { account: 'me@x.test', folder: 'INBOX', message: { id: 'd2' } },
+        },
+      });
+      const others = await Promise.all(
+        Array.from({ length: 20 }, () => runTask({ type: 'decryptMessage', raw: signedByAlice })),
+      );
+      await vi.waitFor(() => expect(posted.find((m) => m.requestId === 'detail-2')).toBeTruthy(), {
+        timeout: 15_000,
+      });
+      expect(posted.find((m) => m.requestId === 'detail-2')).toMatchObject({
+        result: { pgp: { encrypted: true, signed: false, signature: null } },
+      });
+      for (const other of others) expect(other.signature).toMatchObject({ status: 'verified' });
+    } finally {
+      slowRead.mockRestore();
+      fetched.mockRestore();
+    }
+  }, 30_000);
+
   it('verifies a signature made with the user’s own key', async () => {
     const raw = await encryptTo(me.publicKey, INNER, me.privateKey);
     const result = await runTask({ type: 'decryptMessage', raw });
@@ -366,5 +441,110 @@ describe('the decrypted source of a message (decryptedSource)', () => {
   it('is empty for a message that is not encrypted', () => {
     expect(decryptedSource('From: a@example.com\r\n\r\nHello', 'x')).toBe('');
     expect(decryptedSource('', 'x')).toBe('');
+  });
+});
+
+describe('sync worker: the key an outgoing message is signed with', () => {
+  const LONG_AGO = new Date('2020-01-01T00:00:00Z');
+  let expired: Awaited<ReturnType<typeof makeKey>>;
+  let current: Awaited<ReturnType<typeof makeKey>>;
+  let other: Awaited<ReturnType<typeof makeKey>>;
+
+  const unlock = (...keys: string[]) =>
+    onmessage()({
+      data: {
+        type: 'pgpKeys',
+        keys: keys.map((value, i) => ({ name: `key ${i}`, value })),
+        passphrases: {},
+        contactKeys: [],
+      },
+    });
+  const signersOf = async (armored: unknown) => {
+    const { signatures } = await openpgp.decrypt({
+      message: await openpgp.readMessage({ armoredMessage: String(armored) }),
+      decryptionKeys: await openpgp.readPrivateKey({ armoredKey: alice.privateKey }),
+    });
+    return signatures.map((s) => s.keyID.toHex());
+  };
+  const idOf = async (key: { publicKey: string }) =>
+    (await openpgp.readKey({ armoredKey: key.publicKey })).getKeyID().toHex();
+  const encrypt = () =>
+    runTask({
+      type: 'encryptMessage',
+      plaintext: INNER,
+      recipientKeys: [alice.publicKey],
+      sign: true,
+      from: 'me@x.test',
+    });
+
+  beforeAll(async () => {
+    expired = await openpgp.generateKey({
+      type: 'ecc',
+      curve: 'curve25519Legacy',
+      userIDs: [{ email: 'me@x.test' }],
+      date: LONG_AGO,
+      keyExpirationTime: 86400,
+      format: 'armored',
+    });
+    [current, other] = await Promise.all([makeKey('me@x.test'), makeKey('second@x.test')]);
+  }, 60_000);
+
+  it('is the sender’s own key that still works, and only that one', async () => {
+    unlock(expired.privateKey, other.privateKey, current.privateKey);
+    const result = await encrypt();
+    expect(result).toMatchObject({ success: true, signed: true });
+    expect(await signersOf(result.armored)).toEqual([await idOf(current)]);
+  });
+
+  // Reading another account's message in All inboxes unlocks its key here.
+  const readWith = async (key: { privateKey: string }) => {
+    const requestId = `unlock-${++seq}`;
+    onmessage()({
+      data: {
+        type: 'request',
+        requestId,
+        action: 'unlockPgpKey',
+        payload: { keyName: 'theirs', keyValue: key.privateKey },
+      },
+    });
+    await vi.waitFor(() =>
+      expect(posted.find((m) => m.requestId === requestId)).toMatchObject({
+        result: { success: true },
+      }),
+    );
+  };
+
+  it('is never the key of another account that was only read with', async () => {
+    unlock(current.privateKey);
+    await readWith(other);
+    expect(await signersOf((await encrypt()).armored)).toEqual([await idOf(current)]);
+
+    unlock();
+    await readWith(other);
+    const result = await encrypt();
+    expect(result).toMatchObject({ success: true, signed: false });
+    expect(await signersOf(result.armored)).toEqual([]);
+    expect(
+      await runTask({ type: 'signMessage', plaintext: INNER, from: 'me@x.test' }),
+    ).toMatchObject({ success: false, reason: 'no_signing_key' });
+  });
+
+  it('does not stop an encrypted message when the only key expired', async () => {
+    unlock(expired.privateKey);
+    const result = await encrypt();
+    expect(result).toMatchObject({ success: true, signed: false });
+    expect(await signersOf(result.armored)).toEqual([]);
+  });
+
+  it('is not an expired one for a signed message either', async () => {
+    unlock(expired.privateKey, current.privateKey);
+    const task = { type: 'signMessage', plaintext: INNER, from: 'me@x.test' };
+    const result = await runTask(task);
+    expect(result.success).toBe(true);
+    const signature = await openpgp.readSignature({ armoredSignature: String(result.signature) });
+    expect(signature.getSigningKeyIDs().map((id) => id.toHex())).toEqual([await idOf(current)]);
+
+    unlock(expired.privateKey);
+    expect(await runTask(task)).toMatchObject({ success: false, reason: 'sign_failed' });
   });
 });

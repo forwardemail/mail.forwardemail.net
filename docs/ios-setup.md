@@ -9,7 +9,7 @@ Target for iOS is Tauri v2 mobile. This guide covers simulator-first development
 | **macOS**     | 13+     | iOS development is Mac-only                                                                                                  |
 | **Xcode**     | 15+     | Install from App Store or [developer.apple.com](https://developer.apple.com/xcode/), **not** only Command Line Tools         |
 | **Rust**      | stable  | `rustup target add aarch64-apple-ios-sim x86_64-apple-ios` (device target `aarch64-apple-ios` only needed for signed builds) |
-| **Node.js**   | 20+     |                                                                                                                              |
+| **Node.js**   | 22+     |                                                                                                                              |
 | **pnpm**      | 9+      | `corepack enable && corepack prepare pnpm@latest --activate`                                                                 |
 | **CocoaPods** | 1.15+   | `brew install cocoapods` (required by `tauri ios init` to run `pod install`)                                                 |
 | **Apple ID**  | any     | Free account is sufficient for simulator + 7-day personal-device sideload                                                    |
@@ -98,7 +98,7 @@ iOS WKWebView supports `env(safe-area-inset-*)` natively; `src/styles/base.css:1
 
 ## Share Extension (deferred)
 
-The Android build receives `ACTION_SEND` intents in `MainActivity.kt:79-115` and dispatches `app:share-received` to the webview. The iOS equivalent is a **Share Extension**: a separate embedded target in the Xcode project that Tauri does not scaffold. Track this as follow-up work; the app functions without it.
+The Android build receives `ACTION_SEND` intents in `scripts/android/MainActivity.kt` and dispatches `app:share-received` to the webview. The iOS equivalent is a **Share Extension**: a separate embedded target in the Xcode project that Tauri does not scaffold. Track this as follow-up work; the app functions without it.
 
 ## Signed Device / Sideload / TestFlight Builds
 

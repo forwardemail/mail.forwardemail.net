@@ -145,4 +145,51 @@ describe('downloading attachments that share a filename', () => {
     expect(await download(scanOne.length)).toBe(scanOne);
     expect(await download(scanTwo.length)).toBe(scanTwo);
   });
+
+  it("keeps another account's file apart from one with the same message id", async () => {
+    const one = { ...shown(scanOne.length), partId: '2' };
+    const save = async (account: string) => {
+      const before = downloads.length;
+      await mailService.downloadAttachment(one as never, { ...message, account } as never);
+      await vi.waitFor(() => expect(downloads.length).toBe(before + 1));
+      for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+      return decode(downloads[before]);
+    };
+    expect(await save('me@x.test')).toBe(scanOne);
+    env.serverAttachments = [{ ...serverRows()[0], content: bufferJson('of the other account') }];
+    expect(await save('other@x.test')).toBe('of the other account');
+  });
+
+  it('never saves the signature part of a signed message in place of an attachment', async () => {
+    env.serverAttachments = [
+      {
+        filename: 'attached-email.eml',
+        contentType: 'application/pgp-signature',
+        size: 8,
+        content: bufferJson('unsigned'),
+      },
+    ];
+    const failures: Row[] = [];
+    const onToast = (event: Event) => failures.push((event as CustomEvent).detail);
+    window.addEventListener('fe:mail-service-toast', onToast);
+    const picked = {
+      ...shown(5_000_000),
+      name: 'attached-email.eml',
+      filename: 'attached-email.eml',
+    };
+    await mailService.downloadAttachment(
+      { ...picked, contentType: 'message/rfc822' } as never,
+      message as never,
+    );
+    expect(downloads).toEqual([]);
+    expect(failures).toEqual([expect.objectContaining({ type: 'error' })]);
+    window.removeEventListener('fe:mail-service-toast', onToast);
+
+    // (a list that does show the signature can still save it)
+    await mailService.downloadAttachment(
+      { ...picked, contentType: 'application/pgp-signature' } as never,
+      message as never,
+    );
+    expect(downloads.map(decode)).toEqual(['unsigned']);
+  });
 });

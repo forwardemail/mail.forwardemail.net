@@ -81,3 +81,41 @@ describe('distribution workflow contracts', () => {
     expect(homebrewWorkflow).toMatch(/peter-evans\/create-pull-request@[0-9a-f]{40} # v8/);
   });
 });
+
+describe('Linux packages', () => {
+  const list = (text, key) =>
+    text
+      .match(new RegExp(`^( *)${key}:\\n((?:\\1  .*\\n)+)`, 'm'))[2]
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith('- '))
+      .map((line) => line.slice(2));
+
+  it('gives the confined Snap a display and the keyring', () => {
+    // The gnome extension brings x11, wayland, opengl, desktop and WebKitGTK.
+    expect(snapRecipe).toMatch(/^ {4}extensions: \[gnome\]$/m);
+    expect(list(snapRecipe, 'plugs')).toContain('password-manager-service');
+    // A second WebKitGTK would not match the helper processes of the first.
+    expect(list(snapRecipe, 'stage-packages').join(' ')).not.toContain('webkit');
+  });
+
+  it('lets the Flatpak reach the keyring', () => {
+    const flatpak = readFileSync(path.join(root, 'net.forwardemail.mail.yml'), 'utf8');
+    expect(list(flatpak, 'finish-args')).toContain('--talk-name=org.freedesktop.secrets');
+  });
+
+  it('has a .deb that installs on Debian releases without libappindicator3-1', () => {
+    const conf = JSON.parse(readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8'));
+    const { depends } = conf.bundle.linux.deb;
+    expect(depends).toContain('libayatana-appindicator3-1 | libappindicator3-1');
+    expect(depends).not.toContain('libappindicator3-1');
+    expect(depends).not.toContain('patchelf');
+  });
+});
+
+describe('installed web app', () => {
+  it('turns with the device', () => {
+    const manifest = JSON.parse(readFileSync(path.join(root, 'public/manifest.json'), 'utf8'));
+    expect(manifest.orientation ?? 'any').toBe('any');
+  });
+});

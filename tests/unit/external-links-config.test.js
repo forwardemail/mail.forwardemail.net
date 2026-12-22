@@ -30,9 +30,9 @@ describe('external link override configuration', () => {
     );
 
   it('allows openUrl only with the system default program, on every platform', () => {
-    // http and https URLs, opened with the system default
+    // http, https and tel URLs, opened with the system default
     const opener = findPermission(readCapability('default'), 'opener:allow-open-url');
-    expect(opener.allow).toEqual([{ url: 'https://*' }, { url: 'http://*' }]);
+    expect(opener.allow).toEqual([{ url: 'https://*' }, { url: 'http://*' }, { url: 'tel:*' }]);
 
     // No capability lets the webview name the program (`app`): that ran any
     // executable with the URL as its command line. The Windows browser

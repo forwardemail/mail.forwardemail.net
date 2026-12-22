@@ -125,6 +125,7 @@ describe('sync worker pure helpers', () => {
     it('is true for any non-empty subject or body', () => {
       expect(hasMeaningfulDraft({ subject: 'Hi' })).toBe(true);
       expect(hasMeaningfulDraft({ body: 'x' })).toBe(true);
+      expect(hasMeaningfulDraft({ attachments: [{ name: 'scan.pdf' }] })).toBe(true);
     });
 
     it('is false for empty scaffolds', () => {

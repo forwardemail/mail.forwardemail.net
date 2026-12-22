@@ -27,3 +27,13 @@ test('the chosen theme holds across Settings sections and back in the mail', asy
   await page.goto('/mailbox#INBOX');
   await expect.poll(dark).toBe(false);
 });
+
+test('the system theme is followed when it changes while the app is open', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await setupAuthenticatedMailbox(page);
+  await navigateToMailbox(page);
+  const dark = () => page.evaluate(() => document.documentElement.classList.contains('dark'));
+  await expect.poll(dark).toBe(false);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(dark).toBe(true);
+});

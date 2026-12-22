@@ -67,6 +67,17 @@ describe('reading a task', () => {
     });
   });
 
+  it('reads and writes a due time in a zone Outlook names', () => {
+    for (const timezone of ['Eastern Standard Time', '(UTC-05:00) Eastern Time (US & Canada)']) {
+      const ical = buildTaskIcal(
+        { title: 'Call', due: '2026-12-18T16:00:00.000Z', dueHasTime: true },
+        { uid: 'u-2', timezone, now: NOW },
+      );
+      expect(ical).toMatch(/DUE;TZID=[^\r]*Eastern[^\r]*:20261218T110000\r\n/);
+      expect(taskFromRecord(record(ical))!.due).toBe('2026-12-18T16:00:00.000Z');
+    }
+  });
+
   it('reads a due time in its zone, and an email link', () => {
     const ical = buildTaskIcal(
       {

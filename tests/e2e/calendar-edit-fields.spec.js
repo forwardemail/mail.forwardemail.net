@@ -613,3 +613,26 @@ test.describe('event dialogs on a 1280 by 720 screen', () => {
     await footerOnScreen(dialog, dialog.getByRole('button', { name: 'Update', exact: true }));
   });
 });
+
+test('a description cannot cover the event dialog with the classes of the app', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-08-12T12:00:00.000Z') });
+  await setupAuthenticatedSession(page);
+  const cover = '<div class="fixed inset-0 z-50 bg-background">Sign in again</div>';
+  await mockApi(page, { calendars, events: [{ ...events[0], description: cover }] });
+  await page.goto('/calendar');
+  await expect(page.getByTestId('calendar-ready')).toBeVisible({ timeout: 10_000 });
+  await page.getByText('Dentist appointment', { exact: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Sign in again')).toBeAttached();
+  const update = dialog.getByRole('button', { name: 'Update', exact: true });
+  await expect(update).toBeVisible();
+  expect(
+    await update.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return node === top || node.contains(top);
+    }),
+  ).toBe(true);
+});

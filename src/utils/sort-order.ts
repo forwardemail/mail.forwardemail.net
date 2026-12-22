@@ -10,6 +10,8 @@
  * Kept free of storage and i18n so the db worker can sort with it too.
  */
 
+import { splitAddressString } from './address';
+
 export type SortField =
   | 'date'
   | 'subject'
@@ -127,7 +129,8 @@ const addressText = (value: unknown): string => {
  * or angle brackets, so "Ana <ana@x>" and ana@x sit together.
  */
 const addressKey = (value: unknown): string => {
-  const text = addressText(value).trim();
+  // (one space for many: the pattern below would try each of a long run)
+  const text = addressText(value).replace(/\s+/g, ' ').trim();
   const named = /^\s*"?([^"<]*?)"?\s*<[^>]*>/.exec(text);
   return (named && named[1].trim() ? named[1] : text).replace(/[<>"]/g, '').trim();
 };
@@ -146,8 +149,7 @@ export function addressNames(value: unknown): string {
     if (typeof item.address === 'string') return item.address;
     return typeof item.text === 'string' ? addressNames(item.text) : '';
   }
-  return String(value)
-    .split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)
+  return splitAddressString(String(value))
     .map((part) => addressKey(part))
     .filter(Boolean)
     .join(', ');

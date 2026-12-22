@@ -1,4 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -94,5 +96,80 @@ describe('release screenshot workflow', () => {
     expect(screenshotWorkflow).not.toContain('Forward-Email-screenshots');
     expect(releaseWorkflow).not.toContain('release_tag:');
     expect(existsSync(releaseAssetPublisher)).toBe(false);
+  });
+});
+
+describe('publishing the screenshots to main', () => {
+  const step = screenshotWorkflow.slice(
+    screenshotWorkflow.indexOf('- name: Commit README.md and docs/screenshots to main'),
+    screenshotWorkflow.indexOf('- name: Summarize README screenshot publication'),
+  );
+  const script = step
+    .slice(step.indexOf('run: |\n') + 'run: |\n'.length)
+    .replaceAll(/^ {10}/gm, '');
+
+  // Runs the step in a checkout of `branch`, against a local stand-in for GitHub.
+  const publishFrom = (branch) => {
+    const dir = mkdtempSync(join(tmpdir(), 'screenshots-'));
+    const work = join(dir, 'work');
+    const bare = join(dir, 'origin.git');
+    const env = {
+      PATH: process.env.PATH,
+      HOME: dir,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: `url.${bare}.insteadOf`,
+      GIT_CONFIG_VALUE_0: 'https://x-access-token:token@github.com/example/mail.git',
+      GIT_AUTHOR_NAME: 'Test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'Test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    };
+    const git = (...args) => execFileSync('git', args, { cwd: work, env, encoding: 'utf8' });
+    try {
+      mkdirSync(work);
+      git('init', '-q', '--bare', '-b', 'main', bare);
+      git('init', '-q', '-b', 'main');
+      git('remote', 'add', 'origin', bare);
+      writeFileSync(join(work, 'README.md'), 'old\n');
+      git('add', '.');
+      git('commit', '-qm', 'first');
+      git('push', '-q', 'origin', 'main');
+      if (branch !== 'main') {
+        git('checkout', '-qb', branch);
+        writeFileSync(join(work, 'unmerged.txt'), 'x\n');
+        git('add', '.');
+        git('commit', '-qm', 'unmerged work');
+      }
+      mkdirSync(join(work, 'docs/screenshots'), { recursive: true });
+      writeFileSync(join(work, 'docs/screenshots/a.jpg'), 'a');
+      const { status, stdout, stderr } = spawnSync('bash', ['-c', script], {
+        cwd: work,
+        encoding: 'utf8',
+        env: {
+          ...env,
+          GITHUB_TOKEN: 'token',
+          GITHUB_REPOSITORY: 'example/mail',
+          SCREENSHOT_RUN_URL: 'https://example.com/run/1',
+        },
+      });
+      const main = git('--git-dir', bare, 'log', '--format=%s', 'main').trim().split('\n');
+      return { status, output: stdout + stderr, main };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('adds one commit on top of main', () => {
+    const { status, output, main } = publishFrom('main');
+    expect(status, output).toBe(0);
+    expect(main).toEqual(['docs: refresh release screenshots [skip ci]', 'first']);
+  });
+
+  it('refuses a branch with commits main does not have', () => {
+    const { status, output, main } = publishFrom('my-branch');
+    expect(status).toBe(1);
+    expect(output).toContain('is not on main');
+    expect(main).toEqual(['first']);
   });
 });

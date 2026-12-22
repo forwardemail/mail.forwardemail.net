@@ -567,3 +567,68 @@ describe('search worker sync channel after an account switch', () => {
     expect((res.result.results as Row[]) || []).toEqual([]);
   });
 });
+
+describe('search worker matches past the limit', () => {
+  const at = (n: number) => String(n).padStart(4, '0');
+  const seed = async (account: string, rows: Row[]) => {
+    for (const row of rows) store.messages.set(JSON.stringify([account, row.id]), row);
+    await call('init', { account, includeBody: false });
+    await call('index', { account, messages: rows });
+  };
+  const search = async (account: string, query: string, folder: string | null = null) =>
+    (
+      (await call('search', { account, query, folder, crossFolder: !folder, limit: 200 })).result
+        .results as Row[]
+    ).map((hit) => hit.id);
+
+  it('shows the newest unread messages, not the first ones stored', async () => {
+    const account = 'many@x.test';
+    const rows = Array.from({ length: 300 }, (_, i) => ({
+      ...msg(`m${at(i)}`, 'News'),
+      account,
+      is_unread: true,
+      date: 1_000 + i,
+      dateMs: 1_000 + i,
+    }));
+    for (const row of rows) store.messages.set(JSON.stringify([account, row.id]), row);
+    await call('init', { account, includeBody: false });
+    const ids = await search(account, 'is:unread');
+    expect(ids).toHaveLength(200);
+    expect(ids).toContain('m0299');
+    expect(ids).not.toContain('m0000');
+  });
+
+  it('finds a word in the open folder when another folder has more hits', async () => {
+    const account = 'folders@x.test';
+    await seed(account, [
+      ...Array.from({ length: 250 }, (_, i) => ({
+        ...msg(`a${at(i)}`, 'Report'),
+        account,
+        folder: 'Archive',
+      })),
+      { ...msg('inbox1', 'Report'), account, is_unread: true },
+    ]);
+    expect(await search(account, 'report', 'INBOX')).toEqual(['inbox1']);
+    expect(await search(account, 'report is:unread')).toEqual(['inbox1']);
+  });
+
+  it('reads a folder typed in another case', async () => {
+    const account = 'case@x.test';
+    await seed(account, [
+      { ...msg('x1', 'Trip'), account, folder: 'Archive', is_unread: true },
+      { ...msg('x2', 'Trip'), account, is_unread: true },
+    ]);
+    expect(await search(account, 'in:archive is:unread', 'INBOX')).toEqual(['x1']);
+  });
+
+  it('finds either word with OR and leaves out a word after NOT', async () => {
+    const account = 'boolean@x.test';
+    await seed(account, [
+      { ...msg('b1', 'invoice march'), account },
+      { ...msg('b2', 'receipt april'), account },
+      { ...msg('b3', 'invoice receipt'), account },
+    ]);
+    expect((await search(account, 'invoice OR receipt')).sort()).toEqual(['b1', 'b2', 'b3']);
+    expect(await search(account, 'invoice NOT receipt')).toEqual(['b1']);
+  });
+});

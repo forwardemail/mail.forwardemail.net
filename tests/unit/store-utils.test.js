@@ -1,9 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { writable } from 'svelte/store';
 import {
   shallowArrayEqual,
   shallowObjectEqual,
   createMemoCache,
   memoize,
+  throttledDerived,
 } from '../../src/utils/store-utils.ts';
 
 describe('shallowArrayEqual', () => {
@@ -152,5 +154,24 @@ describe('memoize', () => {
 
     memoized(3); // still cached
     expect(callCount).toBe(1);
+  });
+});
+
+describe('throttledDerived', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('keeps updating within its delay after the clock is set back', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-01T12:00:00Z'));
+    const source = writable(1);
+    const seen = [];
+    const stop = throttledDerived([source], ([n]) => n, 0, 16).subscribe((n) => seen.push(n));
+    expect(seen.at(-1)).toBe(1);
+
+    vi.setSystemTime(new Date('2026-12-01T11:00:00Z'));
+    source.set(2);
+    vi.advanceTimersByTime(16);
+    expect(seen.at(-1)).toBe(2);
+    stop();
   });
 });

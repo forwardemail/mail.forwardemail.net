@@ -80,6 +80,18 @@ describe('<MailtoPrompt />', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument();
   });
 
+  it('says why it failed and stays open', async () => {
+    hoisted.shouldShow.mockReturnValue(true);
+    hoisted.register.mockResolvedValue({ success: false, method: 'error', message: 'Failed' });
+    render(MailtoPrompt, { props: { account: 'me@example.com' } });
+    await vi.advanceTimersByTimeAsync(2000);
+
+    await fireEvent.click(screen.getByRole('button', { name: /set as default/i }));
+    await vi.runAllTimersAsync();
+
+    expect(screen.getByText('Failed')).toBeInTheDocument();
+  });
+
   it('Dismiss marks the prompt shown and hides', async () => {
     hoisted.shouldShow.mockReturnValue(true);
     render(MailtoPrompt, { props: { account: 'me@example.com' } });

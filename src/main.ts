@@ -1165,7 +1165,9 @@ function outboxDataToPrefill(data: Record<string, unknown>): Record<string, unkn
   const fromEmail = /<([^>]+)>/.exec(rawFrom)?.[1] || rawFrom;
   const html = typeof data.html === 'string' ? data.html : '';
   const text = typeof data.text === 'string' ? data.text : '';
+  const raw = typeof data.raw === 'string' ? data.raw : '';
   return {
+    encrypt: /^Content-Type:\s*multipart\/encrypted/im.test(raw) || undefined,
     to: data.to,
     cc: data.cc,
     bcc: data.bcc,
@@ -1187,13 +1189,19 @@ async function reopenComposeFromOutbox(item: {
   draftId?: string | null;
   serverDraftId?: string | null;
   sourceMessageId?: string | null;
+  account: string;
+  heldAt?: number;
 }) {
   const data = item?.emailData;
   if (!data) return;
   // The draft was kept (it goes only once the send is confirmed), so the
   // composer picks it up again. Without its ids the next autosave wrote a
   // second draft and left this one behind.
-  const prefill: Record<string, unknown> = { ...outboxDataToPrefill(data) };
+  const prefill: Record<string, unknown> = {
+    ...outboxDataToPrefill(data),
+    account: item.account,
+    heldAt: item.heldAt,
+  };
   if (item.draftId) prefill.draftId = item.draftId;
   if (item.serverDraftId) prefill.serverDraftId = item.serverDraftId;
   if (item.sourceMessageId) prefill.sourceMessageId = item.sourceMessageId;
@@ -1251,6 +1259,8 @@ function handleUndoSend(result: UndoSendResult) {
           draftId: source?.draftId,
           serverDraftId: source?.serverDraftId,
           sourceMessageId: source?.sourceMessageId,
+          account: outboxAccount,
+          heldAt: pending?.createdAt,
         });
       }
     } catch (err) {
@@ -1696,21 +1706,15 @@ globalThis.addEventListener('fe:compose-attachments-dropped', () => {
 // Compose: Tauri desktop uses separate native windows, web/mobile uses in-app modal
 if (isTauriDesktop) {
   viewModel.mailboxView.composeModal = {
-    open(prefill) {
+    async open(prefill) {
+      // The menu, the tray and mailto: links still reach a locked app, and the
+      // compose window has no lock screen of its own: it opens once unlocked.
+      lockAppIfDue();
+      await _lockScreenPromise;
       openComposeWindow({ action: 'open', prefill });
     },
     close() {},
-    async forward(prefill) {
-      const selectedMessage_ = get(selectedMessage);
-      let rawBody = get(messageBody) || '';
-      rawBody ||= (await mailboxActions.getMessageBodyForReply(selectedMessage_ || prefill)) || '';
-
-      rawBody ||= prefill?.body || '';
-      const cleanBody = mailboxActions.stripQuoteCollapseMarkup(rawBody);
-      const quotedHtml = mailboxActions.buildForwardQuotedBody(
-        selectedMessage_ || { subject: prefill?.subject },
-        cleanBody,
-      );
+    forward(prefill) {
       openComposeWindow({
         action: 'forward',
         prefill: {
@@ -1718,39 +1722,15 @@ if (isTauriDesktop) {
           from: prefill?.from,
           // (the account the message is in, which All inboxes may show from another)
           account: prefill?.account,
-          html: quotedHtml,
+          html: prefill?.html,
           attachments: prefill?.attachments,
         },
       });
     },
     async reply(prefill) {
-      // Build the quoted reply body immediately since the compose window
-      // is a separate Tauri webview and updateReplyBody can't reach it.
-      // Try multiple sources: store → IDB cache → snippet/prefill body.
-      const selected = get(selectedMessage);
-      let rawBody = get(messageBody) || '';
-      // Always try IDB cache if store body looks empty or is just the wrapper
-      if (!rawBody || rawBody.length < 50) {
-        const cached = (await mailboxActions.getMessageBodyForReply(selected || prefill)) || '';
-        if (cached) {
-          rawBody = cached;
-        }
-      }
-
-      rawBody ||= prefill?.body || '';
-      let cleanBody = mailboxActions.stripQuoteCollapseMarkup(rawBody);
-      // Use snippet/textContent as final fallback
-      if (!cleanBody || cleanBody.replaceAll(/<[^>]*>/g, '').trim().length < 5) {
-        const message = selected || prefill;
-        cleanBody = message?.snippet || message?.textContent || cleanBody || '';
-      }
-
-      // prefill.from is the user's own sending address, so the attribution
-      // takes the original sender from quoteFrom instead.
-      const quotedHtml = mailboxActions.buildReplyQuotedBody(
-        { from: prefill?.quoteFrom, date: prefill?.date },
-        cleanBody,
-      );
+      // The compose window is a separate Tauri webview that updateReplyBody
+      // can't reach, so it opens with the quoted message already in place.
+      const html = await prefill?.quotedBody;
       openComposeWindow({
         action: 'reply',
         prefill: {
@@ -1761,7 +1741,7 @@ if (isTauriDesktop) {
           to: prefill?.to,
           cc: prefill?.cc,
           date: prefill?.date,
-          html: quotedHtml,
+          html,
           inReplyTo: prefill?.inReplyTo,
           references: prefill?.references,
           // The compose window reports these back on compose:sent; they are
@@ -1987,15 +1967,15 @@ if (isTauriDesktop) {
         // (the account the message is in, which All inboxes may show from another)
         account: prefill?.account,
         // forwardMessage already built the quoted body with its "Forwarded
-        // message" header; falling straight back to the raw message body would
-        // drop that header and the sending identity along with it.
+        // message" header. The message open in the reader is no stand-in for
+        // it: it has no header, and can be another message.
         html: prefill?.html,
-        body: prefill?.body || get(messageBody),
+        body: prefill?.body,
         attachments: prefill?.attachments,
       });
     },
     reply(prefill) {
-      composeApi.reply({
+      return composeApi.reply({
         subject: prefill?.subject,
         from: prefill?.from,
         // (the account the message is in, which All inboxes may show from another)
@@ -2003,7 +1983,9 @@ if (isTauriDesktop) {
         to: prefill?.to,
         cc: prefill?.cc,
         date: prefill?.date,
-        body: prefill?.body || get(messageBody),
+        // The quote comes through updateReplyBody. The message open in the
+        // reader is no stand-in for it: it can be another message.
+        body: prefill?.body,
         bodyLoading: prefill?.bodyLoading,
         inReplyTo: prefill?.inReplyTo,
         references: prefill?.references,
@@ -2210,13 +2192,11 @@ function initKeyboardShortcuts() {
 
   // Receiving / navigation
   keyboardShortcuts.on('refresh', () => {
-    if (currentRoute() === 'mailbox') {
-      viewModel.mailboxView.loadMessages();
-    }
+    if (currentRoute() === 'mailbox') mailboxApi?.refresh?.();
   });
 
   keyboardShortcuts.on('refresh-all', () => {
-    viewModel.mailboxView.loadMessages();
+    mailboxApi?.refresh?.();
   });
 
   // G then I, T or D: the folder's message list, from any page. The reader
@@ -2316,10 +2296,7 @@ function initKeyboardShortcuts() {
   });
 
   keyboardShortcuts.on('delete-permanent', () => {
-    const message = get(viewModel.mailboxView.selectedMessage);
-    if (message) {
-      viewModel.mailboxView.deleteMessage(message, { permanent: true });
-    }
+    mailboxApi?.deleteSelected?.({ permanent: true });
   });
 
   keyboardShortcuts.on('next-message', () => {
@@ -2682,7 +2659,7 @@ async function showLockScreen(): Promise<void> {
 // The static cover index.html paints on a locked cold start, before any
 // bundle runs. Hidden as soon as the real lock screen mounts, and dropped
 // entirely (with the overlay it sits in) when bootstrap decides no lock is
-// due after all, which happens when the head script's cheap check and the
+// due after all, which happens when that script's cheap check and the
 // real one disagree (a corrupt pref, a session stash that still restores).
 function hideBootLockCover(): void {
   const cover = document.getElementById('app-lock-boot');
@@ -2740,7 +2717,7 @@ async function bootstrap() {
   // redirects replace it whole); it is only queued, and opens once ready.
   consumeNotificationTargetFromUrl();
 
-  // App Lock first. The head script in index.html already painted a static
+  // App Lock first. The script in index.html already painted a static
   // cover; mounting the real lock screen now, before the clear-manifest fetch
   // and database init, means the PIN pad is usable as early as possible. The
   // same promise is awaited further down where the route depends on it.
@@ -3464,9 +3441,9 @@ async function bootstrap() {
         initTauriBridge();
         // Handle Android share intents → open Compose with shared content
         onShareReceived((data: { subject: string; text: string }) => {
-          if (viewModel?.mailboxView?.composeModal?.open) {
-            viewModel.mailboxView.composeModal.open(shareToPrefill(data));
-          }
+          if (!viewModel?.mailboxView?.composeModal?.open) return false;
+          viewModel.mailboxView.composeModal.open(shareToPrefill(data));
+          return true;
         });
       });
       import('./utils/updater-bridge.js').then(({ initAutoUpdater, handleWsNewRelease }) => {

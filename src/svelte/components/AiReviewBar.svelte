@@ -174,6 +174,11 @@
           {$t('common.tryAgain')}
         </Button>
       </div>
+      {#if $ai.cutOff}
+        <p class="text-destructive" role="alert" data-testid="compose-ai-cut-off">
+          {$t('ui.utils.ai.compose.cutOff')}
+        </p>
+      {/if}
       <form
         class="flex flex-wrap items-center gap-2"
         onsubmit={(event) => {

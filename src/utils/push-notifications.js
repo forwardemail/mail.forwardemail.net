@@ -155,6 +155,9 @@ const TOKEN_STORAGE_KEY = 'push_notification_token';
 const TOKEN_PLATFORM_KEY = 'push_notification_platform';
 const REGISTRATIONS_KEY = 'push_registrations';
 const ANDROID_PREFERRED_PROVIDER_KEY = 'push_notification_preferred_provider';
+// Set while the user has this device deregistered, so no automatic sync (boot,
+// resume, sign-in, a rotated subscription) registers it again.
+const PUSH_OFF_KEY = 'push_notifications_off';
 const ANDROID_PROVIDER = (import.meta.env.VITE_ANDROID_PUSH_PROVIDER || 'auto').toLowerCase();
 
 // Legacy key — read during migration, then removed
@@ -1154,8 +1157,8 @@ export async function openNotificationSettings() {
 }
 
 async function initializeAndroidFcmPush() {
-  const { getToken, onNotificationReceived, onTokenRefresh, requestPermission } =
-    await import('tauri-plugin-remote-push-api');
+  const { getToken, requestPermission } = await import('tauri-plugin-remote-push-api');
+  const { addPluginListener } = await import('@tauri-apps/api/core');
 
   const permission = await withTimeout(
     requestPermission(),
@@ -1169,16 +1172,24 @@ async function initializeAndroidFcmPush() {
 
   if (!(await registerNativeToken(getToken, 'android'))) return false;
 
-  const tokenRefreshListener = await onTokenRefresh(async (token) => {
-    await handleTokenRefresh(token, 'android');
-  });
-  // The plugin only includes a `notification` object when the FCM message
-  // carried one (the field that makes backgrounded Android auto-display it).
-  // A data-only message displays nothing on its own, so marking it
-  // displayedBySystem would wrongly suppress the client-drawn visual.
-  const receivedListener = await onNotificationReceived((notification) => {
-    dispatchPushPayload(notification, false, notification?.notification != null);
-  });
+  // The plugin sends events to listeners; the package's onTokenRefresh and
+  // onNotificationReceived call commands it does not have.
+  const tokenRefreshListener = await addPluginListener(
+    'remote-push',
+    'token-received',
+    ({ token }) => {
+      handleTokenRefresh(token, 'android').catch((error) => {
+        console.warn('[push] Android token refresh registration failed:', error);
+      });
+    },
+  );
+  // Firebase hands the app a message only when it did not draw it: data-only,
+  // or received while the app is in the foreground. So the app shows it.
+  const receivedListener = await addPluginListener(
+    'remote-push',
+    'notification-received',
+    (notification) => dispatchPushPayload(notification),
+  );
   // Taps are handled from boot by initPushTapHandling (the tray notification
   // opens the app with the payload on its launch intent).
 
@@ -1483,6 +1494,7 @@ export async function initPushNotifications() {
  */
 export async function syncPushNotifications({ retry = false } = {}) {
   if (isDemoMode() || !Local.get('alias_auth')) return false;
+  if (Local.get(PUSH_OFF_KEY)) return false;
   if (isWebPushPlatform()) {
     // A browser only registers once the user has allowed notifications from
     // Settings; at boot it just keeps an existing registration current.
@@ -1615,6 +1627,7 @@ export async function cleanupPushNotifications() {
   Local.remove(REGISTRATIONS_KEY);
   Local.remove(TOKEN_STORAGE_KEY);
   Local.remove(TOKEN_PLATFORM_KEY);
+  Local.remove(PUSH_OFF_KEY);
   initialized = false;
   activeNativeProvider = null;
   notifyPushStatusChanged();
@@ -1878,6 +1891,7 @@ export function allowBrowserNotifications() {
   const request = requestNotificationPermission();
   return request.then(async (permission) => {
     if (permission === 'granted') {
+      Local.remove(PUSH_OFF_KEY);
       try {
         await syncPushNotifications({ retry: true });
       } catch (error) {
@@ -1900,6 +1914,7 @@ export function registerCurrentDevicePush() {
     const guardCode = getManagementGuardCode(initialStatus);
     if (guardCode) return { ok: false, code: guardCode, status: initialStatus };
 
+    Local.remove(PUSH_OFF_KEY);
     try {
       await syncPushNotifications({ retry: true });
     } catch (error) {
@@ -1929,10 +1944,35 @@ export function deregisterCurrentDevicePush() {
     const initialStatus = await getPushNotificationStatus();
     const guardCode = getManagementGuardCode(initialStatus);
     if (guardCode) return { ok: false, code: guardCode, status: initialStatus };
+    // Nothing could be removed there, and the device would still get pushes.
+    if (!initialStatus.serverReachable) {
+      return { ok: false, code: 'server-unavailable', status: initialStatus };
+    }
 
-    const removed = await removeCurrentPushRegistration(initialStatus);
+    const registrations = getAccountRegistrations();
+    const failed = [];
+    Local.set(PUSH_OFF_KEY, 'true');
+    // Nothing still running or listening may register this device again.
+    if (initializationPromise) await initializationPromise.catch(() => {});
+    stopWatchingForLateApnsToken();
+    await removeNativeListeners();
+    await removeUnifiedPushListeners();
+
+    if (!(await removeCurrentPushRegistration(initialStatus))) failed.push(Local.get('email'));
+    // The device is registered for every signed-in account, not only this one.
+    for (const { email, aliasAuth } of Accounts.getAll() || []) {
+      if (!(await deregisterAccountPush(email, aliasAuth))) failed.push(email);
+    }
+    // What the server may still have stays known, so another try removes it.
+    const kept = failed.filter((email) => registrations[email]);
+    if (kept.length) {
+      setAccountRegistrations({
+        ...getAccountRegistrations(),
+        ...Object.fromEntries(kept.map((email) => [email, registrations[email]])),
+      });
+    }
     const status = await getPushNotificationStatus();
-    const ok = removed && status.serverReachable && !status.currentRegistration;
+    const ok = !failed.length && status.serverReachable && !status.currentRegistration;
     return {
       ok,
       code: ok
@@ -1959,6 +1999,7 @@ export function reregisterCurrentDevicePush() {
       return { ok: false, code: 'deregistration-failed', status };
     }
 
+    Local.remove(PUSH_OFF_KEY);
     try {
       await syncPushNotifications({ retry: true });
     } catch (error) {

@@ -11,6 +11,7 @@
 import type { Editor } from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
 import { htmlToPlainText } from '../sanitize.js';
+import { lineNodes } from './ai-review';
 import { markdownToHtml } from './format';
 
 export type ApplyTarget = 'selection' | 'own' | 'insert';
@@ -32,6 +33,9 @@ export interface EditorSnapshot {
 }
 
 const SIGNATURE_LINE = /^--\s?$/;
+const FORWARD_LINE = /^-{5,} ?Forwarded message ?-{5,}/i;
+// The line the app writes over the quote of a reply, "On <date>, <name> wrote:"
+const REPLY_LINE = /^On (?=.*\p{N}).+, .+ wrote:\s*$/u;
 const ATTRIBUTION_LINE = /(wrote:|^-{5,} ?Forwarded message ?-{5,})/i;
 
 const decodeRaw = (raw: string): string => {
@@ -46,34 +50,16 @@ const decodeRaw = (raw: string): string => {
 
 export function readEditor(editor: Editor): EditorSnapshot {
   const { doc, selection } = editor.state;
-  let boundary = doc.content.size;
+  const boundary = editorOwnEnd(editor);
   let quoted = '';
-  let previous: { offset: number; text: string } | null = null;
-  let found = false;
-  doc.forEach((node, offset) => {
-    if (found) return;
-    const text = node.textContent;
-    const isQuote = node.type.name === 'rawHtmlQuote' || node.type.name === 'blockquote';
-    if (isQuote) {
-      found = true;
-      quoted = node.type.name === 'rawHtmlQuote' ? decodeRaw(node.attrs.raw) : text;
-      // The "On <date>, <sender> wrote:" line belongs to the quote.
-      boundary = previous && ATTRIBUTION_LINE.test(previous.text) ? previous.offset : offset;
-    } else if (
-      node.type.name === 'paragraph' &&
-      SIGNATURE_LINE.test(node.firstChild?.text || '') &&
-      (node.childCount === 1 || node.child(1).type.name === 'hardBreak')
-    ) {
-      found = true;
-      boundary = offset;
-      // (a quote may follow the signature)
-      doc.nodesBetween(offset, doc.content.size, (later) => {
-        if (!quoted && later.type.name === 'rawHtmlQuote') quoted = decodeRaw(later.attrs.raw);
-        return !quoted;
-      });
-    }
-    previous = { offset, text };
+  // (a quote may follow the signature)
+  doc.nodesBetween(boundary, doc.content.size, (node) => {
+    if (quoted) return false;
+    if (node.type.name === 'rawHtmlQuote') quoted = decodeRaw(node.attrs.raw);
+    else if (node.type.name === 'blockquote') quoted = node.textContent;
+    return !quoted;
   });
+  quoted ||= quotedIn(doc.textBetween(boundary, doc.content.size, '\n', '\n').split('\n'));
   const from = Math.min(selection.from, selection.to);
   const to = Math.max(selection.from, selection.to);
   return {
@@ -105,28 +91,33 @@ export function proposalRange(
 
 /**
  * Where the user's own text ends: the position of the signature, the quote
- * or its "wrote:" line, or the end of the document. Reads the top level
- * only and decodes nothing, so it is cheap enough to run on every change.
+ * with its "wrote:" line, or the end of the document. The user can write
+ * "wrote:" too, so the line only counts right over a quote (or a quote's lines
+ * as text, which start with ">"). Reads the top level only and decodes
+ * nothing, so it is cheap enough to run on every change.
  */
 export function editorOwnEnd(editor: Editor): number {
   const { doc } = editor.state;
   let end = doc.content.size;
   let found = false;
+  let attribution = -1;
   doc.forEach((node, offset) => {
     if (found) return;
     const name = node.type.name;
-    const isQuote = name === 'rawHtmlQuote' || name === 'blockquote';
+    const text = node.textContent;
+    const isQuote =
+      name === 'rawHtmlQuote' ||
+      name === 'blockquote' ||
+      (name === 'paragraph' && attribution !== -1 && text.startsWith('>'));
     const isSignature =
       name === 'paragraph' &&
       SIGNATURE_LINE.test(node.firstChild?.text || '') &&
       (node.childCount === 1 || node.child(1).type.name === 'hardBreak');
-    if (
-      isQuote ||
-      isSignature ||
-      (name === 'paragraph' && ATTRIBUTION_LINE.test(node.textContent))
-    ) {
+    if (isQuote || isSignature || (name === 'paragraph' && FORWARD_LINE.test(text))) {
       found = true;
-      end = offset;
+      end = isQuote && attribution !== -1 ? attribution : offset;
+    } else if (text.trim() || name !== 'paragraph') {
+      attribution = name === 'paragraph' && ATTRIBUTION_LINE.test(text) ? offset : -1;
     }
   });
   return end;
@@ -144,11 +135,10 @@ export function insertIntoEditor(editor: Editor, text: string): boolean {
   const at = Math.min(editor.state.selection.to, editorOwnEnd(editor));
   const parent = editor.state.doc.resolve(at).parent;
   // One paragraph into a line that holds text already: part of that line.
-  const single = !/<\/p>[^]*<p>/.test(html) && /^<p>[^]*<\/p>$/.test(html);
-  const inline = single && parent.isTextblock && parent.content.size > 0;
+  const inline = parent.isTextblock && parent.content.size > 0;
   // (after a word, a space first)
   const before = inline ? editor.state.doc.textBetween(Math.max(0, at - 1), at) : '';
-  const lead = before && !/\s/.test(before) ? ' ' : '';
+  const line = inline ? lineNodes(editor, html, before && !/\s/.test(before) ? ' ' : '') : null;
   return (
     editor
       .chain()
@@ -158,7 +148,7 @@ export function insertIntoEditor(editor: Editor, text: string): boolean {
         closeHistory(tr);
         return true;
       })
-      .insertContentAt(at, inline ? `${lead}${html.slice(3, -4)}` : html)
+      .insertContentAt(at, line ?? html)
       .run()
   );
 }
@@ -176,10 +166,33 @@ export function editorOwnTextEmpty(editor: Editor): boolean {
   return !picture;
 }
 
+/**
+ * Whether the quote starts at this line: at a ">", at the "wrote:" line over
+ * it, or at the app's own such line (a reopened draft's quote has no ">").
+ */
+function quoteStartsAt(lines: string[], index: number): boolean {
+  const line = lines[index];
+  if (line.startsWith('>') || FORWARD_LINE.test(line) || REPLY_LINE.test(line)) return true;
+  if (!/wrote:\s*$/i.test(line)) return false;
+  const next = lines.slice(index + 1).find((later) => later.trim());
+  return next === undefined || next.startsWith('>');
+}
+
+/** The quote in these lines, without its ">" marks. */
+function quotedIn(lines: string[]): string {
+  const start = lines.findIndex((_, at) => quoteStartsAt(lines, at));
+  if (start === -1) return '';
+  return lines
+    .slice(start)
+    .map((line) => line.replace(/^>+ ?/, ''))
+    .join('\n')
+    .trim();
+}
+
 export function textareaOwnTextEmpty(element: HTMLTextAreaElement): boolean {
-  for (const line of element.value.split('\n')) {
-    if (SIGNATURE_LINE.test(line) || line.startsWith('>') || ATTRIBUTION_LINE.test(line))
-      return true;
+  const lines = element.value.split('\n');
+  for (const [i, line] of lines.entries()) {
+    if (SIGNATURE_LINE.test(line) || quoteStartsAt(lines, i)) return true;
     if (line.trim()) return false;
   }
   return true;
@@ -196,19 +209,10 @@ export function readTextarea(element: HTMLTextAreaElement): EditorSnapshot {
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     const isSignature = SIGNATURE_LINE.test(line);
-    const isQuote = line.startsWith('>') || ATTRIBUTION_LINE.test(line);
+    const isQuote = quoteStartsAt(lines, i);
     if (isSignature || isQuote) {
       boundary = offset;
-      const rest = lines.slice(i);
-      const start = rest.findIndex((l) => l.startsWith('>') || ATTRIBUTION_LINE.test(l));
-      quoted =
-        start === -1
-          ? ''
-          : rest
-              .slice(start)
-              .map((l) => l.replace(/^>+ ?/, ''))
-              .join('\n')
-              .trim();
+      quoted = quotedIn(lines.slice(i));
       break;
     }
     offset += line.length + 1;

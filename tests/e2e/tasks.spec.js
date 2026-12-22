@@ -209,6 +209,11 @@ test.describe('Tasks page', () => {
     expect(last.body.ical).toContain('X-EXAMPLE-SORT:7');
 
     await page.getByTestId('task-delete').click();
+    // Asked first: nothing is deleted until the answer.
+    const confirm = page.getByTestId('task-delete-confirm');
+    await expect(confirm).toBeVisible();
+    expect(server.writes.some((w) => w.method === 'DELETE')).toBe(false);
+    await confirm.click();
     await expect(row(page, 'Pay the venue deposit')).toHaveCount(0);
     await expect
       .poll(() => server.writes.some((w) => w.method === 'DELETE' && w.id === 'task-invoice'))
@@ -304,8 +309,13 @@ test.describe('Add to tasks from an email', () => {
     await openAddToTask(page);
     const popover = page.getByTestId('add-task-popover');
     await expect(popover.getByTestId('add-task-hint')).toContainText('by end of day');
-    await expect(popover.locator('[data-testid="add-task-due"][aria-checked="true"]')).toHaveText(
-      'Today',
+    // The day the email was sent, two hours ago.
+    const sent = new Date(Date.now() - 7200 * 1000);
+    await expect(
+      popover.locator('[data-testid="add-task-due"][aria-checked="true"]'),
+    ).toHaveAttribute(
+      'data-due',
+      `${sent.getFullYear()}-${pad(sent.getMonth() + 1)}-${pad(sent.getDate())}`,
     );
     await page.keyboard.press('Escape');
     await expect(popover).toHaveCount(0);

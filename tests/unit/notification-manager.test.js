@@ -127,6 +127,44 @@ describe('notification-manager calendar labels', () => {
     expect(call.body).toContain('Buy groceries');
   });
 
+  it('announces each change to an event, and a replay of one only once', async () => {
+    const change = (timestamp) => ({
+      timestamp,
+      calendarEvent: { id: 'evt-moved', summary: 'Team Meeting' },
+    });
+    wsClient.emit('calendarEventUpdated', change(1_790_000_000_000));
+    wsClient.emit('calendarEventUpdated', change(1_790_000_000_000));
+    wsClient.emit('calendarEventUpdated', change(1_790_086_400_000));
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it('announces a change only while the user is not in the app', async () => {
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const change = (timestamp) => {
+      const events = {
+        calendarEventUpdated: { calendarEvent: { id: 'evt-own', summary: 'Team Meeting' } },
+        contactUpdated: { contact: { id: 'own', full_name: 'Sam' } },
+        mailboxRenamed: { oldPath: 'Old', newPath: 'Own' },
+      };
+      for (const [name, data] of Object.entries(events)) {
+        const notification_id = `${name}-${timestamp}`;
+        wsClient.emit(name, { ...data, timestamp, notification_id });
+      }
+    };
+    change(1_790_000_000_000);
+    change(1_790_000_060_000);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(notify).not.toHaveBeenCalled();
+
+    focus.mockReturnValue(false);
+    change(1_790_000_120_000);
+    change(1_790_000_180_000);
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(6));
+    focus.mockRestore();
+  });
+
   it('shows "Calendar Event Created" for VEVENT componentType', async () => {
     wsClient.emit('calendarEventCreated', {
       id: 'evt-001',

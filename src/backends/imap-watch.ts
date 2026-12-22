@@ -47,7 +47,10 @@ const ARRIVAL_SLACK_MS = 10 * 60 * 1000;
 type Announce = (data: Record<string, unknown>, opts: { otherAccount: boolean }) => unknown;
 
 interface Seen {
-  /** The folder's UIDVALIDITY, from the message ids. A new one restarts the count. */
+  /**
+   * The folder's UIDVALIDITY, from the message ids. A new one restarts the
+   * count. Empty when the inbox was: there was no message to read it from.
+   */
   uidValidity: string;
   uid: number;
 }
@@ -73,9 +76,10 @@ const key = (account: string) => account.toLowerCase();
 /** `imap-<uidvalidity>-<uid>-<folder>` */
 const validityOf = (row: ServerRecord): string => String(row?.id ?? '').split('-')[1] || '';
 
-async function newest(account: string): Promise<ServerRecord[]> {
+/** Null when the server cannot be asked now. */
+async function newest(account: string): Promise<ServerRecord[] | null> {
   const backend = getMailBackend(account);
-  if (!(backend instanceof ImapBackend) || !backend.isReady()) return [];
+  if (!(backend instanceof ImapBackend) || !backend.isReady()) return null;
   const page = await backend.listMessages({ folder: 'INBOX', page: 1, limit: NEWEST });
   return page.rows || [];
 }
@@ -87,12 +91,17 @@ async function newest(account: string): Promise<ServerRecord[]> {
  */
 async function check(account: string): Promise<void> {
   const rows = await newest(account);
-  if (!rows.length) return;
+  if (!rows) return;
+  if (!rows.length) {
+    // Whatever comes into an empty inbox is new.
+    if (!seen.has(key(account))) seen.set(key(account), { uidValidity: '', uid: 0 });
+    return;
+  }
   const uidValidity = validityOf(rows[0]);
   const top = Math.max(...rows.map((row) => Number(row.uid) || 0));
   const before = seen.get(key(account));
   seen.set(key(account), { uidValidity, uid: top });
-  if (!before || before.uidValidity !== uidValidity) return;
+  if (!before || (before.uidValidity && before.uidValidity !== uidValidity)) return;
   const fresh = rows
     .filter((row) => (Number(row.uid) || 0) > before.uid)
     .sort((a, b) => Number(a.uid) - Number(b.uid));

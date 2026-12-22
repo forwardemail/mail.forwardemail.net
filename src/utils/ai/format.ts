@@ -34,6 +34,9 @@ function inline(escaped: string): string {
 const FENCE = /^\s{0,3}(```|~~~)/;
 // A line that is one short word and nothing else: no list marker, no table.
 const LONE_WORD = /^\s*(?![-*+>#|]\s*$)[^\s|]{1,24}\s*$/;
+// Written without spaces between words, so a whole sentence looks like one.
+const UNSPACED =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 const NOISE_RUN = 6;
 
 /**
@@ -71,7 +74,7 @@ export function tidyModelText(text: string): string {
     else if (!line.trim()) {
       if (run.length) held.push('');
       else out.push(line);
-    } else if (LONE_WORD.test(line) && !NUMBERED_MARK.test(line)) {
+    } else if (LONE_WORD.test(line) && !NUMBERED_MARK.test(line) && !UNSPACED.test(line)) {
       run.push(line.trim());
       held.push(line);
     } else {

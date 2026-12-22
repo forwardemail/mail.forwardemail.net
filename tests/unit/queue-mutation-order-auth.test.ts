@@ -27,6 +27,7 @@ vi.mock('../../src/utils/db', () => ({
 }));
 vi.mock('../../src/utils/storage', () => ({
   Local: { get: (key: string) => (key === 'email' ? h.active : null) },
+  Accounts: { getAll: () => [{ email: 'me@example.com' }, { email: 'other@example.com' }] },
 }));
 vi.mock('../../src/utils/remote', () => ({
   Remote: { request: (...args: unknown[]) => h.request(...args) },

@@ -413,6 +413,94 @@ describe('an account with more than one address book', () => {
   });
 });
 
+describe('address books that change on another device', () => {
+  const TEAM = '/dav/card/ada/team/';
+  beforeEach(() => {
+    server.write(`${TEAM}grace.vcf`, vcard('grace', 'Grace Hopper', 'grace@example.org'));
+  });
+
+  it('shows one added there, and drops one removed there with its saved copy', async () => {
+    const backend = contactsBackendFor(ADA)!;
+    expect(names(await backend.listContacts())).toEqual(['Bob Stone', 'Renée Dürr']);
+
+    server.books.push({ href: TEAM, name: 'Team' });
+    expect(names(await backend.listContacts())).toContain('Grace Hopper');
+    expect([...saved.keys()].filter((key) => key.endsWith(TEAM))).toHaveLength(1);
+
+    server.books.pop();
+    expect(names(await backend.listContacts())).toEqual(['Bob Stone', 'Renée Dürr']);
+    expect([...saved.keys()].filter((key) => key.endsWith(TEAM))).toEqual([]);
+  });
+
+  it('still shows the others when one is gone by the time it is read', async () => {
+    server.books.unshift({ href: TEAM, name: 'Team' });
+    const backend = contactsBackendFor(ADA)!;
+    await backend.listContacts();
+    setMailEngineForTests(async (cmd, args = {}) => {
+      if (cmd === 'dav_changes' && args.href === TEAM) {
+        throw { kind: 'missing', message: 'That item is no longer on the server' };
+      }
+      return server.invoke(cmd, args);
+    });
+    expect(names(await backend.listContacts())).toEqual(['Bob Stone', 'Renée Dürr']);
+  });
+
+  it('still fails when the server cannot be reached', async () => {
+    const backend = contactsBackendFor(ADA)!;
+    await backend.listContacts();
+    setMailEngineForTests(async (cmd, args = {}) => {
+      if (cmd === 'dav_changes') throw { kind: 'network', message: 'offline' };
+      return server.invoke(cmd, args);
+    });
+    await expect(backend.listContacts()).rejects.toMatchObject({ kind: 'network' });
+  });
+});
+
+describe('a card the server cannot give just now', () => {
+  /** The server lists the card but answers `status` for it, once. */
+  const failOnce = (href: string, status: number) => {
+    let failed = false;
+    setMailEngineForTests(async (cmd, args = {}) => {
+      const answer = await server.invoke(cmd, args);
+      if (cmd !== 'dav_get' || failed) return answer;
+      failed = true;
+      return (answer as Array<{ href: string }>).map((item) =>
+        item.href === href ? { href, etag: null, data: null, status } : item,
+      );
+    });
+  };
+
+  it('is kept as it was, and asked for again on the next sync', async () => {
+    const backend = contactsBackendFor(ADA)!;
+    await backend.listContacts();
+    server.write(`${BOOK}bob.vcf`, vcard('bob', 'Robert Stone', 'bob@example.com'));
+    failOnce(`${BOOK}bob.vcf`, 503);
+
+    expect(names(await backend.listContacts())).toEqual(['Bob Stone', 'Renée Dürr']);
+    // Also after a restart.
+    resetContactsBackend(ADA);
+    expect(names(await contactsBackendFor(ADA)!.listContacts())).toEqual([
+      'Renée Dürr',
+      'Robert Stone',
+    ]);
+  });
+
+  it('is found on the next sync when it was never read before', async () => {
+    const backend = contactsBackendFor(ADA)!;
+    failOnce(`${BOOK}bob.vcf`, 500);
+    expect(names(await backend.listContacts())).toEqual(['Renée Dürr']);
+    expect(names(await backend.listContacts())).toEqual(['Bob Stone', 'Renée Dürr']);
+  });
+
+  it('is dropped when the server says it is gone', async () => {
+    const backend = contactsBackendFor(ADA)!;
+    await backend.listContacts();
+    server.write(`${BOOK}bob.vcf`, vcard('bob', 'Robert Stone', 'bob@example.com'));
+    failOnce(`${BOOK}bob.vcf`, 404);
+    expect(names(await backend.listContacts())).toEqual(['Renée Dürr']);
+  });
+});
+
 describe('reading vCard text', () => {
   it('reads a vCard 4 card with mailto and tel URIs', () => {
     const v4 = [

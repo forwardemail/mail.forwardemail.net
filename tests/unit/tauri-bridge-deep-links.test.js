@@ -63,6 +63,37 @@ describe('tauri-bridge deep links', () => {
     expect(opened).toEqual(['mailto:alice@example.com']);
   });
 
+  it('keeps a long mailto link whole', async () => {
+    await loadPage();
+    const link = `mailto:alice@example.com?body=${'%C3%A9'.repeat(1000)}`;
+    osOpens(link);
+    await settle();
+    expect(opened).toEqual([link]);
+  });
+
+  it('takes a share once the page can open it, and asks for it again until then', async () => {
+    vi.resetModules();
+    const { onShareReceived } = await import('../../src/utils/tauri-bridge.js');
+    // MainActivity repeats the event until it is cancelled.
+    const offer = () =>
+      !window.dispatchEvent(
+        new CustomEvent('app:share-received', {
+          detail: { subject: 'Hi', text: 'hello' },
+          cancelable: true,
+        }),
+      );
+    expect(offer()).toBe(false);
+
+    let ready = false;
+    const handler = vi.fn(() => ready);
+    const stop = onShareReceived(handler);
+    expect(offer()).toBe(false);
+    ready = true;
+    expect(offer()).toBe(true);
+    expect(handler).toHaveBeenLastCalledWith({ subject: 'Hi', text: 'hello' });
+    stop();
+  });
+
   it('opens a link from before the listener once, alongside a live one', async () => {
     // Cold start: the OS hands over the link before the page listens.
     osOpens('mailto:bob@example.com');

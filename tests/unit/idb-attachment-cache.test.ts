@@ -84,6 +84,20 @@ describe('attachment blob cache', () => {
     );
   });
 
+  it('keeps messages of two accounts with the same id apart', async () => {
+    const bobs = { filename: 'invoice.pdf', partId: '2', account: 'bob@example.com' };
+    await cacheAttachmentBlob('INBOX:5', { ...bobs, account: undefined }, toDataUrl(bytesOf(9, 1)));
+    expect(await getCachedAttachmentBlob('INBOX:5', bobs)).toBeNull();
+
+    const own = toDataUrl(bytesOf(9, 2));
+    await cacheAttachmentBlob('INBOX:5', bobs, own);
+    expect(await getCachedAttachmentBlob('INBOX:5', bobs)).toBe(own);
+    expect((await manifest()).entries.map((e) => e.account)).toEqual([
+      'alice@example.com',
+      'bob@example.com',
+    ]);
+  });
+
   it('counts the decoded size even when the server reported none', async () => {
     const dataUrl = toDataUrl(bytesOf(1234, 7));
     await cacheAttachmentBlob('msg-2', 'report.pdf', dataUrl, 0);

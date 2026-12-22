@@ -1,8 +1,11 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { writable } from 'svelte/store';
 
 vi.mock('../../src/utils/remote.js', () => ({ Remote: { request: vi.fn() } }));
 vi.mock('../../src/utils/storage.js', () => ({ Local: { get: vi.fn(() => null) } }));
+vi.mock('../../src/utils/auth', () => ({
+  getAuthHeaderForAccount: (email) => (email === 'signed-out@example.com' ? '' : `Basic ${email}`),
+}));
 vi.mock('../../src/utils/db', () => ({ db: { folders: { where: vi.fn() } } }));
 vi.mock('../../src/stores/folderStore.ts', () => ({ folders: writable([]) }));
 vi.mock('../../src/utils/logger.ts', () => ({ warn: vi.fn() }));
@@ -10,7 +13,13 @@ vi.mock('../../src/utils/sent-folder.js', () => ({
   resolveSentFolder: vi.fn(() => 'RESOLVED_FALLBACK'),
 }));
 
-import { buildSentCopyPayload, buildOptimisticSentSource } from '../../src/utils/sent-copy.js';
+import {
+  buildSentCopyPayload,
+  buildOptimisticSentSource,
+  saveSentCopy,
+} from '../../src/utils/sent-copy.js';
+import { Local } from '../../src/utils/storage.js';
+import { Remote } from '../../src/utils/remote.js';
 import { resolveSentFolder } from '../../src/utils/sent-folder.js';
 
 describe('buildSentCopyPayload', () => {
@@ -72,6 +81,34 @@ describe('buildSentCopyPayload', () => {
     const payload = buildSentCopyPayload(baseEmail, 'me@example.com', null, 'Sent');
     expect(payload.attachments).toEqual([]);
     expect(payload.has_attachment).toBe(false);
+  });
+});
+
+describe('saveSentCopy', () => {
+  const email = { from: 'a@example.com', to: ['you@example.com'], subject: 'Hi', text: 'Body' };
+
+  beforeEach(() => {
+    Local.get.mockImplementation((key) => (key === 'email' ? 'b@example.com' : null));
+    Remote.request.mockReset().mockResolvedValue({ id: '1' });
+  });
+  afterEach(() => Local.get.mockImplementation(() => null));
+
+  it("files another account's copy with that account's login", async () => {
+    await saveSentCopy(email, 'a@example.com', [], 'Sent');
+    expect(Remote.request.mock.calls[0][2]).toMatchObject({ authHeader: 'Basic a@example.com' });
+  });
+
+  it('files nothing when that account is signed out, rather than in the one on screen', async () => {
+    await expect(saveSentCopy(email, 'signed-out@example.com', [], 'Sent')).rejects.toThrow();
+    expect(Remote.request).not.toHaveBeenCalled();
+  });
+
+  it('uses the session for the account on screen', async () => {
+    await saveSentCopy(email, 'b@example.com', [], 'Sent');
+    await saveSentCopy(email, null, [], 'Sent');
+    for (const [, , options] of Remote.request.mock.calls) {
+      expect(options).not.toHaveProperty('authHeader');
+    }
   });
 });
 

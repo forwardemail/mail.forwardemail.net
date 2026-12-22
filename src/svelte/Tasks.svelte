@@ -22,7 +22,7 @@
     tasksState,
   } from '../stores/tasksStore';
   import { bucketOf, dayOf, dueLabel, parseQuickTask } from '../utils/tasks/task-dates';
-  import type { TaskItem, TaskPriority } from '../utils/tasks/task-model';
+  import { taskKey, type TaskItem, type TaskPriority } from '../utils/tasks/task-model';
   import {
     countViews,
     groupTasks,
@@ -71,7 +71,7 @@
   let query = $state('');
   let quick = $state('');
   let quickInput = $state<HTMLInputElement | null>(null);
-  let selectedId = $state('');
+  let selectedKey = $state('');
   let newListName = $state('');
   let addingList = $state(false);
   let now = $state(new Date());
@@ -106,7 +106,9 @@
       : $t(`ui.tasksPage.views.${view}`),
   );
 
-  const selected = $derived($tasksState.tasks.find((task) => task.id === selectedId) || null);
+  const selected = $derived(
+    $tasksState.tasks.find((task) => taskKey(task) === selectedKey) || null,
+  );
 
   const parsed = $derived(parseQuickTask(quick, now));
 
@@ -149,7 +151,7 @@
     const account = $currentAccount;
     if (account === lastAccount) return;
     lastAccount = account;
-    selectedId = '';
+    selectedKey = '';
     if (view.startsWith('list:')) view = 'today';
   });
 
@@ -187,7 +189,7 @@
 
   async function toggle(task: TaskItem) {
     try {
-      await setTaskDone(task.id, !task.done);
+      await setTaskDone(task.id, !task.done, task.calendarId);
     } catch (err) {
       report(err);
     }
@@ -216,8 +218,10 @@
   async function onKey(event: KeyboardEvent) {
     const root = document.querySelector('#tasks-root') as HTMLElement | null;
     if (!root || root.style.display === 'none') return;
-    if (event.key === 'Escape' && selectedId && !isTyping(event.target)) {
-      selectedId = '';
+    // (a dialog that Escape closes takes the key)
+    if (event.defaultPrevented) return;
+    if (event.key === 'Escape' && selectedKey && !isTyping(event.target)) {
+      selectedKey = '';
       return;
     }
     if (isTyping(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -451,11 +455,11 @@
                 <span class="font-normal">{group.tasks.length}</span>
               </h3>
               <ul class="flex flex-col">
-                {#each group.tasks as task (task.id)}
+                {#each group.tasks as task (taskKey(task))}
                   {@const list = listById.get(task.calendarId)}
                   <li
                     class="fe-task-row group"
-                    class:is-selected={task.id === selectedId}
+                    class:is-selected={taskKey(task) === selectedKey}
                     class:is-done={task.done}
                     data-testid="task-row"
                     data-task-id={task.id}
@@ -480,7 +484,7 @@
                     <button
                       type="button"
                       class="flex min-w-0 flex-1 flex-col items-start text-left"
-                      onclick={() => (selectedId = task.id)}
+                      onclick={() => (selectedKey = taskKey(task))}
                     >
                       <span class="w-full truncate text-sm" data-testid="task-title">
                         {task.title}
@@ -547,8 +551,10 @@
           {lists}
           {navigate}
           {toasts}
-          onClose={() => (selectedId = '')}
-          onMoved={(id) => (selectedId = id)}
+          onClose={() => (selectedKey = '')}
+          onMoved={(from, to) => {
+            if (selectedKey === from) selectedKey = to;
+          }}
         />
       </aside>
     {/if}

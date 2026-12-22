@@ -8,6 +8,7 @@
  * known operators, valid dates, no more than a few words, so the search box
  * always shows the user exactly what was searched.
  */
+import { localDateOf } from '../ical-datetime';
 import { AiError, aiText, chat, type AiEndpoint, type AiRequestOptions } from './client';
 import { systemMessage } from './prompts';
 
@@ -80,7 +81,7 @@ export async function questionToSearch(
       systemMessage(RULES, systemPrompt),
       {
         role: 'user',
-        content: `Today is ${today.toISOString().slice(0, 10)}.\nQuestion: ${String(question).slice(0, 500)}`,
+        content: `Today is ${localDateOf(today)}.\nQuestion: ${String(question).slice(0, 500)}`,
       },
     ],
     request,

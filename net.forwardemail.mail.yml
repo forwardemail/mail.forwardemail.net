@@ -15,6 +15,8 @@ finish-args:
   - --device=dri
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.freedesktop.portal.Desktop
+  # The device key that seals saved passwords and keys is in the keyring.
+  - --talk-name=org.freedesktop.secrets
   - --filesystem=xdg-download:rw
   - --filesystem=xdg-documents:rw
 

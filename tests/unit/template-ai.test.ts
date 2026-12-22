@@ -45,4 +45,10 @@ describe('suggested blanks', () => {
       { text: 'March 3', name: 'date' },
     ]);
   });
+
+  it('leaves the words of a blank alone', () => {
+    const answer =
+      '{"blanks":[{"text":"@first_name","name":"first name"},{"text":"day","name":"weekday"}]}';
+    expect(parseSuggestions(answer, 'Hi ⟦@first_name⟧ see you ⟦day⟧')).toEqual([]);
+  });
 });

@@ -250,7 +250,9 @@
       >
         <span class="fe-account-rail-storage-line">
           <span>{$t('sidebar.storage')}</span>
-          <span>{storage.used} of {storage.total}</span>
+          <span>
+            {$t('ui.settings.storage.usedOfTotal', { used: storage.used, total: storage.total })}
+          </span>
         </span>
         <span
           class="fe-account-rail-storage-bar"
@@ -273,7 +275,7 @@
           onclick={() => choose(onCurrent)}
         >
           <Inbox class="h-4 w-4" />
-          <span>Inbox</span>
+          <span>{$t('nav.inbox')}</span>
         </button>
       {/if}
       <button type="button" role="menuitem" onclick={() => choose(onProfile)}>

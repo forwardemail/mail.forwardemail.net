@@ -337,8 +337,8 @@ describe('notification-manager multi-account store scoping', () => {
 
   it('preserves address and parsed-header fields supplied by the WebSocket payload', async () => {
     const nodemailer = {
-      from: { value: [{ name: 'Shaun Warman', address: 'shaunw.dev@gmail.com' }] },
-      to: { value: [{ address: 'shaun@warman.life' }] },
+      from: { value: [{ name: 'Jane Doe', address: 'jane@example.com' }] },
+      to: { value: [{ address: 'me@example.org' }] },
     };
     wsClient.emit(
       'newMessage',
@@ -346,7 +346,7 @@ describe('notification-manager multi-account store scoping', () => {
         account: 'a@example.com',
         uid: 104,
         message: {
-          to: 'shaun@warman.life',
+          to: 'me@example.org',
           cc: 'team@example.com',
           replyTo: 'replies@example.com',
           nodemailer,
@@ -362,7 +362,7 @@ describe('notification-manager multi-account store scoping', () => {
       expect.objectContaining({
         from: 'Sender <sender@other.com>',
         subject: 'Subject 104',
-        to: 'shaun@warman.life',
+        to: 'me@example.org',
         cc: 'team@example.com',
         replyTo: 'replies@example.com',
         nodemailer,

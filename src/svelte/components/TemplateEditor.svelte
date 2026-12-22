@@ -24,6 +24,7 @@
   import Link2 from '@lucide/svelte/icons/link-2';
   import Plus from '@lucide/svelte/icons/plus';
   import Sparkles from '@lucide/svelte/icons/sparkles';
+  import LinkDialog from './LinkDialog.svelte';
   import { i18n, t } from '../../utils/i18n';
   import { FontSize, TextDirection } from '../../utils/compose-format';
   import { htmlToPlainText } from '../../utils/sanitize.js';
@@ -38,7 +39,7 @@
     type MailTemplate,
   } from '../../utils/templates';
   import { cleanTemplateHtml } from '../../utils/template-html';
-  import { TemplateBlanks } from '../../utils/template-blanks';
+  import { findBlanks, TemplateBlanks } from '../../utils/template-blanks';
   import { listTemplates, saveTemplate } from '../../stores/templatesStore';
   import { isAiAbort } from '../../utils/ai/client';
   import {
@@ -97,7 +98,8 @@
     editor = new Editor({
       element: editorEl!,
       extensions: [
-        StarterKit,
+        // (a quote would end the user's own text, and the blanks with it)
+        StarterKit.configure({ blockquote: false }),
         Link.configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
         Underline,
         TextStyle,
@@ -156,16 +158,9 @@
     editor.view.focus();
   };
 
+  let linkDialog = $state<LinkDialog | null>(null);
   const link = () => {
-    if (!editor) return;
-    const url = window.prompt(
-      i18n.t('ui.account.signature.linkUrl'),
-      editor.getAttributes('link')?.href || '',
-    );
-    if (url === null) return;
-    const chain = editor.chain().focus().extendMarkRange('link');
-    if (!url.trim()) chain.unsetLink().run();
-    else chain.setLink({ href: /^[a-z][\w+.-]*:/i.test(url) ? url : `https://${url}` }).run();
+    if (editor) linkDialog?.ask(editor);
   };
 
   const value = (): MailTemplate => ({
@@ -250,6 +245,7 @@
     if (!editor || !suggestions) return;
     const chosen = suggestions.filter((item) => item.on && cleanBlankName(item.name));
     const { tr, doc } = editor.state;
+    const existing = findBlanks(doc);
     const places: { from: number; to: number; token: string }[] = [];
     doc.descendants((node, pos) => {
       if (!node.isTextblock) return true;
@@ -258,7 +254,8 @@
         for (let i = text.indexOf(item.text); i !== -1; i = text.indexOf(item.text, i + 1)) {
           const from = pos + 1 + i;
           const to = from + item.text.length;
-          if (places.some((place) => from < place.to && to > place.from)) continue;
+          if ([...existing, ...places].some((place) => from < place.to && to > place.from))
+            continue;
           places.push({ from, to, token: blankToken(cleanBlankName(item.name)) });
         }
       }
@@ -468,3 +465,5 @@
     {/if}
   </div>
 </div>
+
+<LinkDialog bind:this={linkDialog} />

@@ -111,22 +111,24 @@
   let selectedContact = $state<Contact | null>(null);
   let draft = $state<Contact | null>(null);
 
+  const EDITABLE_FIELDS = [
+    'name',
+    'email',
+    'phone',
+    'notes',
+    'company',
+    'jobTitle',
+    'timezone',
+    'website',
+    'birthday',
+    'photo',
+    'address',
+  ] as const;
+
   // Detect if draft has unsaved changes compared to selectedContact
   const hasChanges = $derived.by(() => {
     if (!draft || !selectedContact) return false;
-    return (
-      draft.name !== selectedContact.name ||
-      draft.email !== selectedContact.email ||
-      draft.phone !== selectedContact.phone ||
-      draft.notes !== selectedContact.notes ||
-      draft.company !== selectedContact.company ||
-      draft.jobTitle !== selectedContact.jobTitle ||
-      draft.timezone !== selectedContact.timezone ||
-      draft.website !== selectedContact.website ||
-      draft.birthday !== selectedContact.birthday ||
-      draft.photo !== selectedContact.photo ||
-      draft.address !== selectedContact.address
-    );
+    return EDITABLE_FIELDS.some((field) => draft![field] !== selectedContact![field]);
   });
   let loading = $state(false);
   let error = $state('');
@@ -163,6 +165,7 @@
   let vcardImportInput = $state<HTMLInputElement | undefined>(undefined);
   let lastAccount = Local.get('email') || '';
   let loadRequestId = 0;
+  let accountSwitches = 0;
   const activeEmail = $derived($currentAccount || Local.get('email') || '');
 
   /**
@@ -350,14 +353,16 @@
 
     return emails;
   };
-  const exportVCard = (contact: Contact | null) => {
+  const exportVCard = async (contact: Contact | null) => {
     if (!contact) return;
     // Use the original server content for export when available to preserve
     // all properties the UI doesn't edit (extra phones, addresses, labels, etc.).
     const vcardContent = contact._originalContent || generateVCard(contact);
-    const filename = (contact.name || contact.email || 'contact').replace(/[^a-z0-9]/gi, '_');
-    downloadFile(vcardContent, `${filename}.vcf`, 'text/vcard;charset=utf-8');
-    toasts?.show?.(i18n.t('ui.contacts.vcardExported'), 'success');
+    const filename = `${(contact.name || contact.email || 'contact').replace(/[^a-z0-9]/gi, '_')}.vcf`;
+    const saved = await downloadFile(vcardContent, filename, 'text/vcard;charset=utf-8');
+    if (saved) toasts?.show?.(i18n.t('ui.contacts.vcardExported'), 'success');
+    else if (saved === false)
+      toasts?.show?.(i18n.t('ui.messages.mailService.saveFailed', { filename }), 'error');
   };
 
   const importVCard = async (eventOrFiles: Event | File[]) => {
@@ -379,6 +384,9 @@
     }
 
     try {
+      // The whole file goes to the account the import was started in.
+      const backend = contactsBackend();
+      const startedAt = accountSwitches;
       const content = await file.text();
       const vcards = content.match(/BEGIN:VCARD[\s\S]*?END:VCARD/gi) || [];
       if (!vcards.length) {
@@ -390,6 +398,7 @@
       let updated = 0;
       let skipped = 0;
       const total = vcards.length;
+      const matched = new Set<Contact['id']>();
 
       // Show progress for large imports
       if (total > 5) {
@@ -397,6 +406,10 @@
       }
 
       for (let i = 0; i < vcards.length; i++) {
+        if (accountSwitches !== startedAt) {
+          skipped += vcards.length - i;
+          break;
+        }
         const vcardContent = vcards[i];
         const vcardData = parseVCard(vcardContent);
         const email = vcardData.emails?.[0] || '';
@@ -409,17 +422,25 @@
         }
 
         try {
-          // Match by email if available, otherwise by name
-          const existing = email
-            ? contacts.find((c) => c.email?.toLowerCase() === email.toLowerCase())
-            : contacts.find((c) => c.name?.toLowerCase() === name.toLowerCase() && !c.email);
+          // The same UID, or the same email and name: people can share an
+          // address, and an update replaces the whole contact.
+          const same = (a = '', b = '') => a.trim().toLowerCase() === b.trim().toLowerCase();
+          const existing =
+            contacts.find((c) => c.uid && c.uid === vcardData.uid) ||
+            contacts.find(
+              (c) =>
+                !matched.has(c.id) &&
+                same(c.email, email) &&
+                (same(c.name, name) || (email && (!c.name || same(c.name, c.email)))),
+            );
           const payload = { content: vcardContent };
 
           if (existing) {
-            await contactsBackend().updateContact(existing.id || '', payload);
+            matched.add(existing.id);
+            await backend.updateContact(existing.id || '', payload);
             updated++;
           } else {
-            await contactsBackend().createContact(payload);
+            await backend.createContact(payload);
             imported++;
           }
         } catch {
@@ -436,7 +457,7 @@
         }
       }
 
-      if (imported + updated > 0) {
+      if (imported + updated > 0 && accountSwitches === startedAt) {
         // Reload contacts from API and update cache with the new data
         await load();
         // Surgically update cache with loaded contacts
@@ -557,6 +578,20 @@
     }
   };
 
+  // Show a contact as just read from the server, keeping what was typed into
+  // its form and not saved yet.
+  const showLoadedContact = (contact: Contact) => {
+    const edited = hasChanges && selectedContact?.id === contact.id;
+    const unsaved: Partial<Contact> = {};
+    for (const field of edited ? EDITABLE_FIELDS : []) {
+      if (draft![field] !== selectedContact![field]) unsaved[field] = draft![field];
+    }
+    const expanded = edited && optionalFieldsExpanded;
+    selectContact(contact);
+    draft = { ...contact, ...unsaved };
+    if (expanded) optionalFieldsExpanded = true;
+  };
+
   const getContactHashTarget = () => {
     if (typeof window === 'undefined') return '';
     const match = (window.location.hash || '').match(/^#contact=([^&]+)/i);
@@ -573,7 +608,17 @@
     if (!targetId) return false;
     const match = (list || []).find((contact) => String(contact.id || '') === targetId) || null;
     if (!match) return false;
-    selectContact(match);
+    showLoadedContact(match);
+    // Used once: load() runs again on every change and would come back here.
+    try {
+      history.replaceState(
+        history.state,
+        '',
+        `${window.location.pathname}${window.location.search}`,
+      );
+    } catch {
+      // Best effort. The contact is selected either way.
+    }
     return true;
   };
 
@@ -610,7 +655,6 @@
 
   const load = async () => {
     const requestId = ++loadRequestId;
-    const previousSelectedId = selectedContact?.id || draft?.id || null;
     loading = true;
     error = '';
     try {
@@ -621,7 +665,8 @@
         const emails = getContactEmails(c, vcard);
         return {
           id: (c.id || c.contact_id || c.uid || c.Id) as string,
-          name: (c.full_name || c.name || c.FullName || vcard.name || '') as string,
+          // The API's name is the card's text with its escapes still in it
+          name: (vcard.name || c.full_name || c.name || c.FullName || '') as string,
           email: emails[0] || '',
           emails,
           phone:
@@ -639,7 +684,8 @@
           photo: vcard.photo || '',
           address: vcard.address || '',
           raw: c,
-          uid: (c.uid as string) || undefined,
+          // The API gives an imported contact an id of its own as its uid
+          uid: vcard.uid || (c.uid as string) || undefined,
           _originalContent: (c.content as string) || '',
           readOnly: c.read_only === true,
         };
@@ -651,6 +697,7 @@
         return;
       }
 
+      const previousSelectedId = selectedContact?.id || draft?.id || null;
       const nextSelectedContact = previousSelectedId
         ? mapped.find((contact) => contact.id === previousSelectedId) || null
         : null;
@@ -660,7 +707,7 @@
           selectContact(null);
         }
       } else if (nextSelectedContact) {
-        selectContact(nextSelectedContact);
+        showLoadedContact(nextSelectedContact);
       } else if (mapped.length) {
         selectContact(mapped[0]);
       } else {
@@ -678,6 +725,7 @@
 
   const resetContactsState = () => {
     loadRequestId += 1;
+    accountSwitches += 1;
     contacts = [];
     filtered = [];
     selectedContact = null;

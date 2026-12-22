@@ -346,7 +346,8 @@ function openStash() {
   });
 }
 
-async function writeStash(snapshot) {
+/** Keep rows (by table) for restorePendingStash to put into the next database opened. */
+export async function writeStash(snapshot) {
   const stash = await openStash();
   try {
     await new Promise((resolve, reject) => {

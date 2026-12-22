@@ -90,15 +90,16 @@ export function formatFriendlyDate(value: DateInput, now: Date = new Date()): st
     const targetDay = startOfDay(target);
     const currentDay = startOfDay(current);
 
+    // (rounded: the day the clocks change is 23 or 25 hours long)
     const msInDay = 24 * 60 * 60 * 1000;
-    const diffDays = Math.floor((currentDay.getTime() - targetDay.getTime()) / msInDay);
+    const diffDays = Math.round((currentDay.getTime() - targetDay.getTime()) / msInDay);
 
     const timePart = getFormatter('time', timeOptions).format(target);
     if (diffDays === 0) {
       return timePart;
     }
     if (diffDays === 1) {
-      return `Yesterday ${timePart}`;
+      return `${i18n.t('time.yesterday')} ${timePart}`;
     }
 
     const datePart = getFormatter('date', dateOptions).format(target);
@@ -128,8 +129,9 @@ export function formatCompactDate(value: DateInput, now: Date = new Date()): str
     const targetDay = startOfDay(target);
     const currentDay = startOfDay(current);
 
+    // (rounded: the day the clocks change is 23 or 25 hours long)
     const msInDay = 24 * 60 * 60 * 1000;
-    const diffDays = Math.floor((currentDay.getTime() - targetDay.getTime()) / msInDay);
+    const diffDays = Math.round((currentDay.getTime() - targetDay.getTime()) / msInDay);
 
     // Today: show time
     if (diffDays === 0) {

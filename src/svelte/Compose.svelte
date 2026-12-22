@@ -29,6 +29,7 @@
   import {
     htmlToPlainText,
     quoteShowsImages,
+    restoreBlockedImages,
     sanitizeQuotedHtml,
     stripUntrustedRawQuotes,
   } from '../utils/sanitize.js';
@@ -60,7 +61,7 @@
   import { Accounts, Local } from '../utils/storage';
   import { db } from '../utils/db';
   import { getMessageApiId } from '../utils/sync-helpers';
-  import { extractDisplayName, isValidEmail, normalizeEmail } from '../utils/address.ts';
+  import { extractDisplayName, isValidEmail, linkHref, normalizeEmail } from '../utils/address.ts';
   import {
     formatFromHeader,
     isFromHeaderRejection,
@@ -78,7 +79,12 @@
   } from '../utils/catchall-credentials';
   import { findIdentity, listIdentities, type Identity } from '../utils/identities';
   import { getAuthHeaderForAccount } from '../utils/auth';
-  import { MAX_SCHEDULE_LEAD_MS, queueEmail, scheduleEmail } from '../utils/outbox-service';
+  import {
+    MAX_SCHEDULE_LEAD_MS,
+    mayHaveBeenAccepted,
+    queueEmail,
+    scheduleEmail,
+  } from '../utils/outbox-service';
   import { needsOutgoingServer, sendsThroughOutbox, transportFor } from '../backends/smtp-account';
   import { capabilitiesVersion } from '../backends/capabilities';
   import {
@@ -191,10 +197,12 @@
     blankNames,
     blanksAsText,
     fillText,
+    FIRST_NAME,
     firstNameFrom,
     newTemplateId,
     templateSubjectFor,
     textToTemplateHtml,
+    TODAY,
     type MailTemplate,
   } from '../utils/templates';
   import { templateHtmlFor } from '../utils/template-html';
@@ -469,6 +477,8 @@
       ? i18n.t('ui.mail.compose.fromRejected', { address: sendingAddress, message })
       : message;
   let attachmentLoading = $state(0);
+  // Settles once the files picked so far have been read.
+  let attachmentReads: Promise<unknown> = Promise.resolve();
   let attachInputEl: HTMLInputElement | undefined;
   let imageInputEl: HTMLInputElement | undefined;
   let showEmoji = $state(false);
@@ -478,6 +488,8 @@
   let showAttachmentReminderModal = $state(false);
   let attachmentReminderKeyword = $state('');
   let showDiscardModal = $state(false);
+  // The minimized draft the question is about; null for the open message.
+  let minimizedToDiscard = $state<unknown>(null);
   let showPlainTextConfirm = $state(false);
 
   // Manual outbound encryption. The server already encrypts opportunistically
@@ -511,6 +523,7 @@
 
   const toggleEncrypt = () => {
     encryptEnabled = !encryptEnabled;
+    markDraftDirty();
     if (encryptEnabled && encryptCoverage.missing.length) {
       toasts?.show?.(
         i18n.t('ui.mail.compose.noPublicKeyToast', {
@@ -557,6 +570,7 @@
   };
   const toggleSign = () => {
     signEnabled = !signEnabled;
+    markDraftDirty();
   };
   let showCc = $state(false);
   let showBcc = $state(false);
@@ -570,6 +584,8 @@
   const MAX_MINIMIZED_DRAFTS = 3;
   let minimizedDrafts = $state<unknown[]>([]);
   let activeDraftKey = $state<string | null>(null);
+  // Settles once the send is over. The form is the sent message's until then.
+  let sendUnderWay = $state.raw<Promise<void> | null>(null);
   let minimizedDraftSequence = 0;
   const IMAGE_EXTENSIONS = new Set([
     'apng',
@@ -893,7 +909,7 @@
   let lastSavedAt = $state<number | null>(null);
   let autosaveTimer: {
     start: () => void;
-    stop: () => void;
+    stop: () => Promise<unknown> | null;
     saveNow: () => Promise<unknown>;
     markDirty: () => void;
     markBaseline: () => void;
@@ -1035,7 +1051,7 @@
       return { valid: false, error: i18n.t('ui.mail.compose.needSubject') };
     }
     const bodyContent = body.trim();
-    const textContent = bodyContent.replace(/<[^>]*>/g, '').trim();
+    const textContent = bodyContent.replace(/<[^<>]*>/g, '').trim();
     const rawQuoteText = extractRawQuoteText(bodyContent);
     const combinedText = [textContent, rawQuoteText].filter(Boolean).join(' ').trim();
     if (!combinedText) {
@@ -1597,6 +1613,8 @@
     subject,
     body,
     isPlainText,
+    encrypt: encryptEnabled,
+    sign: signEnabled,
     // a plain copy for IndexedDB; the files' base64 strings are shared, not
     // duplicated as a JSON round trip did on every autosave
     attachments: $state.snapshot(attachments),
@@ -1605,6 +1623,7 @@
   const hasUnsavedContent = () => {
     return (
       draftDirty ||
+      attachmentLoading > 0 ||
       toList.length > 0 ||
       ccList.length > 0 ||
       bccList.length > 0 ||
@@ -1618,20 +1637,7 @@
   // Instead of persisting a blank draft, remove anything saved earlier so no
   // empty draft lingers in the Drafts folder.
   const discardEmptyDraft = async () => {
-    const msgIdToDelete = sourceMessageId;
-    const serverIdToDelete = currentDraftServerId;
-    if (currentDraftId) {
-      try {
-        await deleteDraft(currentDraftId, { account: draftAccount || undefined });
-      } catch {
-        // Ignore deletion errors
-      }
-    }
-    await deleteSourceMessage(msgIdToDelete);
-    if (serverIdToDelete && serverIdToDelete !== msgIdToDelete) {
-      await deleteSourceMessage(serverIdToDelete);
-    }
-    currentDraftId = null;
+    const deleted = deleteCurrentDraft();
     currentDraftServerId = null;
     currentDraftSyncedAt = null;
     sourceMessageId = null;
@@ -1639,9 +1645,11 @@
     draftStatus = 'idle';
     draftStatusDetail = '';
     draftDirty = false;
+    await deleted;
   };
 
   const saveCurrentDraft = async () => {
+    await attachmentReads;
     const data = getDraftData();
     if (!draftHasContent(data)) {
       await discardEmptyDraft();
@@ -1649,26 +1657,64 @@
     }
     draftStatus = 'saving';
     draftStatusDetail = '';
+    // Before the save, so what is typed while it runs still counts as unsaved
+    draftDirty = false;
     try {
       const saved = await saveDraft(data, { sync: true });
-      currentDraftId = saved.id;
+      // Another message may have been opened since
+      if (currentDraftId !== data.id) return;
       currentDraftServerId = saved.serverId || currentDraftServerId;
       currentDraftSyncedAt = saved.lastSyncedAt || currentDraftSyncedAt;
       lastSavedAt = saved.updatedAt ? new Date(saved.updatedAt).getTime() : Date.now();
       setDraftStatusFromDraft(saved as Record<string, unknown>);
-      draftDirty = false;
       toasts?.show?.(i18n.t('notifications.draftSaved'), 'success');
     } catch (err) {
+      const stillOpen = currentDraftId === data.id;
+      if (stillOpen) draftDirty = true;
       if (isDemoBlockedError(err)) {
-        draftStatus = 'idle';
-        draftStatusDetail = '';
+        if (stillOpen) {
+          draftStatus = 'idle';
+          draftStatusDetail = '';
+        }
         return;
       }
-      draftStatus = 'error';
       const errorMessage = (err as Error)?.message || i18n.t('ui.mail.compose.unknownError');
-      draftStatusDetail = errorMessage;
+      if (stillOpen) {
+        draftStatus = 'error';
+        draftStatusDetail = errorMessage;
+      }
       toasts?.show?.(i18n.t('ui.mail.compose.saveDraftFailed', { error: errorMessage }), 'error');
     }
+  };
+
+  // What was typed since the last save, on this device at least. The message
+  // is read before anything is awaited, so the form can be reset straight
+  // after the call.
+  const keepUnsavedDraft = async () => {
+    const data = getDraftData();
+    if (draftDirty && draftHasContent(data)) await saveDraft(data).catch(() => {});
+  };
+
+  // Before another message takes the form. The open one can still be edited,
+  // sent or replaced while this waits, so what changed is looked at again.
+  const mustKeepOpenMessage = () => Boolean(sendUnderWay) || (visible && hasUnsavedContent());
+  const keepOpenMessage = async () => {
+    let saved = false;
+    while (sendUnderWay || (!saved && mustKeepOpenMessage())) {
+      if (sendUnderWay) {
+        // It is cleared, and its draft removed, once it is sent
+        await sendUnderWay;
+        continue;
+      }
+      saved = true;
+      try {
+        await saveCurrentDraft();
+      } catch {
+        // Save failed — proceed anyway so the user isn't stuck
+      }
+    }
+    await attachmentReads;
+    void keepUnsavedDraft();
   };
 
   let composeRoot = $state<HTMLElement | null>(null);
@@ -1842,6 +1888,7 @@
   const reset = () => {
     syncActiveEmail();
     aiSession.reset();
+    activeDraftKey = null;
     draftAccount = activeEmail;
     fromAddress = '';
     identity = null;
@@ -1939,7 +1986,7 @@
   const isDesktopViewport = () => typeof window !== 'undefined' && window.innerWidth >= 768;
 
   const minimizeComposer = async () => {
-    if (!isDesktopViewport()) return;
+    if (!isDesktopViewport() || sendUnderWay) return;
     if (minimizedDrafts.length >= MAX_MINIMIZED_DRAFTS) {
       toasts?.show?.(
         i18n.t('ui.mail.compose.maxMinimized', { count: MAX_MINIMIZED_DRAFTS }),
@@ -1948,6 +1995,10 @@
       return;
     }
     const draftData = getDraftData();
+    // Kept on this device at least: until it is restored the message is
+    // otherwise only in memory.
+    autosaveTimer?.stop();
+    void keepUnsavedDraft();
     const draftMeta = {
       currentDraftId,
       currentDraftServerId,
@@ -1956,6 +2007,12 @@
       lastSavedAt,
       draftStatus,
       draftStatusDetail,
+      draftDirty,
+      archiveAfterSend,
+      attachmentLoading,
+      toInput,
+      ccInput,
+      bccInput,
     };
     minimizedDrafts = [
       ...minimizedDrafts,
@@ -1966,19 +2023,13 @@
   };
 
   const restoreMinimizedDraft = async (draft: unknown) => {
-    const d = draft as {
-      key: string;
-      data: Record<string, unknown>;
-      meta: Record<string, unknown>;
-    };
-    if (visible && hasUnsavedContent()) {
-      // Auto-save the current draft instead of blocking the user with a toast
-      try {
-        await saveCurrentDraft();
-      } catch {
-        // Save failed — proceed anyway so the user isn't stuck
-      }
-    }
+    const { key } = draft as { key: string };
+    // Auto-save the current draft instead of blocking the user with a toast
+    if (mustKeepOpenMessage()) await keepOpenMessage();
+    // Opened or discarded meanwhile (a second click on its chip)
+    const d = minimizedDrafts.find((md) => (md as { key: string }).key === key) as
+      { key: string; data: Record<string, unknown>; meta: Record<string, unknown> } | undefined;
+    if (!d) return;
     minimizedDrafts = minimizedDrafts.filter((md) => (md as { key: string }).key !== d.key);
     reset();
     draftAccount = (d.data.account as string) || draftAccount;
@@ -1995,6 +2046,8 @@
     subject = (d.data.subject as string) || '';
     body = (d.data.body as string) || '';
     isPlainText = (d.data.isPlainText as boolean) || false;
+    encryptEnabled = Boolean(d.data.encrypt);
+    signEnabled = Boolean(d.data.sign);
     attachments = (d.data.attachments as unknown[]) || [];
     currentDraftId = (d.meta.currentDraftId as string) || null;
     currentDraftServerId = (d.meta.currentDraftServerId as string) || null;
@@ -2003,8 +2056,14 @@
     lastSavedAt = (d.meta.lastSavedAt as number) || null;
     draftStatus = (d.meta.draftStatus as 'idle' | 'saving' | 'saved' | 'error') || 'idle';
     draftStatusDetail = (d.meta.draftStatusDetail as string) || '';
-    if (ccList.length) showCc = true;
-    if (bccList.length) showBcc = true;
+    draftDirty = Boolean(d.meta.draftDirty);
+    archiveAfterSend = Boolean(d.meta.archiveAfterSend);
+    attachmentLoading = (d.meta.attachmentLoading as number) || 0;
+    toInput = (d.meta.toInput as string) || '';
+    ccInput = (d.meta.ccInput as string) || '';
+    bccInput = (d.meta.bccInput as string) || '';
+    if (ccList.length || ccInput) showCc = true;
+    if (bccList.length || bccInput) showBcc = true;
     if (replyTo) showReplyTo = true;
     finishOpen(false);
   };
@@ -2015,21 +2074,13 @@
       data?: { account?: string };
       meta?: { currentDraftId?: string; sourceMessageId?: string; currentDraftServerId?: string };
     };
-    // Delete draft from database if it exists
-    if (d.meta?.currentDraftId) {
-      try {
-        await deleteDraft(d.meta.currentDraftId, { account: d.data?.account });
-      } catch {
-        // Ignore deletion errors
-      }
-    }
-    // Delete source message from server if this draft was opened from the Drafts folder
-    await deleteSourceMessage(d.meta?.sourceMessageId || null, d.data?.account);
-    // Also delete the autosaved server draft if it exists and is different from source
-    if (d.meta?.currentDraftServerId && d.meta.currentDraftServerId !== d.meta.sourceMessageId) {
-      await deleteSourceMessage(d.meta.currentDraftServerId, d.data?.account);
-    }
     minimizedDrafts = minimizedDrafts.filter((md) => (md as { key: string }).key !== d.key);
+    await deleteDraftCopies({
+      id: d.meta?.currentDraftId || null,
+      serverId: d.meta?.currentDraftServerId || null,
+      sourceId: d.meta?.sourceMessageId || null,
+      account: d.data?.account || activeAccount() || 'default',
+    });
   };
 
   const getMinimizedTitle = (draft: unknown) => {
@@ -2104,12 +2155,18 @@
   const closeComposer = async () => {
     // Only save on close if the user actually edited something. Prefilled
     // recipients/subject/quoted body alone shouldn't create a draft.
-    if (draftDirty) {
+    if (draftDirty || attachmentLoading > 0) {
+      const key = activeDraftKey;
       try {
         await saveCurrentDraft();
       } catch {
         // Save failed — toast already shown by saveCurrentDraft
       }
+      await attachmentReads;
+      // Minimized, sent or replaced by another message meanwhile
+      if (activeDraftKey !== key) return;
+      const kept = keepUnsavedDraft();
+      if (nativeWindow) await kept;
     }
     autosaveTimer?.stop();
     setVisible(false);
@@ -2127,6 +2184,7 @@
 
   const promptDiscardDraft = () => {
     if (hasUnsavedContent()) {
+      minimizedToDiscard = null;
       showDiscardModal = true;
     } else {
       // Nothing to discard — just close
@@ -2138,27 +2196,67 @@
   };
 
   const confirmDiscardDraft = async () => {
-    autosaveTimer?.stop();
     showDiscardModal = false;
-    const msgIdToDelete = sourceMessageId;
-    const serverIdToDelete = currentDraftServerId;
-    // Delete draft from database if it exists
-    if (currentDraftId) {
-      try {
-        await deleteDraft(currentDraftId, { account: draftAccount || undefined });
-      } catch {
-        // Ignore deletion errors
-      }
+    if (minimizedToDiscard) {
+      const target = minimizedToDiscard;
+      minimizedToDiscard = null;
+      await discardMinimizedDraft(target);
+      return;
     }
-    // Delete source message from server if this draft was opened from the Drafts folder
-    await deleteSourceMessage(msgIdToDelete);
-    // Also delete the autosaved server draft if it exists and is different from source
-    if (serverIdToDelete && serverIdToDelete !== msgIdToDelete) {
-      await deleteSourceMessage(serverIdToDelete);
-    }
+    autosaveTimer?.stop();
+    const deleted = deleteCurrentDraft();
     setVisible(false);
     reset();
+    await deleted;
     if (nativeWindow) closeNativeWindow();
+  };
+
+  // Removes a draft from this device and its copies from the server: the
+  // message it was opened from, and the one it was saved as. False when it
+  // could not be taken off this device.
+  const deleteDraftCopies = async ({
+    id,
+    serverId,
+    sourceId,
+    account,
+  }: {
+    id: string | null;
+    serverId: string | null;
+    sourceId: string | null;
+    account: string;
+  }) => {
+    let savedAs = serverId;
+    let deleted = true;
+    if (id) {
+      try {
+        savedAs = (await deleteDraft(id, { account })) || savedAs;
+      } catch (err) {
+        console.error('[Compose] Failed to delete draft:', err);
+        deleted = false;
+      }
+    }
+    await deleteSourceMessage(sourceId, account);
+    if (savedAs && savedAs !== sourceId) await deleteSourceMessage(savedAs, account);
+    return deleted;
+  };
+
+  // The open message's draft. What it needs is read before anything is
+  // awaited, so the form can be reset straight after the call.
+  const deleteCurrentDraft = () =>
+    deleteDraftCopies({
+      id: currentDraftId,
+      serverId: currentDraftServerId,
+      sourceId: sourceMessageId,
+      account: draftAccount || activeAccount() || 'default',
+    });
+
+  // After a send. Not waited for in the main window: the message is on its
+  // way, and a draft still uploading must not hold the composer open.
+  const cleanUpSentDraft = async () => {
+    const deleted = deleteCurrentDraft().then((ok) => {
+      if (!ok) toasts?.show?.(i18n.t('ui.mail.compose.deleteDraftFailed'), 'warning');
+    });
+    if (nativeWindow) await deleted;
   };
 
   // Helper to delete source message from server and local cache
@@ -2380,6 +2478,7 @@
         TextDirection,
         AiReview,
         TemplateBlanks.configure({
+          autoLabel: (name) => blankLabel(name),
           onSlash: onTemplateSlash,
           onSlashKey: (event) => templateSlash !== null && !!templateMenu?.handleKey(event),
         }),
@@ -2442,6 +2541,9 @@
 
           const text = clipboardData.getData('text/plain');
           if (!text) return false;
+
+          // Text within one line goes into the sentence at the cursor
+          if (!/[\r\n]/.test(text)) return false;
 
           // Convert plain text formatting to HTML and insert
           const converted = plainTextToHtml(text);
@@ -2603,8 +2705,11 @@
   };
   $effect(() => {
     const open = visible && !minimized;
+    // (the panel is the account on screen's: another account's draft is not
+    // given to it)
+    const offered = open ? sameEmail(aiAccount, activeEmail) : minimizedDrafts.length > 0;
     aiDock.state.compose.set(
-      !nativeWindow && (open || minimizedDrafts.length > 0)
+      !nativeWindow && offered
         ? {
             open,
             read: () => {
@@ -2740,6 +2845,14 @@
     };
   };
 
+  /** What a blank is called; the app's own go by their name in the user's language. */
+  const blankLabel = (name: string): string =>
+    name === FIRST_NAME
+      ? i18n.t('templates.firstName')
+      : name === TODAY
+        ? i18n.t('templates.today')
+        : name;
+
   const goToFirstBlank = () => {
     const [inSubject] = blankNames(subject);
     if (inSubject && subjectInputEl) {
@@ -2781,10 +2894,10 @@
   const continueWithBlanks = () => {
     const next = blanksWarning;
     blanksWarning = null;
-    const values = Object.fromEntries(blanks.map((name) => [name, `[${name}]`]));
+    const values = Object.fromEntries(blanks.map((name) => [name, `[${blankLabel(name)}]`]));
     if (!isPlainText && editorView) fillBlanks(editorView, values);
-    else body = blanksAsText(body);
-    subject = blanksAsText(subject);
+    else body = blanksAsText(fillText(body, values));
+    subject = blanksAsText(fillText(subject, values));
     if (next === 'schedule') openScheduleModal();
     else void send();
   };
@@ -2893,6 +3006,22 @@
 
   const processSelectedFiles = async (files: File[] | FileList) => {
     if (!files.length) return;
+    const reading = readSelectedFiles(Array.from(files));
+    attachmentReads = Promise.all([attachmentReads, reading]);
+    await reading;
+  };
+
+  // The files belong to the message they were picked for, which may have been
+  // minimized, or closed, by the time they are read.
+  const readSelectedFiles = async (files: File[]) => {
+    const key = activeDraftKey;
+    const minimizedOwner = () =>
+      minimizedDrafts.find((md) => (md as { key: string }).key === key) as
+        | {
+            data: { attachments: unknown[] };
+            meta: { attachmentLoading: number; draftDirty: boolean };
+          }
+        | undefined;
     attachmentError = '';
     attachmentLoading += files.length;
     try {
@@ -2900,25 +3029,33 @@
         const reader = new FileReader();
         const content = await new Promise<string>((resolve, reject) => {
           reader.onload = () => resolve((reader.result as string).split(',')[1] || '');
-          reader.onerror = reject;
+          reader.onerror = () => reject(reader.error);
           reader.readAsDataURL(file);
         });
-        attachments = [
-          ...attachments,
-          {
-            name: file.name,
-            filename: file.name,
-            size: file.size,
-            contentType: file.type || 'application/octet-stream',
-            content,
-          },
-        ];
+        const attachment = {
+          name: file.name,
+          filename: file.name,
+          size: file.size,
+          contentType: file.type || 'application/octet-stream',
+          content,
+        };
+        const owner = minimizedOwner();
+        if (activeDraftKey === key) {
+          attachments = [...attachments, attachment];
+          markDraftDirty();
+        } else if (owner) {
+          owner.data.attachments = [...owner.data.attachments, attachment];
+          owner.meta.draftDirty = true;
+        }
       }
-      markDraftDirty();
     } catch (err) {
-      attachmentError = (err as Error)?.message || i18n.t('ui.mail.compose.readFileFailed');
+      const message = (err as Error)?.message || i18n.t('ui.mail.compose.readFileFailed');
+      if (activeDraftKey === key) attachmentError = message;
+      else toasts?.show?.(message, 'error');
     } finally {
-      attachmentLoading -= files.length;
+      const owner = minimizedOwner();
+      if (activeDraftKey === key) attachmentLoading -= files.length;
+      else if (owner) owner.meta.attachmentLoading -= files.length;
     }
   };
 
@@ -2935,8 +3072,10 @@
       attachmentError = i18n.t('ui.mail.compose.selectImage');
       return;
     }
+    const key = activeDraftKey;
     const reader = new FileReader();
     reader.onload = () => {
+      if (activeDraftKey !== key) return;
       const dataUrl = reader.result as string;
       editorView?.chain().focus().setImage({ src: dataUrl }).run();
       markDraftDirty();
@@ -3040,7 +3179,11 @@
       editorView.chain().focus().setTextSelection(savedLinkSelection).run();
     }
     if (linkUrl.trim()) {
-      editorView?.chain().focus().setLink({ href: linkUrl.trim() }).run();
+      editorView
+        ?.chain()
+        .focus()
+        .setLink({ href: linkHref(linkUrl) })
+        .run();
     } else {
       editorView?.chain().focus().unsetLink().run();
     }
@@ -3150,7 +3293,10 @@
     return html.replace(
       /<blockquote[^>]*data-raw-html="([^"]*)"[^>]*>[\s\S]*?<\/blockquote>/gi,
       (_match, encoded) => {
-        const decoded = decodeRawHtml(encoded);
+        // The quote is the reader's copy, which holds back images it was not
+        // showing. The recipient gets the message with them (tracking pixels
+        // stay out).
+        const decoded = restoreBlockedImages(decodeRawHtml(encoded));
         return decoded ? `<blockquote>${decoded}</blockquote>` : '';
       },
     );
@@ -3166,7 +3312,7 @@
         const doc = new DOMParser().parseFromString(decoded, 'text/html');
         return doc.body?.textContent || '';
       }
-      return decoded.replace(/<[^>]*>/g, '');
+      return decoded.replace(/<[^<>]*>/g, '');
     } catch {
       return '';
     }
@@ -3228,6 +3374,7 @@
     if (references) payload.references = references;
     if (replyToMessageId) payload._replyToMessageId = replyToMessageId;
     if (replyToMessageFolder) payload._replyToMessageFolder = replyToMessageFolder;
+    if (replyToMessageId) payload._replyToAccount = sendOwnerAccount;
     if (isPlainText) {
       payload.text = body;
     } else {
@@ -3280,9 +3427,9 @@
     void markOriginalAnswered(replyToMessageId, { account: sendOwnerAccount || undefined });
   };
 
-  const saveSentCopyWrapper = async (payload: Record<string, unknown>) => {
+  const saveSentCopyWrapper = async (payload: Record<string, unknown>, account: string) => {
     try {
-      return await saveSentCopy(payload);
+      return await saveSentCopy(payload, account || null);
     } catch (err) {
       console.warn('[Compose] Failed to save sent copy:', err);
       toasts?.show?.(i18n.t('ui.mail.compose.sentCopyFailed'), 'warning');
@@ -3290,12 +3437,44 @@
     }
   };
 
-  const sendLater = async () => {
+  // Autosave is off while the message is being sent. If it is still open
+  // afterwards the send did not go through, and what is typed from then on is
+  // saved again.
+  const withoutAutosave = (sendMessage: () => Promise<void>) => {
+    const run = sendWithoutAutosave(sendMessage);
+    const done = run
+      .catch(() => {})
+      .then(() => {
+        if (sendUnderWay === done) sendUnderWay = null;
+      });
+    sendUnderWay = done;
+    return run;
+  };
+
+  const sendWithoutAutosave = async (sendMessage: () => Promise<void>) => {
+    const id = currentDraftId;
+    const saving = autosaveTimer?.stop();
+    if (nativeWindow && saving) {
+      // This window closes once the message is sent, which would cut the save
+      // off before the draft's id on the server is known.
+      sending = true;
+      await saving;
+      sending = false;
+    }
+    try {
+      await sendMessage();
+    } finally {
+      if (visible && currentDraftId === id) startAutosave();
+    }
+  };
+
+  const sendLater = () => withoutAutosave(scheduleMessage);
+
+  const scheduleMessage = async () => {
     if (isDemoMode()) {
       showDemoBlockedToast(i18n.t('ui.mail.compose.demoSchedule'));
       return;
     }
-    autosaveTimer?.stop();
     const sendAt = getScheduledTimestamp();
     if (!sendAt) {
       error = i18n.t('ui.mail.compose.invalidScheduleTime');
@@ -3324,21 +3503,7 @@
         sendAs: sendAsAccount,
       });
       rememberRecipients(payload);
-      const msgIdToDelete = sourceMessageId;
-      const serverDraftIdToDelete = currentDraftServerId;
-      if (currentDraftId) {
-        try {
-          await deleteDraft(currentDraftId, { account: draftAccount || undefined });
-        } catch (err) {
-          console.error('[Compose] Failed to delete draft after scheduling:', err);
-        }
-      }
-      // Delete source message from Drafts folder if this was an edited draft
-      await deleteSourceMessage(msgIdToDelete);
-      // Delete autosaved server draft if it exists and is different from the source
-      if (serverDraftIdToDelete && serverDraftIdToDelete !== msgIdToDelete) {
-        await deleteSourceMessage(serverDraftIdToDelete);
-      }
+      await cleanUpSentDraft();
       const formattedDate = new Date(sendAt).toLocaleString(i18n.getFormattingLocale(), {
         weekday: 'short',
         month: 'short',
@@ -3410,7 +3575,7 @@
     const addresses = ['to', 'cc', 'bcc'].flatMap((key) =>
       Array.isArray(payload[key]) ? (payload[key] as string[]) : [],
     );
-    mergeRecentAddresses(addresses)
+    mergeRecentAddresses(addresses, sendOwnerAccount || undefined)
       .then(() => {
         contactOptionsLoadedAt = 0;
       })
@@ -3419,12 +3584,13 @@
 
   const getUndoSendDelay = () => Number(getEffectiveSettingValue('undo_send_delay')) || 0;
 
-  const proceedWithSend = async () => {
+  const proceedWithSend = () => withoutAutosave(sendNow);
+
+  const sendNow = async () => {
     if (isDemoMode()) {
       showDemoBlockedToast(i18n.t('ui.mail.compose.demoSend'));
       return;
     }
-    autosaveTimer?.stop();
     const payload = buildPayload();
     if (!payload) return;
     sending = true;
@@ -3505,6 +3671,9 @@
       const serverDraftId = currentDraftServerId;
       const sourceId = sourceMessageId;
       const shouldArchive = archiveAfterSend;
+      // Named even when it is the account on screen: the outbox it goes into
+      // is the draft's account's, which need not be the one picked as From.
+      const sendAs = sendAsAccount || activeAccount() || null;
       let pending: ReturnType<typeof persistPendingSend> | null = null;
       let queued = false;
       try {
@@ -3519,13 +3688,21 @@
           archive: shouldArchive,
           replyToMessageId: (payload._replyToMessageId as string) || null,
           replyToMessageFolder: (payload._replyToMessageFolder as string) || null,
-          sendAs: sendAsAccount || null,
+          sendAs,
         });
+        // Undo, or a send that fails, comes back to this draft. Undo has no
+        // other copy of a message that was encrypted or signed, so that one is
+        // waited for.
+        const kept = saveDraft(getDraftData(), { sync: false }).catch((err) => {
+          if (payload.raw) throw err;
+          console.warn('[Compose] Could not keep a draft of the held message:', err);
+        });
+        if (payload.raw || nativeWindow) await kept;
         await queueEmail(payload, {
           id: pending.id,
           holdUntil: sendAt,
           undoHold: true,
-          sendAs: sendAsAccount,
+          sendAs,
           skipProcess: true,
           account: pending.account,
           draftId,
@@ -3581,22 +3758,7 @@
           skipProcess: sendFromOutbox,
         });
         rememberRecipients(payload);
-        const msgIdToDelete = sourceMessageId;
-        const serverDraftIdToDelete = currentDraftServerId;
-        if (currentDraftId) {
-          try {
-            await deleteDraft(currentDraftId, { account: draftAccount || undefined });
-          } catch (err) {
-            console.error('[Compose] Failed to delete draft after queueing:', err);
-            toasts?.show?.(i18n.t('ui.mail.compose.deleteDraftFailed'), 'warning');
-          }
-        }
-        // Delete source message from Drafts folder if this was an edited draft
-        await deleteSourceMessage(msgIdToDelete);
-        // Delete autosaved server draft if it exists and is different from the source
-        if (serverDraftIdToDelete && serverDraftIdToDelete !== msgIdToDelete) {
-          await deleteSourceMessage(serverDraftIdToDelete);
-        }
+        await cleanUpSentDraft();
         if (!nativeWindow && !sendFromOutbox) {
           toasts?.show?.(i18n.t('ui.mail.compose.queuedOffline'), 'info');
         }
@@ -3626,17 +3788,27 @@
       }
       return;
     }
+    let accepted = false;
+    // Who it goes out as, read before the request: the account on screen can
+    // change while it is under way.
+    let sendAs = sendAsAccount;
+    let onScreen = activeAccount();
     try {
       // Strip internal fields before sending to API
       const apiPayload = { ...payload };
       delete apiPayload._replyToMessageId;
       delete apiPayload._replyToMessageFolder;
+      delete apiPayload._replyToAccount;
 
       // Checked when the payload was built; read again so a sign-out since
       // then can't send the message with the active account's credentials.
       const senderOptions = sendAsRequestOptions();
       if (!senderOptions) throw new Error(missingSenderError());
+      sendAs = sendAsAccount;
+      onScreen = activeAccount();
+      const sender = resolveSenderAuth(sendAs, onScreen);
       await Remote.request('Emails', apiPayload, { ...senderOptions, method: 'POST' });
+      accepted = true;
       // Captured from whichever Sent-copy save runs below, then handed to the
       // main window so it can show the message in Sent instantly (optimistic
       // insert) instead of waiting for the backend indexer.
@@ -3645,10 +3817,7 @@
       // Sent folder, filed with its credentials. An address sent with a
       // catch-all password has no mailbox of its own, so its copy goes to
       // the active account's Sent folder like a normal send.
-      const sentAs =
-        resolveSenderAuth(sendAsAccount, activeAccount())?.kind === 'account'
-          ? sendAsAccount
-          : null;
+      const sentAs = sender?.kind === 'account' ? sendAs : null;
       const sentAsFolder = sentAs ? await resolveSentFolderForAccount(sentAs) : null;
       if (sentAs) {
         try {
@@ -3661,7 +3830,7 @@
         }
         if (!nativeWindow) markOriginalAsAnswered();
       } else if (!nativeWindow) {
-        sentCopyResponse = await saveSentCopyWrapper(payload);
+        sentCopyResponse = await saveSentCopyWrapper(payload, onScreen);
         // Mark original message as \Answered after successful reply
         markOriginalAsAnswered();
       } else {
@@ -3675,12 +3844,7 @@
         // The \Answered flag + draft cleanup still run in the main window
         // (those need IDB) — see the compose:sent handler in main.ts.
         try {
-          sentCopyResponse = await saveSentCopy(
-            payload,
-            Local.get('email') || null,
-            null,
-            nativeSentFolder,
-          );
+          sentCopyResponse = await saveSentCopy(payload, onScreen || null, null, nativeSentFolder);
         } catch (sentErr) {
           console.error('[Compose] Failed to save sent copy (native window):', sentErr);
         }
@@ -3690,22 +3854,7 @@
       const serverDraftIdToDelete = currentDraftServerId;
       const draftIdToDelete = currentDraftId;
       // Draft/source cleanup uses IDB which isn't available in native window
-      if (!nativeWindow) {
-        if (draftIdToDelete) {
-          try {
-            await deleteDraft(draftIdToDelete, { account: draftAccount || undefined });
-          } catch (err) {
-            console.error('[Compose] Failed to delete draft after send:', err);
-            toasts?.show?.(i18n.t('ui.mail.compose.deleteDraftFailed'), 'warning');
-          }
-        }
-        // Delete source message from Drafts folder if this was an edited draft
-        await deleteSourceMessage(msgIdToDelete);
-        // Delete autosaved server draft if it exists and is different from the source
-        if (serverDraftIdToDelete && serverDraftIdToDelete !== msgIdToDelete) {
-          await deleteSourceMessage(serverDraftIdToDelete);
-        }
-      }
+      if (!nativeWindow) await cleanUpSentDraft();
       success = i18n.t('ui.mail.compose.messageSent');
       rememberRecipients(payload);
       if (!nativeWindow) toasts?.show?.(i18n.t('ui.mail.compose.messageSent'), 'success');
@@ -3740,7 +3889,7 @@
         sentCopy: optimisticSent,
         // The account this window sent as. The main window may be showing a
         // different account by the time it applies the optimistic Sent copy.
-        account: sentAs || Local.get('email') || null,
+        account: sentAs || onScreen || null,
         sentFolder: sentAs ? sentAsFolder : nativeWindow ? nativeSentFolder || null : null,
         toast: nativeWindow
           ? { message: i18n.t('ui.mail.compose.messageSent'), type: 'success' }
@@ -3749,28 +3898,29 @@
       if (nativeWindow) closeNativeWindow();
     } catch (err) {
       if (isDemoBlockedError(err)) return;
-      const e = err as { message?: string; status?: number };
-      if (e.message?.includes('network') || e.message?.includes('fetch') || e.status === 0) {
+      const e = err as {
+        name?: string;
+        message?: string;
+        status?: number;
+        isClientTimeout?: boolean;
+      };
+      // A plain error without a status is one raised here before anything was
+      // sent (signed out), unless it is about the connection.
+      const requested =
+        e.status !== undefined ||
+        e.name !== 'Error' ||
+        /network|fetch|Load failed/.test(e.message || '');
+      if (!accepted && requested && mayHaveBeenAccepted(e)) {
         try {
-          await queueEmail(payload, { sendAs: sendAsAccount });
+          // The server may have it already: only the answer was lost
+          const timedOut = e.isClientTimeout === true;
+          await queueEmail(payload, { sendAs: sendAs || onScreen, unconfirmed: true, timedOut });
+          const notice = i18n.t(
+            timedOut ? 'ui.mail.outbox.unconfirmed' : 'ui.mail.compose.queuedRetry',
+          );
           rememberRecipients(payload);
-          const msgIdToDelete = sourceMessageId;
-          const serverDraftIdToDelete = currentDraftServerId;
-          if (currentDraftId) {
-            try {
-              await deleteDraft(currentDraftId, { account: draftAccount || undefined });
-            } catch (delErr) {
-              console.error('[Compose] Failed to delete draft after network error queue:', delErr);
-              toasts?.show?.(i18n.t('ui.mail.compose.deleteDraftFailed'), 'warning');
-            }
-          }
-          // Delete source message from Drafts folder if this was an edited draft
-          await deleteSourceMessage(msgIdToDelete);
-          // Delete autosaved server draft if it exists and is different from the source
-          if (serverDraftIdToDelete && serverDraftIdToDelete !== msgIdToDelete) {
-            await deleteSourceMessage(serverDraftIdToDelete);
-          }
-          if (!nativeWindow) toasts?.show?.(i18n.t('ui.mail.compose.queuedRetry'), 'warning');
+          await cleanUpSentDraft();
+          if (!nativeWindow) toasts?.show?.(notice, 'warning');
           setVisible(false);
           const shouldArchive = archiveAfterSend;
           reset();
@@ -3778,9 +3928,7 @@
             ...replyContextFor(payload),
             queued: true,
             archive: shouldArchive,
-            toast: nativeWindow
-              ? { message: i18n.t('ui.mail.compose.queuedRetry'), type: 'warning' }
-              : undefined,
+            toast: nativeWindow ? { message: notice, type: 'warning' } : undefined,
           });
           if (nativeWindow) closeNativeWindow();
         } catch (queueErr) {
@@ -3881,11 +4029,39 @@
     send();
   };
 
+  const startAutosave = () => {
+    // A save can finish after another message was opened
+    const id = currentDraftId;
+    autosaveTimer?.stop();
+    autosaveTimer = createAutosaveTimer(getDraftData, {
+      onStart: () => {
+        draftStatus = 'saving';
+        draftStatusDetail = '';
+      },
+      onSave: (saved: Record<string, unknown>) => {
+        if (currentDraftId !== id) return;
+        currentDraftServerId = (saved.serverId as string) || currentDraftServerId;
+        currentDraftSyncedAt = (saved.lastSyncedAt as number) || currentDraftSyncedAt;
+        lastSavedAt = saved.updatedAt ? new Date(saved.updatedAt as number).getTime() : Date.now();
+        setDraftStatusFromDraft(saved);
+      },
+      onError: (err: Error) => {
+        const errorMessage = err?.message || i18n.t('ui.mail.compose.unknownError');
+        toasts?.show?.(i18n.t('ui.mail.compose.autoSaveFailed', { error: errorMessage }), 'error');
+        if (currentDraftId !== id) return;
+        draftStatus = 'error';
+        draftStatusDetail = errorMessage;
+      },
+    });
+    autosaveTimer.start();
+    if (draftDirty) autosaveTimer.markDirty();
+  };
+
   const finishOpen = (shouldFocusToField = false) => {
     composeOpenedAt = Date.now();
-    // open() can run while compose is already open (a reply from the list);
-    // the previous draft's timer kept saving on its own interval otherwise
-    autosaveTimer?.stop();
+    // Known before the first save, so every save of this message, and its
+    // removal once sent or discarded, is of the same draft.
+    currentDraftId ||= `draft_${Date.now()}`;
     setVisible(true);
     setTimeout(() => {
       initEditor(shouldFocusToField);
@@ -3893,26 +4069,9 @@
     tick().then(() => {
       clearComposeInlineHeights();
     });
-    autosaveTimer = createAutosaveTimer(getDraftData, {
-      onStart: () => {
-        draftStatus = 'saving';
-        draftStatusDetail = '';
-      },
-      onSave: (saved: Record<string, unknown>) => {
-        currentDraftId = saved.id as string;
-        currentDraftServerId = (saved.serverId as string) || currentDraftServerId;
-        currentDraftSyncedAt = (saved.lastSyncedAt as number) || currentDraftSyncedAt;
-        lastSavedAt = saved.updatedAt ? new Date(saved.updatedAt as number).getTime() : Date.now();
-        setDraftStatusFromDraft(saved);
-      },
-      onError: (err: Error) => {
-        draftStatus = 'error';
-        const errorMessage = err?.message || i18n.t('ui.mail.compose.unknownError');
-        draftStatusDetail = errorMessage;
-        toasts?.show?.(i18n.t('ui.mail.compose.autoSaveFailed', { error: errorMessage }), 'error');
-      },
-    });
-    autosaveTimer.start();
+    // open() can run while compose is already open (a reply from the list);
+    // this also stops the previous draft's timer
+    startAutosave();
   };
 
   const normalizePrefillList = (value: unknown) => {
@@ -3933,29 +4092,38 @@
     return [];
   };
 
+  // A draft that is on screen or minimized already is shown, not read again.
+  const showIfOpen = async (draftId: unknown) => {
+    if (visible && currentDraftId === draftId) {
+      toasts?.show?.(i18n.t('ui.mail.compose.draftAlreadyOpen'), 'info');
+      return true;
+    }
+    const minimizedDraft = minimizedDrafts.find(
+      (d) => (d as { meta: { currentDraftId: string } })?.meta?.currentDraftId === draftId,
+    );
+    if (!minimizedDraft) return false;
+    await restoreMinimizedDraft(minimizedDraft);
+    return true;
+  };
+
   const open = async (prefill: Record<string, unknown> = {}) => {
+    let draft: Awaited<ReturnType<typeof getDraft>>;
+    let draftRead = false;
     if (prefill?.draftId) {
-      if (visible && currentDraftId === prefill.draftId) {
-        toasts?.show?.(i18n.t('ui.mail.compose.draftAlreadyOpen'), 'info');
-        return;
-      }
-      const minimizedDraft = minimizedDrafts.find(
-        (d) =>
-          (d as { meta: { currentDraftId: string } })?.meta?.currentDraftId === prefill.draftId,
-      );
-      if (minimizedDraft) {
-        await restoreMinimizedDraft(minimizedDraft);
-        return;
-      }
-    }
-    if (visible && hasUnsavedContent()) {
-      // Auto-save the current draft instead of blocking the user
+      if (await showIfOpen(prefill.draftId)) return;
+      // This waits for a save still under way, and another message can be
+      // started meanwhile: the form is not touched until it is done.
       try {
-        await saveCurrentDraft();
-      } catch {
-        // Save failed — proceed anyway so the user isn't stuck
+        draft = await getDraft(prefill.draftId as string, prefill.account as string | undefined);
+        draftRead = true;
+      } catch (err) {
+        console.error('[Compose] Failed to load draft:', err);
       }
     }
+    // Auto-save the current draft instead of blocking the user
+    if (mustKeepOpenMessage()) await keepOpenMessage();
+    if (prefill?.draftId && (await showIfOpen(prefill.draftId))) return;
+    // Nothing is awaited from here on, so the form is filled in one go
     reset();
     activeDraftKey = nextDraftKey();
     let resolvedPrefill = prefill;
@@ -3967,32 +4135,51 @@
       mailtoData = prefill.mailto || null;
     }
     if (resolvedPrefill.draftId) {
-      try {
-        const draft = await getDraft(resolvedPrefill.draftId as string);
-        if (draft) {
-          currentDraftId = draft.id;
-          currentDraftServerId = draft.serverId || null;
-          currentDraftSyncedAt = draft.lastSyncedAt || null;
-          selectFrom(draft.from || '');
-          toList = draft.to || [];
-          ccList = draft.cc || [];
-          bccList = draft.bcc || [];
-          replyTo = draft.replyTo || '';
-          inReplyTo = draft.inReplyTo || '';
-          references = draft.references || '';
-          replyToMessageId = draft.replyToMessageId || null;
-          replyToMessageFolder = draft.replyToMessageFolder || null;
-          subject = draft.subject || '';
-          body = draft.body || '';
-          isPlainText = draft.isPlainText || false;
-          attachments = draft.attachments || [];
-          lastSavedAt = draft.updatedAt ? new Date(draft.updatedAt).getTime() : null;
-          setDraftStatusFromDraft(draft as Record<string, unknown>);
-          activeDraftKey = currentDraftId || activeDraftKey;
-        }
-      } catch (err) {
-        console.error('[Compose] Failed to load draft:', err);
+      // Undo send brings the message as it was to go out, and the draft kept
+      // when it was sent. That draft is the message as it was written, so its
+      // content is used unless it could not be saved at the time (heldAt).
+      let draftIsLatest = false;
+      if (draft) {
+        draftIsLatest = (draft.updatedAt || 0) >= (Number(resolvedPrefill.heldAt) || 0);
+        // Another account may have been switched to while this waited
+        draftAccount = draft.account || draftAccount;
+        currentDraftId = draft.id;
+        currentDraftServerId = draft.serverId || null;
+        currentDraftSyncedAt = draft.lastSyncedAt || null;
+        selectFrom(draft.from || '');
+        toList = draft.to || [];
+        ccList = draft.cc || [];
+        bccList = draft.bcc || [];
+        replyTo = draft.replyTo || '';
+        inReplyTo = draft.inReplyTo || '';
+        references = draft.references || '';
+        replyToMessageId = draft.replyToMessageId || null;
+        replyToMessageFolder = draft.replyToMessageFolder || null;
+        subject = draft.subject || '';
+        body = draft.body || '';
+        isPlainText = draft.isPlainText || false;
+        encryptEnabled = Boolean(draft.encrypt);
+        signEnabled = Boolean(draft.sign);
+        attachments = draftIsLatest ? draft.attachments || [] : [];
+        lastSavedAt = draft.updatedAt ? new Date(draft.updatedAt).getTime() : null;
+        setDraftStatusFromDraft(draft as Record<string, unknown>);
+        activeDraftKey = currentDraftId || activeDraftKey;
+        // Only on this device so far (an undone send): save it on close too
+        draftDirty = draft.syncStatus !== 'synced';
+      } else if (draftRead) {
+        currentDraftId = resolvedPrefill.draftId as string;
       }
+      if (resolvedPrefill.encrypt) encryptEnabled = true;
+      resolvedPrefill = draftIsLatest
+        ? {
+            ...resolvedPrefill,
+            html: undefined,
+            text: undefined,
+            body: undefined,
+            attachments: undefined,
+          }
+        : // Its quote has the images the reader was holding back
+          { ...resolvedPrefill, html: sanitizeQuotedHtml(resolvedPrefill.html as string) };
     }
     if (resolvedPrefill.to) {
       const normalizedTo = normalizePrefillList(resolvedPrefill.to);
@@ -4071,7 +4258,9 @@
     // draftId; its body already carries whatever signature it was written with.
     const skipSig =
       resolvedPrefill.draftId || resolvedPrefill.serverDraftId || resolvedPrefill.bodyLoading;
-    const sig = skipSig ? { enabled: false, text: '', html: '' } : LocalSettings.getSignature();
+    const sig = skipSig
+      ? { enabled: false, text: '', html: '' }
+      : LocalSettings.getSignature(draftAccount);
     if (sig.enabled && !isSignatureEmpty(sig)) {
       if (isPlainText) {
         body = applySignaturePlain(sig, body.replace(/^\n+/, ''));
@@ -4134,18 +4323,30 @@
     saveCurrentDraft();
   };
 
-  const updateReplyBody = (newBody?: string, options?: { focusTop?: boolean }) => {
+  const updateReplyBody = (
+    newBody?: string,
+    options?: { focusTop?: boolean; inReplyTo?: string },
+  ) => {
     if (!newBody) return;
+    // Another message was opened, or this reply closed, before its quote came
+    if (options?.inReplyTo !== undefined && options.inReplyTo !== inReplyTo) return;
     // Prepend the signature above the quote for a fresh reply. This is the
     // reply counterpart to the open() insertion (which handles new/forward);
     // the reply quote only arrives here, after the body loads.
-    const sig = LocalSettings.getSignature();
+    const sig = LocalSettings.getSignature(draftAccount);
     const withSig = sig.enabled && !isSignatureEmpty(sig);
+    // What was written while the quote loaded stays, above it
+    const written = draftDirty && draftHasContent({ body, isPlainText }) ? body : '';
     if (isPlainText && !editorView) {
       // The quote arrives as HTML; the textarea would show it as markup.
       // Blank lines above it leave room to write, as in the rich editor.
       const quoted = htmlToPlainText(newBody);
-      body = withSig ? applySignaturePlain(sig, quoted) : `\n\n${quoted}`;
+      const caret = plainTextInputEl?.selectionStart ?? 0;
+      body = written + (withSig ? applySignaturePlain(sig, quoted) : `\n\n${quoted}`);
+      if (written) {
+        void tick().then(() => plainTextInputEl?.setSelectionRange(caret, caret));
+        return;
+      }
       autosaveTimer?.markBaseline?.();
       if (options?.focusTop) {
         tick().then(() => {
@@ -4155,13 +4356,18 @@
       }
       return;
     }
-    const content = withSig ? applySignatureHtml(sig, newBody) : newBody;
+    const content = written + (withSig ? applySignatureHtml(sig, newBody) : newBody);
     // Set the HTML content in the editor. emitUpdate=false so tiptap doesn't
     // fire onUpdate → markDraftDirty for programmatic prefill — otherwise an
     // untouched reply would autosave a draft 3s after opening.
     if (editorView) {
+      const caret = editorView.state.selection.from;
       editorView.commands.setContent(content, false);
       body = content;
+      if (written) {
+        editorView.commands.setTextSelection(caret);
+        return;
+      }
       // Lock in the prefilled content as the no-save baseline so the autosave
       // timer doesn't fire until the user actually changes something.
       autosaveTimer?.markBaseline?.();
@@ -4354,7 +4560,7 @@
           {#if draftStatusLabel}
             {#if draftStatusDetail}
               <Tooltip.Root>
-                <Tooltip.Trigger>
+                <Tooltip.Trigger tabindex={0}>
                   <Badge
                     variant={draftStatus === 'error' ? 'destructive' : 'secondary'}
                     class="text-xs shrink-0"
@@ -5694,7 +5900,9 @@
         data-testid="template-blanks-warning"
       >
         <Dialog.Header>
-          <Dialog.Title>{$t('templates.blanksLeft', { names: blanks.join(', ') })}</Dialog.Title>
+          <Dialog.Title>
+            {$t('templates.blanksLeft', { names: blanks.map(blankLabel).join(', ') })}
+          </Dialog.Title>
         </Dialog.Header>
         <Dialog.Footer>
           <Button variant="ghost" onclick={continueWithBlanks} data-testid="template-send-anyway">
@@ -5755,27 +5963,6 @@
             {$t('common.cancel')}
           </Button>
           <Button onclick={confirmPlainText}>{$t('compose.plainTextSwitch')}</Button>
-        </Dialog.Footer>
-      </Dialog.Content>
-    </Dialog.Root>
-
-    <Dialog.Root bind:open={showDiscardModal}>
-      <Dialog.Content class="sm:max-w-[400px]">
-        <Dialog.Header>
-          <Dialog.Title>{$t('compose.discardConfirm')}</Dialog.Title>
-        </Dialog.Header>
-        <div class="py-4">
-          <p class="text-muted-foreground">
-            {$t('compose.discardWarning')}
-          </p>
-        </div>
-        <Dialog.Footer>
-          <Button variant="ghost" onclick={() => (showDiscardModal = false)}>
-            {$t('common.cancel')}
-          </Button>
-          <Button variant="destructive" onclick={confirmDiscardDraft}>
-            {$t('compose.discard')}
-          </Button>
         </Dialog.Footer>
       </Dialog.Content>
     </Dialog.Root>
@@ -5903,6 +6090,27 @@
     </Dialog.Root>
   {/if}
 
+  <Dialog.Root bind:open={showDiscardModal}>
+    <Dialog.Content class="sm:max-w-[400px]">
+      <Dialog.Header>
+        <Dialog.Title>{$t('compose.discardConfirm')}</Dialog.Title>
+      </Dialog.Header>
+      <div class="py-4">
+        <p class="text-muted-foreground">
+          {$t('compose.discardWarning')}
+        </p>
+      </div>
+      <Dialog.Footer>
+        <Button variant="ghost" onclick={() => (showDiscardModal = false)}>
+          {$t('common.cancel')}
+        </Button>
+        <Button variant="destructive" onclick={confirmDiscardDraft}>
+          {$t('compose.discard')}
+        </Button>
+      </Dialog.Footer>
+    </Dialog.Content>
+  </Dialog.Root>
+
   {#if minimizedDrafts.length}
     <!-- Beside an open message window, not under it: the docked drafts were
          hidden behind the second message being written. The window stands
@@ -5941,9 +6149,12 @@
             variant="ghost"
             size="icon"
             class="h-6 w-6 shrink-0"
+            aria-label={$t('compose.discardDraft')}
+            onkeydown={(e: KeyboardEvent) => e.stopPropagation()}
             onclick={(e) => {
               e.stopPropagation();
-              discardMinimizedDraft(draft);
+              minimizedToDiscard = draft;
+              showDiscardModal = true;
             }}
           >
             <Trash2 class="h-3 w-3" />

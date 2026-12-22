@@ -65,11 +65,13 @@ vi.mock('../../src/utils/unified-push.js', () => ({
   unregisterUnifiedPush: vi.fn(),
 }));
 
+vi.mock('@tauri-apps/api/core', () => ({
+  addPluginListener: vi.fn(async () => ({ unregister: vi.fn() })),
+  invoke: vi.fn(async () => null),
+}));
+
 vi.mock('tauri-plugin-remote-push-api', () => ({
   getToken: fcmGetTokenMock,
-  onNotificationReceived: vi.fn().mockResolvedValue({ unregister: vi.fn() }),
-  onNotificationTapped: vi.fn().mockResolvedValue({ unregister: vi.fn() }),
-  onTokenRefresh: vi.fn().mockResolvedValue({ unregister: vi.fn() }),
   requestPermission: fcmPermissionMock,
 }));
 

@@ -11,7 +11,6 @@
   "display_override": ["standalone", "minimal-ui"],
   "background_color": "#ffffff",
   "theme_color": "#20C1ED",
-  "orientation": "portrait-primary",
   "categories": ["productivity", "communication"],
   "icons": [
     {

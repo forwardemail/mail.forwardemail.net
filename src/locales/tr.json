@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "Kayıtlı PGP anahtarları kaldırılsın mı?",
         "clearConfirmDescription": "Bu hesap için bu cihazda kayıtlı tüm PGP anahtarları ve parolalar, şifreli iletilerin çözülmüş kopyalarıyla birlikte kaldırılır. Hâlâ ihtiyacınız olan anahtarların bir kopyasını saklayın. Oturumunuz açık kalır.",
         "removeKeys": "Anahtarları kaldır",
-        "keyRemoved": "Şifreleme anahtarı kaldırıldı."
+        "keyRemoved": "Şifreleme anahtarı kaldırıldı.",
+        "removeConfirm": "\"{name}\" PGP anahtarı ve parolası, şifreli iletilerin çözülmüş kopyalarıyla birlikte bu cihazdan kaldırılır. Anahtarın bir kopyası sizde yoksa, onunla şifrelenmiş iletiler bir daha asla okunamaz."
       },
       "markRead": {
         "immediately": "Hemen",
@@ -1391,7 +1392,8 @@
         "updatedOne": "{count} etkinlik güncellendi",
         "importFailed": "Takvim içe aktarılamadı: {error}",
         "inviteQueuedOne": "{count} katılımcı için davet kuyruğa alındı.",
-        "invitesQueuedMany": "{count} katılımcı için davetler kuyruğa alındı."
+        "invitesQueuedMany": "{count} katılımcı için davetler kuyruğa alındı.",
+        "importedSome": "İçe aktarılan etkinlikler: {count}. İçe aktarılamayan: {failed}."
       },
       "a11y": {
         "newEventDialog": "Yeni etkinlik iletişim kutusu açıldı",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "Spam klasörü bulunamadı",
           "movedMessages": "{count} ileti taşındı",
           "loadTimeout": "İleti yükleme zaman aşımına uğradı. Lütfen yeniden deneyin.",
-          "loadMessageFailed": "İleti yüklenemiyor"
+          "loadMessageFailed": "İleti yüklenemiyor",
+          "deleteInTrash": "Zaten çöp kutusunda olan iletiler kalıcı olarak silinir. Bu işlem geri alınamaz."
         },
         "spam": {
           "reportedOneMoved": "{address} adresine bildirildi ve {folder} klasörüne taşındı",
@@ -2964,7 +2967,8 @@
           "imageMany": "{count} görsel",
           "and": "{first} ve {second}",
           "blocked": "{what} engellendi"
-        }
+        },
+        "dropToMove": "Buraya taşımak için bırakın"
       },
       "outbox": {
         "error": "Hata: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "\"{filename}\" için bir kaydetme konumu açılamadı. Lütfen yeniden deneyin.",
         "unlock": "Kilidi aç",
         "unlockYubiKeyDescription": "Bu iletinin şifresini çözmek için YubiKey'inizin veya akıllı kartınızın PIN'ini girin. Anahtar yanıp sönüyorsa ardından ona dokunun.",
-        "unlockYubiKeyTitle": "YubiKey'inizin kilidini açın"
+        "unlockYubiKeyTitle": "YubiKey'inizin kilidini açın",
+        "downloadFailed": "\"{filename}\" indirilemedi. Bağlantınızı kontrol edip yeniden deneyin."
       },
       "mailTransfer": {
         "accountNotReady": "Bu hesap henüz hazır değil.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "Özgün ileti açılamıyor",
         "missingIdReadStatus": "Okunma durumu güncellenemiyor: sunucu ileti kimliği eksik.",
         "missingIdStar": "Yıldız güncellenemiyor: sunucu ileti kimliği eksik.",
-        "missingIdLabels": "Etiketler güncellenemiyor: sunucu ileti kimliği eksik."
+        "missingIdLabels": "Etiketler güncellenemiyor: sunucu ileti kimliği eksik.",
+        "forwardAttachmentsMissing": "Özgün ekler yüklenemedi. Göndermeden önce yeniden ekleyin"
       },
       "mailboxStore": {
         "aMessage": "bir ileti",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "Bu ileti henüz bu cihazda saklanmadığı için özetlenemiyor.",
           "noSummary": "Model özet döndürmedi. Yeniden deneyin veya başka bir model deneyin.",
           "noSearch": "Model bunun için bir arama oluşturamadı. Başka sözcükler deneyin.",
-          "writeFirst": "Önce iletinin bir kısmını yazın."
+          "writeFirst": "Önce iletinin bir kısmını yazın.",
+          "noChat": "{host} mevcut yapılandırmasıyla sohbet yanıtı sunmuyor ({status}).{detail}",
+          "limitBeforeText": "Model hiçbir şey yazmadan yanıt sınırına ulaştı. Ayarlar > Yapay Zekâ Asistanı bölümünde \"En uzun yanıt\" değerini artırın veya boş bırakın."
         },
         "chat": {
           "noTools": "Bu model araçları kullanamıyor, bu yüzden posta kutusuna bakamam. Ayarlar > Yapay Zekâ Asistanı bölümünde araç desteği olan bir model seçin.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(konu yok)"
         },
         "compose": {
-          "insertedInstead": "Asistan yazarken o metni değiştirdiniz; bu yüzden asistanın sürümü sizinkinin yerine geçmedi, yanına eklendi"
+          "insertedInstead": "Asistan yazarken o metni değiştirdiniz; bu yüzden asistanın sürümü sizinkinin yerine geçmedi, yanına eklendi",
+          "cutOff": "Model yanıt sınırına ulaştığı için metnin sonu eksik. Daha kısa bir bölüm seçin veya Ayarlar > Yapay Zekâ Asistanı bölümünde \"En uzun yanıt\" değerini artırın.",
+          "linkLost": "Yeni metinde, sizde bulunan bir bağlantı eksik. Geri alarak onu kurtarabilirsiniz",
+          "done": {
+            "improve": "Geliştirildi",
+            "shorten": "Kısaltıldı",
+            "expand": "Genişletildi",
+            "fix": "Düzeltildi",
+            "rewrite": "Yeniden yazıldı",
+            "friendly": "Daha samimi yapıldı",
+            "formal": "Daha resmî yapıldı",
+            "direct": "Daha doğrudan yapıldı",
+            "confident": "Daha kendinden emin yapıldı",
+            "translate": "Çevrildi: {language}",
+            "reply": "Yanıt",
+            "draft": "Taslak"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "Ad gerekli.",
-        "invalid": "Harf, rakam, _, - veya . kullanın; bir harf, rakam veya $ ile başlayın. Boşluk ve noktalama olmasın."
+        "invalid": "Harf, rakam, _, - veya . kullanın; bir harf, rakam veya $ ile başlayın. Boşluk ve noktalama olmasın.",
+        "reserved": "Bu adı posta sistemleri kendileri kullanır. Başka bir ad seçin."
       },
       "mailtoHandler": {
         "noResponse": "Yerel işleyiciden yanıt gelmedi",
@@ -4062,7 +4087,9 @@
         "completedOn": "Tamamlandı: {date}",
         "addedOn": "Eklendi: {date}",
         "deleted": "Görev silindi.",
-        "emailNotOnDevice": "Bu e-posta bu cihazda yok. Posta kutusunda arayın."
+        "emailNotOnDevice": "Bu e-posta bu cihazda yok. Posta kutusunda arayın.",
+        "deleteTitle": "Görev silinsin mi?",
+        "deleteBody": "Bu görev kalıcı olarak kaldırılacak. Bu işlem geri alınamaz."
       },
       "add": {
         "task": "Görev",
@@ -4220,7 +4247,8 @@
       "engineMissing": "Posta motoru yüklü değil. Çıkıp şunu çalıştırın: forwardemail engine",
       "engineStopped": "Posta motoru durdu. Yeniden deneyin.",
       "allowLocal": "{server} bu bilgisayarda veya ağınızda. Bağlanılsın mı?",
-      "sessionOnly": "Bu bilgisayarda parolayı mühürleyecek bir anahtar zinciri yok, bu yüzden bu hesap yalnızca siz çıkana kadar oturumu açık kalır. Saklamak için Uygulama Kilidi'ni açın."
+      "sessionOnly": "Bu bilgisayarda parolayı mühürleyecek bir anahtar zinciri yok, bu yüzden bu hesap yalnızca siz çıkana kadar oturumu açık kalır. Saklamak için Uygulama Kilidi'ni açın.",
+      "quitUnsent": "Henüz gönderilmemiş bir ileti var ve kaybolacak. Yine de çıkılsın mı?"
     },
     "unified2": {
       "labelNotInAccount": "Etiketlenmedi: “{label}” etiketi olmayan hesaplarda {count}."

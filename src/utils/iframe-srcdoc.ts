@@ -26,8 +26,23 @@ function escapeForPreText(text: string): string {
 function linkifyEscapedText(escapedText: string): string {
   // Operate on already-escaped text so we don't introduce new HTML
   return escapedText.replace(
-    /(?:https?:\/\/|mailto:)(?:(?!&(?:lt|gt);)[^\s<>"'])+/g,
-    (url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`,
+    /(https?:\/\/|mailto:)((?:(?!&(?:lt|gt);)[^\s<>"'])+)/g,
+    (match: string, scheme: string, escapedRest: string) => {
+      // The sentence's punctuation after a link is not part of it, nor is a
+      // ")" that was opened before it. Unescaped first: "&amp;" ends in ";".
+      const rest = escapedRest.replace(/&amp;/g, '&');
+      let unopened = rest.split(')').length - rest.split('(').length;
+      let end = rest.length;
+      while (end > 0) {
+        const last = rest[end - 1];
+        if (last === ')' && unopened > 0) unopened--;
+        else if (!'.,;:!?'.includes(last)) break;
+        end--;
+      }
+      if (!end) return match;
+      const url = `${scheme}${escapeForPreText(rest.slice(0, end))}`;
+      return `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>${escapeForPreText(rest.slice(end))}`;
+    },
   );
 }
 

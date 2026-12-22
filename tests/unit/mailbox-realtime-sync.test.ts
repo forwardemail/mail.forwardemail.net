@@ -7,6 +7,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { get, writable } from 'svelte/store';
+import { imapMessageId } from '../../src/backends/imap-mapping';
 
 const h = vi.hoisted(() => ({
   activeEmail: 'me@test.com',
@@ -18,6 +19,7 @@ const h = vi.hoisted(() => ({
   folderUnseen: new Map<string, number>(),
   folderAuth: [] as unknown[],
   noContent: false,
+  failList: false,
   listRequests: [] as Array<Record<string, unknown>>,
   folderRequests: 0,
   holdNextList: null as null | ((release: () => void) => void),
@@ -26,9 +28,11 @@ const h = vi.hoisted(() => ({
   pageSize: 3,
   syncComplete: [] as Array<(data: Record<string, unknown>) => void>,
   // message id -> request; ids in failWrites get a 500
-  writes: [] as Array<{ action: string; id: string; body: Record<string, unknown> }>,
+  writes: [] as Array<{ action: string; id: string; body: Record<string, unknown>; path: string }>,
   failWrites: new Set<string>(),
   onWrite: null as null | ((id: string) => Promise<void> | void),
+  // the accounts are on a custom IMAP server
+  imap: false,
 }));
 
 vi.mock('../../src/utils/db', async () => {
@@ -44,6 +48,24 @@ vi.mock('../../src/utils/db', async () => {
   });
   return { db };
 });
+
+vi.mock('../../src/backends', async (original) => {
+  const real = (await original()) as typeof import('../../src/backends');
+  const get = real.getMailBackend;
+  const asImap = (account: string) =>
+    new Proxy(get(account)!, {
+      get: (target, prop) => {
+        if (prop === 'kind') return 'imap';
+        const value = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  return {
+    ...real,
+    getMailBackend: (account: string) => (h.imap ? asImap(account) : get(account)),
+  };
+});
+vi.mock('../../src/backends/imap-watch', () => ({ ensureInboxWatch: vi.fn(async () => {}) }));
 
 vi.mock('../../src/utils/demo-mode', () => ({
   isDemoMode: () => false,
@@ -86,6 +108,7 @@ vi.mock('../../src/utils/remote', () => ({
           await new Promise<void>((resolve) => hold(resolve));
         }
         if (h.noContent) return null;
+        if (h.failList) throw Object.assign(new Error('Server error'), { status: 500 });
         let list = h.server.get(String(params.folder)) || [];
         if (params.is_unread) list = list.filter((m) => !(m.flags as string[]).includes('\\Seen'));
         const limit = Number(params.limit);
@@ -101,7 +124,7 @@ vi.mock('../../src/utils/remote', () => ({
             .pop()
             ?.split('?')[0] || '',
         );
-        h.writes.push({ action, id, body: params });
+        h.writes.push({ action, id, body: params, path: String(options.pathOverride || '') });
         if (h.onWrite) await h.onWrite(id);
         if (h.failWrites.has(id)) throw Object.assign(new Error('Server error'), { status: 500 });
         const added = (params.flags_add as string[] | undefined) || [];
@@ -122,6 +145,7 @@ vi.mock('../../src/utils/mutation-queue', () => ({
   mutationQueueCount: { subscribe: () => () => {} },
   queueMutation: vi.fn().mockResolvedValue(undefined),
   getQueuedMessageIds: vi.fn().mockResolvedValue(new Set()),
+  getQueuedMoves: vi.fn().mockResolvedValue(new Map()),
 }));
 vi.mock('../../src/stores/mailboxActions', () => ({ selectedConversation: writable(null) }));
 vi.mock('../../src/utils/auth', () => ({
@@ -191,13 +215,15 @@ const { db } = (await import('../../src/utils/db')) as unknown as {
 };
 const { mailboxStore, __resetUnreadTrackingForTests } =
   await import('../../src/stores/mailboxStore');
-const { queueMutation } = (await import('../../src/utils/mutation-queue')) as unknown as {
-  queueMutation: ReturnType<typeof vi.fn>;
-};
+const { queueMutation, getQueuedMoves } =
+  (await import('../../src/utils/mutation-queue')) as unknown as {
+    queueMutation: ReturnType<typeof vi.fn>;
+    getQueuedMoves: ReturnType<typeof vi.fn>;
+  };
 const { messages, selectedMessage, searchResults, searchActive, page, filteredMessages } =
   await import('../../src/stores/messageStore');
 const { folders, selectedFolder } = await import('../../src/stores/folderStore');
-const { unreadOnly } = await import('../../src/stores/viewStore');
+const { sortOrder, unreadOnly } = await import('../../src/stores/viewStore');
 
 const ME = 'me@test.com';
 const OTHER = 'other@test.com';
@@ -261,6 +287,7 @@ beforeEach(async () => {
   h.folderUnseen.clear();
   h.folderAuth = [];
   h.noContent = false;
+  h.failList = false;
   h.listRequests = [];
   h.folderRequests = 0;
   h.holdNextList = null;
@@ -268,6 +295,7 @@ beforeEach(async () => {
   h.writes = [];
   h.failWrites.clear();
   h.onWrite = null;
+  h.imap = false;
   queueMutation.mockClear();
   h.removeFromIndex.mockReset();
   h.search.mockReset();
@@ -657,6 +685,63 @@ describe('folders changed elsewhere', () => {
     expect(get(selectedFolder)).toBe('INBOX');
     expect(get(selectedMessage)).toBeNull();
     expect(get(folders).map((f) => f.path)).not.toContain('Work');
+    expect(await cachedIds(ME, 'Work')).toEqual([]);
+  });
+
+  // The same, for a folder renamed or deleted here: a custom mail server
+  // sends no event that would repair the view afterwards.
+  it('follows a rename made here, also of a folder inside the renamed one', async () => {
+    setFolders([{ path: 'INBOX' }, { path: 'Work' }, { path: 'Work/Clients' }]);
+    await db.messages.bulkPut([cached(1, ME, 'Work/Clients')]);
+    selectedFolder.set('Work/Clients');
+    messages.setImmediate([cached(1, ME, 'Work/Clients')] as never);
+
+    await mailboxStore.actions.renameFolder('Work', 'Jobs');
+    await settle();
+
+    expect(get(selectedFolder)).toBe('Jobs/Clients');
+    expect(shownIds()).toEqual(['m1']);
+    expect(await cachedIds(ME, 'Jobs/Clients')).toEqual(['m1']);
+  });
+
+  it('lists the messages again after a rename where their ids name the folder', async () => {
+    h.imap = true;
+    setFolders([{ path: 'INBOX' }, { path: 'Work' }]);
+    h.folderTotals.set('INBOX', 0);
+    h.folderTotals.set('Jobs', 1);
+    const before = imapMessageId({ uidValidity: 1, uid: 5, folder: 'Work' });
+    const after = imapMessageId({ uidValidity: 1, uid: 5, folder: 'Jobs' });
+    const row = cached(5, ME, 'Work', { id: before });
+    h.server.set('Jobs', [msg(5, { id: after })]);
+    await db.messages.bulkPut([row]);
+    await db.messageBodies.bulkPut([{ account: ME, id: before, folder: 'Work', body: 'x' }]);
+    selectedFolder.set('Work');
+    messages.setImmediate([row] as never);
+    selectedMessage.set(row as never);
+
+    await mailboxStore.actions.renameFolder('Work', 'Jobs');
+    await settle();
+
+    expect(get(selectedFolder)).toBe('Jobs');
+    expect(shownIds()).toEqual([after]);
+    expect(await cachedIds(ME, 'Jobs')).toEqual([after]);
+    expect(await cachedIds(ME, 'Work')).toEqual([]);
+    expect(await db.messageBodies.get([ME, before])).toBeUndefined();
+    expect((get(selectedMessage) as { id?: string } | null)?.id).not.toBe(before);
+  });
+
+  it('goes back to the inbox when the open folder is deleted here', async () => {
+    h.server.set('INBOX', [msg(9)]);
+    await db.messages.bulkPut([cached(1, ME, 'Work')]);
+    selectedFolder.set('Work');
+    messages.setImmediate([cached(1, ME, 'Work')] as never);
+    selectedMessage.set(cached(1, ME, 'Work') as never);
+
+    await mailboxStore.actions.deleteFolder('Work');
+    await settle();
+
+    expect(get(selectedFolder)).toBe('INBOX');
+    expect(get(selectedMessage)).toBeNull();
     expect(await cachedIds(ME, 'Work')).toEqual([]);
   });
 
@@ -1152,6 +1237,35 @@ describe('a change that failed for good', () => {
   });
 });
 
+describe('a list not sorted by date', () => {
+  it('keeps rows being moved off screen when it is loaded again meanwhile', async () => {
+    const rows = [cached(1), cached(2), cached(3)];
+    await db.messages.bulkPut(rows);
+    h.server.set('INBOX', [msg(3), msg(2), msg(1)]);
+    const table = db.messages as unknown as Record<string, unknown>;
+    table.sortedPage = async (index: string, key: unknown) =>
+      db.messages.where(index).equals(key).toArray();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    h.onWrite = () => held;
+    sortOrder.set('subject');
+    try {
+      messages.setImmediate(rows as never);
+      const moving = mailboxStore.actions.bulkMoveMessages(rows.slice(0, 2), 'Work');
+      await settle();
+      await mailboxStore.actions.loadMessages({ refresh: true });
+      await settle();
+      expect(ids(get(messages))).toEqual(['m3']);
+      release();
+      await moving;
+    } finally {
+      release();
+      sortOrder.set('newest');
+      delete table.sortedPage;
+    }
+  });
+});
+
 describe('moves and deletes the server did not take', () => {
   it('moves the cached rows of a bulk move that was queued', async () => {
     const rows = [cached(1), cached(2)];
@@ -1184,5 +1298,183 @@ describe('moves and deletes the server did not take', () => {
       }),
       { account: ME },
     );
+  });
+});
+
+describe('emptying a folder', () => {
+  const inTrash = (n: number, account = ME) => cached(n, account, 'Trash');
+  const deletes = () => h.writes.filter((w) => w.action === 'MessageDelete');
+
+  beforeEach(() => {
+    h.folderTotals.set('INBOX', 1);
+    h.folderTotals.set('Trash', 3);
+    h.folderTotals.set('Work', 0);
+    h.pageSize = 20;
+    mailboxStore.state.query.set('');
+  });
+
+  it('counts a message already gone as deleted and one the server refused as failed', async () => {
+    h.server.set('Trash', [msg(3), msg(2), msg(1)]);
+    await db.messages.bulkPut([inTrash(3), inTrash(2), inTrash(1), inTrash(1, OTHER), cached(9)]);
+    h.onWrite = (id) => {
+      if (id === 'm2') throw Object.assign(new Error('gone'), { status: 404 });
+    };
+    h.failWrites.add('m3');
+
+    const result = await mailboxStore.actions.emptyFolder('Trash');
+
+    expect(result).toEqual({ success: true, count: 2, failed: 1, partial: false });
+    expect(ids(deletes()).sort()).toEqual(['m1', 'm2', 'm3']);
+    expect(deletes().every((w) => /[?&]permanent=/.test(w.path))).toBe(true);
+    // Mail of other folders and accounts stays
+    expect(await cachedIds(ME, 'Trash')).toEqual([]);
+    expect(await cachedIds()).toEqual(['m9']);
+    expect(await cachedIds(OTHER, 'Trash')).toEqual(['m1']);
+  });
+
+  it('leaves the open folder empty, not as it was kept in memory', async () => {
+    setFolders([{ path: 'INBOX' }, { path: 'Trash', total: 2 }]);
+    h.server.set('Trash', [msg(72), msg(71)]);
+    selectedFolder.set('Trash');
+    await mailboxStore.actions.loadMessages();
+    await settle();
+    expect(shownIds()).toEqual(['m72', 'm71']);
+
+    // (longer than the frame a shrinking list is drawn on)
+    h.onWrite = async () => {
+      await settle();
+      h.server.set('Trash', []);
+    };
+    await mailboxStore.actions.emptyFolder('Trash');
+    await settle();
+
+    expect(shownIds()).toEqual([]);
+  });
+
+  it('stays empty while the server still lists what was deleted', async () => {
+    setFolders([{ path: 'INBOX' }, { path: 'Trash', total: 2 }]);
+    h.server.set('Trash', [msg(82), msg(81)]);
+    h.failWrites.add('m81');
+    selectedFolder.set('Trash');
+    await mailboxStore.actions.loadMessages();
+    await settle();
+
+    // (longer than the frame a shrinking list is drawn on)
+    h.onWrite = settle;
+    await mailboxStore.actions.emptyFolder('Trash');
+    await settle();
+
+    // (only the one the server refused to delete)
+    expect(shownIds()).toEqual(['m81']);
+    expect(await cachedIds(ME, 'Trash')).toEqual(['m81']);
+  });
+
+  // The server's Trash list has both all along, as it does while a move is
+  // queued or not yet indexed.
+  const openTrash = async (...numbers: number[]) => {
+    setFolders([{ path: 'INBOX' }, { path: 'Trash' }, { path: 'Archive' }]);
+    h.server.set(
+      'Trash',
+      numbers.map((n) => msg(n)),
+    );
+    selectedFolder.set('Trash');
+    await mailboxStore.actions.loadMessages();
+    await settle();
+  };
+  const move = (n: number, from: string, to: string) =>
+    mailboxStore.actions.moveMessage(cached(n, ME, from), to, { stayInFolder: true });
+
+  it('does not erase a message just restored from it', async () => {
+    await openTrash(92, 91);
+    await move(91, 'Trash', 'INBOX');
+
+    const result = await mailboxStore.actions.emptyFolder('Trash');
+    await settle();
+
+    expect(ids(deletes())).toEqual(['m92']);
+    expect(result).toMatchObject({ success: true, count: 1, failed: 0 });
+    expect(await cachedIds()).toEqual(['m91']);
+    expect(shownIds()).toEqual([]);
+  });
+
+  it('does not erase one restored just before, however long the folder takes to list', async () => {
+    await openTrash(92, 91);
+    await move(91, 'Trash', 'INBOX');
+    // (each page takes longer than a move is remembered)
+    const realNow = Date.now;
+    const before = h.listRequests.length;
+    const clock = vi
+      .spyOn(Date, 'now')
+      .mockImplementation(() => realNow() + (h.listRequests.length - before) * 95_000);
+    try {
+      await mailboxStore.actions.emptyFolder('Trash');
+    } finally {
+      clock.mockRestore();
+    }
+    expect(ids(deletes())).toEqual(['m92']);
+  });
+
+  it('does not erase one restored and then moved on to another folder', async () => {
+    await openTrash(94, 93);
+    await move(93, 'Trash', 'INBOX');
+    await move(93, 'INBOX', 'Archive');
+    await mailboxStore.actions.emptyFolder('Trash');
+    expect(ids(deletes())).toEqual(['m94']);
+  });
+
+  it('does not erase one whose restore is still queued from an earlier session', async () => {
+    await openTrash(96, 95);
+    getQueuedMoves.mockResolvedValueOnce(
+      new Map([
+        ['m95', 'INBOX'],
+        ['m96', 'Trash'],
+      ]),
+    );
+    await mailboxStore.actions.emptyFolder('Trash');
+    expect(ids(deletes())).toEqual(['m96']);
+  });
+
+  it('does not erase one restored while the ones before it are deleted', async () => {
+    const many = Array.from({ length: 40 }, (_, i) => 140 - i);
+    await openTrash(...many);
+    let restoring: Promise<unknown> | null = null;
+    h.onWrite = () => {
+      restoring ??= move(101, 'Trash', 'INBOX');
+    };
+    h.removeFromIndex.mockClear();
+    await mailboxStore.actions.emptyFolder('Trash');
+    await restoring;
+    expect(ids(deletes())).toHaveLength(39);
+    expect(ids(deletes())).not.toContain('m101');
+    expect(h.removeFromIndex.mock.calls.flat(2)).not.toContain('m101');
+    expect(await cachedIds()).toEqual(['m101']);
+  });
+
+  it('erases what was deleted into it again after a restore', async () => {
+    await openTrash(97);
+    await move(97, 'Trash', 'INBOX');
+    await move(97, 'INBOX', 'Trash');
+    await mailboxStore.actions.emptyFolder('Trash');
+    expect(ids(deletes())).toEqual(['m97']);
+  });
+
+  it('says so when the server could not list all of it', async () => {
+    await db.messages.bulkPut([inTrash(1)]);
+    h.failList = true;
+    const result = await mailboxStore.actions.emptyFolder('Trash');
+    expect(result).toMatchObject({ success: true, count: 1, partial: true });
+  });
+
+  it('does the same for several messages deleted from Trash at once', async () => {
+    const rows = [inTrash(3), inTrash(2), inTrash(1)];
+    await db.messages.bulkPut(rows);
+    h.onWrite = (id) => {
+      if (id === 'm2') throw Object.assign(new Error('Message does not exist'), {});
+    };
+    h.failWrites.add('m3');
+    const result = await mailboxStore.actions.bulkDeleteMessages(rows);
+    expect(result).toEqual({ success: 2, failed: 1 });
+    // Only the refused one is sent again
+    expect(queueMutation.mock.calls.map(([, payload]) => payload.messageId)).toEqual(['m3']);
   });
 });

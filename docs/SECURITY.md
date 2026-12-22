@@ -148,7 +148,7 @@ The app runs Tauri's default ("brownfield") pattern. The isolation pattern is no
      - Deep links.
      - Dialog open and save.
      - Process exit and restart, log, OS info, window state, and the push plugins.
-   - The opener may open any `http://` or `https://` URL in the system browser, and only `$TEMP/forwardemail-original-*` files as paths.
+   - The opener may open any `http://` or `https://` URL in the system browser and hand `tel:` links to the system's phone app, and only `$TEMP/forwardemail-original-*` files as paths.
    - `fs` write access is scoped to the same temporary files. Read and remove get their paths at runtime from the file dialog. There is no static `**` scope.
    - There is no shell plugin.
 2. **Input checks in each app command** (`src-tauri/src/*.rs`). There is no blanket validator.
@@ -211,7 +211,7 @@ App Lock is opt-in. It locks the UI and encrypts local data at rest. See [app-lo
   - So do label names, folder paths and unread counts.
   - Writes to sealed tables fail closed while locked.
 - **localStorage.** The sensitive keys listed above are encrypted with the DEK. Each unlock sweeps any value written while locked.
-- **Not covered.** While a tab is unlocked, `sessionStorage` holds plaintext credentials and the DEK, so a reload does not prompt again. Both are cleared on lock and when the tab closes.
+- **Not covered.** While a tab is unlocked, `sessionStorage` holds plaintext credentials and the DEK, so a reload does not prompt again. The DEK is cleared on lock, and both when the tab closes. The credentials stay in `sessionStorage` while the app is locked, so mail keeps arriving; anything that would hand them to another window has to wait for the unlock.
 
 **Locking.**
 

@@ -83,14 +83,16 @@ fn node_from(structure: &BodyStructure<'_>) -> Node {
         },
         BodyStructure::Basic { common, other, .. }
         | BodyStructure::Text { common, other, .. }
-        // An attached message is one part here, taken or left as a whole.
+        // An attached message is one part here, taken as a whole.
         | BodyStructure::Message { common, other, .. } => leaf(common, other),
     }
 }
 
 /// Whether a part comes along with the message.
 fn keep(leaf: &Leaf) -> bool {
-    if leaf.octets <= TINY {
+    // An attached message is read with the one it came in: shown in its body,
+    // or listed with its own attachments.
+    if leaf.octets <= TINY || leaf.ty == "message" {
         return true;
     }
     if leaf.attachment {
@@ -234,7 +236,10 @@ fn plan(root: &Node) -> Option<Vec<(String, bool)>> {
     }
     let mut all = Vec::new();
     sections(root, "", &mut all);
-    if all.len() > MAX_PARTS {
+    // A mailing list puts an encrypted message inside one of its own, to add
+    // a footer.
+    let encrypted = |(_, node): &(String, &Node)| matches!(node, Node::Multi { subtype, .. } if subtype == "encrypted");
+    if all.len() > MAX_PARTS || all.iter().any(encrypted) {
         return None;
     }
     let mut left_behind = false;
@@ -305,7 +310,13 @@ pub async fn lean_or_whole(
             &format!("UID FETCH {uid} (UID RFC822.SIZE BODYSTRUCTURE)"),
         ),
     )
-    .await?;
+    .await;
+    // Parts too deep inside each other to read the structure of. The message
+    // itself can still be downloaded, on another connection.
+    if fetches.is_err() && session.nested_too_deeply() {
+        return Ok(Some(Read::Whole));
+    }
+    let fetches = fetches?;
     let Some(fetch) = fetches.iter().find(|f| f.uid() == Some(uid)) else {
         return Ok(None);
     };
@@ -490,6 +501,36 @@ mod tests {
         for subtype in ["encrypted", "signed"] {
             let message = multi(subtype, vec![text(100), file(9_000_000)]);
             assert_eq!(plan(&message), None, "{subtype}");
+        }
+        // As a mailing list sends one on, with its footer beside it.
+        let encrypted = multi("encrypted", vec![text(100), file(9_000_000)]);
+        assert_eq!(plan(&multi("mixed", vec![encrypted, text(200)])), None);
+    }
+
+    #[test]
+    fn an_attached_message_comes_along() {
+        let forwarded = |attachment| {
+            Node::Leaf(Leaf {
+                ty: "message".into(),
+                attachment,
+                has_id: false,
+                octets: 2_000_000,
+                encoding: "7bit".into(),
+            })
+        };
+        for attachment in [true, false] {
+            let message = multi(
+                "mixed",
+                vec![text(100), forwarded(attachment), file(3_000_000)],
+            );
+            assert_eq!(
+                plan(&message).unwrap(),
+                vec![
+                    ("1".to_string(), true),
+                    ("2".to_string(), true),
+                    ("3".to_string(), false),
+                ]
+            );
         }
     }
 

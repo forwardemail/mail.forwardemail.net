@@ -1455,3 +1455,149 @@ describe('PGP badge', () => {
     await new Promise((r) => setTimeout(r, 10));
   });
 });
+
+describe('a message with a file and no text', () => {
+  it('is downloaded once', async () => {
+    const folder = 'Scans';
+    const IMAP = 'scans@x.test';
+    const id = 'imap-1-51-U2NhbnM';
+    onmessage()({
+      data: {
+        type: 'init',
+        config: { apiBase: 'https://api.example.com', account: IMAP, kind: 'imap' },
+      },
+    });
+    table('messages').set(keyOf([IMAP, id]), {
+      id,
+      account: IMAP,
+      folder,
+      date: 1,
+      has_attachment: true,
+    });
+    const raw = [
+      'From: a@x.test',
+      'MIME-Version: 1.0',
+      'Content-Type: application/pdf; name="scan.pdf"',
+      'Content-Disposition: attachment; filename="scan.pdf"',
+      '',
+      'x',
+      '',
+    ].join('\r\n');
+    const rawBytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+    let downloads = 0;
+    relayHook = (method) => {
+      if (method === 'getMessage') downloads += 1;
+      return { id, folder, raw, rawBytes };
+    };
+    await runTask({ type: 'bodies', folder, limit: 10, account: IMAP });
+    await runTask({ type: 'bodies', folder, limit: 10, account: IMAP });
+    expect(downloads).toBe(1);
+    const opened = await request('messageDetail', { account: IMAP, folder, message: { id } });
+    expect(downloads).toBe(1);
+    expect(((opened.result as Row).attachments as Row[])[0].filename).toBe('scan.pdf');
+    relayHook = null;
+  });
+});
+
+describe('a PGP message opened while the keys load', () => {
+  it('is cached once decrypted', async () => {
+    const folder = 'PgpEarly';
+    const id = oid(9601);
+    table('messages').set(keyOf([ACCOUNT, id]), { id, account: ACCOUNT, folder, date: 1 });
+    const raw =
+      'Content-Type: multipart/encrypted; protocol="application/pgp-encrypted"\r\n\r\n-----BEGIN PGP MESSAGE-----\r\nhQEMA\r\n-----END PGP MESSAGE-----\r\n';
+    detailHook = () => new Response(JSON.stringify({ id, raw }), { status: 200 });
+    const openpgp = await import('openpgp');
+    const realRead = openpgp.readPrivateKey;
+    const slow = vi.spyOn(openpgp, 'readPrivateKey').mockImplementation((async (args: never) => {
+      await new Promise((r) => setTimeout(r, 100));
+      return realRead(args);
+    }) as never);
+    try {
+      onmessage()({
+        data: {
+          type: 'pgpKeys',
+          keys: [{ name: 'early', value: 'armored-early' }],
+          persistPgpPlaintext: true,
+        },
+      });
+      await request('messageDetail', { account: ACCOUNT, folder, message: { id } });
+      await vi.waitFor(() =>
+        expect(table('messageBodies').get(keyOf([ACCOUNT, id]))?.pgpDecrypted).toBe(true),
+      );
+    } finally {
+      slow.mockRestore();
+      onmessage()({ data: { type: 'pgpKeys', keys: [] } });
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  });
+});
+
+describe('many changes at once on a custom server', () => {
+  const IMAP = 'changes@x.test';
+
+  // Answers like changedPage in backends/imap.ts: the changed messages newest
+  // first, every row with the folder's counter as it is now.
+  const serve = (total: number, sinceSeen: unknown[], fail?: (page: number) => boolean) => {
+    relayHook = async (method, args) => {
+      if (method !== 'listMessagesUnmapped') return { rows: [], total: 0 };
+      const query = args[0] as { page: number; limit: number; since_modseq?: string };
+      if (query.page === 1) sinceSeen.push(query.since_modseq);
+      if (fail?.(query.page)) throw new Error('connection lost');
+      if (query.since_modseq !== '1:10') return { rows: [], total: 0 };
+      const uids = Array.from({ length: total }, (_, i) => total - i).slice(
+        (query.page - 1) * query.limit,
+        query.page * query.limit,
+      );
+      // One message of the first page was expunged since: the page is short
+      if (query.page === 1) uids.pop();
+      return {
+        total,
+        rows: uids.map((uid) => ({
+          folder: 'Big',
+          uidValidity: 1,
+          modseq: '1:99',
+          row: { uid, flags: ['\\Seen'], size: 1, internalDate: 1000, header: '' },
+        })),
+      };
+    };
+  };
+  const seed = (total: number) => {
+    onmessage()({
+      data: {
+        type: 'init',
+        config: { apiBase: 'https://api.example.com', account: IMAP, kind: 'imap' },
+      },
+    });
+    table('syncManifests').set(keyOf([IMAP, 'Big']), {
+      account: IMAP,
+      folder: 'Big',
+      lastModSeq: '1:10',
+    });
+    return total;
+  };
+
+  it('asks for the same changes again when a page failed, then reads all of them', async () => {
+    const total = seed(1200);
+    const since: unknown[] = [];
+    const task = {
+      type: 'metadata',
+      folder: 'Big',
+      account: IMAP,
+      pageSize: 100,
+      maxMessages: 500,
+    };
+    serve(total, since, (page) => page === 2);
+    expect(await runTask(task)).toMatchObject({
+      type: 'taskError',
+      error: expect.stringContaining('connection lost'),
+    });
+
+    serve(total, since);
+    const result = await runTask(task);
+    expect(since).toEqual(['1:10', '1:10']);
+    expect(result.fetched).toBe(1199);
+    expect(table('syncManifests').get(keyOf([IMAP, 'Big']))?.lastModSeq).toBe('1:99');
+    relayHook = null;
+  });
+});

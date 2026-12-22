@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "Poistetaanko tallennetut PGP-avaimet?",
         "clearConfirmDescription": "Kaikki tälle laitteelle tälle tilille tallennetut PGP-avaimet ja salalauseet poistetaan, samoin salattujen viestien puretut kopiot. Säilytä kopio avaimista, joita vielä tarvitset. Pysyt kirjautuneena.",
         "removeKeys": "Poista avaimet",
-        "keyRemoved": "Salausavain poistettu."
+        "keyRemoved": "Salausavain poistettu.",
+        "removeConfirm": "PGP-avain \"{name}\" ja sen salalause poistetaan tältä laitteelta, samoin salattujen viestien puretut kopiot. Jos sinulla ei ole avaimesta kopiota, sille salattuja viestejä ei voi enää koskaan lukea."
       },
       "markRead": {
         "immediately": "Heti",
@@ -1391,7 +1392,8 @@
         "updatedOne": "Päivitettiin {count} tapahtuma",
         "importFailed": "Kalenterin tuonti epäonnistui: {error}",
         "inviteQueuedOne": "Kutsu asetettu jonoon {count} osallistujalle.",
-        "invitesQueuedMany": "Kutsut asetettu jonoon {count} osallistujalle."
+        "invitesQueuedMany": "Kutsut asetettu jonoon {count} osallistujalle.",
+        "importedSome": "Tuodut tapahtumat: {count}. Tuomatta jääneet: {failed}."
       },
       "a11y": {
         "newEventDialog": "Uuden tapahtuman valintaikkuna avattu",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "Roskaposti-kansiota ei löytynyt",
           "movedMessages": "Siirrettiin {count} viestiä",
           "loadTimeout": "Viestin lataus aikakatkaistiin. Yritä uudelleen.",
-          "loadMessageFailed": "Viestiä ei voitu ladata"
+          "loadMessageFailed": "Viestiä ei voitu ladata",
+          "deleteInTrash": "Jo roskakorissa olevat viestit poistetaan pysyvästi. Tätä ei voi kumota."
         },
         "spam": {
           "reportedOneMoved": "Ilmoitettu osoitteeseen {address} ja siirretty kansioon {folder}",
@@ -2964,7 +2967,8 @@
           "imageMany": "{count} kuvaa",
           "and": "{first} ja {second}",
           "blocked": "{what} estetty"
-        }
+        },
+        "dropToMove": "Siirrä tähän pudottamalla"
       },
       "outbox": {
         "error": "Virhe: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "Tiedoston ”{filename}” tallennussijaintia ei voitu avata. Yritä uudelleen.",
         "unlock": "Avaa lukitus",
         "unlockYubiKeyDescription": "Pura tämän viestin salaus antamalla YubiKeyn tai älykortin PIN-koodi. Kosketa sen jälkeen avainta, jos se vilkkuu.",
-        "unlockYubiKeyTitle": "Avaa YubiKeyn lukitus"
+        "unlockYubiKeyTitle": "Avaa YubiKeyn lukitus",
+        "downloadFailed": "Tiedostoa \"{filename}\" ei voitu ladata. Tarkista yhteys ja yritä uudelleen."
       },
       "mailTransfer": {
         "accountNotReady": "Tämä tili ei ole vielä valmis.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "Alkuperäisen viestin avaaminen epäonnistui",
         "missingIdReadStatus": "Lukutilaa ei voi päivittää: palvelimen viestitunnus puuttuu.",
         "missingIdStar": "Tähteä ei voi päivittää: palvelimen viestitunnus puuttuu.",
-        "missingIdLabels": "Tunnisteita ei voi päivittää: palvelimen viestitunnus puuttuu."
+        "missingIdLabels": "Tunnisteita ei voi päivittää: palvelimen viestitunnus puuttuu.",
+        "forwardAttachmentsMissing": "Alkuperäisiä liitteitä ei voitu ladata. Liitä ne uudelleen ennen lähettämistä"
       },
       "mailboxStore": {
         "aMessage": "viesti",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "Tätä viestiä ei ole vielä tallennettu tälle laitteelle, joten sitä ei voi tiivistää.",
           "noSummary": "Malli ei palauttanut yhteenvetoa. Yritä uudelleen tai kokeile toista mallia.",
           "noSearch": "Malli ei antanut tälle hakua. Kokeile muita sanoja.",
-          "writeFirst": "Kirjoita ensin osa viestistä."
+          "writeFirst": "Kirjoita ensin osa viestistä.",
+          "noChat": "{host} ei tarjoa keskusteluvastauksia nykyisillä asetuksillaan ({status}).{detail}",
+          "limitBeforeText": "Malli saavutti vastauksensa rajan ennen kuin kirjoitti mitään. Suurenna arvoa ”Pisin vastaus” kohdassa Asetukset > Tekoälyavustaja tai jätä se tyhjäksi."
         },
         "chat": {
           "noTools": "Tämä malli ei voi käyttää työkaluja, joten en voi etsiä postilaatikosta. Valitse työkaluja tukeva malli kohdasta Asetukset > Tekoälyavustaja.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(ei aihetta)"
         },
         "compose": {
-          "insertedInstead": "Muutit tekstiä avustajan kirjoittaessa, joten sen versio lisättiin sen sijaan, että se olisi korvannut omasi"
+          "insertedInstead": "Muutit tekstiä avustajan kirjoittaessa, joten sen versio lisättiin sen sijaan, että se olisi korvannut omasi",
+          "cutOff": "Malli saavutti vastauksensa rajan, joten loppu puuttuu. Valitse lyhyempi osa tai suurenna arvoa ”Pisin vastaus” kohdassa Asetukset > Tekoälyavustaja.",
+          "linkLost": "Uudesta tekstistä jäi pois linkki. Kumoa palauttaa sen",
+          "done": {
+            "improve": "Paranneltu",
+            "shorten": "Lyhennetty",
+            "expand": "Laajennettu",
+            "fix": "Korjattu",
+            "rewrite": "Kirjoitettu uudelleen",
+            "friendly": "Muutettu ystävällisemmäksi",
+            "formal": "Muutettu muodollisemmaksi",
+            "direct": "Muutettu suoremmaksi",
+            "confident": "Muutettu varmemmaksi",
+            "translate": "Käännetty: {language}",
+            "reply": "Vastaus",
+            "draft": "Luonnos"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "Nimi vaaditaan.",
-        "invalid": "Käytä kirjaimia, numeroita, _, - tai .; aloita kirjaimella, numerolla tai merkillä $. Ei välilyöntejä tai välimerkkejä."
+        "invalid": "Käytä kirjaimia, numeroita, _, - tai .; aloita kirjaimella, numerolla tai merkillä $. Ei välilyöntejä tai välimerkkejä.",
+        "reserved": "Sähköpostijärjestelmät käyttävät tätä nimeä itse. Valitse toinen."
       },
       "mailtoHandler": {
         "noResponse": "Natiivikäsittelijä ei vastannut",
@@ -4062,7 +4087,9 @@
         "completedOn": "Valmistunut {date}",
         "addedOn": "Lisätty {date}",
         "deleted": "Tehtävä poistettu.",
-        "emailNotOnDevice": "Sähköposti ei ole tällä laitteella. Hae sitä postilaatikosta."
+        "emailNotOnDevice": "Sähköposti ei ole tällä laitteella. Hae sitä postilaatikosta.",
+        "deleteTitle": "Poistetaanko tehtävä?",
+        "deleteBody": "Tämä tehtävä poistetaan pysyvästi. Tätä ei voi perua."
       },
       "add": {
         "task": "Tehtävä",
@@ -4220,7 +4247,8 @@
       "engineMissing": "Postimoottoria ei ole asennettu. Lopeta ja suorita: forwardemail engine",
       "engineStopped": "Postimoottori pysähtyi. Yritä uudelleen.",
       "allowLocal": "{server} on tällä tietokoneella tai verkossasi. Yhdistetäänkö siihen?",
-      "sessionOnly": "Tällä tietokoneella ei ole avainnippua, jolla salasanan voisi sinetöidä, joten tili pysyy kirjautuneena vain siihen asti, kun lopetat. Ota Sovelluslukitus käyttöön, jos haluat säilyttää sen."
+      "sessionOnly": "Tällä tietokoneella ei ole avainnippua, jolla salasanan voisi sinetöidä, joten tili pysyy kirjautuneena vain siihen asti, kun lopetat. Ota Sovelluslukitus käyttöön, jos haluat säilyttää sen.",
+      "quitUnsent": "Viestiä ei ole vielä lähetetty, ja se menetetään. Lopetetaanko silti?"
     },
     "unified2": {
       "labelNotInAccount": "Ei merkitty: {count} tileillä, joilla ei ole tunnistetta ”{label}”."

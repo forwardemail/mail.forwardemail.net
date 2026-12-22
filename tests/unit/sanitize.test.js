@@ -122,6 +122,41 @@ describe('sanitizeHtml', () => {
       expect(result.hasBlockedImages).toBe(false);
     });
 
+    it.each([
+      'opacity:0.95',
+      'opacity: 0.5; border: 0',
+      'border-width:1px',
+      'line-height:1px',
+      'min-width:1px',
+      'max-width:600px;border-width:1px',
+    ])('does not take a picture styled "%s" for a pixel', (style) => {
+      const url = 'https://cdn.example.com/a.png';
+      for (const size of ['', ' width="600"']) {
+        const { html, trackingPixelCount } = sanitizeHtml(
+          `<img src="${url}"${size} style="${style}">`,
+          { blockRemoteImages: true, blockTrackingPixels: true },
+        );
+        expect(trackingPixelCount).toBe(0);
+        expect(restoreBlockedImages(html)).toContain(` src="${url}"`);
+      }
+    });
+
+    it.each([
+      'opacity:0',
+      'opacity:0.0',
+      'opacity:.01',
+      'opacity:0 !important',
+      'opacity:0%',
+      'color:red;width:1px;height:1px',
+      'max-width:1px;max-height:1px',
+    ])('still takes a picture styled "%s" for a pixel', (style) => {
+      const { trackingPixelCount } = sanitizeHtml(
+        `<img src="https://t.example.com/p.gif" style="${style}">`,
+        { blockRemoteImages: false, blockTrackingPixels: true },
+      );
+      expect(trackingPixelCount).toBe(1);
+    });
+
     // The parser turns <image> into <img>, and a ">" inside an attribute ends
     // a text match of the tag early; neither may slip a pixel through.
     const PIXEL = 'https://track.example.test/o.gif';
@@ -300,6 +335,18 @@ describe('restoreBlockedImages', () => {
 });
 
 describe('htmlToPlainText', () => {
+  it('without a DOM, reads tags that never close at once', () => {
+    vi.stubGlobal('DOMParser', undefined);
+    try {
+      expect(htmlToPlainText('<p>Hello <b>there</b></p>')).toBe('Hello there');
+      const started = performance.now();
+      htmlToPlainText('<p'.repeat(50_000));
+      expect(performance.now() - started).toBeLessThan(500);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('returns empty string for falsy input', () => {
     expect(htmlToPlainText('')).toBe('');
     expect(htmlToPlainText(null)).toBe('');

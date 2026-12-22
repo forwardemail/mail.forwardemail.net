@@ -140,6 +140,26 @@ describe('index.html fatal overlay', () => {
     expect(overlay(window)).not.toBeNull();
   });
 
+  it('keeps the asset caches when a chunk fails because the device is offline', async () => {
+    const wiped = (window, onLine) => {
+      const keys = vi.fn(async () => []);
+      window.caches = { keys, delete: vi.fn() };
+      Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: onLine });
+      fireRejection(
+        window,
+        new window.TypeError('Failed to fetch dynamically imported module: /assets/Calendar-a1.js'),
+      );
+      return keys;
+    };
+    const offline = bootWithRecovery();
+    const offlineKeys = wiped(offline, false);
+    const onlineKeys = wiped(bootWithRecovery(), true);
+    await vi.waitFor(() => expect(onlineKeys).toHaveBeenCalled());
+    expect(offlineKeys).not.toHaveBeenCalled();
+    // The one automatic recovery is still there for when it is back online.
+    expect(offline.sessionStorage.getItem('__fe_chunk_recovery')).toBeNull();
+  });
+
   it('keeps ignoring resource-load errors so chunk recovery can handle them', () => {
     const window = boot();
     const script = window.document.createElement('script');

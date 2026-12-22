@@ -30,6 +30,7 @@ import {
   createTask,
   deleteTask,
   loadTasks,
+  moveTask,
   resetTasksStore,
   setTaskDone,
   tasksByEmail,
@@ -97,6 +98,22 @@ describe('loading', () => {
     // Kept on this device for the reader.
     expect(h.meta.get('calendar_events_ada@example.com_tasks')).toMatchObject({
       tasks: [expect.objectContaining({ title: 'Send contract' })],
+    });
+  });
+
+  it('shows every task when one holds values it cannot read', async () => {
+    const odd = todo('odd', 'work', 'From another app');
+    odd.ical = odd.ical
+      .replace(/CREATED:.*/, 'CREATED:20261222')
+      .replace('STATUS:', 'URL:mid:100%@example.com\r\nSTATUS:');
+    h.server = fakeServer([odd, todo('t1', 'work', 'Send contract')]);
+    await loadTasks({ force: true });
+    const state = get(tasksState);
+    expect(state.status).toBe('ready');
+    expect(state.tasks.map((t) => t.title)).toEqual(['From another app', 'Send contract']);
+    expect(state.tasks[0]).toMatchObject({
+      created: null,
+      email: { messageId: '100%@example.com' },
     });
   });
 
@@ -233,4 +250,100 @@ describe('with Calendar', () => {
     await loadTasks();
     expect(h.server.listEvents).toHaveBeenCalledTimes(2);
   });
+});
+
+describe('moving a task to another list', () => {
+  const weekly = () => {
+    const task = todo('t1', 'work', 'Water the plants');
+    task.ical = task.ical.replace(
+      'STATUS:',
+      'RRULE:FREQ=WEEKLY\r\nCATEGORIES:Home\r\nRELATED-TO:parent-uid\r\nSTATUS:',
+    );
+    return task;
+  };
+
+  it('keeps all that is stored in it, and its UID', async () => {
+    const task = weekly();
+    h.server = fakeServer([task]);
+    await loadTasks({ force: true });
+    const moved = await moveTask('t1', 'cal');
+    expect(h.server.updateEvent).toHaveBeenCalledWith('t1', 'cal', task.ical);
+    expect(h.server.createEvent).not.toHaveBeenCalled();
+    expect(h.server.deleteEvent).not.toHaveBeenCalled();
+    expect(moved).toMatchObject({ id: 't1', uid: 't1-uid', calendarId: 'cal', recurring: true });
+  });
+
+  it('follows the id a CalDAV server gives it there', async () => {
+    h.server = fakeServer([weekly()]);
+    h.server.updateEvent.mockResolvedValue({ id: 'cal-t1' });
+    await loadTasks({ force: true });
+    expect((await moveTask('t1', 'cal')).id).toBe('cal-t1');
+    expect(get(tasksState).tasks.map((t) => [t.id, t.calendarId])).toEqual([['cal-t1', 'cal']]);
+  });
+
+  it('stays where it was when the server refuses', async () => {
+    h.server = fakeServer([weekly()]);
+    h.server.updateEvent.mockRejectedValue(new Error('The server is busy'));
+    await loadTasks({ force: true });
+    await expect(moveTask('t1', 'cal')).rejects.toThrow('The server is busy');
+    expect(get(tasksState).tasks.map((t) => [t.id, t.calendarId])).toEqual([['t1', 'work']]);
+  });
+});
+
+describe('one task id in two lists', () => {
+  beforeEach(async () => {
+    h.server = fakeServer([todo('t1', 'work', 'In Work'), todo('t1', 'cal', 'In Calendar')]);
+    await loadTasks({ force: true });
+  });
+  const shown = () => get(tasksState).tasks.map((t) => [t.calendarId, t.title, t.done]);
+
+  it('changes and deletes the one that was picked', async () => {
+    await setTaskDone('t1', true, 'cal');
+    expect(h.server!.updateEvent.mock.calls[0].slice(0, 2)).toEqual(['t1', 'cal']);
+    expect(shown()).toEqual([
+      ['work', 'In Work', false],
+      ['cal', 'In Calendar', true],
+    ]);
+    await deleteTask('t1', 'cal');
+    expect(h.server!.deleteEvent).toHaveBeenCalledWith('t1', 'cal');
+    expect(shown()).toEqual([['work', 'In Work', false]]);
+  });
+
+  it('keeps a change to one of them apart in a list read meanwhile', async () => {
+    let finish!: () => void;
+    h.server!.deleteEvent.mockImplementationOnce(() => new Promise<void>((r) => (finish = r)));
+    const deleting = deleteTask('t1', 'cal');
+    await loadTasks({ force: true });
+    expect(shown()).toEqual([['work', 'In Work', false]]);
+    finish();
+    await deleting;
+  });
+
+  it('never lists one twice after a move onto the other', async () => {
+    let finish!: (value: object) => void;
+    h.server!.updateEvent.mockImplementationOnce(() => new Promise((r) => (finish = r)));
+    const moving = moveTask('t1', 'cal', 'work');
+    expect(shown()).toEqual([['cal', 'In Work', false]]);
+    await loadTasks({ force: true });
+    expect(shown()).toEqual([['cal', 'In Work', false]]);
+    finish({});
+    await moving;
+  });
+});
+
+it('a task edited while it moves shows the edit in a list read meanwhile', async () => {
+  h.server = fakeServer([todo('t1', 'work', 'Send contract')]);
+  await loadTasks({ force: true });
+  const finish: Array<(value: object) => void> = [];
+  h.server.updateEvent.mockImplementation(() => new Promise((r) => finish.push(r)));
+  const moving = moveTask('t1', 'cal');
+  const editing = updateTask('t1', { title: 'Renamed' });
+  await loadTasks({ force: true });
+  expect(get(tasksState).tasks.map((t) => [t.calendarId, t.title])).toEqual([['cal', 'Renamed']]);
+  await vi.waitFor(() => expect(finish).toHaveLength(1));
+  finish[0]({});
+  await moving;
+  await vi.waitFor(() => expect(finish).toHaveLength(2));
+  finish[1]({});
+  await editing;
 });

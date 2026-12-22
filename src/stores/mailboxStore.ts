@@ -14,6 +14,7 @@ import type { IdRemap } from '../backends/types';
 import { ensureInboxWatch } from '../backends/imap-watch';
 import { capabilitiesFor } from '../backends/capabilities';
 import { hasMorePages } from '../utils/pagination.js';
+import { parseSearchQuery } from '../utils/search-query';
 import { isDemoBlockedError, isDemoMode } from '../utils/demo-mode';
 import { db } from '../utils/db';
 import { Local } from '../utils/storage';
@@ -32,6 +33,7 @@ import {
   sameAccount,
   sameMessage,
 } from '../utils/account-scope';
+import { unifiedRowKey } from '../utils/unified-inbox';
 import { getSyncSettings } from '../utils/sync-settings';
 import {
   sendSyncRequest,
@@ -47,7 +49,12 @@ import { compareBy, normalizeSortOrder } from '../utils/sort-order';
 import { decodeMimeHeader } from '../utils/mime-utils.js';
 import { validateFolderName } from '../utils/folder-validation.ts';
 import { detectJunkFolder } from '../utils/junk-folder';
-import { queueMutation, getQueuedMessageIds, mutationQueueCount } from '../utils/mutation-queue';
+import {
+  queueMutation,
+  getQueuedMessageIds,
+  getQueuedMoves,
+  mutationQueueCount,
+} from '../utils/mutation-queue';
 import { hasServerLabels } from '../workers/sync-pure';
 import { nextCandidate } from '../svelte/mailbox/utils/mailbox-helpers.js';
 import { selectedConversation } from './mailboxActions';
@@ -283,15 +290,16 @@ const filterPendingDeletes = pendingDeleteTracker.filter;
 // The id a message has now, for a row loaded before the server moved it
 // (an IMAP server numbers a moved message anew): a change made to that row
 // has to reach the message where it is.
-const currentId = <T>(id: T): T | string => pendingDeleteTracker.currentId(id);
+const currentId = <T>(id: T, account: string): T | string =>
+  pendingDeleteTracker.currentId(id, account);
 /**
  * The row with the id its message has now. A list shown before the server
  * answered a move (archive, then delete at once) still carries the old id;
  * acting on that id left a second copy behind: the row moved again under the
  * old id, beside the one the server's answer renamed.
  */
-const withCurrentId = <M extends { id?: unknown }>(msg: M): M => {
-  const id = currentId(msg?.id);
+const withCurrentId = <M extends { id?: unknown; account?: string | null }>(msg: M): M => {
+  const id = currentId(msg?.id, accountOfMessage(msg));
   if (id === msg?.id) return msg;
   const ref = parseImapMessageId(String(id));
   return { ...msg, id, ...(ref ? { uid: ref.uid } : {}) };
@@ -309,7 +317,8 @@ const forgetStaleRow = async (account: string, staleId: unknown) => {
     .equals([account, staleId])
     .delete()
     .catch(() => {});
-  await searchStore.actions.removeFromIndex([staleId]).catch(() => {});
+  // (the search index is the account on screen's)
+  if (isOnScreen(account)) await searchStore.actions.removeFromIndex([staleId]).catch(() => {});
 };
 /** Test seam: forget the moves and deletes this module is waiting on. */
 export const __resetPendingDeletesForTests = () => pendingDeleteTracker.clear();
@@ -520,9 +529,12 @@ const createMailboxStore = () => {
     }
     selectedConversationIds.set([]);
     selectedMessage.set(null);
-    // endSearch: a search still running must not land on the folder picked
-    if (reselecting || endSearch) {
-      if (endSearch) {
+    // endSearch: a search still running must not land on the folder picked.
+    // One that names where to look (Starred is in:all) is not about the open
+    // folder, so picking a folder leaves it too.
+    const leaveSearch = endSearch || Boolean(parseSearchQuery(get(query) || '').filters.folder);
+    if (reselecting || leaveSearch) {
+      if (leaveSearch) {
         searchMessagesGeneration += 1;
         searching.set(false);
       }
@@ -598,8 +610,18 @@ const createMailboxStore = () => {
     ) {
       selectedConversation.set(null);
     }
+    uncheckRemoved(removedIds, account);
+  };
+
+  // Uncheck messages that left the list. All inboxes remembers a checked
+  // message by its account and id, the other lists by its id.
+  const uncheckRemoved = (removedIds: Set<unknown>, account: string) => {
+    const gone = new Set<unknown>();
+    for (const id of removedIds) gone.add(id).add(unifiedRowKey({ id, account } as never));
     const ids = get(selectedConversationIds);
-    if (ids.some(isRemoved)) selectedConversationIds.set(ids.filter((id) => !isRemoved(id)));
+    if (ids.some((id) => gone.has(id))) {
+      selectedConversationIds.set(ids.filter((id) => !gone.has(id)));
+    }
   };
 
   const buildSearchQuery = (rawTerm = '') => {
@@ -1552,7 +1574,7 @@ const createMailboxStore = () => {
           (Array.isArray(msg.flags) ? (msg.flags as string[]).includes('\\Flagged') : false),
       };
     });
-    messages.set(shown as never);
+    messages.set(reuseUnchangedRows(get(messages), projectRows(shown, folder)) as never);
     if (rows.length > wanted) hasNextPage.set(true);
   };
 
@@ -2870,6 +2892,19 @@ const createMailboxStore = () => {
       (msg) => applyRemoteLabelChange(msg, action, labels),
     );
 
+  /** Delete the cached messages of a folder, and what search has of them. */
+  const dropCachedFolder = async (account: string, path: string) => {
+    if (isActiveAccountName(account)) {
+      const rows = await db.messages.where('[account+folder]').equals([account, path]).toArray();
+      const ids = ((rows || []) as RealtimeRow[])
+        .filter((m) => m?.id != null)
+        .map((m) => String(m.id));
+      if (ids.length) searchStore.actions.removeFromIndex(ids).catch(() => {});
+    }
+    await db.messages.where('[account+folder]').equals([account, path]).delete();
+    await db.messageBodies.where('[account+folder]').equals([account, path]).delete();
+  };
+
   // A folder renamed or deleted elsewhere: move or drop its cached messages,
   // and keep the view on a folder that exists.
   const applyRemoteMailboxChange = async ({
@@ -2902,10 +2937,22 @@ const createMailboxStore = () => {
         ALWAYS_PROTECTED.has(oldPath.toUpperCase())
       )
         return;
+      // An IMAP message's id names its folder (imap-mapping.ts), so its copies
+      // here are of no use under the new name: they are listed again.
+      const idsNameFolder = getMailBackend(account)?.kind === 'imap';
       if (active) {
-        messages.update((list) =>
-          (list || []).map((m) => (sameFolder(m?.folder, oldPath) ? { ...m, folder: newPath } : m)),
-        );
+        if (idsNameFolder) {
+          const inFolder = (m) => sameFolder(m?.folder, oldPath);
+          const stale = [...(get(messages) || []), get(selectedMessage)].filter(inFolder);
+          clearRemovedSelection(new Set(stale.map((m) => String(m.id))));
+          messages.update((list) => (list || []).filter((m) => !inFolder(m)));
+        } else {
+          messages.update((list) =>
+            (list || []).map((m) =>
+              sameFolder(m?.folder, oldPath) ? { ...m, folder: newPath } : m,
+            ),
+          );
+        }
         invalidateFolderInMemCache(account, oldPath);
         const expanded = get(expandedFolders);
         if (expanded.has(oldPath)) {
@@ -2919,14 +2966,18 @@ const createMailboxStore = () => {
       }
       if (isDemoMode()) return;
       try {
-        await db.messages
-          .where('[account+folder]')
-          .equals([account, oldPath])
-          .modify({ folder: newPath });
-        await db.messageBodies
-          .where('[account+folder]')
-          .equals([account, oldPath])
-          .modify({ folder: newPath });
+        if (idsNameFolder) {
+          await dropCachedFolder(account, oldPath);
+        } else {
+          await db.messages
+            .where('[account+folder]')
+            .equals([account, oldPath])
+            .modify({ folder: newPath });
+          await db.messageBodies
+            .where('[account+folder]')
+            .equals([account, oldPath])
+            .modify({ folder: newPath });
+        }
         await db.folders
           .where('[account+path]')
           .equals([account, oldPath])
@@ -2961,15 +3012,7 @@ const createMailboxStore = () => {
     }
     if (isDemoMode()) return;
     try {
-      if (active) {
-        const rows = await db.messages.where('[account+folder]').equals([account, path]).toArray();
-        const ids = ((rows || []) as RealtimeRow[])
-          .filter((m) => m?.id != null)
-          .map((m) => String(m.id));
-        if (ids.length) searchStore.actions.removeFromIndex(ids).catch(() => {});
-      }
-      await db.messages.where('[account+folder]').equals([account, path]).delete();
-      await db.messageBodies.where('[account+folder]').equals([account, path]).delete();
+      await dropCachedFolder(account, path);
       await db.folders.where('[account+path]').equals([account, path]).delete();
     } catch (err) {
       warn('[mailboxStore] realtime folder delete failed', err);
@@ -3177,7 +3220,7 @@ const createMailboxStore = () => {
     }
 
     // Permanent delete, already in trash, or trash folder not found - use DELETE API
-    const apiId = currentId(getMessageApiId(msg));
+    const apiId = currentId(getMessageApiId(msg), account);
     if (!apiId) return;
     if (await demoRefuses((demo) => demo.deleteMessage())) {
       return { success: false, blocked: true };
@@ -3353,13 +3396,7 @@ const createMailboxStore = () => {
     }
 
     // Clear selection for deleted messages
-    const currentSelection = get(selectedConversationIds);
-    if (currentSelection.length) {
-      const newSelection = currentSelection.filter((id) => !idsToRemove.has(id));
-      if (newSelection.length !== currentSelection.length) {
-        selectedConversationIds.set(newSelection);
-      }
-    }
+    uncheckRemoved(idsToRemove, account);
 
     // Sent through the backend of the account the messages belong to, even if
     // the user switches accounts while a long bulk delete is still running.
@@ -3373,7 +3410,7 @@ const createMailboxStore = () => {
       const chunk = validMessages.slice(i, i + CONCURRENCY);
       const chunkResults = await Promise.allSettled(
         chunk.map(async (msg) => {
-          const apiId = currentId(getMessageApiId(msg));
+          const apiId = currentId(getMessageApiId(msg), account);
           await applyIdRemap(
             account,
             await requireMailBackend(account).deleteMessage(apiId, {
@@ -3459,7 +3496,7 @@ const createMailboxStore = () => {
   const applyIdRemap = async (account: string, remap: IdRemap | void) => {
     const changes = Object.entries(remap || {}).filter(([from, to]) => from && to && from !== to);
     if (!changes.length) return;
-    pendingDeleteTracker.rename(changes);
+    pendingDeleteTracker.rename(changes, account);
     for (const [oldId, newId] of changes) {
       const ref = parseImapMessageId(newId);
       const patch = { id: newId, ...(ref ? { uid: ref.uid, folder: ref.folder } : {}) };
@@ -3472,8 +3509,11 @@ const createMailboxStore = () => {
           const next = { ...row, ...synced, ...patch, account, updatedAt: Date.now() };
           await db.messages.put(next);
           await db.messages.where('[account+id]').equals([account, oldId]).delete();
-          await searchStore.actions.removeFromIndex([oldId]).catch(() => {});
-          await searchStore.actions.indexMessages([next]).catch(() => {});
+          // (the search index is the account on screen's)
+          if (isOnScreen(account)) {
+            await searchStore.actions.removeFromIndex([oldId]).catch(() => {});
+            await searchStore.actions.indexMessages([next]).catch(() => {});
+          }
         }
         const body = await db.messageBodies.get([account, oldId]);
         if (body) {
@@ -3758,12 +3798,14 @@ const createMailboxStore = () => {
     const targetUpper = target.toUpperCase();
 
     // Filter out messages that can't be moved (active sent folder unless moving to trash, same folder, no API id)
+    let keptInSent = false;
     const filtered = messagesToMove.filter((msg) => {
       const msgFolder = (msg.folder || '').toUpperCase();
+      if (msg.folder === target) return false;
       if (sentUpper && msgFolder === sentUpper && targetUpper !== trashUpper) {
+        keptInSent = true;
         return false;
       }
-      if (msg.folder === target) return false;
       if (!getMessageApiId(msg)) return false;
       return true;
     });
@@ -3775,7 +3817,13 @@ const createMailboxStore = () => {
       if (current !== msg) staleIds.set(String(current.id), msg.id);
       return current;
     });
-    if (!validMessages.length) return { success: 0, failed: 0 };
+    if (!validMessages.length) {
+      // (as moveMessage says it for one message)
+      if (keptInSent) {
+        get(toastsRef)?.show?.(i18n.t('ui.messages.mailboxStore.cannotMoveFromSent'), 'info');
+      }
+      return { success: 0, failed: 0 };
+    }
 
     if (
       await demoRefuses((demo) =>
@@ -3821,13 +3869,7 @@ const createMailboxStore = () => {
     invalidateFolderInMemCache(account, target);
 
     // Clear selection for moved messages
-    const currentSelection = get(selectedConversationIds);
-    if (currentSelection.length) {
-      const newSelection = currentSelection.filter((id) => !idsToRemove.has(id));
-      if (newSelection.length !== currentSelection.length) {
-        selectedConversationIds.set(newSelection);
-      }
-    }
+    uncheckRemoved(idsToRemove, account);
 
     // Sent through the backend of the account the messages belong to, even if
     // the user switches accounts while a long bulk move is still running.
@@ -3846,11 +3888,11 @@ const createMailboxStore = () => {
       const chunk = validMessages.slice(i, i + CONCURRENCY);
       const chunkResults = await Promise.allSettled(
         chunk.map(async (msg) => {
-          const apiId = currentId(getMessageApiId(msg));
+          const apiId = currentId(getMessageApiId(msg), account);
           const remap = await requireMailBackend(account).moveMessage(apiId, target);
           // Known at once: the cached rows are renamed below, after the batch,
           // and a change made meanwhile has to find the message.
-          pendingDeleteTracker.rename(Object.entries(remap || {}));
+          pendingDeleteTracker.rename(Object.entries(remap || {}), account);
           remaps.push(remap);
           return msg;
         }),
@@ -4078,7 +4120,9 @@ const createMailboxStore = () => {
 
         if (type === 'delete' && payload.snapshot) {
           await db.messages.put(payload.snapshot).catch(() => {});
-          await searchStore.actions.indexMessages([payload.snapshot]).catch(() => {});
+          if (isOnScreen(account)) {
+            await searchStore.actions.indexMessages([payload.snapshot]).catch(() => {});
+          }
         } else if (type === 'move' && payload.sourceFolder) {
           // Only undo if the row is still where our failed move left it —
           // if something else has since moved or deleted it, that's the
@@ -4093,7 +4137,9 @@ const createMailboxStore = () => {
                 .put({ ...bodyRecord, folder: payload.sourceFolder, updatedAt: Date.now() })
                 .catch(() => {});
             }
-            await searchStore.actions.indexMessages([restored]).catch(() => {});
+            if (isOnScreen(account)) {
+              await searchStore.actions.indexMessages([restored]).catch(() => {});
+            }
           }
         }
 
@@ -4310,9 +4356,9 @@ const createMailboxStore = () => {
 
       await requireMailBackend(account).renameFolder(folder.id, newPath);
 
-      // Update IndexedDB cache. The folders inside it are renamed with it
-      // (the server does that, as IMAP requires), so their cached folders and
-      // messages move to the new path as well.
+      // The folders inside it are renamed with it (the server does that, as
+      // IMAP requires), so their cached folders and messages move to the new
+      // path as well, and so does the view when one of them is open.
       const renamed: Array<{ from: string; to: string; name?: string }> = [
         { from: oldPath, to: newPath, name: newName },
         ...folderList
@@ -4320,17 +4366,22 @@ const createMailboxStore = () => {
           .map((f) => ({ from: f.path, to: newPath + f.path.slice(oldPath.length) })),
       ];
       for (const { from, to, name } of renamed) {
-        await db.folders
-          .where('[account+path]')
-          .equals([account, from])
-          .modify(name ? { path: to, name } : { path: to });
-
-        // Update messages in this folder
-        await db.messages.where('[account+folder]').equals([account, from]).modify({ folder: to });
+        await applyRemoteMailboxChange({ account, type: 'renamed', oldPath: from, newPath: to });
+        if (name) await db.folders.where('[account+path]').equals([account, to]).modify({ name });
       }
 
       // Reload folders
       await loadFolders({ force: true });
+
+      // The open folder's messages have new ids on an IMAP server
+      if (
+        getMailBackend(account)?.kind === 'imap' &&
+        isActiveAccountName(account) &&
+        renamed.some(({ to }) => sameFolderPath(get(selectedFolder), to))
+      ) {
+        page.set(1);
+        await loadMessages();
+      }
 
       return { success: true, newPath };
     } catch (err) {
@@ -4377,17 +4428,9 @@ const createMailboxStore = () => {
       await requireMailBackend(account).deleteFolder(folder.id);
 
       // Purge cached messages only after the server confirms, so a failed
-      // delete has nothing to restore beyond the folder list.
-      await db.messages
-        .where('[account+folder]')
-        .equals([account, folderPath])
-        .delete()
-        .catch(() => {});
-      await db.messageBodies
-        .where('[account+folder]')
-        .equals([account, folderPath])
-        .delete()
-        .catch(() => {});
+      // delete has nothing to restore beyond the folder list. The view goes
+      // back to the Inbox when the folder was open.
+      await applyRemoteMailboxChange({ account, type: 'deleted', path: folderPath });
 
       // Reconcile with the server in the background.
       loadFolders({ force: true }).catch(() => {});
@@ -4697,10 +4740,20 @@ const createMailboxStore = () => {
     const account = Local.get('email') || 'default';
 
     try {
-      const { messages: folderMessages, complete } = await enumerateFolderMessages(
-        folderPath,
-        account,
-      );
+      // The server lists a message in this folder until a move out of it has
+      // arrived and been indexed. One restored from Trash is not to be erased:
+      // the delete goes by id, wherever the message is by then.
+      const queuedMoves = await getQueuedMoves(account);
+      const movedOut = (msg) =>
+        pendingDeleteTracker.movedOutOf(folderPath, String(msg.id), account);
+      // (as of now: a long listing can outlast the time a move is remembered)
+      const restored = new Set(getPendingDeleteIds().filter((id) => movedOut({ id })));
+      const { messages: listed, complete } = await enumerateFolderMessages(folderPath, account);
+      const folderMessages = listed.filter((msg) => {
+        if (restored.has(String(msg.id)) || movedOut(msg)) return false;
+        const queuedTo = queuedMoves.get(String(getMessageApiId(msg)));
+        return !queuedTo || sameFolderPath(queuedTo, folderPath);
+      });
 
       if (!folderMessages.length) {
         return complete
@@ -4731,12 +4784,17 @@ const createMailboxStore = () => {
         };
       }
       for (const msg of folderMessages) noteUnreadMove(account, msg, null);
+      // The server's lists still report deleted messages for a while
+      const messageIds = folderMessages.map((m) => m.id).filter(Boolean);
+      const refused = new Set<string>();
+      addPendingDeletes(messageIds, { account });
       const CONCURRENCY = capabilitiesFor(account).changesAtOnce;
       let successCount = 0;
       let failCount = 0;
 
       for (let i = 0; i < folderMessages.length; i += CONCURRENCY) {
-        const chunk = folderMessages.slice(i, i + CONCURRENCY);
+        // (one can be moved out while the ones before it are deleted)
+        const chunk = folderMessages.slice(i, i + CONCURRENCY).filter((msg) => !movedOut(msg));
         const results = await Promise.allSettled(
           chunk.map(async (msg) => {
             const apiId = getMessageApiId(msg);
@@ -4761,20 +4819,28 @@ const createMailboxStore = () => {
               settleUnreadChange(msg?.id, account);
             } else {
               failCount++;
-              if (msg?.id != null) unreadDeltas.drop(account, String(msg.id));
+              if (msg?.id != null && !movedOut(msg)) {
+                unreadDeltas.drop(account, String(msg.id));
+                refused.add(msg.id);
+                cancelPendingDelete(msg.id);
+              }
             }
           }
         });
       }
+      const emptiedIds = messageIds.filter((id) => !movedOut({ id }));
+      settlePendingDeletes(emptiedIds.filter((id) => !refused.has(id)));
 
       // Clear from IndexedDB
       await db.messages.where('[account+folder]').equals([account, folderPath]).delete();
       await db.messageBodies.where('[account+folder]').equals([account, folderPath]).delete();
 
+      // The page kept in memory would put the deleted rows back below
+      invalidateFolderInMemCache(account, folderPath);
+
       // Clear from search index
-      const messageIds = folderMessages.map((m) => m.id).filter(Boolean);
-      if (messageIds.length) {
-        await searchStore.actions.removeFromIndex(messageIds);
+      if (emptiedIds.length && isOnScreen(account)) {
+        await searchStore.actions.removeFromIndex(emptiedIds);
       }
 
       // Update folder counts

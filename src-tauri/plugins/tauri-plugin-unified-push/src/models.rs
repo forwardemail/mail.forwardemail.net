@@ -54,3 +54,9 @@ pub struct RegisterRequest {
 pub struct UnregisterRequest {
     pub instance: String,
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewRequest {
+    pub level: String,
+}

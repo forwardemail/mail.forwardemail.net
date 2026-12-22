@@ -8,7 +8,17 @@ const mocks = vi.hoisted(() => ({
   remoteRequest: vi.fn(),
   sendSyncRequest: vi.fn(),
   requestParsing: vi.fn(),
+  backend: null as unknown,
 }));
+
+vi.mock('../../src/backends', async (original) => {
+  const real = await original<typeof import('../../src/backends')>();
+  return {
+    ...real,
+    getMailBackend: (account: string) => mocks.backend ?? real.getMailBackend(account),
+    requireMailBackend: (account: string) => mocks.backend ?? real.requireMailBackend(account),
+  };
+});
 
 vi.mock('../../src/utils/db.js', () => ({
   db: {
@@ -55,6 +65,7 @@ vi.mock('../../src/utils/logger.ts', () => ({
   warn: vi.fn(),
 }));
 
+import { ImapBackend } from '../../src/backends/imap';
 import { mailService } from '../../src/stores/mailService';
 import { requestParsing } from '../../src/utils/sync-worker-client.js';
 
@@ -71,12 +82,12 @@ const message = {
 const detailMeta = {
   nodemailer: {
     from: {
-      text: 'Shaun Warman <shaunw.dev@gmail.com>',
-      value: [{ name: 'Shaun Warman', address: 'shaunw.dev@gmail.com' }],
+      text: 'Jane Doe <jane@example.com>',
+      value: [{ name: 'Jane Doe', address: 'jane@example.com' }],
     },
     to: {
-      text: 'shaun@warman.life',
-      value: [{ address: 'shaun@warman.life' }],
+      text: 'me@example.org',
+      value: [{ address: 'me@example.org' }],
     },
     subject: 'test subject',
     headers: {
@@ -180,6 +191,44 @@ describe('mailService worker detail metadata delivery', () => {
       }),
     );
     expect(mocks.remoteRequest).not.toHaveBeenCalled();
+  });
+
+  it('downloads one part left on the server without the whole message', async () => {
+    const getPart = vi.fn(async () => new TextEncoder().encode('scan'));
+    const requestMessage = vi.fn(async () => ({ attachments: [] }));
+    mocks.backend = Object.assign(Object.create(ImapBackend.prototype), {
+      getPart,
+      requestMessage,
+    });
+    mocks.sendSyncRequest.mockResolvedValue({
+      body: '<p>test message</p>',
+      attachments: [
+        {
+          filename: 'scan.pdf',
+          size: 4,
+          contentType: 'application/pdf',
+          partId: '2',
+          partEncoding: 'base64',
+          needsDownload: true,
+        },
+      ],
+      meta: detailMeta,
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x' }));
+    try {
+      const onAttachments = vi.fn();
+      await mailService.loadMessageDetail(message as never, { onAttachments });
+      await vi.waitFor(() => expect(mocks.cachePut).toHaveBeenCalled());
+      await mailService.downloadAttachment(onAttachments.mock.calls[0][0][0], message as never);
+      expect(getPart).toHaveBeenCalledWith('message-123', '2', 'base64');
+      expect(requestMessage).not.toHaveBeenCalled();
+      expect(click).toHaveBeenCalled();
+    } finally {
+      mocks.backend = null;
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('delivers metadata to every caller sharing an in-flight detail request', async () => {

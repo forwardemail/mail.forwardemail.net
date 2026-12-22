@@ -29,15 +29,16 @@ function isTrackingPixel(attributes) {
 
     // Check for invisible styles
     isInvisible =
-      /opacity\s*:\s*0/.test(style) ||
+      /opacity\s*:\s*(?:0|0?\.0\d*)%?\s*(?:[;!]|$)/.test(style) ||
       /display\s*:\s*none/.test(style) ||
       /visibility\s*:\s*hidden/.test(style);
 
-    // Extract dimensions from style
-    const widthMatch = style.match(/width\s*:\s*(\d+(?:\.\d+)?)(px)?/i);
+    // Extract dimensions from style (max-width shrinks a picture to a pixel
+    // too; border-width and line-height say nothing about its size)
+    const widthMatch = style.match(/(?:^|[;\s])(?:max-)?width\s*:\s*(\d+(?:\.\d+)?)(px)?/i);
     if (widthMatch) styleWidth = Math.round(parseFloat(widthMatch[1]));
 
-    const heightMatch = style.match(/height\s*:\s*(\d+(?:\.\d+)?)(px)?/i);
+    const heightMatch = style.match(/(?:^|[;\s])(?:max-)?height\s*:\s*(\d+(?:\.\d+)?)(px)?/i);
     if (heightMatch) styleHeight = Math.round(parseFloat(heightMatch[1]));
   }
 
@@ -701,8 +702,8 @@ export function htmlToPlainText(html) {
     // Last-resort fallback for non-DOM environments
     return String(html)
       .replace(/<\s*br\s*\/?\s*>/gi, '\n')
-      .replace(/<\/?(p|div|li|h[1-6]|tr)[^>]*>/gi, '\n')
-      .replace(/<[^>]+>/g, '')
+      .replace(/<\/?(p|div|li|h[1-6]|tr)[^<>]*>/gi, '\n')
+      .replace(/<[^<>]+>/g, '')
       .replace(/&nbsp;/g, ' ')
       .replace(/&amp;/g, '&')
       .replace(/&lt;/g, '<')

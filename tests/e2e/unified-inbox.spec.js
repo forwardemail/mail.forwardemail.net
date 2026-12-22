@@ -257,6 +257,81 @@ test.describe('All inboxes', () => {
     });
   }
 
+  test('an invite to the other account is answered from it, and adds nothing to this one', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const invite = (n, title) =>
+      buildMessage(n, {
+        id: `invite-${n}`,
+        subject: title,
+        has_attachment: true,
+        raw: [
+          'From: Dana <dana@example.org>',
+          `To: ${SUPPORT.email}`,
+          `Subject: ${title}`,
+          'MIME-Version: 1.0',
+          'Content-Type: multipart/mixed; boundary="b"',
+          '',
+          '--b',
+          'Content-Type: text/plain; charset=utf-8',
+          '',
+          `Please join ${title}.`,
+          '--b',
+          'Content-Type: text/calendar; charset=utf-8; method=REQUEST; name="invite.ics"',
+          'Content-Disposition: attachment; filename="invite.ics"',
+          '',
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'METHOD:REQUEST',
+          'BEGIN:VEVENT',
+          `UID:invite-${n}@example.org`,
+          'DTSTAMP:20261101T090000Z',
+          'DTSTART:20261203T150000Z',
+          'DTEND:20261203T160000Z',
+          `SUMMARY:${title}`,
+          'ORGANIZER:mailto:dana@example.org',
+          `ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:${SUPPORT.email}`,
+          'END:VEVENT',
+          'END:VCALENDAR',
+          '--b--',
+          '',
+        ].join('\r\n'),
+      });
+    const { sends } = await signIn(page, [
+      { account: ALEX, messages: ALEX_MAIL },
+      { account: SUPPORT, messages: [invite(2, 'Planning'), invite(4, 'Budget')] },
+    ]);
+    await openMailbox(page, 'Alex 1');
+    await (await unifiedEntry(page, false)).click();
+    await closeAccountMenu(page);
+    await unifiedRow(page, 'Planning').click();
+
+    const yes = reader(page).getByRole('button', { name: 'Yes', exact: true });
+    await expect(yes).toBeVisible({ timeout: 20_000 });
+    await expect(reader(page).getByRole('button', { name: 'Add to calendar' })).toHaveCount(0);
+    await expect(
+      reader(page).getByRole('button', { name: 'Save event file (.ics)' }),
+    ).toBeVisible();
+    await yes.click();
+    await expect.poll(() => sends.length, { timeout: 15_000 }).toBe(1);
+    expect(sends[0].auth).toBe(basic(SUPPORT));
+    expect(JSON.stringify(sends[0].body.from)).toContain(SUPPORT.email);
+
+    // The tasks here are Alex's, so this message is not offered as one.
+    await page.getByRole('button', { name: 'Message actions' }).click();
+    await expect(page.getByTestId('reader-menu-print')).toBeVisible();
+    await expect(page.getByTestId('action-menu-add-task')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // The next invite has an answer of its own to give.
+    if (!(await panel(page).isVisible())) await backToList(page);
+    await unifiedRow(page, 'Budget').click();
+    await expect(reader(page).getByText('Budget').first()).toBeVisible({ timeout: 20_000 });
+    await expect(reader(page).locator('[data-slot="card-title"]')).toContainText('Budget');
+    await expect(yes).toBeEnabled();
+  });
+
   for (const layout of LAYOUTS) {
     test(`an account left out in Settings leaves the list and the badge (${layout})`, async ({
       page,

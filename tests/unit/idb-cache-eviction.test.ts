@@ -114,6 +114,22 @@ describe('cacheManager.evictOldest on a large cache', () => {
     wire.bodyCrossedBoundary = false;
   });
 
+  it('holds one stored body at a time while it measures them', async () => {
+    const getAll = vi.spyOn(IDBObjectStore.prototype, 'getAll');
+    const indexGetAll = vi.spyOn(IDBIndex.prototype, 'getAll');
+    const rows = await dbClient.messageBodies
+      .where('account')
+      .equals(A)
+      .limit(200)
+      .summaries(['id']);
+    expect(rows).toHaveLength(200);
+    expect(rows[0].approxBytes).toBeGreaterThan(1000);
+    expect(getAll).not.toHaveBeenCalled();
+    expect(indexGetAll).not.toHaveBeenCalled();
+    getAll.mockRestore();
+    indexGetAll.mockRestore();
+  });
+
   it('pages through the cache instead of loading it whole, and evicts Spam first', async () => {
     const result = await cacheManager.evictOldest(20_000);
 

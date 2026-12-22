@@ -121,7 +121,7 @@ function isShown(el: AnyRecord | null): boolean {
   return Boolean(rect && rect.width > 0 && rect.height > 0);
 }
 
-const escapeHtml = (text: string) =>
+export const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export function installHints(win: AnyRecord, options: { columns: () => number }) {

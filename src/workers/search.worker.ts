@@ -5,7 +5,7 @@
  * Database operations are routed through db.worker.js via MessageChannel.
  */
 
-import { parseSearchQuery, applySearchFilters } from '../utils/search-query.js';
+import { parseSearchQuery, applySearchFilters, newestMatches } from '../utils/search-query.js';
 import {
   SearchService,
   setSearchDbClient,
@@ -639,7 +639,7 @@ async function runSearch(
   const service = await ensureService(account, includeBody);
   const stats = service.getStats();
   const parsed = parseSearchQuery(query || '');
-  const { text, filters, ast } = parsed;
+  const { text, filters, ast, branches } = parsed;
 
   const hasFilters =
     Boolean(text) ||
@@ -659,6 +659,35 @@ async function runSearch(
     return { results: [], stats };
   }
 
+  const found = new Map<string, SearchHit>();
+  for (const branch of branches) {
+    const matches = await searchBranch(service, branch, {
+      account,
+      folder,
+      crossFolder,
+      candidateIds,
+      limit,
+    });
+    for (const hit of matches) found.set(String(hit.id), hit);
+  }
+
+  return { results: newestMatches([...found.values()], limit), stats: service.getStats() };
+}
+
+// Every match of one alternative of the query (see parseSearchQuery)
+async function searchBranch(
+  service: SearchService,
+  { text, filters, wordsOnly }: ReturnType<typeof parseSearchQuery>['branches'][number],
+  {
+    account,
+    folder,
+    crossFolder,
+    candidateIds,
+    limit,
+  }: Required<Pick<SearchPayload, 'account' | 'crossFolder' | 'candidateIds' | 'limit'>> & {
+    folder: string | null;
+  },
+): Promise<SearchHit[]> {
   const effectiveFolder = filters.folder || folder;
   const useCrossFolder = crossFolder || filters.scope === 'all' || effectiveFolder === 'all';
 
@@ -666,7 +695,9 @@ async function runSearch(
   if (!text && dbConnected) {
     const accountKeyed = accountKey(account);
     let base: Message[] = [];
-    if (useCrossFolder || !effectiveFolder) {
+    // The index matches a folder's exact name; one typed after in: may differ
+    // in case, which applySearchFilters allows for.
+    if (useCrossFolder || !effectiveFolder || filters.folder) {
       base = await dbClient.messages.where('account').equals(accountKeyed).toArray();
     } else {
       base = await dbClient.messages
@@ -674,16 +705,12 @@ async function runSearch(
         .equals([accountKeyed, effectiveFolder])
         .toArray();
     }
-    const filtered = applySearchFilters(base || [], {
-      ...filters,
-      folder: effectiveFolder,
-      ast,
-    });
-    return { results: (filtered || []).slice(0, limit) as SearchHit[], stats };
+    return applySearchFilters(base || [], { ...filters, folder: effectiveFolder }) as SearchHit[];
   }
 
-  // Text search - use FlexSearch index
-  let hits: SearchHit[] = await service.searchAllFolders(text, limit);
+  // Text search - use FlexSearch index. All of its hits: a limit here would be
+  // used up by other folders and by messages the filters drop.
+  let hits: SearchHit[] = await service.searchAllFolders(text, service.size());
 
   if (!useCrossFolder && effectiveFolder) {
     hits = hits.filter(
@@ -696,26 +723,11 @@ async function runSearch(
     hits = hits.filter((h) => idSet.has(h.id));
   }
 
-  // Deduplicate
-  const seen = new Set<string>();
-  hits = (hits || []).filter((h) => {
-    if (!h?.id && h?.id !== '') return false;
-    const key = String(h.id);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-
   // Hydrate from database
+  if (wordsOnly) hits = newestMatches(hits, limit);
   hits = await hydrateMessages(account, hits);
 
-  const filtered = applySearchFilters(hits || [], {
-    ...filters,
-    folder: effectiveFolder,
-    ast,
-  });
-
-  return { results: filtered || [], stats: service.getStats() };
+  return applySearchFilters(hits || [], { ...filters, folder: effectiveFolder }) as SearchHit[];
 }
 
 // ============================================================================

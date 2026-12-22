@@ -78,21 +78,17 @@ vi.mock('../../src/utils/unified-push.js', () => ({
   unregisterUnifiedPush: vi.fn(() => Promise.resolve()),
 }));
 
+vi.mock('@tauri-apps/api/core', () => ({
+  addPluginListener: vi.fn(async (plugin, event, callback) => {
+    callbacks[`${plugin}|${event}`] = callback;
+    return listenerCleanup;
+  }),
+  invoke: vi.fn(async () => null),
+}));
+
 vi.mock('tauri-plugin-remote-push-api', () => ({
   getToken: vi.fn(() => Promise.resolve('fcm-device-token-1234567890')),
   requestPermission: vi.fn(() => Promise.resolve({ granted: true })),
-  onTokenRefresh: vi.fn(async (cb) => {
-    callbacks.tokenRefresh = cb;
-    return listenerCleanup;
-  }),
-  onNotificationReceived: vi.fn(async (cb) => {
-    callbacks.received = cb;
-    return listenerCleanup;
-  }),
-  onNotificationTapped: vi.fn(async (cb) => {
-    callbacks.tapped = cb;
-    return listenerCleanup;
-  }),
 }));
 
 const ALICE = 'alice@example.com';
@@ -167,7 +163,7 @@ describe('push notification account attribution', () => {
     const captured = captureDispatched();
 
     // Mail arrives for Bob while Alice is the account on screen.
-    await callbacks.received({
+    await callbacks['remote-push|notification-received']({
       data: { event: 'newMessage', alias_id: BOB_ALIAS, mailbox: 'INBOX', subject: 'Hi' },
     });
     captured.stop();
@@ -182,7 +178,7 @@ describe('push notification account attribution', () => {
 
     // A registration the server has not pruned since the account signed out.
     // Passing it through untagged would make it look like the active account's.
-    await callbacks.received({
+    await callbacks['remote-push|notification-received']({
       data: { event: 'newMessage', alias_id: 'stale-alias-id', mailbox: 'INBOX' },
     });
     captured.stop();
@@ -199,7 +195,7 @@ describe('push notification account attribution', () => {
     await bootWithBothAccounts();
     const captured = captureDispatched();
 
-    await callbacks.received({
+    await callbacks['remote-push|notification-received']({
       data: { event: 'newMessage', alias_id: ALICE_ALIAS, mailbox: 'INBOX' },
     });
     captured.stop();
@@ -217,7 +213,7 @@ describe('push notification account attribution', () => {
     await bootWithBothAccounts();
     const captured = captureDispatched();
 
-    await callbacks.received({
+    await callbacks['remote-push|notification-received']({
       data: { event: 'newMessage', alias_id: BOB_ALIAS, mailbox: 'INBOX' },
     });
     captured.stop();
@@ -244,7 +240,7 @@ describe('push notification account attribution', () => {
     const opened = [];
     const handler = (event) => opened.push(event.detail);
     window.addEventListener('fe:push-notification', handler);
-    await callbacks.received({
+    await callbacks['remote-push|notification-received']({
       data: { event: 'newMessage', alias_id: BOB_ALIAS, mailbox: 'INBOX', message_id: 'm1' },
     });
     window.removeEventListener('fe:push-notification', handler);

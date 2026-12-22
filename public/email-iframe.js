@@ -250,7 +250,9 @@
 
       var label = toggle.querySelector('.fe-quote-label');
       if (label) {
-        label.textContent = isCollapsed ? 'Hide quoted text' : 'Show quoted text';
+        label.textContent = isCollapsed
+          ? toggle.getAttribute('data-hide') || 'Hide quoted text'
+          : toggle.getAttribute('data-show') || 'Show quoted text';
       }
 
       setTimeout(reportHeight, 50);
@@ -270,7 +272,7 @@
     'click',
     function (e) {
       if (e.target.closest && e.target.closest('.fe-quote-toggle')) return;
-      var link = e.target.closest('a');
+      var link = e.target.closest('a, area');
       if (link && link.href) {
         e.preventDefault();
         e.stopPropagation();
@@ -317,7 +319,7 @@
     }
 
     function anchorFrom(target) {
-      return target && target.closest ? target.closest('a[href]') : null;
+      return target && target.closest ? target.closest('a[href], area[href]') : null;
     }
 
     document.addEventListener(

@@ -30,6 +30,11 @@ export async function mockApi(page, overrides = {}) {
   const calendars = structuredClone(overrides.calendars || mockCalendars);
   const events = structuredClone(overrides.events || mockEvents);
 
+  // page.route does not cover WebSockets, so without this the app signs in to
+  // the real server with the fake credentials. The newest route wins: a spec
+  // that answers the socket itself registers its own after this call.
+  await page.routeWebSocket(/\/v1\/ws/, () => {});
+
   // Nothing may escape to the real API. The seeded session uses fake
   // credentials, so any request that fell through came back as a genuine
   // 401 from api.forwardemail.net; three of those trip the app's

@@ -61,6 +61,14 @@ pub(crate) async fn take_pending_taps<R: Runtime>(app: AppHandle<R>) -> Result<P
     app.unified_push().take_pending_taps().await
 }
 
+/// How much of a message an alert drawn by the plugin may show.
+#[command]
+pub(crate) async fn set_preview<R: Runtime>(app: AppHandle<R>, level: String) -> Result<()> {
+    app.unified_push()
+        .set_preview(PreviewRequest { level })
+        .await
+}
+
 #[command]
 pub(crate) async fn unregister<R: Runtime>(app: AppHandle<R>, instance: String) -> Result<()> {
     app.unified_push()

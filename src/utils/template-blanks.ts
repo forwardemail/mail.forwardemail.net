@@ -39,9 +39,9 @@ export function findBlanks(doc: ProseMirrorNode, end = doc.content.size): Blank[
   return found;
 }
 
-/** The blanks the user has to fill in: not the app's own, not in the quote. */
+/** The blanks the user has to fill in, one the app could not fill among them; not in the quote. */
 export const editorBlanks = (editor: Editor): Blank[] =>
-  findBlanks(editor.state.doc, editorOwnEnd(editor)).filter((blank) => !blank.name.startsWith('@'));
+  findBlanks(editor.state.doc, editorOwnEnd(editor));
 
 export function selectBlank(editor: Editor, blank: Blank): void {
   const { state, view } = editor;
@@ -148,9 +148,7 @@ const ownText = (field: Pick<HTMLTextAreaElement, 'value'>): string =>
 
 /** Select the first blank left in the user's own text. False when there is none. */
 export function selectPlainBlank(field: HTMLTextAreaElement): boolean {
-  const match = [...ownText(field).matchAll(blankPattern())].find(
-    (item) => !item[1].startsWith('@'),
-  );
+  const [match] = ownText(field).matchAll(blankPattern());
   if (!match) return false;
   field.focus();
   field.setSelectionRange(match.index, match.index + match[0].length);

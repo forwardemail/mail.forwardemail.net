@@ -13,10 +13,11 @@
     type TaskList,
   } from '../../../stores/tasksStore';
   import { addDays, dayOf, nextWeekday } from '../../../utils/tasks/task-dates';
-  import type { TaskItem, TaskPriority } from '../../../utils/tasks/task-model';
+  import { taskKey, type TaskItem, type TaskPriority } from '../../../utils/tasks/task-model';
   import { mailboxPathFor } from '../../../utils/tasks/task-email';
   import { t } from '../../../utils/i18n';
   import { Button } from '$lib/components/ui/button';
+  import * as Dialog from '$lib/components/ui/dialog';
   import { Input } from '$lib/components/ui/input';
   import { Textarea } from '$lib/components/ui/textarea';
   import Mail from '@lucide/svelte/icons/mail';
@@ -35,8 +36,8 @@
     navigate: (path: string) => void;
     toasts?: ToastApi | null;
     onClose: () => void;
-    /** The task moved to another list and has a new id there. */
-    onMoved?: (id: string) => void;
+    /** The task moved to another list, or back: its key (taskKey) before and now. */
+    onMoved?: (from: string, to: string) => void;
   }
 
   let { task, lists, layout = 'pane', navigate, toasts = null, onClose, onMoved }: Props = $props();
@@ -67,7 +68,7 @@
 
   async function toggle() {
     try {
-      await setTaskDone(task.id, !task.done);
+      await setTaskDone(task.id, !task.done, task.calendarId);
     } catch (err) {
       report(err);
     }
@@ -86,16 +87,20 @@
       return;
     }
     try {
-      await updateTask(task.id, {
-        title: next.title.trim() || task.title,
-        notes: next.notes,
-        due: next.due,
-        dueHasTime: next.dueHasTime,
-        done: task.done,
-        completedAt: task.completedAt,
-        priority: next.priority,
-        reminder: next.due ? next.reminder : 0,
-      });
+      await updateTask(
+        task.id,
+        {
+          title: next.title.trim() || task.title,
+          notes: next.notes,
+          due: next.due,
+          dueHasTime: next.dueHasTime,
+          done: task.done,
+          completedAt: task.completedAt,
+          priority: next.priority,
+          reminder: next.due ? next.reminder : 0,
+        },
+        task.calendarId,
+      );
     } catch (err) {
       report(err);
     }
@@ -138,20 +143,29 @@
   ]);
 
   async function changeList(listId: string) {
-    if (listId === task.calendarId) return;
+    const { id, calendarId } = task;
+    if (listId === calendarId) return;
+    const from = taskKey(task);
+    const to = taskKey({ id, calendarId: listId });
     try {
-      const moved = await moveTask(task.id, listId);
-      onMoved?.(moved.id);
+      // (it shows in the other list at once)
+      const moving = moveTask(id, listId, calendarId);
+      onMoved?.(from, to);
+      onMoved?.(to, taskKey(await moving));
     } catch (err) {
+      onMoved?.(to, from);
       report(err);
     }
   }
 
+  let confirmDelete = $state(false);
+
   async function remove() {
-    const id = task.id;
+    const { id, calendarId } = task;
+    confirmDelete = false;
     onClose();
     try {
-      await deleteTask(id);
+      await deleteTask(id, calendarId);
       toasts?.show?.($t('ui.tasksPage.editor.deleted'), 'success');
     } catch (err) {
       report(err);
@@ -182,7 +196,7 @@
     >
       {#if task.done}<CheckCircle class={sheet ? 'h-5 w-5' : 'h-4 w-4'} />{/if}
     </button>
-    {#key task.id}
+    {#key taskKey(task)}
       <Textarea
         class="min-h-0 flex-1 resize-none border-none px-1 py-1 font-semibold shadow-none focus-visible:ring-1 {sheet
           ? 'text-lg'
@@ -330,7 +344,7 @@
 
   <label class="flex flex-col gap-1 text-xs text-muted-foreground">
     {$t('ui.tasksPage.editor.notes')}
-    {#key task.id}
+    {#key taskKey(task)}
       <Textarea
         class="min-h-24 {sheet ? 'text-base' : 'text-sm'}"
         value={task.notes}
@@ -392,10 +406,25 @@
       class="text-destructive"
       disabled={locked}
       data-testid="task-delete"
-      onclick={() => void remove()}
+      onclick={() => (confirmDelete = true)}
     >
       <Trash2 class="mr-1 h-4 w-4" />
       {$t('actions.delete')}
     </Button>
   </div>
 </div>
+
+<Dialog.Root bind:open={confirmDelete}>
+  <Dialog.Content class="sm:max-w-[400px]">
+    <Dialog.Header>
+      <Dialog.Title class="text-destructive">{$t('ui.tasksPage.editor.deleteTitle')}</Dialog.Title>
+    </Dialog.Header>
+    <p class="py-4 text-sm text-muted-foreground">{$t('ui.tasksPage.editor.deleteBody')}</p>
+    <Dialog.Footer>
+      <Button variant="ghost" onclick={() => (confirmDelete = false)}>{$t('common.cancel')}</Button>
+      <Button variant="destructive" data-testid="task-delete-confirm" onclick={() => void remove()}>
+        {$t('actions.delete')}
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>

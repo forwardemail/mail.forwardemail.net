@@ -10,6 +10,7 @@ import {
   markdownToPlain,
   tidyModelText,
 } from '../../src/utils/ai/format';
+import { i18n } from '../../src/utils/i18n';
 import { composeMessages, resultLabel, reviseMessages } from '../../src/utils/ai/prompts';
 
 describe('markdownToHtml', () => {
@@ -120,6 +121,21 @@ describe('text that arrives with noise in it', () => {
     expect(answerHtml(code)).toContain('a\nb\nc\nd\ne\nf\ng');
     const table = '| a | b |\n|---|---|\n| 1 | 2 |';
     expect(answerHtml(table)).toContain('<td>1</td>');
+  });
+
+  it('keeps the lines of languages written without spaces', () => {
+    const lines = [
+      '田中様',
+      'お世話になっております。',
+      '資料を受け取りました。',
+      '金曜日までに確認します。',
+      'ご不明な点はお知らせください。',
+      'よろしくお願いいたします。',
+      '山田',
+    ];
+    expect(markdownToHtml(lines.join('\n\n'))).toBe(lines.map((l) => `<p>${l}</p>`).join(''));
+    const thai = 'สวัสดี\nขอบคุณ\nได้รับแล้ว\nจะตอบกลับ\nพรุ่งนี้\nสมชาย';
+    expect(tidyModelText(thai)).toBe(thai);
   });
 
   it('reads Windows line endings as line endings', () => {
@@ -282,6 +298,16 @@ describe('the prompts', () => {
     expect(translate.content).toContain('Translate this text into Deutsch.');
     expect(resultLabel('translate', { language: 'Deutsch' })).toBe('Translated to Deutsch');
     expect(resultLabel('tone', { tone: 'direct' })).toBe('Made more direct');
+  });
+
+  it('names a finished result in the language of the app', async () => {
+    await i18n.setLocale('de');
+    try {
+      expect(resultLabel('shorten')).toBe('Gekürzt');
+      expect(resultLabel('tone', { tone: 'friendly' })).toBe('Freundlicher formuliert');
+    } finally {
+      await i18n.setLocale('en');
+    }
   });
 
   it('rewrites the selection as the user asks', () => {

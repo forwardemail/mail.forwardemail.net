@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   backend: null as Record<string, unknown> | null,
@@ -34,6 +34,7 @@ import {
   resolveFolder,
   withRetries,
 } from '../../src/utils/mail-transfer';
+import { onlineStatus } from '../../src/utils/network-status';
 
 const enc = (text: string) => new TextEncoder().encode(text);
 const message = (id: string, extra = '') =>
@@ -70,6 +71,18 @@ describe('where imported mail goes', () => {
     expect(resolveFolder('inbox', list)).toBe('INBOX');
     expect(resolveFolder('Projects.2024', list)).toBe('Projects/2024');
     expect(resolveFolder('Trash', list)).toBe('Trash');
+    expect(resolveFolder('[Gmail]/Sent Mail', list)).toBe('Sent Items');
+    expect(resolveFolder('INBOX/Spam', list)).toBe('Junk');
+  });
+
+  it('keeps the user’s own folders apart from the special ones they are named after', () => {
+    const list = [
+      { path: 'INBOX', special: 'inbox' },
+      { path: 'Archive', special: 'archive' },
+      { path: 'Trash', special: 'trash' },
+    ];
+    expect(resolveFolder('Work/Archive', list)).toBe('Work/Archive');
+    expect(resolveFolder('Clients/Bin', list)).toBe('Clients/Bin');
   });
 });
 
@@ -106,6 +119,57 @@ describe('trying again', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('when the browser says it is offline', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('navigator', { onLine: false });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    onlineStatus.set(true);
+  });
+
+  it('works on when the connection was checked and is there', async () => {
+    const work = vi.fn(async () => 'ok');
+    const done = withRetries(work);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(work).toHaveBeenCalledTimes(1);
+    await expect(done).resolves.toBe('ok');
+  });
+
+  it('waits when it was checked and is away, until it is back or the user stops', async () => {
+    onlineStatus.set(false);
+    const work = vi.fn(async () => 'ok');
+    const waiting: boolean[] = [];
+    const done = withRetries(work, { onWaiting: (w) => waiting.push(w) });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(work).not.toHaveBeenCalled();
+    onlineStatus.set(true);
+    await expect(done).resolves.toBe('ok');
+    expect(waiting).toEqual([true, false]);
+
+    onlineStatus.set(false);
+    const controller = new AbortController();
+    const stopped = withRetries(work, { signal: controller.signal });
+    controller.abort();
+    await expect(stopped).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('does not give up on a server it cannot reach while the connection is away', async () => {
+    let away = true;
+    const work = vi.fn(async () => {
+      if (away) throw { kind: 'network' };
+      return 'ok';
+    });
+    const done = withRetries(work, { tries: 2 });
+    await vi.advanceTimersByTimeAsync(120_000);
+    away = false;
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(done).resolves.toBe('ok');
   });
 });
 
@@ -215,7 +279,54 @@ describe('importing into a Forward Email account', () => {
   });
 });
 
+describe('files that are not mail among others', () => {
+  it('names them and saves the rest', async () => {
+    h.backend = {
+      kind: 'forwardemail',
+      listFolders: async () => folders,
+      createFolder: async () => {},
+    };
+    const result = await importMail({
+      account: 'me@example.test',
+      files: [
+        { name: 'good.eml', blob: new Blob([message('good')]) },
+        { name: 'empty.eml', blob: new Blob([]) },
+        { name: 'good2.eml', blob: new Blob([message('good2')]) },
+      ],
+    });
+    expect(result).toMatchObject({ imported: 2, failed: 1 });
+    expect(result.problems).toEqual([expect.objectContaining({ source: 'empty.eml' })]);
+  });
+});
+
 describe('importing into an IMAP account', () => {
+  it('saves one copy when the answer to the save is lost', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const stored: string[] = [];
+      h.backend = {
+        kind: 'imap',
+        listFolders: async () => folders,
+        createFolder: async () => {},
+        hasMessageId: async (_folder: string, id: string) => stored.includes(id),
+        appendMessage: async () => {
+          stored.push('new@example.test');
+          if (stored.length === 1) throw { kind: 'unconfirmed', message: 'Connection lost' };
+        },
+      };
+      const done = importMail({
+        account: 'me@example.test',
+        files: [{ name: 'Inbox.mbox', blob: mbox(['new', []]) }],
+      });
+      while (!stored.length) await new Promise((resolve) => setImmediate(resolve));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await done).toMatchObject({ imported: 1, skipped: 0, failed: 0 });
+      expect(stored).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('skips what the folder already holds and keeps the received date', async () => {
     const appended: Array<{ folder: string; flags: string[]; at: number | null; raw: string }> = [];
     h.backend = {

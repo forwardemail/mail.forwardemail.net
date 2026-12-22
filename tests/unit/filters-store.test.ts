@@ -243,6 +243,17 @@ describe('an account on a custom mail server', () => {
     expect(get(filtersError)).toBe('');
   });
 
+  it('says a sender cannot be blocked there, after asking the server once', async () => {
+    down = { kind: 'refused', message: 'Connection refused (os error 61)' };
+    const { blockSender } = await import('../../src/stores/filtersStore');
+    const { i18n } = await import('../../src/utils/i18n');
+    expect(await blockSender('spam@example.com', 'Junk')).toEqual({
+      ok: false,
+      message: i18n.t('ui.cards.filters.noSieve'),
+    });
+    expect(calls.filter(([cmd]) => cmd === 'sieve_list')).toHaveLength(1);
+  });
+
   it('shows what the server says is wrong with a script it will not take', async () => {
     await loadFilters();
     const refuse = { kind: 'input', message: "line 1: unknown Sieve capability `imap4flags'." };

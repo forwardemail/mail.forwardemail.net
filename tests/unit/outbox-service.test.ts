@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   outbox: new Map<string, Record<string, unknown>>(),
   remoteRequest: vi.fn().mockResolvedValue({}),
   saveSentCopy: vi.fn().mockResolvedValue(undefined),
+  markOriginalAnswered: vi.fn(async () => {}),
   blockedToast: vi.fn(),
   // Credentials held for other signed-in accounts, keyed by email.
   authHeaders: new Map<string, string>(),
@@ -38,6 +39,9 @@ vi.mock('../../src/utils/catchall-credentials', () => ({
 }));
 vi.mock('../../src/utils/sent-copy.js', () => ({
   saveSentCopy: (...a: unknown[]) => h.saveSentCopy(...a),
+}));
+vi.mock('../../src/utils/answered-flag.ts', () => ({
+  markOriginalAnswered: (...a: unknown[]) => h.markOriginalAnswered(...a),
 }));
 vi.mock('../../src/utils/logger.ts', () => ({ warn: vi.fn() }));
 vi.mock('../../src/utils/demo-mode', () => ({
@@ -76,6 +80,8 @@ import {
   processOutbox,
   getOutboxItem,
   commitHeldSend,
+  retryOutboxItem,
+  UNCONFIRMED_SEND_MESSAGE,
 } from '../../src/utils/outbox-service.js';
 
 const email = { to: ['x@y.com'], subject: 'Hi', html: '<p>hello</p>' };
@@ -405,6 +411,76 @@ describe('processOutbox account binding', () => {
   });
 });
 
+describe('the account on screen changing', () => {
+  const item = {
+    account: 'me@test.com',
+    id: 'a',
+    status: 'pending',
+    retryCount: 0,
+    nextRetryAt: 0,
+    emailData: { ...email, from: 'me@test.com' },
+  };
+  const drain = async () => {
+    vi.useFakeTimers();
+    const p = processOutbox();
+    await vi.runAllTimersAsync();
+    await p;
+  };
+  const switchOn = (action: string, answer: unknown) => {
+    h.authHeaders.set('me@test.com', 'Basic me-creds');
+    h.remoteRequest.mockImplementation(async (name: string) => {
+      if (name !== action) return {};
+      h.activeEmail = 'other@test.com';
+      return answer;
+    });
+  };
+  const optionsOf = (action: string) =>
+    h.remoteRequest.mock.calls.find(([name]) => name === action)?.[2];
+
+  it('does not send a message looked up before it with the other login', async () => {
+    switchOn('EmailStatus', []);
+    h.outbox.set('a', {
+      ...item,
+      unconfirmed: true,
+      emailData: { ...item.emailData, messageId: '<1@test.com>' },
+    });
+    await drain();
+    expect(optionsOf('Emails')).toMatchObject({ authHeader: 'Basic me-creds' });
+    expect(await getOutboxItem('a')).toMatchObject({ status: 'sent' });
+  });
+
+  it('keeps a scheduled email in the outbox of the account it was handed over for', async () => {
+    switchOn('Emails', { id: 'srv_1' });
+    const { record } = await scheduleEmail(item.emailData, Date.now() + 3_600_000);
+    expect(record).toMatchObject({ account: 'me@test.com', sendAs: null, serverId: 'srv_1' });
+  });
+
+  it('cancels a scheduled email with the login that scheduled it', async () => {
+    switchOn('EmailStatus', [{ id: 'srv_9', messageId: '<1@test.com>' }]);
+    h.outbox.set('a', {
+      ...item,
+      status: 'scheduled',
+      unconfirmed: true,
+      emailData: { ...item.emailData, messageId: '<1@test.com>' },
+    });
+    await cancelScheduledEmail('a');
+    expect(optionsOf('EmailCancel')).toMatchObject({ authHeader: 'Basic me-creds' });
+  });
+
+  it('flags the message answered in the mailbox it is in', async () => {
+    h.markOriginalAnswered.mockClear();
+    h.authHeaders.set('alias@test.com', 'Basic alias-creds');
+    h.outbox.set('a', {
+      ...item,
+      sendAs: 'alias@test.com',
+      emailData: { ...email, _replyToMessageId: 'm1', _replyToAccount: 'alias@test.com' },
+    });
+    await drain();
+    expect(h.remoteRequest.mock.calls[0][1]).not.toHaveProperty('_replyToAccount');
+    expect(h.markOriginalAnswered).toHaveBeenCalledWith('m1', { account: 'alias@test.com' });
+  });
+});
+
 // The compose From menu can pick another account signed in on this device. The
 // item stays in the outbox it was composed in, but the API only accepts a From
 // address with that alias's own credentials, so every request about it must
@@ -628,7 +704,8 @@ describe('processOutbox with server-scheduled items', () => {
   it('surfaces a bounce as a failure the user can retry from scratch', async () => {
     vi.useFakeTimers();
     statusReplies('bounced');
-    h.outbox.set('a', serverItem());
+    const item = serverItem();
+    h.outbox.set('a', { ...item, emailData: { ...email, messageId: '<bounced@test.com>' } });
 
     const p = processOutbox();
     await vi.runAllTimersAsync();
@@ -641,6 +718,9 @@ describe('processOutbox with server-scheduled items', () => {
       lastError: 'Delivery bounced',
       serverScheduled: false,
       serverId: null,
+      // The server refuses a second email with the first one's Message-ID, and
+      // the retry would be taken for the original and called sent.
+      emailData: { messageId: expect.not.stringMatching('<bounced@test.com>') },
     });
     expect(h.saveSentCopy).not.toHaveBeenCalled();
   });
@@ -669,6 +749,202 @@ describe('processOutbox with server-scheduled items', () => {
     await p;
 
     expect((await getOutboxItem('a'))?.status).toBe('sent');
+  });
+});
+
+describe('a send whose answer never came back', () => {
+  const sent = { ...email, from: 'me@test.com', messageId: '<abc@test.com>' };
+  const lost = () => new TypeError('Failed to fetch');
+  const row = (overrides: Record<string, unknown> = {}) => ({
+    account: 'me@test.com',
+    id: 'a',
+    status: 'pending',
+    retryCount: 0,
+    nextRetryAt: 0,
+    emailData: sent,
+    ...overrides,
+  });
+  const drain = async () => {
+    vi.useFakeTimers();
+    const p = processOutbox();
+    await vi.runAllTimersAsync();
+    await p;
+    vi.useRealTimers();
+  };
+  const posts = () => h.remoteRequest.mock.calls.filter(([, , o]) => o.method === 'POST');
+  /** The server: posts fail with `failure`, searches answer with `found`. */
+  const serve = (failure: Error | null, found: unknown) =>
+    h.remoteRequest.mockImplementation(async (_a, _p, o) => {
+      if (o.method === 'POST' && failure) throw failure;
+      return o.method === 'GET' ? found : {};
+    });
+
+  it.each([lost(), Object.assign(new Error('Bad gateway'), { status: 502 })])(
+    'is looked up, and not posted again when the server has it (%s)',
+    async (failure) => {
+      serve(failure, [{ id: 'srv_1', messageId: '<abc@test.com>' }]);
+      h.outbox.set('a', row());
+      await drain();
+      expect(await getOutboxItem('a')).toMatchObject({ status: 'pending', unconfirmed: true });
+
+      h.outbox.set('a', { ...h.outbox.get('a'), nextRetryAt: 0 });
+      await drain();
+      expect(posts()).toHaveLength(1);
+      expect((await getOutboxItem('a'))?.status).toBe('sent');
+      expect(h.saveSentCopy).toHaveBeenCalledTimes(1);
+      expect(h.remoteRequest.mock.calls[1][2].pathOverride).toBe(
+        '/v1/emails?sort=-created_at&q=abc%40test.com',
+      );
+    },
+  );
+
+  it('is posted again when the server does not have it', async () => {
+    serve(null, [{ id: 'srv_9', messageId: '<other@test.com>' }]);
+    h.outbox.set('a', row({ unconfirmed: true }));
+    await drain();
+    expect(posts()).toHaveLength(1);
+    expect((await getOutboxItem('a'))?.status).toBe('sent');
+  });
+
+  it('waits while the server cannot be asked', async () => {
+    h.remoteRequest.mockRejectedValue(lost());
+    h.outbox.set('a', row({ unconfirmed: true }));
+    await drain();
+    expect(posts()).toHaveLength(0);
+    expect(await getOutboxItem('a')).toMatchObject({ status: 'pending', unconfirmed: true });
+  });
+
+  it('is not marked when the server answered that it refused it', async () => {
+    serve(Object.assign(new Error('slow down'), { status: 429 }), []);
+    h.outbox.set('a', row());
+    await drain();
+    expect(await getOutboxItem('a')).toMatchObject({ status: 'pending', unconfirmed: false });
+  });
+
+  it('is left to the user with a catch-all login, which cannot look it up', async () => {
+    h.catchallHeaders.set('x@catch.test', 'Basic catchall');
+    serve(lost(), []);
+    h.outbox.set('a', row({ sendAs: 'x@catch.test' }));
+    await drain();
+    h.outbox.set('a', { ...h.outbox.get('a'), nextRetryAt: 0 });
+    await drain();
+    expect(h.remoteRequest).toHaveBeenCalledTimes(1);
+    expect(await getOutboxItem('a')).toMatchObject({
+      status: 'failed',
+      lastError: UNCONFIRMED_SEND_MESSAGE,
+    });
+
+    // Retry, once the user has checked
+    serve(null, []);
+    h.outbox.set('a', { ...h.outbox.get('a'), status: 'pending', nextRetryAt: 0 });
+    await drain();
+    expect((await getOutboxItem('a'))?.status).toBe('sent');
+    h.catchallHeaders.clear();
+  });
+
+  /** Presses Retry and lets the outbox run to the end. */
+  const retry = async () => {
+    vi.useFakeTimers();
+    const p = retryOutboxItem('a');
+    await vi.runAllTimersAsync();
+    await p;
+    vi.useRealTimers();
+  };
+
+  it.each([
+    ['the outbox', () => drain()],
+    ['the undo queue', () => commitHeldSend('me@test.com', 'a')],
+  ])('is looked up on Retry after a quit cut it off (found by %s)', async (_who, recover) => {
+    serve(null, [{ id: 'srv_1', messageId: '<abc@test.com>' }]);
+    h.outbox.set('a', row({ status: 'sending', updatedAt: 1, undoHold: true }));
+    await recover();
+    expect(await getOutboxItem('a')).toMatchObject({
+      status: 'failed',
+      lastError: UNCONFIRMED_SEND_MESSAGE,
+    });
+    await retry();
+    expect(posts()).toHaveLength(0);
+    expect((await getOutboxItem('a'))?.status).toBe('sent');
+  });
+
+  it('can be retried after a quit cut it off with a catch-all login', async () => {
+    h.catchallHeaders.set('x@catch.test', 'Basic catchall');
+    serve(null, []);
+    h.outbox.set('a', row({ status: 'sending', updatedAt: 1, sendAs: 'x@catch.test' }));
+    await drain();
+    expect(posts()).toHaveLength(0);
+    await retry();
+    expect(posts()).toHaveLength(1);
+    expect((await getOutboxItem('a'))?.status).toBe('sent');
+    h.catchallHeaders.clear();
+  });
+
+  it('is not looked up at once when queued: the server may still be working on it', async () => {
+    serve(null, []);
+    await queueEmail(sent, { unconfirmed: true });
+    await drain();
+    expect(h.remoteRequest).not.toHaveBeenCalled();
+    expect([...h.outbox.values()][0]).toMatchObject({ status: 'pending', unconfirmed: true });
+  });
+
+  it('waits for the user when it is queued after running out of time', async () => {
+    serve(null, [{ id: 'srv_1', messageId: '<abc@test.com>' }]);
+    const rec = await queueEmail(sent, { unconfirmed: true, timedOut: true });
+    await drain();
+    expect(h.remoteRequest).not.toHaveBeenCalled();
+    expect(await getOutboxItem(rec.id)).toMatchObject({
+      status: 'failed',
+      lastError: UNCONFIRMED_SEND_MESSAGE,
+    });
+    h.outbox.set('a', { ...h.outbox.get(rec.id), id: 'a' });
+    h.outbox.delete(rec.id);
+    await retry();
+    expect(posts()).toHaveLength(0);
+    expect((await getOutboxItem('a'))?.status).toBe('sent');
+  });
+
+  it('gives a message without a Message-ID one, so it can be found', async () => {
+    const rec = await queueEmail({ ...email, from: 'me@test.com' }, { skipProcess: true });
+    expect(rec.emailData.messageId).toMatch(/^<.+@test\.com>$/);
+  });
+
+  it('is cancelled on the server when a scheduled email turns out to be there', async () => {
+    serve(Object.assign(new Error('Request timeout'), { status: 408, isClientTimeout: true }), [
+      { id: 'srv_1', messageId: '<abc@test.com>' },
+    ]);
+    const { record } = await scheduleEmail(sent, Date.now() + 60_000);
+    expect(record.unconfirmed).toBe(true);
+    expect(await cancelScheduledEmail(record.id)).toEqual({ success: true });
+    expect(h.remoteRequest.mock.calls.at(-1)).toMatchObject([
+      'EmailCancel',
+      {},
+      { method: 'DELETE', pathOverride: '/v1/emails/srv_1' },
+    ]);
+    expect(h.outbox.size).toBe(0);
+  });
+
+  it('is not called cancelled while the server cannot be asked', async () => {
+    h.remoteRequest.mockRejectedValue(lost());
+    const { record } = await scheduleEmail(sent, Date.now() + 60_000);
+    const result = await cancelScheduledEmail(record.id);
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/may still be sent/);
+    expect(h.outbox.size).toBe(1);
+  });
+
+  it('leaves a scheduled email it finds on the server to the server', async () => {
+    h.remoteRequest.mockImplementation(async (_a, _p, o) => {
+      if (o.pathOverride?.includes('?')) return [{ id: 'srv_1', messageId: '<abc@test.com>' }];
+      return { status: 'queued' };
+    });
+    h.outbox.set('a', row({ status: 'scheduled', sendAt: Date.now() - 1, unconfirmed: true }));
+    await drain();
+    expect(posts()).toHaveLength(0);
+    expect(await getOutboxItem('a')).toMatchObject({
+      status: 'scheduled',
+      serverId: 'srv_1',
+      serverScheduled: true,
+    });
   });
 });
 
@@ -709,6 +985,28 @@ describe('cancelScheduledEmail', () => {
 
     expect((await cancelScheduledEmail('a')).success).toBe(false);
     expect(h.outbox.has('a')).toBe(true);
+  });
+
+  it('does not call an email cancelled that is already going out from this device', async () => {
+    h.outbox.set('a', {
+      account: 'me@test.com',
+      id: 'a',
+      emailData: email,
+      status: 'sending',
+      sendAt: Date.now() - 1,
+    });
+    expect((await cancelScheduledEmail('a')).success).toBe(false);
+    expect(h.outbox.has('a')).toBe(true);
+
+    h.outbox.set('a', {
+      account: 'me@test.com',
+      id: 'a',
+      emailData: email,
+      status: 'scheduled',
+      sendAt: Date.now() + 60_000,
+    });
+    expect(await cancelScheduledEmail('a')).toEqual({ success: true });
+    expect(h.outbox.has('a')).toBe(false);
   });
 
   it('drops the local row when the server no longer has the email', async () => {
@@ -762,6 +1060,22 @@ describe('processOutbox catch-all send', () => {
       expect.objectContaining({ from: 'sales@example.com' }),
       expect.objectContaining({ method: 'POST', authHeader: 'Basic catchall-creds' }),
     );
+    expect(h.saveSentCopy).toHaveBeenCalledWith(
+      catchallItem.emailData,
+      'me@test.com',
+      null,
+      null,
+      {},
+    );
+  });
+
+  it('files the Sent copy of an undo-send hold with the login of the composing account', async () => {
+    vi.useFakeTimers();
+    h.catchallHeaders.set('sales@example.com', 'Basic catchall-creds');
+    h.outbox.set('c', { ...catchallItem, undoHold: true });
+
+    await commitHeldSend('me@test.com', 'c');
+
     expect(h.saveSentCopy).toHaveBeenCalledWith(
       catchallItem.emailData,
       'me@test.com',

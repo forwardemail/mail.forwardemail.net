@@ -1,12 +1,11 @@
 import { expect, test } from '@playwright/test';
 
 /**
- * Web-only adapter contract: the browser exposes a working IndexedDB with
- * the expected Dexie database name pattern. This catches mobile-webview
- * quota and key-range regressions.
+ * Web-only adapter contract: the browser exposes a working IndexedDB. The
+ * app's own schema is covered by tests/unit/integration/dexie-schema.test.ts.
  */
 test.describe('web adapter: IndexedDB', () => {
-  test('can open webmail-cache-v1 and write/read the meta table', async ({ page }) => {
+  test('can create a database and write and read a row', async ({ page }) => {
     await page.goto('/');
 
     const result = await page.evaluate(async () => {

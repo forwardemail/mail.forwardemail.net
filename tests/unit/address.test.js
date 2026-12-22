@@ -123,6 +123,22 @@ describe('getReplyToList', () => {
     expect(getReplyToList(msg)).toEqual(['reply@example.com']);
   });
 
+  it('reads the raw message only as far as its own headers', () => {
+    const raw = [
+      'From: a@x.test',
+      'Subject: s',
+      '',
+      'Reply-To: b@y.test',
+      'Sender: c@y.test',
+      '',
+    ].join('\r\n');
+    expect(extractAddressList({ raw }, 'replyTo')).toEqual([]);
+    expect(extractAddressList({ raw: raw.replace('From: a@x.test\r\n', '') }, 'from')).toEqual([]);
+    expect(extractAddressList({ raw: `Reply-To: r@x.test\r\n${raw}` }, 'replyTo')).toEqual([
+      'r@x.test',
+    ]);
+  });
+
   it('falls back to reply_to', () => {
     const msg = { reply_to: 'reply2@example.com' };
     expect(getReplyToList(msg)).toEqual(['reply2@example.com']);
@@ -351,6 +367,23 @@ describe('lists with a name the app stored unquoted', () => {
       '"Doe, J" <j@x.test>',
       'k@x.test',
     ]);
+  });
+
+  it('keeps a comma that belongs to the name', () => {
+    expect(recipientsToList('Doe, John <john@corp.test>, k@x.test')).toEqual([
+      'Doe, John <john@corp.test>',
+      'k@x.test',
+    ]);
+    expect(recipientsToList('a@x.test, Doe, John, Jr. <john@corp.test>')).toEqual([
+      'a@x.test',
+      'Doe, John, Jr. <john@corp.test>',
+    ]);
+    expect(recipientsToList('a@x.test, B <b@x.test>, c@x.test')).toEqual([
+      'a@x.test',
+      'B <b@x.test>',
+      'c@x.test',
+    ]);
+    expect(recipientsToList('nobody, a@x.test')).toEqual(['nobody', 'a@x.test']);
   });
 
   it('checks a long address in linear time', () => {

@@ -21,6 +21,7 @@
  */
 
 import { i18n } from './i18n';
+import { decodeMimeHeader } from './mime-utils.js';
 
 /** What a Blob is made of. */
 type Part = Blob | ArrayBuffer | ArrayBufferView | string;
@@ -162,15 +163,7 @@ const splitOutsideQuotes = (list: string): string[] => {
   return out;
 };
 
-const decodeGmailLabel = (label: string): string =>
-  label
-    .replace(/^"|"$/g, '')
-    .replace(/=\?([^?]+)\?[Qq]\?([^?]*)\?=/g, (_, _cs, text: string) =>
-      text
-        .replace(/_/g, ' ')
-        .replace(/=([0-9A-F]{2})/gi, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16))),
-    )
-    .trim();
+const unquoteLabel = (label: string): string => label.replace(/^"|"$/g, '').trim();
 
 /**
  * What an archive's own headers say about a message: read or not, replied,
@@ -215,7 +208,8 @@ export function stateFromHeaders(text: string): {
   const gmail = headerValue(text, 'X-Gmail-Labels');
   if (gmail !== null) {
     sawState = true;
-    const names = splitOutsideQuotes(gmail).map(decodeGmailLabel).filter(Boolean);
+    // Gmail encodes the list as a whole, commas included, when a label is not ASCII.
+    const names = splitOutsideQuotes(decodeMimeHeader(gmail)).map(unquoteLabel).filter(Boolean);
     const places = new Set<string>();
     let unread = false;
     let opened = false;
@@ -257,6 +251,19 @@ function describe(text: string, source: string, extra: Partial<ArchivedMessage> 
 // mbox
 
 const FROM_LINE = /^From (\S+)\s+(.*)$/;
+
+// The date a "From " line ends with, in the forms mail programs write: "Mon Jan
+// 1 12:00:00 +0000 2024", "1 Jan 2024 12:00 +0000", "2024-01-01T12:00:00Z".
+const FROM_DATE =
+  /\d:\d\d(\s+([+-]\d{4}|[A-Z]{2,5})){0,2}\s+\d{4}(\s+[+-]\d{4})?(\s+remote from \S+)?\s*$|\b\d{4}\b.*\d:\d\d(\.\d+)?Z?(\s*([+-]\d\d:?\d\d|\(?[A-Z]{2,5}\)?)){0,2}\s*$/;
+
+/**
+ * Whether a line after a blank one starts the next message. Not every program
+ * quotes a body line such as "From next week we are closed": only the date
+ * tells them apart.
+ */
+const isSeparator = (line: string): boolean =>
+  line.length < 500 && FROM_LINE.test(line) && FROM_DATE.test(line);
 
 /** The date on an mbox "From " line, in ms, or null. */
 const fromLineDate = (line: string): number | null => {
@@ -306,7 +313,7 @@ export async function* readMbox(
 
   const take = function* (line: string): Generator<ArchivedMessage> {
     if (line.endsWith('\r')) line = line.slice(0, -1);
-    if (line.startsWith('From ') && (previousBlank || current === null) && FROM_LINE.test(line)) {
+    if (current === null ? FROM_LINE.test(line) : previousBlank && isSeparator(line)) {
       const done = finish();
       if (done) yield done;
       current = [];
@@ -383,14 +390,14 @@ export function mboxEntry(
   let end = text.length;
   while (end > 0 && text.charCodeAt(end - 1) === 10) end -= 1;
   text = `${text.slice(0, end)}\n`;
-  // Drop states an earlier export wrote, so they are not doubled.
+  // Drop states an earlier export (or whoever sent it) wrote: read back, they
+  // would be taken for this message's own state, deleted included.
   const split = text.search(/\n\n/);
-  let head = split < 0 ? text : text.slice(0, split);
+  const head = split < 0 ? text : text.slice(0, split);
   const body = split < 0 ? '' : text.slice(split);
-  head = head
-    .split('\n')
-    .filter((line) => !/^(Status|X-Status):/i.test(line))
-    .join('\n');
+  const kept = `\n${head}`
+    .replace(/\n(Status|X-Status|X-Mozilla-Status|X-Gmail-Labels):[^\n]*(\n[ \t][^\n]*)*/gi, '')
+    .slice(1);
   const has = (flag: string) => flags.includes(flag);
   const status = `Status: ${has('\\Seen') ? 'RO' : 'O'}`;
   const xStatus = `X-Status: ${[
@@ -398,7 +405,7 @@ export function mboxEntry(
     has('\\Flagged') ? 'F' : '',
     has('\\Draft') ? 'T' : '',
   ].join('')}`;
-  const quoted = `${head}\n${status}\n${xStatus}${body}`.replace(/^(>*From )/gm, '>$1');
+  const quoted = `${kept}\n${status}\n${xStatus}${body}`.replace(/^(>*From )/gm, '>$1');
   const when = received ?? dateOf(headerValue(text, 'Date')) ?? 0;
   return binaryToBytes(`From MAILER-DAEMON ${asctime(when)}\n${quoted}\n`);
 }
@@ -416,7 +423,8 @@ export function readEml(
   if (/^From \S+ /.test(text) && !/^From:/i.test(text)) text = text.replace(/^[^\n]*\n/, '');
   if (!looksLikeMessage(text))
     throw new ArchiveError(i18n.t('ui.messages.mailArchive.notEmail', { name }));
-  return describe(text, name, extra);
+  // (a message saved by itself is not one waiting to be removed from a mailbox)
+  return describe(text, name, { deleted: false, ...extra });
 }
 
 // ---------------------------------------------------------------------------
@@ -462,7 +470,10 @@ async function* streamOf(blob: Blob, deflated: boolean): AsyncGenerator<Uint8Arr
   ).getReader();
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await reader.read().catch(() => {
+        // (damaged data: only the file it belongs to cannot be read)
+        throw new ArchiveError(i18n.t('ui.messages.mailArchive.zipUnreadable'));
+      });
       if (done) return;
       yield value as Uint8Array;
     }
@@ -600,7 +611,7 @@ export class Spool {
 
 /**
  * A .zip of the files given, stored (mail barely compresses and this keeps
- * the export fast). Zip64 is written when it goes past 4 GB.
+ * the export fast). Zip64 is written when it goes past 4 GB or 65,534 files.
  */
 export function writeZip(files: Array<{ name: string; data: Uint8Array[] | Spool }>): Blob {
   const parts: Part[] = [];
@@ -668,7 +679,7 @@ export function writeZip(files: Array<{ name: string; data: Uint8Array[] | Spool
   end.setUint32(12, dirSize, true);
   end.setUint32(16, Math.min(offset, 0xffffffff), true);
   const tail: Part[] = [];
-  if (offset >= 0xffffffff) {
+  if (offset >= 0xffffffff || files.length >= 0xffff) {
     const rec = new DataView(new ArrayBuffer(56));
     rec.setUint32(0, 0x06064b50, true);
     rec.setBigUint64(4, 44n, true);
@@ -737,91 +748,101 @@ const isZip = (head: Uint8Array) => head[0] === 0x50 && head[1] === 0x4b;
 
 /**
  * Every message in the files given (mbox, eml, zip of either), one at a
- * time. A file that cannot be read throws an ArchiveError naming it.
+ * time. A file that cannot be read comes as one with its `problem`, and the
+ * files after it are still read.
  */
 export async function* readArchives(
   files: Array<{ name: string; blob: Blob }>,
 ): AsyncGenerator<ArchivedMessage> {
   for (const { name, blob } of files) {
-    const lower = name.toLowerCase();
-    if (/\.olm$/.test(lower)) {
-      throw new ArchiveError(
-        i18n.t('ui.messages.mailArchive.outlookForMac', { name: baseName(name) }),
-      );
+    try {
+      yield* readArchive(name, blob);
+    } catch (err) {
+      if (!(err instanceof ArchiveError)) throw err;
+      yield unreadable(baseName(name), err.message);
     }
-    const magic = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
-    if (/\.(pst|ost)$/.test(lower) || bytesToBinary(magic) === '!BDN') {
-      const { readPst, blobReader, PstError } = await import('./pst');
-      try {
-        for await (const item of readPst(blobReader(blob), baseName(name))) {
-          yield {
-            raw: item.raw,
-            source: item.source,
-            flags: item.flags,
-            deleted: false,
-            received: item.received,
-            folder: item.folder,
-            labels: [],
-            messageId: item.messageId,
-            notMail: item.skipped,
-            problem: item.problem,
-          };
-        }
-      } catch (err) {
-        if (err instanceof PstError) throw new ArchiveError(`${baseName(name)}: ${err.message}`);
-        throw err;
+  }
+}
+
+async function* readArchive(name: string, blob: Blob): AsyncGenerator<ArchivedMessage> {
+  const lower = name.toLowerCase();
+  if (/\.olm$/.test(lower)) {
+    throw new ArchiveError(
+      i18n.t('ui.messages.mailArchive.outlookForMac', { name: baseName(name) }),
+    );
+  }
+  const magic = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
+  if (/\.(pst|ost)$/.test(lower) || bytesToBinary(magic) === '!BDN') {
+    const { readPst, blobReader, PstError } = await import('./pst');
+    try {
+      for await (const item of readPst(blobReader(blob), baseName(name))) {
+        yield {
+          raw: item.raw,
+          source: item.source,
+          flags: item.flags,
+          deleted: false,
+          received: item.received,
+          folder: item.folder,
+          labels: [],
+          messageId: item.messageId,
+          notMail: item.skipped,
+          problem: item.problem,
+        };
       }
-      continue;
+    } catch (err) {
+      if (err instanceof PstError) throw new ArchiveError(`${baseName(name)}: ${err.message}`);
+      throw err;
     }
-    if (/\.(json|txt|html|csv)$/.test(lower)) continue;
-    const head = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
-    if (isZip(head)) {
-      const entries = await readZip(blob);
-      const metadata = new Map(
-        entries.filter((e) => /\.metadata\.json$/i.test(e.name)).map((e) => [e.name, e]),
-      );
-      for (const entry of entries) {
-        if (/\.eml$/i.test(entry.name)) {
-          const source = `${baseName(name)}/${entry.name}`;
-          let message: ArchivedMessage;
-          try {
-            const extra = await protonState(
-              metadata.get(entry.name.replace(/\.eml$/i, '.metadata.json')),
-            );
-            message = readEml(await entry.read(), source, extra);
-          } catch (err) {
-            // One file that is not a message does not stop the rest.
-            if (!(err instanceof ArchiveError)) throw err;
-            yield unreadable(source, err.message);
-            continue;
+    return;
+  }
+  if (/\.(json|txt|html|csv)$/.test(lower)) return;
+  const head = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
+  if (isZip(head)) {
+    const entries = await readZip(blob);
+    const metadata = new Map(
+      entries.filter((e) => /\.metadata\.json$/i.test(e.name)).map((e) => [e.name, e]),
+    );
+    for (const entry of entries) {
+      if (/\.eml$/i.test(entry.name)) {
+        const source = `${baseName(name)}/${entry.name}`;
+        let message: ArchivedMessage;
+        try {
+          const extra = await protonState(
+            metadata.get(entry.name.replace(/\.eml$/i, '.metadata.json')),
+          );
+          message = readEml(await entry.read(), source, extra);
+        } catch (err) {
+          // One file that is not a message does not stop the rest.
+          if (!(err instanceof ArchiveError)) throw err;
+          yield unreadable(source, err.message);
+          continue;
+        }
+        yield { ...message, folder: message.folder ?? folderFromFileName(entry.name) };
+      } else if (/(\.mbox|\.mbx|\/mbox)$/i.test(entry.name)) {
+        const folder = folderFromFileName(entry.name);
+        try {
+          for await (const message of readMbox(entry.chunks(), entry.name)) {
+            yield { ...message, folder: message.folder ?? folder };
           }
-          yield { ...message, folder: message.folder ?? folderFromFileName(entry.name) };
-        } else if (/(\.mbox|\.mbx|\/mbox)$/i.test(entry.name)) {
-          const folder = folderFromFileName(entry.name);
-          try {
-            for await (const message of readMbox(entry.chunks(), entry.name)) {
-              yield { ...message, folder: message.folder ?? folder };
-            }
-          } catch (err) {
-            // (an empty or damaged mailbox among others: the others go on)
-            if (!(err instanceof ArchiveError)) throw err;
-            yield unreadable(`${baseName(name)}/${entry.name}`, err.message);
-          }
+        } catch (err) {
+          // (an empty or damaged mailbox among others: the others go on)
+          if (!(err instanceof ArchiveError)) throw err;
+          yield unreadable(`${baseName(name)}/${entry.name}`, err.message);
         }
       }
-      continue;
     }
-    if (/\.eml$/i.test(lower) || (!/mbox/i.test(lower) && !/^From /.test(bytesToBinary(head)))) {
-      const message = readEml(new Uint8Array(await blob.arrayBuffer()), baseName(name));
-      // A folder picked whole: the folder each file sits in.
-      const folder = name.includes('/') ? folderFromFileName(name) : null;
-      yield { ...message, folder: message.folder ?? folder };
-      continue;
-    }
-    const folder = folderFromFileName(name);
-    for await (const message of readMbox(chunksOf(blob), baseName(name))) {
-      yield { ...message, folder: message.folder ?? folder };
-    }
+    return;
+  }
+  if (/\.eml$/i.test(lower) || (!/mbox/i.test(lower) && !/^From /.test(bytesToBinary(head)))) {
+    const message = readEml(new Uint8Array(await blob.arrayBuffer()), baseName(name));
+    // A folder picked whole: the folder each file sits in.
+    const folder = name.includes('/') ? folderFromFileName(name) : null;
+    yield { ...message, folder: message.folder ?? folder };
+    return;
+  }
+  const folder = folderFromFileName(name);
+  for await (const message of readMbox(chunksOf(blob), baseName(name))) {
+    yield { ...message, folder: message.folder ?? folder };
   }
 }
 

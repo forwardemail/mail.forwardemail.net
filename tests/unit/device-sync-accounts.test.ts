@@ -167,6 +167,31 @@ describe('accounts on other providers', () => {
     );
   });
 
+  it('leaves a calendar that takes a provider token behind, in and out', async () => {
+    const bearer = { url: 'https://dav.example.org/cal/', username: BOB, auth: 'bearer' };
+    const contacts = { url: 'https://dav.example.org/card/', username: BOB, password: 'card-Pa55' };
+    accountRows = [{ ...bobRow(), caldav: bearer, carddav: contacts }];
+    const bundle = await collectBundle({ accounts: [BOB], include: INCLUDE, source: SOURCE });
+    const [entry] = bundleEntries(bundle);
+    expect(entry.account).toEqual({
+      email: BOB,
+      kind: 'imap',
+      imap: BOB_IMAP,
+      smtp: BOB_SMTP,
+      carddav: contacts,
+    });
+
+    // One from a version that still sent it.
+    entry.account!.caldav = bearer;
+    moveToFreshDevice();
+    await applyBundleImport(await planBundleImport(bundle, { imapSupported: true }));
+    expect(addSpy).toHaveBeenCalledWith(
+      BOB,
+      { kind: 'imap', imap: BOB_IMAP, smtp: BOB_SMTP, carddav: contacts },
+      true,
+    );
+  });
+
   it('leaves out an IMAP account on a device that cannot use one, and says why', async () => {
     const opened = await overTheWire(
       await collectBundle({ accounts: [ALICE, BOB], include: INCLUDE, source: SOURCE }),

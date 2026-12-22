@@ -3,7 +3,9 @@
  * closes a way a red run could still ship or a secret could leak; see
  * docs/release-readiness.md ("Pipeline hardening completed").
  */
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const root = process.cwd();
@@ -83,6 +85,67 @@ describe('release gating contracts', () => {
       );
       expect(workflow).toContain('R2_BUCKET variable is not set');
     }
+  });
+});
+
+describe('release version', () => {
+  const step = releaseWorkflow.slice(
+    releaseWorkflow.indexOf('- name: Extract and validate version'),
+    releaseWorkflow.indexOf('# Reuse the release that `np` already created'),
+  );
+  const script = step
+    .slice(step.indexOf('run: |\n') + 'run: |\n'.length)
+    .replaceAll(/^ {10}/gm, '');
+  const validate = (tag) => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'release-version-'));
+    const output = path.join(dir, 'output');
+    try {
+      writeFileSync(output, '');
+      const { status } = spawnSync('bash', ['-c', script], {
+        env: {
+          ...process.env,
+          INPUT_VERSION: '',
+          GITHUB_REF: `refs/tags/${tag}`,
+          GITHUB_OUTPUT: output,
+        },
+      });
+      return { status, output: readFileSync(output, 'utf8') };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('accepts a release tag', () => {
+    expect(validate('v1.3.0')).toEqual({ status: 0, output: 'version=1.3.0\n' });
+  });
+
+  it('stops at a prerelease, which would reach every user as Latest', () => {
+    for (const tag of ['v1.3.0-beta.1', 'v1.3.0-1', 'v1.3']) {
+      expect(validate(tag), tag).toEqual({ status: 1, output: '' });
+    }
+  });
+});
+
+describe('pull request checks', () => {
+  it('goes on when the comment on a pull request from a fork is refused', () => {
+    const start = ciWorkflow.indexOf('- name: Comment clear-manifest warning');
+    expect(start).toBeGreaterThan(-1);
+    const step = ciWorkflow.slice(start, ciWorkflow.indexOf('\n      - name:', start));
+    expect(step).toMatch(/^ {8}continue-on-error: true$/m);
+  });
+
+  it('keeps Dependabot off exactly the packages that are patched', () => {
+    const { pnpm } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+    const patched = Object.keys(pnpm.patchedDependencies).map((key) =>
+      key.slice(0, key.lastIndexOf('@')),
+    );
+    const dependabot = readFileSync(path.join(root, '.github', 'dependabot.yml'), 'utf8');
+    const app = dependabot.slice(0, dependabot.indexOf('directory: /e2e-webview'));
+    // An entry without update-types ignores every version.
+    const ignored = [...app.matchAll(/- dependency-name: '([^']+)'\n(?!\s+update-types:)/g)].map(
+      (match) => match[1],
+    );
+    expect(ignored.sort()).toEqual(patched.sort());
   });
 });
 

@@ -127,9 +127,14 @@ const SCRIPTS = [
   /\p{Script=Georgian}/u,
 ];
 
+// A Latin name stands directly against the letters of these in normal writing:
+// Hebrew and Arabic prefixes, Hindi postpositions, Thai without spaces.
+const JOINS_LATIN = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Devanagari}\p{Script=Thai}]/u;
+
 /** A run of letters written in two alphabets at once, as "дивизиounglish" is. */
 const mixesAlphabets = (word: string): boolean => {
-  for (const run of word.match(/\p{L}+/gu) || []) {
+  for (const letters of word.match(/\p{L}+/gu) || []) {
+    const run = JOINS_LATIN.test(letters) ? letters.replace(/\p{Script=Latin}+/gu, '') : letters;
     if (SCRIPTS.filter((script) => script.test(run)).length > 1) return true;
   }
   return false;

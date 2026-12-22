@@ -143,6 +143,27 @@ test.describe('Templates', () => {
     expect(sends[0].html).not.toContain('⟦');
   });
 
+  test('a first name that could not be filled in stops Send, under its own name', async ({
+    page,
+  }, testInfo) => {
+    test.skip(isMobileProject(testInfo), 'The toolbar is on desktop');
+    await seed(page, [
+      { ...FOLLOW_UP, subject: 'Hello', html: '<p>Hi ⟦<strong>@first_name</strong>⟧</p>' },
+    ]);
+    const sends = await catchSends(page);
+    await newMessage(page, 'zoe@example.com');
+    await page.getByTestId('compose-templates').click();
+    await page.getByTestId('template-insert').click();
+    await compose(page).getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByTestId('template-blanks-warning')).toContainText(
+      'empty blanks: First name',
+    );
+    await page.getByTestId('template-send-anyway').click();
+    await expect.poll(() => sends.length, { timeout: 15_000 }).toBe(1);
+    expect(sends[0].html).toContain('[First name]');
+    expect(sends[0].html).not.toMatch(/⟦|@first_name/);
+  });
+
   test('a message is saved as a template, without its signature', async ({ page }, testInfo) => {
     test.skip(isMobileProject(testInfo), 'The toolbar is on desktop');
     await page.addInitScript((account) => {

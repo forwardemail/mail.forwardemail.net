@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "Gespeicherte PGP-Schlüssel entfernen?",
         "clearConfirmDescription": "Alle auf diesem Gerät für dieses Konto gespeicherten PGP-Schlüssel und Passphrasen werden entfernt, ebenso die entschlüsselten Kopien verschlüsselter Nachrichten. Bewahren Sie eine Kopie jedes Schlüssels auf, den Sie noch brauchen. Sie bleiben angemeldet.",
         "removeKeys": "Schlüssel entfernen",
-        "keyRemoved": "Verschlüsselungsschlüssel entfernt."
+        "keyRemoved": "Verschlüsselungsschlüssel entfernt.",
+        "removeConfirm": "Der PGP-Schlüssel „{name}“ und seine Passphrase werden von diesem Gerät entfernt, ebenso die entschlüsselten Kopien verschlüsselter Nachrichten. Wenn Sie keine Kopie des Schlüssels haben, können damit verschlüsselte Nachrichten nie wieder gelesen werden."
       },
       "markRead": {
         "immediately": "Sofort",
@@ -1391,7 +1392,8 @@
         "updatedOne": "{count} Termin aktualisiert",
         "importFailed": "Kalender konnte nicht importiert werden: {error}",
         "inviteQueuedOne": "Einladung für {count} Teilnehmer in die Warteschlange gestellt.",
-        "invitesQueuedMany": "Einladungen für {count} Teilnehmer in die Warteschlange gestellt."
+        "invitesQueuedMany": "Einladungen für {count} Teilnehmer in die Warteschlange gestellt.",
+        "importedSome": "Importierte Termine: {count}. Nicht importiert: {failed}."
       },
       "a11y": {
         "newEventDialog": "Dialog „Neuer Termin“ geöffnet",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "Spam-Ordner nicht gefunden",
           "movedMessages": "{count} Nachrichten verschoben",
           "loadTimeout": "Zeitüberschreitung beim Laden der Nachricht. Bitte versuchen Sie es erneut.",
-          "loadMessageFailed": "Nachricht konnte nicht geladen werden"
+          "loadMessageFailed": "Nachricht konnte nicht geladen werden",
+          "deleteInTrash": "E-Mails, die bereits im Papierkorb sind, werden endgültig gelöscht. Dies kann nicht rückgängig gemacht werden."
         },
         "spam": {
           "reportedOneMoved": "An {address} gemeldet und nach {folder} verschoben",
@@ -2964,7 +2967,8 @@
           "imageMany": "{count} Bilder",
           "and": "{first} und {second}",
           "blocked": "{what} blockiert"
-        }
+        },
+        "dropToMove": "Zum Verschieben hier ablegen"
       },
       "outbox": {
         "error": "Fehler: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "Für „{filename}“ konnte kein Speicherort geöffnet werden. Bitte versuchen Sie es erneut.",
         "unlock": "Entsperren",
         "unlockYubiKeyDescription": "Geben Sie die PIN Ihres YubiKey oder Ihrer Smartcard ein, um diese Nachricht zu entschlüsseln. Berühren Sie den Schlüssel anschließend, falls er blinkt.",
-        "unlockYubiKeyTitle": "YubiKey entsperren"
+        "unlockYubiKeyTitle": "YubiKey entsperren",
+        "downloadFailed": "„{filename}“ konnte nicht heruntergeladen werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut."
       },
       "mailTransfer": {
         "accountNotReady": "Dieses Konto ist noch nicht bereit.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "Originalnachricht konnte nicht geöffnet werden",
         "missingIdReadStatus": "Lesestatus konnte nicht aktualisiert werden: Die Server-ID der Nachricht fehlt.",
         "missingIdStar": "Markierung konnte nicht aktualisiert werden: Die Server-ID der Nachricht fehlt.",
-        "missingIdLabels": "Labels konnten nicht aktualisiert werden: Die Server-ID der Nachricht fehlt."
+        "missingIdLabels": "Labels konnten nicht aktualisiert werden: Die Server-ID der Nachricht fehlt.",
+        "forwardAttachmentsMissing": "Die ursprünglichen Anhänge konnten nicht geladen werden. Fügen Sie sie vor dem Senden erneut an"
       },
       "mailboxStore": {
         "aMessage": "eine Nachricht",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "Diese Nachricht ist noch nicht auf diesem Gerät gespeichert und kann daher nicht zusammengefasst werden.",
           "noSummary": "Das Modell hat keine Zusammenfassung geliefert. Versuchen Sie es erneut oder mit einem anderen Modell.",
           "noSearch": "Das Modell hat dazu keine Suche geliefert. Versuchen Sie es mit anderen Worten.",
-          "writeFirst": "Schreiben Sie zuerst einen Teil der Nachricht."
+          "writeFirst": "Schreiben Sie zuerst einen Teil der Nachricht.",
+          "noChat": "{host} bietet in der aktuellen Konfiguration keine Chat-Antworten an ({status}).{detail}",
+          "limitBeforeText": "Das Modell hat das Limit für seine Antwort erreicht, bevor es etwas geschrieben hat. Erhöhen Sie „Längste Antwort“ unter Einstellungen > KI-Assistent oder lassen Sie das Feld leer."
         },
         "chat": {
           "noTools": "Dieses Modell kann keine Tools verwenden, daher kann ich nicht im Postfach nachsehen. Wählen Sie unter Einstellungen > KI-Assistent ein Modell mit Tool-Unterstützung.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(kein Betreff)"
         },
         "compose": {
-          "insertedInstead": "Sie haben diesen Text geändert, während der Assistent schrieb. Seine Version wurde daher eingefügt, statt Ihre zu ersetzen"
+          "insertedInstead": "Sie haben diesen Text geändert, während der Assistent schrieb. Seine Version wurde daher eingefügt, statt Ihre zu ersetzen",
+          "cutOff": "Das Modell hat das Limit für seine Antwort erreicht, daher fehlt das Ende. Wählen Sie einen kürzeren Ausschnitt oder erhöhen Sie „Längste Antwort“ unter Einstellungen > KI-Assistent.",
+          "linkLost": "Im neuen Text fehlt ein Link aus Ihrem Text. Mit „Rückgängig“ holen Sie ihn zurück",
+          "done": {
+            "improve": "Verbessert",
+            "shorten": "Gekürzt",
+            "expand": "Erweitert",
+            "fix": "Korrigiert",
+            "rewrite": "Umgeschrieben",
+            "friendly": "Freundlicher formuliert",
+            "formal": "Förmlicher formuliert",
+            "direct": "Direkter formuliert",
+            "confident": "Selbstbewusster formuliert",
+            "translate": "Übersetzt: {language}",
+            "reply": "Antwort",
+            "draft": "Entwurf"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "Name ist erforderlich.",
-        "invalid": "Verwenden Sie Buchstaben, Ziffern, _, - oder .; beginnen Sie mit einem Buchstaben, einer Ziffer oder $. Keine Leerzeichen oder Satzzeichen."
+        "invalid": "Verwenden Sie Buchstaben, Ziffern, _, - oder .; beginnen Sie mit einem Buchstaben, einer Ziffer oder $. Keine Leerzeichen oder Satzzeichen.",
+        "reserved": "Mailsysteme verwenden diesen Namen selbst. Wählen Sie einen anderen."
       },
       "mailtoHandler": {
         "noResponse": "Keine Antwort vom nativen Handler",
@@ -4062,7 +4087,9 @@
         "completedOn": "Erledigt am {date}",
         "addedOn": "Hinzugefügt am {date}",
         "deleted": "Aufgabe gelöscht.",
-        "emailNotOnDevice": "Diese E-Mail ist nicht auf diesem Gerät. Suchen Sie im Postfach danach."
+        "emailNotOnDevice": "Diese E-Mail ist nicht auf diesem Gerät. Suchen Sie im Postfach danach.",
+        "deleteTitle": "Aufgabe löschen?",
+        "deleteBody": "Diese Aufgabe wird dauerhaft entfernt. Das kann nicht rückgängig gemacht werden."
       },
       "add": {
         "task": "Aufgabe",
@@ -4220,7 +4247,8 @@
       "engineMissing": "Die Mail-Engine ist nicht installiert. Beenden und ausführen: forwardemail engine",
       "engineStopped": "Die Mail-Engine wurde beendet. Versuchen Sie es erneut.",
       "allowLocal": "{server} befindet sich auf diesem Computer oder in Ihrem Netzwerk. Verbinden?",
-      "sessionOnly": "Dieser Computer hat keinen Schlüsselbund, mit dem das Passwort versiegelt werden kann. Das Konto bleibt daher nur bis zum Beenden angemeldet. Aktivieren Sie die App-Sperre, um es zu behalten."
+      "sessionOnly": "Dieser Computer hat keinen Schlüsselbund, mit dem das Passwort versiegelt werden kann. Das Konto bleibt daher nur bis zum Beenden angemeldet. Aktivieren Sie die App-Sperre, um es zu behalten.",
+      "quitUnsent": "Eine Nachricht wurde noch nicht gesendet und geht verloren. Trotzdem beenden?"
     },
     "unified2": {
       "labelNotInAccount": "Nicht beschriftet: {count} in Konten ohne das Label „{label}“."

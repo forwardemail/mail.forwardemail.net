@@ -24,7 +24,8 @@
   import Type from '@lucide/svelte/icons/type';
   import FileText from '@lucide/svelte/icons/file-text';
   import { htmlToPlainText } from '../../utils/sanitize.js';
-  import { i18n, t } from '../../utils/i18n';
+  import LinkDialog from './LinkDialog.svelte';
+  import { t } from '../../utils/i18n';
 
   interface Props {
     html?: string;
@@ -74,11 +75,7 @@
     });
   };
 
-  const textToHtml = (value: string) =>
-    value
-      .split('\n')
-      .map((line) => (line.trim() ? escapeHtml(line) : '<br>'))
-      .join('<br>');
+  const textToHtml = (value: string) => value.split('\n').map(escapeHtml).join('<br>');
 
   const escapeHtml = (value: string) =>
     value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -118,17 +115,9 @@
     emit('', value);
   };
 
+  let linkDialog = $state<LinkDialog | null>(null);
   const promptLink = () => {
-    if (!editor) return;
-    const previous = editor.getAttributes('link')?.href || '';
-    const url = window.prompt(i18n.t('ui.account.signature.linkUrl'), previous);
-    if (url === null) return;
-    if (!url.trim()) {
-      editor.chain().focus().extendMarkRange('link').unsetLink().run();
-      return;
-    }
-    const href = /^[a-z][\w+.-]*:/i.test(url) ? url : `https://${url}`;
-    editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
+    if (editor) linkDialog?.ask(editor);
   };
 
   const isActive = (name: string, attrs?: Record<string, unknown>) => {
@@ -262,6 +251,8 @@
     />
   {/if}
 </div>
+
+<LinkDialog bind:this={linkDialog} />
 
 <style>
   .signature-editor :global(.ProseMirror) {

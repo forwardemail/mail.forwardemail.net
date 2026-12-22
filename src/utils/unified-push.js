@@ -100,6 +100,12 @@ export async function unregisterUnifiedPush() {
   await invokeUnifiedPush('unregister', { instance: INSTANCE });
 }
 
+/** Tell the native side how much of a message its alerts may show. */
+export async function setUnifiedPushPreview(level) {
+  if (!isUnifiedPushSupported()) return;
+  await invokeUnifiedPush('set_preview', { level });
+}
+
 export async function removeUnifiedPushListeners() {
   const listeners = listenerCleanups;
   listenerCleanups = [];

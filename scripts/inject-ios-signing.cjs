@@ -191,6 +191,7 @@ if (entitlementsBlockMatch) {
     `${indent}  path: ${iosEntitlementsName}`,
     `${indent}  properties:`,
     `${indent}    aps-environment: ${apsEnvironment}`,
+    ...(mailClient ? [`${indent}    com.apple.developer.mail-client: true`] : []),
     '',
   ].join('\n');
   const rewritten = projYml.replace(entitlementsBlockRegex, entitlementsBlock);
@@ -233,6 +234,13 @@ if (
   console.error(
     `${iosEntitlementsName} does not contain aps-environment=${apsEnvironment} after xcodegen`,
   );
+  process.exit(1);
+}
+if (
+  mailClient &&
+  !/<key>com\.apple\.developer\.mail-client<\/key>\s*<true\s*\/>/.test(signedEntitlements)
+) {
+  console.error(`${iosEntitlementsName} does not contain mail-client after xcodegen`);
   process.exit(1);
 }
 console.log(`Verified ${iosEntitlementsName} contains aps-environment=${apsEnvironment}`);

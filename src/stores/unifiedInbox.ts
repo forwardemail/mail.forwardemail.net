@@ -505,7 +505,6 @@ function loadOlder(): Promise<void> {
     all
       .filter((part) => asked.has(normalizeAccount(part.account)))
       .map(async ({ account, loaded }) => {
-        const state = stateOf(get(parts), account);
         // The page after the rows already here. One that overlaps them
         // (rows were removed since) is merged by id.
         const next = Math.floor(loaded / UNIFIED_PAGE_SIZE) + 1;
@@ -514,7 +513,11 @@ function loadOlder(): Promise<void> {
           if (!usable()) return;
           if (page) {
             patch(account, {
-              older: [...(state?.older || []), ...project(account, page.rows)],
+              // (read now: a row may have left while the page was on its way)
+              older: [
+                ...(stateOf(get(parts), account)?.older || []),
+                ...project(account, page.rows),
+              ],
               hasMore: page.hasMore,
               failed: false,
             });

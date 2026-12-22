@@ -19,7 +19,7 @@ function resolveHeaderValue(val) {
 }
 
 /**
- * Extract "mailed-by" from received header or DKIM signature domain
+ * Extract "mailed-by" from received header or verified DKIM signature domain
  * @param {Object} msg - Message object with nodemailer headers
  * @returns {string|null} Mailed-by domain or null
  */
@@ -34,33 +34,22 @@ export const getMailedBy = (msg) => {
     if (byMatch) return byMatch[1];
   }
 
-  // Fallback to DKIM signature domain
-  const dkim = headers['dkim-signature'];
-  if (dkim?.params?.d) return dkim.params.d;
-  const dkimStr = resolveHeaderValue(dkim);
-  if (dkimStr) {
-    const dMatch = dkimStr.match(/\bd=([^;\s]+)/i);
-    if (dMatch) return dMatch[1];
-  }
-
-  return null;
+  // Fallback to the domain that signed it
+  return getSignedBy(msg);
 };
 
 /**
- * Extract "signed-by" from DKIM signature domain
+ * The domain whose DKIM signature Forward Email's servers verified. The
+ * DKIM-Signature header alone proves nothing: a sender can name any domain.
  * @param {Object} msg - Message object with nodemailer headers
- * @returns {string|null} DKIM signature domain or null
+ * @returns {string|null} Verified signing domain or null
  */
 export const getSignedBy = (msg) => {
-  if (!msg?.nodemailer?.headers) return null;
-  const dkim = msg.nodemailer.headers['dkim-signature'];
-  if (dkim?.params?.d) return dkim.params.d;
-  const dkimStr = resolveHeaderValue(dkim);
-  if (dkimStr) {
-    const dMatch = dkimStr.match(/\bd=([^;\s]+)/i);
-    if (dMatch) return dMatch[1];
-  }
-  return null;
+  const verdict = trustedAuthResults(msg?.nodemailer?.headerLines).find((value) =>
+    /\bdkim\s*=/i.test(value),
+  );
+  const passed = verdict?.match(/\bdkim\s*=\s*pass\b[^;]*?\bheader\.[di]\s*=\s*([^;\s]+)/i);
+  return passed ? passed[1].split('@').pop() : null;
 };
 
 // How each result reads in the reader: green only for a pass, red for a

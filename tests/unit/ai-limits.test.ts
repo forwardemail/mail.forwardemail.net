@@ -185,6 +185,9 @@ describe('an answer that is not language', () => {
     'Sehr geehrte Frau Müller, vielen Dank für Ihre Nachricht. Ich melde mich bis Freitag.',
     'const total = items.map((item) => item.price).reduce((a, b) => a + b, 0); return list[i];',
     'אנה מבקשת תשובה עד יום שישי בעניין התקציב. ראו גם את ההודעה מ-GitHub.',
+    'קיבלתי את הקובץ בPDF, העליתי אותו לGoogle ופתחתי בExcel וגם בWord.',
+    'وصلني الملف بـPDF وفتحته بExcel ثم رفعته لGoogle وأرسلته لSam اليوم.',
+    'ผมได้รับไฟล์PDFแล้ว เปิดด้วยExcelได้ และอัปโหลดไปที่Googleแล้ว ขอบคุณ ครับ',
     'one\ntwo\nthree\nfour\nfive\nsix\nseven',
     'OK',
   ])('leaves real text alone: %s', (text) => {
@@ -207,6 +210,17 @@ describe('an answer that is not language', () => {
     }).catch((e) => e);
     expect(other.code).toBe('gibberish');
     expect(other.message).not.toContain('OLLAMA');
+  });
+});
+
+describe('a request that must be sent whole', () => {
+  it('is refused instead of cut when the model cannot take it', async () => {
+    const { fetch } = ollamaServer({ content: 'Fine.' });
+    const ask = (text: string) =>
+      chat(ollama, [{ role: 'user', content: text }], { fetch, whole: true });
+    const error = await ask('word '.repeat(20_000)).catch((e) => e);
+    expect(error.code).toBe('context_length');
+    expect((await ask('short')).text).toBe('Fine.');
   });
 });
 
@@ -439,7 +453,7 @@ describe('a summary a small model wrote badly', () => {
       none,
     );
     expect(points.map((point) => point.text)).toEqual(['Ana asks for the figures.']);
-    expect(needs).toEqual([{ text: 'Send the figures', due: '2026-12-23' }]);
+    expect(needs).toEqual([{ text: 'Send the figures', due: '2026-12-23T00:00' }]);
   });
 
   it('shows no notation from JSON that was cut off mid-way', () => {

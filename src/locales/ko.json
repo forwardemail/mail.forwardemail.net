@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "저장된 PGP 키를 삭제할까요?",
         "clearConfirmDescription": "이 계정에 대해 이 기기에 저장된 모든 PGP 키와 암호가 암호화된 메일의 복호화된 사본과 함께 삭제됩니다. 아직 필요한 키는 사본을 보관하세요. 로그인 상태는 유지됩니다.",
         "removeKeys": "키 삭제",
-        "keyRemoved": "암호화 키를 삭제했습니다."
+        "keyRemoved": "암호화 키를 삭제했습니다.",
+        "removeConfirm": "PGP 키 \"{name}\"과(와) 해당 암호가 암호화된 메일의 복호화된 사본과 함께 이 기기에서 삭제됩니다. 키 사본이 없으면 이 키로 암호화된 메일을 다시는 읽을 수 없습니다."
       },
       "markRead": {
         "immediately": "즉시",
@@ -1391,7 +1392,8 @@
         "updatedOne": "일정 {count}개를 업데이트했습니다",
         "importFailed": "캘린더를 가져오지 못했습니다: {error}",
         "inviteQueuedOne": "참석자 {count}명에게 보낼 초대를 대기열에 추가했습니다.",
-        "invitesQueuedMany": "참석자 {count}명에게 보낼 초대를 대기열에 추가했습니다."
+        "invitesQueuedMany": "참석자 {count}명에게 보낼 초대를 대기열에 추가했습니다.",
+        "importedSome": "가져온 일정: {count}개. 가져오지 못한 일정: {failed}개."
       },
       "a11y": {
         "newEventDialog": "새 일정 대화상자를 열었습니다",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "스팸 폴더를 찾을 수 없습니다",
           "movedMessages": "메일 {count}개를 이동했습니다",
           "loadTimeout": "메일 로딩 시간이 초과되었습니다. 다시 시도하세요.",
-          "loadMessageFailed": "메일을 불러올 수 없습니다"
+          "loadMessageFailed": "메일을 불러올 수 없습니다",
+          "deleteInTrash": "이미 휴지통에 있는 메일은 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다."
         },
         "spam": {
           "reportedOneMoved": "{address}(으)로 신고하고 {folder}(으)로 이동했습니다",
@@ -2964,7 +2967,8 @@
           "imageMany": "이미지 {count}개",
           "and": "{first} 및 {second}",
           "blocked": "{what} 차단됨"
-        }
+        },
+        "dropToMove": "여기에 놓아 이동"
       },
       "outbox": {
         "error": "오류: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "“{filename}”의 저장 위치를 열지 못했습니다. 다시 시도하세요.",
         "unlock": "잠금 해제",
         "unlockYubiKeyDescription": "이 메일을 복호화하려면 YubiKey 또는 스마트카드의 PIN을 입력하세요. 키가 깜박이면 이후에 키를 터치하세요.",
-        "unlockYubiKeyTitle": "YubiKey 잠금 해제"
+        "unlockYubiKeyTitle": "YubiKey 잠금 해제",
+        "downloadFailed": "\"{filename}\"을(를) 다운로드하지 못했습니다. 연결을 확인하고 다시 시도하세요."
       },
       "mailTransfer": {
         "accountNotReady": "이 계정은 아직 준비되지 않았습니다.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "원본 메일을 열 수 없습니다",
         "missingIdReadStatus": "읽음 상태를 변경할 수 없습니다: 서버 메일 ID가 없습니다.",
         "missingIdStar": "별표를 변경할 수 없습니다: 서버 메일 ID가 없습니다.",
-        "missingIdLabels": "라벨을 변경할 수 없습니다: 서버 메일 ID가 없습니다."
+        "missingIdLabels": "라벨을 변경할 수 없습니다: 서버 메일 ID가 없습니다.",
+        "forwardAttachmentsMissing": "원본 첨부파일을 불러오지 못했습니다. 보내기 전에 다시 첨부하세요"
       },
       "mailboxStore": {
         "aMessage": "메일",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "이 메일은 아직 이 기기에 저장되지 않아 요약할 수 없습니다.",
           "noSummary": "모델이 요약을 반환하지 않았습니다. 다시 시도하거나 다른 모델을 사용해 보세요.",
           "noSearch": "모델이 검색어를 만들지 못했습니다. 다른 단어로 시도해 보세요.",
-          "writeFirst": "먼저 메일 내용을 조금 작성하세요."
+          "writeFirst": "먼저 메일 내용을 조금 작성하세요.",
+          "noChat": "{host}의 현재 설정에서는 채팅 응답을 제공하지 않습니다({status}).{detail}",
+          "limitBeforeText": "모델이 아무것도 쓰기 전에 답변 한도에 도달했습니다. 설정 > AI 어시스턴트에서 \"최대 답변 길이\"를 늘리거나 비워 두세요."
         },
         "chat": {
           "noTools": "이 모델은 도구를 사용할 수 없어 편지함을 확인할 수 없습니다. 설정 > AI 어시스턴트에서 도구를 지원하는 모델을 선택하세요.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(제목 없음)"
         },
         "compose": {
-          "insertedInstead": "어시스턴트가 작성하는 동안 해당 텍스트를 수정하셨으므로, 기존 텍스트를 바꾸지 않고 어시스턴트의 버전을 추가했습니다"
+          "insertedInstead": "어시스턴트가 작성하는 동안 해당 텍스트를 수정하셨으므로, 기존 텍스트를 바꾸지 않고 어시스턴트의 버전을 추가했습니다",
+          "cutOff": "모델이 답변 한도에 도달하여 끝부분이 빠졌습니다. 더 짧은 부분을 선택하거나 설정 > AI 어시스턴트에서 \"최대 답변 길이\"를 늘리세요.",
+          "linkLost": "새 텍스트에서 기존 링크가 빠졌습니다. 실행 취소하면 되돌릴 수 있습니다",
+          "done": {
+            "improve": "개선됨",
+            "shorten": "줄임",
+            "expand": "늘림",
+            "fix": "수정됨",
+            "rewrite": "다시 작성됨",
+            "friendly": "더 친근하게 바꿈",
+            "formal": "더 격식 있게 바꿈",
+            "direct": "더 직설적으로 바꿈",
+            "confident": "더 자신감 있게 바꿈",
+            "translate": "번역됨: {language}",
+            "reply": "답장",
+            "draft": "초안"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "이름은 필수입니다.",
-        "invalid": "영문자, 숫자, _, -, .를 사용하세요. 영문자, 숫자 또는 $로 시작해야 합니다. 공백과 문장 부호는 사용할 수 없습니다."
+        "invalid": "영문자, 숫자, _, -, .를 사용하세요. 영문자, 숫자 또는 $로 시작해야 합니다. 공백과 문장 부호는 사용할 수 없습니다.",
+        "reserved": "메일 시스템에서 사용하는 이름입니다. 다른 이름을 선택하세요."
       },
       "mailtoHandler": {
         "noResponse": "기본 핸들러에서 응답이 없습니다",
@@ -4062,7 +4087,9 @@
         "completedOn": "{date}에 완료됨",
         "addedOn": "{date}에 추가됨",
         "deleted": "할 일을 삭제했습니다.",
-        "emailNotOnDevice": "해당 이메일이 이 기기에 없습니다. 메일함에서 검색해 보세요."
+        "emailNotOnDevice": "해당 이메일이 이 기기에 없습니다. 메일함에서 검색해 보세요.",
+        "deleteTitle": "할 일을 삭제할까요?",
+        "deleteBody": "이 할 일이 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다."
       },
       "add": {
         "task": "할 일",
@@ -4220,7 +4247,8 @@
       "engineMissing": "메일 엔진이 설치되어 있지 않습니다. 종료한 뒤 실행하세요: forwardemail engine",
       "engineStopped": "메일 엔진이 중지되었습니다. 다시 시도하세요.",
       "allowLocal": "{server}은(는) 이 컴퓨터 또는 사용자의 네트워크에 있습니다. 연결할까요?",
-      "sessionOnly": "이 컴퓨터에는 비밀번호를 봉인할 키체인이 없어 이 계정은 종료할 때까지만 로그인 상태로 유지됩니다. 유지하려면 앱 잠금을 켜세요."
+      "sessionOnly": "이 컴퓨터에는 비밀번호를 봉인할 키체인이 없어 이 계정은 종료할 때까지만 로그인 상태로 유지됩니다. 유지하려면 앱 잠금을 켜세요.",
+      "quitUnsent": "아직 보내지 않은 메시지가 있으며 종료하면 사라집니다. 그래도 종료할까요?"
     },
     "unified2": {
       "labelNotInAccount": "라벨 없음: “{label}” 라벨이 없는 계정의 {count}개."

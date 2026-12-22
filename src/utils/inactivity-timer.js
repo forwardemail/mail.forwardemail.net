@@ -56,6 +56,9 @@ function onActivity() {
 
   const now = Date.now();
   if (now - _lastActivity < THROTTLE_MS) return;
+  // Timers stand still while the computer sleeps, so the first input after
+  // waking can come before an overdue lock.
+  if (lockIfDue()) return;
   _lastActivity = now;
 
   resetTimer();
@@ -68,7 +71,7 @@ function resetTimer() {
   if (_timer) clearTimeout(_timer);
 
   const prefs = getLockPrefs();
-  const timeoutMs = prefs.timeoutMs || 5 * 60 * 1000;
+  const timeoutMs = prefs.timeoutMs ?? 5 * 60 * 1000;
 
   if (timeoutMs <= 0) return; // Disabled
 
@@ -165,7 +168,7 @@ function start(onLock) {
       // Enforce it now that the user is back.
       if (_started && _onLock) {
         const prefs = getLockPrefs();
-        const timeoutMs = prefs.timeoutMs || 5 * 60 * 1000;
+        const timeoutMs = prefs.timeoutMs ?? 5 * 60 * 1000;
         if (timeoutMs > 0 && Date.now() - _lastActivity >= timeoutMs) {
           _onLock();
           return;
@@ -247,7 +250,7 @@ async function setupTauriListeners() {
       // Check if inactivity timeout elapsed while window was unfocused
       if (_onLock) {
         const prefs = getLockPrefs();
-        const timeoutMs = prefs.timeoutMs || 5 * 60 * 1000;
+        const timeoutMs = prefs.timeoutMs ?? 5 * 60 * 1000;
         if (timeoutMs > 0 && Date.now() - _lastActivity >= timeoutMs) {
           _onLock();
           return;
@@ -303,7 +306,7 @@ function setupNativeLifecycleListeners() {
 
     if (_onLock) {
       const prefs = getLockPrefs();
-      const timeoutMs = prefs.timeoutMs || 5 * 60 * 1000;
+      const timeoutMs = prefs.timeoutMs ?? 5 * 60 * 1000;
       if (timeoutMs > 0 && Date.now() - _lastActivity >= timeoutMs) {
         _onLock();
         return;
@@ -407,7 +410,8 @@ function isRunning() {
 function getTimeRemaining() {
   if (!_started || _paused) return Infinity;
   const prefs = getLockPrefs();
-  const timeoutMs = prefs.timeoutMs || 5 * 60 * 1000;
+  const timeoutMs = prefs.timeoutMs ?? 5 * 60 * 1000;
+  if (timeoutMs <= 0) return Infinity;
   const elapsed = Date.now() - _lastActivity;
   return Math.max(0, timeoutMs - elapsed);
 }
@@ -429,7 +433,7 @@ function lockIfDue() {
   if (!_started || _paused || !_onLock) return false;
   if (checkMinimizeLockOnResume()) return true;
   const prefs = getLockPrefs();
-  const timeoutMs = prefs.timeoutMs || 5 * 60 * 1000;
+  const timeoutMs = prefs.timeoutMs ?? 5 * 60 * 1000;
   if (timeoutMs > 0 && Date.now() - _lastActivity >= timeoutMs) {
     _onLock();
     return true;

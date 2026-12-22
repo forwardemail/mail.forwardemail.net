@@ -240,12 +240,12 @@ fn config_path(app: &AppHandle) -> Option<PathBuf> {
     }
 }
 
-fn focus_main_window<R: tauri::Runtime>(app: &AppHandle<R>) {
+pub(crate) fn focus_main_window<R: tauri::Runtime>(app: &AppHandle<R>) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
-    // show() leaves a minimized window sitting in the Dock. Unminimize first
-    // so the shortcut still brings the app forward.
+    // show() leaves a minimized window sitting in the Dock or the taskbar.
+    // Unminimize first so the app still comes forward.
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();

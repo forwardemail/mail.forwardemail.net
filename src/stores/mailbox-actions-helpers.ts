@@ -348,7 +348,7 @@ export const buildOriginalViewerPage = ({
         : DATA.text.sourceNotLoadedNote;
       $('decryptedSize').textContent = DATA.text.textOnly;
       $('downloadDecrypted').hidden = true;
-      const text = /<[a-z][\\s\\S]*>/i.test(DATA.decrypted)
+      const text = /<[a-z][^<>]*>/i.test(DATA.decrypted)
         ? new DOMParser().parseFromString(DATA.decrypted, 'text/html').body.textContent
         : DATA.decrypted;
       $('decryptedText').textContent = (text || '').trim();

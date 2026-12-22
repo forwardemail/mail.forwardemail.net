@@ -82,6 +82,8 @@ class NotificationPlugin(private val activity: Activity): Plugin(activity) {
   private lateinit var notificationManager: NotificationManager
   private lateinit var notificationStorage: NotificationStorage
   private var channelManager = ChannelManager(activity)
+  // A tap that started the app, kept until the page listens for it.
+  private var pendingAction: JSObject? = null
 
   companion object {
     var instance: NotificationPlugin? = null
@@ -127,13 +129,29 @@ class NotificationPlugin(private val activity: Activity): Plugin(activity) {
     }
     val dataJson = manager.handleNotificationActionPerformed(intent, notificationStorage)
     if (dataJson != null) {
-      trigger("actionPerformed", dataJson)
+      if (hasListener("actionPerformed")) {
+        trigger("actionPerformed", dataJson)
+      } else {
+        pendingAction = dataJson
+      }
+    }
+  }
+
+  @Command
+  override fun registerListener(invoke: Invoke) {
+    super.registerListener(invoke)
+    val action = pendingAction ?: return
+    if (hasListener("actionPerformed")) {
+      pendingAction = null
+      trigger("actionPerformed", action)
     }
   }
 
   @Command
   fun show(invoke: Invoke) {
     val notification = invoke.parseArgs(Notification::class.java)
+    // Returned with the tap, so the page knows what the notification was about.
+    notification.sourceJson = invoke.getRawArgs()
     val id = manager.schedule(notification)
 
     invoke.resolveObject(id)
@@ -254,6 +272,8 @@ class NotificationPlugin(private val activity: Activity): Plugin(activity) {
     } else {
       if (getPermissionState(LOCAL_NOTIFICATIONS) !== PermissionState.GRANTED) {
         requestPermissionForAlias(LOCAL_NOTIFICATIONS, invoke, "permissionsCallback")
+      } else {
+        permissionState(invoke)
       }
     }
   }

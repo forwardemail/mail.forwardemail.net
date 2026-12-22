@@ -47,7 +47,7 @@ import {
 import { startInitialSync, queueBodiesForFolder } from '../utils/sync-controller';
 import { resetSyncWorkerReady, revokeSyncWorkerAuth } from '../utils/sync-worker-client.js';
 import { isDemoBlockedError, isDemoMode } from '../utils/demo-mode';
-import { clearMailServiceState, decryptRawMessage } from './mailService';
+import { clearMailServiceState, decryptRawMessage, decryptedAttachments } from './mailService';
 import { setAppNavigate } from '../utils/app-navigate';
 import { resetFilters } from './filtersStore';
 import {
@@ -101,7 +101,12 @@ import { DRAWER_MAX_WIDTH, getLayoutWidth } from '../utils/viewport-guard';
 import { sidebarOpen, filterByLabel } from './viewStore';
 import { isMemoryConstrained } from '../utils/memory-profile';
 import { isRecoveryBoot } from '../utils/boot-history';
-import { accountOfMessage, isActiveAccount, sameMessage } from '../utils/account-scope';
+import {
+  accountOfMessage,
+  isActiveAccount,
+  sameAccount,
+  sameMessage,
+} from '../utils/account-scope';
 
 /**
  * Additional mailbox actions that were in MailboxView
@@ -872,7 +877,12 @@ export const getMessageBodyForReply = async (msg) => {
   const selectedId = getMessageApiId(selectedMessage);
   const storeBody = get(mailboxStore.state.messageBody);
 
-  if (selectedId && selectedId === msgId && storeBody) {
+  if (
+    selectedId &&
+    selectedId === msgId &&
+    storeBody &&
+    sameAccount(accountOfMessage(selectedMessage), accountOfMessage(msg))
+  ) {
     // Store body has processQuotedContent markup — strip it for reply/forward
     return validateCachedBody(stripQuoteCollapseMarkup(storeBody));
   }
@@ -946,6 +956,11 @@ const encodeRawHtml = (value: string) => {
  * Inline parts are skipped on purpose: they are the images embedded in the
  * quoted body, and attaching them again would list the sender's logo and
  * signature graphics as files the user has to look at.
+ *
+ * The server's parts of a message encrypted with PGP are its ciphertext, so
+ * its files come from decrypting it here. `pgpEncrypted` is only on a message
+ * this device has decrypted, so the parts are looked at too. When the files cannot be had, the
+ * user is told: the forward opens without them.
  */
 export const getForwardAttachments = async (msg) => {
   const msgId = getMessageApiId(msg);
@@ -955,8 +970,18 @@ export const getForwardAttachments = async (msg) => {
   const clearNotice = showDelayedNotice(i18n.t('ui.messages.mailboxActions.preparingForward'));
 
   try {
-    const result = await fetchMessageDetail(msg, msgId, folder);
-    const list = detailAttachmentList(result);
+    const list = msg.pgpEncrypted
+      ? []
+      : detailAttachmentList(await fetchMessageDetail(msg, msgId, folder));
+    if (msg.pgpEncrypted || list.some(isPgpVersionPart)) {
+      const { raw } = await loadOriginal(msg, { decrypt: false });
+      // (some mail apps give an attached .pgp file the type of that part)
+      if (msg.pgpEncrypted || !raw || /^content-type:\s*multipart\/encrypted/im.test(raw)) {
+        const files = await decryptedAttachments(raw, { account: accountOfMessage(msg) });
+        return mapDetailAttachments(files);
+      }
+    }
+
     const forwardable = mapDetailAttachments(list);
 
     // Dev-only, and only on an explicit forward, so it is quiet in normal use.
@@ -980,6 +1005,7 @@ export const getForwardAttachments = async (msg) => {
     return forwardable;
   } catch (err) {
     warn('[forwardMessage] Failed to load the original attachments:', err);
+    toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.forwardAttachmentsMissing'), 'warning');
     return [];
   } finally {
     clearNotice();
@@ -1017,6 +1043,9 @@ const fetchMessageDetail = async (msg: { account?: string | null }, msgId, folde
   });
   return detailRes?.Result || detailRes;
 };
+
+const isPgpVersionPart = (att) =>
+  /^application\/pgp-encrypted\b/i.test(att?.contentType || att?.mimeType || att?.type || '');
 
 const detailAttachmentList = (result) => {
   const list = result?.nodemailer?.attachments || result?.attachments || [];
@@ -1083,6 +1112,8 @@ export const openServerDraft = async (msg) => {
   const apiId = getMessageApiId(msg);
   if (!apiId) return;
   const folder = msg?.folder_path || msg?.folder || '';
+  // Read first: another account may be switched to while the draft loads
+  const account = accountOfMessage(msg);
 
   let html = await getMessageBodyForReply(msg);
   let text = '';
@@ -1118,7 +1149,10 @@ export const openServerDraft = async (msg) => {
     }
   }
 
-  composeModalRef.open(buildServerDraftPrefill({ msg, apiId, detail, html, text, attachments }));
+  composeModalRef.open({
+    ...buildServerDraftPrefill({ msg, apiId, detail, html, text, attachments }),
+    account,
+  });
 };
 
 /**
@@ -1261,10 +1295,6 @@ export const buildReplyPrefill = (msg, options: { replyAll?: boolean } = {}) => 
     // The account the message is in: its draft is kept there, and the
     // message is flagged as answered there (All inboxes: not the one on screen).
     account: ownAccountOf(msg),
-    // Who wrote the message being answered, for the "On <date>, <sender>
-    // wrote:" line. `from` above is the user's own sending address, and the
-    // desktop compose window used to quote that, crediting the user.
-    quoteFrom: extractAddressList(msg, 'from'),
     to: targets.to,
     cc: targets.cc,
     date: msg?.date || msg?.dateMs,
@@ -1285,28 +1315,26 @@ export const replyTo = async (msg, options = {}) => {
   const prefill = buildReplyPrefill(msg, options);
   const inReplyTo = prefill.inReplyTo;
 
+  // Fetch body from cache (no network request)
+  const quotedBody = getMessageBodyForReply(msg)
+    .catch((err) => {
+      warn('[replyTo] Failed to load body:', err);
+      return '';
+    })
+    // Without a cached body, use the snippet (no error shown)
+    .then((body) => buildReplyQuotedBody(msg, body || msg?.snippet || msg?.textContent || ''));
+
   // Open compose immediately with loading state
-  composeModalRef.reply?.({
+  const opening = composeModalRef.reply?.({
     ...prefill,
     html: '<p><br></p>', // Start with empty paragraph for cursor position
     bodyLoading: true, // Signal that body is loading
+    quotedBody, // For a compose that updateReplyBody cannot reach
   });
 
-  // Fetch body from cache (no network request)
-  try {
-    const messageBodyValue = await getMessageBodyForReply(msg);
-
-    // If we got a cached body, use it; otherwise use snippet (no error shown)
-    const bodyToUse = messageBodyValue || msg?.snippet || msg?.textContent || '';
-    const quotedBody = buildReplyQuotedBody(msg, bodyToUse);
-    composeModalRef.updateReplyBody?.(quotedBody, { inReplyTo, focusTop: true });
-  } catch (err) {
-    warn('[replyTo] Failed to load body:', err);
-    // Use snippet as fallback
-    const fallbackBody = msg?.snippet || msg?.textContent || '';
-    const quotedBody = buildReplyQuotedBody(msg, fallbackBody);
-    composeModalRef.updateReplyBody?.(quotedBody, { inReplyTo, focusTop: true });
-  }
+  // The quote goes into the reply, which opens once the message on screen is saved
+  await opening;
+  composeModalRef.updateReplyBody?.(await quotedBody, { inReplyTo, focusTop: true });
 };
 
 export const replyAll = (msg) => replyTo(msg, { replyAll: true });
@@ -1325,7 +1353,10 @@ export const draftReplyWithAssistant = async (
   { locked = false, signal }: { locked?: boolean; signal?: AbortSignal } = {},
 ) => {
   if (!msg || !composeModalRef?.open) return null;
-  const account = Local.get('email') || 'default';
+  // The account the message is in writes and keeps the draft: its AI settings,
+  // signature and address, also from All inboxes.
+  const onScreen = Local.get('email') || 'default';
+  const account = accountOfMessage(msg);
   const result = await draftReplyWithAi(
     { account, message: msg, locked, signal },
     {
@@ -1337,9 +1368,9 @@ export const draftReplyWithAssistant = async (
       saveDraft,
     },
   );
-  // The draft belongs to the account it was written for.
-  if (signal?.aborted || (Local.get('email') || 'default') !== account) return null;
-  composeModalRef.open({ draftId: result.draftId });
+  // (another account was opened while it was written)
+  if (signal?.aborted || (Local.get('email') || 'default') !== onScreen) return null;
+  composeModalRef.open({ draftId: result.draftId, account });
   return result;
 };
 
@@ -2457,14 +2488,15 @@ export const signOut = async () => {
     // Last account — full teardown
     if (inboxUpdater) inboxUpdater.destroy();
     inboxUpdater = null;
-  }
 
-  // Clean up custom event listeners from main.ts
-  try {
-    const { cleanupCustomEventListeners } = await import('../main');
-    cleanupCustomEventListeners();
-  } catch {
-    // main module may not expose cleanup yet
+    // Clean up custom event listeners from main.ts. They are added once per
+    // page load, so they stay while another account is still signed in.
+    try {
+      const { cleanupCustomEventListeners } = await import('../main');
+      cleanupCustomEventListeners();
+    } catch {
+      // main module may not expose cleanup yet
+    }
   }
 
   // Deactivate demo mode and clear its localStorage key
@@ -3058,7 +3090,7 @@ async function getMessageContent(msg) {
   if (!msg?.id) {
     return null;
   }
-  const account = Local.get('email') || 'default';
+  const account = accountOfMessage(msg);
   try {
     const body = await db.messageBodies.get([account, msg.id]);
     if (body?.body || body?.textContent || body?.raw) {
@@ -3198,17 +3230,22 @@ const fetchRawOriginal = async (msg) => {
  * The check needs the raw source, which the reader does not otherwise fetch,
  * so this costs one extra request and only for messages that declare a PGP
  * signature. The result is recorded on the cached row like the one from a
- * decrypt. Returns null when the message could not be checked.
+ * decrypt. Returns null when the message carries no signature that vouches for
+ * what the reader shows (a result recorded earlier is taken back), and
+ * undefined when it could not be checked.
  */
 export const verifySignedMessage = async (
   msg: Message | null,
-): Promise<PgpSignatureCheck | null> => {
-  if (!msg) return null;
-  // The account this check belongs to, before any await can see a switch
-  const account = Local.get('email') || 'default';
+): Promise<PgpSignatureCheck | null | undefined> => {
+  if (!msg) return undefined;
+  const account = accountOfMessage(msg);
+  // The keys checked against are those of the account on screen: a switch
+  // during the check makes its answer worthless.
+  const onScreen = Local.get('email') || 'default';
   const res = await fetchRawOriginal(msg);
   const raw = typeof res === 'string' ? res : res?.raw;
-  if (!raw || typeof raw !== 'string') return null;
+  // (what decrypting an encrypted message found about its signature stands)
+  if (!raw || typeof raw !== 'string' || isPgpEncrypted(raw)) return undefined;
   // With the YubiKey option on, the keys are in the user's GnuPG keyring, not
   // the app: ask gpg first, and the app's keys when gpg does not know the
   // signer or does not trust the key.
@@ -3220,7 +3257,7 @@ export const verifySignedMessage = async (
   const { systemGpgEnabled, verifyWithSystemGpg } = await import('../utils/pgp-system-gpg');
   if (systemGpgEnabled(account)) {
     const { splitSignedMime } = await import('../utils/pgp-signed-parts');
-    const parts = splitSignedMime(raw);
+    const parts = await splitSignedMime(raw);
     if (parts) {
       const checked = await verifyWithSystemGpg(parts);
       if (checked?.status === 'invalid') gpgSaysInvalid = checked;
@@ -3239,9 +3276,9 @@ export const verifySignedMessage = async (
       result?.success && result.signature ? (result.signature as PgpSignatureCheck) : null;
     // Only a signature the app verified itself outweighs gpg's "invalid"
     signature = gpgSaysInvalid && own?.status !== 'verified' ? gpgSaysInvalid : own;
-    if (!signature) return null;
+    if (!signature && result?.reason !== 'not_signed') return undefined;
   }
-  if ((Local.get('email') || 'default') !== account) return null;
+  if ((Local.get('email') || 'default') !== onScreen) return undefined;
   const apiId = getMessageApiId(msg);
   if (apiId) {
     db.messages
@@ -3251,6 +3288,27 @@ export const verifySignedMessage = async (
       .catch(() => {});
   }
   return signature;
+};
+
+// Two accounts can each hold a message with the same id (All inboxes)
+const signatureChecksInFlight = new Set<string>();
+
+/** Check the signature of the message open in the reader, and show the result there. */
+export const checkOpenSignature = async (msg: Message): Promise<void> => {
+  const key = `${accountOfMessage(msg)}::${msg.id}`;
+  if (signatureChecksInFlight.has(key)) return;
+  signatureChecksInFlight.add(key);
+  try {
+    const signature = await verifySignedMessage(msg);
+    if (signature === undefined) return;
+    const shown = get(mailboxStore.state.selectedMessage) as Message | null;
+    if (!shown || !sameMessage(shown, msg) || shown.pgpEncrypted) return;
+    if (signature || shown.pgpSignature) {
+      mailboxStore.state.selectedMessage.set({ ...shown, pgpSignature: signature });
+    }
+  } finally {
+    signatureChecksInFlight.delete(key);
+  }
 };
 
 /**
@@ -3287,7 +3345,7 @@ const loadOriginal = async (target, { decrypt = true } = {}) => {
       // Kept for next time (not on a phone, whose cache keeps no raw messages)
       if (!isMemoryConstrained)
         try {
-          const account = Local.get('email') || 'default';
+          const account = accountOfMessage(target);
           const cached = await db.messageBodies
             .where('[account+id]')
             .equals([account, target.id])
@@ -3316,7 +3374,7 @@ const loadOriginal = async (target, { decrypt = true } = {}) => {
     );
   const decryptedRaw =
     decrypt && raw && isPgpEncrypted(raw)
-      ? await decryptRawMessage(raw, { account: Local.get('email') || 'default' }).catch(() => '')
+      ? await decryptRawMessage(raw, { account: accountOfMessage(target) }).catch(() => '')
       : '';
   return { raw, headers, decryptedRaw, content, fetched };
 };
@@ -3348,7 +3406,7 @@ export const downloadOriginal = async (msg) => {
     toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.originalNotAvailableToDownload'), 'error');
     return;
   }
-  const success = downloadFile(
+  const saved = await downloadFile(
     eml,
     getSafeFilename(
       decryptedRaw ? `${target?.subject || 'message'}-decrypted` : target?.subject,
@@ -3356,23 +3414,23 @@ export const downloadOriginal = async (msg) => {
     ),
     'message/rfc822',
   );
-  if (!success) {
+  if (saved === false) {
     toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.unableToDownloadOriginal'), 'error');
   }
 };
 
 /**
- * Where Report spam sends the message, or '' when it is sent nowhere (an
- * account on a custom mail server with no address set).
+ * Where Report spam sends a message of `account`, or '' when it is sent
+ * nowhere (an account on a custom mail server with no address set).
  */
-export const getSpamReportAddress = () =>
-  resolveSpamReportAddress(getEffectiveSettingValue('spam_report_address'), {
-    customServer: Boolean(imapSettingsFor(Local.get('email'))),
+export const getSpamReportAddress = (account: string) =>
+  resolveSpamReportAddress(getEffectiveSettingValue('spam_report_address', { account }), {
+    customServer: Boolean(imapSettingsFor(account)),
   });
 
 /** Reported spam moves to Junk unless the user opted to delete it instead. */
-export const shouldDeleteReportedSpam = () =>
-  getEffectiveSettingValue('spam_report_delete') === true;
+export const shouldDeleteReportedSpam = (account: string) =>
+  getEffectiveSettingValue('spam_report_delete', { account }) === true;
 
 /**
  * Forwards a message to the configured spam report address as an .eml
@@ -3386,7 +3444,10 @@ export const reportSpamMessage = async (msg) => {
   const target = msg || get(mailboxStore.state.selectedMessage);
   if (!target) return null;
 
-  const address = getSpamReportAddress();
+  // Reported by the account the message is in (All inboxes: its own), to the
+  // address that account reports to.
+  const owner = accountOfMessage(target);
+  const address = getSpamReportAddress(owner);
   // Nowhere to report to: the caller still moves the message to Junk.
   if (!address) return { address: null };
 
@@ -3411,8 +3472,6 @@ export const reportSpamMessage = async (msg) => {
     throw new Error(i18n.t('ui.messages.mailboxActions.originalNotAvailableToReport'));
   }
 
-  // Reported by the account the message is in (All inboxes: its own).
-  const owner = accountOfMessage(target);
   const payload = buildSpamReportEmail({
     reportAddress: address,
     fromAddress: owner === 'default' ? '' : owner,

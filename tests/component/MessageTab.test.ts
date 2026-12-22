@@ -201,6 +201,20 @@ describe('MessageTab store integration', () => {
   });
 });
 
+describe('MessageTab toolbar with the keyboard', () => {
+  it('has one Tab stop per action, and its focus shows the tooltip', async () => {
+    const { container, findByText } = renderTab(makeMessage({ is_unread: false }));
+    const stops = [...container.querySelectorAll<HTMLElement>('header button')].filter(
+      (el) => el.tabIndex >= 0,
+    );
+    expect(stops.length).toBeGreaterThanOrEqual(5);
+    expect(stops.filter((el) => el.querySelector('button'))).toEqual([]);
+
+    findIconButton(container, 'lucide-reply').focus();
+    expect(await findByText('Reply to sender')).toBeTruthy();
+  });
+});
+
 describe('MessageTab sender checks', () => {
   it('treats a stranger whose display name shows the account as a stranger', async () => {
     const { container } = renderTab(

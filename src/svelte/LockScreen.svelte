@@ -134,6 +134,8 @@
       if (Date.now() >= lockoutUntil) {
         clearInterval(lockoutTimer);
         lockoutTimer = null;
+        // Changing it is what enables the keypad again.
+        lockoutUntil = 0;
         lockoutRemaining = '';
         error = '';
       } else {
@@ -322,6 +324,16 @@
   }
 
   function handleKeydown(event) {
+    // Moving between this screen's own buttons, and pressing the focused one,
+    // is left to the browser. Nothing behind can take focus (it is inert).
+    if (event.key === 'Tab') return;
+    if (
+      (event.key === 'Enter' || event.key === ' ') &&
+      event.target?.closest?.('#app-lock-overlay button')
+    ) {
+      return;
+    }
+
     // Block ALL keystrokes from reaching elements behind the lock overlay
     // (e.g., TipTap editor in an open compose window)
     event.preventDefault();

@@ -92,6 +92,7 @@ test.describe('New mail from the WebSocket', () => {
 
   test.beforeEach(async ({ page }) => {
     sockets = [];
+    await setupAuthenticatedMailbox(page);
     await page.routeWebSocket(/\/v1\/ws/, (ws) => {
       sockets.push(ws);
     });
@@ -99,7 +100,6 @@ test.describe('New mail from the WebSocket', () => {
       window.__appFocused = true;
       Document.prototype.hasFocus = () => window.__appFocused;
     });
-    await setupAuthenticatedMailbox(page);
   });
 
   async function openInbox(page) {
@@ -200,6 +200,7 @@ test.describe('Notification privacy', () => {
 
   test.beforeEach(async ({ page }) => {
     sockets = [];
+    await setupAuthenticatedMailbox(page);
     await page.routeWebSocket(/\/v1\/ws/, (ws) => {
       sockets.push(ws);
     });
@@ -207,7 +208,6 @@ test.describe('Notification privacy', () => {
       window.__appFocused = true;
       Document.prototype.hasFocus = () => window.__appFocused;
     });
-    await setupAuthenticatedMailbox(page);
   });
 
   async function deliverInBackground(page) {

@@ -34,6 +34,7 @@ vi.mock('../../src/utils/perf-logger.ts', () => ({
 vi.mock('../../src/utils/logger.ts', () => ({ warn: vi.fn() }));
 
 import { mailService } from '../../src/stores/mailService';
+import { Remote } from '../../src/utils/remote.js';
 
 const attachment = {
   filename: 'photo.png',
@@ -135,5 +136,33 @@ describe('mailService.downloadAttachment platform routing', () => {
     window.removeEventListener('fe:mail-service-toast', onToast);
 
     expect(toasts).toHaveLength(1);
+  });
+});
+
+describe('an attachment that cannot be fetched', () => {
+  const toastsOf = async (run: () => Promise<unknown>) => {
+    const toasts: Array<{ message: string; type: string }> = [];
+    const onToast = (e: Event) => toasts.push((e as CustomEvent).detail);
+    window.addEventListener('fe:mail-service-toast', onToast);
+    await run();
+    await flush();
+    window.removeEventListener('fe:mail-service-toast', onToast);
+    return toasts;
+  };
+  const file = { filename: 'report.pdf', contentType: 'application/pdf', needsDownload: true };
+  const download = () => mailService.downloadAttachment(file as never, message as never);
+
+  it.each([
+    ['the request fails', () => Promise.reject(new Error('offline'))],
+    ['the server does not list it', async () => ({ attachments: [] })],
+    ['the server lists it without content', async () => ({ attachments: [file] })],
+  ])('says so when %s', async (_name, answer) => {
+    vi.mocked(Remote.request).mockImplementation(answer as never);
+    expect(await toastsOf(download)).toEqual([
+      {
+        message: 'Could not download "report.pdf". Check your connection and try again.',
+        type: 'error',
+      },
+    ]);
   });
 });

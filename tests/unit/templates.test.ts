@@ -32,8 +32,9 @@ const make = (value: Partial<MailTemplate>): MailTemplate => ({
 const auto = { firstName: 'Zoë', today: 'December 21, 2026', firstNameLabel: 'First name' };
 
 describe('blanks in a text', () => {
-  it('lists each blank once, in order, without the ones the app fills in', () => {
+  it('lists each blank once, in order, and any the app did not fill in', () => {
     expect(blankNames('Hi ⟦@first_name⟧, see you ⟦day⟧ at ⟦place⟧. ⟦day⟧ works?')).toEqual([
+      '@first_name',
       'day',
       'place',
     ]);
@@ -72,6 +73,56 @@ describe('using a template', () => {
     );
     expect(html).not.toMatch(/onclick|script|<img|data-raw/i);
     expect(html).toContain('Hi');
+  });
+
+  const handlers = (html: string) => {
+    const { body } = new DOMParser().parseFromString(html, 'text/html');
+    return [...body.querySelectorAll('*')].flatMap((el) =>
+      [...el.attributes].map((attr) => attr.name).filter((name) => name.startsWith('on')),
+    );
+  };
+
+  it.each([
+    ['a picture', '<p>hi</p><img alt="> <svg onload=alert(1)>">'],
+    ['a nested picture', `<img alt="> <im<img >g alt='> <svg onload=alert(1)>'>">`],
+    [
+      'a line break',
+      '<p title="x<br"></p><b title="><details open ontoggle=alert(1)>">y</b><p>z</p>',
+    ],
+    [
+      'a raw quote',
+      `<p title="a data-raw-html='">x' " onmouseover=alert(1) y="</p><p title="">z</p>`,
+    ],
+    [
+      'a nested raw quote',
+      `<p title="a data data-raw-html=''-raw-html='">x' " onmouseover=alert(1) y="</p><p title="">z</p>`,
+    ],
+  ])('never turns the text of an attribute into markup: %s', (_name, html) => {
+    const once = cleanTemplateHtml(html);
+    expect(handlers(once)).toEqual([]);
+    const file = JSON.parse(templatesToFile([make({})]));
+    file.templates[0].html = `<p>Hi</p>${html}`;
+    const [stored] = templatesFromFile(JSON.stringify(file));
+    expect(handlers(stored.html)).toEqual([]);
+    expect(handlers(cleanTemplateHtml(stored.html))).toEqual([]);
+  });
+
+  it('takes out what would restyle the app or load something', () => {
+    expect(cleanTemplateHtml('<p>Hi</p><style>button{display:none}</style>')).toBe('<p>Hi</p>');
+    expect(
+      cleanTemplateHtml(
+        '<p style="position:fixed;background:url(https://example.com/x);color:red">Hi</p>',
+      ),
+    ).toBe('<p style="color:red">Hi</p>');
+  });
+
+  it('keeps formatting, and the text of a quote as plain paragraphs', () => {
+    const html =
+      '<p style="text-align: center" dir="rtl"><strong>a</strong> <a href="https://example.com">b</a> <mark data-color="#ff0" style="background-color: #ff0">c</mark></p>';
+    expect(cleanTemplateHtml(html)).toBe(html);
+    expect(cleanTemplateHtml('<blockquote><p>Policy</p></blockquote><p>line<br></p>')).toBe(
+      '<p>Policy</p><p>line</p>',
+    );
   });
 
   it('keeps what a plain message looks like', () => {

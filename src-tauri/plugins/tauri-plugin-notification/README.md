@@ -1,7 +1,7 @@
 # Vendored fork of tauri-plugin-notification 2.3.3
 
-Identical to the crates.io 2.3.3 release except for one change in
-ios/Sources/NotificationHandler.swift and this README. (android/build,
+Identical to the crates.io 2.3.3 release except for the changes below in
+ios/Sources, android/src/main/java and this README. (android/build,
 Cargo.toml.orig and Cargo.lock from the published crate are left out.)
 
 `toActiveNotification` force-unwrapped `notificationsMap[request.identifier]`.
@@ -22,5 +22,17 @@ ios/Sources/NotificationPlugin.swift is also `public`, as in upstream 2.6.0,
 so Xcode 27 keeps it visible to the Rust linker in every Swift build
 configuration (see vendor/tauri/README.forwardemail.md).
 
+On Android:
+
+- `writeActionGroup` stored each action under its type's id while
+  `getActionGroup` reads it by index, so every action came back with an empty
+  id and title. The empty id also gave the action the tap's request code, which
+  cancelled the tap's `PendingIntent`: tapping the notification did nothing.
+- `show` sets `sourceJson`, so a tap returns the notification with its `extra`.
+- A tap that starts the app is kept until the page registers its
+  `actionPerformed` listener.
+- `requestPermissions` answers when the permission is already granted. It never
+  settled on Android 13 and later.
+
 Delete this directory and restore the crates.io dependency once an upstream
-release fixes the force unwrap.
+release fixes these.

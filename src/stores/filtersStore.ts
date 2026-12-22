@@ -555,8 +555,15 @@ async function fetchServerState(
 
 const changedElsewhere = () => i18n.t('ui.messages.filtersStore.changedElsewhere');
 
-export async function loadFilters(): Promise<void> {
-  const account = Local.get('email') || '';
+/**
+ * Read the filters back from the server. `keep` is asked once the answer is
+ * in: true leaves the shown rules as they are, because the user changed them
+ * meanwhile (saving compares with what those were loaded from).
+ */
+export async function loadFilters(
+  account = Local.get('email') || '',
+  keep: () => boolean = () => false,
+): Promise<void> {
   const generation = ++loadGeneration;
   if (stateAccount !== account) {
     // Never show one account's rules while another account's are loading.
@@ -575,7 +582,7 @@ export async function loadFilters(): Promise<void> {
     const isCurrent = () => generation === loadGeneration;
     const state = await fetchServerState(account, isCurrent);
     // A newer load (or an account switch) started meanwhile: let it win.
-    if (!state || !isCurrent()) return;
+    if (!state || !isCurrent() || keep()) return;
     const { scripts, managed, content } = state;
 
     foreignScripts.set(scripts.filter((s) => s.name !== MANAGED_SCRIPT_NAME));
@@ -600,7 +607,7 @@ export async function loadFilters(): Promise<void> {
     managedScriptUnreadable.set(false);
     filterRules.set(rules);
   } catch (err) {
-    if (generation !== loadGeneration) return;
+    if (generation !== loadGeneration || keep()) return;
     const reason = blockedReason(err);
     filtersBlocked.set(reason);
     if (!reason) filtersError.set(errorMessage(err));
@@ -631,13 +638,15 @@ async function changedSinceLoad(account: string): Promise<boolean> {
  * Activation is part of saving on purpose: a saved-but-inactive script looks
  * identical in the UI and silently filters nothing.
  */
-export async function saveFilters(rules: FilterRule[]): Promise<boolean> {
+export async function saveFilters(
+  rules: FilterRule[],
+  account = Local.get('email') || '',
+): Promise<boolean> {
   if (get(managedScriptUnreadable)) {
     filtersError.set(i18n.t('ui.messages.filtersStore.editedOutside'));
     return false;
   }
 
-  const account = Local.get('email') || '';
   filtersSaving.set(true);
   filtersError.set('');
   filtersWarnings.set([]);
@@ -645,7 +654,7 @@ export async function saveFilters(rules: FilterRule[]): Promise<boolean> {
   try {
     const content = rulesToSieve(rules, await dialectFor(account, rules));
     if (await changedSinceLoad(account)) {
-      await loadFilters();
+      await loadFilters(account);
       filtersError.set(changedElsewhere());
       return false;
     }
@@ -688,7 +697,7 @@ export async function saveFilters(rules: FilterRule[]): Promise<boolean> {
       .map((w) => w?.message || '')
       .filter((m): m is string => Boolean(m));
     // Show what the server stored, not what we sent.
-    await loadFilters();
+    await loadFilters(account);
     filtersWarnings.set(warnings);
     return true;
   } catch (err) {
@@ -792,7 +801,7 @@ function isBlockRuleFor(rule: FilterRule, address: string): boolean {
 
 /**
  * File future mail from `address` into the junk folder, as a rule at the top
- * of the managed filters.
+ * of the managed filters of `account`, which holds the message.
  *
  * Built only from the existing condition types, so an older app version that
  * opens and saves the filters keeps the rule intact. Refuses, rather than
@@ -800,7 +809,11 @@ function isBlockRuleFor(rule: FilterRule, address: string): boolean {
  * change: an edited managed script, or another script that is the active one
  * (only one Sieve script runs, and saving activates ours).
  */
-export async function blockSender(address: string, junkFolder: string): Promise<BlockSenderResult> {
+export async function blockSender(
+  address: string,
+  junkFolder: string,
+  account = Local.get('email') || '',
+): Promise<BlockSenderResult> {
   const target = String(address || '')
     .trim()
     .toLowerCase();
@@ -809,13 +822,16 @@ export async function blockSender(address: string, junkFolder: string): Promise<
   }
   if (!junkFolder) return { ok: false, message: i18n.t('ui.messages.filtersStore.noJunkFolder') };
 
-  await loadFilters();
+  await loadFilters(account);
   const blocked = get(filtersBlocked);
   if (blocked === 'imap') {
     return { ok: false, message: i18n.t('ui.messages.filtersStore.needImap') };
   }
   if (blocked === 'catchall') {
     return { ok: false, message: i18n.t('ui.messages.filtersStore.notWithCatchAll') };
+  }
+  if (blocked === 'nosieve') {
+    return { ok: false, message: i18n.t('ui.cards.filters.noSieve') };
   }
   const loadError = get(filtersError);
   if (loadError) return { ok: false, message: loadError };
@@ -842,7 +858,7 @@ export async function blockSender(address: string, junkFolder: string): Promise<
     conditions: blockConditions(target),
     actions: { fileinto: junkFolder, stop: true },
   });
-  const saved = await saveFilters([rule, ...rules]);
+  const saved = await saveFilters([rule, ...rules], account);
   if (!saved) {
     return {
       ok: false,

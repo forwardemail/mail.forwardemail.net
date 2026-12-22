@@ -771,7 +771,9 @@ async function changePin(oldPin, newPin) {
   const nonce = sodium.randombytes_buf(sodium.crypto_secretbox_NONCEBYTES);
   const encryptedDek = sodium.crypto_secretbox_easy(_dek, nonce, newKek);
 
+  // The DEK stays the same, so a passkey's own envelope is kept with it.
   const vault = {
+    ...JSON.parse(localStorage.getItem(VAULT_KEY)),
     encryptedDek: sodium.to_base64(encryptedDek),
     nonce: sodium.to_base64(nonce),
     salt: sodium.to_base64(newSalt),
@@ -1023,8 +1025,9 @@ async function encryptExistingLocalStorage() {
 async function decryptExistingLocalStorage() {
   if (!_dek) return;
   const prefix = 'webmail_';
-  for (let i = 0; i < localStorage.length; i++) {
-    const fullKey = localStorage.key(i);
+  // Listed first: removing a value below shifts the index of the ones after it.
+  const fullKeys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+  for (const fullKey of fullKeys) {
     if (!fullKey || !fullKey.startsWith(prefix)) continue;
     const key = fullKey.slice(prefix.length);
     if (!isSensitiveLocalKey(key)) continue;

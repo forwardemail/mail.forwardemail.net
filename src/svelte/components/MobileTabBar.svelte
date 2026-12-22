@@ -40,7 +40,10 @@
     <span class="fe-mobile-tab-icon">
       <Inbox class="h-5 w-5" />
       {#if inboxUnseenCount > 0}
-        <span class="fe-mobile-tab-badge" aria-label="{inboxUnseenCount} unread">
+        <span
+          class="fe-mobile-tab-badge"
+          aria-label={$t('sidebar.unreadCount', { count: inboxUnseenCount })}
+        >
           {inboxUnseenCount > 99 ? '99+' : inboxUnseenCount}
         </span>
       {/if}

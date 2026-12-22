@@ -26,7 +26,8 @@
  */
 
 import { rrulestr, type RRule, type RRuleSet } from 'rrule';
-import { zoneOffsetMinutes } from './ical-datetime';
+import { tzidParam, zoneOffsetMinutes } from './ical-datetime';
+import { colonOf, mergeEditedIcal } from './ical-merge';
 import { i18n } from './i18n';
 
 const debug = (...args: unknown[]) => {
@@ -121,7 +122,7 @@ function extractVComponents(ical: string): VComponent[] {
 function findProp(lines: string[], propName: string): string | undefined {
   const upper = propName.toUpperCase();
   return lines.find((l) => {
-    const colon = l.indexOf(':');
+    const colon = colonOf(l);
     const semi = l.indexOf(';');
     const nameEnd = semi !== -1 && semi < colon ? semi : colon;
     if (nameEnd === -1) return false;
@@ -132,7 +133,7 @@ function findProp(lines: string[], propName: string): string | undefined {
 function findAllProps(lines: string[], propName: string): string[] {
   const upper = propName.toUpperCase();
   return lines.filter((l) => {
-    const colon = l.indexOf(':');
+    const colon = colonOf(l);
     const semi = l.indexOf(';');
     const nameEnd = semi !== -1 && semi < colon ? semi : colon;
     if (nameEnd === -1) return false;
@@ -142,7 +143,7 @@ function findAllProps(lines: string[], propName: string): string[] {
 
 function getPropValue(line: string | undefined): string {
   if (!line) return '';
-  const colon = line.indexOf(':');
+  const colon = colonOf(line);
   return colon === -1 ? '' : line.slice(colon + 1);
 }
 
@@ -163,12 +164,20 @@ function ownProps(lines: string[]): string[] {
   return out;
 }
 
+const TZID_PARAM = /;TZID=("[^"]*"|[^;:]+)/i;
+
 /** The zone a TZID parameter names, or '' when the line has none. */
 function tzidOf(line: string): string {
-  const colon = line.indexOf(':');
+  const colon = colonOf(line);
   const head = colon === -1 ? line : line.slice(0, colon);
-  const match = /;TZID=("[^"]*"|[^;:]+)/i.exec(head);
+  const match = TZID_PARAM.exec(head);
   return match ? match[1].replace(/^"|"$/g, '') : '';
+}
+
+/** A line without its TZID, its value as it was. */
+function withoutZone(line: string): string {
+  const colon = colonOf(line);
+  return colon === -1 ? line : line.slice(0, colon).replace(TZID_PARAM, '') + line.slice(colon);
 }
 
 /**
@@ -186,7 +195,7 @@ function zonedInstant(tzid: string, wall: number): Date | null {
 // Parse a CalDAV date or datetime value (local floating, UTC, or
 // TZID-anchored) into a JS Date. A TZID time is read in that zone; a zone
 // the runtime does not know is read as this device's, as a floating time is.
-function parseIcalDate(line: string | undefined): Date | null {
+export function parseIcalDate(line: string | undefined): Date | null {
   if (!line) return null;
   const value = getPropValue(line);
   if (!value) return null;
@@ -217,6 +226,16 @@ function parseIcalDate(line: string | undefined): Date | null {
   return new Date(year, month, day, hour, min, sec);
 }
 
+/** The length a component's own DURATION gives (RFC 5545 3.3.6), or null. */
+function durationOf(lines: string[]): number | null {
+  const m = /^\+?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i.exec(
+    getPropValue(findProp(ownProps(lines), 'DURATION')).trim(),
+  );
+  if (!m) return null;
+  const [weeks, days, hours, minutes, seconds] = m.slice(1).map((n) => Number(n || 0));
+  return ((((weeks * 7 + days) * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000;
+}
+
 /** An instant as the wall-clock in `tzid`, written into the UTC fields of a Date. */
 function wallIn(tzid: string, at: Date): Date | null {
   const offset = zoneOffsetMinutes(tzid, at);
@@ -233,9 +252,9 @@ const icsWall = (wall: Date) => wall.toISOString().replace(/[-:]/g, '').slice(0,
  * mean.
  */
 function floatingIn(tzid: string, line: string): string {
-  const colon = line.indexOf(':');
+  const colon = colonOf(line);
   if (colon === -1 || /;VALUE=PERIOD/i.test(line.slice(0, colon))) return line;
-  const head = line.slice(0, colon).replace(/;TZID=("[^"]*"|[^;:]+)/i, '');
+  const head = line.slice(0, colon).replace(TZID_PARAM, '');
   const lineZone = tzidOf(line);
   const values = getPropValue(line)
     .split(',')
@@ -244,7 +263,7 @@ function floatingIn(tzid: string, line: string): string {
       const m = value.match(/^(\d{8}T\d{6})(Z?)$/);
       if (!m) return value;
       if (!m[2] && (!lineZone || lineZone === tzid)) return m[1];
-      const at = parseIcalDate(`X${lineZone && !m[2] ? `;TZID=${lineZone}` : ''}:${value}`);
+      const at = parseIcalDate(`X${lineZone && !m[2] ? tzidParam(lineZone) : ''}:${value}`);
       const wall = at && wallIn(tzid, at);
       return wall ? icsWall(wall) : m[1];
     });
@@ -271,7 +290,7 @@ function parseExdates(lines: string[]): Date[] {
     const value = getPropValue(line);
     const tzid = tzidOf(line);
     for (const v of value.split(',')) {
-      const d = parseIcalDate(`X${tzid ? `;TZID=${tzid}` : ''}:${v.trim()}`);
+      const d = parseIcalDate(`X${tzid ? tzidParam(tzid) : ''}:${v.trim()}`);
       if (d) out.push(d);
     }
   }
@@ -417,8 +436,17 @@ export function expandRecurringMaster(
   windowStart: Date,
   windowEnd: Date,
 ): ExpandedInstance[] {
+  return expandSeries(ical, windowStart, windowEnd) ?? [];
+}
+
+/**
+ * As above, but null where the master itself is what there is to show: the
+ * rule cannot be expanded, or has no date in the window. An empty list means
+ * the series' dates here, its first one included, were taken out of it.
+ */
+function expandSeries(ical: string, windowStart: Date, windowEnd: Date): ExpandedInstance[] | null {
   const components = extractVComponents(ical);
-  if (!components.length) return [];
+  if (!components.length) return null;
 
   // Separate master (no RECURRENCE-ID) from overrides.
   let master: VComponent | undefined;
@@ -428,17 +456,35 @@ export function expandRecurringMaster(
     if (rid) overrides.push(c);
     else if (!master) master = c;
   }
-  if (!master) return [];
+  if (!master) return null;
 
   const dtstartLine = findProp(master.lines, 'DTSTART');
   const dtendLine = findProp(master.lines, 'DTEND') || findProp(master.lines, 'DUE'); /* VTODO */
   const dtstart = parseIcalDate(dtstartLine);
-  if (!dtstart) return [];
+  if (!dtstart) return null;
   const dtend = parseIcalDate(dtendLine);
-  const durationMs = dtend ? Math.max(0, dtend.getTime() - dtstart.getTime()) : 0;
+  const durationMs = dtend
+    ? Math.max(0, dtend.getTime() - dtstart.getTime())
+    : (durationOf(master.lines) ?? 0);
 
   const rruleLine = findProp(master.lines, 'RRULE');
-  if (!rruleLine) return [];
+  if (!rruleLine) return null;
+
+  // An edited occurrence takes place even where the master also has an EXDATE
+  // for its date, as Forward Email's server stores it, unless the edit
+  // cancelled it. Without the edit, that EXDATE takes the date out.
+  const edited = new Set(
+    overrides
+      .filter((ov) => !/^CANCELLED$/i.test(getPropValue(findProp(ownProps(ov.lines), 'STATUS'))))
+      .map((ov) => parseIcalDate(findProp(ov.lines, 'RECURRENCE-ID'))?.getTime()),
+  );
+  const exdateLines = findAllProps(master.lines, 'EXDATE').flatMap((line) => {
+    const head = line.slice(0, colonOf(line));
+    const kept = getPropValue(line)
+      .split(',')
+      .filter((v) => !edited.has(parseIcalDate(`${head}:${v.trim()}`)?.getTime()));
+    return kept.length ? [`${head}:${kept.join(',')}`] : [];
+  });
 
   // Build the rule set text for rrule.js. It accepts a multi-line string
   // with DTSTART, RRULE, RDATE, EXDATE — same format the backend uses at
@@ -464,14 +510,16 @@ export function expandRecurringMaster(
             const wall = at && wallIn(zone, at);
             return wall ? `UNTIL=${icsWall(wall)}` : whole;
           }),
-          ...findAllProps(master.lines, 'EXDATE').map((line) => floatingIn(zone, line)),
+          ...exdateLines.map((line) => floatingIn(zone, line)),
           ...findAllProps(master.lines, 'RDATE').map((line) => floatingIn(zone, line)),
         ]
       : [
-          toRruleDtstartLine(dtstartLine!),
+          // Without a zone rrule.js cannot use: it gives up on a name with a
+          // space in it. EXDATEs are checked again below, in their own zone.
+          withoutZone(toRruleDtstartLine(dtstartLine!)),
           rruleLine,
-          ...findAllProps(master.lines, 'EXDATE'),
-          ...findAllProps(master.lines, 'RDATE'),
+          ...exdateLines.map(withoutZone),
+          ...findAllProps(master.lines, 'RDATE').map(withoutZone),
         ]
   ).filter(Boolean) as string[];
 
@@ -480,7 +528,7 @@ export function expandRecurringMaster(
     rruleSet = rrulestr(ruleLines.join('\n'), { forceset: true });
   } catch (err) {
     debug('rrulestr failed', err);
-    return [];
+    return null;
   }
 
   // A rule too dense to step through (FREQ=SECONDLY from an invite, or a
@@ -492,7 +540,7 @@ export function expandRecurringMaster(
     .reduce((sum: number, rule: RRule) => sum + estimateRuleCandidates(rule.options, windowEnd), 0);
   if (!(candidates <= MAX_RRULE_CANDIDATES)) {
     debug(`not expanding: rule would step through ~${Math.round(candidates)} dates`);
-    return [];
+    return null;
   }
 
   // rrule.js reads and returns a floating series as this device's
@@ -551,13 +599,13 @@ export function expandRecurringMaster(
     }
   } catch (err) {
     debug('rrulestr.between failed', err);
-    return [];
+    return null;
   }
 
   // Filter out EXDATEs (rrulestr handles these already, but iCloud
   // sometimes emits EXDATE values without TZID that don't bind, so we
   // double-check with a manual exclude set).
-  const exdateSet = new Set(parseExdates(master.lines).map((d) => d.getTime()));
+  const exdateSet = new Set(parseExdates(exdateLines).map((d) => d.getTime()));
   occurrences = occurrences.filter((d) => !exdateSet.has(d.getTime()));
 
   const masterUid = getPropValue(findProp(master.lines, 'UID')) || `master-${dtstart.getTime()}`;
@@ -575,13 +623,18 @@ export function expandRecurringMaster(
     const ovKey = occurrence.getTime();
     const override = overrideMap.get(ovKey);
     if (override) {
+      const own = ownProps(override.lines);
+      // The organizer called this date off
+      if (getPropValue(findProp(own, 'STATUS')).trim().toUpperCase() === 'CANCELLED') {
+        exdateSet.add(ovKey);
+        continue;
+      }
       const ovStartLine = findProp(override.lines, 'DTSTART');
       const ovStart = parseIcalDate(ovStartLine) || occurrence;
       const ovEnd =
         parseIcalDate(findProp(override.lines, 'DTEND')) ||
         parseIcalDate(findProp(override.lines, 'DUE')) ||
-        new Date(ovStart.getTime() + durationMs);
-      const own = ownProps(override.lines);
+        new Date(ovStart.getTime() + (durationOf(override.lines) ?? durationMs));
       const text = (name: string) => unescapeIcsText(getPropValue(findProp(own, name)));
       out.push({
         id: `${masterUid}::${occurrence.toISOString()}`,
@@ -617,7 +670,7 @@ export function expandRecurringMaster(
     `expanded ${masterUid}: ${out.length} occurrences (${overrideMap.size} overrides) in window`,
     { windowStart, windowEnd },
   );
-  return out;
+  return out.length || exdateSet.has(dtstart.getTime()) ? out : null;
 }
 
 /**
@@ -649,11 +702,11 @@ export function expandRecurringEvents<T extends Record<string, unknown>>(
       out.push(ev);
       continue;
     }
-    const instances = expandRecurringMaster(ical, windowStart, windowEnd).slice(
+    const instances = expandSeries(ical, windowStart, windowEnd)?.slice(
       0,
       MAX_TOTAL_INSTANCES - expandedCount,
     );
-    if (!instances.length) {
+    if (!instances) {
       out.push(ev);
       continue;
     }
@@ -1120,7 +1173,7 @@ function detectIcsDateFormat(line: string | undefined): IcsDateFormat {
   if (!value) return { zone: 'utc' };
   if (/^\d{8}$/.test(value)) return { zone: 'date-only' };
   if (/Z$/.test(value)) return { zone: 'utc' };
-  const colon = line.indexOf(':');
+  const colon = colonOf(line);
   const semi = line.indexOf(';');
   if (semi !== -1 && semi < colon) {
     const params = line.slice(semi + 1, colon);
@@ -1189,7 +1242,7 @@ function formatOccurrenceForReference(occurrence: Date, referenceLine: string | 
  * date-time, and a strict server refuses it).
  */
 function dateParams(fmt: IcsDateFormat): string {
-  if (fmt.zone === 'tzid' && fmt.tzid) return `;TZID=${fmt.tzid}`;
+  if (fmt.zone === 'tzid' && fmt.tzid) return tzidParam(fmt.tzid);
   if (fmt.zone === 'date-only') return ';VALUE=DATE';
   return '';
 }
@@ -1242,8 +1295,9 @@ function locateMaster(masterIcal: string): MasterLocations | null {
 
 /**
  * Add an EXDATE entry to the master event so the given occurrence is
- * skipped. Idempotent — calling twice with the same occurrence is a
- * no-op. Returns the modified ICS string. Does not touch overrides.
+ * skipped, and drop its override, which would show it all the same.
+ * Idempotent — calling twice with the same occurrence is a no-op. Returns
+ * the modified ICS string.
  *
  * Used by "Delete this event" on a recurring instance.
  */
@@ -1251,21 +1305,36 @@ export function addExdateToMaster(masterIcal: string, occurrence: Date): string 
   const loc = locateMaster(masterIcal);
   if (!loc) return masterIcal;
 
-  // No-op if already excluded.
+  const isOccurrence = (d: Date | null) => d?.getTime() === occurrence.getTime();
   const masterLines = loc.lines.slice(loc.masterStart + 1, loc.masterEnd);
-  const existing = parseExdates(masterLines);
-  if (existing.some((d) => d.getTime() === occurrence.getTime())) {
-    debug('addExdateToMaster: already excluded', occurrence);
-    return masterIcal;
-  }
+  const excluded = parseExdates(masterLines).some(isOccurrence);
 
   const fmt = detectIcsDateFormat(loc.dtstartLine);
   const value = formatOccurrenceForReference(occurrence, loc.dtstartLine);
   const exdateLine = `EXDATE${dateParams(fmt)}:${value}`;
 
-  const out = [...loc.lines];
-  out.splice(loc.masterEnd, 0, exdateLine);
+  const out: string[] = [];
+  let eventAt = 0;
+  loc.lines.forEach((line, i) => {
+    const upper = line.toUpperCase();
+    if (upper === 'BEGIN:VEVENT') eventAt = out.length;
+    if (i === loc.masterEnd && !excluded) out.push(exdateLine);
+    out.push(line);
+    if (upper !== 'END:VEVENT') return;
+    const rid = parseIcalDate(findProp(out.slice(eventAt), 'RECURRENCE-ID'));
+    if (isOccurrence(rid)) out.length = eventAt;
+  });
   return out.join('\r\n') + '\r\n';
+}
+
+const valueAt = (line: string, value: string) => `${line.slice(0, colonOf(line))}:${value}`;
+
+/** A series' DTSTART, DTEND or DUE line as it is for one of its occurrences. */
+function timeAtOccurrence(line: string, dtstart: Date, occurrence: Date): string {
+  const time = parseIcalDate(line);
+  if (!time) return line;
+  const at = new Date(occurrence.getTime() + (time.getTime() - dtstart.getTime()));
+  return valueAt(line, formatOccurrenceForReference(at, line));
 }
 
 /**
@@ -1287,7 +1356,6 @@ export function startSeriesAt(masterIcal: string, occurrence: Date, uid: string)
   const rruleIdx = loc.lines.findIndex((l, i) => inMaster(i) && /^RRULE:/i.test(l));
   if (rruleIdx === -1) return null;
 
-  const valueAt = (line: string, value: string) => `${line.slice(0, line.indexOf(':'))}:${value}`;
   const keepFrom = (line: string, value: string) => {
     const at = parseIcalDate(valueAt(line, value));
     return !at || at.getTime() >= occurrence.getTime();
@@ -1327,14 +1395,8 @@ export function startSeriesAt(masterIcal: string, occurrence: Date, uid: string)
     if (nested > 0 || name === 'END') continue;
     if (i === rruleIdx) lines[i] = rrule;
     else if (name === 'UID') lines[i] = `UID:${uid}`;
-    else if (name === 'DTSTART') {
-      lines[i] = valueAt(line, formatOccurrenceForReference(occurrence, line));
-    } else if (name === 'DTEND' || name === 'DUE') {
-      const end = parseIcalDate(line);
-      if (end) {
-        const at = new Date(occurrence.getTime() + (end.getTime() - dtstart.getTime()));
-        lines[i] = valueAt(line, formatOccurrenceForReference(at, line));
-      }
+    else if (name === 'DTSTART' || name === 'DTEND' || name === 'DUE') {
+      lines[i] = timeAtOccurrence(line, dtstart, occurrence);
     } else if (name === 'EXDATE' || name === 'RDATE') {
       const kept = getPropValue(line)
         .split(',')
@@ -1420,7 +1482,7 @@ export function endMasterBefore(masterIcal: string, occurrence: Date): string | 
   // too, or they would still show, and twice after a split.
   for (let i = loc.masterStart + 1; i < loc.masterEnd; i++) {
     if (!/^RDATE[;:]/i.test(lines[i])) continue;
-    const head = lines[i].slice(0, lines[i].indexOf(':'));
+    const head = lines[i].slice(0, colonOf(lines[i]));
     const kept = getPropValue(lines[i])
       .split(',')
       .filter((v) => {
@@ -1473,6 +1535,9 @@ export interface OverridePayload {
    * last (exclusive, as DTEND is). `start` and `end` are then not used.
    */
   allDay?: { start: string; end: string };
+  /** The attendees in the form, and the ones it opened with. */
+  attendees?: string[];
+  attendeesBefore?: string[];
 }
 
 function escapeIcsText(val: string): string {
@@ -1483,13 +1548,63 @@ function escapeIcsText(val: string): string {
     .replace(/\n/g, '\\n');
 }
 
+/** Where the override of an occurrence begins and ends, or null when it has none. */
+function locateOverride(lines: string[], occurrence: Date): { start: number; end: number } | null {
+  let start = -1;
+  let found = false;
+  for (let i = 0; i < lines.length; i++) {
+    const upper = lines[i].toUpperCase();
+    if (upper === 'BEGIN:VEVENT') {
+      start = i;
+      found = false;
+    } else if (start !== -1 && /^RECURRENCE-ID[;:]/i.test(lines[i])) {
+      found = parseIcalDate(lines[i])?.getTime() === occurrence.getTime();
+    } else if (upper === 'END:VEVENT') {
+      if (found) return { start, end: i };
+      start = -1;
+    }
+  }
+  return null;
+}
+
 /**
- * Append a RECURRENCE-ID override VEVENT to the master's VCALENDAR.
- * The override shares the master's UID (RFC 5545 §3.8.4.4) and uses
- * RECURRENCE-ID to point at the original occurrence date. Subsequent
- * fields (DTSTART, DTEND, SUMMARY, etc.) carry the user's edits.
- *
- * If an override for the same occurrence already exists, it's replaced.
+ * The series with an override VEVENT for the given occurrence, which says
+ * what the series says for that date until something is changed in it. An
+ * override is a whole event (RFC 5545 3.8.4.4), so it starts as a copy of
+ * the master, organizer and attendees included. One that is already there is
+ * left as it is.
+ */
+export function withOverrideAt(masterIcal: string, occurrence: Date): string {
+  const loc = locateMaster(masterIcal);
+  const dtstart = parseIcalDate(loc?.dtstartLine);
+  if (!loc || !dtstart || locateOverride(loc.lines, occurrence)) return masterIcal;
+  const master = loc.lines.slice(loc.masterStart + 1, loc.masterEnd);
+  // The override shares the master's UID
+  if (!getPropValue(findProp(ownProps(master), 'UID'))) {
+    debug('withOverrideAt: master has no UID, refusing to write override');
+    return masterIcal;
+  }
+  // RECURRENCE-ID names the occurrence the way the master's DTSTART does.
+  const override = [
+    'BEGIN:VEVENT',
+    `RECURRENCE-ID${dateParams(detectIcsDateFormat(loc.dtstartLine))}:${formatOccurrenceForReference(occurrence, loc.dtstartLine)}`,
+    ...master
+      .filter((line) => !/^(RRULE|EXRULE|RDATE|EXDATE)[;:]/i.test(line))
+      .map((line) =>
+        /^(DTSTART|DTEND)[;:]/i.test(line) ? timeAtOccurrence(line, dtstart, occurrence) : line,
+      ),
+    'END:VEVENT',
+  ];
+  const out = [...loc.lines];
+  out.splice(loc.vcalendarEnd, 0, ...override);
+  return out.join('\r\n') + '\r\n';
+}
+
+/**
+ * Write the user's edit of one occurrence into its override VEVENT, which is
+ * added when there is none yet (see withOverrideAt). Only what the form
+ * decides is replaced: the organizer, each attendee's answer, categories and
+ * whatever another app added stay.
  *
  * Used by "Edit this event" on a recurring instance.
  */
@@ -1499,28 +1614,17 @@ export function addOverrideToMaster(
   payload: OverridePayload,
 ): string {
   const loc = locateMaster(masterIcal);
-  if (!loc) return masterIcal;
-
-  // Master UID — overrides share this exact UID with the master.
-  const masterUid = getPropValue(
-    findProp(loc.lines.slice(loc.masterStart + 1, loc.masterEnd), 'UID'),
-  );
-  if (!masterUid) {
-    debug('addOverrideToMaster: master has no UID, refusing to write override');
-    return masterIcal;
-  }
-
-  const ridValue = formatOccurrenceForReference(occurrence, loc.dtstartLine);
+  const lines = unfoldIcs(withOverrideAt(masterIcal, occurrence));
+  const at = locateOverride(lines, occurrence);
+  if (!loc || !at) return masterIcal;
   const fmt = detectIcsDateFormat(loc.dtstartLine);
-  // RECURRENCE-ID names the occurrence the way the master's DTSTART does.
-  const ridLine = `RECURRENCE-ID${dateParams(fmt)}:${ridValue}`;
 
   // DTSTART/DTEND in the same zone as the master, so the override round-trips
   // through every CalDAV client. An occurrence made all-day is whole days;
   // one given times in an all-day series is in UTC, since a plain date would
   // lose the time.
   let dtstartOut: string;
-  let dtendOut: string;
+  let dtendOut: string | undefined;
   if (payload.allDay) {
     dtstartOut = `DTSTART;VALUE=DATE:${payload.allDay.start}`;
     dtendOut = `DTEND;VALUE=DATE:${payload.allDay.end}`;
@@ -1532,24 +1636,33 @@ export function addOverrideToMaster(
     dtstartOut = `DTSTART${params}:${formatOccurrenceForReference(payload.start, loc.dtstartLine)}`;
     dtendOut = `DTEND${params}:${formatOccurrenceForReference(payload.end, loc.dtstartLine)}`;
   }
+  // DTEND has to be later than DTSTART: an event with no length has none
+  // (RFC 5545 sections 3.6.1 and 3.8.2.2).
+  if (!payload.allDay && payload.end <= payload.start) dtendOut = undefined;
 
-  const dtstamp = formatIcsDateUtc(new Date());
-  const overrideLines: string[] = [
+  const edited: string[] = [
     'BEGIN:VEVENT',
-    `UID:${masterUid}`,
-    `DTSTAMP:${dtstamp}`,
-    ridLine,
+    `UID:${getPropValue(findProp(loc.lines.slice(loc.masterStart), 'UID'))}`,
+    `DTSTAMP:${formatIcsDateUtc(new Date())}`,
     dtstartOut,
-    dtendOut,
+    ...(dtendOut ? [dtendOut] : []),
   ];
-  if (payload.summary) overrideLines.push(`SUMMARY:${escapeIcsText(payload.summary)}`);
-  if (payload.description) overrideLines.push(`DESCRIPTION:${escapeIcsText(payload.description)}`);
-  if (payload.location) overrideLines.push(`LOCATION:${escapeIcsText(payload.location)}`);
+  if (payload.summary) edited.push(`SUMMARY:${escapeIcsText(payload.summary)}`);
+  if (payload.description) edited.push(`DESCRIPTION:${escapeIcsText(payload.description)}`);
+  if (payload.location) edited.push(`LOCATION:${escapeIcsText(payload.location)}`);
   // URL is a URI, not TEXT (RFC 5545 3.8.4.6): a comma in it is not escaped,
   // and it is read back as written. Only line breaks are taken out.
-  if (payload.url) overrideLines.push(`URL:${payload.url.replace(/[\r\n]+/g, '')}`);
+  if (payload.url) edited.push(`URL:${payload.url.replace(/[\r\n]+/g, '')}`);
+  // Only who was added or removed in the form: it shows the people of the
+  // series, who may not be the ones of this date.
+  const { attendees = [], attendeesBefore = [] } = payload;
+  for (const email of attendees) {
+    if (!attendeesBefore.includes(email)) {
+      edited.push(`ATTENDEE;CN=${email}:mailto:${email}`);
+    }
+  }
   if (payload.reminderMinutes && payload.reminderMinutes > 0) {
-    overrideLines.push(
+    edited.push(
       'BEGIN:VALARM',
       'ACTION:DISPLAY',
       `DESCRIPTION:${escapeIcsText(payload.summary || 'Event reminder')}`,
@@ -1557,48 +1670,88 @@ export function addOverrideToMaster(
       'END:VALARM',
     );
   }
-  overrideLines.push('END:VEVENT');
+  edited.push('END:VEVENT');
 
-  // Drop any prior override for the same RECURRENCE-ID so we replace,
-  // not duplicate. We re-walk the unfolded lines to find existing
-  // override blocks targeting this occurrence.
-  const out: string[] = [];
-  let skip = false;
-  let buf: string[] = [];
-  let bufIsTargetOverride = false;
-  for (const line of loc.lines) {
+  const calendar = (event: string[]) => ['BEGIN:VCALENDAR', ...event, 'END:VCALENDAR'].join('\r\n');
+  const stored = lines.slice(at.start, at.end + 1);
+  const isRid = (line: string) => /^RECURRENCE-ID[;:]/i.test(line);
+  const merged = unfoldIcs(
+    mergeEditedIcal(calendar(stored.filter((line) => !isRid(line))), calendar(edited), {
+      attendeesBefore: attendeesBefore.filter((email) => !attendees.includes(email)),
+    }),
+  ).slice(1, -1);
+  merged.splice(1, 0, stored.find(isRid)!);
+  lines.splice(at.start, at.end - at.start + 1, ...merged);
+  return lines.join('\r\n') + '\r\n';
+}
+
+/** The blocks of one component kind, each from its BEGIN line to its END line. */
+function blocksOf(lines: string[], kind: string): string[][] {
+  const blocks: string[][] = [];
+  let block: string[] | null = null;
+  for (const line of lines) {
     const upper = line.toUpperCase();
-    if (upper === 'BEGIN:VEVENT') {
-      skip = true;
-      buf = [line];
-      bufIsTargetOverride = false;
-      continue;
+    if (upper === `BEGIN:${kind}`) block = [];
+    block?.push(line);
+    if (upper === `END:${kind}` && block) {
+      blocks.push(block);
+      block = null;
     }
-    if (skip) {
-      buf.push(line);
-      if (/^RECURRENCE-ID[;:]/i.test(line)) {
-        // Compare normalized values
-        const v = getPropValue(line);
-        if (v === ridValue) bufIsTargetOverride = true;
-      }
-      if (upper === 'END:VEVENT') {
-        skip = false;
-        if (!bufIsTargetOverride) {
-          out.push(...buf);
-        } else {
-          debug('addOverrideToMaster: replacing existing override for', occurrence);
-        }
-        buf = [];
-        bufIsTargetOverride = false;
-      }
-      continue;
-    }
-    out.push(line);
   }
+  return blocks;
+}
 
-  // Insert override before END:VCALENDAR
-  const vcalIdx = out.findIndex((l) => l.toUpperCase() === 'END:VCALENDAR');
-  if (vcalIdx === -1) return masterIcal;
-  out.splice(vcalIdx, 0, ...overrideLines);
+/**
+ * A stored series with an invitation for some of its occurrences applied
+ * (RFC 5546 sections 3.2.2 and 3.2.5): each VEVENT of `inviteIcal` with a
+ * RECURRENCE-ID takes the place of that occurrence, or with `cancelled` the
+ * occurrence is left out of the series. The rest of the series is kept.
+ *
+ * Returns '' when no event is left: the stored object held only the
+ * cancelled occurrences.
+ */
+export function applyOccurrenceInvite(
+  storedIcal: string,
+  inviteIcal: string,
+  cancelled: boolean,
+): string {
+  const inviteLines = unfoldIcs(inviteIcal);
+  const invited = new Map<number, string[]>();
+  for (const block of blocksOf(inviteLines, 'VEVENT')) {
+    const occurrence = parseIcalDate(findProp(block, 'RECURRENCE-ID'));
+    if (occurrence) invited.set(occurrence.getTime(), block);
+  }
+  if (!invited.size) return storedIcal;
+
+  let base = storedIcal;
+  if (cancelled) {
+    for (const time of invited.keys()) base = addExdateToMaster(base, new Date(time));
+  }
+  // Everything but the events, which go back in before the end.
+  const out: string[] = [];
+  let inEvent = false;
+  for (const line of unfoldIcs(base)) {
+    const upper = line.toUpperCase();
+    if (upper === 'BEGIN:VEVENT') inEvent = true;
+    if (!inEvent) out.push(line);
+    if (upper === 'END:VEVENT') inEvent = false;
+  }
+  const events = blocksOf(unfoldIcs(base), 'VEVENT').filter((block) => {
+    const occurrence = parseIcalDate(findProp(block, 'RECURRENCE-ID'));
+    return !occurrence || !invited.has(occurrence.getTime());
+  });
+  const zones: string[][] = [];
+  if (!cancelled) {
+    events.push(...invited.values());
+    // The zones the new times are in, where the stored series has none.
+    const known = new Set(blocksOf(out, 'VTIMEZONE').map((zone) => findProp(zone, 'TZID')));
+    zones.push(
+      ...blocksOf(inviteLines, 'VTIMEZONE').filter((zone) => !known.has(findProp(zone, 'TZID'))),
+    );
+  }
+  if (!events.length) return '';
+  const end = out.findIndex((line) => line.toUpperCase() === 'END:VCALENDAR');
+  if (end === -1) return storedIcal;
+  out.splice(end, 0, ...zones.flat(), ...events.flat());
   return out.join('\r\n') + '\r\n';
 }

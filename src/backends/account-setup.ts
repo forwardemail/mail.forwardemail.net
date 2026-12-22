@@ -284,7 +284,7 @@ export async function turnOnDavServer(
 export async function connectDavOverOAuth(
   account: string,
   provider: OAuthProvider,
-  { signIn = true }: { signIn?: boolean } = {},
+  { signIn = true, signal }: { signIn?: boolean; signal?: AbortSignal } = {},
 ): Promise<DavKind[]> {
   const urls = DAV_OVER_OAUTH[provider];
   const wanted = (['calendar', 'contacts'] as DavKind[]).filter(
@@ -295,6 +295,8 @@ export async function connectDavOverOAuth(
   let token: string;
   if (signIn) {
     const tokens = await startOAuthSignIn(provider, wanted);
+    // Cancelled while its page was open: nothing it answers is saved.
+    signal?.throwIfAborted();
     if (tokens.email && normalizeAccount(tokens.email) !== normalizeAccount(account)) {
       throw new MailEngineError(
         'auth',

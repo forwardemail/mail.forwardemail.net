@@ -8,10 +8,14 @@
 //! page that reached these commands could not use them to probe the local
 //! network.
 
+use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
+use std::task::{ready, Context, Poll};
 use std::time::Duration;
 
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::rustls::client::danger::{
@@ -518,9 +522,209 @@ pub async fn connect_tls(
     upgrade(host, stream, trusted).await
 }
 
+/// How many lists inside each other an IMAP answer may hold.
+///
+/// The IMAP library's parser calls itself for each one, and a message's
+/// BODYSTRUCTURE has one or more for every part inside a part. The sender
+/// chooses how many those are, and enough of them use up the thread's stack,
+/// which ends the whole app. Ordinary mail stays far below this, and it is
+/// well within what the parser can take on a 2 MB stack in a debug build.
+const MAX_NESTING: usize = 32;
+
+/// Counts the lists open in an IMAP answer, across however many reads it
+/// arrives in. Parentheses in a quoted string or a literal are text.
+#[derive(Debug, Default)]
+struct Nesting {
+    depth: usize,
+    quoted: bool,
+    escaped: bool,
+    /// The number in the braces just read, a literal's size if the line ends there.
+    announced: Option<usize>,
+    /// Bytes of a literal still to come.
+    literal: usize,
+}
+
+impl Nesting {
+    /// Take in the next bytes. True when they go deeper than MAX_NESTING.
+    fn too_deep(&mut self, mut bytes: &[u8]) -> bool {
+        while let Some((&byte, rest)) = bytes.split_first() {
+            if self.literal > 0 {
+                let skipped = self.literal.min(bytes.len());
+                self.literal -= skipped;
+                bytes = &bytes[skipped..];
+                continue;
+            }
+            bytes = rest;
+            if byte == b'\n' {
+                self.quoted = false;
+                self.escaped = false;
+                match self.announced.take() {
+                    Some(size) => self.literal = size,
+                    // The end of the answer, not of a line inside it.
+                    None => self.depth = 0,
+                }
+                continue;
+            }
+            if self.quoted {
+                match byte {
+                    _ if self.escaped => self.escaped = false,
+                    b'\\' => self.escaped = true,
+                    b'"' => self.quoted = false,
+                    _ => {}
+                }
+                continue;
+            }
+            self.announced = match (byte, self.announced) {
+                (b'{', _) => Some(0),
+                (b'0'..=b'9', Some(size)) => Some(
+                    size.saturating_mul(10)
+                        .saturating_add(usize::from(byte - b'0')),
+                ),
+                (b'}' | b'\r', size) => size,
+                _ => None,
+            };
+            match byte {
+                b'"' => self.quoted = true,
+                b'(' => self.depth += 1,
+                b')' => self.depth = self.depth.saturating_sub(1),
+                _ => {}
+            }
+            if self.depth > MAX_NESTING {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// A connection to an IMAP server that fails, before the parser sees it, on
+/// an answer nested deeper than MAX_NESTING.
+#[derive(Debug)]
+pub struct Shallow<T> {
+    inner: T,
+    nesting: Nesting,
+    too_deep: bool,
+}
+
+impl<T> Shallow<T> {
+    pub fn new(inner: T) -> Self {
+        Shallow {
+            inner,
+            nesting: Nesting::default(),
+            too_deep: false,
+        }
+    }
+
+    pub fn into_inner(self) -> T {
+        self.inner
+    }
+
+    /// Whether that is why the connection failed.
+    pub fn too_deep(&self) -> bool {
+        self.too_deep
+    }
+}
+
+impl<T: AsyncRead + Unpin> AsyncRead for Shallow<T> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = &mut *self;
+        let before = buf.filled().len();
+        ready!(Pin::new(&mut this.inner).poll_read(cx, buf))?;
+        this.too_deep |= this.nesting.too_deep(&buf.filled()[before..]);
+        Poll::Ready(if this.too_deep {
+            Err(io::Error::other("The server's answer is nested too deeply"))
+        } else {
+            Ok(())
+        })
+    }
+}
+
+impl<T: AsyncWrite + Unpin> AsyncWrite for Shallow<T> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.inner).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A FETCH answer about a message with `depth` multiparts inside each other.
+    fn structure(depth: usize) -> Vec<u8> {
+        format!(
+            "* 1 FETCH (UID 7 BODYSTRUCTURE {}(\"TEXT\" \"PLAIN\" NIL NIL NIL \"7BIT\" 1 1){})\r\n",
+            "(".repeat(depth),
+            " \"MIXED\")".repeat(depth)
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn a_message_nested_too_deeply_is_an_error_and_not_a_crash() {
+        use tokio::io::AsyncWriteExt;
+        let read = |depth: usize| {
+            crate::mail::rt::block_on(async move {
+                let line = structure(depth);
+                let (client, mut server) = tokio::io::duplex(line.len());
+                server.write_all(&line).await.unwrap();
+                let mut client = async_imap::Client::new(Shallow::new(client));
+                let answer = client.read_response().await;
+                (
+                    answer.is_ok_and(|a| a.is_some()),
+                    client.get_ref().too_deep(),
+                )
+            })
+        };
+        assert_eq!(read(3), (true, false));
+        // As deep as is let through: the parser has to manage it.
+        assert_eq!(read(MAX_NESTING - 2), (true, false));
+        assert_eq!(read(MAX_NESTING - 1), (false, true));
+        assert_eq!(read(5_000), (false, true));
+    }
+
+    #[test]
+    fn counts_only_the_lists_of_one_answer() {
+        let deep = "(".repeat(MAX_NESTING + 1);
+        let check = |answer: &str| {
+            let whole = Nesting::default().too_deep(answer.as_bytes());
+            // However it is cut up on the way.
+            let mut nesting = Nesting::default();
+            let bytewise = answer.bytes().any(|b| nesting.too_deep(&[b]));
+            assert_eq!(whole, bytewise, "{answer}");
+            whole
+        };
+        assert!(check(&deep));
+        // Text: in quotes, after an escaped quote, and in a literal.
+        assert!(!check(&format!("* 1 FETCH (X \"{deep}\")\r\n")));
+        assert!(!check(&format!("* 1 FETCH (X \"\\\"{deep}\")\r\n")));
+        assert!(!check(&format!(
+            "* 1 FETCH (X {{{}}}\r\n{deep})\r\n",
+            deep.len()
+        )));
+        // After any of them the count goes on.
+        assert!(check(&format!("* 1 FETCH (X \"(\" {deep}")));
+        assert!(check(&format!("* 1 FETCH (X {{3}}\r\n((( {deep}")));
+        let half = "(".repeat(MAX_NESTING / 2 + 1);
+        assert!(check(&format!("* 1 FETCH {half}{{0}}\r\n{half}")));
+        // Each answer starts again, whatever text the last one had in it.
+        assert!(!check(&format!("* OK \"{half}\r\n* OK {half}\r\n")));
+    }
 
     #[test]
     fn a_fingerprint_matches_however_it_was_written() {

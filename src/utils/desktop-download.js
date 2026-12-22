@@ -157,10 +157,8 @@ export async function detectPlatform() {
 
   if (/Mac/i.test(platform) || /Macintosh/i.test(ua)) {
     os = 'mac';
-    // Safari on Apple Silicon reports `MacIntel` — we cannot reliably
-    // distinguish here. Default to x64 and let the asset resolver
-    // prefer universal/aarch64 when available.
-    arch = 'x64';
+    // Safari on Apple Silicon reports `MacIntel` too, so the architecture
+    // stays unknown and the user picks (see desktopChoices).
   } else if (/Win/i.test(platform) || /Windows/i.test(ua)) {
     os = 'windows';
     arch = /ARM64|aarch64/i.test(ua) ? 'arm64' : 'x64';
@@ -285,6 +283,26 @@ export function resolveAssetForPlatform(assets, platform) {
     }
   }
   return null;
+}
+
+/**
+ * The installers to offer for this machine, each with the platform it is for:
+ * one, or both Mac builds when the browser does not say which chip it has.
+ *
+ * @param {Array<{name:string,url:string,size:number}>} assets
+ * @param {{os:string, arch:string, label:string}} platform
+ */
+export function desktopChoices(assets, platform) {
+  const arches =
+    platform?.os === 'mac' && platform.arch === 'unknown' ? ['arm64', 'x64'] : [platform?.arch];
+  const choices = [];
+  for (const arch of arches) {
+    const asset = resolveAssetForPlatform(assets, { ...platform, arch });
+    // (a universal build answers for both)
+    if (!asset || choices.some((choice) => choice.name === asset.name)) continue;
+    choices.push({ ...asset, label: buildLabel(platform.os, arch) });
+  }
+  return choices.length === 1 ? [{ ...choices[0], label: platform.label }] : choices;
 }
 
 function inferFormat(name) {

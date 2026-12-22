@@ -42,6 +42,9 @@ async function ensureTauriApi() {
 
 const ALLOWED_DEEP_LINK_SCHEMES = ['mailto:', 'forwardemail:'];
 
+// As MAX_DEEP_LINK_LEN in src-tauri/src/lib.rs, which refuses longer links.
+const MAX_DEEP_LINK_LENGTH = 8192;
+
 function isValidDeepLink(url) {
   if (typeof url !== 'string') return false;
   const trimmed = url.trim().toLowerCase();
@@ -85,6 +88,7 @@ const ALLOWED_COMMANDS = new Set([
   'read_recent_logs',
   'clear_logs',
   'renderer_heartbeat',
+  'renderer_watchdog_pause',
   'renderer_watchdog_status',
   'get_global_shortcut',
   'set_global_shortcut',
@@ -129,6 +133,20 @@ export async function emit(eventName, payload) {
  */
 export async function writeLogLine(message, location = 'webview') {
   return invoke('plugin:log|log', { level: 3, message: String(message), location });
+}
+
+/**
+ * Call right before a dialog that stops the page's scripts until it is closed
+ * (print(), prompt()): the desktop watchdog would take the silence for a dead
+ * page and reload it. Never rejects; does nothing in a browser.
+ */
+export async function pauseRendererWatchdog() {
+  if (!isTauri()) return;
+  try {
+    await invoke('renderer_watchdog_pause');
+  } catch {
+    // an older app: the dialog opens all the same
+  }
 }
 
 /**
@@ -257,7 +275,7 @@ async function drainPendingDeepLinks(handler) {
     const pending = await getPendingDeepLinks();
     if (!Array.isArray(pending)) return;
     for (const url of pending) {
-      if (isValidDeepLink(url)) handler(sanitizeString(url, 2048));
+      if (isValidDeepLink(url)) handler(sanitizeString(url, MAX_DEEP_LINK_LENGTH));
     }
   } catch (err) {
     console.warn('[tauri-bridge] Failed to drain pending deep links:', err);
@@ -334,7 +352,9 @@ async function nativeHaptic(style) {
 
 /**
  * Register a handler for Android share intents (ACTION_SEND).
- * The Android MainActivity dispatches 'app:share-received' CustomEvents.
+ * The Android MainActivity dispatches 'app:share-received' CustomEvents, and
+ * repeats one until it is cancelled: a share can start the app, long before
+ * this handler exists. A handler returns false when it cannot take it yet.
  * Returns an unsubscribe function.
  */
 export function onShareReceived(handler) {
@@ -342,10 +362,11 @@ export function onShareReceived(handler) {
   const listener = (event) => {
     const detail = event?.detail;
     if (!detail) return;
-    handler({
+    const taken = handler({
       subject: sanitizeString(String(detail.subject || ''), 1024),
       text: sanitizeString(String(detail.text || ''), 65536),
     });
+    if (taken !== false) event.preventDefault();
   };
   window.addEventListener('app:share-received', listener);
   return () => window.removeEventListener('app:share-received', listener);

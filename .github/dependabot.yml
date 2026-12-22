@@ -42,7 +42,7 @@ updates:
       # patch is tied to the exact version it was made for. Any bump stops
       # the install with ERR_PNPM_PATCH_NOT_APPLIED, which fails the whole
       # update run. Bump these by hand and remake the patch with them.
-      - dependency-name: '@tiptap/core'
+      - dependency-name: 'caldav-adapter'
       - dependency-name: 'rrule'
 
   # E2E webview harness (Vitest + raw webdriverio, isolated lockfile).

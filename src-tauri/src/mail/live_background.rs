@@ -198,3 +198,41 @@ fn a_watch_says_what_arrives_while_it_is_parked_and_stops_when_told() {
     background::stop(77);
     assert_eq!(watching.join().unwrap(), "{}");
 }
+
+#[test]
+#[ignore = "needs the test mail server: pnpm test:mail-engine"]
+fn mail_found_before_a_check_was_cut_short_is_announced_by_the_next() {
+    let config = run(async {
+        control("POST", "/v1/reset", "{}").await;
+        accounts(PASSWORD, "sender").await
+    });
+    let state = checked(&config, "")["state"].to_string();
+    run(arrives(
+        "From: Zoe <zoe@example.com>\r\nSubject: Hello\r\nMessage-ID: <bg.5@example.com>\r\n\r\nHi.\r\n",
+        &[],
+    ));
+
+    // A second account, on a server that takes the connection and says
+    // nothing: the first inbox is read long before the check is over.
+    let silent = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let silent_port = silent.local_addr().unwrap().port();
+    super::super::local_hosts::approve_for_tests("127.0.0.1", silent_port);
+    let mut both: Value = serde_json::from_str(&config).unwrap();
+    let mut slow = both["accounts"][0].clone();
+    slow["email"] = "slow@example.org".into();
+    slow["imap"]["port"] = silent_port.into();
+    both["accounts"].as_array_mut().unwrap().push(slow);
+    let both = both.to_string();
+
+    let (cut_config, cut_state) = (both, state.clone());
+    let cut =
+        std::thread::spawn(move || background::check_json(&cut_config, &cut_state, "", 20, 78));
+    std::thread::sleep(Duration::from_secs(3));
+    background::stop(78);
+    let cut: Value = serde_json::from_str(&cut.join().unwrap()).unwrap();
+    assert_eq!(cut["mail"], serde_json::json!([]));
+    assert_eq!(cut["looked"], 0);
+
+    let next = checked(&config, &cut["state"].to_string());
+    assert_eq!(next["mail"][0]["title"], "Zoe", "{next}");
+}

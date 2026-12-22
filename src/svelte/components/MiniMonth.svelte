@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { buildMonthGrid, isSameDay, toDateKey } from '../../utils/mini-month';
@@ -37,10 +38,13 @@
     shown = new Date(selected.getFullYear(), selected.getMonth(), 1);
   });
 
-  const today = $derived.by(() => {
+  // The calendar stays open overnight, so the day is looked up again.
+  let today = $state(new Date());
+  const clock = setInterval(() => {
     const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  });
+    if (!isSameDay(now, today)) today = now;
+  }, 30_000);
+  onDestroy(() => clearInterval(clock));
 
   const weeks = $derived(buildMonthGrid(shown, firstDayOfWeek));
 

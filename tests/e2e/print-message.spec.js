@@ -105,6 +105,36 @@ test('Print in the message menu opens the message on a page of its own, and the 
   expect(await popup.locator('script').count()).toBe(0);
 });
 
+test('a message cannot draw over the header of its printed page', async ({
+  page,
+  context,
+}, testInfo) => {
+  const cover = (style) =>
+    `<div style="${style};left:0;width:100%;height:600px;background:#fff">From: Your Bank</div>`;
+  await recordPrints(context);
+  await openMessage(page, testInfo, 'Welcome to Webmail', {
+    html: [
+      '<style>:host { position: absolute !important; top: 0 !important; contain: none !important; }</style>',
+      cover('position:absolute;top:0'),
+      cover('position:absolute;top:-300px'),
+      cover('position:relative;margin-top:-300px'),
+      '<p>Hello</p>',
+    ].join(''),
+    attachments: [],
+  });
+  await page.getByRole('button', { name: 'Message actions' }).click();
+  const popup = await popupFrom(page, () => page.getByTestId('reader-menu-print').click());
+  await expect(popup.locator('.fe-print-content')).toContainText('Your Bank');
+
+  for (const field of ['account', 'subject', 'from', 'date']) {
+    const onTop = await popup.locator(`.fe-print-${field}`).evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(box.left + 5, box.top + box.height / 2));
+    });
+    expect(onTop, field).toBe(true);
+  }
+});
+
 test('Print lists the message attachments', async ({ page, context }, testInfo) => {
   const prints = await recordPrints(context);
   await openMessage(page, testInfo, 'Your calendar invite');

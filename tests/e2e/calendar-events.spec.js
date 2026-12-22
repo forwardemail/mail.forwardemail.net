@@ -1,10 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { mockApi } from './mockApi.js';
-import {
-  setupAuthenticatedSession,
-  waitForSuccessToast,
-  openNewEventModal,
-} from '../fixtures/calendar-helpers.js';
+import { setupAuthenticatedSession, openNewEventModal } from '../fixtures/calendar-helpers.js';
 
 test.describe('Event Creation', () => {
   test.beforeEach(async ({ page }) => {
@@ -85,10 +81,10 @@ test.describe('Event Creation', () => {
     const modal = await openNewEventModal(page);
     await modal.getByLabel('Title').fill('Test Event');
 
-    // Accept the "Discard changes?" confirm dialog that appears when cancelling a dirty form
-    page.on('dialog', (dialog) => dialog.accept());
-
     await modal.locator('button:has-text("Cancel")').click();
+
+    // A dirty form asks "Discard changes?" first
+    await page.getByTestId('confirm-remove-yes').click();
 
     // Wait for the dialog to close
     await page.waitForSelector('div[role="dialog"]', { state: 'hidden', timeout: 5000 });
@@ -100,90 +96,6 @@ test.describe('Event Creation', () => {
 
     const modal = page.getByRole('dialog');
     await expect(modal).not.toBeVisible();
-  });
-});
-
-test.describe('Event Editing', () => {
-  test.beforeEach(async ({ page }) => {
-    await mockApi(page);
-    await setupAuthenticatedSession(page);
-    await page.goto('/calendar');
-    await page.waitForSelector('.sx-svelte-calendar-wrapper', { timeout: 10000 });
-  });
-
-  test.skip('should open edit modal when clicking existing event', async ({ page }) => {
-    // Skipping: Depends on pre-rendered events
-    await page.waitForTimeout(1000);
-
-    const eventElement = page.locator('[class*="sx__"]').filter({ hasText: 'Morning Standup' });
-    await eventElement.first().click();
-
-    const modal = page.getByRole('dialog');
-    await expect(modal).toBeVisible();
-    await expect(modal.getByRole('heading', { name: 'Edit event' })).toBeVisible();
-  });
-
-  test.skip('should update event details', async ({ page }) => {
-    // Skipping: Depends on pre-rendered events
-    await page.waitForTimeout(1000);
-    await page.locator('[class*="sx__"]').filter({ hasText: 'Morning Standup' }).first().click();
-
-    const modal = page.getByRole('dialog');
-
-    await modal.getByLabel('Title').fill('Updated Standup');
-    await modal.getByLabel('Description').fill('Updated description');
-
-    await modal.locator('button:has-text("Update")').click();
-
-    await waitForSuccessToast(page, /updated/i);
-    await expect(modal).not.toBeVisible();
-  });
-
-  test.skip('should export event as ICS', async ({ page }) => {
-    // Skipping: Depends on pre-rendered events
-    await page.waitForTimeout(1000);
-    await page.locator('[class*="sx__"]').filter({ hasText: 'Morning Standup' }).first().click();
-
-    const downloadPromise = page.waitForEvent('download');
-
-    await page.click('button[aria-label="Event actions"]');
-    await page.click('button:has-text("Export as .ics")');
-
-    const download = await downloadPromise;
-    expect(download.suggestedFilename()).toMatch(/\.ics$/);
-
-    await waitForSuccessToast(page, /exported/i);
-  });
-
-  test.skip('should delete event with confirmation', async ({ page }) => {
-    // Skipping: Depends on pre-rendered events
-    await page.waitForTimeout(1000);
-    await page.locator('[class*="sx__"]').filter({ hasText: 'Morning Standup' }).first().click();
-
-    await page.click('button[aria-label="Event actions"]');
-    await page.click('button:has-text("Delete")');
-
-    const confirmModal = page.getByRole('dialog');
-    await expect(confirmModal).toBeVisible();
-    await expect(confirmModal.locator('text=permanently removed')).toBeVisible();
-
-    await confirmModal.locator('button:has-text("Delete")').click();
-
-    await waitForSuccessToast(page, /deleted/i);
-  });
-
-  test.skip('should cancel deletion', async ({ page }) => {
-    // Skipping: Depends on pre-rendered events
-    await page.waitForTimeout(1000);
-    await page.locator('[class*="sx__"]').filter({ hasText: 'Morning Standup' }).first().click();
-
-    await page.click('button[aria-label="Event actions"]');
-    await page.click('button:has-text("Delete")');
-
-    await page.click('button:has-text("Cancel")');
-
-    const confirmModal = page.getByRole('dialog');
-    await expect(confirmModal).not.toBeVisible();
   });
 });
 

@@ -663,10 +663,11 @@ const dropSessionLease = (email) => {
  * Orphaned account data is scheduled for cleanup.
  */
 export async function reconcileOrphanedAccountData() {
-  // While the vault is locked the account list decrypts to nothing, so every
-  // account except the active one would look orphaned and have its whole
-  // cached mailbox deleted. Wait until the list can actually be read.
-  if (isVaultLocked()) {
+  // While the vault is locked, or the device key has not loaded, the account
+  // list reads as empty, so every account except the active one would look
+  // orphaned and have its whole cached mailbox deleted, unsent mail included.
+  // Wait until the list can actually be read.
+  if (isVaultLocked() || !Accounts.isReadable()) {
     return { orphans: [], cleaned: [], remaining: [] };
   }
 
@@ -927,9 +928,17 @@ export const Accounts = {
       // belong to an account on a custom server. Signing in again on the same
       // server keeps them; signing in with a Forward Email password drops them.
       if (accountData.kind === 'imap') {
+        const kept = (field) =>
+          credentials[field] || (existingIndex >= 0 ? accounts[existingIndex][field] : null);
+        // Their own provider sign-in goes with them. A new sign-in on the
+        // provider's page covers mail, calendar and contacts, and replaces it.
+        const davOAuth = accountData.oauth ? null : kept('davOAuth');
+        if (davOAuth) accountData.davOAuth = davOAuth;
         for (const field of ['caldav', 'carddav', 'dav']) {
-          const value =
-            credentials[field] || (existingIndex >= 0 ? accounts[existingIndex][field] : null);
+          const value = kept(field);
+          // A server that takes a provider's token is no use without one, and
+          // leaving it here would keep the setup from connecting it again.
+          if (value?.auth === 'bearer' && !accountData.oauth && !davOAuth) continue;
           if (value) accountData[field] = value;
         }
       }
@@ -1083,7 +1092,9 @@ export const Accounts = {
           } else {
             if (hasLocalStorage) localStorage.removeItem(ACTIVE_ACCOUNT_KEY);
             if (hasSessionStorage) sessionStorage.removeItem(ACTIVE_ACCOUNT_KEY);
-            Local.clear();
+            // A sealed list that cannot be read may name other accounts,
+            // whose settings and keys are not this one's to clear.
+            if (this.isReadable()) Local.clear();
             Session.clear();
           }
         }
@@ -1136,11 +1147,12 @@ export const Accounts = {
    */
   init() {
     try {
-      // While the vault is locked the accounts list is unreadable; a
-      // migration pass here would see "no accounts" and rebuild the list
-      // from (also unreadable) credentials. Skip; bootstrap re-runs flows
+      // While the vault is locked, or the device key has not loaded, the
+      // accounts list is unreadable; a migration pass here would see "no
+      // accounts", drop the stored credentials as nobody's, or rebuild the
+      // list from (also unreadable) ones. Skip; bootstrap re-runs flows
       // after unlock.
-      if (isVaultLocked()) return true;
+      if (isVaultLocked() || !this.isReadable()) return true;
 
       // Older builds wrote session-only credentials to localStorage as well.
       // Anything there that no persistent account owns, written by a sign-in

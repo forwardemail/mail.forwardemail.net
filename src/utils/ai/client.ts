@@ -63,6 +63,8 @@ export interface AiResult {
   toolCalls: AiToolCall[];
   /** The parts of an Anthropic answer, to send back with tool results. */
   raw?: unknown[];
+  /** The answer stopped at the length limit, so its end is missing. */
+  cutOff?: boolean;
 }
 
 export type AiErrorCode =
@@ -120,6 +122,8 @@ export interface AiRequestOptions {
   tools?: AiTool[];
   /** 'none' keeps the tools in the request but asks for an answer without them. */
   toolChoice?: 'none';
+  /** Refuse a request that is too long for the model instead of cutting it. */
+  whole?: boolean;
   /** How long the provider may stay silent before the request is given up. */
   timeoutMs?: number;
   /** Extra attempts after a rate limit or a busy server, before any output. */
@@ -246,16 +250,12 @@ export function errorFromResponse(status: number, body: string, endpoint: AiEndp
   if (status === 501) {
     return new AiError(
       'bad_request',
-      `${host} does not offer chat completions with its current setup (501).${said}`,
+      aiText('errors.noChat', { host, status, detail: said }),
       status,
     );
   }
   if (status >= 500) {
-    return new AiError(
-      'server',
-      `${host} had a problem of its own (${status}). Try again shortly.${said}`,
-      status,
-    );
+    return new AiError('server', `${aiText('errors.server', { host, status })}${said}`, status);
   }
   return new AiError(
     'bad_request',
@@ -700,11 +700,15 @@ export async function chat(
   const budget = await requestChars(endpoint, options);
   if (options.signal?.aborted) throw new AiError('aborted', aiText('errors.cancelled'));
   if (budget) {
-    messages = fitRequest(
+    const fitted = fitRequest(
       messages,
       budget,
       options.tools?.length ? JSON.stringify(options.tools).length : 0,
     );
+    if (options.whole && fitted !== messages) {
+      throw new AiError('context_length', aiText('errors.tooLong'));
+    }
+    messages = fitted;
   }
 
   const sdk = await import('./sdk');
@@ -866,10 +870,7 @@ export async function chat(
   }
   if (cutOff && !text.trim() && !toolCalls.length) {
     // A model that thinks first can spend the whole limit before it writes.
-    throw new AiError(
-      'empty',
-      'The model reached the limit on its answer before writing anything. Raise "Longest answer" in Settings > AI Assistant, or leave it empty.',
-    );
+    throw new AiError('empty', aiText('errors.limitBeforeText'));
   }
   if (looksLikeGibberish(text)) {
     // Not an answer: shown as one, it reads as the app being broken.
@@ -890,7 +891,7 @@ export async function chat(
       raw = undefined;
     }
   }
-  return { text, toolCalls, ...(raw?.length ? { raw } : {}) };
+  return { text, toolCalls, ...(raw?.length ? { raw } : {}), ...(cutOff ? { cutOff } : {}) };
 }
 
 /** The names of the models the endpoint offers, sorted. */

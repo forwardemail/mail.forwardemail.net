@@ -1,5 +1,10 @@
-import { describe, it, expect } from 'vitest';
-import { formatFriendlyDate, formatReaderDate, toDate } from '../../src/utils/date';
+import { afterEach, describe, it, expect } from 'vitest';
+import {
+  formatCompactDate,
+  formatFriendlyDate,
+  formatReaderDate,
+  toDate,
+} from '../../src/utils/date';
 
 describe('toDate', () => {
   // 2000-08-02T03:12:24Z. In milliseconds this is below 1e12, which is
@@ -48,5 +53,34 @@ describe('formatFriendlyDate', () => {
 
   it('returns raw string for unparseable string input', () => {
     expect(formatFriendlyDate('not-a-date')).toBe('not-a-date');
+  });
+});
+
+describe('the day after the clocks go forward', () => {
+  const zone = process.env.TZ;
+  afterEach(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+
+  it('shows mail of that shorter day as yesterday, not today', () => {
+    process.env.TZ = 'America/Chicago';
+    const sent = new Date('2026-03-08T16:59:00-05:00');
+    const now = new Date('2026-03-09T09:00:00-05:00');
+    expect(formatCompactDate(sent, now)).toBe('Mar 8');
+    expect(formatFriendlyDate(sent, now)).toMatch(/^Yesterday /);
+  });
+});
+
+describe('the interface in another language', () => {
+  it('says yesterday in it', async () => {
+    const { i18n } = await import('../../src/utils/i18n');
+    await i18n.setLocale('de');
+    try {
+      const now = new Date(2026, 5, 10, 12);
+      expect(formatFriendlyDate(new Date(2026, 5, 9, 12), now)).toMatch(/^Gestern /);
+    } finally {
+      await i18n.setLocale('en');
+    }
   });
 });

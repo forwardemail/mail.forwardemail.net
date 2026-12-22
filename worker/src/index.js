@@ -28,7 +28,7 @@ const isFileRequest = (path) => {
 // Determine cache control header based on path
 const getCacheControl = (path) => {
   // HTML / SPA routes - never cache
-  if (path === '/' || path === '/index.html') {
+  if (path === '/index.html' || (isSpaRoute(path) && !isFileRequest(path))) {
     return 'no-cache, no-store, must-revalidate';
   }
 

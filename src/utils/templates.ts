@@ -49,11 +49,14 @@ export const cleanBlankName = (value: unknown): string =>
 
 export const blankToken = (name: string): string => `${BLANK_OPEN}${name}${BLANK_CLOSE}`;
 
-/** The blanks left for the user in a text, in order, each name once. */
+/**
+ * The blanks left in a text, in order, each name once. One of the app's own
+ * that is still there was not filled in, so it counts too.
+ */
 export function blankNames(text: string): string[] {
   const names = [...String(text || '').matchAll(blankPattern())]
     .map((match) => match[1].trim())
-    .filter((name) => name && !name.startsWith('@'));
+    .filter(Boolean);
   return [...new Set(names)];
 }
 

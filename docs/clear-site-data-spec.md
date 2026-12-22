@@ -21,16 +21,18 @@ This forces every client running a version below `0.0.2` to clear everything and
 
 **How to revert:** Set `clear_below` back to `null` and deploy. Clients that already cleared are unaffected (they're on the new version). Clients that haven't loaded yet won't clear.
 
+**Before you use it:** every affected user is signed out of every account. PGP private keys saved in the browser, templates, unsent mail in the outbox and drafts that never reached the server exist nowhere else, and are deleted for good. Nothing asks the user first.
+
 **What gets cleared:**
 
-| Target         | What's wiped                                        |
-| -------------- | --------------------------------------------------- |
-| IndexedDB      | All databases (message cache, search index, drafts) |
-| SW caches      | All Workbox precache + runtime caches               |
-| Service worker | Unregistered (fresh SW installs on reload)          |
-| localStorage   | Cleared (settings, preferences)                     |
-| sessionStorage | Cleared (tab-scoped state)                          |
-| Cookies        | **Not touched** (auth sessions preserved)           |
+| Target         | What's wiped                                                                                         |
+| -------------- | ---------------------------------------------------------------------------------------------------- |
+| IndexedDB      | All databases (message cache, search index, local drafts, outbox, queued changes)                    |
+| SW caches      | All Workbox precache + runtime caches                                                                |
+| Service worker | Unregistered (fresh SW installs on reload)                                                           |
+| localStorage   | Cleared (sign-ins of every account, PGP private keys and passphrases, templates, App Lock, settings) |
+| sessionStorage | Cleared (this tab's sign-in and state)                                                               |
+| Cookies        | Not touched. The app keeps no sign-in in cookies, so this preserves nothing                          |
 
 **CI safety net:** On every PR, CI checks if changed files match patterns in `.clear-site-data.json`. If they do, it posts a warning comment reminding you to consider updating the manifest.
 
@@ -141,7 +143,7 @@ When automation underfires (refactors, renames, generated files that don't match
 2. Edit `public/clear-manifest.json`:
    ```json
    {
-     "_docs": "Kill switch for bad releases. Set clear_below to a semver version to force all older clients to wipe local data and reload. Set to null to disable. See docs/clear-site-data-spec.md",
+     "_docs": "Kill switch for bad releases. Set clear_below to a semver version to force all older clients to wipe local data and reload. This signs out every account and permanently deletes PGP private keys, templates, and unsent mail kept on the device. Set to null to disable. See docs/clear-site-data-spec.md",
      "version": "0.0.2",
      "clear_below": "0.0.2"
    }
@@ -191,7 +193,7 @@ If you don't see this, check:
 
 **T1. False positive: accidental mass data wipe**
 
-Innocent refactor touches a trigger file, someone bumps `clear_below` without understanding impact. **Impact:** users lose offline data, drafts, cached settings. **Mitigations:** CI posts PR warnings when trigger files change; `clear_below` change is visible in PR diff; data re-syncs from server after clear. **Residual risk:** medium (human error), but auditable and reversible.
+Innocent refactor touches a trigger file, someone bumps `clear_below` without understanding impact. **Impact:** users are signed out and lose their PGP private keys, templates, unsent mail, local drafts and settings. **Mitigations:** CI posts PR warnings when trigger files change; `clear_below` change is visible in PR diff; mail already on the server syncs again once the user signs in. **Residual risk:** medium (human error). Auditable, but what existed only on the device cannot be recovered.
 
 **T2. False negative: missed clear, unrecoverable client**
 
@@ -203,7 +205,7 @@ Client clears, reloads, clears again. **Impact:** app unusable. **Why it can't h
 
 **T4. Malicious manifest injection**
 
-Attacker compromises R2 bucket, deploys `{ "clear_below": "999.0.0" }`. All users lose local data. **Impact:** data loss (but recoverable from server). **Mitigations:** R2 write access restricted to CI via scoped API credentials; manifest is a static JSON file, not executable; auth cookies preserved so users stay logged in. **Residual risk:** low if infra credentials are secured.
+Attacker compromises R2 bucket, deploys `{ "clear_below": "999.0.0" }`. All users are signed out and lose local data. **Impact:** permanent loss of what exists only on the device (PGP private keys, templates, unsent mail); mail on the server is safe. **Mitigations:** R2 write access restricted to CI via scoped API credentials; manifest is a static JSON file, not executable. **Residual risk:** low if infra credentials are secured.
 
 **T5. Broken SW blocks manifest fetch**
 
@@ -215,13 +217,13 @@ User has tab open, CDN serves new manifest before new JS assets. Boot check runs
 
 ### Risk Profile
 
-| Category                          | Risk                             |
-| --------------------------------- | -------------------------------- |
-| Data loss (false positive)        | Medium: auditable and reversible |
-| Availability (reload loops)       | Very low                         |
-| Security compromise               | Low                              |
-| Operational error                 | Medium: mitigated by CI warnings |
-| Recovery failure (false negative) | Much lower than status quo       |
+| Category                          | Risk                              |
+| --------------------------------- | --------------------------------- |
+| Data loss (false positive)        | Medium: auditable, not reversible |
+| Availability (reload loops)       | Very low                          |
+| Security compromise               | Low                               |
+| Operational error                 | Medium: mitigated by CI warnings  |
+| Recovery failure (false negative) | Much lower than status quo        |
 
 ---
 

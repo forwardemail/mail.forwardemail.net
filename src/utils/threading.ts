@@ -146,7 +146,7 @@ export function parseReferences(references: string | string[] | null | undefined
   if (typeof references !== 'string') return [];
 
   // References format: "<msg1@domain> <msg2@domain> <msg3@domain>"
-  const matches = references.match(/<[^>]+>/g);
+  const matches = references.match(/<[^<>]+>/g);
   if (!matches) return [];
 
   return matches.map((ref) => ref.trim());

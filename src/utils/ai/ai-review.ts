@@ -8,7 +8,8 @@
  * carried along with their edits, and if they changed the text inside it the
  * proposal is added instead of replacing anything.
  */
-import { Extension, type Editor } from '@tiptap/core';
+import { createNodeFromContent, Extension, type Editor } from '@tiptap/core';
+import type { Fragment, Mark, Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { markdownToHtml } from './format';
@@ -155,12 +156,100 @@ export function clearAiReview(editor: Editor): void {
 }
 
 /**
+ * The nodes of an answer that is one paragraph, to go into a line of text;
+ * null for any other. (TipTap types an HTML string without marks as it is,
+ * with "&amp;" for "&", so it is given nodes.)
+ */
+export function lineNodes(
+  editor: Editor,
+  html: string,
+  lead = '',
+): Fragment | ProseMirrorNode | null {
+  if (/<\/p>[^]*<p>/.test(html) || !/^<p>[^]*<\/p>$/.test(html)) return null;
+  return createNodeFromContent(`${lead}${html.slice(3, -4)}`, editor.schema, {
+    parseOptions: { preserveWhitespace: 'full' },
+  });
+}
+
+/** Where the words `text` stand between two positions. */
+function placesOf(doc: ProseMirrorNode, from: number, to: number, text: string): number[] {
+  const edge = (char: string) => (/\w/.test(char) ? '\\b' : '');
+  const words = new RegExp(
+    `${edge(text[0])}${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${edge(text.at(-1)!)}`,
+    'g',
+  );
+  const places: number[] = [];
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return;
+    // (a paragraph can begin before the range or end after it)
+    const start = Math.max(from, pos + 1);
+    const end = Math.min(to, pos + 1 + node.content.size);
+    // One character for each position, so an index is a distance
+    const line = node.textBetween(start - pos - 1, end - pos - 1, null, '\n');
+    for (const found of line.matchAll(words)) places.push(start + found.index);
+  });
+  return places;
+}
+
+interface KeptLink {
+  text: string;
+  mark: Mark;
+  from: number;
+  to: number;
+  /** How many times the same words stand in the range before the link. */
+  before: number;
+}
+
+/** What a range holds that the model is not shown: its pictures and link addresses. */
+function unseenIn(state: EditorState, from: number, to: number) {
+  const pictures: ProseMirrorNode[] = [];
+  const runs: { mark: Mark; from: number; to: number }[] = [];
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    if (node.type.name === 'image') pictures.push(node);
+    const mark = node.isText && node.marks.find((m) => m.type.name === 'link');
+    if (!mark) return;
+    const last = runs.at(-1);
+    const end = Math.min(to, pos + node.nodeSize);
+    // (a link with a bold word in it is several nodes)
+    if (last?.to === pos && last.mark.eq(mark)) last.to = end;
+    else runs.push({ mark, from: Math.max(from, pos), to: end });
+  });
+  const links = runs.flatMap((run): KeptLink[] => {
+    const words = state.doc.textBetween(run.from, run.to);
+    const text = words.trim();
+    if (!text) return [];
+    const at = run.from + words.indexOf(text);
+    const before = placesOf(state.doc, from, to, text).filter((place) => place < at).length;
+    return [{ ...run, text, before }];
+  });
+  return { pictures, links };
+}
+
+/** Link the same use of the link's words in the new text, or the last one there is. */
+function relink(tr: Transaction, from: number, to: number, link: KeptLink): boolean {
+  const { text, mark, before } = link;
+  const places = placesOf(tr.doc, from, to, text);
+  const free = places.filter(
+    (place) => !tr.doc.rangeHasMark(place, place + text.length, mark.type),
+  );
+  const at = free.includes(places[before]) ? places[before] : free.at(-1);
+  if (at === undefined) return false;
+  tr.addMark(at, at + text.length, mark);
+  return true;
+}
+
+/**
  * Keep the proposal: one transaction that replaces the range (or inserts at
  * it) and closes the review. When the user changed the text inside the range
  * after the review started, nothing of theirs is removed: the proposal goes
- * in under the paragraph they changed instead.
+ * in under the paragraph they changed instead. Pictures in the replaced range
+ * stay, after the new text, and so do links whose words are still in it;
+ * 'unlinked' says that a link's address was lost.
  */
-export function acceptAiReview(editor: Editor, text: string): 'replaced' | 'inserted' | null {
+export function acceptAiReview(
+  editor: Editor,
+  text: string,
+): 'replaced' | 'unlinked' | 'inserted' | null {
   const review = getAiReview(editor);
   if (!review) return null;
   const html = markdownToHtml(text);
@@ -170,7 +259,6 @@ export function acceptAiReview(editor: Editor, text: string): 'replaced' | 'inse
   }
   const { state } = editor;
   const intact = textOf(state, review.from, review.to) === review.original;
-  const single = !/<\/p>[^]*<p>/.test(html) && /^<p>[^]*<\/p>$/.test(html);
   let range: { from: number; to: number };
   let replaced = false;
   if (intact) {
@@ -182,8 +270,10 @@ export function acceptAiReview(editor: Editor, text: string): 'replaced' | 'inse
     const after = $to.depth > 0 ? $to.after(1) : review.to;
     range = { from: after, to: after };
   }
+  const { pictures, links } = unseenIn(state, range.from, range.to);
+  let unlinked = false;
   const inline = reviewRangeIsInline(state, range.from, range.to);
-  const content = inline && single ? html.slice(3, -4) : html;
+  const line = inline ? lineNodes(editor, html) : null;
   // A block proposal with something under it keeps a blank line between them.
   const gap =
     !inline && range.to < state.doc.content.size && state.doc.resolve(range.to).depth === 0;
@@ -192,9 +282,28 @@ export function acceptAiReview(editor: Editor, text: string): 'replaced' | 'inse
     .focus()
     .command(({ tr }) => {
       tr.setMeta(aiReviewKey, { clear: true });
+      if (pictures.length) tr.insert(range.to, pictures);
       return true;
     })
-    .insertContentAt(range, gap ? `${content}<p></p>` : content)
+    .insertContentAt(range, line ?? (gap ? `${html}<p></p>` : html))
+    .command(({ tr }) => {
+      if (!links.length) return true;
+      const end = tr.mapping.map(range.to);
+      // Text put in where a link stood takes the link over, all of it
+      tr.removeMark(range.from, end, links[0].mark.type);
+      if (textOf(state, range.from, range.to) === links[0].text) {
+        tr.addMark(range.from, end, links[0].mark);
+        return true;
+      }
+      for (const link of links) {
+        // (an address written out in the text is not lost unseen)
+        if (!relink(tr, range.from, end, link) && !link.mark.attrs.href?.includes(link.text)) {
+          unlinked = true;
+        }
+      }
+      return true;
+    })
     .run();
-  return replaced ? 'replaced' : 'inserted';
+  if (!replaced) return 'inserted';
+  return unlinked ? 'unlinked' : 'replaced';
 }

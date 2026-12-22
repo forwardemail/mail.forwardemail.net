@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 val mainScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
@@ -72,7 +73,7 @@ class PushNotificationPlugin(private val activity: Activity) : Plugin(activity) 
     fun handleNewToken(token: String) {
         val data = JSObject()
         data.put("token", token)
-        trigger("token-received", data)
+        activity.runOnUiThread { trigger("token-received", data) }
     }
 
     fun handleMessage(message: RemoteMessage) {
@@ -83,7 +84,8 @@ class PushNotificationPlugin(private val activity: Activity) : Plugin(activity) 
             notification.put("body", it.body)
             data.put("notification", notification)
         }
-        data.put("data", message.data)
-        trigger("notification-received", data)
+        // JSONObject writes a plain Map as its toString(), not as an object.
+        data.put("data", JSONObject(message.data as Map<*, *>))
+        activity.runOnUiThread { trigger("notification-received", data) }
     }
 } 

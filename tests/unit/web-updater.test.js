@@ -298,6 +298,14 @@ describe('running version detection', () => {
     expect(result).toMatchObject({ upToDate: false, currentVersion: '1.0.0' });
     expect(updateCallback).toHaveBeenCalledTimes(1);
   });
+
+  it('a manual check that could not reach the release list fails, not "up to date"', async () => {
+    await load('1.0.0');
+    globalThis.fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(updater.checkNow()).rejects.toThrow();
+    globalThis.fetch.mockResolvedValue({ ok: false, status: 403 });
+    await expect(updater.checkNow()).rejects.toThrow();
+  });
 });
 
 // ── waitForServiceWorkerUpdate ────────────────────────────────────────────

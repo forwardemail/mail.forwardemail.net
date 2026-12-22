@@ -22,7 +22,7 @@ The desktop app is a **Tauri 2** shell wrapping the same Svelte 5 frontend used 
 
 - **No Service Worker**: WRY's custom scheme (`tauri://`) doesn't support SW registration. The `sync-shim.js` + `sync-core.js` modules replace the SW mutation queue.
 - **CSP**: The web app's `<meta>` CSP tag is stripped; CSP is governed by `src-tauri/tauri.conf.json` → `app.security.csp`.
-- **Isolation pattern**: Tauri's [isolation pattern](https://v2.tauri.app/concept/inter-process-communication/isolation/) is enabled (`src-tauri/isolation/`), adding a security boundary between the webview and IPC.
+- **IPC pattern**: The app runs Tauri's default pattern; the isolation pattern is not enabled. [SECURITY.md](./SECURITY.md) lists what limits a script in the webview.
 
 ## Platform Detection
 

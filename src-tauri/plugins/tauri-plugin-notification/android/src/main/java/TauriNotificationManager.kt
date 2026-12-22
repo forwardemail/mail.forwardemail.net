@@ -442,6 +442,9 @@ class TauriNotificationManager(
       resId = AssetUtils.getResourceID(context, smallIconConfigResourceName, "drawable")
     }
     if (resId == AssetUtils.RESOURCE_ID_ZERO_VALUE) {
+      resId = AssetUtils.getResourceID(context, "ic_notification", "drawable")
+    }
+    if (resId == AssetUtils.RESOURCE_ID_ZERO_VALUE) {
       resId = android.R.drawable.ic_dialog_info
     }
     defaultSmallIconID = resId

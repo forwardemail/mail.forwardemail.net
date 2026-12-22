@@ -116,6 +116,40 @@ describe('the Servers list', () => {
     expect(status('contacts')).toBe('Not set up');
   });
 
+  it('does not try the password on an outgoing server of another provider', async () => {
+    // The domain receives through Forward Email; the mailbox is elsewhere.
+    engine = (cmd) =>
+      cmd === 'mail_autoconfig'
+        ? {
+            source: 'mx',
+            imap: { host: 'imap.forwardemail.net', port: 993, security: 'tls' },
+            smtp: { host: 'smtp.forwardemail.net', port: 465, security: 'tls' },
+          }
+        : null;
+    await show();
+    buttonIn(document.body, 'Look up servers').click();
+    await settle();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Nothing is published'));
+    expect(calls.map((c) => c.cmd)).toContain('mail_autoconfig');
+    expect(calls.filter((c) => c.cmd === 'smtp_test')).toEqual([]);
+    expect(h.accounts[0].smtp).toBeUndefined();
+  });
+
+  it('still sets up sending from the settings of the server the account is on', async () => {
+    engine = (cmd) =>
+      cmd === 'mail_autoconfig'
+        ? {
+            source: 'dns',
+            imap: { host: 'mail.smallshop.example', port: 993, security: 'tls' },
+            smtp: { host: 'smtp.smallshop.example', port: 465, security: 'tls' },
+          }
+        : null;
+    await show();
+    buttonIn(document.body, 'Look up servers').click();
+    await vi.waitFor(() => expect(status('smtp')).toBe('Set up'));
+    expect(h.accounts[0].smtp).toMatchObject({ host: 'smtp.smallshop.example', password: 'pw' });
+  });
+
   it('sets up sending in place, and closes the form once it is saved', async () => {
     await show();
     buttonIn(row('smtp'), 'Set up').click();
@@ -360,6 +394,46 @@ describe('a Gmail account with an app password', () => {
     expect(status('calendar')).toBe('Set up');
     expect(document.querySelector('[data-testid="servers-calendar-oauth"]')).toBeNull();
     expect(toasts.join(' ')).toMatch(/Calendar and Contacts are now available/);
+  });
+
+  it('can be cancelled while the page of Google is open, and tried again', async () => {
+    const answers: Array<{ resolve: (tokens: unknown) => void; reject: (error: unknown) => void }> =
+      [];
+    engine = (cmd) => {
+      if (cmd === 'oauth_providers') return ['google'];
+      if (cmd === 'oauth_sign_in') {
+        return new Promise((resolve, reject) => answers.push({ resolve, reject }));
+      }
+      return null;
+    };
+    await showGmail();
+    const button = (id: string) =>
+      document.querySelector(`[data-testid="servers-calendar-${id}"]`) as HTMLButtonElement;
+    button('oauth').click();
+    await settle();
+    expect(button('oauth').disabled).toBe(true);
+    button('oauth-cancel').click();
+    await settle();
+    expect(button('oauth').disabled).toBe(false);
+    expect(button('oauth-cancel')).toBeNull();
+
+    // The engine ends the first when a second starts: not shown, and the
+    // second is still waited for.
+    button('oauth').click();
+    await settle();
+    expect(answers).toHaveLength(2);
+    answers[0].reject({ kind: 'cancelled', message: 'Another sign-in was started in its place' });
+    await settle();
+    expect(toasts).toEqual([]);
+    expect(button('oauth').disabled).toBe(true);
+
+    // Finished on the page after Cancel: nothing is saved.
+    button('oauth-cancel').click();
+    answers[1].resolve({ accessToken: 'at', refreshToken: 'rt', expiresIn: 3600, email: KIM });
+    await settle();
+    expect(h.accounts[0].davOAuth).toBeUndefined();
+    expect(h.accounts[0].caldav).toBeUndefined();
+    expect(toasts).toEqual([]);
   });
 
   it('is not offered in a build without Google sign-in', async () => {

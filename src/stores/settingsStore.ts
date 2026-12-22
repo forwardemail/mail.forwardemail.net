@@ -5,7 +5,7 @@ import { Local } from '../utils/storage';
 import { i18n } from '../utils/i18n';
 import { isDemoBlockedError } from '../utils/demo-mode';
 import { db, handleDatabaseError } from '../utils/db';
-import { validateLabelName } from '../utils/label-validation.ts';
+import { validateLabelKeyword, validateLabelName } from '../utils/label-validation.ts';
 import {
   SETTING_SCOPES,
   getSettingDefinition,
@@ -310,6 +310,9 @@ export const getEffectiveSettingValue = (
     return getLocalSettingValue(def, acct);
   }
   if (def.scope === SETTING_SCOPES.ACCOUNT) {
+    // remoteSettings holds the active account's values. For another account
+    // (All inboxes) only what this device keeps for it is known.
+    if (!remote && !isStillActive(acct)) return getLocalSettingValue(def, acct);
     const remoteValue = getRemoteSettingValue(def, remote);
     if (def.localFallbackOnDefault && def.localKey) {
       const localValue = getLocalSettingValue(def, acct);
@@ -908,24 +911,30 @@ export async function fetchLabelsWithSource(
   includeHidden = false,
   { force = false } = {},
 ): Promise<{ labels: Label[]; authoritative: boolean }> {
-  const account = Local.get('email') || 'default';
+  // Like fetchSettings: the list belongs to the account active now, even if
+  // the user switches before the answer.
+  const account = activeSettingsAccount();
+  let labels: Label[] = [];
+  const show = (list: Label[]) => {
+    labels = list;
+    if (isStillActive(account)) settingsLabels.set(list);
+  };
+  const shown = () => (isStillActive(account) ? get(settingsLabels) : labels);
 
   try {
     // Load cached labels first
     const cached = await loadCachedLabels(account);
-    if (cached.length) {
-      settingsLabels.set(cached);
-    }
+    if (cached.length) show(cached);
 
     // A custom IMAP server keeps no label list, so the one on this device is
     // the list, empty or not.
     if (!capabilitiesFor(account).settingsSync) {
-      settingsLabels.set(includeHidden ? cached : cached.filter((l) => !l.hidden));
-      return { labels: get(settingsLabels), authoritative: true };
+      show(includeHidden ? cached : cached.filter((l) => !l.hidden));
+      return { labels, authoritative: true };
     }
 
     // Fetch account data which includes settings.labels
-    const response = await fetchAccountData({ force });
+    const response = await fetchAccountData(account === 'default' ? { force } : { force, account });
     const responseObj = (response || {}) as AccountResponse;
 
     // Discriminator for the auth path: alias-auth returns a serialized
@@ -941,20 +950,16 @@ export async function fetchLabelsWithSource(
       warn(
         '[settingsStore] Account response missing `settings` (likely api_key auth) — keeping cached labels intact.',
       );
-      return { labels: get(settingsLabels), authoritative: false };
+      return { labels: shown(), authoritative: false };
     }
 
     const settingsData = extractSettingsFromAccount(responseObj);
     const labelArray = Array.isArray(settingsData.labels) ? settingsData.labels : [];
-    let labels = labelArray;
     // Filter hidden labels client-side if requested
-    if (!includeHidden) {
-      labels = labels.filter((l) => !l.hidden);
-    }
-    settingsLabels.set(labels);
+    show(includeHidden ? labelArray : labelArray.filter((l) => !l.hidden));
     await cacheLabels(account, labelArray); // Cache all labels
 
-    return { labels: get(settingsLabels), authoritative: true };
+    return { labels, authoritative: true };
   } catch (err) {
     // Suppress warning for expected no-credentials case (login page)
     const errMsg = err instanceof Error ? err.message : '';
@@ -962,7 +967,7 @@ export async function fetchLabelsWithSource(
       warn('[settingsStore] Failed to fetch labels:', err);
     }
     // Keep using cached labels
-    return { labels: get(settingsLabels), authoritative: false };
+    return { labels: shown(), authoritative: false };
   }
 }
 
@@ -975,7 +980,7 @@ export async function createLabel(label: LabelCreateInput): Promise<LabelResult>
   // The keyword is the IMAP flag stored on messages. The server and
   // Thunderbird both lowercase it, so only the display name keeps its casing.
   const keyword = canonicalizeLabelKeyword(label?.keyword || name);
-  const keywordCheck = validateLabelName(keyword);
+  const keywordCheck = validateLabelKeyword(keyword);
   if (!keywordCheck.ok) {
     return { success: false, error: keywordCheck.error, status: 400 };
   }
@@ -987,9 +992,10 @@ export async function createLabel(label: LabelCreateInput): Promise<LabelResult>
   // Snapshot pre-mutation state so we can revert deterministically on
   // failure (don't depend on fetchLabels for revert — it may itself fail
   // and leave the optimistic value visible).
-  const previousLabels = get(settingsLabels) || [];
+  let previousLabels = get(settingsLabels) || [];
 
   try {
+    previousLabels = await readLabelList(account);
     // Check if label with same keyword already exists
     if (previousLabels.some((l) => canonicalizeLabelKeyword(l.keyword) === keyword)) {
       return {
@@ -1010,12 +1016,14 @@ export async function createLabel(label: LabelCreateInput): Promise<LabelResult>
     const updatedLabels = [...previousLabels, newLabel];
 
     // Optimistic update
-    settingsLabels.set(updatedLabels);
+    showLabels(account, updatedLabels);
 
     await saveLabelList(account, updatedLabels, i18n.t('ui.messages.demo.actions.LabelsCreate'));
 
     // Keep remoteSettings.labels in sync for consumers that rely on it
-    remoteSettings.update((current) => ({ ...current, labels: updatedLabels }));
+    if (isStillActive(account)) {
+      remoteSettings.update((current) => ({ ...current, labels: updatedLabels }));
+    }
 
     // Update cache
     await cacheLabels(account, updatedLabels);
@@ -1024,7 +1032,7 @@ export async function createLabel(label: LabelCreateInput): Promise<LabelResult>
   } catch (err: unknown) {
     warn('[settingsStore] Failed to create label:', err);
     // Revert optimistic update to pre-mutation state.
-    settingsLabels.set(previousLabels);
+    showLabels(account, previousLabels);
     if (isDemoBlockedError(err)) return { success: false, blocked: true };
     const status = (err as { status?: number })?.status;
     dispatchLabelToast(labelErrorText('actionCreate', err));
@@ -1048,18 +1056,44 @@ async function saveLabelList(account: string, labels: Label[], demoAction: strin
   await Remote.request(
     'AccountUpdate',
     { settings: { label_settings: labelsArrayToMap(labels) } },
-    { method: 'PUT', demoAction },
+    { ...authFor(account), method: 'PUT', demoAction },
   );
 }
+
+/**
+ * The account's label list as the server has it now, hidden labels included.
+ * Every change sends the whole list back, so one built from an old or partial
+ * copy would delete the labels missing from it. Rejects when the server cannot
+ * be asked: then nothing is changed.
+ */
+async function readLabelList(account: string): Promise<Label[]> {
+  const known = get(settingsLabels) || [];
+  if (!capabilitiesFor(account).settingsSync) return known;
+  const response = (await Remote.request('Account', {}, authFor(account))) as AccountResponse;
+  // (an api_key session's answer carries no settings, see fetchLabelsWithSource)
+  if (!response?.settings || typeof response.settings !== 'object') return known;
+  return extractSettingsFromAccount(response).labels || [];
+}
+
+/** Binds a request to one account, so it keeps it across a switch. */
+const authFor = (account: string): { authHeader?: string } => {
+  const authHeader = getAuthHeaderForAccount(account);
+  return authHeader ? { authHeader } : {};
+};
+
+const showLabels = (account: string, labels: Label[]): void => {
+  if (isStillActive(account)) settingsLabels.set(labels);
+};
 
 /**
  * Update an existing label via PUT /v1/account
  */
 export async function updateLabel(keyword: string, updates: Partial<Label>): Promise<LabelResult> {
   const account = Local.get('email') || 'default';
-  const previousLabels = get(settingsLabels) || [];
+  let previousLabels = get(settingsLabels) || [];
 
   try {
+    previousLabels = await readLabelList(account);
     const target = canonicalizeLabelKeyword(keyword);
     const labelIndex = previousLabels.findIndex(
       (l) => canonicalizeLabelKeyword(l.keyword) === target,
@@ -1094,11 +1128,13 @@ export async function updateLabel(keyword: string, updates: Partial<Label>): Pro
     );
 
     // Optimistic update
-    settingsLabels.set(updatedLabels);
+    showLabels(account, updatedLabels);
 
     await saveLabelList(account, updatedLabels, i18n.t('ui.messages.demo.actions.LabelsUpdate'));
 
-    remoteSettings.update((current) => ({ ...current, labels: updatedLabels }));
+    if (isStillActive(account)) {
+      remoteSettings.update((current) => ({ ...current, labels: updatedLabels }));
+    }
 
     // Update cache
     await cacheLabels(account, updatedLabels);
@@ -1107,7 +1143,7 @@ export async function updateLabel(keyword: string, updates: Partial<Label>): Pro
   } catch (err: unknown) {
     warn('[settingsStore] Failed to update label:', err);
     // Revert optimistic update.
-    settingsLabels.set(previousLabels);
+    showLabels(account, previousLabels);
     if (isDemoBlockedError(err)) return { success: false, blocked: true };
     const status = (err as { status?: number })?.status;
     dispatchLabelToast(labelErrorText('actionUpdate', err));
@@ -1126,9 +1162,10 @@ export async function updateLabel(keyword: string, updates: Partial<Label>): Pro
  */
 export async function deleteLabel(keyword: string): Promise<LabelResult> {
   const account = Local.get('email') || 'default';
-  const previousLabels = get(settingsLabels) || [];
+  let previousLabels = get(settingsLabels) || [];
 
   try {
+    previousLabels = await readLabelList(account);
     // Remove label from array
     const target = canonicalizeLabelKeyword(keyword);
     const updatedLabels = previousLabels.filter(
@@ -1144,11 +1181,13 @@ export async function deleteLabel(keyword: string): Promise<LabelResult> {
     }
 
     // Optimistic update
-    settingsLabels.set(updatedLabels);
+    showLabels(account, updatedLabels);
 
     await saveLabelList(account, updatedLabels, i18n.t('ui.utils.demoMode.deleteLabel'));
 
-    remoteSettings.update((current) => ({ ...current, labels: updatedLabels }));
+    if (isStillActive(account)) {
+      remoteSettings.update((current) => ({ ...current, labels: updatedLabels }));
+    }
 
     // Update cache
     await cacheLabels(account, updatedLabels);
@@ -1157,7 +1196,7 @@ export async function deleteLabel(keyword: string): Promise<LabelResult> {
   } catch (err: unknown) {
     warn('[settingsStore] Failed to delete label:', err);
     // Revert optimistic update
-    settingsLabels.set(previousLabels);
+    showLabels(account, previousLabels);
     if (isDemoBlockedError(err)) return { success: false, blocked: true };
     const status = (err as { status?: number })?.status;
     dispatchLabelToast(labelErrorText('actionDelete', err));

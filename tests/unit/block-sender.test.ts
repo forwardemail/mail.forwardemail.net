@@ -7,12 +7,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Script = { id: string; name: string; is_active: boolean; content: string };
 
-const server = vi.hoisted(() => ({ scripts: [] as Script[], seq: 0 }));
+const server = vi.hoisted(() => ({ scripts: [] as Script[], seq: 0, auth: [] as unknown[] }));
+
+vi.mock('../../src/utils/auth', async (original) => ({
+  ...(await original<typeof import('../../src/utils/auth')>()),
+  getAuthHeaderForAccount: (account: string) => (account ? `auth ${account}` : ''),
+}));
 
 vi.mock('../../src/utils/remote', () => ({
   Remote: {
     request: vi.fn(
       async (action: string, params: Record<string, unknown>, opts: Record<string, string>) => {
+        server.auth.push(opts?.authHeader);
         const id = decodeURIComponent(
           String(opts?.pathOverride || '')
             .split('/')
@@ -56,6 +62,7 @@ const managed = () => server.scripts.find((s) => s.name === MANAGED_SCRIPT_NAME)
 beforeEach(() => {
   server.scripts = [];
   server.seq = 0;
+  server.auth = [];
   resetFilters();
 });
 
@@ -92,6 +99,12 @@ describe('blockSender', () => {
     await blockSender('a@b.example', 'Junk');
     const rules = sieveToRules(managed()!.content)!;
     expect(rules.map((r) => r.name)).toEqual(['Block a@b.example', 'Newsletters']);
+  });
+
+  it('reads and writes the filters of the account given, not the one on screen', async () => {
+    await blockSender('a@b.example', 'Junk', 'other@example.org');
+    expect(managed()).toBeTruthy();
+    expect(new Set(server.auth)).toEqual(new Set(['auth other@example.org']));
   });
 
   it('does nothing the second time', async () => {

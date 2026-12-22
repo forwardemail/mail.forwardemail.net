@@ -112,7 +112,12 @@ export async function showNativeContextMenu(options: ContextMenuOptions): Promis
     }
 
     // Delete
-    items.push(await MenuItem.new({ text: i18n.t('actions.delete'), action: actions.onDelete }));
+    items.push(
+      await MenuItem.new({
+        text: i18n.t(options.isTrashFolder ? 'contextMenu.permanentDelete' : 'actions.delete'),
+        action: actions.onDelete,
+      }),
+    );
 
     // Report spam (not in spam/drafts)
     if (actions.onReportSpam && !options.isSpamFolder && !options.isDraftFolder) {

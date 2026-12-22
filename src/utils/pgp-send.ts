@@ -155,7 +155,12 @@ export async function buildEncryptedPayload(
       }
       result = { success: true, armored: gpg.armored, signed: true };
     } else {
-      result = await requestPgpEncryption({ plaintext: inner, recipientKeys: armoredKeys, sign });
+      result = await requestPgpEncryption({
+        plaintext: inner,
+        recipientKeys: armoredKeys,
+        sign,
+        from: senderEmail,
+      });
     }
   } catch (err) {
     // An unguarded worker await here is what wedges the compose UI, so the

@@ -455,6 +455,27 @@ describe('templates', () => {
     expect(names.sort()).toEqual(['Mine only', 'Mine, newer', 'Theirs only']);
   });
 
+  it('leave out those kept for an account that is not in the code', async () => {
+    const other = 'work@example.org';
+    accountRows = [...accountRows, { email: other, aliasAuth: `${other}:pw`, apiKey: null }];
+    localMap.set(
+      'mail_templates',
+      JSON.stringify([
+        template('a', 'For all', 1),
+        { ...template('b', 'Mine', 1), account: ACCOUNT },
+        // On its own too big for a code: it must not hold the others back.
+        { ...template('c', 'Work only', 1, `<p>${'x'.repeat(17_000)}</p>`), account: other },
+      ]),
+    );
+    const bundle = await collect();
+    expect((bundle.settings?.mail_templates as { name: string }[]).map((t) => t.name)).toEqual([
+      'For all',
+      'Mine',
+    ]);
+    expect(JSON.stringify(bundle)).not.toContain(other);
+    expect(JSON.stringify(bundle)).not.toContain('Work only');
+  });
+
   it('stay behind when they would not fit in a code, and the rest still goes', async () => {
     localMap.set('theme', 'dark');
     localMap.set(

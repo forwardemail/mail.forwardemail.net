@@ -9,13 +9,24 @@
   import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
   import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
   import { onMount } from 'svelte';
-  import { calendarBackendFor, type CalendarBackend } from '../../backends/calendar';
+  import {
+    calendarBackendFor,
+    forwardEmailCalendar,
+    type CalendarBackend,
+  } from '../../backends/calendar';
+  import { activeAccount, isActiveAccount } from '../../utils/account-scope';
   import { isDemoBlockedError } from '../../utils/demo-mode';
   import { Local } from '../../utils/storage';
   import { db } from '../../utils/db';
   import { queueEmail } from '../../utils/outbox-service';
   import { downloadFile } from '../../utils/download';
   import { i18n, t } from '../../utils/i18n';
+  import {
+    applyOccurrenceInvite,
+    describeRecurrenceSpec,
+    parseRrule,
+  } from '../../utils/recurrence';
+  import { escapeHtml } from '../../utils/templates';
   import {
     normalizeIcsForCalendar,
     buildReplyIcs,
@@ -35,12 +46,29 @@
     // card then shows the event and the RSVP buttons, and offers the event
     // as a file for the user's own calendar app. It asks no server anything.
     calendar?: boolean;
+    // The account the invite was sent to. All inboxes shows messages of
+    // accounts other than the one on screen.
+    account?: string;
   }
 
-  let { invite, sender = '', onAdded, calendar = true }: Props = $props();
+  let {
+    invite,
+    sender = '',
+    onAdded,
+    calendar: accountHasCalendar = true,
+    account = '',
+  }: Props = $props();
+
+  const onScreen = $derived(!account || isActiveAccount(account));
+  // The Forward Email API answers for the account on screen only, so an
+  // invite sent to another one is offered as a file.
+  const calendar = $derived(
+    accountHasCalendar && (onScreen || calendarBackendFor(account) !== forwardEmailCalendar),
+  );
 
   let saving = $state(false);
   let added = $state(false);
+  let updated = $state(false);
   let removed = $state(false);
   let rsvpSending = $state<RsvpStatus | null>(null);
   let rsvpSent = $state<RsvpStatus | null>(null);
@@ -49,10 +77,12 @@
   let conflicts = $state<Array<Record<string, unknown>>>([]);
   let calendarList = $state<Array<Record<string, unknown>>>([]);
   let selectedCalendarId = $state('');
+  let calendarPicked = false;
 
   const isCancel = $derived(invite.method === 'CANCEL');
 
   const userEmail = $derived.by(() => {
+    if (!onScreen) return account.toLowerCase();
     const aliasAuth = Local.get('alias_auth') || '';
     const aliasEmail = aliasAuth.includes(':') ? aliasAuth.split(':')[0] : aliasAuth;
     return (aliasEmail || Local.get('email') || '').toLowerCase();
@@ -81,6 +111,8 @@
     }
   };
 
+  const titleText = $derived((invite.summary || 'Event').replace(/\s+/g, ' ').trim());
+
   const formatRange = (start: Date | null, end: Date | null, allDay: boolean): string => {
     if (!start) return '';
     const dateOpts: Intl.DateTimeFormatOptions = {
@@ -91,7 +123,13 @@
     };
     const timeOpts: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
     if (allDay || !end) {
-      return start.toLocaleDateString(undefined, dateOpts);
+      const first = start.toLocaleDateString(undefined, dateOpts);
+      if (!end) return first;
+      // The end of whole days is the day after the last one.
+      const lastDay = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 1);
+      return lastDay > start
+        ? `${first} – ${lastDay.toLocaleDateString(undefined, dateOpts)}`
+        : first;
     }
     const sameDay = start.toDateString() === end.toDateString();
     const startStr = `${start.toLocaleDateString(undefined, dateOpts)} · ${start.toLocaleTimeString(undefined, timeOpts)}`;
@@ -118,7 +156,7 @@
   const fetchEventByUid = (uid: string): Promise<Record<string, unknown> | null> =>
     calendarBackend().findEventByUid(uid);
 
-  const accountKey = (): string => (Local.get('email') as string) || 'default';
+  const accountKey = (): string => (onScreen ? activeAccount() : account);
 
   // The Forward Email API, or the account's own CalDAV server. The card is
   // only given calendar={true} when there is one.
@@ -129,6 +167,18 @@
   };
 
   const defaultCalendarKey = (): string => `default_calendar_id_${accountKey()}`;
+
+  // The calendars an event can go on: not one shared to look at, nor one that
+  // takes only tasks.
+  const listEventCalendars = async (): Promise<Array<Record<string, unknown>>> => {
+    const list = ((await calendarBackend().listCalendars()) || []) as Array<
+      Record<string, unknown>
+    >;
+    return list.filter(({ read_only, components }) => {
+      const takes = Array.isArray(components) ? components : [];
+      return read_only !== true && (!takes.length || takes.includes('VEVENT'));
+    });
+  };
 
   // Selection precedence: user's saved default → calendar literally named
   // "Calendar" → first in server-returned list. Falling back to list[0] is
@@ -142,9 +192,17 @@
     return getCalId(preferred || list[0]);
   };
 
-  const saveIcs = () => {
+  const calendarIdOf = (ev: Record<string, unknown> | null | undefined): string =>
+    ((ev?.calendarId || ev?.calendar_id || '') as string) || '';
+
+  const icalOf = (ev: Record<string, unknown> | null | undefined): string =>
+    (ev?.ical as string) ||
+    ((ev?.raw as Record<string, unknown> | undefined)?.ical as string) ||
+    '';
+
+  const saveIcs = async () => {
     const name = (invite.summary || 'invite').replace(/[^a-z0-9]/gi, '_') || 'invite';
-    if (!downloadFile(invite.raw, `${name}.ics`, 'text/calendar')) {
+    if ((await downloadFile(invite.raw, `${name}.ics`, 'text/calendar')) === false) {
       error = i18n.t('ui.calendar.invite.saveFileFailed');
     }
   };
@@ -163,11 +221,12 @@
     // Eagerly fetch the calendar list so the picker is populated before the
     // user clicks Add. Failures fall back to the on-demand fetch in handleAdd.
     try {
-      const list = ((await calendarBackend().listCalendars()) || []) as Array<
-        Record<string, unknown>
-      >;
+      const list = await listEventCalendars();
       calendarList = list;
-      selectedCalendarId = pickCalendarId(list);
+      const current = calendarIdOf(cachedEventMatch);
+      selectedCalendarId = list.some((c) => getCalId(c) === current)
+        ? current
+        : pickCalendarId(list);
     } catch {
       // ignore — handleAdd will retry
     }
@@ -216,6 +275,26 @@
     }
   };
 
+  // The series on this device after some of its occurrences changed.
+  const persistSeriesToCache = async (id: string, ical: string) => {
+    try {
+      const cacheKey = `calendar_events_${accountKey()}_all`;
+      const cached = await db.meta.get(cacheKey);
+      const list = (cached?.value as Array<Record<string, unknown>>) || [];
+      await db.meta.put({
+        key: cacheKey,
+        value: list.map((ev) =>
+          String(ev.id || '') === id || String(ev.uid || '') === invite.uid
+            ? { ...ev, raw: { ...((ev.raw as Record<string, unknown>) || {}), ical } }
+            : ev,
+        ),
+        updatedAt: Date.now(),
+      });
+    } catch {
+      // cache write failures don't break the flow
+    }
+  };
+
   const handleAdd = async () => {
     if (saving || added) return;
     saving = true;
@@ -223,18 +302,9 @@
     try {
       let list = calendarList;
       if (!list?.length) {
-        list = ((await calendarBackend().listCalendars()) || []) as Array<Record<string, unknown>>;
+        list = await listEventCalendars();
         calendarList = list;
       }
-      const calendarId = selectedCalendarId || pickCalendarId(list);
-      if (!calendarId) {
-        error = i18n.t('ui.calendar.invite.noCalendarFound');
-        saving = false;
-        return;
-      }
-      // Persist the user's choice as the default for future invites.
-      Local.set(defaultCalendarKey(), calendarId);
-
       // Authoritative server-side UID check: catches both a stale local cache
       // and the server's own auto-import of incoming invites. Without this,
       // clicking "Add" after the server has already imported produces a duplicate.
@@ -245,16 +315,24 @@
         (cachedEventMatch?.id as string) ||
         '';
       const wasUpdate = !!matchId;
+      // An event already on a calendar stays on it unless the user picked another.
+      const calendarId =
+        (wasUpdate &&
+          !calendarPicked &&
+          (calendarIdOf(remoteMatch) || calendarIdOf(cachedEventMatch))) ||
+        selectedCalendarId ||
+        pickCalendarId(list);
+      if (!calendarId) {
+        error = i18n.t('ui.calendar.invite.noCalendarFound');
+        return;
+      }
+      const existingIcal = icalOf(remoteMatch) || icalOf(cachedEventMatch);
       if (remoteMatch) cachedEventMatch = remoteMatch;
 
       // A reply invite (an attendee's RSVP) only carries the organizer plus
       // that one attendee. Merge its PARTSTAT into the existing event's full
       // attendee list instead of overwriting the event with the truncated
       // reply, which would drop every other attendee.
-      const getFullIcal = (ev: Record<string, unknown> | null | undefined): string =>
-        (ev?.ical as string) ||
-        ((ev?.raw as Record<string, unknown> | undefined)?.ical as string) ||
-        '';
       //
       // An emailed copy that names the user as organizer never schedules:
       // the user's own event is already on the calendar (and is left as it
@@ -265,12 +343,16 @@
       const noScheduling = { noSchedulingFor: userEmail };
       let ical = '';
       if (invite.method === 'REPLY' && wasUpdate) {
-        const existingIcal = getFullIcal(remoteMatch) || getFullIcal(cachedEventMatch);
         ical = existingIcal
           ? normalizeIcsForCalendar(mergeReplyIntoIcs(existingIcal, invite.raw, sender))
           : normalizeIcsForCalendar(invite.raw, noScheduling);
       } else if (!(userIsOrganizer && wasUpdate)) {
         ical = normalizeIcsForCalendar(invite.raw, noScheduling);
+        // One occurrence of a series on the calendar: the rest stays.
+        if (invite.occurrenceOnly && wasUpdate) {
+          if (!existingIcal) throw new Error(i18n.t('ui.calendar.invite.addFailed'));
+          ical = applyOccurrenceInvite(existingIcal, ical, false);
+        }
       }
 
       let response: Record<string, unknown> = {};
@@ -286,9 +368,14 @@
         response =
           ((await calendarBackend().createEvent(calendarId, ical)) as Record<string, unknown>) ||
           {};
+        // Persist the user's choice as the default for future invites.
+        Local.set(defaultCalendarKey(), calendarId);
       }
-      await persistAddedToCache(calendarId, response);
+      if (invite.occurrenceOnly && wasUpdate) {
+        if (ical) await persistSeriesToCache(String(matchId), ical);
+      } else await persistAddedToCache(calendarId, response);
       dispatchCalendarChange(wasUpdate ? 'updated' : 'created');
+      updated = wasUpdate;
       added = true;
       onAdded?.();
     } catch (err) {
@@ -308,8 +395,34 @@
     }
     const target = cachedEventMatch;
     const persistId = String(target.id);
-    const calendarId = (target.calendarId as string) || (target.calendar_id as string) || '';
+    const calendarId = calendarIdOf(target);
     const cacheKey = `calendar_events_${accountKey()}_all`;
+
+    // Only some occurrences were cancelled: the series stays without them.
+    // (nothing left means the calendar held only those occurrences)
+    if (invite.occurrenceOnly) {
+      saving = true;
+      error = '';
+      try {
+        const stored = icalOf(await fetchEventByUid(invite.uid)) || icalOf(target);
+        if (!stored) throw new Error(i18n.t('ui.calendar.invite.removeFailed'));
+        const ical = applyOccurrenceInvite(stored, invite.raw, true);
+        if (ical) {
+          await calendarBackend().updateEvent(persistId, calendarId, ical);
+          await persistSeriesToCache(persistId, ical);
+          dispatchCalendarChange('updated');
+          removed = true;
+          return;
+        }
+      } catch (err) {
+        if (!isDemoBlockedError(err)) {
+          error = (err as Error)?.message || i18n.t('ui.calendar.invite.removeFailed');
+        }
+        return;
+      } finally {
+        saving = false;
+      }
+    }
 
     // Flip the card and prune the cache right away. The server delete runs
     // below and reverts both if it fails.
@@ -369,12 +482,12 @@
       }
       const verb =
         partstat === 'ACCEPTED' ? 'Accepted' : partstat === 'DECLINED' ? 'Declined' : 'Tentative';
-      const subject = `${verb}: ${invite.summary || 'Event'}`;
-      const text = `${verb} the invitation: ${invite.summary || 'Event'}.`;
-      const html = `<p>${verb} the invitation: <strong>${invite.summary || 'Event'}</strong>.</p>`;
+      const subject = `${verb}: ${titleText}`;
+      const text = `${verb} the invitation: ${titleText}.`;
+      const html = `<p>${verb} the invitation: <strong>${escapeHtml(titleText)}</strong>.</p>`;
       const filename = (invite.summary || 'invite').replace(/[^a-z0-9]/gi, '_') || 'invite';
       const base64 = btoa(unescape(encodeURIComponent(replyIcs)));
-      await queueEmail({
+      const email = {
         from: userEmail,
         to: [invite.organizer.email],
         subject,
@@ -390,7 +503,8 @@
         ],
         has_attachment: true,
         save_sent: true,
-      });
+      };
+      await queueEmail(email, { sendAs: onScreen ? null : account });
       rsvpSent = partstat;
     } catch (err) {
       if (!isDemoBlockedError(err)) {
@@ -457,7 +571,9 @@
     {/if}
     {#if invite.recurrence}
       <div class="text-xs text-muted-foreground">
-        {$t('ui.calendar.invite.recurring', { rule: invite.recurrence })}
+        {$t('ui.calendar.invite.recurring', {
+          rule: describeRecurrenceSpec(parseRrule({ ical: invite.raw }), invite.startDate, $t),
+        })}
       </div>
     {/if}
     {#if conflicts.length > 0 && !isCancel}
@@ -509,7 +625,7 @@
         {:else if added}
           <span class="flex items-center gap-2 text-sm text-state-success">
             <CheckCircle2 class="h-4 w-4" />
-            {cachedEventMatch
+            {updated
               ? $t('ui.calendar.invite.updatedOnCalendar')
               : $t('ui.calendar.invite.addedToCalendar')}
           </span>
@@ -528,6 +644,7 @@
           {#if calendarList.length > 1}
             <select
               bind:value={selectedCalendarId}
+              onchange={() => (calendarPicked = true)}
               disabled={saving}
               class="h-9 border border-input bg-surface-sunken pl-3 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
               aria-label={$t('ui.calendar.invite.calendarPicker')}

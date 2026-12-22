@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "保存した PGP 鍵を削除しますか？",
         "clearConfirmDescription": "このアカウントについてこのデバイスに保存されたすべての PGP 鍵とパスフレーズが、暗号化メッセージの復号済みコピーとともに削除されます。まだ必要な鍵はコピーを保管してください。サインインしたままです。",
         "removeKeys": "鍵を削除",
-        "keyRemoved": "暗号化鍵を削除しました。"
+        "keyRemoved": "暗号化鍵を削除しました。",
+        "removeConfirm": "PGP 鍵「{name}」とそのパスフレーズが、暗号化メッセージの復号済みコピーとともにこのデバイスから削除されます。鍵のコピーがない場合、その鍵宛てに暗号化されたメッセージは二度と読めなくなります。"
       },
       "markRead": {
         "immediately": "すぐに",
@@ -1391,7 +1392,8 @@
         "updatedOne": "予定を {count} 件更新しました",
         "importFailed": "カレンダーをインポートできませんでした: {error}",
         "inviteQueuedOne": "参加者 {count} 人への招待をキューに追加しました。",
-        "invitesQueuedMany": "参加者 {count} 人への招待をキューに追加しました。"
+        "invitesQueuedMany": "参加者 {count} 人への招待をキューに追加しました。",
+        "importedSome": "インポートした予定: {count}件。インポートできなかった予定: {failed}件。"
       },
       "a11y": {
         "newEventDialog": "新しい予定のダイアログを開きました",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "迷惑メールフォルダーが見つかりません",
           "movedMessages": "メッセージ {count} 件を移動しました",
           "loadTimeout": "メッセージの読み込みがタイムアウトしました。もう一度お試しください。",
-          "loadMessageFailed": "メッセージを読み込めません"
+          "loadMessageFailed": "メッセージを読み込めません",
+          "deleteInTrash": "すでにゴミ箱にあるメールは完全に削除されます。この操作は元に戻せません。"
         },
         "spam": {
           "reportedOneMoved": "{address} に報告し、{folder} に移動しました",
@@ -2964,7 +2967,8 @@
           "imageMany": "画像 {count} 件",
           "and": "{first}と{second}",
           "blocked": "{what}をブロック済み"
-        }
+        },
+        "dropToMove": "ドロップしてここに移動"
       },
       "outbox": {
         "error": "エラー: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "「{filename}」の保存場所を開けませんでした。もう一度お試しください。",
         "unlock": "ロック解除",
         "unlockYubiKeyDescription": "このメッセージを復号するため、YubiKey またはスマートカードの PIN を入力してください。キーが点滅したら、キーに触れてください。",
-        "unlockYubiKeyTitle": "YubiKey のロックを解除"
+        "unlockYubiKeyTitle": "YubiKey のロックを解除",
+        "downloadFailed": "「{filename}」をダウンロードできませんでした。接続を確認して、もう一度お試しください。"
       },
       "mailTransfer": {
         "accountNotReady": "このアカウントはまだ準備できていません。",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "元のメッセージを開けません",
         "missingIdReadStatus": "既読状態を更新できません: サーバーのメッセージ ID がありません。",
         "missingIdStar": "スターを更新できません: サーバーのメッセージ ID がありません。",
-        "missingIdLabels": "ラベルを更新できません: サーバーのメッセージ ID がありません。"
+        "missingIdLabels": "ラベルを更新できません: サーバーのメッセージ ID がありません。",
+        "forwardAttachmentsMissing": "元の添付ファイルを読み込めませんでした。送信前にもう一度添付してください"
       },
       "mailboxStore": {
         "aMessage": "メッセージ",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "このメッセージはまだこのデバイスに保存されていないため、要約できません。",
           "noSummary": "モデルから要約が返されませんでした。もう一度試すか、別のモデルをお試しください。",
           "noSearch": "モデルが検索条件を作れませんでした。別の言葉でお試しください。",
-          "writeFirst": "先にメッセージを少し書いてください。"
+          "writeFirst": "先にメッセージを少し書いてください。",
+          "noChat": "{host} は現在の設定ではチャット応答を提供していません（{status}）。{detail}",
+          "limitBeforeText": "モデルが何も書かないうちに回答の上限に達しました。設定 > AI アシスタントで「最大回答長」を増やすか、空欄にしてください。"
         },
         "chat": {
           "noTools": "このモデルはツールを使用できないため、メールボックスを調べられません。設定 > AI アシスタントで、ツールに対応したモデルを選択してください。",
@@ -3436,7 +3444,23 @@
           "noSubject": "（件名なし）"
         },
         "compose": {
-          "insertedInstead": "アシスタントの作成中にそのテキストが変更されたため、アシスタントの文章は置き換えずに追加しました"
+          "insertedInstead": "アシスタントの作成中にそのテキストが変更されたため、アシスタントの文章は置き換えずに追加しました",
+          "cutOff": "モデルが回答の上限に達したため、末尾が欠けています。より短い範囲を選択するか、設定 > AI アシスタントで「最大回答長」を増やしてください。",
+          "linkLost": "新しいテキストで元のリンクが失われました。元に戻すと復元できます",
+          "done": {
+            "improve": "改善しました",
+            "shorten": "短くしました",
+            "expand": "長くしました",
+            "fix": "修正しました",
+            "rewrite": "書き直しました",
+            "friendly": "より親しみやすくしました",
+            "formal": "よりフォーマルにしました",
+            "direct": "より率直にしました",
+            "confident": "より自信のある表現にしました",
+            "translate": "{language} に翻訳しました",
+            "reply": "返信",
+            "draft": "下書き"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "名前は必須です。",
-        "invalid": "英字、数字、_、-、. を使用してください。先頭は英字、数字、または $ にしてください。スペースや句読点は使えません。"
+        "invalid": "英字、数字、_、-、. を使用してください。先頭は英字、数字、または $ にしてください。スペースや句読点は使えません。",
+        "reserved": "この名前はメールシステムが使用しています。別の名前を選んでください。"
       },
       "mailtoHandler": {
         "noResponse": "ネイティブハンドラーから応答がありません",
@@ -4062,7 +4087,9 @@
         "completedOn": "完了: {date}",
         "addedOn": "追加: {date}",
         "deleted": "タスクを削除しました。",
-        "emailNotOnDevice": "そのメールはこのデバイスにありません。メールボックスで検索してください。"
+        "emailNotOnDevice": "そのメールはこのデバイスにありません。メールボックスで検索してください。",
+        "deleteTitle": "タスクを削除しますか？",
+        "deleteBody": "このタスクは完全に削除されます。この操作は元に戻せません。"
       },
       "add": {
         "task": "タスク",
@@ -4220,7 +4247,8 @@
       "engineMissing": "メールエンジンがインストールされていません。終了して次を実行してください: forwardemail engine",
       "engineStopped": "メールエンジンが停止しました。もう一度お試しください。",
       "allowLocal": "{server} はこのコンピューターまたはお使いのネットワーク上にあります。接続しますか？",
-      "sessionOnly": "このコンピューターにはパスワードを封印するキーチェーンがないため、このアカウントは終了するまでのみサインインしたままになります。保持するにはアプリロックをオンにしてください。"
+      "sessionOnly": "このコンピューターにはパスワードを封印するキーチェーンがないため、このアカウントは終了するまでのみサインインしたままになります。保持するにはアプリロックをオンにしてください。",
+      "quitUnsent": "まだ送信されていないメッセージがあり、失われます。それでも終了しますか？"
     },
     "unified2": {
       "labelNotInAccount": "ラベルなし: 「{label}」ラベルがないアカウントの {count} 件。"

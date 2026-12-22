@@ -395,6 +395,7 @@ describe('an OpenAI-compatible provider', () => {
     );
     const result = await chat(openai, [{ role: 'user', content: 'Reply' }], { fetch });
     expect(result.text).toBe('Thanks for');
+    expect(result.cutOff).toBe(true);
   });
 
   it('asks for an answer without tools while still naming them', async () => {

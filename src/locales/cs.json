@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "Odebrat uložené klíče PGP?",
         "clearConfirmDescription": "Všechny klíče PGP a hesla uložené v tomto zařízení pro tento účet budou odebrány spolu s dešifrovanými kopiemi šifrovaných zpráv. Uschovejte si kopii každého klíče, který ještě potřebujete. Zůstanete přihlášeni.",
         "removeKeys": "Odebrat klíče",
-        "keyRemoved": "Šifrovací klíč odebrán."
+        "keyRemoved": "Šifrovací klíč odebrán.",
+        "removeConfirm": "Klíč PGP „{name}“ a jeho heslo budou z tohoto zařízení odebrány spolu s dešifrovanými kopiemi šifrovaných zpráv. Pokud nemáte kopii klíče, zprávy pro něj zašifrované už nikdy nepůjde přečíst."
       },
       "markRead": {
         "immediately": "Okamžitě",
@@ -1391,7 +1392,8 @@
         "updatedOne": "Aktualizována {count} událost",
         "importFailed": "Kalendář se nepodařilo importovat: {error}",
         "inviteQueuedOne": "Pozvánka zařazena do fronty pro {count} účastníka.",
-        "invitesQueuedMany": "Pozvánky zařazeny do fronty pro účastníky: {count}."
+        "invitesQueuedMany": "Pozvánky zařazeny do fronty pro účastníky: {count}.",
+        "importedSome": "Importované události: {count}. Neimportované: {failed}."
       },
       "a11y": {
         "newEventDialog": "Otevřeno okno nové události",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "Složka Spam nenalezena",
           "movedMessages": "Přesunuto zpráv: {count}",
           "loadTimeout": "Načítání zprávy vypršelo. Zkuste to znovu.",
-          "loadMessageFailed": "Zprávu nelze načíst"
+          "loadMessageFailed": "Zprávu nelze načíst",
+          "deleteInTrash": "Zprávy, které už jsou v koši, budou trvale smazány. Tuto akci nelze vrátit zpět."
         },
         "spam": {
           "reportedOneMoved": "Nahlášeno na {address} a přesunuto do: {folder}",
@@ -2964,7 +2967,8 @@
           "imageMany": "Obrázky: {count}",
           "and": "{first} a {second}",
           "blocked": "Blokováno: {what}"
-        }
+        },
+        "dropToMove": "Puštěním přesunete sem"
       },
       "outbox": {
         "error": "Chyba: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "Nepodařilo se otevřít umístění pro uložení souboru „{filename}“. Zkuste to znovu.",
         "unlock": "Odemknout",
         "unlockYubiKeyDescription": "Zadejte PIN svého YubiKey nebo čipové karty, abyste zprávu dešifrovali. Poté se klíče dotkněte, pokud bliká.",
-        "unlockYubiKeyTitle": "Odemknout YubiKey"
+        "unlockYubiKeyTitle": "Odemknout YubiKey",
+        "downloadFailed": "Soubor „{filename}“ se nepodařilo stáhnout. Zkontrolujte připojení a zkuste to znovu."
       },
       "mailTransfer": {
         "accountNotReady": "Tento účet ještě není připraven.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "Původní zprávu nelze otevřít",
         "missingIdReadStatus": "Nelze aktualizovat stav přečtení: chybí ID zprávy na serveru.",
         "missingIdStar": "Nelze aktualizovat hvězdičku: chybí ID zprávy na serveru.",
-        "missingIdLabels": "Nelze aktualizovat štítky: chybí ID zprávy na serveru."
+        "missingIdLabels": "Nelze aktualizovat štítky: chybí ID zprávy na serveru.",
+        "forwardAttachmentsMissing": "Původní přílohy se nepodařilo načíst. Před odesláním je přiložte znovu"
       },
       "mailboxStore": {
         "aMessage": "zpráva",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "Tato zpráva ještě není uložena v tomto zařízení, takže ji nelze shrnout.",
           "noSummary": "Model nevrátil žádné shrnutí. Zkuste to znovu nebo vyzkoušejte jiný model.",
           "noSearch": "Model k tomu nenavrhl žádné hledání. Zkuste jiná slova.",
-          "writeFirst": "Nejdřív napište část zprávy."
+          "writeFirst": "Nejdřív napište část zprávy.",
+          "noChat": "{host} v současném nastavení nenabízí chatové odpovědi ({status}).{detail}",
+          "limitBeforeText": "Model dosáhl limitu odpovědi dřív, než něco napsal. Zvyšte hodnotu „Nejdelší odpověď“ v Nastavení > Asistent AI, nebo ji nechte prázdnou."
         },
         "chat": {
           "noTools": "Tento model nepodporuje nástroje, takže nemohu prohledávat schránku. Vyberte model s podporou nástrojů v Nastavení > Asistent AI.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(bez předmětu)"
         },
         "compose": {
-          "insertedInstead": "Během psaní asistenta jste text změnili, takže jeho verze byla přidána, místo aby nahradila tu vaši"
+          "insertedInstead": "Během psaní asistenta jste text změnili, takže jeho verze byla přidána, místo aby nahradila tu vaši",
+          "cutOff": "Model dosáhl limitu odpovědi, takže konec chybí. Vyberte kratší část, nebo zvyšte hodnotu „Nejdelší odpověď“ v Nastavení > Asistent AI.",
+          "linkLost": "V novém textu chybí odkaz, který jste měli. Vrátíte ho příkazem Zpět",
+          "done": {
+            "improve": "Vylepšeno",
+            "shorten": "Zkráceno",
+            "expand": "Rozšířeno",
+            "fix": "Opraveno",
+            "rewrite": "Přepsáno",
+            "friendly": "Přátelštější verze",
+            "formal": "Formálnější verze",
+            "direct": "Přímější verze",
+            "confident": "Sebejistější verze",
+            "translate": "Přeloženo do jazyka: {language}",
+            "reply": "Odpověď",
+            "draft": "Koncept"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "Název je povinný.",
-        "invalid": "Použijte písmena, číslice, _, - nebo .; začněte písmenem, číslicí nebo znakem $. Bez mezer a interpunkce."
+        "invalid": "Použijte písmena, číslice, _, - nebo .; začněte písmenem, číslicí nebo znakem $. Bez mezer a interpunkce.",
+        "reserved": "Tento název používají samotné poštovní systémy. Zvolte jiný."
       },
       "mailtoHandler": {
         "noResponse": "Žádná odpověď od nativního obslužného programu",
@@ -4062,7 +4087,9 @@
         "completedOn": "Dokončeno {date}",
         "addedOn": "Přidáno {date}",
         "deleted": "Úkol smazán.",
-        "emailNotOnDevice": "Tento e-mail v tomto zařízení není. Vyhledejte ho v poštovní schránce."
+        "emailNotOnDevice": "Tento e-mail v tomto zařízení není. Vyhledejte ho v poštovní schránce.",
+        "deleteTitle": "Smazat úkol?",
+        "deleteBody": "Tento úkol bude trvale odstraněn. Tuto akci nelze vrátit zpět."
       },
       "add": {
         "task": "Úkol",
@@ -4220,7 +4247,8 @@
       "engineMissing": "Poštovní jádro není nainstalováno. Ukončete aplikaci a spusťte: forwardemail engine",
       "engineStopped": "Poštovní jádro se zastavilo. Zkuste to znovu.",
       "allowLocal": "{server} je na tomto počítači nebo ve vaší síti. Připojit se k němu?",
-      "sessionOnly": "Tento počítač nemá klíčenku, kterou by šlo heslo zapečetit, takže tento účet zůstane přihlášen jen do ukončení aplikace. Chcete-li ho zachovat, zapněte Zámek aplikace."
+      "sessionOnly": "Tento počítač nemá klíčenku, kterou by šlo heslo zapečetit, takže tento účet zůstane přihlášen jen do ukončení aplikace. Chcete-li ho zachovat, zapněte Zámek aplikace.",
+      "quitUnsent": "Jedna zpráva ještě nebyla odeslána a bude ztracena. Přesto ukončit?"
     },
     "unified2": {
       "labelNotInAccount": "Neoznačeno: {count} v účtech, které nemají štítek „{label}“."

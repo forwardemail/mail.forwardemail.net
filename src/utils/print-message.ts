@@ -14,6 +14,7 @@
  */
 import { i18n } from './i18n';
 import { REMOTE_IMAGES_BLOCKED_MARKER } from './remote-images-marker';
+import { pauseRendererWatchdog } from './tauri-bridge.js';
 
 export interface PrintableAttachment {
   name: string;
@@ -90,6 +91,11 @@ const PAGE_STYLES = `
   .fe-print-date { white-space: nowrap; }
   .fe-print-to, .fe-print-cc { overflow-wrap: anywhere; }
   .fe-print-label { color: #5f6368; }
+  /* The message cannot place anything over the header above it: the transform
+     makes this the box that absolute and fixed positions count from. Set outside
+     its shadow root, where its own CSS cannot undo it. (not contain: layout,
+     which would cut a wide email off instead of shrinking it to the paper) */
+  .fe-print-frame { display: flow-root; transform: translate(0); overflow-y: clip; }
   .fe-print-attachments {
     margin-top: 20px;
     padding-top: 10px;
@@ -177,7 +183,7 @@ function shell(remoteImagesBlocked: boolean): string {
     <div class="fe-print-to"><span class="fe-print-label">To: </span><span class="fe-print-value"></span></div>
     <div class="fe-print-cc"><span class="fe-print-label">Cc: </span><span class="fe-print-value"></span></div>
   </div>
-  <div class="fe-print-body"></div>
+  <div class="fe-print-frame"><div class="fe-print-body"></div></div>
   <section class="fe-print-attachments" hidden>
     <h2></h2>
     <ul></ul>
@@ -326,6 +332,7 @@ export async function printMessage(
   }
 
   await picturesLoaded(target.document);
+  await pauseRendererWatchdog();
   if (frame) {
     const remove = () => setTimeout(() => frame?.remove(), 0);
     target.addEventListener('afterprint', remove, { once: true });

@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   backendDelete: vi.fn(),
   backendFor: vi.fn(),
   remoteRequest: vi.fn(),
+  openDatabase: vi.fn(async () => {}),
 }));
 
 vi.mock('../../src/utils/outbox-service', () => ({
@@ -33,6 +34,7 @@ vi.mock('../../src/utils/remote', () => ({
   Remote: { request: (...args: unknown[]) => h.remoteRequest(...args) },
 }));
 vi.mock('../../src/utils/db', () => ({
+  initializeDatabase: () => h.openDatabase(),
   db: { messages: { where: () => ({ equals: () => ({ delete: async () => 0 }) }) } },
 }));
 
@@ -73,6 +75,7 @@ const queueIsEmpty = () =>
 beforeEach(async () => {
   await startPendingSendController();
   h.outbox.clear();
+  h.openDatabase.mockClear();
   h.queueEmail.mockReset().mockImplementation(async (data, options) => {
     const row = { id: options.id, account: options.account, status: 'pending', emailData: data };
     h.outbox.set(options.id, row);
@@ -99,6 +102,25 @@ describe('pending send controller', () => {
     expect(h.queueEmail).not.toHaveBeenCalled();
     expect(h.commitHeldSend).not.toHaveBeenCalled();
     expect(failures).toEqual([]);
+  });
+
+  it('waits for the rows the database puts back when it opens', async () => {
+    let opened = () => {};
+    h.openDatabase.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          opened = resolve;
+        }),
+    );
+    await adoptPendingSend({ ...pending('outbox_9_abc'), queued: true });
+
+    globalThis.__feFlushPendingSends?.();
+    await vi.waitFor(() => expect(h.openDatabase).toHaveBeenCalled());
+    h.outbox.set('outbox_9_abc', { id: 'outbox_9_abc', status: 'pending', emailData: email });
+    opened();
+    await queueIsEmpty();
+
+    expect(h.commitHeldSend).toHaveBeenCalledWith('me@test.com', 'outbox_9_abc');
   });
 
   it('keeps only the deadline in localStorage when the outbox has the message', async () => {

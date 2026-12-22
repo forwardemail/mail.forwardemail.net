@@ -71,7 +71,12 @@
   };
 
   const subject = String(message.subject || '');
-  const suggestion = suggestDueFromText(`${subject}\n${selectedText}\n${plainText(bodyHtml)}`, now);
+  // "Tomorrow" in the email is the day after it was sent, not after today.
+  const sentAt = new Date((message.dateMs || message.date || now) as string | number | Date);
+  const suggestion = suggestDueFromText(
+    `${subject}\n${selectedText}\n${plainText(bodyHtml)}`,
+    Number.isNaN(sentAt.getTime()) ? now : sentAt,
+  );
 
   let title = $state(
     selectedText.trim().replace(/\s+/g, ' ').slice(0, 200) || titleFromSubject(subject) || subject,

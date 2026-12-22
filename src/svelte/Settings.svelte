@@ -2,7 +2,7 @@
   import { formatStorage } from '../utils/format-storage';
   import { titlebarOverlay } from '../utils/titlebar';
   import { onMount, onDestroy, tick } from 'svelte';
-  import { readable, type Readable, type Unsubscriber } from 'svelte/store';
+  import { get, readable, type Readable, type Unsubscriber } from 'svelte/store';
   import { Local, clearAccountPgpData } from '../utils/storage';
   import { keyboardShortcuts, shortcutLabel } from '../utils/keyboard-shortcuts';
   import { isMemoryConstrained } from '../utils/memory-profile';
@@ -19,6 +19,7 @@
   import IdentitiesCard from './components/IdentitiesCard.svelte';
   import AiAssistantSettings from './components/AiAssistantSettings.svelte';
   import { transportFor } from '../backends/smtp-account';
+  import ConfirmRemoveDialog from './components/ConfirmRemoveDialog.svelte';
   import SignatureEditor from './components/SignatureEditor.svelte';
   import RecipientKeysCard from './components/RecipientKeysCard.svelte';
   import { forceDeleteAllDatabases } from '../utils/db-recovery.js';
@@ -109,7 +110,7 @@
   import {
     getLatestDesktopRelease,
     detectPlatform as detectDesktopPlatform,
-    resolveAssetForPlatform,
+    desktopChoices,
     groupAssetsByPlatform,
     formatAssetSize,
   } from '../utils/desktop-download.js';
@@ -149,6 +150,7 @@
     getSettingDefinition,
     SETTING_SCOPES,
     settingsActions,
+    settingsError,
   } from '../stores/settingsStore';
   import { i18n, t } from '../utils/i18n';
   import LanguagePicker from './components/LanguagePicker.svelte';
@@ -251,6 +253,12 @@
   let layoutModeChoice = $state('full');
   let listDensity = $state('compact');
   let section = $state('general');
+  // Once opened, Templates stays mounted: one being written is not lost by
+  // looking at another section.
+  let templatesOpened = $state(false);
+  $effect(() => {
+    if (section === 'templates') templatesOpened = true;
+  });
   let composePlainDefault = $state(false);
   let attachmentReminderEnabled = $state(false);
   let layoutPreviewEnabled = $state(false);
@@ -260,6 +268,8 @@
   let signatureEnabled = $state(false);
   let signatureText = $state('');
   let signatureHtmlValue = $state('');
+  // Whose signature is shown: the editor reads it once, so it is made anew for another.
+  let signatureAccount = $state('');
   let signatureSaveTimer: ReturnType<typeof setTimeout> | null = null;
   let undoSendDelay = $state('0');
   let markReadDelay = $state('0');
@@ -612,7 +622,7 @@
     arch: 'x64' | 'arm64' | 'unknown';
     label: string;
   } | null>(null);
-  let desktopPrimaryAsset = $state<any>(null);
+  let desktopAssets = $state<any[]>([]);
   let desktopAssetGroups = $state<{ mac: any[]; windows: any[]; linux: any[] }>({
     mac: [],
     windows: [],
@@ -641,7 +651,7 @@
         desktopRelease = rel;
         desktopPlatform = plat;
         desktopAssetGroups = groupAssetsByPlatform(rel.assets);
-        desktopPrimaryAsset = resolveAssetForPlatform(rel.assets, plat);
+        desktopAssets = desktopChoices(rel.assets, plat);
       } catch (err) {
         desktopError =
           err instanceof Error ? err.message : i18n.t('ui.settings.updates.fetchReleaseFailed');
@@ -973,6 +983,14 @@
     pgpKeys = readStoredPgpKeys(getAccountId());
     useSystemGpg = systemGpgEnabled(getAccountId());
     void systemGpgAvailable().then((ok) => (gpgAvailable = ok));
+    // So is the signature. Shown later, its editor could be typed in while it
+    // was still empty, or still held the signature of the account before.
+    flushSignatureSave();
+    signatureAccount = getAccountId();
+    const sig = LocalSettings.getSignature(signatureAccount);
+    signatureEnabled = sig.enabled;
+    signatureText = sig.text;
+    signatureHtmlValue = sig.html;
     await fetchSettings();
     if (generation !== loadGeneration) return;
     const currentAcct = getAccountId();
@@ -995,10 +1013,6 @@
     sendAndArchiveDefault = Boolean(
       getEffectiveSettingValue('send_and_archive_default', { account: currentAcct }),
     );
-    const sig = LocalSettings.getSignature();
-    signatureEnabled = sig.enabled;
-    signatureText = sig.text;
-    signatureHtmlValue = sig.html;
     undoSendDelay = String(
       getEffectiveSettingValue('undo_send_delay', { account: currentAcct }) || 0,
     );
@@ -1091,6 +1105,9 @@
         .finally(() => {
           fontLoading = false;
         });
+    } else {
+      // The account shown before may have used another font.
+      applyFont(currentFontFamily);
     }
 
     // Close the key forms only when they belong to another account. This runs
@@ -1346,11 +1363,25 @@
     }
   };
 
+  // The question before a removal, and what runs once it is confirmed. The
+  // action is named on the dialog's title and button.
+  let confirmingRemoval = $state(false);
+  let removal = $state({ action: '', question: '', run: () => {} });
+  const confirmRemoval = (action: string, question: string, run: () => void) => {
+    removal = { action, question, run };
+    confirmingRemoval = true;
+  };
+
+  const requestDeleteLabel = (label: LabelItem) =>
+    confirmRemoval(
+      i18n.t('actions.delete'),
+      i18n.t('ui.settings.labels.deleteConfirm', { name: label?.name || getLabelKey(label) }),
+      () => void deleteLabel(label),
+    );
+
   const deleteLabel = async (label: LabelItem) => {
     const key = getLabelKey(label);
     if (!key) return;
-    const labelName = label?.name || key;
-    if (!confirm(i18n.t('ui.settings.labels.deleteConfirm', { name: labelName }))) return;
     labelsDeleting = key;
     try {
       const res = await deleteMailboxLabel(key);
@@ -1399,10 +1430,16 @@
     }
   };
 
+  const requestRemoveDiscovered = (label: DiscoveredLabel) =>
+    confirmRemoval(
+      i18n.t('ui.mail.confirmRemove.remove'),
+      i18n.t('ui.settings.labels.removeDiscoveredConfirm', { name: label.id }),
+      () => void removeDiscovered(label),
+    );
+
   const removeDiscovered = async (label: DiscoveredLabel) => {
     const key = label?.id;
     if (!key) return;
-    if (!confirm(i18n.t('ui.settings.labels.removeDiscoveredConfirm', { name: key }))) return;
     discoveredRemoving = key;
     try {
       const res = await removeDiscoveredLabel(key);
@@ -1414,12 +1451,13 @@
     }
   };
 
-  const deleteFolderFromSettings = async (folder: {
+  interface FolderItem {
     path: string;
     label: string;
     count: number | null;
-  }) => {
-    if (!folder?.path) return;
+  }
+
+  const requestDeleteFolder = (folder: FolderItem) => {
     const n = folder.count ?? 0;
     const warning =
       n > 0
@@ -1430,7 +1468,11 @@
             { name: folder.label, count: n },
           )
         : i18n.t('ui.settings.folders.deleteConfirmEmpty', { name: folder.label });
-    if (!confirm(warning)) return;
+    confirmRemoval(i18n.t('actions.delete'), warning, () => void deleteFolderFromSettings(folder));
+  };
+
+  const deleteFolderFromSettings = async (folder: FolderItem) => {
+    if (!folder?.path) return;
     folderDeleting = folder.path;
     try {
       await mailboxStore.actions.deleteFolder?.(folder.path);
@@ -1903,49 +1945,39 @@
     }
   };
 
-  const saveArchiveFolder = async () => {
+  // Saves a folder choice and gives back what the picker should show: a save
+  // the server refused leaves the folder as it was.
+  const saveFolderSetting = async (id: string, value: string, key: string): Promise<string> => {
+    const account = getAccountId();
     try {
-      await setSettingValue('archive_folder', archiveFolder || null, { account: getAccountId() });
-      toasts?.show?.(i18n.t('ui.settings.folders.archiveUpdated'), 'success');
+      if (!(await setSettingValue(id, value || null, { account }))) {
+        throw new Error(get(settingsError) || '');
+      }
+      toasts?.show?.(i18n.t(`ui.settings.folders.${key}Updated`), 'success');
     } catch (err) {
-      showMutationError(err, i18n.t('ui.settings.folders.archiveSaveFailed'));
+      showMutationError(err, i18n.t(`ui.settings.folders.${key}SaveFailed`));
     }
+    return (getEffectiveSettingValue(id, { account: getAccountId() }) as string) || '';
+  };
+
+  const saveArchiveFolder = async () => {
+    archiveFolder = await saveFolderSetting('archive_folder', archiveFolder, 'archive');
   };
 
   const saveSentFolder = async () => {
-    try {
-      await setSettingValue('sent_folder', sentFolder || null, { account: getAccountId() });
-      toasts?.show?.(i18n.t('ui.settings.folders.sentUpdated'), 'success');
-    } catch (err) {
-      showMutationError(err, i18n.t('ui.settings.folders.sentSaveFailed'));
-    }
+    sentFolder = await saveFolderSetting('sent_folder', sentFolder, 'sent');
   };
 
   const saveDraftsFolder = async () => {
-    try {
-      await setSettingValue('drafts_folder', draftsFolder || null, { account: getAccountId() });
-      toasts?.show?.(i18n.t('ui.settings.folders.draftsUpdated'), 'success');
-    } catch (err) {
-      showMutationError(err, i18n.t('ui.settings.folders.draftsSaveFailed'));
-    }
+    draftsFolder = await saveFolderSetting('drafts_folder', draftsFolder, 'drafts');
   };
 
   const saveTrashFolder = async () => {
-    try {
-      await setSettingValue('trash_folder', trashFolder || null, { account: getAccountId() });
-      toasts?.show?.(i18n.t('ui.settings.folders.trashUpdated'), 'success');
-    } catch (err) {
-      showMutationError(err, i18n.t('ui.settings.folders.trashSaveFailed'));
-    }
+    trashFolder = await saveFolderSetting('trash_folder', trashFolder, 'trash');
   };
 
   const saveJunkFolder = async () => {
-    try {
-      await setSettingValue('junk_folder', junkFolder || null, { account: getAccountId() });
-      toasts?.show?.(i18n.t('ui.settings.folders.spamUpdated'), 'success');
-    } catch (err) {
-      showMutationError(err, i18n.t('ui.settings.folders.spamSaveFailed'));
-    }
+    junkFolder = await saveFolderSetting('junk_folder', junkFolder, 'spam');
   };
 
   const resetSectionChanges = () => {
@@ -2008,6 +2040,8 @@
         email,
         passphrase: genPassphrase,
       });
+      // The page moved on to another account: its keys are listed now.
+      if (keyFormAccount !== getAccountId()) return cancelGenerateKey();
       const name = `${email} (${pair.fingerprint.slice(-8)})`;
       const keys = [...pgpKeys, { name, value: pair.privateKey }];
       if (!Local.set(`pgp_keys_${email}`, JSON.stringify(keys))) {
@@ -2044,17 +2078,22 @@
     }
   };
 
+  const downloadKeyFile = async (content: string, filename: string) => {
+    if ((await downloadFile(content, filename, 'application/pgp-keys')) === false) {
+      setError(i18n.t('ui.messages.mailService.saveFailed', { filename }));
+    }
+  };
+
   const downloadGeneratedPublicKey = () => {
     if (!generatedKey) return;
-    downloadFile(generatedKey.publicKey, `${generatedKey.email}.pub.asc`, 'application/pgp-keys');
+    void downloadKeyFile(generatedKey.publicKey, `${generatedKey.email}.pub.asc`);
   };
 
   const downloadRevocationCertificate = () => {
     if (!generatedKey) return;
-    downloadFile(
+    void downloadKeyFile(
       generatedKey.revocationCertificate,
       `${generatedKey.email}.revocation.asc`,
-      'application/pgp-keys',
     );
   };
 
@@ -2096,9 +2135,19 @@
     }
   };
 
+  // The key saved here may be the only copy, so this is confirmed like
+  // removing all of them.
+  const requestRemoveKey = (key: { name: string; value: string }) =>
+    confirmRemoval(
+      i18n.t('ui.settings.pgp.removeKey'),
+      i18n.t('ui.settings.pgp.removeConfirm', { name: key.name }),
+      () => void removeKey(key),
+    );
+
   const removeKey = async (key: { name: string; value: string }) => {
     const currentAcct = activeEmail || getAliasEmail() || Local.get('email') || '';
-    pgpKeys = pgpKeys.filter((k) => k !== key);
+    // (by content: the list may have been read again while the question was open)
+    pgpKeys = pgpKeys.filter((k) => k.name !== key.name || k.value !== key.value);
     Local.set(`pgp_keys_${currentAcct}`, JSON.stringify(pgpKeys));
 
     const storedPassphrases = loadStoredPgpPassphrases();
@@ -2169,6 +2218,8 @@
         }
       }
 
+      // The page moved on to another account: its keys are listed now.
+      if (keyFormAccount !== getAccountId()) return cancelKeyForm();
       const previousKey = editingIndex >= 0 ? pgpKeys[editingIndex] : null;
       const keys = [...pgpKeys];
       if (editingIndex >= 0) {
@@ -2399,6 +2450,12 @@
     capturingKey = null;
   };
 
+  // The page stays mounted when it is left, so a capture would go on and take
+  // the next key pressed elsewhere.
+  $effect(() => {
+    if (capturingKey && (!$active || section !== 'shortcuts')) cancelRebind();
+  });
+
   const startRebind = (shortcut: { originalKey?: string }) => {
     if (!shortcut.originalKey) return;
     clearAlerts();
@@ -2484,10 +2541,17 @@
     }
   };
 
-  const forceResetStorage = async () => {
+  const requestForceReset = () => {
     clearAlerts();
-    const confirmed = window.confirm(i18n.t('ui.settings.advanced.forceResetConfirm'));
-    if (!confirmed || resettingStorage) return;
+    confirmRemoval(
+      i18n.t('ui.settings.advanced.completeReset'),
+      i18n.t('ui.settings.advanced.forceResetConfirm'),
+      () => void forceResetStorage(),
+    );
+  };
+
+  const forceResetStorage = async () => {
+    if (resettingStorage) return;
 
     resettingStorage = true;
     try {
@@ -2760,7 +2824,7 @@
               {$t('ui.settings.accounts.title')}
               <Tooltip.Provider>
                 <Tooltip.Root>
-                  <Tooltip.Trigger aria-label={$t('ui.settings.accounts.localOnly')}>
+                  <Tooltip.Trigger tabindex={0} aria-label={$t('ui.settings.accounts.localOnly')}>
                     <Info class="h-4 w-4 text-muted-foreground" />
                   </Tooltip.Trigger>
                   <Tooltip.Content>
@@ -3275,11 +3339,13 @@
             </label>
             <div class="space-y-2">
               <Label for="signature-textarea">{$t('ui.settings.signature.title')}</Label>
-              <SignatureEditor
-                html={signatureHtmlValue}
-                text={signatureText}
-                onChange={saveSignatureValue}
-              />
+              {#key signatureAccount}
+                <SignatureEditor
+                  html={signatureHtmlValue}
+                  text={signatureText}
+                  onChange={saveSignatureValue}
+                />
+              {/key}
             </div>
           </Card.Content>
         </Card.Root>
@@ -3469,7 +3535,7 @@
                     <Button
                       variant="ghost"
                       size="icon"
-                      onclick={() => removeKey(key)}
+                      onclick={() => requestRemoveKey(key)}
                       aria-label={$t('ui.settings.pgp.removeKey')}
                       data-tooltip={$t('ui.settings.pgp.removeKey')}
                     >
@@ -3859,7 +3925,7 @@
                   <Button
                     variant="ghost"
                     size="icon"
-                    onclick={() => deleteFolderFromSettings(folder)}
+                    onclick={() => requestDeleteFolder(folder)}
                     disabled={folderDeleting === folder.path}
                     aria-label={$t('ui.settings.folders.deleteFolder', { name: folder.label })}
                     data-tooltip={$t('ui.settings.folders.deleteFolder', { name: folder.label })}
@@ -3918,7 +3984,7 @@
                       <Button
                         variant="ghost"
                         size="icon"
-                        onclick={() => deleteLabel(label)}
+                        onclick={() => requestDeleteLabel(label)}
                         disabled={labelsDeleting === getLabelKey(label)}
                         aria-label={$t('ui.settings.labels.delete')}
                         data-tooltip={$t('ui.settings.labels.delete')}
@@ -3985,7 +4051,7 @@
                       <Button
                         variant="ghost"
                         size="icon"
-                        onclick={() => removeDiscovered(label)}
+                        onclick={() => requestRemoveDiscovered(label)}
                         disabled={discoveredRemoving === label.id || discoveredAddingAll}
                         aria-label={$t('ui.settings.labels.removeFromMessages')}
                         title={$t('ui.settings.labels.removeFromMessages')}
@@ -4245,11 +4311,13 @@
         />
       {/if}
 
-      {#if section === 'templates'}
-        <TemplatesSettings
-          account={$currentAccount || aliasEmail}
-          onToast={(message, type) => toasts?.show?.(message, type)}
-        />
+      {#if templatesOpened}
+        <div class={section === 'templates' ? 'space-y-6' : 'hidden'}>
+          <TemplatesSettings
+            account={$currentAccount || aliasEmail}
+            onToast={(message, type) => toasts?.show?.(message, type)}
+          />
+        </div>
       {/if}
 
       {#if section === 'backup'}
@@ -4408,7 +4476,7 @@
               </p>
             </div>
             <div>
-              <Button variant="destructive" onclick={forceResetStorage} disabled={resettingStorage}>
+              <Button variant="destructive" onclick={requestForceReset} disabled={resettingStorage}>
                 {resettingStorage
                   ? $t('ui.settings.advanced.resetting')
                   : $t('ui.settings.advanced.completeReset')}
@@ -4525,30 +4593,30 @@
                 </Button>
               </div>
             {:else}
-              {#if desktopPrimaryAsset}
+              {#each desktopAssets as asset (asset.name)}
                 <Button
-                  href={desktopPrimaryAsset.url}
-                  download={desktopPrimaryAsset.name}
+                  href={asset.url}
+                  download={asset.name}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
                   <Download class="mr-2 h-4 w-4" />
                   {$t('ui.settings.desktop.downloadFor', {
-                    platform: desktopPlatform?.label ?? $t('ui.settings.desktop.yourPlatform'),
+                    platform: asset.label ?? $t('ui.settings.desktop.yourPlatform'),
                   })}
                 </Button>
                 <div class="text-xs text-muted-foreground">
                   {$t('ui.settings.desktop.version', { version: desktopRelease.version })}
-                  {#if desktopPrimaryAsset.size}
-                    · {formatAssetSize(desktopPrimaryAsset.size)}
+                  {#if asset.size}
+                    · {formatAssetSize(asset.size)}
                   {/if}
-                  · {desktopPrimaryAsset.format.toUpperCase()}
+                  · {asset.format.toUpperCase()}
                 </div>
               {:else}
                 <div class="text-sm text-muted-foreground">
                   {$t('ui.settings.desktop.noInstaller')}
                 </div>
-              {/if}
+              {/each}
 
               {#if desktopPlatform?.os === 'mac'}
                 <p class="text-xs text-muted-foreground">
@@ -4860,6 +4928,15 @@
   onClose={closeLabelModal}
   onSave={saveLabelModal}
   onClearError={clearLabelModalError}
+/>
+
+<ConfirmRemoveDialog
+  bind:open={confirmingRemoval}
+  title={removal.action}
+  consequence={removal.question}
+  note=""
+  confirmLabel={removal.action}
+  onConfirm={() => removal.run()}
 />
 
 <Dialog.Root bind:open={pgpClearConfirmVisible}>

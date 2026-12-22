@@ -55,6 +55,8 @@ export class FileStorage {
   #file: string | null;
   #key: Buffer | null;
   #timer: ReturnType<typeof setTimeout> | null = null;
+  /** Whether something was changed since the file was last written. */
+  #changed = false;
 
   constructor(file: string | null, key: Buffer | null = null) {
     this.#file = file;
@@ -74,7 +76,11 @@ export class FileStorage {
         // missing or unreadable file starts empty, like a fresh profile
       }
 
-      process.once('exit', () => this.flush());
+      // Only what is still unsaved: another client (a second window, or the
+      // instance that replaced this one) may have written the file since.
+      process.once('exit', () => {
+        if (this.#changed) this.flush();
+      });
     }
   }
 
@@ -130,9 +136,11 @@ export class FileStorage {
     const text = JSON.stringify(Object.fromEntries(this[kData]));
     fs.writeFileSync(tmp, this.#key ? seal(text, this.#key) : text, { mode: 0o600 });
     fs.renameSync(tmp, this.#file);
+    this.#changed = false;
   }
 
   #schedule(): void {
+    this.#changed = true;
     if (!this.#file || this.#timer) return;
     this.#timer = setTimeout(() => {
       this.#timer = null;

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
+import { cleanTemplateHtml, templateHtmlFor } from '../../src/utils/template-html';
 import {
   editorBlanks,
   fillBlanks,
@@ -8,6 +9,7 @@ import {
   insertTemplatePlain,
   ownHtml,
   plainBlankNames,
+  selectPlainBlank,
   slashQuery,
   TemplateBlanks,
   type SlashQuery,
@@ -122,6 +124,52 @@ describe('inserting a template', () => {
   });
 });
 
+describe('blanks that must not be missed', () => {
+  const names = () => editorBlanks(editor).map((blank) => blank.name);
+
+  it.each([
+    [
+      'a quote',
+      '<blockquote><p>Refund policy</p></blockquote><p>Your refund ⟦amount⟧ arrives ⟦date⟧</p>',
+      ['amount', 'date'],
+    ],
+    ['"wrote:"', '<p>Last week you wrote: ⟦topic⟧</p><p>on ⟦date⟧</p>', ['topic', 'date']],
+    ['a line that ends in "wrote:"', '<p>You wrote:</p><p>⟦topic⟧</p>', ['topic']],
+  ])('counts those after %s in the template', (_name, html, expected) => {
+    open('<p></p>');
+    insertTemplateHtml(editor, cleanTemplateHtml(html));
+    expect(names()).toEqual(expected);
+  });
+
+  it('still ends at the "wrote:" line over a quote, and at a forwarded message', () => {
+    const quote = '<blockquote><p>⟦theirs⟧</p></blockquote>';
+    open(`<p>⟦day⟧</p><p>On Monday, Ann ⟦x⟧ wrote:</p><p></p>${quote}`);
+    expect(names()).toEqual(['day']);
+    editor.commands.setContent(
+      `<p>⟦day⟧</p><p>---------- Forwarded message ---------<br>⟦x⟧</p>${quote}`,
+    );
+    expect(names()).toEqual(['day']);
+  });
+
+  it('counts a first name or date that could not be filled in', () => {
+    const template = {
+      id: 'a',
+      name: 'a',
+      shortcut: '',
+      subject: '',
+      html: '<p>Hi ⟦<strong>@first_name</strong>⟧, ⟦<strong>@today</strong>⟧</p>',
+      account: '',
+      updatedAt: 1,
+    };
+    open('<p></p>');
+    insertTemplateHtml(
+      editor,
+      templateHtmlFor(template, { firstName: 'Zoë', firstNameLabel: 'First name', today: 'now' }),
+    );
+    expect(names()).toEqual(['@first_name', '@today']);
+  });
+});
+
 describe('"/" for a template', () => {
   it('is only read alone on a line of the own text', () => {
     const seen: (SlashQuery | null)[] = [];
@@ -188,5 +236,13 @@ describe('plain text', () => {
     insertTemplatePlain(element, '⟦day⟧');
     expect(element.value).toBe('Hello\n\n⟦day⟧\n\n> ⟦theirs⟧');
     expect(plainBlankNames(element.value)).toEqual(['day']);
+  });
+
+  it('counts blanks after "wrote:" in the own text, not under the one over a quote', () => {
+    const own = 'You wrote:\n⟦topic⟧\nwrote: ⟦@today⟧';
+    const element = field(`${own}\n\nOn Monday, Ann ⟦x⟧ wrote:\n\n> ⟦theirs⟧`);
+    expect(plainBlankNames(element.value)).toEqual(['topic', '@today']);
+    expect(selectPlainBlank(element)).toBe(true);
+    expect(element.value.slice(element.selectionStart, element.selectionEnd)).toBe('⟦topic⟧');
   });
 });

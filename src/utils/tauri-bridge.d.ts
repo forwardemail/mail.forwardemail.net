@@ -26,6 +26,6 @@ export function onDeepLink(handler: (url: string) => void): Promise<() => void>;
 export function onSingleInstance(handler: (args: unknown) => void): Promise<() => void>;
 export function onBackButton(handler: () => void): Promise<() => void>;
 export function triggerHaptic(style?: string): void;
-export function onShareReceived(handler: (data: unknown) => void): () => void;
+export function onShareReceived(handler: (data: unknown) => boolean | void): () => void;
 export function getPendingDeepLinks(): Promise<string[]>;
 export function initTauriBridge(): Promise<void>;

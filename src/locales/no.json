@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "Fjerne lagrede PGP-nøkler?",
         "clearConfirmDescription": "Alle PGP-nøkler og passfraser som er lagret på denne enheten for denne kontoen, fjernes sammen med de dekrypterte kopiene av krypterte meldinger. Ta vare på en kopi av nøkler du fortsatt trenger. Du forblir innlogget.",
         "removeKeys": "Fjern nøkler",
-        "keyRemoved": "Krypteringsnøkkelen er fjernet."
+        "keyRemoved": "Krypteringsnøkkelen er fjernet.",
+        "removeConfirm": "PGP-nøkkelen \"{name}\" og passfrasen fjernes fra denne enheten sammen med de dekrypterte kopiene av krypterte meldinger. Hvis du ikke har en kopi av nøkkelen, kan meldinger som er kryptert til den, aldri leses igjen."
       },
       "markRead": {
         "immediately": "Umiddelbart",
@@ -1391,7 +1392,8 @@
         "updatedOne": "Oppdaterte {count} hendelse",
         "importFailed": "Kunne ikke importere kalenderen: {error}",
         "inviteQueuedOne": "Invitasjonen er satt i kø for {count} deltaker.",
-        "invitesQueuedMany": "Invitasjonene er satt i kø for {count} deltakere."
+        "invitesQueuedMany": "Invitasjonene er satt i kø for {count} deltakere.",
+        "importedSome": "Importerte hendelser: {count}. Ikke importert: {failed}."
       },
       "a11y": {
         "newEventDialog": "Dialogen for ny hendelse er åpnet",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "Fant ikke søppelpostmappen",
           "movedMessages": "Flyttet {count} meldinger",
           "loadTimeout": "Innlasting av meldingen fikk tidsavbrudd. Prøv igjen.",
-          "loadMessageFailed": "Kunne ikke laste meldingen"
+          "loadMessageFailed": "Kunne ikke laste meldingen",
+          "deleteInTrash": "Meldinger som allerede er i papirkurven, slettes permanent. Dette kan ikke angres."
         },
         "spam": {
           "reportedOneMoved": "Rapportert til {address} og flyttet til {folder}",
@@ -2964,7 +2967,8 @@
           "imageMany": "{count} bilder",
           "and": "{first} og {second}",
           "blocked": "{what} blokkert"
-        }
+        },
+        "dropToMove": "Slipp for å flytte hit"
       },
       "outbox": {
         "error": "Feil: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "Kunne ikke åpne en lagringsplassering for «{filename}». Prøv igjen.",
         "unlock": "Lås opp",
         "unlockYubiKeyDescription": "Skriv inn PIN-koden til YubiKey eller smartkortet for å dekryptere denne meldingen. Berør nøkkelen etterpå hvis den blinker.",
-        "unlockYubiKeyTitle": "Lås opp YubiKey"
+        "unlockYubiKeyTitle": "Lås opp YubiKey",
+        "downloadFailed": "Kunne ikke laste ned «{filename}». Sjekk tilkoblingen og prøv igjen."
       },
       "mailTransfer": {
         "accountNotReady": "Denne kontoen er ikke klar ennå.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "Kunne ikke åpne den opprinnelige meldingen",
         "missingIdReadStatus": "Kan ikke oppdatere lesestatus: meldings-ID-en fra serveren mangler.",
         "missingIdStar": "Kan ikke oppdatere stjernemerking: meldings-ID-en fra serveren mangler.",
-        "missingIdLabels": "Kan ikke oppdatere etiketter: meldings-ID-en fra serveren mangler."
+        "missingIdLabels": "Kan ikke oppdatere etiketter: meldings-ID-en fra serveren mangler.",
+        "forwardAttachmentsMissing": "Kunne ikke laste inn de opprinnelige vedleggene. Legg dem ved på nytt før du sender"
       },
       "mailboxStore": {
         "aMessage": "en melding",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "Denne meldingen er ikke lagret på denne enheten ennå, så den kan ikke oppsummeres.",
           "noSummary": "Modellen ga ingen oppsummering. Prøv på nytt, eller prøv en annen modell.",
           "noSearch": "Modellen fant ikke noe søk for dette. Prøv andre ord.",
-          "writeFirst": "Skriv litt av meldingen først."
+          "writeFirst": "Skriv litt av meldingen først.",
+          "noChat": "{host} tilbyr ikke chatsvar med det nåværende oppsettet ({status}).{detail}",
+          "limitBeforeText": "Modellen nådde grensen for svaret før den skrev noe. Øk «Lengste svar» i Innstillinger > AI-assistent, eller la feltet stå tomt."
         },
         "chat": {
           "noTools": "Denne modellen kan ikke bruke verktøy, så jeg kan ikke søke i postkassen. Velg en modell med støtte for verktøy i Innstillinger > AI-assistent.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(uten emne)"
         },
         "compose": {
-          "insertedInstead": "Du endret den teksten mens assistenten skrev, så assistentens versjon ble lagt til i stedet for å erstatte din"
+          "insertedInstead": "Du endret den teksten mens assistenten skrev, så assistentens versjon ble lagt til i stedet for å erstatte din",
+          "cutOff": "Modellen nådde grensen for svaret, så slutten mangler. Velg en kortere del, eller øk «Lengste svar» i Innstillinger > AI-assistent.",
+          "linkLost": "Den nye teksten utelot en lenke du hadde. Angre henter den tilbake",
+          "done": {
+            "improve": "Forbedret",
+            "shorten": "Forkortet",
+            "expand": "Utvidet",
+            "fix": "Rettet",
+            "rewrite": "Omskrevet",
+            "friendly": "Gjort vennligere",
+            "formal": "Gjort mer formell",
+            "direct": "Gjort mer direkte",
+            "confident": "Gjort mer selvsikker",
+            "translate": "Oversatt til {language}",
+            "reply": "Svar",
+            "draft": "Utkast"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "Navn er påkrevd.",
-        "invalid": "Bruk bokstaver, tall, _, - eller .; start med en bokstav, et tall eller $. Ingen mellomrom eller tegnsetting."
+        "invalid": "Bruk bokstaver, tall, _, - eller .; start med en bokstav, et tall eller $. Ingen mellomrom eller tegnsetting.",
+        "reserved": "E-postsystemer bruker selv dette navnet. Velg et annet."
       },
       "mailtoHandler": {
         "noResponse": "Ikke noe svar fra den innebygde håndtereren",
@@ -4062,7 +4087,9 @@
         "completedOn": "Fullført {date}",
         "addedOn": "Lagt til {date}",
         "deleted": "Oppgaven er slettet.",
-        "emailNotOnDevice": "Den e-posten finnes ikke på denne enheten. Søk etter den i postkassen."
+        "emailNotOnDevice": "Den e-posten finnes ikke på denne enheten. Søk etter den i postkassen.",
+        "deleteTitle": "Slette oppgaven?",
+        "deleteBody": "Denne oppgaven fjernes for godt. Dette kan ikke angres."
       },
       "add": {
         "task": "Oppgave",
@@ -4220,7 +4247,8 @@
       "engineMissing": "E-postmotoren er ikke installert. Avslutt og kjør: forwardemail engine",
       "engineStopped": "E-postmotoren stoppet. Prøv igjen.",
       "allowLocal": "{server} er på denne datamaskinen eller i nettverket ditt. Vil du koble til?",
-      "sessionOnly": "Denne datamaskinen har ingen nøkkelring til å forsegle passordet med, så kontoen forblir pålogget bare til du avslutter. Slå på Applås for å beholde den."
+      "sessionOnly": "Denne datamaskinen har ingen nøkkelring til å forsegle passordet med, så kontoen forblir pålogget bare til du avslutter. Slå på Applås for å beholde den.",
+      "quitUnsent": "En melding er ikke sendt ennå og vil gå tapt. Vil du avslutte likevel?"
     },
     "unified2": {
       "labelNotInAccount": "Ikke merket: {count} i kontoer som ikke har etiketten «{label}»."

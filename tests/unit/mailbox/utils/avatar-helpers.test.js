@@ -143,6 +143,13 @@ describe('avatar-helpers', () => {
     });
   });
 
+  it('keeps an emoji whole in the initials', () => {
+    expect(getInitials('\u{1F389} Deals Team')).toBe('\u{1F389}T');
+    expect(getInitials('\u{1F389}Deals')).toBe('\u{1F389}D');
+    expect(getProfileInitials('Ada \u{1F389}')).toBe('A\u{1F389}');
+    expect(getProfileInitials('\u{1F389}Ada')).toBe('\u{1F389}A');
+  });
+
   describe('getProfileInitials', () => {
     it('returns initials from full name', () => {
       expect(getProfileInitials('John Doe')).toBe('JD');

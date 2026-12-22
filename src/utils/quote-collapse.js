@@ -7,28 +7,24 @@ const quoteLabel = (collapsed) =>
 const quoteLabelHtml = (collapsed) =>
   quoteLabel(collapsed).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+// Carries both labels: the email frame's runtime has no translations.
+function createToggle(doc, collapsed) {
+  const toggle = doc.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'fe-quote-toggle';
+  toggle.setAttribute('data-action', 'toggle-quote');
+  toggle.setAttribute('data-show', quoteLabel(true));
+  toggle.setAttribute('data-hide', quoteLabel(false));
+  toggle.innerHTML = `<span class="fe-quote-dots">...</span><span class="fe-quote-label">${quoteLabelHtml(collapsed)}</span>`;
+  return toggle;
+}
+
 /**
  * Quote Collapse Utility
  *
  * Detects and wraps quoted text in email bodies for collapsible display.
  * Supports common email quoting patterns from various email clients.
  */
-
-// Patterns for detecting quote attribution lines
-const QUOTE_ATTRIBUTION_PATTERNS = [
-  // "On [date], [name] wrote:" - Gmail, Apple Mail
-  /^On\s+.+\s+wrote:\s*$/i,
-  // "On [date] at [time], [name] wrote:"
-  /^On\s+.+\s+at\s+.+\s+wrote:\s*$/i,
-  // "[date], [name] wrote:"
-  /^.+\s+wrote:\s*$/i,
-  // "From: [email]" - Forward headers
-  /^From:\s+.+$/i,
-  // "Sent:" header
-  /^Sent:\s+.+$/i,
-  // "[name] <[email]> wrote:"
-  /^.+<.+@.+>\s+wrote:\s*$/i,
-];
 
 // Patterns for quote separators
 const QUOTE_SEPARATOR_PATTERNS = [
@@ -47,11 +43,21 @@ const QUOTE_SEPARATOR_PATTERNS = [
 ];
 
 /**
- * Check if a text line looks like a quote attribution
+ * Check if a text line looks like a quote attribution: "From:" and "Sent:"
+ * headers, "[name] wrote:" and "On [date] at [time], [name] wrote:", which some
+ * clients break after "On", around "at" or before "wrote:".
+ *
+ * It runs on every paragraph of an email anyone can send, so it reads the text
+ * once instead of trying every split of it.
  */
 const isQuoteAttribution = (text) => {
-  const trimmed = (text || '').trim();
-  return QUOTE_ATTRIBUTION_PATTERNS.some((pattern) => pattern.test(trimmed));
+  // (each run of white space as one character)
+  const line = (text || '').trim().replace(/\s+/g, (run) => (run.includes('\n') ? '\n' : ' '));
+  if (/^(?:From|Sent):\s.+$/i.test(line)) return true;
+  if (!/^\swrote:$/i.test(line.slice(-7))) return false;
+  const start = line.slice(0, -7);
+  const name = /^On\s/i.test(start) ? start.slice(3).replace(/\nat\s|\sat\n/gi, ' at ') : start;
+  return name !== '' && !name.includes('\n');
 };
 
 /**
@@ -194,11 +200,7 @@ function wrapInCollapsible(element, doc, collapsed) {
   const wrapper = doc.createElement('div');
   wrapper.className = `fe-quote-wrapper${collapsed ? ' fe-quote-collapsed' : ''}`;
 
-  const toggle = doc.createElement('button');
-  toggle.type = 'button';
-  toggle.className = 'fe-quote-toggle';
-  toggle.setAttribute('data-action', 'toggle-quote');
-  toggle.innerHTML = `<span class="fe-quote-dots">...</span><span class="fe-quote-label">${quoteLabelHtml(collapsed)}</span>`;
+  const toggle = createToggle(doc, collapsed);
 
   const content = doc.createElement('div');
   content.className = 'fe-quote-content';
@@ -220,11 +222,7 @@ function wrapElementsInCollapsible(elements, doc, collapsed) {
   const wrapper = doc.createElement('div');
   wrapper.className = `fe-quote-wrapper${collapsed ? ' fe-quote-collapsed' : ''}`;
 
-  const toggle = doc.createElement('button');
-  toggle.type = 'button';
-  toggle.className = 'fe-quote-toggle';
-  toggle.setAttribute('data-action', 'toggle-quote');
-  toggle.innerHTML = `<span class="fe-quote-dots">...</span><span class="fe-quote-label">${quoteLabelHtml(collapsed)}</span>`;
+  const toggle = createToggle(doc, collapsed);
 
   const content = doc.createElement('div');
   content.className = 'fe-quote-content';
@@ -242,12 +240,20 @@ function wrapElementsInCollapsible(elements, doc, collapsed) {
 }
 
 /**
- * Collect sibling elements that appear to be part of quoted content
+ * Collect sibling elements that appear to be part of quoted content.
+ *
+ * Short text between an attribution line and its quote belongs to the quote.
+ * After a quote, or where no quote follows, it is what the sender wrote.
  */
 function collectQuotedSiblings(startElement) {
   const siblings = [];
   let current = startElement.nextElementSibling;
-  let foundQuotedContent = false;
+  let foundQuotedContent =
+    startElement.matches(
+      '.gmail_quote, .gmail_extra, [class*="gmail_quote"], .yahoo_quoted, blockquote',
+    ) || Boolean(startElement.querySelector('blockquote'));
+  // More header lines (From:, then Sent:) make it a quote without a container
+  let foundHeaderLines = false;
 
   while (current) {
     // Stop if we hit another quote wrapper
@@ -281,6 +287,7 @@ function collectQuotedSiblings(startElement) {
     } else {
       // Check if we're still in the attribution area
       const text = (current.textContent || '').trim();
+      if (isQuoteAttribution(text) || isQuoteSeparator(text)) foundHeaderLines = true;
       if (!text || text.length < 100) {
         // Short content after attribution, might be part of header
         siblings.push(current);
@@ -292,7 +299,7 @@ function collectQuotedSiblings(startElement) {
     current = current.nextElementSibling;
   }
 
-  return siblings;
+  return foundQuotedContent || foundHeaderLines ? siblings : [];
 }
 
 /**
@@ -333,11 +340,7 @@ function processPlainTextQuotes(doc, collapsed) {
         const wrapper = doc.createElement('div');
         wrapper.className = `fe-quote-wrapper${collapsed ? ' fe-quote-collapsed' : ''}`;
 
-        const toggle = doc.createElement('button');
-        toggle.type = 'button';
-        toggle.className = 'fe-quote-toggle';
-        toggle.setAttribute('data-action', 'toggle-quote');
-        toggle.innerHTML = `<span class="fe-quote-dots">...</span><span class="fe-quote-label">${quoteLabelHtml(collapsed)}</span>`;
+        const toggle = createToggle(doc, collapsed);
 
         const content = doc.createElement('div');
         content.className = 'fe-quote-content';

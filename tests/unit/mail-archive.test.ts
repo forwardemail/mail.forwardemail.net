@@ -73,12 +73,59 @@ describe('mbox', () => {
   });
 
   it('turns down a file that is not mail, and Outlook data files', async () => {
-    await expect(
-      collect([{ name: 'notes.mbox', blob: new Blob(['hello\nworld\n']) }]),
-    ).rejects.toThrow(ArchiveError);
-    await expect(collect([{ name: 'Outlook.pst', blob: new Blob(['!BDN']) }])).rejects.toThrow(
-      /Outlook/,
+    const messages = await collect([
+      { name: 'notes.mbox', blob: new Blob(['hello\nworld\n']) },
+      { name: 'Outlook.pst', blob: new Blob(['!BDN']) },
+      { name: 'broken.zip', blob: new Blob(['PK damaged']) },
+      { name: 'good.eml', blob: new Blob([msg('good')]) },
+    ]);
+    expect(messages.map((m) => [m.source, Boolean(m.problem)])).toEqual([
+      ['notes.mbox', true],
+      ['Outlook.pst', true],
+      ['broken.zip', true],
+      ['good.eml', false],
+    ]);
+    expect(messages[1].problem).toMatch(/Outlook/);
+  });
+
+  it('keeps a body line that starts with "From " and no date in its message', async () => {
+    const lines = [
+      'From next week we are closed.',
+      'From 2024 on, we open at 9:00 every day',
+      'From the 10:00 call in 2024',
+    ];
+    const mbox = `From a@example.test Mon Jan  1 12:00:00 2024\n${msg('one')}\n${lines.join('\n\n')}\n\nMore\n`;
+    const [one, ...others] = await collect([{ name: 'x.mbox', blob: new Blob([mbox]) }]);
+    expect(others).toEqual([]);
+    for (const line of [...lines, 'More']) expect(text(one.raw)).toContain(`\r\n${line}\r\n`);
+  });
+
+  it.each([
+    'From - Mon Jan 01 12:00:00 2024',
+    'From a@example.test Mon Jan  1 12:00 2024',
+    'From a@example.test Mon Jan  1 12:00:00 PST 2024',
+    'From a@example.test Mon Jan  1 12:00:00 2024 +0100',
+    'From a Mon Jan  1 12:00:00 2024 remote from host',
+    'From a@example.test Mon, 1 Jan 2024 12:00:00 +0000',
+    'From a@example.test Mon, 1 Jan 2024 12:00:00 +0100 (CET)',
+    'From a@example.test 2024-01-01T12:00:00.000Z',
+    'From a@example.test 2024-01-01 12:00:00+01:00',
+  ])('starts a message at "%s"', async (line) => {
+    const mbox = `${line}\n${msg('one')}\n${line}\n${msg('two')}\n`;
+    const messages = await collect([{ name: 'x.mbox', blob: new Blob([mbox]) }]);
+    expect(messages.map((m) => m.messageId)).toEqual(['one@example.test', 'two@example.test']);
+  });
+
+  it('does not take a state the sender wrote for the state of the message', async () => {
+    const raw = enc(
+      msg('sent', 'X-Mozilla-Status: 0008\nX-Gmail-Labels: Trash,\n Unread\nX-Kept: a\n b\n'),
     );
+    const [back] = await collect([
+      { name: 'Work.mbox', blob: new Blob([mboxEntry(raw, { flags: ['\\Seen'] }) as Part]) },
+    ]);
+    expect(back).toMatchObject({ deleted: false, folder: 'Work', flags: ['\\Seen'] });
+    expect(text(back.raw)).toContain('+0000\r\nX-Kept: a\r\n b\r\nStatus: RO\r\n');
+    expect(readEml(raw, 'sent.eml').deleted).toBe(false);
   });
 });
 
@@ -93,6 +140,18 @@ describe('what archives say about a message', () => {
     expect(stateFromHeaders('X-Gmail-Labels: Sent,Opened\n\n').folder).toBe('Sent');
     expect(stateFromHeaders('X-Gmail-Labels: Trash,Inbox,Opened\n\n').folder).toBe('Trash');
     expect(stateFromHeaders('X-Gmail-Labels: Archived,Opened\n\n').folder).toBe('Archive');
+  });
+
+  it('reads Gmail labels encoded as one list', () => {
+    const state = stateFromHeaders('X-Gmail-Labels: =?UTF-8?Q?Spam,Unread,Caf=C3=A9?=\n\n');
+    expect(state.folder).toBe('Junk');
+    expect([...state.flags]).toEqual([]);
+    expect(state.labels).toEqual(['Café']);
+    const folded = stateFromHeaders(
+      'X-Gmail-Labels: =?UTF-8?Q?Caf=C3=A9,Unr?=\r\n =?UTF-8?B?ZWFkLOaXpeacrA==?=\r\n\r\n',
+    );
+    expect([...folded.flags]).toEqual([]);
+    expect(folded.labels).toEqual(['Café', '日本']);
   });
 
   it('reads Thunderbird and mutt states', () => {
@@ -153,6 +212,15 @@ describe('eml and zip', () => {
       messageId: 'b@example.test',
     });
   });
+  it('writes more files than the first zip format counts to', async () => {
+    const data = [enc('x')];
+    const zip = writeZip(Array.from({ length: 65_600 }, (_, i) => ({ name: `${i}.eml`, data })));
+    const entries = await readZip(zip);
+    expect(entries).toHaveLength(65_600);
+    expect(entries[65_599].name).toBe('65599.eml');
+    expect(text(await entries[65_599].read())).toBe('x');
+  });
+
   it('reads on past a file that is not mail, and says which', async () => {
     const zip = writeZip([
       { name: 'mail/bad.eml', data: [enc('\u0000\u0001 not a message')] },
@@ -164,6 +232,26 @@ describe('eml and zip', () => {
       ['export.zip/mail/bad.eml', true],
       ['export.zip/Empty.mbox', true],
       ['export.zip/mail/good.eml', false],
+    ]);
+  });
+
+  it('reads on past a compressed file whose data is damaged', async () => {
+    const { deflateRawSync } = await import('node:zlib');
+    const data = new Uint8Array(deflateRawSync(enc(msg('damaged'))));
+    data.fill(0xff, 0, 20);
+    const bytes = new Uint8Array(
+      await writeZip([{ name: 'damaged.eml', data: [data] }]).arrayBuffer(),
+    );
+    // Marked as deflated, which writeZip never does.
+    bytes[bytes.length - 22 - 46 - 'damaged.eml'.length + 10] = 8;
+    const zip = new Blob([bytes]);
+    const messages = await collect([
+      { name: 'export.zip', blob: zip },
+      { name: 'good.eml', blob: new Blob([msg('good')]) },
+    ]);
+    expect(messages.map((m) => [m.source, Boolean(m.problem)])).toEqual([
+      ['export.zip/damaged.eml', true],
+      ['good.eml', false],
     ]);
   });
 

@@ -7,7 +7,7 @@
 import { TermDOM } from '@b9g/termdom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { installHistory } from '../../src/cli/history';
-import { installLinks } from '../../src/cli/links';
+import { installLinks, safeFileName } from '../../src/cli/links';
 import { openInBrowser } from '../../src/cli/open-url';
 
 vi.mock('../../src/cli/open-url', () => ({ openInBrowser: vi.fn(() => true) }));
@@ -102,5 +102,19 @@ describe('page loads', () => {
     expect(win.location.href).toBe('https://mail.forwardemail.net/mailbox');
     expect(reload).not.toHaveBeenCalled();
     expect(openInBrowser).not.toHaveBeenCalled();
+  });
+});
+
+describe('the name a file is saved under', () => {
+  it('fits what file systems allow and keeps its extension', () => {
+    for (const stem of ['請求書'.repeat(35), 'a'.repeat(210), '😀'.repeat(100)]) {
+      const name = safeFileName(`${stem}.pdf`);
+      expect(Buffer.byteLength(name)).toBeLessThanOrEqual(245);
+      expect(name).toMatch(/.\.pdf$/);
+      expect(stem.startsWith(name.slice(0, -4))).toBe(true);
+      expect(name.isWellFormed()).toBe(true);
+    }
+    expect(safeFileName('../請求書.tar.gz')).toBe('請求書.tar.gz');
+    expect(safeFileName('..')).toBe('download');
   });
 });

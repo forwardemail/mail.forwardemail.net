@@ -52,11 +52,13 @@ jobs:
           if [ -z "$VERSION" ]; then
             VERSION="${GITHUB_REF#refs/tags/v}"
           fi
-          # Validate semver format (major.minor.patch with optional pre-release).
+          # Only major.minor.patch. Every job below ships to all users: the
+          # release becomes Latest, which the desktop and terminal updaters
+          # install from, and the web app is deployed. A prerelease must not.
           # The whole value has to match: grep matches line by line, so a
           # second line would pass and be written as a step output of its own.
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]; then
-            echo "Error: tag does not match semver format: $VERSION"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Not a major.minor.patch version (prereleases are not released from here): $VERSION"
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"

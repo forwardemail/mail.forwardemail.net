@@ -128,7 +128,7 @@ async fn connect_as(
         .await
         .expect("the test IMAP server is not listening");
     let tls = secure(tcp).await;
-    let mut client = async_imap::Client::new(tls);
+    let mut client = async_imap::Client::new(super::net::Shallow::new(tls));
     imap::read_greeting(&mut client).await?;
     imap::sign_in(client, user, password, auth).await
 }
@@ -204,6 +204,12 @@ fn signs_in_and_reports_a_wrong_password_as_one() {
 
         let refused = connect("not the password").await.err().expect("refused");
         assert_eq!(refused.kind, "auth");
+        // The server's own words, not how the IMAP library prints them.
+        assert!(
+            !refused.message.contains("code:") && !refused.message.contains("info:"),
+            "{}",
+            refused.message
+        );
     });
 }
 
@@ -1089,6 +1095,41 @@ fn reads_a_small_message_whole() {
             vec![3, 2]
         );
         assert!(imap::raw(&mut s, "INBOX", 99).await.unwrap().is_none());
+    });
+}
+
+#[test]
+#[ignore = "needs the test mail server: pnpm test:mail-engine"]
+fn reads_a_message_whose_parts_are_nested_too_deeply_whole() {
+    run(async {
+        let mut s = fresh().await;
+        let depth = 60;
+        let mut message = "Subject: Deep\r\n".to_string();
+        for level in 0..depth {
+            message += &format!(
+                "Content-Type: multipart/mixed; boundary=\"b{level}\"\r\n\r\n--b{level}\r\n"
+            );
+        }
+        message += "Content-Type: text/plain\r\n\r\nHello\r\n";
+        for level in (0..depth).rev() {
+            message += &format!("--b{level}--\r\n");
+        }
+        imap::append(&mut s, "INBOX", &[], message.as_bytes())
+            .await
+            .unwrap();
+        let uid = imap::rows(&mut s, "INBOX", 1, 1, &counter())
+            .await
+            .unwrap()
+            .rows[0]
+            .uid;
+        let read = lean::lean_or_whole(&mut s, "INBOX", uid).await.unwrap();
+        assert!(matches!(read, Some(lean::Read::Whole)));
+        // That connection is not used again; the download is on another.
+        assert!(s.is_broken());
+        let mut downloads = connect(PASSWORD).await.unwrap();
+        let whole = imap::raw(&mut downloads, "INBOX", uid).await.unwrap();
+        assert_eq!(whole.unwrap(), message.as_bytes());
+        assert!(!downloads.is_broken());
     });
 }
 

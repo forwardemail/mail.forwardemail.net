@@ -130,6 +130,10 @@ export function shareNotificationPreview() {
     void import('../backends/mail-background')
       .then((background) => background.syncBackgroundAccounts())
       .catch(() => {});
+    // So are the UnifiedPush alerts Android draws while the app is away.
+    void import('./unified-push.js')
+      .then((push) => push.setUnifiedPushPreview(backgroundPreviewLevel()))
+      .catch(() => {});
   }
   sharePushPreviewWithServiceWorker({
     unlocked: savedPreview('notification_preview_unlocked'),
@@ -490,6 +494,16 @@ function isDuplicate(tag) {
 
   persistRecentNotifications();
   return false;
+}
+
+// The tag of a change to something that can change again. The server's
+// timestamp is part of it: a replay of the same change is still shown once,
+// and the next change is not mistaken for it. The server also sends the user's
+// own changes back, so these are only announced while the user is not in the
+// app, which shows the change itself.
+function changeTag(prefix, id, data) {
+  const change = [prefix, data.timestamp, id || Date.now()].filter(Boolean).join('-');
+  return sanitize(change, MAX_TAG_LEN);
 }
 
 // ── Permission ──────────────────────────────────────────────────────────────
@@ -1409,11 +1423,11 @@ function handleMailboxRenamed(data, { suppressVisual = false } = {}) {
   if (!data || typeof data !== 'object') return;
   const oldPath = sanitize(data.oldPath || '', MAX_BODY_LEN);
   const newPath = sanitize(data.newPath || '', MAX_BODY_LEN);
-  if (suppressVisual) return;
+  if (suppressVisual || userIsInApp()) return;
   showNotification({
     title: i18n.t('ui.messages.notifications.folderRenamedTitle'),
     body: detailText(`"${oldPath}" -> "${newPath}"`),
-    tag: sanitize(`mailbox-renamed-${newPath}`, MAX_TAG_LEN),
+    tag: changeTag('mailbox-renamed', newPath, data),
     data: { path: '#folders', account: data?._account || Local.get('email') || '' },
   });
 }
@@ -1451,13 +1465,13 @@ function handleCalendarEventUpdated(data, { suppressVisual = false } = {}) {
     MAX_BODY_LEN,
   );
   const itemId = extractCalendarItemId(data);
-  if (suppressVisual) return;
+  if (suppressVisual || userIsInApp()) return;
   showNotification({
     title: isTask
       ? i18n.t('ui.messages.notifications.taskUpdatedTitle')
       : i18n.t('ui.messages.notifications.eventUpdatedTitle'),
     body: detailText(summary),
-    tag: sanitize(`cal-event-update-${itemId || Date.now()}`, MAX_TAG_LEN),
+    tag: changeTag('cal-event-update', itemId, data),
     data: buildCalendarNotificationData(data, isTask),
   });
 }
@@ -1485,11 +1499,11 @@ function handleContactUpdated(data, { suppressVisual = false } = {}) {
     MAX_BODY_LEN,
   );
   const contactId = extractContactId(data);
-  if (suppressVisual) return;
+  if (suppressVisual || userIsInApp()) return;
   showNotification({
     title: i18n.t('ui.messages.notifications.contactUpdatedTitle'),
     body: detailText(name),
-    tag: sanitize(`contact-update-${contactId || Date.now()}`, MAX_TAG_LEN),
+    tag: changeTag('contact-update', contactId, data),
     data: buildContactNotificationData(data),
   });
 }

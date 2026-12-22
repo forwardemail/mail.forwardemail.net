@@ -103,24 +103,14 @@ This generates optimized, signed (if configured) binaries in `src-tauri/target/r
 
 ## E2E Testing
 
-We use Playwright for end-to-end testing. The tests live in `tests/e2e/`.
-
-- `tests/e2e/tauri/`: Tests for the Tauri application.
-- `tests/e2e/websocket/`: Tests for the WebSocket client.
-
-To run the tests:
+[Playwright](../playwright.config.js) runs the specs in `tests/e2e/` against the built web app:
 
 ```bash
-# First, build the Tauri app in debug mode
-pnpm tauri build --debug
-
-# Then, run the Playwright tests
-npx playwright test tests/e2e/tauri/
+pnpm exec playwright install --with-deps   # first time only
+pnpm test:e2e
 ```
 
-The GitHub workflow in [`.github/workflows/e2e-apps.yml`](../.github/workflows/e2e-apps.yml) runs these tests automatically on every push.
-
-For the full testing guide, see [TAURI_TESTING.md](./TAURI_TESTING.md).
+Playwright cannot drive the native WebViews. The apps have their own suites, described in [TAURI_TESTING.md](./TAURI_TESTING.md).
 
 ## Related Documentation
 
@@ -128,7 +118,7 @@ For the full testing guide, see [TAURI_TESTING.md](./TAURI_TESTING.md).
 - [RELEASES.md](./RELEASES.md): Release process and artifact details
 - [SECRETS.md](./SECRETS.md): Required secrets for CI/CD
 - [SECURITY.md](./SECURITY.md): Security hardening and code signing
-- [TAURI_TESTING.md](./TAURI_TESTING.md): Comprehensive Tauri testing guide
+- [TAURI_TESTING.md](./TAURI_TESTING.md): Testing the desktop and mobile apps
 - [Desktop Contributing](./desktop-contributing.md): Desktop architecture and IPC patterns
 - [Desktop Setup](./desktop-setup.md): Desktop environment setup
 - [iOS Setup](./ios-setup.md): iOS simulator, signing, CI, and TestFlight setup

@@ -447,15 +447,17 @@ export async function requestParseDecrypted({ plaintext, signed = false, signatu
  * @param {string} options.plaintext - The inner MIME tree to encrypt
  * @param {string[]} options.recipientKeys - Armored public keys
  * @param {boolean} [options.sign] - Also sign when a private key is unlocked
+ * @param {string} [options.from] - The sender's address, to pick the key to sign with
  * @returns {Promise<Object>} { success, armored, signed } or { success:false, reason, message }
  */
-export async function requestPgpEncryption({ plaintext, recipientKeys, sign = true }) {
+export async function requestPgpEncryption({ plaintext, recipientKeys, sign = true, from }) {
   return sendSyncTask(
     {
       type: 'encryptMessage',
       plaintext,
       recipientKeys,
       sign,
+      from,
     },
     { timeout: 30000 },
   );
@@ -588,8 +590,8 @@ export function terminateSyncWorker() {
   // Reject all pending tasks/requests
   pendingTasks.clear(new Error('Worker terminated'));
   pendingRequests.clear(new Error('Worker terminated'));
-  progressHandlers.clear();
-  perfHandlers.clear();
+  // The progress and perf handlers belong to the page: they stay for the worker
+  // a database recovery starts next, as the task handlers do.
 }
 
 // HMR cleanup - terminate worker when module is replaced during development

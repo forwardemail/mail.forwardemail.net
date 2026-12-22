@@ -11,7 +11,7 @@
  */
 
 import { i18n } from '../utils/i18n';
-import ICAL from 'ical.js';
+import ICAL from '../utils/ical';
 import { Remote } from '../utils/remote';
 import { storedDavServerFor } from './dav-account';
 import {
@@ -193,8 +193,9 @@ export class DavContacts implements ContactsBackend {
     this.account = account;
   }
 
-  private async addressBooks(): Promise<Book[]> {
-    if (this.books) return this.books;
+  /** `fresh` lists them again, so one added or removed elsewhere is noticed. */
+  private async addressBooks({ fresh = false } = {}): Promise<Book[]> {
+    if (this.books && !fresh) return this.books;
     const found = (await davCollections(this.account, 'contacts')).filter(
       (c) => !madeByAnApp(c.href),
     );
@@ -211,10 +212,16 @@ export class DavContacts implements ContactsBackend {
       await davCreateAddressBook(this.account, first, 'Contacts');
       list = [{ href: first, readOnly: false }];
     }
+    const before = this.books || [];
     this.books = list.map((book) => ({
       ...book,
-      synced: new DavCollectionSync(this.account, 'contacts', book.href, contactRecordFromVCard),
+      synced:
+        before.find((b) => b.href === book.href)?.synced ||
+        new DavCollectionSync(this.account, 'contacts', book.href, contactRecordFromVCard),
     }));
+    for (const gone of before.filter((b) => !list.some((book) => book.href === b.href))) {
+      await gone.synced.forget();
+    }
     return this.books;
   }
 
@@ -232,8 +239,17 @@ export class DavContacts implements ContactsBackend {
 
   async listContacts({ isCurrent = () => true }: ContactListOptions = {}) {
     const all: ContactRecord[] = [];
-    for (const book of await this.addressBooks()) {
-      const contacts = await book.synced.sync({ isCurrent });
+    for (const book of await this.addressBooks({ fresh: true })) {
+      let contacts: ContactRecord[] | null;
+      try {
+        contacts = await book.synced.sync({ isCurrent });
+      } catch (err) {
+        if (!(err instanceof MailEngineError) || err.kind !== 'missing') throw err;
+        // This one is gone from the server; the others are still there.
+        await book.synced.forget();
+        this.books = null;
+        continue;
+      }
       if (contacts === null || !isCurrent()) return null;
       // Said on each contact, so the screen offers no edit it would refuse.
       all.push(...(book.readOnly ? contacts.map((c) => ({ ...c, read_only: true })) : contacts));

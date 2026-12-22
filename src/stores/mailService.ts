@@ -43,12 +43,17 @@ import {
   getSessionDecrypt,
   setSessionDecrypt,
 } from '../utils/pgp-session-cache';
-import { apiTextPart, slimBodyMeta, slimCachedAttachments } from '../workers/sync-pure';
+import {
+  apiTextPart,
+  hasReadableBody,
+  slimBodyMeta,
+  slimCachedAttachments,
+} from '../workers/sync-pure';
 import type { Message, Attachment, PerfTracer, PgpKey, PgpSignatureCheck } from '../types';
 import { messages } from './messageStore';
 import { writable } from 'svelte/store';
 import { warn } from '../utils/logger.ts';
-import { accountOfMessage } from '../utils/account-scope';
+import { accountOfMessage, isActiveAccount } from '../utils/account-scope';
 import {
   extractPgpArmor,
   isPgpEncrypted,
@@ -165,6 +170,8 @@ interface CachedBody {
   raw?: string;
   meta?: unknown;
   attachments?: Attachment[];
+  attachmentsResolved?: boolean;
+  pgpLocked?: boolean;
   blockedRemoteImageCount?: number;
   trackingPixelCount?: number;
 }
@@ -459,7 +466,9 @@ async function triggerDownloadTauri(href: string, filename: string): Promise<voi
 
 let passphraseModalRef: PassphraseModalRef | null = null;
 const pendingPassphraseModalWaiters = new Set<(modal: PassphraseModalRef | null) => void>();
+// By keyCacheId: two accounts can each have a key of the same name.
 const passphraseCache = new Map<string, string>();
+const keyCacheId = (account: string, keyName: string): string => `${account}\u0000${keyName}`;
 const missingKeyModalShownByAccount = new Set<string>();
 
 // Track in-flight message detail requests to prevent duplicate concurrent fetches
@@ -924,7 +933,7 @@ async function handleCachedPgpRaw(
   tracer.stage(`${stage}_pgp_raw`);
   const pgpArmor = extractPgpArmor(raw);
   const keysVersion = getPgpKeysVersion();
-  const result = await tryDecrypt(pgpArmor, { allowPrompt: allowPgpPrompt });
+  const result = await tryDecrypt(pgpArmor, { allowPrompt: allowPgpPrompt, account });
   if (result.success) {
     debugLog('[PGP] Successfully decrypted cached message');
     onPgpStatus?.({
@@ -977,7 +986,7 @@ async function handleCachedPgpRaw(
   debugLog('[PGP] Cached message still locked');
   // With the YubiKey option on, offer Retry (after inserting the token),
   // not Add PGP Key.
-  const hasKeys = (await getStoredKeys()).length > 0 || systemGpgEnabled(account);
+  const hasKeys = (await getStoredKeys(account)).length > 0 || systemGpgEnabled(account);
   onPgpStatus?.({ locked: true, hasKeys });
   if (allowPgpPrompt) {
     const errorMsg =
@@ -1135,17 +1144,17 @@ export const mailService = {
       const isStalePgpBody =
         cached?.body && typeof cached.body === 'string' && isPgpEncrypted(cached.body);
 
-      if (cached?.body && !isStalePgpBody) {
+      if (cached && hasReadableBody(cached) && !isStalePgpBody) {
         // Re-sanitize worker-cached bodies that are missing tracking pixel data
         if (needsResanitize) {
           tracer.stage('cache_resanitize');
-          const sanitized = sanitizeHtml(cached.body);
+          const sanitized = sanitizeHtml(cached.body || '');
           // Update cache with sanitized fields so next load is a full cache hit
           cacheMessageContent(
             message,
-            cached.body,
+            cached.body || '',
             cached.attachments || [],
-            cached.raw || cached.body,
+            cached.raw || cached.body || '',
             '',
             cached.meta || null,
             account,
@@ -1178,7 +1187,7 @@ export const mailService = {
         onMeta?.(cached.meta);
         tracer.stage('cache_hit', { fresh: true, cacheAge: 0 });
 
-        const hydrated = applyInlineAttachments(cached.body, cached.attachments || []);
+        const hydrated = applyInlineAttachments(cached.body || '', cached.attachments || []);
         onBody?.(`<div class="fe-message-canvas">${hydrated}</div>`, {
           textPart: cached.textPart,
           raw: cached.raw,
@@ -1211,12 +1220,10 @@ export const mailService = {
         tracer.end({ status: 'cache_hit_meta_refresh' });
         return;
       }
-      if (!cached?.body || isStalePgpBody) {
-        // Use cached.body as raw PGP source if it was incorrectly stored as body
-        const pgpRaw = isStalePgpBody ? (cached?.body as string) : cached?.raw;
-        const handled = await handleCachedPgpRaw(pgpRaw, cached?.meta, 'cache', pgpContext);
-        if (handled) return;
-      }
+      // Use cached.body as raw PGP source if it was incorrectly stored as body
+      const pgpRaw = isStalePgpBody ? (cached?.body as string) : cached?.raw;
+      const handled = await handleCachedPgpRaw(pgpRaw, cached?.meta, 'cache', pgpContext);
+      if (handled) return;
 
       const requestKey = `${account}:${messageId}`;
       const existingRequest = inFlightRequests.get(requestKey);
@@ -1228,7 +1235,11 @@ export const mailService = {
             .where('[account+id]')
             .equals([account, messageId])
             .first()) as CachedBody | undefined;
-          if (freshCached?.body && !isPgpEncrypted(freshCached.body)) {
+          if (
+            freshCached &&
+            hasReadableBody(freshCached) &&
+            !isPgpEncrypted(freshCached.body || '')
+          ) {
             const display = cachedBodyForDisplay(
               freshCached,
               sanitizeHtml,
@@ -1278,6 +1289,7 @@ export const mailService = {
           body?: string;
           textPart?: string;
           attachments?: Attachment[];
+          attachmentsResolved?: boolean;
           meta?: Record<string, unknown>;
           pgpLocked?: boolean;
           raw?: string;
@@ -1292,11 +1304,11 @@ export const mailService = {
           workerResult = null;
         }
         tracer.stage('worker_end', {
-          ok: Boolean(workerResult?.body),
+          ok: hasReadableBody(workerResult),
           pgpLocked: Boolean(workerResult?.pgpLocked),
         });
 
-        if (workerResult?.body && !workerResult?.pgpLocked) {
+        if (hasReadableBody(workerResult) && !workerResult?.pgpLocked) {
           return { source: 'worker', workerResult };
         }
 
@@ -1328,10 +1340,16 @@ export const mailService = {
         body?: string;
         textPart?: string;
         attachments?: Attachment[];
+        attachmentsResolved?: boolean;
         meta?: Record<string, unknown>;
         pgpLocked?: boolean;
         raw?: string;
-        pgp?: { encrypted?: boolean; subject?: string };
+        pgp?: {
+          encrypted?: boolean;
+          subject?: string;
+          signed?: boolean;
+          signature?: PgpSignatureCheck | null;
+        };
       } | null = null;
       let source = 'main';
       try {
@@ -1345,16 +1363,22 @@ export const mailService = {
       } finally {
         inFlightRequests.delete(requestKey);
       }
-      if (source === 'worker' && workerResult?.body) {
+      if (source === 'worker' && workerResult) {
         onPgpStatus?.(
           workerResult.pgp?.encrypted
-            ? { locked: false, encrypted: true, subject: workerResult.pgp.subject }
+            ? {
+                locked: false,
+                encrypted: true,
+                signed: workerResult.pgp.signed,
+                signature: workerResult.pgp.signature ?? null,
+                subject: workerResult.pgp.subject,
+              }
             : { locked: false },
         );
         const workerMeta = workerResult.meta || null;
         onMeta?.(workerMeta);
         const workerAttachments = sanitizeAttachments(workerResult.attachments || []);
-        const hydrated = applyInlineAttachments(workerResult.body, workerAttachments);
+        const hydrated = applyInlineAttachments(workerResult.body || '', workerAttachments);
         abortIfNeeded(compositeSignal);
         const sanitizeStart = shouldMeasure ? now() : 0;
         const sanitized = sanitizeHtml(hydrated);
@@ -1378,9 +1402,9 @@ export const mailService = {
         // Update IDB cache with sanitized fields so next load is a full cache hit
         cacheMessageContent(
           message,
-          workerResult.body,
+          workerResult.body || '',
           workerAttachments,
-          workerResult.body,
+          workerResult.body || '',
           '',
           workerMeta,
           account,
@@ -1499,6 +1523,7 @@ export const mailService = {
         const keysVersion = getPgpKeysVersion();
         const decryptResult = await tryDecrypt(pgpInput, {
           allowPrompt: allowPgpPrompt,
+          account,
         });
         if (decryptResult.success) {
           debugLog('[PGP] Successfully decrypted');
@@ -1550,7 +1575,7 @@ export const mailService = {
           debugLog('[PGP] Unable to decrypt with current keys');
           onPgpStatus?.({
             locked: true,
-            hasKeys: (await getStoredKeys()).length > 0 || systemGpgEnabled(account),
+            hasKeys: (await getStoredKeys(account)).length > 0 || systemGpgEnabled(account),
           });
           // Don't cache encrypted raw — next access will re-fetch from API
           const errorMsg =
@@ -1660,7 +1685,7 @@ export const mailService = {
           .where('[account+id]')
           .equals([account, messageId])
           .first()) as CachedBody | undefined;
-        if (cached?.body && !isPgpEncrypted(cached.body)) {
+        if (cached && hasReadableBody(cached) && !isPgpEncrypted(cached.body || '')) {
           const display = cachedBodyForDisplay(
             cached,
             sanitizeHtml,
@@ -1840,7 +1865,7 @@ export const mailService = {
     // cache key also names the part: its part id or content id when it has
     // one, otherwise which of the same-named attachments it is.
     const knownPart = attachment.partId ?? attachment.contentId;
-    const blobKeyFor = (rank: number) => ({ filename, partId: knownPart ?? rank });
+    const blobKeyFor = (rank: number) => ({ filename, partId: knownPart ?? rank, account });
 
     let cachedHit: AttachmentMatch | null = null;
     try {
@@ -1920,12 +1945,22 @@ export const mailService = {
         typeof encoding === 'string'
       ) {
         const bytes = await backend.getPart(messageId, section, encoding);
+        if (bytes.byteLength && bytes.byteLength <= LARGE_ATTACHMENT_BYTES) {
+          const dataUrl = bufferToDataUrl({ content: bytes, contentType });
+          cacheAttachmentBlob(messageId, blobKeyFor(cachedHit!.rank), dataUrl).catch(() => {});
+        }
         triggerDownloadBytes(bytes, filename, contentType);
         return;
       }
     } catch {
       // The part could not be fetched on its own; the whole message is next.
     }
+
+    const reportFetchFailure = () =>
+      dispatchMailServiceToast(
+        i18n.t('ui.messages.mailService.downloadFailed', { filename }),
+        'error',
+      );
 
     // Fall back to API call if not found in cache
     try {
@@ -1943,6 +1978,7 @@ export const mailService = {
 
       const serverHit = findAttachmentMatch(serverAttachments, attachment, filename);
       if (!serverHit) {
+        reportFetchFailure();
         return;
       }
       const match = serverHit.match;
@@ -1965,9 +2001,12 @@ export const mailService = {
           cacheAttachmentBlob(messageId, blobKeyFor(serverHit.rank), dataUrl).catch(() => {});
         }
         triggerDownload(dataUrl, filename);
+      } else {
+        reportFetchFailure();
       }
-    } catch {
-      // Failed to download attachment
+    } catch (err) {
+      debugWarn('Attachment download failed', err);
+      reportFetchFailure();
     }
   },
 };
@@ -1981,10 +2020,15 @@ interface AttachmentMatch {
 const attachmentContentLength = (a: Record<string, unknown>): number =>
   (a.content as ArrayBuffer)?.byteLength || (a.content as Uint8Array)?.length || 0;
 
+const isSignaturePart = (type: unknown): boolean =>
+  /^application\/pgp-signature/i.test(String(type || ''));
+
 /**
  * Find the entry in a message's attachment list for the attachment the user
  * picked. Filenames can repeat within one message, so among same-named
- * entries the content id and then the size decide which one it is.
+ * entries the content id and then the size decide which one it is. The reader
+ * does not list the signature part of a signed message, whose name is not
+ * covered by the signature, so it is never the one picked.
  */
 function findAttachmentMatch(
   list: unknown[],
@@ -1993,6 +2037,9 @@ function findAttachmentMatch(
 ): AttachmentMatch | null {
   const sameName = (list || []).filter((att) => {
     const a = (att || {}) as Record<string, unknown>;
+    if (isSignaturePart(a.contentType || a.mimeType) && !isSignaturePart(attachment.contentType)) {
+      return false;
+    }
     return (a.filename || a.name) === filename || (a.name || a.filename) === attachment.name;
   }) as Record<string, unknown>[];
   if (!sameName.length) return null;
@@ -2063,6 +2110,9 @@ async function cacheMessageContent(
     contentId: att.contentId,
     href: att.href,
     contentType: att.contentType,
+    ...(att.partId
+      ? { partId: att.partId, partEncoding: att.partEncoding, needsDownload: att.needsDownload }
+      : {}),
   }));
   // A phone keeps a lean copy, as the sync worker does (see slimBodyMeta).
   // Large attachments are left out only of a body just downloaded in the clear
@@ -2120,10 +2170,9 @@ async function cacheMessageContent(
   }
 }
 
-async function getStoredKeys(): Promise<PgpKey[]> {
+async function getStoredKeys(account: string): Promise<PgpKey[]> {
   try {
-    const currentAcct = Local.get('email') || 'default';
-    const accountKey = `pgp_keys_${currentAcct}`;
+    const accountKey = `pgp_keys_${account}`;
     const raw = Local.get(accountKey);
     debugLog(
       '[PGP] Reading stored keys from localStorage...',
@@ -2132,17 +2181,16 @@ async function getStoredKeys(): Promise<PgpKey[]> {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     const keys = Array.isArray(parsed) ? parsed : [];
-    debugLog(`[PGP] Loaded ${keys.length} key(s) from storage for account ${currentAcct}`);
+    debugLog(`[PGP] Loaded ${keys.length} key(s) from storage for account ${account}`);
     return keys;
   } catch {
     return [];
   }
 }
 
-function loadStoredPassphrases(): Record<string, string> {
+function loadStoredPassphrases(account: string): Record<string, string> {
   try {
-    const currentAcct = Local.get('email') || 'default';
-    const accountKey = `pgp_passphrases_${currentAcct}`;
+    const accountKey = `pgp_passphrases_${account}`;
     const raw = Local.get(accountKey);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
@@ -2153,9 +2201,8 @@ function loadStoredPassphrases(): Record<string, string> {
   }
 }
 
-function persistStoredPassphrases(passphrases: Record<string, string>): void {
-  const currentAcct = Local.get('email') || 'default';
-  const accountKey = `pgp_passphrases_${currentAcct}`;
+function persistStoredPassphrases(account: string, passphrases: Record<string, string>): void {
+  const accountKey = `pgp_passphrases_${account}`;
   const filtered = Object.fromEntries(
     Object.entries(passphrases || {}).filter(
       ([name, value]) => Boolean(name) && typeof value === 'string' && value.trim().length > 0,
@@ -2166,15 +2213,17 @@ function persistStoredPassphrases(passphrases: Record<string, string>): void {
   } else {
     Local.remove(accountKey);
   }
-  refreshSyncWorkerPgpKeys();
+  // (the worker is given the keys of the account on screen, in place of the
+  // ones it has: one just unlocked for another account would be dropped)
+  if (isActiveAccount(account)) refreshSyncWorkerPgpKeys();
 }
 
-function savePassphrase(keyName: string, passphrase: string): boolean {
+function savePassphrase(account: string, keyName: string, passphrase: string): boolean {
   try {
-    passphraseCache.set(keyName, passphrase);
-    const stored = loadStoredPassphrases();
+    passphraseCache.set(keyCacheId(account, keyName), passphrase);
+    const stored = loadStoredPassphrases(account);
     stored[keyName] = passphrase;
-    persistStoredPassphrases(stored);
+    persistStoredPassphrases(account, stored);
     debugLog('[PGP] Saved passphrase for key:', keyName);
     return true;
   } catch {
@@ -2182,21 +2231,21 @@ function savePassphrase(keyName: string, passphrase: string): boolean {
   }
 }
 
-function clearSavedPassphrase(keyName: string): void {
-  passphraseCache.delete(keyName);
+function clearSavedPassphrase(account: string, keyName: string): void {
+  passphraseCache.delete(keyCacheId(account, keyName));
   try {
-    const stored = loadStoredPassphrases();
+    const stored = loadStoredPassphrases(account);
     if (stored[keyName]) {
       delete stored[keyName];
-      persistStoredPassphrases(stored);
+      persistStoredPassphrases(account, stored);
     }
   } catch {
     // Ignore storage cleanup failures; retry flow will still re-prompt from memory state.
   }
 }
 
-function getStoredPassphrase(keyName: string): string | null {
-  const stored = loadStoredPassphrases();
+function getStoredPassphrase(account: string, keyName: string): string | null {
+  const stored = loadStoredPassphrases(account);
   return stored[keyName] || null;
 }
 
@@ -2294,6 +2343,22 @@ export async function decryptRawMessage(
   return result.success && result.plaintext ? decryptedSource(raw, result.plaintext) : '';
 }
 
+/**
+ * The attachments of `raw`, a whole message encrypted with PGP, decrypted on
+ * this device, with their content as base64. Throws when it cannot be opened.
+ */
+export async function decryptedAttachments(
+  raw: string,
+  options: { allowPrompt?: boolean; account?: string } = {},
+): Promise<Array<Record<string, unknown>>> {
+  const result = await tryDecrypt(extractPgpArmor(raw), options);
+  if (!result.success) throw new Error(result.message || 'The message could not be decrypted');
+  return ((result.attachments || []) as Array<Record<string, unknown>>).map((att) => ({
+    ...att,
+    content: String(att.href || '').split(';base64,')[1] || att.content,
+  }));
+}
+
 async function decryptUncached(
   armored: string,
   options: { allowPrompt?: boolean; messageId?: string; account?: string } = {},
@@ -2308,9 +2373,10 @@ async function decryptUncached(
 
   // The user's key may be on a hardware token (a YubiKey) that only the
   // system gpg can use (desktop app, opt-in per device in Settings).
-  const useSystemGpg = systemGpgEnabled(options.account || Local.get('email') || 'default');
+  const account = options.account || Local.get('email') || 'default';
+  const useSystemGpg = systemGpgEnabled(account);
 
-  const keys = await getStoredKeys();
+  const keys = await getStoredKeys(account);
   if (!keys.length) {
     if (useSystemGpg) {
       const viaGpg = await decryptWithSystemGpg(armored, {
@@ -2346,16 +2412,17 @@ async function decryptUncached(
   let lastUnlockError: string | undefined;
 
   for (const key of keys) {
-    let passphrase = passphraseCache.get(key.name);
+    const cacheId = keyCacheId(account, key.name);
+    let passphrase = passphraseCache.get(cacheId);
     if (!passphrase) {
-      passphrase = getStoredPassphrase(key.name) || undefined;
+      passphrase = getStoredPassphrase(account, key.name) || undefined;
       if (passphrase) {
-        passphraseCache.set(key.name, passphrase);
+        passphraseCache.set(cacheId, passphrase);
       }
     }
 
     // Check if this key needs a passphrase (some PGP keys are unprotected)
-    let needsPassphrase = keyNeedsPassphraseCache.get(key.name);
+    let needsPassphrase = keyNeedsPassphraseCache.get(cacheId);
     if (needsPassphrase === undefined) {
       try {
         const checkResult = await unlockPgpKey({
@@ -2370,7 +2437,7 @@ async function decryptUncached(
           checkResult?.needsPassphrase === false
         ) {
           debugLog(`[PGP] Key "${key.name}" is unprotected, unlocked without passphrase`);
-          keyNeedsPassphraseCache.delete(key.name);
+          keyNeedsPassphraseCache.delete(cacheId);
           await unlockPgpKey({
             keyName: key.name,
             keyValue: key.value,
@@ -2381,13 +2448,13 @@ async function decryptUncached(
 
         needsPassphrase = checkResult?.needsPassphrase !== false;
         if (needsPassphrase) {
-          keyNeedsPassphraseCache.set(key.name, true);
+          keyNeedsPassphraseCache.set(cacheId, true);
         } else {
-          keyNeedsPassphraseCache.delete(key.name);
+          keyNeedsPassphraseCache.delete(cacheId);
         }
 
         if (!needsPassphrase && checkResult?.success === false) {
-          clearSavedPassphrase(key.name);
+          clearSavedPassphrase(account, key.name);
           lastUnlockError =
             checkResult?.error ||
             i18n.t('ui.messages.mailService.keyNotUsable', { name: key.name });
@@ -2396,7 +2463,7 @@ async function decryptUncached(
         }
       } catch {
         needsPassphrase = true;
-        keyNeedsPassphraseCache.set(key.name, true);
+        keyNeedsPassphraseCache.set(cacheId, true);
       }
     }
 
@@ -2460,7 +2527,7 @@ async function decryptUncached(
         if (result.success) {
           debugLog(`[PGP] [WORKER] Successfully unlocked key "${key.name}" in worker`);
           if (passphrase && rememberPassphrase) {
-            savePassphrase(key.name, passphrase);
+            savePassphrase(account, key.name, passphrase);
           }
           break;
         }
@@ -2469,7 +2536,7 @@ async function decryptUncached(
           result?.error || i18n.t('ui.messages.mailService.keyWrongPassphrase', { name: key.name });
         retryableFailure = result?.retryable !== false && result?.needsPassphrase !== false;
         if (!retryableFailure) {
-          keyNeedsPassphraseCache.delete(key.name);
+          keyNeedsPassphraseCache.delete(cacheId);
         }
         debugWarn(`[PGP] [WORKER] Unlock rejected for key "${key.name}":`, unlockError);
       } catch (err) {
@@ -2479,7 +2546,7 @@ async function decryptUncached(
         debugWarn(`[PGP] [WORKER] Failed to unlock key "${key.name}" in worker:`, err);
       }
 
-      clearSavedPassphrase(key.name);
+      clearSavedPassphrase(account, key.name);
       passphrase = undefined;
       lastUnlockError = unlockError || lastUnlockError;
 
@@ -2525,6 +2592,7 @@ async function decryptInWorker(
         plaintext: typeof result.plaintext === 'string' ? result.plaintext : '',
         subject: typeof result.subject === 'string' ? result.subject : undefined,
         signed: Boolean(result.signed),
+        signature: (result.signature as PgpSignatureCheck | undefined) ?? null,
       };
     } else {
       const failureMessage =

@@ -235,6 +235,78 @@ describe('external-links', () => {
     cleanup();
   });
 
+  const clickIn = (html, selector) => {
+    const root = globalThis.document.createElement('div');
+    root.innerHTML = html;
+    globalThis.document.body.append(root);
+    const navigate = vi.fn();
+    const openExternal = vi.fn().mockResolvedValue({ mode: 'tauri-default' });
+    const cleanup = bindExternalLinkInterceptor({
+      root,
+      currentLocation: new URL('https://app.forwardemail.net/calendar'),
+      navigate,
+      openExternal,
+    });
+    const event = new globalThis.MouseEvent('click', { bubbles: true, cancelable: true });
+    // (jsdom cannot navigate: what the handler left alone is stopped here)
+    let prevented;
+    root.addEventListener('click', (e) => {
+      prevented = e.defaultPrevented;
+      e.preventDefault();
+    });
+    root.querySelector(selector).dispatchEvent(event);
+    cleanup();
+    return { prevented: prevented ?? event.defaultPrevented, navigate, openExternal };
+  };
+
+  it.each([
+    ['a link with a download attribute', '<a href="https://example.com/x" download>Join</a>', 'a'],
+    [
+      'an image map area',
+      '<img usemap="#m"><map name="m"><area href="https://example.com/x"></map>',
+      'area',
+    ],
+  ])('opens %s to another site outside the app', (_name, html, selector) => {
+    const { prevented, openExternal } = clickIn(html, selector);
+    expect(prevented).toBe(true);
+    expect(openExternal).toHaveBeenCalledWith('https://example.com/x');
+  });
+
+  it.each(['blob:https://app.forwardemail.net/1', 'https://app.forwardemail.net/a.txt'])(
+    "leaves the app's own download of %s to the browser",
+    (href) => {
+      const { prevented, navigate, openExternal } = clickIn(
+        `<a href="${href}" download="a.txt">Save</a>`,
+        'a',
+      );
+      expect(prevented).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
+      expect(openExternal).not.toHaveBeenCalled();
+    },
+  );
+
+  it('leaves a link in text being written to the editor', () => {
+    const root = globalThis.document.createElement('div');
+    root.innerHTML = '<a href="https://forwardemail.net/docs">Docs</a>';
+    globalThis.document.body.append(root);
+    const openExternal = vi.fn();
+    const cleanup = bindExternalLinkInterceptor({
+      root,
+      currentLocation: new URL('https://app.forwardemail.net/settings'),
+      openExternal,
+    });
+
+    const link = root.querySelector('a');
+    // (jsdom does not implement isContentEditable)
+    Object.defineProperty(link, 'isContentEditable', { value: true });
+    const event = new globalThis.MouseEvent('click', { bubbles: true, cancelable: true });
+    link.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(openExternal).not.toHaveBeenCalled();
+    cleanup();
+  });
+
   it('ignores non-http links so mailto handlers can keep working elsewhere', () => {
     const root = globalThis.document.createElement('div');
     root.innerHTML = '<a href="mailto:test@example.com">Email</a>';
@@ -301,5 +373,28 @@ describe('openExternalUrl scheme allowlist', () => {
     const windowOpen = vi.fn();
     await openExternalUrl(url, { tauri: false, windowOpen });
     expect(windowOpen).toHaveBeenCalledWith(url, '_blank', 'noopener,noreferrer');
+  });
+});
+
+describe('desktop and mobile opener scope', () => {
+  it('opens every scheme an email link may use, except mailto: (compose)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { isAllowedExternalUrl } = await import('../../src/utils/external-links.js');
+    const { permissions } = JSON.parse(readFileSync('src-tauri/capabilities/default.json', 'utf8'));
+    const scope = permissions
+      .find((entry) => entry.identifier === 'opener:allow-open-url')
+      .allow.map(({ url }) => url.replace('*', ''));
+    const inScope = (url) => scope.some((prefix) => url.startsWith(prefix));
+
+    for (const url of [
+      'https://example.com/',
+      'http://example.com/',
+      'tel:+15555550100',
+      'file:///etc/passwd',
+      'javascript:alert(1)',
+      'ssh://example.com',
+    ]) {
+      expect(inScope(url), url).toBe(isAllowedExternalUrl(url));
+    }
   });
 });

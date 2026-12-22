@@ -109,7 +109,7 @@ if (typeof globalThis.structuredClone === 'undefined') {
 
 if (typeof window !== 'undefined' && typeof window.matchMedia === 'undefined') {
   // `writable: true` + `configurable: true` so tests can replace matchMedia
-  // with their own mock (e.g. system-theme-listener.test.js assigns directly).
+  // with their own mock (some assign it directly).
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
     writable: true,

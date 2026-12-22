@@ -309,19 +309,13 @@ function start(options = {}) {
  */
 async function checkNow() {
   const release = await checkGitHubReleases();
+  if (!release) throw new Error('The latest release could not be read');
   const current = getCurrentVersion();
-  if (release) {
-    handleNewVersion(release, { force: true });
-    return {
-      upToDate: compareSemver(release.version, current) <= 0,
-      currentVersion: current,
-      latestVersion: release.version,
-    };
-  }
+  handleNewVersion(release, { force: true });
   return {
-    upToDate: true,
+    upToDate: compareSemver(release.version, current) <= 0,
     currentVersion: current,
-    latestVersion: current,
+    latestVersion: release.version,
   };
 }
 

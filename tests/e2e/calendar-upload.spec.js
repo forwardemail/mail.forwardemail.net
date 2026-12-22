@@ -1,15 +1,25 @@
 import { test, expect } from '@playwright/test';
 import { mockApi } from './mockApi.js';
-import {
-  setupAuthenticatedSession,
-  uploadICSFile,
-  waitForSuccessToast,
-} from '../fixtures/calendar-helpers.js';
+import { setupAuthenticatedSession, uploadICSFile } from '../fixtures/calendar-helpers.js';
 import { fileURLToPath } from 'url';
+import { readFileSync } from 'fs';
 import { dirname, join } from 'path';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
+
+/** The events sent to the server from now on. `refuse` picks the ones it answers 500. */
+async function recordPosts(page, refuse = () => false) {
+  const posts = [];
+  await page.route('**/v1/calendar-events**', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    posts.push(route.request().postDataJSON().ical);
+    return refuse(posts.length)
+      ? route.fulfill({ status: 500, body: '{"message":"Server error"}' })
+      : route.fallback();
+  });
+  return posts;
+}
 
 test.describe('ICS File Upload', () => {
   test.beforeEach(async ({ page }) => {
@@ -27,51 +37,34 @@ test.describe('ICS File Upload', () => {
     await expect(fileInput).toBeAttached();
   });
 
-  test('should upload simple ICS file', async ({ page }) => {
-    const icsPath = join(__dirname, '../fixtures/ics/simple-event.ics');
-    await uploadICSFile(page, icsPath);
+  for (const [file, count, toast] of [
+    ['simple-event.ics', 1, 'Imported 1 event'],
+    ['event-with-details.ics', 1, 'Imported 1 event'],
+    ['all-day-event.ics', 1, 'Imported 1 event'],
+    ['multi-event.ics', 3, 'Imported 3 events'],
+  ]) {
+    test(`uploads the events of ${file}`, async ({ page }) => {
+      const posts = await recordPosts(page);
+      const path = join(__dirname, '../fixtures/ics', file);
+      await uploadICSFile(page, path);
+      await expect(page.getByTestId('toast-message')).toHaveText(toast);
+      const summaries = (ical) => ical.match(/^SUMMARY:.*$/gm).map((line) => line.trim());
+      expect(posts).toHaveLength(count);
+      expect(posts.flatMap(summaries)).toEqual(summaries(readFileSync(path, 'utf8')));
+    });
+  }
 
-    // Wait for upload to complete
-    await page.waitForTimeout(1000);
+  test('says how many events could not be imported', async ({ page }) => {
+    await recordPosts(page, (count) => count === 2);
+    await uploadICSFile(page, join(__dirname, '../fixtures/ics/multi-event.ics'));
+    await expect(page.getByTestId('toast-message')).toHaveText(
+      'Events imported: 2. Not imported: 1.',
+    );
   });
 
-  test('should upload multi-event ICS file', async ({ page }) => {
-    const icsPath = join(__dirname, '../fixtures/ics/multi-event.ics');
-    await uploadICSFile(page, icsPath);
-
-    // Wait for upload to complete
-    await page.waitForTimeout(1000);
-  });
-
-  test.skip('should upload event with full details and verify modal', async ({ page }) => {
-    // Skipping: Requires clicking on rendered events which has timing complexities
-    const icsPath = join(__dirname, '../fixtures/ics/event-with-details.ics');
-    await uploadICSFile(page, icsPath);
-
-    await waitForSuccessToast(page, /Imported/i);
-
-    await page.waitForTimeout(500);
-    const eventElement = page.locator('[class*="sx__"]').filter({ hasText: 'Product Demo' });
-    await eventElement.first().click();
-
-    const modal = page.getByRole('dialog');
-    await expect(modal).toBeVisible();
-    await expect(modal.locator('input[value="Product Demo"]')).toBeVisible();
-
-    const moreDetailsBtn = modal.locator('button').filter({ hasText: 'More details' });
-    if (await moreDetailsBtn.isVisible()) {
-      await moreDetailsBtn.click();
-    }
-
-    await expect(modal.locator('input[value="Conference Room B"]')).toBeVisible();
-    await expect(modal.locator('input[value="https://zoom.us/j/123456789"]')).toBeVisible();
-  });
-
-  test('should upload all-day event', async ({ page }) => {
-    const icsPath = join(__dirname, '../fixtures/ics/all-day-event.ics');
-    await uploadICSFile(page, icsPath);
-
-    // Wait for upload to complete
-    await page.waitForTimeout(1000);
+  test('is an error when nothing could be imported', async ({ page }) => {
+    await recordPosts(page, () => true);
+    await uploadICSFile(page, join(__dirname, '../fixtures/ics/multi-event.ics'));
+    await expect(page.locator('[data-toast-type="error"]')).toContainText('No events imported');
   });
 });

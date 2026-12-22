@@ -150,29 +150,13 @@ export function createPendingSendId(now = Date.now()): string {
   return `outbox_${now}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function slimEmail(data: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
-  if (!data) return data;
-  if (!Array.isArray(data.attachments)) return data;
-  return {
-    ...data,
-    attachments: data.attachments.map((att) => {
-      if (!att || typeof att !== 'object') return att;
-      const copy = { ...(att as Record<string, unknown>) };
-      delete copy.content;
-      delete copy.data;
-      return copy;
-    }),
-  };
-}
-
 function serialize(records: PendingSendRecord[]): string {
   const full = JSON.stringify(records);
   if (full.length <= MAX_STORED_CHARS) return full;
-  const slim = records.map((record) => ({ ...record, emailData: slimEmail(record.emailData) }));
-  const slimmed = JSON.stringify(slim);
-  if (slimmed.length <= MAX_STORED_CHARS) return slimmed;
+  // All of the message or none of it: one kept without the content of its
+  // attachments was sent without them, and its draft then deleted.
   return JSON.stringify(
-    slim.map((record) => ({ ...record, emailData: undefined, emailDataOmitted: true })),
+    records.map((record) => ({ ...record, emailData: undefined, emailDataOmitted: true })),
   );
 }
 

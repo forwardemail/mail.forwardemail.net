@@ -138,3 +138,23 @@ describe('addressNames', () => {
     expect(addressNames(undefined)).toBe('');
   });
 });
+
+describe('addressNames on a long header', () => {
+  it('names 8,000 addresses quickly', () => {
+    const header = Array.from({ length: 8000 }, (_, i) => `"P, ${i}" <p${i}@example.test>`).join(
+      ', ',
+    );
+    const started = performance.now();
+    const names = addressNames(header);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(names.startsWith('P, 0, P, 1, ')).toBe(true);
+    expect(names.endsWith('P, 7999')).toBe(true);
+  });
+});
+
+it('sorts by a sender whose name is a long run of spaces at once', () => {
+  const started = performance.now();
+  expect(addressNames(`Ana${' '.repeat(100_000)}B <ana@example.com>`)).toBe('Ana B');
+  addressNames(`Ana${' '.repeat(100_000)}B`);
+  expect(performance.now() - started).toBeLessThan(500);
+});

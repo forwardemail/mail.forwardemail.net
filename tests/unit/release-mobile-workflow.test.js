@@ -80,6 +80,50 @@ describe('mobile release workflow contract', () => {
     expect(step).toContain('exit 1');
   });
 
+  it('finds the release for the tag as a manual run or a release gives it', () => {
+    const action = readFileSync(
+      path.join(process.cwd(), '.github/actions/resolve-release/action.yml'),
+      'utf8',
+    );
+    const script = action
+      .slice(action.indexOf('run: |\n') + 'run: |\n'.length)
+      .replaceAll(/^ {8}/gm, '');
+    const tags = [
+      ...workflow.matchAll(/uses: \.\/\.github\/actions\/resolve-release\n\s+with:\n\s+tag: (.+)/g),
+    ].map((match) => match[1]);
+    expect(tags).toHaveLength(3);
+
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'resolve-release-'));
+    try {
+      // Answers as GitHub does when v0.2.0 is the only release.
+      writeFileSync(
+        path.join(dir, 'gh'),
+        '#!/bin/sh\ncase "$*" in *\'"v0.2.0"\'*) echo 42 ;; esac\n',
+      );
+      chmodSync(path.join(dir, 'gh'), 0o755);
+      for (const tag of tags) {
+        for (const given of ['v0.2.0', '0.2.0']) {
+          const output = path.join(dir, 'output');
+          writeFileSync(output, '');
+          const result = spawnSync('bash', ['-c', script], {
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              PATH: `${dir}:${process.env.PATH}`,
+              GH_REPO: 'example/mail',
+              GITHUB_OUTPUT: output,
+              TAG_IN: tag.replace(/\$\{\{.*\}\}/, given),
+            },
+          });
+          expect(result.status, `${tag} with ${given}: ${result.stdout}${result.stderr}`).toBe(0);
+          expect(readFileSync(output, 'utf8')).toContain('release_id=42\n');
+        }
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   describe('iOS 27 SDK (ITMS-90725)', () => {
     const start = iosJob.indexOf('- name: Check Apple toolchain versions');
     const step = iosJob.slice(start, iosJob.indexOf('\n      - name:', start));

@@ -201,6 +201,9 @@ export default defineBackground(() => {
         declined.set(key, Date.now() + 2 * 60 * 1000);
         return answerNo();
       }
+      // With its last page gone the engine was let go: one started now would
+      // never be stopped.
+      if (!engine.pages.size) return;
       run(engine, page, id, 'approve_local', { host, port }, true);
     });
   };

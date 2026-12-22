@@ -4,10 +4,13 @@
  * pseudo-terminal with the demo account.
  */
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { seal } from '../../src/cli/storage';
 import { CLI, KEYS, canRunInteractive, png, runCli, startTerminal, tempHome } from './terminal.js';
 
 const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
@@ -1048,7 +1051,7 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
     );
   });
 
-  it('asks a confirm() question on the bottom row and keeps the answer', async () => {
+  it('asks before a complete reset and keeps the answer', async () => {
     session = startTerminal({ home: tempHome(), args: ['--demo'], cols: 120, rows: 30 });
     await session.waitFor('Welcome to Forward Email!');
     session.click('Settings');
@@ -1061,16 +1064,92 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
     session.click('Complete Reset');
-    await session.waitFor(
-      (text) => text.split('\n').at(-1).includes('cannot be undone.  y Yes   n No'),
-      { label: 'the question' },
-    );
-    // No: nothing is reset, and the page is drawn again over the question.
-    session.type('n');
-    await session.waitFor((text) => text.split('\n').at(-1).includes('Esc Back'), {
-      label: 'the hint bar back',
+    await session.waitFor('cannot be undone.', { label: 'the question' });
+    // Cancelled: nothing is reset.
+    session.click('Cancel');
+    await session.waitFor((text) => !text.includes('cannot be undone.'), {
+      label: 'the question closed',
     });
     expect(session.screen()).toContain('Danger Zone');
+  });
+
+  it('leaves the instance a page load replaced standing still, and keeps what the new one saved', async () => {
+    const home = tempHome();
+    // Written every two seconds by every instance that is still running.
+    const dom = path.join(home, 'dom.html');
+    session = startTerminal({
+      home,
+      args: ['--demo'],
+      cols: 120,
+      rows: 30,
+      env: { FORWARDEMAIL_DEBUG_DOM: dom },
+    });
+    await session.waitFor('Welcome to Forward Email!');
+    session.click('Settings');
+    // (the menu is drawn a part at a time)
+    await session.waitFor('Advanced');
+    session.click('Advanced');
+    await session.waitFor('Database Information');
+    for (let i = 0; i < 20 && !session.screen().includes('Complete Reset'); i++) {
+      const at = session.locate('Appearance');
+      session.wheel(at.col + 40, at.row + 5, 'down', 5);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    session.click('Complete Reset');
+    await session.waitFor('cannot be undone.', { label: 'the question' });
+    const answers = session.screen().split('\n');
+    session.click(
+      'Complete Reset',
+      answers.findIndex((line) => line.includes('Cancel')),
+    );
+    await session.waitFor('Try Demo', { label: 'the sign-in form of the new instance' });
+
+    const seen = new Set();
+    fs.rmSync(dom, { force: true });
+    for (let i = 0; i < 60; i++) {
+      if (fs.existsSync(dom)) seen.add(fs.readFileSync(dom, 'utf8').includes('Danger Zone'));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect([...seen]).toEqual([false]);
+
+    // Signed in again (to the demo) in the new instance: still so after quitting.
+    session.click('Try Demo');
+    await session.waitFor('Welcome to Forward Email!');
+    await quit(session);
+    await session.exit;
+    const saved = JSON.parse(fs.readFileSync(path.join(home, 'local-storage.json'), 'utf8'));
+    expect(saved.fe_demo_mode).toBe('1');
+  });
+
+  it('returns to the shell when the key to the saved accounts is gone', async () => {
+    const home = tempHome();
+    const sealed = seal('{"webmail_email":"me@example.com"}', randomBytes(32));
+    fs.writeFileSync(path.join(home, 'local-storage.json'), sealed);
+    // An engine whose keychain has no key: it answers null, and stays.
+    const engine = path.join(home, 'engine');
+    const answer = Buffer.from('{"id":1,"ok":true,"result":null}');
+    const length = Buffer.alloc(4);
+    if (os.endianness() === 'LE') length.writeUInt32LE(answer.length);
+    else length.writeUInt32BE(answer.length);
+    fs.writeFileSync(
+      engine,
+      `#!${process.execPath}
+process.stdin.once('data', () =>
+  process.stdout.write(Buffer.from('${Buffer.concat([length, answer]).toString('hex')}', 'hex')),
+);
+process.stdin.on('end', () => process.exit());
+`,
+      { mode: 0o755 },
+    );
+    session = startTerminal({ home, env: { FORWARDEMAIL_ENGINE: engine } });
+    await session.waitFor('forwardemail logout', { label: 'what to do' });
+    const exit = await Promise.race([
+      session.exit,
+      new Promise((resolve) => setTimeout(resolve, 15_000, 'still running')),
+    ]);
+    expect(exit).toMatchObject({ code: 1 });
+    // Left as it was.
+    expect(fs.readFileSync(path.join(home, 'local-storage.json'), 'utf8')).toBe(sealed);
   });
 
   it('opens the message a notification points at', async () => {
@@ -1225,8 +1304,8 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
     expect(session.screen()).not.toContain('File to attach:');
   });
 
-  it('sends the attachments to the server with the message', async () => {
-    // A stand-in for the API: enough to sign in, and a record of what is sent.
+  // A stand-in for the API: enough to sign in, and a record of what is sent.
+  async function sendServer(refuse = () => false) {
     const folders = ['INBOX', 'Drafts', 'Sent', 'Trash'].map((name) => ({
       id: `folder-${name}`,
       path: name,
@@ -1244,6 +1323,7 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
         const { pathname } = new URL(req.url, 'http://localhost');
         res.setHeader('Content-Type', 'application/json');
         if (req.method === 'POST' && pathname === '/v1/emails') {
+          if (refuse()) return res.writeHead(503).end('{}');
           sent.push(JSON.parse(body));
           return res.end(JSON.stringify({ id: 'email-1', status: 'queued' }));
         }
@@ -1256,32 +1336,115 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
       });
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    return { server, sent, url: `http://127.0.0.1:${server.address().port}` };
+  }
+
+  async function signInAndCompose() {
+    await session.waitFor('Sign In');
+    session.click('you@example.com');
+    session.type('me@example.com');
+    session.click('Password');
+    session.type('secret');
+    session.type(KEYS.enter);
+    await session.waitFor('Ctrl+N New', { label: 'the mailbox' });
+    // The mailbox may still be settling in: press again if no window came.
+    for (let tries = 0; ; tries++) {
+      session.type(KEYS.ctrlN);
+      try {
+        await session.waitFor('Subject', { timeout: 5000 });
+        break;
+      } catch (error) {
+        if (tries === 3) throw error;
+      }
+    }
+  }
+
+  // Sends a message that Undo Send holds for `seconds`.
+  async function sendHeld(url, seconds) {
+    const home = tempHome();
+    const storage = { webmail_undo_send_delay: String(seconds * 1000) };
+    fs.writeFileSync(path.join(home, 'local-storage.json'), JSON.stringify(storage));
+    session = startTerminal({ home, args: ['--api', url] });
+    await signInAndCompose();
+    session.type('bob@example.org,');
+    await session.waitFor('bob@example.org  ✕');
+    session.click('Subject');
+    session.type('Held');
+    session.type(KEYS.tab);
+    session.type('Do not lose me.');
+    await session.waitFor('Do not lose me.');
+    session.click('Send');
+    await session.waitFor((text) => /Sending .*Held/.test(text), { label: 'the offer to undo' });
+  }
+
+  it('sends what Undo Send held when the page was loaded again', async () => {
+    const { server, sent, url } = await sendServer();
+    try {
+      await sendHeld(url, 60);
+      session.click('Settings');
+      await session.waitFor('Advanced');
+      session.click('Advanced');
+      await session.waitFor('Database Information');
+      for (let i = 0; i < 20 && !session.screen().includes('Clear Cache'); i++) {
+        const at = session.locate('Appearance');
+        session.wheel(at.col + 40, at.row + 5, 'down', 5);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+      expect(sent).toHaveLength(0);
+      fs.rmSync(session.readyFile);
+      session.click('Clear Cache');
+      // The new instance has started.
+      await session.waitFor(() => fs.existsSync(session.readyFile), { label: 'the page load' });
+      expect(sent).toHaveLength(0);
+      for (let i = 0; i < 900 && sent.length === 0; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      // (once)
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      expect(sent.map(({ subject, text }) => ({ subject, text }))).toEqual([
+        { subject: 'Held', text: 'Do not lose me.' },
+      ]);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('sends what Undo Send holds before it quits, and asks when it cannot', async () => {
+    let refuse = true;
+    const { server, sent, url } = await sendServer(() => refuse);
+    try {
+      await sendHeld(url, 60);
+      await quit(session);
+      await session.waitFor((text) => text.split('\n').at(-1).includes('has not been sent yet'), {
+        label: 'the question about the message',
+      });
+      session.type('n');
+      await session.waitFor((text) => text.split('\n').at(-1).includes('Quit'), {
+        label: 'the hint bar back',
+      });
+      expect(sent).toHaveLength(0);
+      refuse = false;
+      await quit(session);
+      const { code } = await session.exit;
+      expect(code).toBe(130);
+      expect(sent.map((message) => message.subject)).toEqual(['Held']);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('sends the attachments to the server with the message', async () => {
+    const { server, sent, url } = await sendServer();
     try {
       const files = tempHome();
       const pdf = Buffer.from('%PDF-1.4\n%\xe2\xe3\xcf\xd3\nreport', 'latin1');
       fs.writeFileSync(path.join(files, 'report.pdf'), pdf);
       session = startTerminal({
         home: tempHome(),
-        args: ['--api', `http://127.0.0.1:${server.address().port}`],
+        args: ['--api', url],
         env: { FORWARDEMAIL_FILE_PICKER: 'terminal' },
       });
-      await session.waitFor('Sign In');
-      session.click('you@example.com');
-      session.type('me@example.com');
-      session.click('Password');
-      session.type('secret');
-      session.type(KEYS.enter);
-      await session.waitFor('Ctrl+N New', { label: 'the mailbox' });
-      // The mailbox may still be settling in: press again if no window came.
-      for (let tries = 0; ; tries++) {
-        session.type(KEYS.ctrlN);
-        try {
-          await session.waitFor('Subject', { timeout: 5000 });
-          break;
-        } catch (error) {
-          if (tries === 3) throw error;
-        }
-      }
+      await signInAndCompose();
       session.type('bob@example.org,');
       await session.waitFor('bob@example.org  ✕');
       session.click('Subject');

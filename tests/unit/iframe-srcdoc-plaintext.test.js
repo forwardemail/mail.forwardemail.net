@@ -24,4 +24,23 @@ describe('plain-text links', () => {
       'href="https://example.com/a?x=1&amp;y=2"',
     );
   });
+
+  it.each([
+    ['See https://example.com/a.', 'https://example.com/a', '.'],
+    ['(https://example.com/a)', 'https://example.com/a', ')'],
+    ['(see https://example.com/a).', 'https://example.com/a', ').'],
+    ['https://example.com/a_(b), then', 'https://example.com/a_(b)', ', then'],
+    ['Really https://example.com/?a=1&amp?!', 'https://example.com/?a=1&amp;amp', '?!'],
+    ['https://example.com/?a=1& next', 'https://example.com/?a=1&amp;', ' next'],
+    ['https://example.com/?a=1&b=2; next', 'https://example.com/?a=1&amp;b=2', '; next'],
+    ['mailto:a@example.com.', 'mailto:a@example.com', '.'],
+  ])('leaves the punctuation after a link out of it: %s', (text, href, after) => {
+    const html = body(text);
+    expect(html).toContain(`href="${href}"`);
+    expect(html.endsWith(`>${href}</a>${after}`)).toBe(true);
+  });
+
+  it('makes no link of a scheme with only punctuation after it', () => {
+    expect(body('starts with https://... or so')).toBe('starts with https://... or so');
+  });
 });

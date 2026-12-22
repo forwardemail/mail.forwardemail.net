@@ -95,6 +95,8 @@ export interface Attachment {
   content?: ArrayBuffer | Uint8Array | string;
   dataUrl?: string;
   partId?: string;
+  partEncoding?: string;
+  needsDownload?: boolean;
 }
 
 export interface ParsedEmail {

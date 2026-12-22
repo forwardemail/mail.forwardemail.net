@@ -16,12 +16,14 @@ vi.mock('../../src/utils/external-links.js', () => ({ openExternalUrl: hoisted.o
 
 import UnsubscribeButton from '../../src/svelte/components/UnsubscribeButton.svelte';
 import SenderWarningBanner from '../../src/svelte/components/SenderWarningBanner.svelte';
+import { Local } from '../../src/utils/storage';
 
 afterEach(() => {
   cleanup();
   hoisted.queueEmail.mockClear();
   hoisted.openExternalUrl.mockClear();
   Reflect.deleteProperty(navigator, 'serviceWorker');
+  Local.remove('email');
 });
 
 // The web app's service worker, which sends the one-click POST
@@ -91,6 +93,7 @@ describe('<SenderWarningBanner />', () => {
 
 describe('<UnsubscribeButton />', () => {
   it('sends the unsubscribe email only after confirming, kept out of Sent', async () => {
+    Local.set('email', 'me@example.org');
     const onToast = vi.fn();
     render(UnsubscribeButton, {
       props: {
@@ -105,15 +108,32 @@ describe('<UnsubscribeButton />', () => {
 
     await fireEvent.click(screen.getByTestId('reader-unsubscribe-confirm'));
     await waitFor(() => expect(hoisted.queueEmail).toHaveBeenCalledTimes(1));
-    expect(hoisted.queueEmail).toHaveBeenCalledWith({
-      from: 'me@example.org',
-      to: ['leave@list.example'],
-      subject: 'remove',
-      text: 'unsubscribe',
-      save_sent: false,
-    });
+    expect(hoisted.queueEmail).toHaveBeenCalledWith(
+      {
+        from: 'me@example.org',
+        to: ['leave@list.example'],
+        subject: 'remove',
+        text: 'unsubscribe',
+        save_sent: false,
+      },
+      { sendAs: null },
+    );
     expect(onToast).toHaveBeenCalledWith(expect.stringContaining('leave@list.example'), 'success');
     expect(await screen.findByTestId('reader-unsubscribe-done')).toBeTruthy();
+  });
+
+  it("sends it as the message's own account when another is on screen", async () => {
+    Local.set('email', 'onscreen@example.com');
+    render(UnsubscribeButton, {
+      props: { nodemailer: listMail('mailto:leave@list.example'), account: 'other@example.net' },
+    });
+    await fireEvent.click(screen.getByTestId('reader-unsubscribe'));
+    await fireEvent.click(await screen.findByTestId('reader-unsubscribe-confirm'));
+    await waitFor(() => expect(hoisted.queueEmail).toHaveBeenCalledTimes(1));
+    expect(hoisted.queueEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ from: 'other@example.net' }),
+      { sendAs: 'other@example.net' },
+    );
   });
 
   it('opens an https target in the browser after confirming', async () => {
@@ -184,6 +204,7 @@ describe('<UnsubscribeButton />', () => {
     await waitFor(() => expect(hoisted.queueEmail).toHaveBeenCalledTimes(1));
     expect(hoisted.queueEmail).toHaveBeenCalledWith(
       expect.objectContaining({ from: 'me@example.org', to: ['leave@news.example.com'] }),
+      { sendAs: 'me@example.org' },
     );
   });
 

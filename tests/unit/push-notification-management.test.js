@@ -79,11 +79,13 @@ vi.mock('../../src/utils/unified-push.js', () => ({
   unregisterUnifiedPush: vi.fn(),
 }));
 
+vi.mock('@tauri-apps/api/core', () => ({
+  addPluginListener: vi.fn(async () => ({ unregister: vi.fn() })),
+  invoke: vi.fn(async () => null),
+}));
+
 vi.mock('tauri-plugin-remote-push-api', () => ({
   getToken: fcmGetTokenMock,
-  onNotificationReceived: vi.fn().mockResolvedValue({ unregister: vi.fn() }),
-  onNotificationTapped: vi.fn().mockResolvedValue({ unregister: vi.fn() }),
-  onTokenRefresh: vi.fn().mockResolvedValue({ unregister: vi.fn() }),
   requestPermission: fcmPermissionMock,
 }));
 
@@ -340,6 +342,83 @@ describe('push notification status and management', () => {
     // Per-account registrations should be cleared for this account
     const regs = JSON.parse(localStore.get('push_registrations') || '{}');
     expect(regs['user@example.com']).toBeUndefined();
+  });
+
+  it('stays deregistered, for every account, until the user registers it again', async () => {
+    seedCurrentRegistration();
+    const registrations = JSON.parse(localStore.get('push_registrations'));
+    registrations['other@example.com'] = {
+      regId: 'registration-2',
+      token: FCM_TOKEN,
+      platform: 'fcm',
+    };
+    localStore.set('push_registrations', JSON.stringify(registrations));
+    const { Accounts } = await import('../../src/utils/storage');
+    vi.mocked(Accounts.getAll).mockReturnValue([
+      { email: 'user@example.com', aliasAuth: ALIAS_AUTH },
+      { email: 'other@example.com', aliasAuth: 'other@example.com:synthetic' },
+    ]);
+    listServerMock.mockResolvedValue([]);
+    const { deregisterCurrentDevicePush, registerCurrentDevicePush, syncPushNotifications } =
+      await import('../../src/utils/push-notifications.js');
+
+    expect((await deregisterCurrentDevicePush()).ok).toBe(true);
+    expect(unregisterServerMock).toHaveBeenCalledWith(
+      'registration-2',
+      'other@example.com:synthetic',
+    );
+
+    // The next launch, resume or unlock.
+    expect(await syncPushNotifications()).toBe(false);
+    expect(registerServerMock).not.toHaveBeenCalled();
+
+    registerServerMock.mockResolvedValue({ id: 'registration-3', aliasId: 'alias-1' });
+    await registerCurrentDevicePush();
+    expect(registerServerMock).toHaveBeenCalledWith(FCM_TOKEN, 'android');
+    vi.mocked(Accounts.getAll).mockReturnValue([]);
+  });
+
+  it('can deregister every account later when the server could not be reached', async () => {
+    seedCurrentRegistration();
+    const registrations = JSON.parse(localStore.get('push_registrations'));
+    registrations['other@example.com'] = {
+      regId: 'registration-2',
+      token: FCM_TOKEN,
+      platform: 'fcm',
+    };
+    localStore.set('push_registrations', JSON.stringify(registrations));
+    const { Accounts } = await import('../../src/utils/storage');
+    vi.mocked(Accounts.getAll).mockReturnValue([
+      { email: 'user@example.com', aliasAuth: ALIAS_AUTH },
+      { email: 'other@example.com', aliasAuth: 'other@example.com:synthetic' },
+    ]);
+    const { deregisterCurrentDevicePush } = await import('../../src/utils/push-notifications.js');
+    const held = () =>
+      Object.values(JSON.parse(localStore.get('push_registrations'))).map((r) => r.regId);
+
+    listServerMock.mockResolvedValue(null);
+    expect(await deregisterCurrentDevicePush()).toMatchObject({
+      ok: false,
+      code: 'server-unavailable',
+    });
+    expect(unregisterServerMock).not.toHaveBeenCalled();
+    expect(held()).toEqual(['registration-1', 'registration-2']);
+
+    // The connection goes away halfway.
+    listServerMock.mockResolvedValueOnce([createRegistration()]);
+    unregisterServerMock.mockResolvedValueOnce(true).mockResolvedValue(false);
+    expect((await deregisterCurrentDevicePush()).ok).toBe(false);
+    expect(held()).toEqual(['registration-2']);
+
+    listServerMock.mockResolvedValue([]);
+    unregisterServerMock.mockReset().mockResolvedValue(true);
+    expect((await deregisterCurrentDevicePush()).ok).toBe(true);
+    expect(unregisterServerMock).toHaveBeenCalledWith(
+      'registration-2',
+      'other@example.com:synthetic',
+    );
+    expect(held()).toEqual([]);
+    vi.mocked(Accounts.getAll).mockReturnValue([]);
   });
 
   it('re-registers by removing the old server resource before creating the replacement', async () => {

@@ -31,7 +31,8 @@ const isEmail = (value: unknown): value is string =>
   typeof value === 'string' && EMAIL_RE.test(value);
 
 /**
- * Hosts a profile link may point at. A scanned code decides which server we
+ * Hosts a profile link may point at, and the domains a Thunderbird code's mail
+ * server may be on. A scanned code decides which server we
  * download credentials from and then sign in with, so an arbitrary host would
  * let a planted QR sign the phone into an account someone else controls.
  */
@@ -51,7 +52,7 @@ export function allowedProfileHosts(apiBase: string = config.apiBase): Set<strin
  * [1, [1, 1], [0, imapHost, imapPort, tls, auth, username, email, password],
  *  [[[0, smtpHost, smtpPort, tls, auth, username, password], [email, name]]]]
  */
-function parseThunderbird(text: string): AccountQr | null {
+function parseThunderbird(text: string, hosts: Set<string>): AccountQr | null {
   if (!text.startsWith('[')) return null;
   let data: unknown;
   try {
@@ -61,6 +62,10 @@ function parseThunderbird(text: string): AccountQr | null {
   }
   if (!Array.isArray(data) || data[0] !== 1 || !Array.isArray(data[2])) return null;
   const incoming = data[2];
+  // The password belongs to the server the code names. The address alone does
+  // not tell: a domain can receive mail here and keep its mailbox elsewhere.
+  const server = String(incoming[1] ?? '').toLowerCase();
+  if (![...hosts].some((host) => server === host || server.endsWith(`.${host}`))) return null;
   const username = incoming[5];
   const password = incoming[7];
   if (!isEmail(username) || typeof password !== 'string' || !password) return null;
@@ -95,7 +100,7 @@ export function parseAccountQr(
 ): AccountQr | null {
   const value = (text || '').trim();
   if (!value) return null;
-  return parseThunderbird(value) || parseAppleProfileUrl(value, hosts);
+  return parseThunderbird(value, hosts) || parseAppleProfileUrl(value, hosts);
 }
 
 const indexOfBytes = (haystack: Uint8Array, needle: Uint8Array, from = 0): number => {

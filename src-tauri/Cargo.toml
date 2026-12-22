@@ -204,7 +204,8 @@ strip = "none"
 debug = "line-tables-only"
 
 # Vendored tauri 2.10.3 with the upstream iOS/Android plugin deadlock fixes
-# (tauri 2.11.0 and 2.11.3) and the Xcode 27 fixes (tauri 2.12.3). See
+# (tauri 2.11.0 and 2.11.3), the IPC origin check (tauri 2.11.1) and the
+# Xcode 27 fixes (tauri 2.12.3). See
 # vendor/tauri/README.forwardemail.md; drop this patch when the tauri crate
 # moves to 2.12.3 or later, with @tauri-apps/api on the same minor.
 [patch.crates-io]

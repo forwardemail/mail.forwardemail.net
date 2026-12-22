@@ -115,6 +115,8 @@
   let stream: MediaStream | null = null;
   let decoder: QrDecoder | null = null;
   let stopLoop: (() => void) | null = null;
+  // The decoder and the camera can still be starting when the user leaves.
+  let closed = false;
   const collector = new FrameCollector();
 
   const progressLabel = $derived(total > 0 ? `${received} / ${total}` : '');
@@ -259,6 +261,10 @@
       decoder = null;
     }
 
+    if (closed) {
+      teardown();
+      return;
+    }
     if (!decoder) {
       fail(i18n.t('ui.account.scanPairing.noScanner'));
       return;
@@ -279,6 +285,10 @@
       );
       return;
     }
+    if (closed) {
+      teardown();
+      return;
+    }
 
     if (video) {
       video.srcObject = stream;
@@ -287,6 +297,7 @@
       } catch {
         // Autoplay rejection still leaves a live stream the decoder can read.
       }
+      if (closed) return;
     }
 
     phase = 'scanning';
@@ -343,13 +354,17 @@
   };
 
   const cancel = () => {
+    closed = true;
     teardown();
     if (applied) finish();
     else onCancel();
   };
 
   void start();
-  onDestroy(teardown);
+  onDestroy(() => {
+    closed = true;
+    teardown();
+  });
 </script>
 
 <div class="fixed inset-0 z-50 flex flex-col bg-background">

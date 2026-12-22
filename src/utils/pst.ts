@@ -443,13 +443,24 @@ const wrap76 = (text: string) => text.replace(/.{76}/g, '$&\r\n');
 // eslint-disable-next-line no-control-regex
 const oneLine = (text: string) => text.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
 
+/** A name before an address, quoted: "Doe, John" is one name, not two. */
+const displayName = (name: string) =>
+  /^[\x20-\x7e]*$/.test(name) ? `"${name.replace(/["\\]/g, '\\$&')}"` : encodeWord(name);
+
 const address = (name: string, email: string) => {
   // (nothing that could end the address or the line it is on)
   const mail = oneLine(email).replace(/[\s<>,;"]+/g, '');
-  if (!mail || !mail.includes('@')) return name ? `${encodeWord(name)} <>` : '';
+  if (!mail || !mail.includes('@')) return name ? `${displayName(name)} <>` : '';
   if (!name || name === mail) return mail;
-  return /^[\w .'-]*$/.test(name) ? `"${name}" <${mail}>` : `${encodeWord(name)} <${mail}>`;
+  return `${displayName(name)} <${mail}>`;
 };
+
+/**
+ * A subject less the mark Outlook stores before one with a prefix ("RE: "):
+ * U+0001 and a character that gives the prefix's length ([MS-PST] 2.5.3.1.1.1).
+ */
+// eslint-disable-next-line no-control-regex
+const subjectOf = (text: string) => text.replace(/^\u0001[\s\S]/, '');
 
 const rfc2822Date = (d: Date) => d.toUTCString().replace('GMT', '+0000');
 
@@ -625,7 +636,7 @@ async function messageOf(
       recipients[1].length ? `To: ${recipients[1].join(', ')}` : '',
       recipients[2].length ? `Cc: ${recipients[2].join(', ')}` : '',
       recipients[3].length ? `Bcc: ${recipients[3].join(', ')}` : '',
-      `Subject: ${encodeWord(str(props.get(P.subject)))}`,
+      `Subject: ${encodeWord(subjectOf(str(props.get(P.subject))))}`,
       when instanceof Date ? `Date: ${rfc2822Date(when)}` : '',
       oneLine(str(props.get(P.internetMessageId)))
         ? `Message-ID: ${oneLine(str(props.get(P.internetMessageId)))}`

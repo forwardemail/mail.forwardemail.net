@@ -2,7 +2,12 @@ import { db } from './db';
 import { Local } from './storage';
 import { isActiveAccount } from './account-scope.ts';
 import { Remote, getRequestTimeout } from './remote';
-import { missingSenderMessage, resolveSenderAuth, senderRequestOptions } from './send-as';
+import {
+  accountRequestOptions,
+  missingSenderMessage,
+  resolveSenderAuth,
+  senderRequestOptions,
+} from './send-as';
 import { writable } from 'svelte/store';
 import { resolveSentFolderForAccount, saveSentCopy } from './sent-copy.js';
 import { imapSettingsFor } from '../backends/imap-account';
@@ -13,7 +18,7 @@ import { isDemoMode, showDemoBlockedToast } from './demo-mode';
 import { isOnline } from './network-status';
 import { exponentialBackoff } from './backoff.js';
 import { markOriginalAnswered } from './answered-flag.ts';
-import { isEmailAlreadyExistsError } from './message-id.ts';
+import { createMessageId, isEmailAlreadyExistsError } from './message-id.ts';
 import { withNamedLock } from './sync-core.js';
 import { getAuthHeaderForAccount } from './auth';
 
@@ -70,11 +75,43 @@ function buildSendPayload(emailData, sendAt) {
   const payload = { ...emailData };
   delete payload._replyToMessageId;
   delete payload._replyToMessageFolder;
+  delete payload._replyToAccount;
   if (sendAt) {
     const scheduledDate = formatRfc3339(sendAt);
     if (scheduledDate && !payload.date) payload.date = scheduledDate;
   }
   return payload;
+}
+
+/**
+ * True when a failed request may still have been carried out: no answer came
+ * back, or one from a proxy or a server that broke down on the way.
+ */
+export function mayHaveBeenAccepted(err) {
+  const status = Number(err?.status) || 0;
+  return err?.isClientTimeout === true || !status || status >= 500;
+}
+
+/**
+ * Look for an email on the server by its Message-ID. The server only refuses
+ * a repeat with the same Date as well, and it dates a normal send itself, so
+ * an item marked `unconfirmed` is looked up before it is posted again.
+ */
+async function findAcceptedEmail(item, requestOptions) {
+  const messageId = String(item?.emailData?.messageId || '').replace(/^<|>$/g, '');
+  if (!messageId) return null;
+  const emails = await Remote.request(
+    'EmailStatus',
+    {},
+    {
+      ...requestOptions,
+      method: 'GET',
+      bypassCircuit: true,
+      pathOverride: `/v1/emails?sort=-created_at&q=${encodeURIComponent(messageId)}`,
+    },
+  );
+  if (!Array.isArray(emails)) throw new Error('Could not check whether the email was sent');
+  return emails.find((email) => String(email?.messageId || '').includes(messageId)) || null;
 }
 
 // Outbox state store
@@ -130,6 +167,24 @@ function senderFor(item) {
   return resolveSenderAuth(item?.sendAs, item?.account || getAccount());
 }
 
+/** A catch-all login can only send, so it cannot look for an earlier attempt. */
+function canLookUpSend(item) {
+  return senderFor(item)?.kind !== 'catchall';
+}
+
+/**
+ * What becomes of an item when it is not known whether its send went through:
+ * it waits for the user, and Retry looks it up on the server first. With a
+ * catch-all login the message is all there is to go by.
+ */
+function unansweredSend(item) {
+  return {
+    status: 'failed',
+    unconfirmed: canLookUpSend(item),
+    lastError: UNCONFIRMED_SEND_MESSAGE,
+  };
+}
+
 function requestOptionsFor(item) {
   const sender = senderFor(item);
   return sender ? senderRequestOptions(sender) : null;
@@ -172,6 +227,8 @@ function calculateBackoff(retryCount) {
  * @param {string} options.account - Account that owns the row (default: the active one)
  * @param {string} options.serverId - Server ID for scheduled emails already submitted to server
  * @param {boolean} options.serverScheduled - The server already holds this email and will send it
+ * @param {boolean} options.unconfirmed - An earlier attempt got no answer; the server may have it
+ * @param {boolean} options.timedOut - That attempt ran out of time: keep it for the user to retry
  * @returns {Promise<Object>} The queued outbox record
  */
 export async function queueEmail(emailData, options = {}) {
@@ -191,6 +248,8 @@ export async function queueEmail(emailData, options = {}) {
     undoHold = false,
     serverId = null,
     serverScheduled = false,
+    unconfirmed = false,
+    timedOut = false,
     sendAs = null,
     draftId = null,
     serverDraftId = null,
@@ -216,7 +275,15 @@ export async function queueEmail(emailData, options = {}) {
     account,
     status: isScheduled ? 'scheduled' : 'pending',
     retryCount: 0,
-    nextRetryAt: isScheduled ? sendAt : isHeld && holdAt > now ? holdAt : now,
+    // The server may still be working on an attempt that got no answer, and
+    // would not list it yet.
+    nextRetryAt: isScheduled
+      ? sendAt
+      : isHeld && holdAt > now
+        ? holdAt
+        : unconfirmed
+          ? now + calculateBackoff(0)
+          : now,
     sendAt: isHeld ? null : sendAt || null,
     undoHold: isHeld,
     draftId: draftId || null,
@@ -230,19 +297,26 @@ export async function queueEmail(emailData, options = {}) {
     // must never be re-sent, so it is tracked separately from serverId, which
     // we might not get back.
     serverScheduled: Boolean(serverScheduled),
+    unconfirmed: Boolean(unconfirmed),
     // Another signed-in account to send as; null sends as the outbox owner.
     sendAs: sendAs && sendAs !== account ? sendAs : null,
     lastError: null,
-    emailData,
+    // Every attempt carries the same Message-ID, so it can be found again.
+    emailData:
+      emailData.messageId || emailData.raw
+        ? emailData
+        : { ...emailData, messageId: createMessageId(emailData.from) },
     createdAt: now,
     updatedAt: now,
   };
+
+  if (timedOut) Object.assign(record, unansweredSend(record));
 
   await db.outbox.put(record);
   await updateOutboxCount();
 
   // Only trigger immediate processing if not scheduled, not held, and online
-  if (!skipProcess && !isScheduled && !isHeld && isOnline()) {
+  if (!skipProcess && !isScheduled && !isHeld && !unconfirmed && !timedOut && isOnline()) {
     processOutbox();
   }
 
@@ -278,6 +352,9 @@ export async function scheduleEmail(emailData, sendAt, { sendAs = null } = {}) {
 
   const scheduledDate = formatRfc3339(sendAt);
   if (!scheduledDate) throw new Error('Invalid schedule time');
+  // Read once: the user can switch accounts while the server answers, and the
+  // row must stay with the account whose login can look it up and cancel it.
+  const account = getAccount();
 
   // A catch-all login can only send: it cannot read the scheduled email back
   // or cancel it, so it stays here and sends at its time while the app runs.
@@ -285,13 +362,16 @@ export async function scheduleEmail(emailData, sendAt, { sendAs = null } = {}) {
   // for it either: an SMTP server sends what it is given straight away.
   if (
     !isOnline() ||
-    sendsWithCatchall(sendAs, getAccount()) ||
-    transportFor(sendAs || getAccount()) !== 'forwardemail'
+    sendsWithCatchall(sendAs, account) ||
+    transportFor(sendAs || account) !== 'forwardemail'
   ) {
-    return { record: await queueEmail(emailData, { sendAt, sendAs }), serverScheduled: false };
+    return {
+      record: await queueEmail(emailData, { account, sendAt, sendAs }),
+      serverScheduled: false,
+    };
   }
 
-  const requestOptions = requestOptionsFor({ sendAs, account: getAccount() });
+  const requestOptions = requestOptionsFor({ sendAs, account });
   if (!requestOptions) throw new Error(missingSenderMessage(sendAs));
 
   try {
@@ -304,6 +384,7 @@ export async function scheduleEmail(emailData, sendAt, { sendAs = null } = {}) {
     // expected, record that it is out of our hands — sending it again would
     // deliver a duplicate, which is worse than an entry we cannot cancel.
     const record = await queueEmail(emailData, {
+      account,
       sendAt,
       serverId: response?.id || null,
       serverScheduled: true,
@@ -317,7 +398,12 @@ export async function scheduleEmail(emailData, sendAt, { sendAs = null } = {}) {
   } catch (err) {
     warn('[Outbox] Could not schedule on the server, falling back to local scheduling', err);
     return {
-      record: await queueEmail(emailData, { sendAt, sendAs }),
+      record: await queueEmail(emailData, {
+        account,
+        sendAt,
+        sendAs,
+        unconfirmed: mayHaveBeenAccepted(err),
+      }),
       serverScheduled: false,
       error: err?.message || 'Scheduling failed',
     };
@@ -403,7 +489,7 @@ export async function commitHeldSend(account, id) {
       current.status === 'sending' &&
       (current.updatedAt || 0) <= now - getStaleSendingMs(current)
     ) {
-      const failed = { status: 'failed', lastError: UNCONFIRMED_SEND_MESSAGE, updatedAt: now };
+      const failed = { ...unansweredSend(current), updatedAt: now };
       await db.outbox.update([owner, id], failed);
       return { ...current, ...failed };
     }
@@ -516,7 +602,7 @@ async function recordSentSideEffects(item, account, requestOptions, built = null
         if (!sender) throw new Error(missingSenderMessage(item.sendAs));
         if (sender.kind === 'account') {
           await saveSentCopyToFolder(item.emailData, item.sendAs, senderRequestOptions(sender));
-        } else if (item.undoHold && requestOptions?.authHeader) {
+        } else if (sender.kind === 'active' && requestOptions?.authHeader) {
           // The active session may be a different account. File the copy with
           // the credentials the message was actually sent with.
           await saveSentCopyToFolder(item.emailData, account, requestOptions);
@@ -533,7 +619,10 @@ async function recordSentSideEffects(item, account, requestOptions, built = null
   // Mark original message as \Answered if this was a reply. Not awaited: the
   // message is sent, and a slow or failing flag change must not hold the
   // outbox row in 'sending' (it retries through the mutation queue).
-  void markOriginalAnswered(item.emailData?._replyToMessageId, { account });
+  // The message answered need not be in the account whose outbox this is.
+  void markOriginalAnswered(item.emailData?._replyToMessageId, {
+    account: item.emailData?._replyToAccount || account,
+  });
 }
 
 /**
@@ -600,7 +689,7 @@ async function settleServerScheduledItem(item, account) {
       'EmailStatus',
       {},
       {
-        ...requestOptions,
+        ...accountRequestOptions(account, requestOptions),
         method: 'GET',
         pathOverride: `/v1/emails/${encodeURIComponent(item.serverId)}`,
       },
@@ -634,6 +723,8 @@ async function settleServerScheduledItem(item, account) {
       status: 'failed',
       serverScheduled: false,
       serverId: null,
+      // The server refuses a second email with the Message-ID of the first
+      emailData: { ...item.emailData, messageId: createMessageId(item.emailData?.from) },
       lastError: `Delivery ${status}`,
       updatedAt: now,
     });
@@ -713,6 +804,18 @@ async function sendOutboxItem(queuedItem) {
     return settleServerScheduledItem(item, account);
   }
 
+  // Stop and let the user check rather than risk sending it twice.
+  const canLookUp = canLookUpSend(item);
+  if (item.unconfirmed && transport === 'forwardemail' && !canLookUp) {
+    await db.outbox.update([account, item.id], {
+      status: 'failed',
+      unconfirmed: false,
+      lastError: UNCONFIRMED_SEND_MESSAGE,
+      updatedAt: now,
+    });
+    return { success: false, error: UNCONFIRMED_SEND_MESSAGE };
+  }
+
   // Claim it: only an item still waiting to go out is marked sending. One
   // undone or already sent since the list was read is left alone.
   const claimed = await withOutboxItemLock(account, item.id, async () => {
@@ -730,15 +833,35 @@ async function sendOutboxItem(queuedItem) {
   item = claimed;
 
   try {
+    const accepted =
+      item.unconfirmed && transport === 'forwardemail'
+        ? await findAcceptedEmail(item, accountRequestOptions(account, requestOptions))
+        : null;
+    if (accepted && item.sendAt) {
+      const owned = {
+        status: 'scheduled',
+        serverId: accepted.id,
+        serverScheduled: true,
+        unconfirmed: false,
+      };
+      await db.outbox.update([account, item.id], { ...owned, updatedAt: Date.now() });
+      return settleServerScheduledItem({ ...item, ...owned }, account);
+    }
+
     const payload = buildSendPayload(item.emailData, item.sendAt);
 
     let built = null;
-    if (transport === 'smtp') {
+    if (accepted) {
+      // It went out with an earlier attempt: only finish it here.
+    } else if (transport === 'smtp') {
       // The Date header is the moment it is sent. A date held for a scheduled
       // send is only how the API is told when; here the outbox did the waiting.
       built = await sendThroughSmtp(sendingAccountFor(item), { ...payload, date: undefined });
     } else {
-      await Remote.request('Emails', payload, { ...requestOptions, method: 'POST' });
+      await Remote.request('Emails', payload, {
+        ...accountRequestOptions(account, requestOptions),
+        method: 'POST',
+      });
     }
 
     await recordSentSideEffects(
@@ -754,6 +877,9 @@ async function sendOutboxItem(queuedItem) {
     const errorMessage = err.message || 'Send failed';
     const newRetryCount = (item.retryCount || 0) + 1;
     const status = Number(err?.status) || 0;
+    const unconfirmed = canLookUp
+      ? Boolean(item.unconfirmed) || mayHaveBeenAccepted(err)
+      : mayHaveBeenAccepted(err) && err?.isClientTimeout !== true;
 
     // Gave up waiting for the server's answer: the message may well have been
     // accepted. Resending automatically is how people end up sending the same
@@ -762,6 +888,7 @@ async function sendOutboxItem(queuedItem) {
       await db.outbox.update([account, item.id], {
         status: 'failed',
         retryCount: newRetryCount,
+        unconfirmed,
         lastError: UNCONFIRMED_SEND_MESSAGE,
         updatedAt: Date.now(),
       });
@@ -787,6 +914,7 @@ async function sendOutboxItem(queuedItem) {
       await db.outbox.update([account, item.id], {
         status: 'failed',
         retryCount: newRetryCount,
+        unconfirmed,
         lastError: errorMessage,
         updatedAt: Date.now(),
       });
@@ -798,6 +926,7 @@ async function sendOutboxItem(queuedItem) {
       await db.outbox.update([account, item.id], {
         status: 'failed',
         retryCount: newRetryCount,
+        unconfirmed,
         lastError: errorMessage,
         updatedAt: Date.now(),
       });
@@ -807,6 +936,7 @@ async function sendOutboxItem(queuedItem) {
       await db.outbox.update([account, item.id], {
         status: 'pending',
         retryCount: newRetryCount,
+        unconfirmed,
         nextRetryAt: Date.now() + backoff,
         lastError: errorMessage,
         updatedAt: Date.now(),
@@ -861,8 +991,7 @@ async function recoverInterruptedSends() {
     );
     for (const item of stale) {
       await db.outbox.update([account, item.id], {
-        status: 'failed',
-        lastError: UNCONFIRMED_SEND_MESSAGE,
+        ...unansweredSend(item),
         updatedAt: Date.now(),
       });
     }
@@ -1040,20 +1169,28 @@ export async function cancelScheduledEmail(id) {
     return { success: false, error: 'Item not found' };
   }
 
-  // If the email has a server ID, it was submitted to the server and we must cancel there first
-  if (item.serverId) {
+  // If the email has a server ID, it was submitted to the server and we must cancel there first.
+  // When the hand-over got no answer, the server is asked whether it has it.
+  let cancelledOnServer = Boolean(item.serverId);
+  if (item.serverId || item.unconfirmed) {
     try {
       const requestOptions = requestOptionsFor(item);
       if (!requestOptions) throw new Error(missingSenderMessage(item.sendAs));
-      await Remote.request(
-        'EmailCancel',
-        {},
-        {
-          ...requestOptions,
-          method: 'DELETE',
-          pathOverride: `/v1/emails/${item.serverId}`,
-        },
-      );
+      const serverId =
+        item.serverId ||
+        (await findAcceptedEmail(item, accountRequestOptions(account, requestOptions)))?.id;
+      if (serverId) {
+        cancelledOnServer = true;
+        await Remote.request(
+          'EmailCancel',
+          {},
+          {
+            ...accountRequestOptions(account, requestOptions),
+            method: 'DELETE',
+            pathOverride: `/v1/emails/${serverId}`,
+          },
+        );
+      }
     } catch (err) {
       // A 404 means the server has no such email any more, so there is nothing
       // left to cancel and the local row should go.
@@ -1068,7 +1205,13 @@ export async function cancelScheduledEmail(id) {
     }
   }
 
-  // Successfully cancelled on server (or no server ID) - now delete from local outbox
+  // Sent from this device: too late once the processor has claimed it.
+  if (!cancelledOnServer) {
+    const { cancelled } = await cancelQueuedSend(id, { account });
+    return { success: cancelled };
+  }
+
+  // Cancelled on the server - now delete from local outbox
   await db.outbox.delete([account, id]);
   await updateOutboxCount();
 

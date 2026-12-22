@@ -130,6 +130,22 @@ describe('contact-cache pagination', () => {
     expect(metaPutMock.mock.calls[0][0].value).toHaveLength(754);
   });
 
+  it('names a contact as its card reads, without the backslashes of the format', async () => {
+    metaGetMock.mockResolvedValue(undefined);
+    remoteRequestMock.mockResolvedValueOnce({
+      contacts: [
+        {
+          id: 'doe',
+          full_name: 'Doe\\, John',
+          emails: [{ value: 'doe@example.com' }],
+          content: 'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Doe\\, John\r\nEND:VCARD\r\n',
+        },
+      ],
+    });
+    const [contact] = await getContacts({ forceRefresh: true });
+    expect(contact.name).toBe('Doe, John');
+  });
+
   it('returns stale cached contacts immediately and refreshes them with all pages in the background', async () => {
     const staleContacts = [{ id: 'cached-1', email: 'cached@example.com', name: 'Cached Contact' }];
     const firstPage = Array.from({ length: 500 }, (_, index) => makeRawContact(index + 1));
@@ -194,21 +210,21 @@ describe('contact-cache multi-address CardDAV support', () => {
     remoteRequestMock.mockResolvedValueOnce({
       contacts: [
         {
-          id: 'tino',
-          full_name: 'Tino Kremer',
+          id: 'nora',
+          full_name: 'Nora Vale',
           // Some CardDAV clients only expose their primary address through
           // the extracted API index; grouped secondary addresses remain in
           // the original vCard content.
           emails: [
-            { value: 'tino@tinokremer.nl', type: 'INTERNET' },
-            { value: 'TINO@TINOKREMER.NL', type: 'INTERNET' },
+            { value: 'nora@example.com', type: 'INTERNET' },
+            { value: 'NORA@EXAMPLE.COM', type: 'INTERNET' },
           ],
           content: [
             'BEGIN:VCARD',
             'VERSION:3.0',
-            'FN:Tino Kremer',
-            'item1.EMAIL;TYPE=WORK:info@tinokremer.nl',
-            'item2.EMAIL;TYPE=HOME:family@tinokremer.nl',
+            'FN:Nora Vale',
+            'item1.EMAIL;TYPE=WORK:info@example.com',
+            'item2.EMAIL;TYPE=HOME:family@example.com',
             'END:VCARD',
           ].join('\r\n'),
         },
@@ -220,22 +236,22 @@ describe('contact-cache multi-address CardDAV support', () => {
     expect(contacts).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          id: 'tino:info@tinokremer.nl',
-          contactId: 'tino',
-          email: 'info@tinokremer.nl',
-          name: 'Tino Kremer',
+          id: 'nora:info@example.com',
+          contactId: 'nora',
+          email: 'info@example.com',
+          name: 'Nora Vale',
         }),
         expect.objectContaining({
-          id: 'tino:tino@tinokremer.nl',
-          contactId: 'tino',
-          email: 'tino@tinokremer.nl',
-          name: 'Tino Kremer',
+          id: 'nora:nora@example.com',
+          contactId: 'nora',
+          email: 'nora@example.com',
+          name: 'Nora Vale',
         }),
         expect.objectContaining({
-          id: 'tino:family@tinokremer.nl',
-          contactId: 'tino',
-          email: 'family@tinokremer.nl',
-          name: 'Tino Kremer',
+          id: 'nora:family@example.com',
+          contactId: 'nora',
+          email: 'family@example.com',
+          name: 'Nora Vale',
         }),
       ]),
     );
@@ -246,16 +262,16 @@ describe('contact-cache multi-address CardDAV support', () => {
     metaGetMock.mockResolvedValue({
       value: [
         {
-          id: 'tino:tino@tinokremer.nl',
-          contactId: 'tino',
-          email: 'tino@tinokremer.nl',
-          name: 'Old Tino',
+          id: 'nora:nora@example.com',
+          contactId: 'nora',
+          email: 'nora@example.com',
+          name: 'Old Nora',
         },
         {
-          id: 'tino:old@tinokremer.nl',
-          contactId: 'tino',
-          email: 'old@tinokremer.nl',
-          name: 'Old Tino',
+          id: 'nora:old@example.com',
+          contactId: 'nora',
+          email: 'old@example.com',
+          name: 'Old Nora',
         },
         { id: 'other:other@example.com', contactId: 'other', email: 'other@example.com' },
       ],
@@ -263,43 +279,43 @@ describe('contact-cache multi-address CardDAV support', () => {
     });
 
     await upsertContactInCache({
-      id: 'tino',
-      name: 'Tino Kremer',
-      emails: [{ value: 'tino@tinokremer.nl' }, { value: 'info@tinokremer.nl' }],
+      id: 'nora',
+      name: 'Nora Vale',
+      emails: [{ value: 'nora@example.com' }, { value: 'info@example.com' }],
     });
 
     const cached = metaPutMock.mock.calls.at(-1)[0].value;
     expect(cached).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ email: 'tino@tinokremer.nl', name: 'Tino Kremer' }),
-        expect.objectContaining({ email: 'info@tinokremer.nl', name: 'Tino Kremer' }),
+        expect.objectContaining({ email: 'nora@example.com', name: 'Nora Vale' }),
+        expect.objectContaining({ email: 'info@example.com', name: 'Nora Vale' }),
         expect.objectContaining({ email: 'other@example.com' }),
       ]),
     );
     expect(cached).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ email: 'old@tinokremer.nl' })]),
+      expect.arrayContaining([expect.objectContaining({ email: 'old@example.com' })]),
     );
   });
 
   it('replaces every address for each contact during a bulk refresh', async () => {
     metaGetMock.mockResolvedValue({
-      value: [{ id: 'tino', email: 'old@tinokremer.nl', name: 'Old Tino' }],
+      value: [{ id: 'nora', email: 'old@example.com', name: 'Old Nora' }],
       updatedAt: Date.now(),
     });
 
     await upsertMultipleContactsInCache([
       {
-        id: 'tino',
-        name: 'Tino Kremer',
-        emails: [{ value: 'tino@tinokremer.nl' }, { value: 'info@tinokremer.nl' }],
+        id: 'nora',
+        name: 'Nora Vale',
+        emails: [{ value: 'nora@example.com' }, { value: 'info@example.com' }],
       },
     ]);
 
     const cached = metaPutMock.mock.calls.at(-1)[0].value;
     expect(cached).toHaveLength(2);
     expect(cached.map((contact) => contact.email).sort()).toEqual([
-      'info@tinokremer.nl',
-      'tino@tinokremer.nl',
+      'info@example.com',
+      'nora@example.com',
     ]);
   });
 });
@@ -315,14 +331,14 @@ describe('contact-cache multi-address deletion', () => {
     metaGetMock.mockResolvedValue({
       value: [
         {
-          id: 'tino:tino@tinokremer.nl',
-          contactId: 'tino',
-          email: 'tino@tinokremer.nl',
+          id: 'nora:nora@example.com',
+          contactId: 'nora',
+          email: 'nora@example.com',
         },
         {
-          id: 'tino:info@tinokremer.nl',
-          contactId: 'tino',
-          email: 'info@tinokremer.nl',
+          id: 'nora:info@example.com',
+          contactId: 'nora',
+          email: 'info@example.com',
         },
         {
           id: 'other:other@example.com',
@@ -333,7 +349,7 @@ describe('contact-cache multi-address deletion', () => {
       updatedAt: Date.now(),
     });
 
-    await removeContactFromCache('tino');
+    await removeContactFromCache('nora');
 
     expect(metaPutMock).toHaveBeenCalledWith(
       expect.objectContaining({

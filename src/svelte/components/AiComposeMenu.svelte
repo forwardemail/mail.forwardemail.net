@@ -329,6 +329,11 @@
             {$t('common.cancel')}
           </Button>
         {:else if $ai.status === 'review'}
+          {#if $ai.cutOff}
+            <p class="text-sm text-destructive" role="alert" data-testid="compose-ai-cut-off">
+              {$t('ui.utils.ai.compose.cutOff')}
+            </p>
+          {/if}
           <div class="flex flex-wrap gap-2">
             <Button size="sm" onclick={session.accept} data-testid="compose-ai-accept">
               {$ai.rewrite ? $t('ui.cards.aiCompose.replace') : $t('ui.cards.aiCompose.insert')}

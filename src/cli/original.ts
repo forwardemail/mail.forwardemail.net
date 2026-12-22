@@ -65,7 +65,7 @@ export function installOriginalViewer(win: AnyRecord) {
   };
 
   const asText = (html: string) => {
-    if (!/<[a-z][\s\S]*>/i.test(html)) return html;
+    if (!/<[a-z][^<>]*>/i.test(html)) return html;
     const parsed = new win.DOMParser().parseFromString(html, 'text/html');
     return String(parsed.body?.textContent ?? '').trim();
   };

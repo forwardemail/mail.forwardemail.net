@@ -309,7 +309,7 @@ describe('inject-ios-scene-delegate.cjs', () => {
     expect(result.stderr).toContain('xcodegen generate failed');
   });
 
-  it('inject-ios-signing.cjs fails when xcodegen fails', () => {
+  function runSigning(env: typeof process.env) {
     fs.writeFileSync(path.join(tmpDir, 'package.json'), '{"version":"1.0.1"}');
     fs.writeFileSync(
       path.join(tmpDir, 'src-tauri', 'tauri.conf.json'),
@@ -329,12 +329,44 @@ describe('inject-ios-scene-delegate.cjs', () => {
         '    entitlements:\n      path: forwardemail-desktop_iOS/forwardemail-desktop_iOS.entitlements\n    info:\n',
       ),
     );
-    const result = runScript('inject-ios-signing.cjs', {
-      ...envWithXcodegen(1),
-      APPLE_TEAM_ID: 'TEAM123456',
-    });
+    return runScript('inject-ios-signing.cjs', { ...env, APPLE_TEAM_ID: 'TEAM123456' });
+  }
+
+  it('inject-ios-signing.cjs fails when xcodegen fails', () => {
+    const result = runSigning(envWithXcodegen(1));
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain('xcodegen generate failed');
+  });
+
+  // xcodegen rewrites the entitlements file from project.yml's properties.
+  function envWithRegeneratingXcodegen() {
+    const env = envWithXcodegen(0);
+    fs.writeFileSync(
+      path.join(tmpDir, 'bin', 'xcodegen'),
+      `#!${process.execPath}
+const fs = require('node:fs');
+const [, file, properties] = fs
+  .readFileSync('project.yml', 'utf8')
+  .match(/entitlements:\\n +path: (.+)\\n +properties:\\n((?: {8}.+\\n)*)/);
+const keys = [...properties.matchAll(/^ +(\\S+): (.+)$/gm)].map(([, key, value]) =>
+  \`<key>\${key}</key>\${value === 'true' ? '<true/>' : \`<string>\${value}</string>\`}\`);
+fs.writeFileSync(file, \`<plist><dict>\${keys.join('')}</dict></plist>\`);
+`,
+    );
+    return env;
+  }
+
+  it('inject-ios-signing.cjs signs with the mail-client entitlement only when asked to', () => {
+    const entitlements = () =>
+      fs.readFileSync(path.join(appleDir, 'ForwardEmail-iOS.entitlements'), 'utf8');
+
+    expect(runSigning(envWithRegeneratingXcodegen()).status).toBe(0);
+    expect(entitlements()).toContain('<key>aps-environment</key><string>production</string>');
+    expect(entitlements()).not.toContain('mail-client');
+
+    const env = { ...envWithRegeneratingXcodegen(), IOS_MAIL_CLIENT_ENTITLEMENT: 'true' };
+    expect(runSigning(env).status).toBe(0);
+    expect(entitlements()).toContain('<key>com.apple.developer.mail-client</key><true/>');
   });
 
   // ─── project.yml modification tests ─────────────────────────────────────────

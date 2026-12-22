@@ -148,6 +148,20 @@ describe('watching an IMAP inbox', () => {
     expect(announced).toEqual([]);
   });
 
+  it('announces the first message to reach an inbox that was empty', async () => {
+    inbox['handle-alice'].rows = [];
+    await ensureInboxWatch(ALICE);
+    expect(announced).toEqual([]);
+
+    inbox['handle-alice'].rows = [row(12, 'Hello')];
+    await handleMailChanged({ handle: 'handle-alice', flagsOnly: false });
+    expect(announced).toHaveLength(1);
+
+    // Once, not again with the next change.
+    await handleMailChanged({ handle: 'handle-alice', flagsOnly: false });
+    expect(announced).toHaveLength(1);
+  });
+
   it('announces what arrived since the last look, oldest first, and tells the app', async () => {
     await ensureInboxWatch(ALICE);
     inbox['handle-alice'].rows = [

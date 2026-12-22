@@ -12,6 +12,15 @@ In `src/plugin/mobile.rs`, the plugin deadlock fixes:
 - tauri-apps/tauri#15491 (in 2.11.3): the same for the Android handler and for
   both `CHANNELS` handlers.
 
+In `src/webview/mod.rs`, the origin check on IPC requests (both in 2.11.1; the
+code and its tests are those of 2.11.5):
+
+- tauri-apps/tauri#15266: a command of the app itself, not only a plugin's, is
+  refused to a page of another origin unless a `remote` capability allows it.
+- tauri-apps/tauri@ba025588f (GHSA-7gmj-67g7-phm9): on Windows and Android a
+  custom protocol is local only as `<protocol>.localhost`, not as any domain
+  that starts with its name.
+
 In `Cargo.toml` and `mobile/ios-api`, the Xcode 27 fixes (both in 2.12.3).
 `mobile/ios-api` is byte-identical to the one in 2.12.7:
 
@@ -36,6 +45,14 @@ scene change. Every 0.14.28 watchdog report has these two threads:
 
     main:  __psynch_mutexwait <- app <- WebURLSchemeHandlerCocoa::platformStartTask
     ipc:   callOnMainRunLoopAndWait <- -[WKURLSchemeTaskImpl didReceiveResponse:] <- app
+
+### Origin check
+
+Tauri injects its IPC script and key into every top-level page of a window.
+2.10.3 checked a request against the capabilities only for plugin commands, or
+when the app has a permission manifest of its own. This app has none, so a
+window that had navigated to a remote page let that page call every command in
+`generate_handler!`.
 
 ### Xcode 27
 

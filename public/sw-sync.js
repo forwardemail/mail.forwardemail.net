@@ -289,11 +289,35 @@
   const normalizeMessage = (raw, account, folder) =>
     self.normalizeMessageRecord(raw, folder, account);
 
+  // What a cached row takes from the server's copy. The rest stays: the row may
+  // hold what a list never has (a decrypted subject, the PGP badge, the preview
+  // of a downloaded body).
+  const SERVER_STATE_FIELDS = [
+    'folder',
+    'folder_id',
+    'uid',
+    'flags',
+    'is_unread',
+    'is_unread_index',
+    'is_starred',
+    'is_flagged',
+    'is_answered',
+    'modseq',
+    'updatedAt',
+  ];
+
   const writeMessages = async (messages) => {
     if (!messages?.length) return;
     await withStore([MESSAGES_STORE], 'readwrite', (tx) => {
       const store = tx.objectStore(MESSAGES_STORE);
-      messages.forEach((msg) => store.put(msg));
+      messages.forEach((msg) => {
+        const req = store.get([msg.account, msg.id]);
+        req.onsuccess = () => {
+          const row = req.result ? { ...req.result } : msg;
+          if (req.result) SERVER_STATE_FIELDS.forEach((field) => (row[field] = msg[field]));
+          store.put(row);
+        };
+      });
     });
   };
 
@@ -465,12 +489,13 @@
             list.forEach((f) => {
               const path = f.path || f.name || f.Path || f.Name;
               if (!path) return;
+              // As the sync worker keeps it (fetchFolders), with every field the
+              // server sent: the counts, special_use, retention
               store.put({
+                ...f,
                 account: accountId,
                 path,
                 name: f.name || f.Name || path,
-                unread_count: f.unread_count || f.Unread || 0,
-                specialUse: f.specialUse || f.SpecialUse,
                 updatedAt: Date.now(),
               });
             });
@@ -541,7 +566,13 @@
           messagesFetched: totalMessages + mapped.length,
           lastUID: mapped[0]?.id || manifest.lastUID,
         };
-        await writeManifest(manifest);
+        // The app keeps its own progress here (lastModSeq, how far the folder's
+        // history was read). Only a folder it never synced starts from this one.
+        await writeManifest({
+          ...manifest,
+          ...(await readManifest(accountId, folderId)),
+          lastSyncAt: manifest.lastSyncAt,
+        });
         await postToClients({
           type: 'syncProgress',
           folderId,

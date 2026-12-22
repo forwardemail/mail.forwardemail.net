@@ -10,10 +10,11 @@
  */
 
 import { i18n } from '../utils/i18n';
-import ICAL from 'ical.js';
+import ICAL from '../utils/ical';
 import { Remote } from '../utils/remote';
-import { zonedWallClockToUTC } from '../utils/ical-datetime';
+import { icalUid } from '../utils/calendar-pending';
 import { attendeesOfIcal, withoutMethod } from '../utils/ical-merge';
+import { icalTimeToDate } from '../utils/ics-parser';
 import { storedDavServerFor } from './dav-account';
 import {
   davCollections,
@@ -206,22 +207,15 @@ const iso = (time: ICAL.Time | null | undefined, tzid: string | null): string =>
   if (time.zone?.tzid === 'UTC' || time.zone === ICAL.Timezone.utcTimezone) {
     return time.toJSDate().toISOString();
   }
-  if (tzid) {
-    // ical.js only converts a TZID it has a VTIMEZONE for, and otherwise
-    // treats the time as floating. The zone database converts it properly.
-    const date = `${String(time.year).padStart(4, '0')}-${String(time.month).padStart(2, '0')}-${String(time.day).padStart(2, '0')}`;
-    const clock = `${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`;
-    const utc = zonedWallClockToUTC(date, clock, tzid);
-    if (utc) return utc.toISOString();
-  }
-  // Floating time: the wall clock on this device, which is what it means.
-  return time.toJSDate().toISOString();
+  return icalTimeToDate(time, tzid).toISOString();
 };
 
 /**
  * One stored event as the API would return it. The main component is the
  * first VEVENT or VTODO without a RECURRENCE-ID; overrides stay in `ical`,
- * where the screen's recurrence code reads them.
+ * where the screen's recurrence code reads them. Null for text that cannot
+ * be read, a date in it included (ical.js reads values when they are asked
+ * for), so one such event does not keep the others from showing.
  */
 export function eventRecordFromIcal(
   ical: string,
@@ -229,12 +223,20 @@ export function eventRecordFromIcal(
   calendarHref: string,
   etag: string | null,
 ): CalendarEventRecord | null {
-  let root: ICAL.Component;
   try {
-    root = new ICAL.Component(ICAL.parse(ical));
+    return readEventRecord(ical, href, calendarHref, etag);
   } catch {
     return null;
   }
+}
+
+function readEventRecord(
+  ical: string,
+  href: string,
+  calendarHref: string,
+  etag: string | null,
+): CalendarEventRecord | null {
+  const root = new ICAL.Component(ICAL.parse(ical));
   const parts = [...root.getAllSubcomponents('vevent'), ...root.getAllSubcomponents('vtodo')];
   const main = parts.find((c) => !c.hasProperty('recurrence-id')) || parts[0];
   if (!main) return null;
@@ -242,7 +244,7 @@ export function eventRecordFromIcal(
     const value = main.getFirstPropertyValue(name);
     return value == null ? '' : String(value);
   };
-  const timeOf = (name: string) => {
+  const timeOf = (name: string): { value: ICAL.Time | null; tzid: string | null } => {
     const prop = main.getFirstProperty(name);
     if (!prop) return { value: null, tzid: null };
     return {
@@ -253,6 +255,12 @@ export function eventRecordFromIcal(
   const isTodo = main.name === 'vtodo';
   const start = timeOf('dtstart');
   const end = timeOf(isTodo ? 'due' : 'dtend');
+  const duration = main.getFirstPropertyValue('duration') as ICAL.Duration | null;
+  if (!end.value && start.value && duration) {
+    end.value = start.value.clone();
+    end.value.addDuration(duration);
+    end.tzid = start.tzid;
+  }
   const percent = Number(main.getFirstPropertyValue('percent-complete') || 0);
   const completed = timeOf('completed');
   return {
@@ -279,7 +287,7 @@ export function eventRecordFromIcal(
 
 /** A safe file name for a new event: its UID when that is plain enough. */
 function hrefForNewEvent(calendarHref: string, ical: string): string {
-  const uid = /^UID:(.+)$/m.exec(ical)?.[1]?.trim() || '';
+  const uid = icalUid(ical) || '';
   const safe = /^[A-Za-z0-9._@-]{1,200}$/.test(uid) ? uid : crypto.randomUUID();
   const base = calendarHref.endsWith('/') ? calendarHref : `${calendarHref}/`;
   return `${base}${encodeURIComponent(safe).replace(/%40/g, '@')}.ics`;

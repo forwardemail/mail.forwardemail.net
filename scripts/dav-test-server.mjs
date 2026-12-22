@@ -14,6 +14,11 @@
  *                           (127.0.0.1 and localhost), as a parked domain
  *                           could send discovery to someone else's server
  *   /dav/...                CalDAV
+ *   /spaced/                an account whose name has a space in it, with one
+ *                           calendar, shared with it to read
+ *   /cut/                   a principal whose homes cannot be asked for: the
+ *                           connection is closed without an answer
+ *   /away/                  a principal on the other host name
  *
  * On a second, plain HTTP port that serves nothing else (like ImapKit's
  * control port):
@@ -316,6 +321,45 @@ function syncOverride(ctx, body) {
   return true;
 }
 
+const SPACED_HOME = '/spaced/cal/Ada%20Lovelace/';
+const PROPERTIES = {
+  '/spaced/':
+    '<D:current-user-principal><D:href>/spaced/p/Ada%20Lovelace/</D:href></D:current-user-principal>',
+  '/spaced/p/Ada%20Lovelace/': `<C:calendar-home-set><D:href>${SPACED_HOME}</D:href></C:calendar-home-set>`,
+  [`${SPACED_HOME}team_shared_by_Bob%20Stone/`]:
+    '<D:resourcetype><D:collection/><C:calendar/></D:resourcetype><D:displayname>Team</D:displayname>' +
+    '<D:current-user-privilege-set><D:privilege><D:read/></D:privilege></D:current-user-privilege-set>' +
+    '<C:supported-calendar-component-set><C:comp name="VEVENT"/></C:supported-calendar-component-set>',
+  '/cut/': '<D:current-user-principal><D:href>/cut/p/</D:href></D:current-user-principal>',
+};
+
+/** Answers the paths above that are not caldav-adapter's. False for any other. */
+function fixedAnswer(ctx) {
+  // As it was sent: ctx.path is the same, still encoded.
+  let href = ctx.path;
+  if (href === '/cut/p/') {
+    ctx.respond = false;
+    ctx.req.socket.destroy();
+    return true;
+  }
+  if (href === SPACED_HOME) href += 'team_shared_by_Bob%20Stone/';
+  let properties = PROPERTIES[href];
+  if (href === '/away/') {
+    const other = ctx.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+    const port = ctx.host.slice(ctx.host.lastIndexOf(':') + 1);
+    properties = `<D:current-user-principal><D:href>https://${other}:${port}/dav/p/${PRINCIPAL}/</D:href></D:current-user-principal>`;
+  }
+  if (!properties) return false;
+  ctx.status = 207;
+  ctx.type = 'application/xml; charset=utf-8';
+  ctx.body =
+    '<?xml version="1.0" encoding="utf-8"?>' +
+    '<D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">' +
+    `<D:response><D:href>${href}</D:href><D:propstat><D:prop>${properties}</D:prop>` +
+    '<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>';
+  return true;
+}
+
 function controlApp() {
   const app = new Koa();
   app.use(async (ctx) => {
@@ -361,6 +405,7 @@ export async function startDavServer({ host = '127.0.0.1', credentials } = {}) {
       ctx.redirect(`https://${other}:${port}/dav/`);
       return;
     }
+    if (fixedAnswer(ctx)) return;
     if (syncMode !== 'normal' && ctx.method === 'REPORT') {
       const chunks = [];
       for await (const chunk of ctx.req) chunks.push(chunk);

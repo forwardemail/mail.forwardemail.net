@@ -65,7 +65,9 @@ try {
   # A running copy cannot be overwritten, but it can be renamed out of the way.
   if (Test-Path $Target) {
     Remove-Item -Force -ErrorAction SilentlyContinue "$Target.old"
-    Rename-Item -Path $Target -NewName 'forwardemail.exe.old'
+    # A previous .old may still be running too; the client removes both later.
+    $Old = if (Test-Path "$Target.old") { "forwardemail.exe.$PID.old" } else { 'forwardemail.exe.old' }
+    Rename-Item -Path $Target -NewName $Old
   }
   Move-Item -Force -Path $Exe -Destination $Target
 } finally {
@@ -74,8 +76,17 @@ try {
 
 $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if (-not (($UserPath -split ';') -contains $InstallDir)) {
-  $NewPath = if ($UserPath) { "$UserPath;$InstallDir" } else { $InstallDir }
-  [Environment]::SetEnvironmentVariable('Path', $NewPath, 'User')
+  # Through the registry, so that entries such as %JAVA_HOME%\bin stay as they
+  # are written; [Environment] would save them expanded.
+  $Key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+  try {
+    $RawPath = $Key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    $NewPath = if ($RawPath) { "$RawPath;$InstallDir" } else { $InstallDir }
+    $Key.SetValue('Path', $NewPath, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+  } finally { $Key.Dispose() }
+  # Removing a variable that is not there changes nothing, and tells the
+  # desktop that the environment changed, so new terminals get the new PATH.
+  [Environment]::SetEnvironmentVariable('FORWARDEMAIL_PATH_CHANGED', $null, 'User')
   $env:Path = "$env:Path;$InstallDir"
   Write-Host "Added $InstallDir to your PATH (new terminals will pick it up)."
 }

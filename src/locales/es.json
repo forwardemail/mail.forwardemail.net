@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "¿Quitar las claves PGP guardadas?",
         "clearConfirmDescription": "Se eliminan todas las claves PGP y frases de contraseña guardadas en este dispositivo para esta cuenta, junto con las copias descifradas de los mensajes cifrados. Conserva una copia de las claves que aún necesites. Tu sesión sigue iniciada.",
         "removeKeys": "Quitar claves",
-        "keyRemoved": "Clave de cifrado eliminada."
+        "keyRemoved": "Clave de cifrado eliminada.",
+        "removeConfirm": "La clave PGP \"{name}\" y su frase de contraseña se eliminan de este dispositivo, junto con las copias descifradas de los mensajes cifrados. Si no tienes una copia de la clave, los mensajes cifrados con ella no se podrán volver a leer nunca."
       },
       "markRead": {
         "immediately": "Inmediatamente",
@@ -1391,7 +1392,8 @@
         "updatedOne": "Se actualizó {count} evento",
         "importFailed": "No se pudo importar el calendario: {error}",
         "inviteQueuedOne": "Invitación en cola para {count} asistente.",
-        "invitesQueuedMany": "Invitaciones en cola para {count} asistentes."
+        "invitesQueuedMany": "Invitaciones en cola para {count} asistentes.",
+        "importedSome": "Eventos importados: {count}. No importados: {failed}."
       },
       "a11y": {
         "newEventDialog": "Se abrió el cuadro de diálogo de nuevo evento",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "No se encontró la carpeta de spam",
           "movedMessages": "{count} mensajes movidos",
           "loadTimeout": "Se agotó el tiempo de carga del mensaje. Inténtalo de nuevo.",
-          "loadMessageFailed": "No se pudo cargar el mensaje"
+          "loadMessageFailed": "No se pudo cargar el mensaje",
+          "deleteInTrash": "Los mensajes que ya están en la papelera se eliminarán definitivamente. Esta acción no se puede deshacer."
         },
         "spam": {
           "reportedOneMoved": "Notificado a {address} y movido a {folder}",
@@ -2964,7 +2967,8 @@
           "imageMany": "{count} imágenes",
           "and": "{first} y {second}",
           "blocked": "Bloqueado: {what}"
-        }
+        },
+        "dropToMove": "Suelta para mover aquí"
       },
       "outbox": {
         "error": "Error: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "No se pudo abrir una ubicación para guardar «{filename}». Inténtalo de nuevo.",
         "unlock": "Desbloquear",
         "unlockYubiKeyDescription": "Introduce el PIN de tu YubiKey o tarjeta inteligente para descifrar este mensaje. Toca la llave después si parpadea.",
-        "unlockYubiKeyTitle": "Desbloquea tu YubiKey"
+        "unlockYubiKeyTitle": "Desbloquea tu YubiKey",
+        "downloadFailed": "No se pudo descargar «{filename}». Comprueba tu conexión e inténtalo de nuevo."
       },
       "mailTransfer": {
         "accountNotReady": "Esta cuenta aún no está lista.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "No se pudo abrir el mensaje original",
         "missingIdReadStatus": "No se pudo actualizar el estado de lectura: falta el ID del mensaje en el servidor.",
         "missingIdStar": "No se pudo actualizar el destacado: falta el ID del mensaje en el servidor.",
-        "missingIdLabels": "No se pudieron actualizar las etiquetas: falta el ID del mensaje en el servidor."
+        "missingIdLabels": "No se pudieron actualizar las etiquetas: falta el ID del mensaje en el servidor.",
+        "forwardAttachmentsMissing": "No se pudieron cargar los archivos adjuntos originales. Vuelve a adjuntarlos antes de enviar"
       },
       "mailboxStore": {
         "aMessage": "un mensaje",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "Este mensaje aún no está guardado en este dispositivo, así que no se puede resumir.",
           "noSummary": "El modelo no devolvió ningún resumen. Vuelve a intentarlo o prueba con otro modelo.",
           "noSearch": "El modelo no propuso ninguna búsqueda para eso. Prueba con otras palabras.",
-          "writeFirst": "Escribe primero parte del mensaje."
+          "writeFirst": "Escribe primero parte del mensaje.",
+          "noChat": "{host} no ofrece respuestas de chat con su configuración actual ({status}).{detail}",
+          "limitBeforeText": "El modelo llegó al límite de su respuesta antes de escribir nada. Aumenta «Respuesta más larga» en Configuración > Asistente de IA, o déjalo vacío."
         },
         "chat": {
           "noTools": "Este modelo no puede usar herramientas, así que no puedo consultar el buzón. Elige un modelo compatible con herramientas en Configuración > Asistente de IA.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(sin asunto)"
         },
         "compose": {
-          "insertedInstead": "Cambiaste ese texto mientras el asistente escribía, así que su versión se añadió en lugar de sustituir la tuya"
+          "insertedInstead": "Cambiaste ese texto mientras el asistente escribía, así que su versión se añadió en lugar de sustituir la tuya",
+          "cutOff": "El modelo llegó al límite de su respuesta, así que falta el final. Selecciona una parte más corta o aumenta «Respuesta más larga» en Configuración > Asistente de IA.",
+          "linkLost": "El texto nuevo omitió un enlace que tenías. Deshacer lo recupera",
+          "done": {
+            "improve": "Mejorado",
+            "shorten": "Acortado",
+            "expand": "Ampliado",
+            "fix": "Corregido",
+            "rewrite": "Reescrito",
+            "friendly": "Tono más cercano",
+            "formal": "Tono más formal",
+            "direct": "Tono más directo",
+            "confident": "Tono más seguro",
+            "translate": "Traducido a {language}",
+            "reply": "Respuesta",
+            "draft": "Borrador"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "El nombre es obligatorio.",
-        "invalid": "Usa letras, dígitos, _, - o .; empieza por una letra, un dígito o $. Sin espacios ni signos de puntuación."
+        "invalid": "Usa letras, dígitos, _, - o .; empieza por una letra, un dígito o $. Sin espacios ni signos de puntuación.",
+        "reserved": "Los sistemas de correo usan este nombre. Elige otro."
       },
       "mailtoHandler": {
         "noResponse": "Sin respuesta del controlador nativo",
@@ -4062,7 +4087,9 @@
         "completedOn": "Completada el {date}",
         "addedOn": "Añadida el {date}",
         "deleted": "Tarea eliminada.",
-        "emailNotOnDevice": "Ese correo no está en este dispositivo. Búscalo en el buzón."
+        "emailNotOnDevice": "Ese correo no está en este dispositivo. Búscalo en el buzón.",
+        "deleteTitle": "¿Eliminar la tarea?",
+        "deleteBody": "Esta tarea se eliminará de forma permanente. Esta acción no se puede deshacer."
       },
       "add": {
         "task": "Tarea",
@@ -4220,7 +4247,8 @@
       "engineMissing": "El motor de correo no está instalado. Sal y ejecuta: forwardemail engine",
       "engineStopped": "El motor de correo se detuvo. Inténtalo de nuevo.",
       "allowLocal": "{server} está en este equipo o en tu red. ¿Conectar?",
-      "sessionOnly": "Este equipo no tiene un llavero con el que sellar la contraseña, así que esta cuenta seguirá iniciada solo hasta que salgas. Activa el Bloqueo de la app para conservarla."
+      "sessionOnly": "Este equipo no tiene un llavero con el que sellar la contraseña, así que esta cuenta seguirá iniciada solo hasta que salgas. Activa el Bloqueo de la app para conservarla.",
+      "quitUnsent": "Hay un mensaje que aún no se ha enviado y se perderá. ¿Salir de todos modos?"
     },
     "unified2": {
       "labelNotInAccount": "Sin etiquetar: {count} en cuentas que no tienen la etiqueta «{label}»."

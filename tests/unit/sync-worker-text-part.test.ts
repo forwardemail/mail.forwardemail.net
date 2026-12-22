@@ -17,9 +17,11 @@ const posted: Row[] = [];
 const onmessage = () => (self as unknown as { onmessage: (event: unknown) => void }).onmessage;
 
 let seq = 0;
-async function parse(raw: string) {
+async function parse(raw: string, existingAttachments: Row[] = []) {
   const taskId = `t${++seq}`;
-  onmessage()({ data: { type: 'task', taskId, task: { type: 'parseRaw', raw } } });
+  onmessage()({
+    data: { type: 'task', taskId, task: { type: 'parseRaw', raw, existingAttachments } },
+  });
   await vi.waitFor(
     () =>
       expect(
@@ -140,5 +142,88 @@ describe('sync worker: a message attached to another', () => {
       expect(href.startsWith('data:message/rfc822;base64,')).toBe(true);
       expect(Buffer.from(href.split(',')[1], 'base64').toString()).toContain('Claim it now.');
     }
+  });
+});
+
+describe('the attachments of a parsed message', () => {
+  const mixed = (...parts: Array<[string, string, string?]>) =>
+    [
+      'From: a@x.test',
+      'Subject: files',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/mixed; boundary="b1"',
+      '',
+      ...parts.flatMap(([name, content, type]) => [
+        '--b1',
+        `Content-Type: ${type || 'application/octet-stream'}; name="${name}"`,
+        `Content-Disposition: attachment; filename="${name}"`,
+        '',
+        content,
+      ]),
+      '--b1--',
+      '',
+    ].join('\r\n');
+  const files = async (raw: string, existing: Row[] = []) =>
+    (await parse(raw, existing)).attachments as Row[];
+
+  it('keeps two files that share a name, each with its size', async () => {
+    const raw = mixed(['scan.pdf', 'first'], ['scan.pdf', 'second one'], ['scan.pdf', 'third']);
+    const found = await files(raw, [
+      { filename: 'scan.pdf', size: 5 },
+      { filename: 'scan.pdf' },
+      { filename: 'other.pdf', size: 5 },
+    ]);
+    expect(found.map((a) => a.filename)).toEqual(['scan.pdf', 'scan.pdf', 'scan.pdf', 'other.pdf']);
+    expect(new Set(found.slice(0, 3).map((a) => a.href)).size).toBe(3);
+    expect(found.every((a) => Number(a.size) >= 5)).toBe(true);
+  });
+
+  it('lists files whose names only look like PGP parts, not the PGP parts', async () => {
+    const raw = mixed(
+      ['conversion.txt', 'a'],
+      ['openpgp-guide.pdf', 'b'],
+      ['key.asc', 'c', 'application/pgp-keys'],
+      ['signature.asc', 'd', 'application/pgp-signature'],
+      ['version.txt', 'Version: 1', 'application/pgp-encrypted'],
+      ['encrypted.asc', 'e'],
+    );
+    expect((await files(raw)).map((a) => a.filename)).toEqual([
+      'conversion.txt',
+      'openpgp-guide.pdf',
+      'key.asc',
+    ]);
+  });
+});
+
+describe('sync worker: messages attached inside each other', () => {
+  const nested = (levels: number) => {
+    let raw = 'Subject: innermost\r\nContent-Type: text/plain\r\n\r\nHello';
+    for (let level = levels; level > 0; level -= 1) {
+      raw = [
+        `Subject: level ${level}`,
+        `Content-Type: multipart/mixed; boundary="b${level}"`,
+        '',
+        `--b${level}`,
+        'Content-Type: message/rfc822',
+        `Content-Disposition: attachment; filename="level-${level}.eml"`,
+        '',
+        raw,
+        `--b${level}--`,
+        '',
+      ].join('\r\n');
+    }
+    return raw;
+  };
+  const names = async (levels: number) =>
+    ((await parse(nested(levels))).attachments as Array<{ name: string }>).map((a) => a.name);
+
+  it('lists the ones a person could have forwarded', async () => {
+    expect((await names(3)).sort()).toEqual(['level-1.eml', 'level-2.eml', 'level-3.eml']);
+  });
+
+  it('stops unpacking a long chain of them', async () => {
+    const listed = await names(60);
+    expect(listed).toContain('level-1.eml');
+    expect(listed).toHaveLength(9);
   });
 });

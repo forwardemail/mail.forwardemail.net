@@ -344,11 +344,7 @@ class KeyboardShortcutManager {
         return true;
       }
 
-      const tagName = (target.tagName || '').toLowerCase();
-      const isEditable =
-        target.isContentEditable || target.getAttribute?.('contenteditable') === 'true';
-
-      if (tagName === 'input' || tagName === 'textarea' || isEditable) {
+      if (this.isTextField(target)) {
         // Permit modifier combos (e.g., ctrl/cmd+enter) but ignore plain typing
         return Boolean(event.ctrlKey || event.metaKey || event.altKey);
       }
@@ -370,12 +366,13 @@ class KeyboardShortcutManager {
     return parts.join(' ');
   }
 
-  /** Whether the element is somewhere text is typed. */
+  /** Whether the element takes typed keys itself: a text field or a drop-down list. */
   isTextField(target) {
     const tagName = (target?.tagName || '').toLowerCase();
     return (
       tagName === 'input' ||
       tagName === 'textarea' ||
+      tagName === 'select' ||
       Boolean(target?.isContentEditable) ||
       target?.getAttribute?.('contenteditable') === 'true'
     );
@@ -389,11 +386,7 @@ class KeyboardShortcutManager {
     if (!target) return false;
     if (target.closest?.('[data-shortcut-capture="true"]')) return false;
 
-    const tagName = (target.tagName || '').toLowerCase();
-    const isEditable =
-      target.isContentEditable || target.getAttribute?.('contenteditable') === 'true';
-
-    if (tagName === 'input' || tagName === 'textarea' || isEditable) {
+    if (this.isTextField(target)) {
       // Let ctrl/cmd/alt based shortcuts through for compose/send, block plain typing
       return !(event.ctrlKey || event.metaKey || event.altKey);
     }
@@ -506,8 +499,8 @@ class KeyboardShortcutManager {
       clearTimeout(this.sequenceTimeout);
     }
 
-    // Add key to sequence buffer
-    this.sequenceBuffer.push(event.key.toLowerCase());
+    // Sequences are two keys long: keys pressed before those do not count
+    this.sequenceBuffer = [...this.sequenceBuffer, event.key.toLowerCase()].slice(-2);
 
     // Set timeout to clear buffer (1 second)
     this.sequenceTimeout = setTimeout(() => {
@@ -840,7 +833,9 @@ class KeyboardShortcutManager {
       onCapture(captured);
     };
 
-    hotkeys('*', { keyup: true }, this.captureHandler);
+    // Key presses only: the release of the Enter that pressed the Edit button
+    // would otherwise be taken as the new shortcut.
+    hotkeys('*', { keyup: false }, this.captureHandler);
   }
 
   stopCapture() {

@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "Ta bort sparade PGP-nycklar?",
         "clearConfirmDescription": "Alla PGP-nycklar och lösenfraser som sparats på den här enheten för det här kontot tas bort, tillsammans med de dekrypterade kopiorna av krypterade meddelanden. Behåll en kopia av alla nycklar du fortfarande behöver. Du förblir inloggad.",
         "removeKeys": "Ta bort nycklar",
-        "keyRemoved": "Krypteringsnyckeln har tagits bort."
+        "keyRemoved": "Krypteringsnyckeln har tagits bort.",
+        "removeConfirm": "PGP-nyckeln \"{name}\" och dess lösenfras tas bort från den här enheten, tillsammans med de dekrypterade kopiorna av krypterade meddelanden. Om du inte har en kopia av nyckeln kan meddelanden som krypterats till den aldrig läsas igen."
       },
       "markRead": {
         "immediately": "Omedelbart",
@@ -1391,7 +1392,8 @@
         "updatedOne": "{count} händelse uppdaterades",
         "importFailed": "Det gick inte att importera kalendern: {error}",
         "inviteQueuedOne": "Inbjudan har köats för {count} deltagare.",
-        "invitesQueuedMany": "Inbjudningar har köats för {count} deltagare."
+        "invitesQueuedMany": "Inbjudningar har köats för {count} deltagare.",
+        "importedSome": "Importerade händelser: {count}. Inte importerade: {failed}."
       },
       "a11y": {
         "newEventDialog": "Dialogrutan för ny händelse har öppnats",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "Skräppostmappen hittades inte",
           "movedMessages": "{count} meddelanden har flyttats",
           "loadTimeout": "Det tog för lång tid att läsa in meddelandet. Försök igen.",
-          "loadMessageFailed": "Det gick inte att läsa in meddelandet"
+          "loadMessageFailed": "Det gick inte att läsa in meddelandet",
+          "deleteInTrash": "Meddelanden som redan finns i papperskorgen tas bort permanent. Detta kan inte ångras."
         },
         "spam": {
           "reportedOneMoved": "Rapporterat till {address} och flyttat till {folder}",
@@ -2964,7 +2967,8 @@
           "imageMany": "{count} bilder",
           "and": "{first} och {second}",
           "blocked": "Blockerat: {what}"
-        }
+        },
+        "dropToMove": "Släpp för att flytta hit"
       },
       "outbox": {
         "error": "Fel: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "Det gick inte att öppna en sparplats för ”{filename}”. Försök igen.",
         "unlock": "Lås upp",
         "unlockYubiKeyDescription": "Ange PIN för din YubiKey eller ditt smartkort för att dekryptera det här meddelandet. Tryck på nyckeln efteråt om den blinkar.",
-        "unlockYubiKeyTitle": "Lås upp din YubiKey"
+        "unlockYubiKeyTitle": "Lås upp din YubiKey",
+        "downloadFailed": "Det gick inte att ladda ned \"{filename}\". Kontrollera anslutningen och försök igen."
       },
       "mailTransfer": {
         "accountNotReady": "Det här kontot är inte redo ännu.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "Det gick inte att öppna originalmeddelandet",
         "missingIdReadStatus": "Det gick inte att uppdatera lässtatus: serverns meddelande-ID saknas.",
         "missingIdStar": "Det gick inte att uppdatera stjärnmärkning: serverns meddelande-ID saknas.",
-        "missingIdLabels": "Det gick inte att uppdatera etiketter: serverns meddelande-ID saknas."
+        "missingIdLabels": "Det gick inte att uppdatera etiketter: serverns meddelande-ID saknas.",
+        "forwardAttachmentsMissing": "Det gick inte att läsa in originalbilagorna. Bifoga dem igen innan du skickar"
       },
       "mailboxStore": {
         "aMessage": "ett meddelande",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "Det här meddelandet är inte sparat på den här enheten än, så det går inte att sammanfatta.",
           "noSummary": "Modellen returnerade ingen sammanfattning. Försök igen eller prova en annan modell.",
           "noSearch": "Modellen gav ingen sökning för det. Prova andra ord.",
-          "writeFirst": "Skriv en del av meddelandet först."
+          "writeFirst": "Skriv en del av meddelandet först.",
+          "noChat": "{host} erbjuder inte chattsvar med sin nuvarande konfiguration ({status}).{detail}",
+          "limitBeforeText": "Modellen nådde gränsen för sitt svar innan den skrev något. Höj \"Längsta svar\" i Inställningar > AI-assistent, eller lämna fältet tomt."
         },
         "chat": {
           "noTools": "Den här modellen kan inte använda verktyg, så jag kan inte söka i brevlådan. Välj en modell med stöd för verktyg i Inställningar > AI-assistent.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(inget ämne)"
         },
         "compose": {
-          "insertedInstead": "Du ändrade texten medan assistenten skrev, så dess version lades till i stället för att ersätta din"
+          "insertedInstead": "Du ändrade texten medan assistenten skrev, så dess version lades till i stället för att ersätta din",
+          "cutOff": "Modellen nådde gränsen för sitt svar, så slutet saknas. Markera en kortare del, eller höj \"Längsta svar\" i Inställningar > AI-assistent.",
+          "linkLost": "Den nya texten utelämnade en länk du hade. Ångra återställer den",
+          "done": {
+            "improve": "Förbättrad",
+            "shorten": "Nedkortad",
+            "expand": "Utökad",
+            "fix": "Rättad",
+            "rewrite": "Omskriven",
+            "friendly": "Vänligare version",
+            "formal": "Mer formell version",
+            "direct": "Rakare version",
+            "confident": "Säkrare version",
+            "translate": "Översatt till {language}",
+            "reply": "Svar",
+            "draft": "Utkast"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "Namn krävs.",
-        "invalid": "Använd bokstäver, siffror, _, - eller .; börja med en bokstav, en siffra eller $. Inga mellanslag eller skiljetecken."
+        "invalid": "Använd bokstäver, siffror, _, - eller .; börja med en bokstav, en siffra eller $. Inga mellanslag eller skiljetecken.",
+        "reserved": "E-postsystem använder själva det här namnet. Välj ett annat."
       },
       "mailtoHandler": {
         "noResponse": "Inget svar från den inbyggda hanteraren",
@@ -4062,7 +4087,9 @@
         "completedOn": "Slutförd {date}",
         "addedOn": "Tillagd {date}",
         "deleted": "Uppgiften har tagits bort.",
-        "emailNotOnDevice": "Det meddelandet finns inte på den här enheten. Sök efter det i brevlådan."
+        "emailNotOnDevice": "Det meddelandet finns inte på den här enheten. Sök efter det i brevlådan.",
+        "deleteTitle": "Ta bort uppgiften?",
+        "deleteBody": "Uppgiften tas bort permanent. Det går inte att ångra."
       },
       "add": {
         "task": "Uppgift",
@@ -4220,7 +4247,8 @@
       "engineMissing": "E-postmotorn är inte installerad. Avsluta och kör: forwardemail engine",
       "engineStopped": "E-postmotorn stannade. Försök igen.",
       "allowLocal": "{server} finns på den här datorn eller i ditt nätverk. Vill du ansluta?",
-      "sessionOnly": "Den här datorn har ingen nyckelring att försegla lösenordet med, så kontot förblir inloggat bara tills du avslutar. Slå på Applås för att behålla det."
+      "sessionOnly": "Den här datorn har ingen nyckelring att försegla lösenordet med, så kontot förblir inloggat bara tills du avslutar. Slå på Applås för att behålla det.",
+      "quitUnsent": "Ett meddelande har inte skickats än och går förlorat. Avsluta ändå?"
     },
     "unified2": {
       "labelNotInAccount": "Inte märkta: {count} i konton som saknar etiketten ”{label}”."

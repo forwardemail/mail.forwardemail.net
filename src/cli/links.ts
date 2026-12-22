@@ -32,9 +32,14 @@ export function safeFileName(name: unknown): string {
     // (bidi controls and other invisible marks reorder or hide what a file
     //  manager shows: "invoice\u202Efdp.exe" shows as "invoiceexe.pdf")
     .replace(/[\u061C\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, '')
-    .replace(/^[.\s]+|[.\s]+$/g, '')
-    .slice(0, 200);
-  return base || 'download';
+    .replace(/^[.\s]+|[.\s]+$/g, '');
+  // File systems allow 255 bytes, and writeUnique may add a number. The end of
+  // the name is cut, not the extension that says what the file is.
+  const ext = path.extname(base).length <= 20 ? path.extname(base) : '';
+  const stem = [...base.slice(0, base.length - ext.length)];
+  let bytes = Buffer.byteLength(base);
+  while (bytes > 240 && stem.length) bytes -= Buffer.byteLength(stem.pop()!);
+  return `${stem.join('')}${ext}` || 'download';
 }
 
 /** Writes `data` to `dir/name`, adding " (1)", " (2)"… instead of overwriting. */

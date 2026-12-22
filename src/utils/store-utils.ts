@@ -105,7 +105,8 @@ export function throttledDerived<S extends Readable<unknown>[], T>(
       }
       if (queued) return;
       if (timer === null) {
-        timer = setTimeout(run, Math.max(0, lastRun + delay - Date.now()));
+        // (never longer than `delay`: the clock may have been set back)
+        timer = setTimeout(run, Math.min(delay, Math.max(0, lastRun + delay - Date.now())));
       }
     },
     initialValue,

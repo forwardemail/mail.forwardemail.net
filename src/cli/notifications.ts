@@ -24,6 +24,7 @@ import path from 'node:path';
 import NotificationCenter from 'toasted-notifier/notifiers/notificationcenter';
 import NotifySend from 'toasted-notifier/notifiers/notifysend';
 import WindowsToaster from 'toasted-notifier/notifiers/toaster';
+import { escapeHtml } from './hints';
 import { isStandaloneBinary } from './update';
 import type { AnyRecord } from './types';
 
@@ -304,6 +305,9 @@ export function createSystemNotifier(options: {
     }),
     async show({ title, body, onClick }) {
       const icon = file(NOTIFIER_FILES.icon);
+      // Notification services read markup in the body (a link in a subject
+      // would be a link), and show the title as it is.
+      const text = escapeHtml(oneLine(body)) || ' ';
       if (onClick && notifySendHasActions(env)) {
         return showWithAction(env, {
           command: 'notify-send',
@@ -314,7 +318,7 @@ export function createSystemNotifier(options: {
             ...(icon ? [`--icon=${icon}`] : []),
             '--',
             oneLine(title) || 'Forward Email',
-            oneLine(body) || ' ',
+            text,
           ],
           // notify-send prints the name of the action taken.
           clicked: (output) => output.split('\n').some((line) => line.trim() === 'default'),
@@ -323,7 +327,7 @@ export function createSystemNotifier(options: {
       }
       return run(new NotifySend(), {
         title: oneLine(title) || 'Forward Email',
-        message: oneLine(body) || ' ',
+        message: text,
         'app-name': 'Forward Email',
         ...(icon ? { icon } : {}),
       });

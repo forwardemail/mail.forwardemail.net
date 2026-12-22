@@ -9,13 +9,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const HOUR = 60 * 60 * 1000;
+const prefs = vi.hoisted(() => ({ enabled: true, lockOnMinimize: true, timeoutMs: 0 }));
+
 vi.mock('../../src/utils/platform.js', () => ({
   isTauri: true,
   isTauriMobile: true,
   nativePlatform: 'ios',
 }));
 vi.mock('../../src/utils/crypto-store.js', () => ({
-  getLockPrefs: () => ({ enabled: true, lockOnMinimize: true, timeoutMs: 60 * 60 * 1000 }),
+  getLockPrefs: () => ({ ...prefs }),
 }));
 
 const timer = await import('../../src/utils/inactivity-timer.js');
@@ -23,6 +26,7 @@ const timer = await import('../../src/utils/inactivity-timer.js');
 const fire = (name: string) => window.dispatchEvent(new CustomEvent(name));
 
 beforeEach(() => {
+  prefs.timeoutMs = HOUR;
   vi.useFakeTimers();
 });
 
@@ -70,5 +74,49 @@ describe('iOS lock on minimize', () => {
     await vi.advanceTimersByTimeAsync(60_000);
 
     expect(onLock).not.toHaveBeenCalled();
+  });
+});
+
+describe('lock after inactivity', () => {
+  const move = () => document.dispatchEvent(new Event('mousemove'));
+
+  it('locks on the first input after a sleep in which the timer stood still', async () => {
+    prefs.timeoutMs = 5 * 60_000;
+    const onLock = vi.fn();
+    await startWith(onLock);
+
+    vi.setSystemTime(Date.now() + 8 * HOUR);
+    move();
+
+    expect(onLock).toHaveBeenCalledTimes(1);
+  });
+
+  it('is put off by activity, and not by the first input alone', async () => {
+    prefs.timeoutMs = 5 * 60_000;
+    const onLock = vi.fn();
+    await startWith(onLock);
+
+    for (let i = 0; i < 5; i += 1) {
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      move();
+    }
+    expect(onLock).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(onLock).toHaveBeenCalledTimes(1);
+  });
+
+  it('never locks when the timeout is set to never', async () => {
+    prefs.timeoutMs = 0;
+    const onLock = vi.fn();
+    await startWith(onLock);
+
+    await vi.advanceTimersByTimeAsync(10 * HOUR);
+    vi.setSystemTime(Date.now() + 10 * HOUR);
+    move();
+
+    expect(onLock).not.toHaveBeenCalled();
+    expect(timer.lockIfDue()).toBe(false);
+    expect(timer.getTimeRemaining()).toBe(Infinity);
   });
 });

@@ -300,7 +300,7 @@ jobs:
         id: resolve_release
         uses: ./.github/actions/resolve-release
         with:
-          tag: v${{ inputs.version || inputs.tag || github.ref_name }}
+          tag: ${{ inputs.version || inputs.tag || github.ref_name }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # Uploads go through the shared action so a transient GitHub 5xx on the
@@ -527,7 +527,7 @@ jobs:
         id: resolve_release
         uses: ./.github/actions/resolve-release
         with:
-          tag: v${{ inputs.version || inputs.tag || github.ref_name }}
+          tag: ${{ inputs.version || inputs.tag || github.ref_name }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload Google-free APK to release
@@ -1006,7 +1006,7 @@ jobs:
         id: resolve_release
         uses: ./.github/actions/resolve-release
         with:
-          tag: v${{ inputs.version || inputs.tag || github.ref_name }}
+          tag: ${{ inputs.version || inputs.tag || github.ref_name }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload signed IPA to release

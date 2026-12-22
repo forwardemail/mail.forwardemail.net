@@ -120,7 +120,8 @@ describe('renameFolder', () => {
       ['messages', ['me@test.com', 'Work/Clients/Acme'], { folder: 'Jobs/Clients/Acme' }],
     ]);
     expect(h.modified.filter(([table]) => table === 'folders')).toEqual([
-      ['folders', ['me@test.com', 'Work'], { path: 'Jobs', name: 'Jobs' }],
+      ['folders', ['me@test.com', 'Work'], { path: 'Jobs' }],
+      ['folders', ['me@test.com', 'Jobs'], { name: 'Jobs' }],
       ['folders', ['me@test.com', 'Work/Clients'], { path: 'Jobs/Clients' }],
       ['folders', ['me@test.com', 'Work/Clients/Acme'], { path: 'Jobs/Clients/Acme' }],
     ]);

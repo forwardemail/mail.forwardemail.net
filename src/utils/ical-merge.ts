@@ -51,7 +51,7 @@ export function foldLine(line: string): string {
 }
 
 /** Where the name and parameters end: the first colon outside quotes. */
-function colonOf(line: string): number {
+export function colonOf(line: string): number {
   let quoted = false;
   for (let i = 0; i < line.length; i += 1) {
     if (line[i] === '"') quoted = !quoted;
@@ -424,7 +424,7 @@ export function mergeEditedIcal(stored: string, edited: string, options: MergeOp
         ),
       );
     if (untouched) {
-      for (const name of ['DTSTART', 'DTEND', 'DUE']) {
+      for (const name of ['DTSTART', 'DTEND', 'DUE', 'DURATION']) {
         if (decided.has(name)) result.set(name, props(into, name)[0] ?? null);
       }
     } else if (shown && now && was) {
@@ -451,6 +451,13 @@ export function mergeEditedIcal(stored: string, edited: string, options: MergeOp
         // due time is its start) then leaves that length alone.
         const endShown = openedMain ? whenOfLine(props(openedMain, name)[0]) : null;
         const endStored = whenOfLine(props(into, name)[0]);
+        // A series stored without a length keeps none, unless the user gave
+        // it one: the form has to show some end time.
+        const hasLength = ['DTEND', 'DUE', 'DURATION'].some((n) => props(into, n).length > 0);
+        if (!hasLength && endShown && end.wall - endShown.wall === delta) {
+          result.set(name, null);
+          continue;
+        }
         const moved =
           endShown && endStored ? wallIn(endStored, endShown) + (end.wall - endShown.wall) : null;
         // Without that, or where it would end before it starts, the end

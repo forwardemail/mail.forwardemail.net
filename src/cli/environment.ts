@@ -35,6 +35,8 @@ export interface EnvironmentOptions {
   sessionState?: Record<string, string>;
   /** Called for a navigation that a browser would handle with a page load. */
   reload: (url: string) => void;
+  /** Called when the user has said yes to quitting, to end the process. */
+  quit?: () => void;
   /** Backs window.Notification (notifications.ts); none leaves it out. */
   notifier?: Notifier | null;
   /** How pictures are drawn (TermDOM's images option); "auto" when left out. */
@@ -232,7 +234,6 @@ export function installEnvironment(options: EnvironmentOptions) {
   const windowExtras: Record<string, unknown> = {
     localStorage,
     sessionStorage,
-    caches: undefined,
     crypto: globalThis.crypto,
     performance: globalThis.performance,
     Worker: ThreadWorker,
@@ -269,7 +270,13 @@ export function installEnvironment(options: EnvironmentOptions) {
     // quits at once, as before.
     confirmQuit: options.transport
       ? undefined
-      : () => Boolean((win.confirm as (message?: string) => boolean)('Quit Forward Email?')),
+      : () => {
+          const yes = (win.confirm as (message?: string) => boolean)('Quit Forward Email?');
+          if (!yes || !options.quit) return Boolean(yes);
+          // The window stays until quit() has seen to unsent mail.
+          options.quit();
+          return false;
+        },
   });
   installPointer(win);
   // Before installKeys: Esc closes an open file dialog first.

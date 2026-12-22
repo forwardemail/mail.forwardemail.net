@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "Remove saved PGP keys?",
         "clearConfirmDescription": "Every PGP key and passphrase saved on this device for this account is removed, with the decrypted copies of encrypted messages. Keep a copy of any key you still need. You stay signed in.",
         "removeKeys": "Remove keys",
-        "keyRemoved": "Encryption key removed."
+        "keyRemoved": "Encryption key removed.",
+        "removeConfirm": "The PGP key \"{name}\" and its passphrase are removed from this device, with the decrypted copies of encrypted messages. If you have no copy of the key, messages encrypted to it can never be read again."
       },
       "markRead": {
         "immediately": "Immediately",
@@ -1391,7 +1392,8 @@
         "updatedOne": "Updated {count} event",
         "importFailed": "Failed to import calendar: {error}",
         "inviteQueuedOne": "Invite queued for {count} attendee.",
-        "invitesQueuedMany": "Invites queued for {count} attendees."
+        "invitesQueuedMany": "Invites queued for {count} attendees.",
+        "importedSome": "Events imported: {count}. Not imported: {failed}."
       },
       "a11y": {
         "newEventDialog": "New event dialog opened",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "Spam folder not found",
           "movedMessages": "Moved {count} messages",
           "loadTimeout": "Message loading timed out. Please try again.",
-          "loadMessageFailed": "Unable to load message"
+          "loadMessageFailed": "Unable to load message",
+          "deleteInTrash": "Mail already in Trash is deleted permanently. This cannot be undone."
         },
         "spam": {
           "reportedOneMoved": "Reported to {address} and moved to {folder}",
@@ -2964,7 +2967,8 @@
           "imageMany": "{count} images",
           "and": "{first} and {second}",
           "blocked": "{what} blocked"
-        }
+        },
+        "dropToMove": "Drop to move here"
       },
       "outbox": {
         "error": "Error: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "Could not open a save location for \"{filename}\". Please try again.",
         "unlock": "Unlock",
         "unlockYubiKeyDescription": "Enter the PIN of your YubiKey or smartcard to decrypt this message. Touch the key afterwards if it blinks.",
-        "unlockYubiKeyTitle": "Unlock your YubiKey"
+        "unlockYubiKeyTitle": "Unlock your YubiKey",
+        "downloadFailed": "Could not download \"{filename}\". Check your connection and try again."
       },
       "mailTransfer": {
         "accountNotReady": "This account is not ready yet.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "Unable to open original message",
         "missingIdReadStatus": "Unable to update read status: missing server message id.",
         "missingIdStar": "Unable to update star: missing server message id.",
-        "missingIdLabels": "Unable to update labels: missing server message id."
+        "missingIdLabels": "Unable to update labels: missing server message id.",
+        "forwardAttachmentsMissing": "Couldn't load the original attachments. Attach them again before you send"
       },
       "mailboxStore": {
         "aMessage": "a message",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "This message is not stored on this device yet, so it cannot be summarized.",
           "noSummary": "The model returned no summary. Try again, or try another model.",
           "noSearch": "The model gave no search for that. Try other words.",
-          "writeFirst": "Write some of the message first."
+          "writeFirst": "Write some of the message first.",
+          "noChat": "{host} does not offer chat completions with its current setup ({status}).{detail}",
+          "limitBeforeText": "The model reached the limit on its answer before writing anything. Raise \"Longest answer\" in Settings > AI Assistant, or leave it empty."
         },
         "chat": {
           "noTools": "This model cannot use tools, so I cannot look in the mailbox. Choose a model with tool support in Settings > AI Assistant.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(no subject)"
         },
         "compose": {
-          "insertedInstead": "You changed that text while the assistant was writing, so its version was added instead of replacing yours"
+          "insertedInstead": "You changed that text while the assistant was writing, so its version was added instead of replacing yours",
+          "cutOff": "The model reached the limit on its answer, so the end is missing. Select a shorter part, or raise \"Longest answer\" in Settings > AI Assistant.",
+          "linkLost": "The new text left out a link you had. Undo brings it back",
+          "done": {
+            "improve": "Improved",
+            "shorten": "Shortened",
+            "expand": "Expanded",
+            "fix": "Corrected",
+            "rewrite": "Rewritten",
+            "friendly": "Made friendlier",
+            "formal": "Made more formal",
+            "direct": "Made more direct",
+            "confident": "Made more confident",
+            "translate": "Translated to {language}",
+            "reply": "Reply",
+            "draft": "Draft"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "Name is required.",
-        "invalid": "Use letters, digits, _, -, or .; start with a letter, digit, or $. No spaces or punctuation."
+        "invalid": "Use letters, digits, _, -, or .; start with a letter, digit, or $. No spaces or punctuation.",
+        "reserved": "Mail systems use this name themselves. Choose another."
       },
       "mailtoHandler": {
         "noResponse": "No response from native handler",
@@ -4062,7 +4087,9 @@
         "completedOn": "Completed {date}",
         "addedOn": "Added {date}",
         "deleted": "Task deleted.",
-        "emailNotOnDevice": "That email is not on this device. Search the mailbox for it."
+        "emailNotOnDevice": "That email is not on this device. Search the mailbox for it.",
+        "deleteTitle": "Delete task?",
+        "deleteBody": "This task will be permanently removed. This can't be undone."
       },
       "add": {
         "task": "Task",
@@ -4220,7 +4247,8 @@
       "engineMissing": "The mail engine is not installed. Quit and run: forwardemail engine",
       "engineStopped": "The mail engine stopped. Try again.",
       "allowLocal": "{server} is on this computer or your network. Connect to it?",
-      "sessionOnly": "This computer has no keychain to seal the password with, so this account stays signed in until you quit. Turn on App Lock to keep it."
+      "sessionOnly": "This computer has no keychain to seal the password with, so this account stays signed in until you quit. Turn on App Lock to keep it.",
+      "quitUnsent": "A message has not been sent yet and will be lost. Quit anyway?"
     },
     "unified2": {
       "labelNotInAccount": "Not labelled: {count} in accounts that have no “{label}” label."

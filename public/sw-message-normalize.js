@@ -62,7 +62,11 @@ var __swNormalize = (function(exports) {
   function decodeMimeHeader(value = "") {
     if (!value || typeof value !== "string") return value || "";
     const encodedWord = /=\?([^?]+)\?([bBqQ])\?([^?]*)\?=/g;
-    return value.replace(encodedWord, (match, charset, encoding, text) => {
+    const joined = value.replace(
+      /(=\?[^?]+\?[bBqQ]\?[^?]*\?=)\s+(?==\?[^?]+\?[bBqQ]\?[^?]*\?=)/g,
+      "$1"
+    );
+    return joined.replace(encodedWord, (match, charset, encoding, text) => {
       if (!text) return match;
       const decoded = encoding.toLowerCase() === "q" ? decodeQEncoded(text, charset) : decodeBEncoded(text, charset);
       if (decoded === "" || decoded == null) return match;
@@ -76,6 +80,17 @@ var __swNormalize = (function(exports) {
   const splitAddressString = (str, plain = false) => {
     const parts = [];
     let current = "";
+    const push = () => {
+      let part = current.trim();
+      current = "";
+      if (!part) return;
+      if (part.includes("<")) {
+        while (parts.length && !/[@<]/.test(parts[parts.length - 1])) {
+          part = `${parts.pop()}, ${part}`;
+        }
+      }
+      parts.push(part);
+    };
     let inQuotes = false;
     let inAngle = 0;
     for (let i = 0; i < str.length; i++) {
@@ -90,16 +105,13 @@ var __swNormalize = (function(exports) {
         inAngle--;
         current += ch;
       } else if (!inQuotes && inAngle === 0 && ch === ",") {
-        const trimmed2 = current.trim();
-        if (trimmed2) parts.push(trimmed2);
-        current = "";
+        push();
       } else {
         current += ch;
       }
     }
     if (inQuotes && !plain) return splitAddressString(str, true);
-    const trimmed = current.trim();
-    if (trimmed) parts.push(trimmed);
+    push();
     return parts;
   };
   const recipientsToList = (value) => {
@@ -179,7 +191,8 @@ var __swNormalize = (function(exports) {
       const normalized = normalizeHeaderValue(headerLineValue);
       if (normalized.length) return normalized;
     }
-    const rawHeaderValue = findHeaderValue(msg?.raw, headerField);
+    const rawHeaders = String(msg?.raw || "").split(/\r?\n\r?\n/, 1)[0];
+    const rawHeaderValue = findHeaderValue(rawHeaders, headerField);
     if (rawHeaderValue) {
       const normalized = normalizeHeaderValue(rawHeaderValue);
       if (normalized.length) return normalized;
@@ -204,7 +217,7 @@ var __swNormalize = (function(exports) {
     if (alt) return recipientsToList(alt);
     if (msg?.[field]) return recipientsToList(msg[field]);
     if (field === "from") {
-      const senderHeader = findHeaderValue(msg?.nodemailer?.headers, "sender") || findHeaderValue(msg?.headers, "sender") || findHeaderValue(msg?.header, "sender") || findHeaderLineValue(msg?.nodemailer?.headerLines, "sender") || findHeaderLineValue(msg?.headerLines, "sender") || findHeaderValue(msg?.raw, "sender");
+      const senderHeader = findHeaderValue(msg?.nodemailer?.headers, "sender") || findHeaderValue(msg?.headers, "sender") || findHeaderValue(msg?.header, "sender") || findHeaderLineValue(msg?.nodemailer?.headerLines, "sender") || findHeaderLineValue(msg?.headerLines, "sender") || findHeaderValue(rawHeaders, "sender");
       if (senderHeader) {
         const normalized = normalizeHeaderValue(senderHeader);
         if (normalized.length) return normalized;
@@ -316,7 +329,7 @@ var __swNormalize = (function(exports) {
   }
   function stripHtmlToPlaintext(html, maxLen = 160) {
     if (!html) return "";
-    const cleaned = String(html).replace(/<style[^>]*>[\s\S]*?<\/style>/gi, " ").replace(/<script[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<br\s*\/?>/gi, " ").replace(/<\/?(p|div|li|tr|td|th|h[1-6]|blockquote|pre)[^>]*>/gi, " ").replace(/<[^>]+>/g, "").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#039;/gi, "'").replace(/&[#\w]+;/g, " ").replace(/\s+/g, " ").trim();
+    const cleaned = String(html).replace(/<style[^<>]*>[\s\S]*?(?:<\/style>|$)/gi, " ").replace(/<script[^<>]*>[\s\S]*?(?:<\/script>|$)/gi, " ").replace(/<br\s*\/?>/gi, " ").replace(/<\/?(p|div|li|tr|td|th|h[1-6]|blockquote|pre)[^<>]*>/gi, " ").replace(/<[^<>]+>/g, "").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#039;/gi, "'").replace(/&[#\w]+;/g, " ").replace(/\s+/g, " ").trim();
     return cleaned.length > maxLen ? cleaned.slice(0, maxLen) : cleaned;
   }
   const accountKey = (account) => account || Local.get("email") || "default";

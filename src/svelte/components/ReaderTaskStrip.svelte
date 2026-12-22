@@ -5,7 +5,7 @@
    */
   import { setTaskDone } from '../../stores/tasksStore';
   import { bucketOf, dueLabel } from '../../utils/tasks/task-dates';
-  import type { TaskItem } from '../../utils/tasks/task-model';
+  import { taskKey, type TaskItem } from '../../utils/tasks/task-model';
   import { t } from '../../utils/i18n';
   import ListTodo from '@lucide/svelte/icons/list-todo';
   import CheckCircle from '@lucide/svelte/icons/check-circle-2';
@@ -31,7 +31,7 @@
 
   async function toggle(task: TaskItem) {
     try {
-      await setTaskDone(task.id, !task.done);
+      await setTaskDone(task.id, !task.done, task.calendarId);
     } catch (err) {
       onError((err as Error)?.message || $t('ui.tasksPage.strip.changeFailed'));
     }
@@ -43,7 +43,7 @@
     class="mt-3 mb-3 flex flex-col gap-2 rounded-md border border-border bg-muted/40 px-4 py-3"
     data-testid="reader-task-strip"
   >
-    {#each tasks as task (task.id)}
+    {#each tasks as task (taskKey(task))}
       <div class="flex min-h-8 items-center gap-3 text-sm">
         <ListTodo class="h-4 w-4 shrink-0 text-muted-foreground" />
         <button

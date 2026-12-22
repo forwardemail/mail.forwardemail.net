@@ -94,29 +94,31 @@ function getTaskUid(task: TaskLike): string {
 }
 
 // Parse first VALARM TRIGGER from the ICS (VTODO or VEVENT) into
-// minutes-before-anchor. Mirrors the parser in Calendar.svelte.
-function parseReminderMinutes(ical: unknown, kind: 'VTODO' | 'VEVENT' = 'VTODO'): number {
-  if (typeof ical !== 'string' || !ical) return 0;
+// minutes-before-anchor: 0 rings at the anchor, null is no usable alarm.
+function parseReminderMinutes(ical: unknown, kind: 'VTODO' | 'VEVENT' = 'VTODO'): number | null {
+  if (typeof ical !== 'string' || !ical) return null;
   const re = kind === 'VEVENT' ? /BEGIN:VEVENT[\s\S]*?END:VEVENT/ : /BEGIN:VTODO[\s\S]*?END:VTODO/;
   const compMatch = ical.match(re);
-  if (!compMatch) return 0;
-  const triggerMatch = compMatch[0].match(/TRIGGER[^:\r\n]*:(-?P[^\r\n]+)/i);
-  if (!triggerMatch) return 0;
+  if (!compMatch) return null;
+  const triggerMatch = compMatch[0].match(/TRIGGER[^:\r\n]*:([-+]?P[^\r\n]+)/i);
+  if (!triggerMatch) return null;
   const dur = triggerMatch[1] ? triggerMatch[1].toUpperCase() : '';
-  if (!dur) return 0;
   const negative = dur.startsWith('-');
   const body = dur.replace(/^[-+]?P/, '');
+  const weekMatch = body.match(/(\d+)W/);
   const dayMatch = body.match(/(\d+)D/);
   const hourMatch = body.match(/(\d+)H/);
   const minMatch = body.match(/(\d+)M/);
   const total =
+    (weekMatch ? Number(weekMatch[1]) * 10080 : 0) +
     (dayMatch ? Number(dayMatch[1]) * 1440 : 0) +
     (hourMatch ? Number(hourMatch[1]) * 60 : 0) +
     (minMatch ? Number(minMatch[1]) : 0);
-  return negative ? total : 0;
+  // (an alarm after the anchor, the other sign, is not one this can ring)
+  return negative || !/[1-9]/.test(body) ? total : null;
 }
 
-function getReminderMinutes(item: TaskLike): number {
+function getReminderMinutes(item: TaskLike): number | null {
   const explicit = Number(item.notify || item.reminder || 0);
   if (explicit > 0) return explicit;
   const ical = (item.raw as TaskLike | undefined)?.ical || (item as TaskLike).ical;
@@ -152,7 +154,7 @@ function scheduleOne(task: TaskLike): void {
     return;
   }
   const minutes = getReminderMinutes(task);
-  if (minutes <= 0) {
+  if (minutes === null) {
     debug('skip: no reminder set', { uid: getTaskUid(task), title: task.title });
     return;
   }
@@ -183,8 +185,8 @@ function scheduleOne(task: TaskLike): void {
   }
   if (scheduled.has(key)) return;
 
-  // Clamp to setTimeout's max (~24.8 days). For tasks beyond that horizon,
-  // refreshTaskReminders will reschedule on next app load / event change.
+  // Clamp to setTimeout's max (~24.8 days). A reminder beyond that horizon
+  // is scheduled again when the timer ends.
   const fireDelay = Math.max(0, Math.min(delta, MAX_TIMEOUT_MS));
   debug('schedule', {
     uid,
@@ -194,8 +196,12 @@ function scheduleOne(task: TaskLike): void {
     minutesUntilFire: Math.round(delta / 60000),
   });
   const timeoutId = setTimeout(() => {
-    fired.add(key);
     scheduled.delete(key);
+    if (Date.now() < triggerAt) {
+      scheduleOne(task);
+      return;
+    }
+    fired.add(key);
     fire(task, due);
   }, fireDelay);
 

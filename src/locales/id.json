@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "Hapus kunci PGP tersimpan?",
         "clearConfirmDescription": "Setiap kunci dan frasa sandi PGP yang tersimpan di perangkat ini untuk akun ini akan dihapus, beserta salinan pesan terenkripsi yang sudah didekripsi. Simpan salinan kunci apa pun yang masih Anda perlukan. Anda tetap masuk.",
         "removeKeys": "Hapus kunci",
-        "keyRemoved": "Kunci enkripsi dihapus."
+        "keyRemoved": "Kunci enkripsi dihapus.",
+        "removeConfirm": "Kunci PGP \"{name}\" dan frasa sandinya dihapus dari perangkat ini, beserta salinan pesan terenkripsi yang sudah didekripsi. Jika Anda tidak punya salinan kunci ini, pesan yang dienkripsi untuknya tidak akan pernah bisa dibaca lagi."
       },
       "markRead": {
         "immediately": "Segera",
@@ -1391,7 +1392,8 @@
         "updatedOne": "{count} acara diperbarui",
         "importFailed": "Gagal mengimpor kalender: {error}",
         "inviteQueuedOne": "Undangan diantrekan untuk {count} peserta.",
-        "invitesQueuedMany": "Undangan diantrekan untuk {count} peserta."
+        "invitesQueuedMany": "Undangan diantrekan untuk {count} peserta.",
+        "importedSome": "Acara yang diimpor: {count}. Tidak diimpor: {failed}."
       },
       "a11y": {
         "newEventDialog": "Dialog acara baru dibuka",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "Folder Spam tidak ditemukan",
           "movedMessages": "{count} pesan dipindahkan",
           "loadTimeout": "Pemuatan pesan habis waktu. Silakan coba lagi.",
-          "loadMessageFailed": "Tidak dapat memuat pesan"
+          "loadMessageFailed": "Tidak dapat memuat pesan",
+          "deleteInTrash": "Pesan yang sudah ada di sampah akan dihapus permanen. Tindakan ini tidak dapat dibatalkan."
         },
         "spam": {
           "reportedOneMoved": "Dilaporkan ke {address} dan dipindahkan ke {folder}",
@@ -2964,7 +2967,8 @@
           "imageMany": "{count} gambar",
           "and": "{first} dan {second}",
           "blocked": "{what} diblokir"
-        }
+        },
+        "dropToMove": "Lepaskan untuk memindahkan ke sini"
       },
       "outbox": {
         "error": "Kesalahan: {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "Tidak dapat membuka lokasi penyimpanan untuk \"{filename}\". Silakan coba lagi.",
         "unlock": "Buka kunci",
         "unlockYubiKeyDescription": "Masukkan PIN YubiKey atau kartu pintar Anda untuk mendekripsi pesan ini. Sentuh kuncinya setelahnya jika berkedip.",
-        "unlockYubiKeyTitle": "Buka kunci YubiKey Anda"
+        "unlockYubiKeyTitle": "Buka kunci YubiKey Anda",
+        "downloadFailed": "Tidak dapat mengunduh \"{filename}\". Periksa koneksi Anda dan coba lagi."
       },
       "mailTransfer": {
         "accountNotReady": "Akun ini belum siap.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "Tidak dapat membuka pesan asli",
         "missingIdReadStatus": "Tidak dapat memperbarui status baca: ID pesan server tidak ada.",
         "missingIdStar": "Tidak dapat memperbarui bintang: ID pesan server tidak ada.",
-        "missingIdLabels": "Tidak dapat memperbarui label: ID pesan server tidak ada."
+        "missingIdLabels": "Tidak dapat memperbarui label: ID pesan server tidak ada.",
+        "forwardAttachmentsMissing": "Tidak dapat memuat lampiran asli. Lampirkan lagi sebelum mengirim"
       },
       "mailboxStore": {
         "aMessage": "sebuah pesan",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "Pesan ini belum tersimpan di perangkat ini, jadi tidak dapat diringkas.",
           "noSummary": "Model tidak memberikan ringkasan. Coba lagi, atau coba model lain.",
           "noSearch": "Model tidak memberikan pencarian untuk itu. Coba kata lain.",
-          "writeFirst": "Tulis sebagian pesan terlebih dahulu."
+          "writeFirst": "Tulis sebagian pesan terlebih dahulu.",
+          "noChat": "{host} tidak menyediakan jawaban obrolan dengan pengaturannya saat ini ({status}).{detail}",
+          "limitBeforeText": "Model mencapai batas jawabannya sebelum menulis apa pun. Naikkan \"Jawaban terpanjang\" di Pengaturan > Asisten AI, atau kosongkan."
         },
         "chat": {
           "noTools": "Model ini tidak dapat menggunakan alat, jadi saya tidak dapat melihat isi kotak surat. Pilih model yang mendukung alat di Pengaturan > Asisten AI.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(tanpa subjek)"
         },
         "compose": {
-          "insertedInstead": "Anda mengubah teks itu saat asisten sedang menulis, jadi versinya ditambahkan, bukan menggantikan versi Anda"
+          "insertedInstead": "Anda mengubah teks itu saat asisten sedang menulis, jadi versinya ditambahkan, bukan menggantikan versi Anda",
+          "cutOff": "Model mencapai batas jawabannya, jadi bagian akhirnya hilang. Pilih bagian yang lebih pendek, atau naikkan \"Jawaban terpanjang\" di Pengaturan > Asisten AI.",
+          "linkLost": "Teks baru menghilangkan tautan yang Anda miliki. Urungkan untuk mengembalikannya",
+          "done": {
+            "improve": "Diperbaiki",
+            "shorten": "Dipersingkat",
+            "expand": "Diperpanjang",
+            "fix": "Dikoreksi",
+            "rewrite": "Ditulis ulang",
+            "friendly": "Dibuat lebih ramah",
+            "formal": "Dibuat lebih formal",
+            "direct": "Dibuat lebih lugas",
+            "confident": "Dibuat lebih percaya diri",
+            "translate": "Diterjemahkan ke {language}",
+            "reply": "Balasan",
+            "draft": "Draf"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "Nama wajib diisi.",
-        "invalid": "Gunakan huruf, angka, _, -, atau .; mulai dengan huruf, angka, atau $. Tanpa spasi atau tanda baca."
+        "invalid": "Gunakan huruf, angka, _, -, atau .; mulai dengan huruf, angka, atau $. Tanpa spasi atau tanda baca.",
+        "reserved": "Sistem email memakai nama ini sendiri. Pilih nama lain."
       },
       "mailtoHandler": {
         "noResponse": "Tidak ada respons dari penangan bawaan",
@@ -4062,7 +4087,9 @@
         "completedOn": "Selesai {date}",
         "addedOn": "Ditambahkan {date}",
         "deleted": "Tugas dihapus.",
-        "emailNotOnDevice": "Email itu tidak ada di perangkat ini. Cari di kotak surat."
+        "emailNotOnDevice": "Email itu tidak ada di perangkat ini. Cari di kotak surat.",
+        "deleteTitle": "Hapus tugas?",
+        "deleteBody": "Tugas ini akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan."
       },
       "add": {
         "task": "Tugas",
@@ -4220,7 +4247,8 @@
       "engineMissing": "Mesin email belum terpasang. Keluar dan jalankan: forwardemail engine",
       "engineStopped": "Mesin email berhenti. Coba lagi.",
       "allowLocal": "{server} ada di komputer ini atau di jaringan Anda. Hubungkan?",
-      "sessionOnly": "Komputer ini tidak memiliki keychain untuk menyegel kata sandi, jadi akun ini hanya tetap masuk sampai Anda keluar. Aktifkan Kunci Aplikasi untuk menyimpannya."
+      "sessionOnly": "Komputer ini tidak memiliki keychain untuk menyegel kata sandi, jadi akun ini hanya tetap masuk sampai Anda keluar. Aktifkan Kunci Aplikasi untuk menyimpannya.",
+      "quitUnsent": "Ada pesan yang belum terkirim dan akan hilang. Tetap keluar?"
     },
     "unified2": {
       "labelNotInAccount": "Tidak diberi label: {count} di akun yang tidak punya label “{label}”."

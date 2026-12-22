@@ -38,6 +38,9 @@ describe('notification channels', () => {
       'new-mail',
       'sync-status',
     ]);
+    // A sound is a file in res/raw. The app has none, and Android keeps a
+    // channel made with a missing one silent.
+    for (const [channel] of createChannel.mock.calls) expect(channel.sound).toBeUndefined();
   });
 
   it('asks the plugin for no channels on iOS', async () => {

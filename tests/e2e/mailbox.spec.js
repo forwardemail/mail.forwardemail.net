@@ -51,6 +51,30 @@ test.describe('Mailbox — message list', () => {
   });
 });
 
+test('the test account never reaches the real WebSocket server', async ({ page, context }) => {
+  // The page's routes come first: only a socket they missed gets here.
+  const missed = [];
+  await context.routeWebSocket(/.*/, (ws) => {
+    missed.push(ws.url());
+  });
+  await setupAuthenticatedMailbox(page);
+  await page.addInitScript(() => {
+    const Routed = window.WebSocket;
+    window.__opened = [];
+    window.WebSocket = class extends Routed {
+      constructor(url, protocols) {
+        super(url, protocols);
+        window.__opened.push(String(url));
+      }
+    };
+  });
+  await navigateToMailbox(page);
+  await expect
+    .poll(() => page.evaluate(() => window.__opened), { timeout: 15_000 })
+    .toContainEqual(expect.stringContaining('/v1/ws'));
+  expect(missed).toEqual([]);
+});
+
 // ── Message Reader ───────────────────────────────────────────────────────────
 
 test.describe('Mailbox — message reader', () => {

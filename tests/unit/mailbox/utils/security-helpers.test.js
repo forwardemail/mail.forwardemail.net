@@ -5,6 +5,11 @@ import {
   getSecurityParts,
 } from '../../../../src/svelte/mailbox/utils/security-helpers';
 
+const verdict = (value) => ({
+  key: 'authentication-results',
+  line: `Authentication-Results: ${value}`,
+});
+
 describe('security-helpers', () => {
   describe('getMailedBy', () => {
     it('extracts domain from received header', () => {
@@ -38,22 +43,18 @@ describe('security-helpers', () => {
       expect(result).toBe('mx.google.com');
     });
 
-    it('falls back to DKIM signature domain', () => {
-      const msg = {
-        nodemailer: {
-          headers: {
-            'dkim-signature': {
-              params: {
-                d: 'example.com',
-              },
-            },
+    it('falls back to the domain whose DKIM signature was verified', () => {
+      const headers = { 'dkim-signature': { params: { d: 'example.com' } } };
+
+      expect(getMailedBy({ nodemailer: { headers } })).toBeNull();
+      expect(
+        getMailedBy({
+          nodemailer: {
+            headers,
+            headerLines: [verdict('mx1.forwardemail.net; dkim=pass header.i=@example.com')],
           },
-        },
-      };
-
-      const result = getMailedBy(msg);
-
-      expect(result).toBe('example.com');
+        }),
+      ).toBe('example.com');
     });
 
     it('returns null for message without headers', () => {
@@ -73,22 +74,36 @@ describe('security-helpers', () => {
   });
 
   describe('getSignedBy', () => {
-    it('extracts DKIM signature domain', () => {
-      const msg = {
-        nodemailer: {
-          headers: {
-            'dkim-signature': {
-              params: {
-                d: 'example.com',
-              },
-            },
-          },
-        },
-      };
+    const signed = (...results) => ({
+      nodemailer: {
+        headers: { 'dkim-signature': 'v=1; d=bank.example; s=key' },
+        headerLines: results.map(verdict),
+      },
+    });
 
-      const result = getSignedBy(msg);
+    it('names the domain the server verified', () => {
+      expect(
+        getSignedBy(signed('mx1.forwardemail.net; dkim=pass header.i=@example.com header.s=key')),
+      ).toBe('example.com');
+      expect(getSignedBy(signed('mx1.forwardemail.net; dkim=pass header.d=example.com'))).toBe(
+        'example.com',
+      );
+    });
 
-      expect(result).toBe('example.com');
+    it('does not name a domain only the sender claims', () => {
+      expect(getSignedBy(signed())).toBeNull();
+      expect(getSignedBy(signed('mx.evil.test; dkim=pass header.d=bank.example'))).toBeNull();
+      expect(
+        getSignedBy(signed('mx1.forwardemail.net; dkim=fail header.d=bank.example')),
+      ).toBeNull();
+      // (a forged signature next to the sender's own valid one)
+      expect(
+        getSignedBy(
+          signed(
+            'mx1.forwardemail.net; dkim=fail header.d=bank.example; dkim=pass header.d=evil.test',
+          ),
+        ),
+      ).toBe('evil.test');
     });
 
     it('returns null for message without DKIM', () => {

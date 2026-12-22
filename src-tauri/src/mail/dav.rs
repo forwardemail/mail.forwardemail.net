@@ -24,11 +24,12 @@ use hyper_util::rt::TokioIo;
 use libdav::caldav::{CreateCalendar, FindCalendars, GetCalendarResources};
 use libdav::carddav::{CreateAddressBook, FindAddressBooks, GetAddressBookResources};
 use libdav::dav::{
-    Delete, FindPropertyHrefs, GetProperties, ListResources, PutResource, SetProperty,
-    SyncCollection, SyncCollectionParseError,
+    make_relative_url, Delete, FindPropertyHrefs, GetProperties, ListResources, PutResource,
+    SetProperty, SyncCollection, SyncCollectionParseError,
 };
+use libdav::encoding::normalise_percent_encoded;
 use libdav::names;
-use libdav::requests::DavRequest;
+use libdav::requests::{DavRequest, ParseResponseError};
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
@@ -805,15 +806,13 @@ fn is_read_only(granted: &[String]) -> bool {
 
 impl DavRequest for Privileges<'_> {
     type Response = Vec<String>;
-    type ParseError = libdav::requests::ParseResponseError;
+    type ParseError = ParseResponseError;
     type Error<E> = libdav::dav::WebDavError<E>;
 
     fn prepare_request(&self, base_url: Uri) -> Result<Request<String>, http::Error> {
-        let mut parts = base_url.into_parts();
-        parts.path_and_query = Some(http::uri::PathAndQuery::try_from(self.href)?);
         Request::builder()
             .method(http::Method::from_bytes(b"PROPFIND")?)
-            .uri(Uri::from_parts(parts)?)
+            .uri(make_relative_url(base_url, self.href)?)
             .header("Depth", "0")
             .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
             .body(
@@ -884,15 +883,13 @@ fn supported_components(body: &[u8]) -> Vec<String> {
 
 impl DavRequest for Components<'_> {
     type Response = Vec<String>;
-    type ParseError = libdav::requests::ParseResponseError;
+    type ParseError = ParseResponseError;
     type Error<E> = libdav::dav::WebDavError<E>;
 
     fn prepare_request(&self, base_url: Uri) -> Result<Request<String>, http::Error> {
-        let mut parts = base_url.into_parts();
-        parts.path_and_query = Some(http::uri::PathAndQuery::try_from(self.href)?);
         Request::builder()
             .method(http::Method::from_bytes(b"PROPFIND")?)
-            .uri(Uri::from_parts(parts)?)
+            .uri(make_relative_url(base_url, self.href)?)
             .header("Depth", "0")
             .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
             .body(
@@ -937,12 +934,10 @@ fn xml_text(value: &str) -> String {
 
 impl DavRequest for MkCalendar<'_> {
     type Response = ();
-    type ParseError = libdav::requests::ParseResponseError;
+    type ParseError = ParseResponseError;
     type Error<E> = libdav::dav::WebDavError<E>;
 
     fn prepare_request(&self, base_url: Uri) -> Result<Request<String>, http::Error> {
-        let mut parts = base_url.into_parts();
-        parts.path_and_query = Some(http::uri::PathAndQuery::try_from(self.href)?);
         let color = self
             .color
             .map(|c| format!("<A:calendar-color>{}</A:calendar-color>", xml_text(c)))
@@ -960,7 +955,7 @@ impl DavRequest for MkCalendar<'_> {
         );
         Request::builder()
             .method(http::Method::from_bytes(b"MKCALENDAR")?)
-            .uri(Uri::from_parts(parts)?)
+            .uri(make_relative_url(base_url, self.href)?)
             .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
             .body(body)
     }
@@ -1411,6 +1406,54 @@ async fn send(
         .map_err(|_| MailError::timeout("waiting for the calendar server"))?
 }
 
+/// The hrefs inside `property` in a PROPFIND answer, as the server wrote them.
+/// libdav decodes one before it reads it as an address, and then refuses a
+/// path with a space in it (a Nextcloud user name can have one).
+fn property_hrefs(body: &[u8], property: &str) -> Vec<String> {
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::Reader::from_reader(body);
+    let mut path: Vec<Vec<u8>> = Vec::new();
+    let mut text = String::new();
+    let mut found = Vec::new();
+    loop {
+        let event = reader.read_event();
+        let in_href = path.len() >= 2
+            && path[path.len() - 1] == b"href"
+            && path[path.len() - 2] == property.as_bytes();
+        match event {
+            Ok(Event::Start(e)) => path.push(e.local_name().as_ref().to_vec()),
+            Ok(Event::End(_)) => {
+                if in_href {
+                    let href = std::mem::take(&mut text);
+                    if !href.trim().is_empty() {
+                        found.push(href.trim().to_string());
+                    }
+                }
+                path.pop();
+            }
+            Ok(Event::Text(part)) if in_href => {
+                text.push_str(&String::from_utf8_lossy(part.as_ref()));
+            }
+            Ok(Event::CData(part)) if in_href => {
+                text.push_str(&String::from_utf8_lossy(part.as_ref()));
+            }
+            Ok(Event::GeneralRef(reference)) if in_href => {
+                if let Ok(Some(character)) = reference.resolve_char_ref() {
+                    text.push(character);
+                } else if let Some(character) = reference
+                    .decode()
+                    .ok()
+                    .and_then(|name| quick_xml::escape::resolve_predefined_entity(&name))
+                {
+                    text.push_str(character);
+                }
+            }
+            Ok(Event::Eof) | Err(_) => return found,
+            _ => {}
+        }
+    }
+}
+
 /// PROPFIND for an href-valued property at `uri`, following redirects to
 /// other https hosts. Returns the hrefs and every host the request reached.
 async fn find_hrefs(
@@ -1452,10 +1495,25 @@ async fn find_hrefs(
             continue;
         }
         status_error(parts.status)?;
-        let found = request
-            .parse_response(&parts, &body)
-            .map_err(|e| MailError::new("server", e.to_string()))?;
-        return Ok((found.hrefs, origin));
+        let hrefs = property_hrefs(&body, property.name());
+        if hrefs.is_empty() {
+            // Not named: libdav tells why, when the server said.
+            request.parse_response(&parts, &body).map_err(|e| {
+                let kind = match e {
+                    ParseResponseError::BadStatusCode(StatusCode::NOT_FOUND) => "missing",
+                    _ => "server",
+                };
+                MailError::new(kind, e.to_string())
+            })?;
+        }
+        let hrefs = hrefs
+            .iter()
+            .map(|href| href.parse::<Uri>())
+            .collect::<Result<_, _>>()
+            .map_err(|_| {
+                MailError::new("server", "The server named an address that is not valid")
+            })?;
+        return Ok((hrefs, origin));
     }
     Err(MailError::new(
         "server",
@@ -1489,7 +1547,10 @@ fn home_from(found: &Uri, answered: &Origin) -> Result<Home, MailError> {
     } else {
         answered.clone()
     };
-    let mut path = found.path().to_string();
+    // Decoded the way libdav gives the hrefs of what is inside it.
+    let mut path = normalise_percent_encoded(found.path())
+        .map_err(|e| MailError::new("server", e.to_string()))?
+        .into_owned();
     if !path.ends_with('/') {
         path.push('/');
     }
@@ -1569,15 +1630,8 @@ pub async fn discover(
         }
     })?;
     let principal_home = home_from(&principal, &answered)?;
-    let principal_uri = {
-        let mut parts = principal_home.origin.base().into_parts();
-        parts.path_and_query = Some(principal_home.path.parse().map_err(|_| {
-            MailError::new("server", "The server named a principal that is not valid")
-        })?);
-        Uri::from_parts(parts).map_err(|_| {
-            MailError::new("server", "The server named a principal that is not valid")
-        })?
-    };
+    let principal_uri = make_relative_url(principal_home.origin.base(), &principal_home.path)
+        .map_err(|_| MailError::new("server", "The server named a principal that is not valid"))?;
 
     let mut account = DavAccount {
         authorization,
@@ -1588,8 +1642,10 @@ pub async fn discover(
         calendars: None,
         contacts: None,
     };
+    // Why a home could not be asked for. Not the same as there being none.
+    let mut failed = None;
     if only != Some(Kind::Contacts) {
-        if let Ok((hrefs, origin)) = find_hrefs(
+        match find_hrefs(
             &account.connect,
             &account.pool,
             &account.authorization,
@@ -1600,13 +1656,17 @@ pub async fn discover(
         )
         .await
         {
-            if let Some(href) = hrefs.first() {
-                account.calendars = Some(home_from(href, &origin)?);
+            Ok((hrefs, origin)) => {
+                if let Some(href) = hrefs.first() {
+                    account.calendars = Some(home_from(href, &origin)?);
+                }
             }
+            Err(err) if err.kind != "missing" => failed = Some(err),
+            Err(_) => {}
         }
     }
     if only != Some(Kind::Calendar) {
-        if let Ok((hrefs, origin)) = find_hrefs(
+        match find_hrefs(
             &account.connect,
             &account.pool,
             &account.authorization,
@@ -1617,9 +1677,18 @@ pub async fn discover(
         )
         .await
         {
-            if let Some(href) = hrefs.first() {
-                account.contacts = Some(home_from(href, &origin)?);
+            Ok((hrefs, origin)) => {
+                if let Some(href) = hrefs.first() {
+                    account.contacts = Some(home_from(href, &origin)?);
+                }
             }
+            Err(err) if err.kind != "missing" => failed = Some(err),
+            Err(_) => {}
+        }
+    }
+    if account.calendars.is_none() && account.contacts.is_none() {
+        if let Some(err) = failed {
+            return Err(err);
         }
     }
     match only {
@@ -1888,6 +1957,39 @@ mod tests {
             }),
             contacts: None,
         }
+    }
+
+    #[test]
+    fn a_path_with_a_space_is_written_into_each_request() {
+        let base = || Uri::from_static("https://dav.example.com/");
+        let href = "/cal/team_shared_by_Ada Lovelace/";
+        let written = "/cal/team_shared_by_Ada%20Lovelace/";
+        let asked = Privileges { href }.prepare_request(base()).unwrap();
+        assert_eq!(asked.uri().path(), written);
+        let asked = Components { href }.prepare_request(base()).unwrap();
+        assert_eq!(asked.uri().path(), written);
+        let made = MkCalendar {
+            href,
+            name: "Team",
+            color: None,
+        };
+        assert_eq!(made.prepare_request(base()).unwrap().uri().path(), written);
+    }
+
+    #[test]
+    fn reads_the_address_in_a_property_as_the_server_wrote_it() {
+        let body =
+            br#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response>
+<d:href>/p/other/</d:href><d:propstat><d:prop><c:calendar-home-set>
+<d:href>/cal/Ada%20Lovelace/a&amp;b/</d:href></c:calendar-home-set></d:prop>
+<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#;
+        let hrefs = property_hrefs(body, "calendar-home-set");
+        assert_eq!(hrefs, ["/cal/Ada%20Lovelace/a&b/"]);
+        let answered = account().calendars.unwrap().origin;
+        let home = home_from(&hrefs[0].parse().unwrap(), &answered).unwrap();
+        assert_eq!(home.path, "/cal/Ada Lovelace/a&b/");
+        assert!(property_hrefs(body, "addressbook-home-set").is_empty());
+        assert!(property_hrefs(b"not xml <", "calendar-home-set").is_empty());
     }
 
     #[test]

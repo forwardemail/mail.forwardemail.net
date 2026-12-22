@@ -141,6 +141,71 @@ describe('mutation-queue', () => {
     expect(remoteRequestMock).not.toHaveBeenCalled();
   });
 
+  it("sends another account's change when the connection returns, as that account", async () => {
+    const auth = await import('../../src/utils/auth');
+    vi.mocked(auth.getAuthHeaderForAccount).mockImplementation((email) => `Basic ${email}`);
+    accountsGetAllMock.mockReturnValue([
+      { email: 'user@example.com' },
+      { email: 'other@example.com' },
+    ]);
+    isOnlineMock.mockReturnValue(false);
+    await queueModule.queueMutation(
+      'move',
+      { messageId: 'm9', targetFolder: 'Archive' },
+      { account: 'other@example.com' },
+    );
+    // (the count shown is the account on screen's)
+    expect(get(queueModule.mutationQueueCount)).toBe(0);
+
+    isOnlineMock.mockReturnValue(true);
+    await queueModule.processMutationQueue();
+
+    expect(remoteRequestMock).toHaveBeenCalledTimes(1);
+    expect(remoteRequestMock.mock.calls[0][2]).toMatchObject({
+      authHeader: 'Basic other@example.com',
+    });
+    expect(metaStore.get('mutation_queue_other@example.com')?.value).toEqual([]);
+    vi.mocked(auth.getAuthHeaderForAccount).mockImplementation(() => 'Bearer test-token');
+  });
+
+  it("sends a change queued while another account's queue was being sent", async () => {
+    accountsGetAllMock.mockReturnValue([
+      { email: 'user@example.com' },
+      { email: 'other@example.com' },
+    ]);
+    isOnlineMock.mockReturnValue(false);
+    const move = (messageId: string, account: string) =>
+      queueModule.queueMutation('move', { messageId, targetFolder: 'Archive' }, { account });
+    await move('m1', 'other@example.com');
+    isOnlineMock.mockReturnValue(true);
+    remoteRequestMock.mockImplementationOnce(async () => {
+      await move('m2', 'user@example.com');
+      return {};
+    });
+    await queueModule.processMutationQueue();
+    expect(remoteRequestMock).toHaveBeenCalledTimes(2);
+    expect(metaStore.get('mutation_queue_user@example.com')?.value).toEqual([]);
+  });
+
+  it('reverts a change of another account that failed for good elsewhere', async () => {
+    accountsGetAllMock.mockReturnValue([
+      { email: 'user@example.com' },
+      { email: 'other@example.com' },
+    ]);
+    const key = 'mutation_queue_other@example.com';
+    metaStore.set(key, {
+      key,
+      updatedAt: 1,
+      value: [{ id: 'sw-1', type: 'move', payload: {}, status: 'failed', retryCount: 5 }],
+    });
+    const reverted = vi.fn();
+    window.addEventListener('mailbox-mutation-permanently-failed', reverted);
+    await queueModule.reconcilePermanentlyFailedMutations();
+    window.removeEventListener('mailbox-mutation-permanently-failed', reverted);
+    expect(reverted).toHaveBeenCalledTimes(1);
+    expect(metaStore.get(key)?.value).toEqual([]);
+  });
+
   it('records which kind of server a queued change is for', async () => {
     isOnlineMock.mockReturnValue(false);
     const mutation = await queueModule.queueMutation('move', {
@@ -427,6 +492,16 @@ describe('mutation-queue', () => {
       'MessageUpdate',
       { flags_add: ['\\Answered'] },
       expect.objectContaining({ method: 'PUT', pathOverride: '/v1/messages/m2' }),
+    );
+  });
+
+  it('names the folder each queued move goes to, the last one when moved twice', async () => {
+    remoteRequestMock.mockRejectedValue(new Error('boom'));
+    await queueModule.queueMutation('move', { messageId: 'm1', targetFolder: 'Trash' });
+    await queueModule.queueMutation('move', { messageId: 'm1', targetFolder: 'INBOX' });
+    await queueModule.queueMutation('delete', { messageId: 'm2', permanent: true });
+    expect(await queueModule.getQueuedMoves('user@example.com')).toEqual(
+      new Map([['m1', 'INBOX']]),
     );
   });
 

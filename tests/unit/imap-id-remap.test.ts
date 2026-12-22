@@ -85,7 +85,9 @@ vi.mock('../../src/utils/sync-worker-client.js', () => ({
   sendSyncRequest: (...a: unknown[]) => h.sendSyncRequest(...a),
   onSyncTaskComplete: vi.fn(),
 }));
-vi.mock('../../src/utils/cache-manager', () => ({ cacheManager: { get: vi.fn(), set: vi.fn() } }));
+vi.mock('../../src/utils/cache-manager', () => ({
+  cacheManager: { get: vi.fn(), set: vi.fn(), checkQuotaAndEvict: vi.fn().mockResolvedValue(0) },
+}));
 vi.mock('../../src/utils/sync-settings', () => ({ getSyncSettings: vi.fn(() => ({})) }));
 vi.mock('../../src/utils/perf-logger.ts', () => ({
   createPerfTracer: () => ({ stage: vi.fn(), end: vi.fn() }),
@@ -365,5 +367,39 @@ describe('undoing a move on a server where the id changes', () => {
     expect(queueMutation).not.toHaveBeenCalled();
     expect([...h.messages.keys()]).toEqual([inArchive]);
     expect(h.messages.get(inArchive)).toMatchObject({ folder: 'Archive' });
+  });
+});
+
+// All inboxes: a message of another account than the one on screen
+describe('a message of an account that is not on screen', () => {
+  const OTHER = 'someone@else.example';
+
+  it("stays out of the search index, which is the on-screen account's", async () => {
+    h.messages.set(inInbox, { ...movedRow(), account: OTHER });
+    await mailboxStore.actions.applyIdRemap(OTHER, { [inInbox]: inArchive });
+    expect([...h.messages.keys()]).toEqual([inArchive]);
+
+    h.messages.set(inInbox, { ...movedRow(), account: OTHER });
+    const payload = { account: OTHER, internalId: inInbox, messageId: inInbox };
+    await mailboxStore.actions.revertFailedMutation({
+      type: 'move',
+      payload: { ...payload, sourceFolder: 'INBOX', targetFolder: 'Archive' },
+    });
+    await mailboxStore.actions.revertFailedMutation({
+      type: 'delete',
+      payload: { ...payload, snapshot: { ...movedRow(), account: OTHER } },
+    });
+    expect(h.indexed).not.toHaveBeenCalled();
+    expect(h.unindexed).not.toHaveBeenCalled();
+  });
+
+  it('is moved by its own id, not by the one another account gave a message with that id', async () => {
+    const row = { id: inInbox, folder: 'INBOX', uid: 12, subject: 'Lease' };
+    h.moveMessage.mockResolvedValueOnce({ [inInbox]: inArchive }).mockResolvedValue({});
+    await mailboxStore.actions.moveMessage({ ...row, account: ME }, 'Archive');
+    await mailboxStore.actions.moveMessage({ ...row, account: OTHER }, 'Archive');
+    expect(h.moveMessage).toHaveBeenLastCalledWith(inInbox, 'Archive');
+    await mailboxStore.actions.bulkMoveMessages([{ ...row, account: OTHER }], 'Work');
+    expect(h.moveMessage).toHaveBeenLastCalledWith(inInbox, 'Work');
   });
 });

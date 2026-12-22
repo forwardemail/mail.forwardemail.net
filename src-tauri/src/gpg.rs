@@ -202,7 +202,11 @@ async fn run_gpg(
     input: Vec<u8>,
     timeout: Duration,
 ) -> Result<Output, GpgError> {
-    let mut child = Command::new(gpg)
+    let mut command = Command::new(gpg);
+    // CREATE_NO_WINDOW: no console flashes up each time a message is opened.
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
+    let mut child = command
         .args(["--batch", "--no-tty"])
         .args(args)
         .stdin(Stdio::piped())

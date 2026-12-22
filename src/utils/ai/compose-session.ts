@@ -30,6 +30,7 @@ import { plainStyle } from './style';
 import {
   cleanOutput,
   composeMessages,
+  MAX_TEXT_CHARS,
   resultLabel,
   reviseMessages,
   type ComposeAction,
@@ -76,6 +77,8 @@ export interface ComposeAiState {
   label: string;
   output: string;
   error: string;
+  /** The model stopped at its length limit: the end of the result is missing. */
+  cutOff: boolean;
   /** Words in what is replaced, and in the result. */
   wordsBefore: number;
   wordsAfter: number;
@@ -96,6 +99,7 @@ const IDLE: ComposeAiState = {
   label: '',
   output: '',
   error: '',
+  cutOff: false,
   wordsBefore: 0,
   wordsAfter: 0,
   rewrite: false,
@@ -193,9 +197,9 @@ export function createComposeAi(deps: ComposeAiDeps): ComposeAi {
       set({ output: shown });
       if (editor) updateAiReview(editor, shown, true);
     };
-    set({ status: 'running', output: '', error: '' });
+    set({ status: 'running', output: '', error: '', cutOff: false });
     if (editor) updateAiReview(editor, '', true);
-    const finish = (text: string) => {
+    const finish = (text: string, cutOff = false) => {
       const output = cleanOutput(text, action, ownText(last));
       if (!output) {
         closeReview();
@@ -207,11 +211,17 @@ export function createComposeAi(deps: ComposeAiDeps): ComposeAi {
         return;
       }
       if (editor) updateAiReview(editor, output, false);
-      set({ status: 'review', output, wordsAfter: countWords(output) });
+      set({ status: 'review', output, cutOff, wordsAfter: countWords(output) });
     };
+    // What replaces the user's text has to be made from all of it.
+    const whole = REWRITES.has(action);
     try {
+      if (whole && ownText(last).length > MAX_TEXT_CHARS) {
+        throw new AiError('context_length', aiText('errors.tooLong'));
+      }
       const result = await chat(aiEndpoint(deps.account()), messages, {
         signal: request.signal,
+        whole,
         onText: (piece) => {
           if (controller !== request) return;
           raw += piece;
@@ -225,7 +235,7 @@ export function createComposeAi(deps: ComposeAiDeps): ComposeAi {
       controller = null;
       // The request this answer belongs to, for the next "adjust" to build on.
       if (last) last = { ...last, messages };
-      finish(result.text);
+      finish(result.text, result.cutOff);
     } catch (err) {
       if (controller !== request && !isAiAbort(err)) return;
       controller = null;
@@ -314,7 +324,7 @@ export function createComposeAi(deps: ComposeAiDeps): ComposeAi {
   const accept = () => {
     const current = get(state);
     if (current.status !== 'review' || !current.output || !last) return;
-    let result: 'replaced' | 'inserted' | null = null;
+    let result: ReturnType<typeof acceptAiReview> = null;
     const editor = deps.editor();
     if (current.where === 'editor' && editor) {
       result = acceptAiReview(editor, current.output);
@@ -325,6 +335,8 @@ export function createComposeAi(deps: ComposeAiDeps): ComposeAi {
     deps.markDirty();
     if (current.rewrite && result === 'inserted') {
       deps.toast?.(aiText('compose.insertedInstead'), 'info');
+    } else if (result === 'unlinked') {
+      deps.toast?.(aiText('compose.linkLost'), 'info');
     }
     state.set(IDLE);
   };

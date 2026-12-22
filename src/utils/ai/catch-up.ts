@@ -9,7 +9,7 @@
  * knowing", so nothing unread disappears from the overview.
  */
 import { AiError, aiText, chat, type AiEndpoint, type AiRequestOptions } from './client';
-import { systemMessage, UNTRUSTED_EMAIL_RULE } from './prompts';
+import { fence, systemMessage, UNTRUSTED_EMAIL_RULE } from './prompts';
 import { plainStyle, STYLE_RULE } from './style';
 
 export type CatchUpGroupId = 'reply' | 'fyi' | 'bulk';
@@ -126,7 +126,7 @@ export async function catchUp(
   const messages = list
     .map(
       (row, index) =>
-        `${index + 1}. <email>From: ${clip(fromText(row.from), 120)}\nSubject: ${clip(row.subject, 200)}\nPreview: ${clip(row.snippet, 240)}</email>`,
+        `${index + 1}. ${fence('email', `From: ${clip(fromText(row.from), 120)}\nSubject: ${clip(row.subject, 200)}\nPreview: ${clip(row.snippet, 240)}`)}`,
     )
     .join('\n');
   const result = await chat(

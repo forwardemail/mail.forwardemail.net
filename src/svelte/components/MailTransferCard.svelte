@@ -12,6 +12,7 @@
   import { Button } from '$lib/components/ui/button';
   import { t } from '../../utils/i18n';
   import { downloadFile } from '../../utils/download';
+  import { isOnline } from '../../utils/network-status.js';
   import {
     exportMail,
     importMail,
@@ -40,7 +41,7 @@
   let exportAll = $state(true);
   let exportChosen = $state<string[]>([]);
   let exportFormat = $state<'mbox' | 'eml'>('mbox');
-  let deviceOnly = $state(typeof navigator !== 'undefined' && navigator.onLine === false);
+  let deviceOnly = $state(!isOnline());
   let importFolder = $state('');
   let files = $state<File[]>([]);
   let dragging = $state(false);
@@ -83,16 +84,20 @@
         onProgress: (p) => (progress = p),
       });
       problems = result.problems;
-      if (result.file) {
-        downloadFile(
+      const saved =
+        result.file &&
+        (await downloadFile(
           new Uint8Array(await result.file.arrayBuffer()),
           result.fileName,
           result.file.type,
-        );
-      }
+        ));
       summary = [
         result.cancelled ? $t('backup.cancelled') : '',
-        result.file ? $t('backup.exported', { count: result.imported }) : $t('backup.nothing'),
+        !result.file ? $t('backup.nothing') : '',
+        saved ? $t('backup.exported', { count: result.imported }) : '',
+        saved === false
+          ? $t('ui.messages.mailService.saveFailed', { filename: result.fileName })
+          : '',
         deviceOnly && result.skipped ? $t('backup.notOnDevice', { count: result.skipped }) : '',
         result.failed ? $t('backup.failedCount', { count: result.failed }) : '',
       ]
@@ -132,7 +137,8 @@
         .filter(Boolean)
         .join(' ');
       if (result.imported) onImported?.();
-      if (!result.failed) files = [];
+      // (kept after a cancel, to go on with: what came in is not saved twice)
+      if (!result.failed && !result.cancelled) files = [];
     } catch (err) {
       summary = (err as Error)?.message || String(err);
     } finally {
@@ -148,9 +154,12 @@
     problems = [];
   };
 
-  const downloadReport = () => {
+  const downloadReport = async () => {
     const text = problems.map((p) => `${p.source}\t${p.reason}`).join('\n');
-    downloadFile(text, 'import-report.txt', 'text/plain');
+    const filename = 'import-report.txt';
+    if ((await downloadFile(text, filename, 'text/plain')) === false) {
+      summary = $t('ui.messages.mailService.saveFailed', { filename });
+    }
   };
 </script>
 
@@ -275,7 +284,11 @@
         class="hidden"
         accept=".mbox,.mbx,.eml,.zip,.pst,.ost,.olm,application/mbox,message/rfc822,application/zip,application/vnd.ms-outlook"
         data-testid="import-files"
-        onchange={(e) => takeFiles((e.currentTarget as HTMLInputElement).files)}
+        onchange={(e) => {
+          takeFiles(e.currentTarget.files);
+          // (choosing the same file again is a change too)
+          e.currentTarget.value = '';
+        }}
       />
       {#if files.length}
         <span data-testid="import-chosen">

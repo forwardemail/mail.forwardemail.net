@@ -17,6 +17,7 @@ import {
 } from '../utils/sync-helpers.ts';
 import { normalizeSubject } from '../utils/threading.ts';
 import { splitSignedMime } from '../utils/pgp-signed-parts';
+import { isPgpEnvelopePart } from '../utils/attachment-flags';
 import {
   bufferToDataUrl,
   applyInlineAttachments,
@@ -29,6 +30,7 @@ import {
   hasServerLabels,
   hasFromValue,
   hasMeaningfulDraft,
+  hasReadableBody,
   buildDraftPayload,
   isPgpContent,
   isPgpLockedStatus,
@@ -42,6 +44,7 @@ import {
   honoredSinceModseq,
   metadataPassDone,
   type CachedBodyStatus,
+  isFolderToken,
 } from './sync-pure.ts';
 import { createCircuitBreaker, parseRetryAfterMs } from '../utils/circuit-breaker.js';
 import { assertAccountScoped } from '../utils/account-scope.ts';
@@ -212,6 +215,10 @@ let apiBase = '';
 const authHeaders = new Map<string, string>();
 
 let unlockedPgpKeys = [];
+// Fingerprints of the keys of the account on screen, locked ones included.
+// unlockedPgpKeys can also hold another account's, unlocked to read a message
+// of it in All inboxes.
+let ownPgpFingerprints = new Set<string>();
 // Bumped whenever the unlocked keys change. A PGP body cached still encrypted
 // (pgpLocked) is tried again once per key set: a pass that ran before the
 // keys were unlocked must not leave it encrypted for good, and one encrypted
@@ -576,8 +583,6 @@ async function runMetadataTask(task, postProgress) {
   const newUnreadIds: string[] = [];
 
   while (true) {
-    if (totalFetched >= maxMessages) break;
-
     // No after_uid: this pass also has to see flag changes on messages that
     // are already cached, not only messages newer than the last UID.
     const params = {
@@ -628,7 +633,9 @@ async function runMetadataTask(task, postProgress) {
 
     manifest = await updateManifest(account, folder, {
       lastUID,
-      lastModSeq,
+      // A folder token covers every change up to it, so it is saved only once
+      // the pass has read them all (below)
+      ...(passToken ? {} : { lastModSeq }),
       pagesFetched: (manifest?.pagesFetched || 0) + 1,
       messagesFetched: (manifest?.messagesFetched || 0) + writeResult.inserted,
       lastSyncAt: Date.now(),
@@ -647,9 +654,12 @@ async function runMetadataTask(task, postProgress) {
       target: maxMessages,
     });
 
+    const filtered = honoredSinceModseq(sinceModSeq, normalized);
+    const changesOnly = filtered && isFolderToken(sinceModSeq);
     if (
       metadataPassDone({
-        filtered: honoredSinceModseq(sinceModSeq, normalized),
+        filtered,
+        changesOnly,
         rows: rawList.length,
         limit,
         inserted: writeResult.inserted,
@@ -659,10 +669,13 @@ async function runMetadataTask(task, postProgress) {
       break;
     }
 
-    if (totalFetched >= maxMessages) break;
+    // Changes past the limit would never be asked for again; the engine has
+    // its own limit on how many it lists.
+    if (totalFetched >= maxMessages && !changesOnly) break;
     await new Promise((resolve) => setTimeout(resolve, 0));
     page += 1;
   }
+  if (passToken) manifest = await updateManifest(account, folder, { lastModSeq });
 
   // Opportunistic one-shot heal of rows previously stored with empty `from`.
   // Bounded per session per (account+folder) so we don't re-hit the server
@@ -1580,7 +1593,17 @@ async function fetchAndCacheBody(account, folder, msg, options = {}) {
   return fetchAndCacheBodyWithOptions(account, folder, msg, options);
 }
 
-async function extractNestedAttachments(att) {
+// postal-mime gives a part's content as an ArrayBuffer and no size
+const contentSize = (att) => att.size || (att.content?.byteLength ?? att.content?.length) || 0;
+
+// How many attached messages inside each other are unpacked, the server's limit
+// too. Each level parses and keeps the whole of what is left, so without one a
+// small message costs time and memory by the square of its depth. A message
+// further in is still listed, as an .eml, by the one it came in.
+const MAX_EMBEDDED_DEPTH = 8;
+
+async function extractNestedAttachments(att, depth = 0) {
+  if (depth >= MAX_EMBEDDED_DEPTH) return [];
   try {
     if (!att.content || (!att.content.byteLength && typeof att.content !== 'string')) return [];
     const nestedParser = new PostalMime();
@@ -1591,14 +1614,14 @@ async function extractNestedAttachments(att) {
     for (const child of nested.attachments || []) {
       if ((child.mimeType || '').toLowerCase() === 'message/rfc822' && child.content) {
         // Recurse into nested message/rfc822
-        const deeper = await extractNestedAttachments(child);
+        const deeper = await extractNestedAttachments(child, depth + 1);
         results.push(...deeper);
         const childSubject = '(attached email)';
         const childName = child.filename || `${childSubject}.eml`;
         results.push({
           name: childName,
           filename: childName,
-          size: child.size || child.content?.length || 0,
+          size: contentSize(child),
           contentId: child.contentId || undefined,
           disposition: 'attachment',
           href: bufferToDataUrl({
@@ -1611,7 +1634,7 @@ async function extractNestedAttachments(att) {
         results.push({
           name: child.filename || 'attachment',
           filename: child.filename || 'attachment',
-          size: child.size || child.content?.length || 0,
+          size: contentSize(child),
           contentId: child.contentId || undefined,
           disposition: (child.disposition || '').toLowerCase(),
           href: bufferToDataUrl({
@@ -1700,7 +1723,7 @@ async function parseRawMessage(raw, existingAttachments = []) {
         parentAttachments.push({
           name: emlName,
           filename: emlName,
-          size: att.size || att.content?.length || 0,
+          size: contentSize(att),
           contentId: att.contentId || undefined,
           disposition: 'attachment',
           href: bufferToDataUrl({
@@ -1730,7 +1753,7 @@ async function parseRawMessage(raw, existingAttachments = []) {
         parentAttachments.push({
           name: att.filename || 'attachment',
           filename: att.filename || 'attachment',
-          size: att.size || att.content?.length || 0,
+          size: contentSize(att),
           contentId: att.contentId || undefined,
           disposition: (att.disposition || '').toLowerCase(),
           href: bufferToDataUrl({
@@ -1765,33 +1788,31 @@ async function parseRawMessage(raw, existingAttachments = []) {
       const nested = await extractNestedAttachments(rfc);
       nestedAttachments.push(...nested);
     }
-    const attachments = [...parentAttachments, ...nestedAttachments];
+    // The PGP envelope and a detached signature are not files to list
+    const listed = (att) =>
+      !isPgpEnvelopePart(att) &&
+      !/^application\/pgp-signature/i.test(att.contentType || '') &&
+      (att.filename || att.name || '').toLowerCase() !== 'msg.asc';
 
-    // Merge with existing attachments and filter out PGP-related files
-    // PostalMime attachments come first so they win deduplication (they have data URL hrefs)
-    const merged = [...attachments, ...existingAttachments].filter((att) => {
-      const filename = (att.filename || att.name || '').toLowerCase();
-      const contentType = (att.contentType || '').toLowerCase();
-
-      // Filter out PGP-related attachments
-      if (/\.asc$/i.test(filename)) return false;
-      if (/^application\/pgp/i.test(contentType)) return false;
-      if (filename === 'encrypted.asc' || filename === 'msg.asc') return false;
-      if (/version\.txt/i.test(filename)) return false;
-      if (/(pgp|gpg)/i.test(filename)) return false;
-
-      return true;
-    });
-
-    // Deduplicate by CID or filename+size
-    const seen = new Set();
-    const deduped = merged.filter((att) => {
-      const cid = (att.contentId || '').replace(/^<|>$/g, '');
-      const key = cid ? `cid:${cid}` : `file:${att.filename || att.name || ''}:${att.size || 0}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    // Two parts of the message itself are never the same one, whatever their
+    // names. An attached email's files and the entries the caller had are left
+    // out when already listed, by CID or name. A file inside an attached email
+    // has to have the same size too: it can be another one of that name. The
+    // caller's are this message's own parts, and sizes there may be missing.
+    const deduped = parentAttachments.filter(listed);
+    const nameOf = (att) => att.filename || att.name || '';
+    const cidOf = (att) => (att.contentId || '').replace(/^<|>$/g, '');
+    const addUnlisted = (atts, same) => {
+      for (const att of atts.filter(listed)) {
+        const cid = cidOf(att);
+        const known = deduped.some((other) =>
+          cid ? cidOf(other) === cid : nameOf(other) === nameOf(att) && same(other, att),
+        );
+        if (!known) deduped.push(att);
+      }
+    };
+    addUnlisted(nestedAttachments, (other, att) => !cidOf(other) && other.size === att.size);
+    addUnlisted(existingAttachments, () => true);
 
     // Use HTML if available, otherwise wrap text in <pre>
     // Never fall back to raw MIME source — it contains headers that should not be displayed
@@ -1849,7 +1870,12 @@ async function fetchAndCacheBodyWithOptions(account, folder, msg, options = {}) 
   };
   // Set when this worker decrypted the body, so the reader can show the PGP
   // badge and a protected-headers subject straight away.
-  let pgpInfo: { encrypted: true; subject?: string } | null = null;
+  let pgpInfo: {
+    encrypted: true;
+    subject?: string;
+    signed: boolean;
+    signature: PgpSignatureCheck | null;
+  } | null = null;
   // pgpKeysVersion when it was decrypted. Keys removed since then took their
   // plaintext with them (invalidatePgpCachedBodies); it is not cached again.
   let decryptedWithKeys = -1;
@@ -1916,6 +1942,7 @@ async function fetchAndCacheBodyWithOptions(account, folder, msg, options = {}) 
       body,
       textContent,
       textPart,
+      attachmentsResolved: true,
       attachments: keptAttachments,
       meta: keptMeta,
       ...(pgpInfo ? { pgp: pgpInfo } : {}),
@@ -1957,13 +1984,14 @@ async function fetchAndCacheBodyWithOptions(account, folder, msg, options = {}) 
         }
         return;
       }
-      if (cached?.body && !isStalePgpBody) {
+      if (cached && hasReadableBody(cached) && !isStalePgpBody) {
         if (returnPayload) {
           return {
             id: apiId,
             folder: cached.folder || folder,
-            body: cached.body,
+            body: cached.body || '',
             textContent: cached.textContent || '',
+            attachmentsResolved: cached.attachmentsResolved === true,
             attachments: cached.attachments || [],
             meta: (cached as { meta?: Record<string, unknown> }).meta || null,
             ...((cached as { pgpDecrypted?: boolean }).pgpDecrypted ? { pgpDecrypted: true } : {}),
@@ -2011,8 +2039,10 @@ async function fetchAndCacheBodyWithOptions(account, folder, msg, options = {}) 
     if (raw) {
       const isPgp = isPgpContent(raw);
       if (isPgp) {
+        // Keys still loading raise the version when they arrive
+        await pgpKeysReady.catch(() => {});
         decryptedWithKeys = pgpKeysVersion;
-        const decrypted = await decryptPgp(raw);
+        const { text: decrypted, signed, signature } = await decryptPgp(raw);
         // Decrypted, but the plaintext may not be cached (no App Lock): cache
         // the ciphertext as if it had not decrypted, so later passes neither
         // download nor decrypt it again. The reader decrypts on open and keeps
@@ -2059,10 +2089,10 @@ async function fetchAndCacheBodyWithOptions(account, folder, msg, options = {}) 
           try {
             const changes: Record<string, unknown> = {
               pgpEncrypted: true,
-              pgpSigned: lastDecryptSigned,
-              pgpSignature: lastDecryptSignature,
+              pgpSigned: signed,
+              pgpSignature: signature,
             };
-            pgpInfo = { encrypted: true };
+            pgpInfo = { encrypted: true, signed, signature };
             if (typeof parsed.subject === 'string' && parsed.subject.trim()) {
               pgpInfo.subject = parsed.subject;
               if (parsed.subject !== msg?.subject && persistPgpPlaintext) {
@@ -2172,11 +2202,6 @@ function extractPgpArmor(raw) {
   }
   return raw;
 }
-
-let lastDecryptError = '';
-let lastDecryptSigned = false;
-// What checking the signatures found, for the last decrypt
-let lastDecryptSignature: PgpSignatureCheck | null = null;
 
 /**
  * The outcome of checking a decrypted message's signatures.
@@ -2312,19 +2337,25 @@ async function findPgpBlock(armored: string): Promise<{ block: string; error: st
   return { block: pgpBlock, error: '' };
 }
 
-async function decryptPgp(armored) {
-  lastDecryptError = '';
-  lastDecryptSigned = false;
-  lastDecryptSignature = null;
+interface DecryptedPgp {
+  /** The plaintext, '' when it could not be decrypted (`error` says why, if known). */
+  text: string;
+  signed: boolean;
+  /** What checking the signatures found */
+  signature: PgpSignatureCheck | null;
+  error: string;
+}
+
+// Several messages are decrypted at a time, so all that was found about one
+// is returned with its text and never kept in the module.
+async function decryptPgp(armored): Promise<DecryptedPgp> {
+  const failed = (error = '') => ({ text: '', signed: false, signature: null, error });
   await pgpKeysReady.catch(() => {});
-  if (!armored || !unlockedPgpKeys.length) return '';
+  if (!armored || !unlockedPgpKeys.length) return failed();
 
   try {
     const found = await findPgpBlock(armored);
-    if (!found.block) {
-      lastDecryptError = found.error;
-      return '';
-    }
+    if (!found.block) return failed(found.error);
     const pgpBlock = found.block;
 
     const message = await openpgp.readMessage({ armoredMessage: pgpBlock });
@@ -2339,14 +2370,18 @@ async function decryptPgp(armored) {
       verificationKeys: keys,
       format: 'binary',
     });
-    lastDecryptSigned = Array.isArray(signatures) && signatures.length > 0;
-    lastDecryptSignature = await checkSignatures(signatures, keys);
-    if (!data) return '';
-    return typeof data === 'string' ? data : new TextDecoder().decode(data);
+    const signature = await checkSignatures(signatures, keys);
+    if (!data) return failed();
+    return {
+      text: typeof data === 'string' ? data : new TextDecoder().decode(data),
+      signed: Array.isArray(signatures) && signatures.length > 0,
+      signature,
+      error: '',
+    };
   } catch (err) {
-    lastDecryptError = err?.message || String(err);
-    console.warn('[sync.worker] PGP decryption failed:', lastDecryptError);
-    return '';
+    const error = err?.message || String(err);
+    console.warn('[sync.worker] PGP decryption failed:', error);
+    return failed(error);
   }
 }
 
@@ -2389,9 +2424,9 @@ async function handleDecryptMessageTask(task) {
   }
 
   // Attempt decryption with all unlocked keys (openpgp.js tries each automatically)
-  const decrypted = await decryptPgp(raw);
+  const { text: decrypted, signed, signature, error } = await decryptPgp(raw);
   if (!decrypted) {
-    const detail = lastDecryptError ? ` (${lastDecryptError})` : '';
+    const detail = error ? ` (${error})` : '';
     return {
       success: false,
       reason: 'decrypt_failed',
@@ -2400,7 +2435,7 @@ async function handleDecryptMessageTask(task) {
     };
   }
 
-  return buildDecryptedResult(decrypted, lastDecryptSigned, lastDecryptSignature);
+  return buildDecryptedResult(decrypted, signed, signature);
 }
 
 /**
@@ -2478,10 +2513,11 @@ async function handleParseDecryptedTask(task) {
  * Runs here rather than on the main thread for the same reason decryption
  * does: openpgp is large and the key material already lives in this worker.
  * Signing is opportunistic — if a private key is unlocked the message is
- * signed too, but a locked key must never block sending an encrypted message.
+ * signed too, but a locked or expired key must never block sending an encrypted
+ * message.
  */
 async function handleEncryptMessageTask(task) {
-  const { plaintext, recipientKeys = [], sign = true } = task;
+  const { plaintext, recipientKeys = [], sign = true, from } = task;
 
   if (!plaintext || typeof plaintext !== 'string') {
     return { success: false, reason: 'invalid_input', message: 'Nothing to encrypt' };
@@ -2504,17 +2540,19 @@ async function handleEncryptMessageTask(task) {
   }
 
   try {
+    if (sign) await pgpKeysReady.catch(() => {});
+    const signingKey = sign ? await signingKeyFor(from) : null;
     const message = await openpgp.createMessage({ text: plaintext });
     const armored = await openpgp.encrypt({
       message,
       encryptionKeys: publicKeys,
-      ...(sign && unlockedPgpKeys.length ? { signingKeys: unlockedPgpKeys } : {}),
+      ...(signingKey ? { signingKeys: signingKey } : {}),
       format: 'armored',
     });
     return {
       success: true,
       armored,
-      signed: Boolean(sign && unlockedPgpKeys.length),
+      signed: Boolean(signingKey),
       recipientCount: publicKeys.length,
     };
   } catch (err) {
@@ -2527,18 +2565,38 @@ async function handleEncryptMessageTask(task) {
 }
 
 /**
- * The unlocked key to sign as `from`: the one with that address among its
- * user ids, else the first. Several accounts' keys can be loaded at once.
+ * The unlocked keys to sign as `from` with, best first: those with that
+ * address among their user ids, then the others of the account on screen.
+ * Another account's key is not one of them: its signature would tell the
+ * recipient that both accounts are the same person's.
  */
-function signingKeyFor(from) {
+function signingCandidates(from) {
   const address = String(from || '')
     .trim()
     .toLowerCase();
-  if (address) {
-    const match = unlockedPgpKeys.find((key) => keyAddresses(key).includes(address));
-    if (match) return match;
+  const isMatch = (key) => Boolean(address) && keyAddresses(key).includes(address);
+  return [
+    ...unlockedPgpKeys.filter(isMatch),
+    ...unlockedPgpKeys.filter(
+      (key) => !isMatch(key) && ownPgpFingerprints.has(key.getFingerprint()),
+    ),
+  ];
+}
+
+/**
+ * The first of them that can sign: expired or revoked keys stay loaded to
+ * read old mail and cannot.
+ */
+async function signingKeyFor(from) {
+  for (const key of signingCandidates(from)) {
+    try {
+      await key.getSigningKey();
+      return key;
+    } catch {
+      // cannot sign: try the next one
+    }
   }
-  return unlockedPgpKeys[0] || null;
+  return null;
 }
 
 /**
@@ -2555,7 +2613,8 @@ async function handleSignMessageTask(task) {
     return { success: false, reason: 'invalid_input', message: 'Nothing to sign' };
   }
   await pgpKeysReady.catch(() => {});
-  const signingKey = signingKeyFor(from);
+  // With no usable key the first one is tried, for openpgp's reason (expired).
+  const signingKey = (await signingKeyFor(from)) || signingCandidates(from)[0];
   if (!signingKey) {
     return {
       success: false,
@@ -2595,7 +2654,7 @@ async function handleSignMessageTask(task) {
  * the signed part has to come from it byte for byte.
  */
 async function handleVerifySignedTask(task: { raw?: string }) {
-  const parts = splitSignedMime(task?.raw ?? '');
+  const parts = await splitSignedMime(task?.raw ?? '');
   if (!parts) return { success: false, reason: 'not_signed' };
   await pgpKeysReady.catch(() => {});
   try {
@@ -3095,6 +3154,7 @@ async function updatePgpKeys(keys = [], passphrases = {}, contactKeys = []) {
   pgpPassphrases = passphrases || {};
   const previous: Array<{ getFingerprint: () => string }> = unlockedPgpKeys;
   const unlocked = [];
+  const own = new Set<string>();
   for (const key of keys) {
     if (!key?.value) continue;
 
@@ -3108,6 +3168,7 @@ async function updatePgpKeys(keys = [], passphrases = {}, contactKeys = []) {
       }
       continue;
     }
+    own.add(privateKey.getFingerprint());
 
     if (!privateKey.isDecrypted()) {
       const passphrase = pgpPassphrases[key.name];
@@ -3135,6 +3196,7 @@ async function updatePgpKeys(keys = [], passphrases = {}, contactKeys = []) {
     }
   }
   unlockedPgpKeys = unlocked;
+  ownPgpFingerprints = own;
   pgpKeysVersion += 1;
 }
 

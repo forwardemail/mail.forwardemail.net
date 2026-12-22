@@ -18,7 +18,7 @@
     tasksState,
   } from '../../../stores/tasksStore';
   import { bucketOf, dayOf, dueLabel, parseQuickTask } from '../../../utils/tasks/task-dates';
-  import type { TaskItem } from '../../../utils/tasks/task-model';
+  import { taskKey, type TaskItem } from '../../../utils/tasks/task-model';
   import {
     countViews,
     groupTasks,
@@ -49,7 +49,7 @@
   let view = $state<SmartView>('today');
   let listFilter = $state('');
   let quick = $state('');
-  let selectedId = $state('');
+  let selectedKey = $state('');
   let now = $state(new Date());
 
   const clock = setInterval(() => {
@@ -76,7 +76,7 @@
     const account = $currentAccount;
     if (account === lastAccount) return;
     lastAccount = account;
-    selectedId = '';
+    selectedKey = '';
     listFilter = '';
   });
 
@@ -92,7 +92,9 @@
       now,
     ),
   );
-  const selected = $derived($tasksState.tasks.find((task) => task.id === selectedId) || null);
+  const selected = $derived(
+    $tasksState.tasks.find((task) => taskKey(task) === selectedKey) || null,
+  );
   const parsed = $derived(parseQuickTask(quick, now));
 
   // "Today", "Tomorrow" and "Yesterday" in a due label, in the chosen language.
@@ -156,7 +158,7 @@
 
   async function toggle(task: TaskItem) {
     try {
-      await setTaskDone(task.id, !task.done);
+      await setTaskDone(task.id, !task.done, task.calendarId);
     } catch (err) {
       report(err);
     }
@@ -164,9 +166,11 @@
 
   // The sheet closes with Escape and with the system back gesture's key.
   const onKey = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && selectedId) {
+    if (event.key === 'Escape' && selectedKey && !event.defaultPrevented) {
       event.stopPropagation();
-      selectedId = '';
+      // The title and notes are saved as their field loses focus.
+      (document.activeElement as HTMLElement | null)?.blur();
+      selectedKey = '';
     }
   };
 </script>
@@ -240,7 +244,7 @@
             {$t(`ui.tasksPage.groups.${group.key}`)}
           </h3>
           <ul>
-            {#each group.tasks as task (task.id)}
+            {#each group.tasks as task (taskKey(task))}
               {@const list = listById.get(task.calendarId)}
               <li
                 class="fe-task-row-touch flex min-h-14 items-center gap-3 border-b border-border"
@@ -270,7 +274,7 @@
                 <button
                   type="button"
                   class="flex min-w-0 flex-1 flex-col items-start gap-0.5 py-2 text-left"
-                  onclick={() => (selectedId = task.id)}
+                  onclick={() => (selectedKey = taskKey(task))}
                 >
                   <span class="w-full truncate text-base" data-testid="task-title">
                     {task.title}
@@ -366,7 +370,7 @@
   <div
     class="fixed inset-0 z-[70] bg-black/40"
     role="presentation"
-    onclick={() => (selectedId = '')}
+    onclick={() => (selectedKey = '')}
   ></div>
   <div
     class="fe-task-sheet fixed inset-x-0 bottom-0 z-[71] max-h-[88dvh] overflow-y-auto rounded-t-2xl border-t border-border bg-background px-4 pt-2"
@@ -382,8 +386,10 @@
       layout="sheet"
       {navigate}
       {toasts}
-      onClose={() => (selectedId = '')}
-      onMoved={(id) => (selectedId = id)}
+      onClose={() => (selectedKey = '')}
+      onMoved={(from, to) => {
+        if (selectedKey === from) selectedKey = to;
+      }}
     />
   </div>
 {/if}

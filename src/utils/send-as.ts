@@ -1,3 +1,4 @@
+import { isActiveAccount } from './account-scope';
 import { normalizeEmail } from './address';
 import { getAuthHeaderForAccount } from './auth';
 import { buildCatchallAuthHeader } from './catchall-credentials';
@@ -97,6 +98,23 @@ export const resolveSenderAuth = (
 /** Request options for a resolved sender ({} for the active session). */
 export const senderRequestOptions = (sender: SenderAuth): { authHeader?: string } =>
   sender.kind === 'active' ? {} : { authHeader: sender.authHeader };
+
+/**
+ * Request options for something of `account`'s, read as the request is made.
+ * Without credentials of its own a request uses those of the account on
+ * screen, which may be another one by the time a send has been waited for.
+ */
+export const accountRequestOptions = (
+  account: string | null | undefined,
+  options: { authHeader?: string } = {},
+): { authHeader?: string } => {
+  if (options.authHeader || isActiveAccount(account, { treatUnknownAsActive: true })) {
+    return options;
+  }
+  const authHeader = getAuthHeaderForAccount(account);
+  if (!authHeader) throw new Error(missingSenderMessage(String(account)));
+  return { ...options, authHeader };
+};
 
 /** Why a send from `address` can't authenticate, for the composer and outbox. */
 export const missingSenderMessage = (address: string): string =>

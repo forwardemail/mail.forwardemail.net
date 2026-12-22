@@ -11,6 +11,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { JSDOM } from 'jsdom';
+import { i18n } from '../../src/utils/i18n';
+import { processQuotedContent } from '../../src/utils/quote-collapse.js';
+import de from '../../src/locales/de.json';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let runtimeSource;
@@ -120,5 +123,53 @@ describe('email iframe link hover relay', () => {
       { url: 'https://example.com/', isMailto: false, text: 'x'.repeat(200) },
       { url: 'https://example.com/i', isMailto: false, text: '' },
     ]);
+  });
+
+  it('reports and intercepts the links of an image map', () => {
+    const { window, posted, hovers } = boot(
+      '<img usemap="#m"><map name="m"><area id="l" href="https://shop.example/x"></map>',
+    );
+    const area = window.document.getElementById('l');
+    mouse(window, 'mouseover', area);
+    expect(hovers()).toEqual([
+      { type: 'link-hover', payload: { url: 'https://shop.example/x', text: '' } },
+    ]);
+
+    const click = new window.MouseEvent('click', { bubbles: true, cancelable: true });
+    area.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(posted.filter((m) => m.type === 'link')).toEqual([
+      { type: 'link', payload: { url: 'https://shop.example/x', isMailto: false, text: '' } },
+    ]);
+  });
+});
+
+describe('email iframe quote toggle', () => {
+  afterEach(() => i18n.setLocale('en'));
+
+  const labels = (html) => {
+    const { window } = boot(html);
+    const toggle = window.document.querySelector('.fe-quote-toggle');
+    const label = toggle.querySelector('.fe-quote-label');
+    const seen = [label.textContent];
+    for (let i = 0; i < 2; i++) {
+      mouse(window, 'click', toggle);
+      seen.push(label.textContent);
+    }
+    return seen;
+  };
+  const quoted = '<p>Hi</p><blockquote type="cite">Before</blockquote>';
+
+  it('keeps the interface language when clicked', async () => {
+    await i18n.setLocale('de');
+    const show = de.ui.utils.quoteCollapse.show;
+    const hide = de.ui.utils.quoteCollapse.hide;
+    expect(show).not.toBe('Show quoted text');
+    expect(labels(processQuotedContent(quoted))).toEqual([show, hide, show]);
+  });
+
+  it('falls back to English for a body cached without the labels', () => {
+    const html = processQuotedContent(quoted).replace(/ data-(?:show|hide)="[^"]*"/g, '');
+    expect(labels(html)).toEqual(['Show quoted text', 'Hide quoted text', 'Show quoted text']);
   });
 });

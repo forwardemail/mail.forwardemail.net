@@ -22,7 +22,8 @@ use super::error::MailError;
 use super::net;
 use super::scram::{self, Scram};
 
-type Inner = async_imap::Session<TlsStream<TcpStream>>;
+type Stream = net::Shallow<TlsStream<TcpStream>>;
+type Inner = async_imap::Session<Stream>;
 
 /// A signed-in connection, and what it already knows about the server.
 ///
@@ -81,7 +82,12 @@ impl std::ops::DerefMut for Session {
 impl Session {
     /// See `broken`.
     pub(super) fn is_broken(&self) -> bool {
-        self.broken
+        self.broken || self.nested_too_deeply()
+    }
+
+    /// The connection was given up over an answer too deep to parse.
+    pub(super) fn nested_too_deeply(&self) -> bool {
+        self.inner.get_ref().too_deep()
     }
 
     /// The outcome of a step taken after the command's own work is done,
@@ -279,13 +285,13 @@ pub async fn login(settings: &ImapSettings) -> Result<Session, MailError> {
                 settings.trusted_cert.as_deref(),
             )
             .await?;
-            let mut client = async_imap::Client::new(tls);
+            let mut client = async_imap::Client::new(net::Shallow::new(tls));
             read_greeting(&mut client).await?;
             client
         }
         Security::Starttls => {
             let tcp = net::connect_plain(host, settings.port, settings.allow_local).await?;
-            let mut plain = async_imap::Client::new(tcp);
+            let mut plain = async_imap::Client::new(net::Shallow::new(tcp));
             read_greeting(&mut plain).await?;
             timed(
                 LOGIN_TIMEOUT,
@@ -299,9 +305,9 @@ pub async fn login(settings: &ImapSettings) -> Result<Session, MailError> {
                     format!("The server did not accept STARTTLS: {}", e.message),
                 )
             })?;
-            let tls =
-                net::upgrade(host, plain.into_inner(), settings.trusted_cert.as_deref()).await?;
-            async_imap::Client::new(tls)
+            let tcp = plain.into_inner().into_inner();
+            let tls = net::upgrade(host, tcp, settings.trusted_cert.as_deref()).await?;
+            async_imap::Client::new(net::Shallow::new(tls))
         }
     };
     sign_in(
@@ -353,9 +359,7 @@ impl async_imap::Authenticator for ScramTurns {
 }
 
 /// What the server lists before sign-in, sign-in methods as "AUTH=NAME".
-async fn offered(
-    client: &mut async_imap::Client<TlsStream<TcpStream>>,
-) -> Result<HashSet<String>, MailError> {
+async fn offered(client: &mut async_imap::Client<Stream>) -> Result<HashSet<String>, MailError> {
     // Before sign-in the library only runs a command to its end, handing
     // the lines of the answer to a channel on the way.
     let (lines, answer) = async_channel::unbounded();
@@ -427,7 +431,7 @@ fn password_sign_in(
 
 /// Send the user name and password on a connection that is already secure.
 pub(super) async fn sign_in(
-    mut client: async_imap::Client<TlsStream<TcpStream>>,
+    mut client: async_imap::Client<Stream>,
     username: &str,
     password: &str,
     auth: Auth,
@@ -489,7 +493,10 @@ pub(super) async fn sign_in(
         }
         Ok(Err((err, _client))) => Err(match err {
             async_imap::error::Error::No(text) | async_imap::error::Error::Bad(text) => {
-                MailError::new(login_refusal_kind(&text), text)
+                MailError::new(
+                    login_refusal_kind(&text),
+                    super::error::refusal(&text).message,
+                )
             }
             other => other.into(),
         }),

@@ -25,8 +25,8 @@ import { db } from './db';
 import { i18n } from './i18n';
 import { Remote } from './remote.js';
 import { getAuthHeaderForAccount } from './auth';
+import { isOnline, onlineStatus } from './network-status.js';
 import {
-  ArchiveError,
   Spool,
   bytesToBinary,
   mboxEntry,
@@ -88,8 +88,11 @@ export function resolveFolder(name: string, folders: ServerFolder[]): string {
   const lower = wanted.toLowerCase();
   const exact = folders.find((f) => f.path.toLowerCase() === lower);
   if (exact) return exact.path;
+  // "[Gmail]/Sent Mail" and "INBOX/Sent" are special folders; "Work/Archive" is
+  // the user's own.
+  const known = lower.replace(/^(\[(gmail|google mail)\]|inbox)\//, '');
   for (const [special, names] of Object.entries(SPECIAL_NAMES)) {
-    if (names.includes(lower) || names.includes(lower.split('/').pop() || '')) {
+    if (names.includes(known)) {
       const found = folders.find((f) => f.special === special);
       if (found) return found.path;
       if (special === 'inbox') return 'INBOX';
@@ -114,16 +117,16 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     });
   });
 
-const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
-
 const waitForNetwork = (signal?: AbortSignal) =>
   new Promise<void>((resolve) => {
-    if (!offline()) return resolve();
+    if (isOnline() || signal?.aborted) return resolve();
     const done = () => {
-      window.removeEventListener('online', done);
+      stop();
       resolve();
     };
-    window.addEventListener('online', done);
+    const stop = onlineStatus.subscribe((online) => {
+      if (online) done();
+    });
     signal?.addEventListener('abort', done);
   });
 
@@ -165,7 +168,7 @@ export async function withRetries<T>(
 ): Promise<T> {
   let wait = 1000;
   for (let attempt = 1; ; attempt++) {
-    if (offline()) {
+    if (!isOnline()) {
       onWaiting?.(true);
       await waitForNetwork(signal);
       onWaiting?.(false);
@@ -174,8 +177,18 @@ export async function withRetries<T>(
     try {
       return await work();
     } catch (err) {
-      if (attempt >= tries || !isRetryable(err) || signal?.aborted) throw err;
+      // The browser's "offline" can be wrong, so it does not hold the work
+      // back; with no answer from the server either, it is right, and the
+      // tries are not used up while the connection is away.
+      const unreachable =
+        typeof navigator !== 'undefined' && navigator.onLine === false && !statusOf(err);
+      if ((attempt >= tries && !unreachable) || !isRetryable(err) || signal?.aborted) throw err;
+      if (unreachable) {
+        attempt -= 1;
+        onWaiting?.(true);
+      }
       await sleep(wait, signal);
+      if (unreachable) onWaiting?.(false);
       wait = Math.min(wait * 2, 30_000);
     }
   }
@@ -272,12 +285,17 @@ export async function importMail(options: ImportOptions): Promise<TransferResult
         ) => Promise<unknown>;
         hasMessageId?: (f: string, id: string) => Promise<boolean>;
       };
-      if (message.messageId && target.hasMessageId) {
-        const there = await retry(() => target.hasMessageId!(folder, message.messageId!));
-        if (there) return false;
-      }
-      await retry(() => target.appendMessage(folder, message.raw, flags, message.received));
-      return true;
+      // Looked for before each try: when the answer to a save is lost, the
+      // server may have the message, and it is then counted, not saved again.
+      let sent = false;
+      return retry(async () => {
+        if (message.messageId && (await target.hasMessageId?.(folder, message.messageId))) {
+          return sent;
+        }
+        sent = true;
+        await target.appendMessage(folder, message.raw, flags, message.received);
+        return true;
+      });
     }
     // The server answers `existing` for a message the folder already holds.
     const answer = (await retry(() =>
@@ -306,59 +324,49 @@ export async function importMail(options: ImportOptions): Promise<TransferResult
     return !answer?.existing;
   };
 
-  try {
-    for await (const message of readArchives(files)) {
-      if (signal?.aborted) {
+  for await (const message of readArchives(files)) {
+    if (signal?.aborted) {
+      result.cancelled = true;
+      break;
+    }
+    result.current = message.source;
+    result.done += 1;
+    const key = message.messageId
+      ? `id:${message.messageId}`
+      : `raw:${message.raw.length}:${bytesToBinary(message.raw.subarray(0, 2048))}`;
+    try {
+      if (message.problem) throw new Error(message.problem);
+      if (message.notMail || (message.deleted && !options.includeDeleted)) {
+        result.skipped += 1;
+        continue;
+      }
+      if (message.raw.length > maxBytes) {
+        throw new Error(
+          i18n.t('ui.messages.mailTransfer.tooLarge', {
+            size: Math.round(message.raw.length / 1048576),
+          }),
+        );
+      }
+      const folder = options.folder || resolveFolder(message.folder || fallback, folders);
+      if (seen.has(`${folder}\n${key}`)) {
+        result.skipped += 1;
+        continue;
+      }
+      await ensureFolder(folder);
+      const saved = await save(message, folder);
+      seen.add(`${folder}\n${key}`);
+      if (saved) result.imported += 1;
+      else result.skipped += 1;
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') {
         result.cancelled = true;
         break;
       }
-      result.current = message.source;
-      result.done += 1;
-      const key = message.messageId
-        ? `id:${message.messageId}`
-        : `raw:${message.raw.length}:${bytesToBinary(message.raw.subarray(0, 2048))}`;
-      try {
-        if (message.problem) throw new Error(message.problem);
-        if (message.notMail || (message.deleted && !options.includeDeleted)) {
-          result.skipped += 1;
-          continue;
-        }
-        if (message.raw.length > maxBytes) {
-          throw new Error(
-            i18n.t('ui.messages.mailTransfer.tooLarge', {
-              size: Math.round(message.raw.length / 1048576),
-            }),
-          );
-        }
-        const folder = options.folder || resolveFolder(message.folder || fallback, folders);
-        if (seen.has(`${folder}\n${key}`)) {
-          result.skipped += 1;
-          continue;
-        }
-        await ensureFolder(folder);
-        const saved = await save(message, folder);
-        seen.add(`${folder}\n${key}`);
-        if (saved) result.imported += 1;
-        else result.skipped += 1;
-      } catch (err) {
-        if ((err as Error)?.name === 'AbortError') {
-          result.cancelled = true;
-          break;
-        }
-        result.failed += 1;
-        result.problems.push({ source: message.source, reason: reasonOf(err) });
-      } finally {
-        report();
-      }
-    }
-  } catch (err) {
-    if (err instanceof ArchiveError) {
-      result.problems.push({
-        source: result.current || i18n.t('ui.messages.mailTransfer.file'),
-        reason: err.message,
-      });
       result.failed += 1;
-    } else throw err;
+      result.problems.push({ source: message.source, reason: reasonOf(err) });
+    } finally {
+      report();
+    }
   }
   result.current = '';
   report();

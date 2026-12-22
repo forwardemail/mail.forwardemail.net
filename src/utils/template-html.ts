@@ -1,5 +1,5 @@
 /** The parts of templates (templates.ts) that read or clean their HTML. */
-import { htmlToPlainText, sanitizeHtml } from './sanitize.js';
+import { htmlToPlainText, sanitizeQuotedHtml } from './sanitize.js';
 import {
   escapeHtml,
   FILE_KIND,
@@ -11,22 +11,29 @@ import {
 
 /**
  * HTML that may be kept as a template. A template can come from a file or
- * another device, so it is sanitized like any HTML the app did not write.
+ * another device, and its preview is part of the app's own page, so it is
+ * sanitized like a quoted message: no style sheet, nothing that loads.
  * Pictures are left out: in a message they are whole files, far too big for
- * the storage templates live in.
+ * the storage templates live in. Quotes become plain paragraphs: in a message
+ * the user's own text ends at the first one, and its blanks with it.
+ *
+ * The sanitizer has the last word: text edits on its result could turn part of
+ * an attribute into markup.
  */
 export function cleanTemplateHtml(html: unknown): string {
   if (typeof html !== 'string' || !html.trim()) return '';
-  const safe =
-    sanitizeHtml(html, { blockRemoteImages: false, blockTrackingPixels: false })?.html || '';
-  return (
-    safe
-      .replace(/<img\b[^>]*>/gi, '')
-      // (the line break a reply keeps at the end of its lines)
-      .replace(/([^>])<br[^>]*><\/p>/gi, '$1</p>')
-      .replace(/\sdata-raw-(?:html|variant)=("[^"]*"|'[^']*'|[^\s>]*)/gi, '')
-      .trim()
-  );
+  const { body } = new DOMParser().parseFromString(html, 'text/html');
+  body.querySelectorAll('img').forEach((el) => el.remove());
+  body.querySelectorAll('blockquote').forEach((el) => el.replaceWith(...el.childNodes));
+  // (the line break a reply keeps at the end of its lines)
+  body.querySelectorAll('p > br:last-child').forEach((el) => {
+    if (!el.nextSibling && el.previousSibling?.nodeType === Node.TEXT_NODE) el.remove();
+  });
+  body.querySelectorAll('[data-raw-html], [data-raw-variant]').forEach((el) => {
+    el.removeAttribute('data-raw-html');
+    el.removeAttribute('data-raw-variant');
+  });
+  return sanitizeQuotedHtml(body.innerHTML).trim();
 }
 
 /** Matches for what was typed, the shortcut first, then the name, then the text. */

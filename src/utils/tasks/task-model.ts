@@ -17,9 +17,15 @@
  * this page does not show (subtasks, categories, other apps' properties,
  * repeat rules) is kept.
  */
-import ICAL from 'ical.js';
+import ICAL from '../ical';
 import { mergeEditedIcal } from '../ical-merge';
-import { buildVTimezone, detectDeviceTimezone, zonedWallClockToUTC } from '../ical-datetime';
+import {
+  buildVTimezone,
+  detectDeviceTimezone,
+  ianaZone,
+  tzidParam,
+  zonedWallClockToUTC,
+} from '../ical-datetime';
 
 export type TaskPriority = 'high' | 'medium' | 'low' | 'none';
 
@@ -120,6 +126,18 @@ function reminderOf(todo: ICAL.Component): number {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object';
 
+/**
+ * What `read` returns, or `fallback` when it throws. Another app may store a
+ * value ical.js cannot read; the task then goes without that value.
+ */
+function attempt<T>(read: () => T, fallback: T): T {
+  try {
+    return read();
+  } catch {
+    return fallback;
+  }
+}
+
 /** The record's iCalendar text, wherever the server put it. */
 export const icalOfRecord = (record: Record<string, unknown>): string => {
   const raw = isRecord(record.raw) ? record.raw : null;
@@ -134,6 +152,10 @@ export function isTaskRecord(record: unknown): boolean {
   return /BEGIN:VTODO/i.test(icalOfRecord(record)) && !/BEGIN:VEVENT/i.test(icalOfRecord(record));
 }
 
+/** What tells tasks apart: two calendars can hold the same task id. */
+export const taskKey = (task: { id: string; calendarId: string }): string =>
+  `${task.calendarId}:${task.id}`;
+
 /** A task from what the calendar backend returns, or null when it is not one. */
 export function taskFromRecord(record: unknown, calendarId = ''): TaskItem | null {
   if (!isTaskRecord(record)) return null;
@@ -144,6 +166,7 @@ export function taskFromRecord(record: unknown, calendarId = ''): TaskItem | nul
     if (!id) return null;
     const dueRaw = str(r.due || r.end_date || r.end || r.dtend || r.start_date || r.start);
     const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(dueRaw);
+    const due = dateOnly ? dueRaw : attempt(() => new Date(dueRaw).toISOString(), null);
     const status = str(r.status || r.task_status).toUpperCase();
     return {
       id,
@@ -151,8 +174,8 @@ export function taskFromRecord(record: unknown, calendarId = ''): TaskItem | nul
       calendarId: str(r.calendar_id || r.calendarId || calendarId),
       title: str(r.summary || r.title) || 'Untitled task',
       notes: str(r.description),
-      due: dueRaw ? (dateOnly ? dueRaw : new Date(dueRaw).toISOString()) : null,
-      dueHasTime: Boolean(dueRaw) && !dateOnly,
+      due,
+      dueHasTime: Boolean(due) && !dateOnly,
       done: status === 'COMPLETED',
       completedAt: str(r.completed || r.completed_at) || null,
       priority: priorityFromIcal(r.priority),
@@ -177,17 +200,29 @@ export function taskFromRecord(record: unknown, calendarId = ''): TaskItem | nul
   if (!todo) return fromRecord();
 
   // (ical.js keeps property names in lower case)
-  const text = (name: string) => str(todo!.getFirstPropertyValue(name.toLowerCase())).trim();
-  const { due, hasTime } = timeToDue(
-    todo.getFirstProperty('due') || todo.getFirstProperty('dtstart'),
+  const main = todo;
+  const text = (name: string) =>
+    attempt(() => str(main.getFirstPropertyValue(name.toLowerCase())).trim(), '');
+  const instant = (name: string) =>
+    attempt(
+      () =>
+        (main.getFirstPropertyValue(name) as ICAL.Time | null)?.toJSDate().toISOString() ?? null,
+      null,
+    );
+  const { due, hasTime } = attempt(
+    () => timeToDue(main.getFirstProperty('due') || main.getFirstProperty('dtstart')),
+    { due: null, hasTime: false },
   );
   // ical.js leaves the text of an X- property escaped.
   const xText = (name: string) =>
     text(name).replace(/\\([nN]|[\\,;])/g, (_, c: string) => (c === 'n' || c === 'N' ? '\n' : c));
   const status = text('status').toUpperCase();
-  const completed = todo.getFirstPropertyValue('completed') as ICAL.Time | null;
   const url = text('url');
-  const mid = /^mid:/i.test(url) ? bareMessageId(decodeURIComponent(url.slice(4))) : '';
+  // (a link with a bare percent sign is not encoded: it is read as it is)
+  const link = url.slice(4);
+  const mid = /^mid:/i.test(url)
+    ? bareMessageId(attempt(() => decodeURIComponent(link), link))
+    : '';
   const email: TaskEmailLink | null =
     mid || text(X_EMAIL.id)
       ? {
@@ -198,7 +233,6 @@ export function taskFromRecord(record: unknown, calendarId = ''): TaskItem | nul
           from: xText(X_EMAIL.from),
         }
       : null;
-  const created = todo.getFirstPropertyValue('created') as ICAL.Time | null;
   return {
     id: id || text('uid'),
     uid: text('uid') || id,
@@ -208,13 +242,13 @@ export function taskFromRecord(record: unknown, calendarId = ''): TaskItem | nul
     due,
     dueHasTime: hasTime,
     done: status === 'COMPLETED',
-    completedAt: completed ? completed.toJSDate().toISOString() : null,
-    priority: priorityFromIcal(todo.getFirstPropertyValue('priority')),
-    reminder: reminderOf(todo),
+    completedAt: instant('completed'),
+    priority: priorityFromIcal(text('priority')),
+    reminder: attempt(() => reminderOf(main), 0),
     recurring: todo.hasProperty('rrule'),
     email,
     url: mid ? '' : url,
-    created: created ? created.toJSDate().toISOString() : null,
+    created: instant('created'),
     ical,
   };
 }
@@ -242,7 +276,7 @@ const utcStamp = (date: Date) => date.toISOString().replace(/[-:]/g, '').split('
 /** The wall clock of an instant in a zone, as an iCalendar local date-time. */
 function wallClock(instant: Date, tzid: string): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tzid,
+    timeZone: ianaZone(tzid),
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -290,7 +324,9 @@ export function buildTaskIcal(
     } else {
       const instant = new Date(fields.due);
       lines.push(
-        zoneLines.length ? `DUE;TZID=${tz}:${wallClock(instant, tz)}` : `DUE:${utcStamp(instant)}`,
+        zoneLines.length
+          ? `DUE${tzidParam(tz)}:${wallClock(instant, tz)}`
+          : `DUE:${utcStamp(instant)}`,
       );
     }
   }

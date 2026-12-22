@@ -22,7 +22,7 @@ import {
   serializeLocalValue,
 } from '../../stores/settingsRegistry';
 import { BUNDLE_VERSION, DEFAULT_TTL_SECONDS, DeviceSyncError } from './seal';
-import { mergeTemplates, normalizeTemplates, TEMPLATES_KEY } from '../templates';
+import { mergeTemplates, normalizeTemplates, templatesFor, TEMPLATES_KEY } from '../templates';
 import type {
   DeviceSyncAccount,
   DeviceSyncBundle,
@@ -109,6 +109,20 @@ const storedAccount = (account: string): StoredAccount | undefined =>
 const usesProviderSignIn = (stored?: StoredAccount): boolean =>
   stored?.kind === 'imap' && Boolean(stored.oauth || stored.imap?.auth === 'xoauth2');
 
+/**
+ * The other servers of an IMAP account that can go to another device. One
+ * signed in to with a provider's token (Google's calendar) stays behind: the
+ * token is never sent, and without it the server cannot be opened.
+ */
+const portableServers = (from: StoredAccount | DeviceSyncAccount) => {
+  const out: Partial<Record<'smtp' | 'caldav' | 'carddav' | 'dav', unknown>> = {};
+  for (const field of ['smtp', 'caldav', 'carddav', 'dav'] as const) {
+    const server = from[field] as { auth?: unknown } | null | undefined;
+    if (server && typeof server === 'object' && server.auth !== 'bearer') out[field] = server;
+  }
+  return out;
+};
+
 const readAccount = (account: string): DeviceSyncAccount | null => {
   const stored = storedAccount(account);
 
@@ -118,11 +132,7 @@ const readAccount = (account: string): DeviceSyncAccount | null => {
     if (usesProviderSignIn(stored)) return null;
     const imap = cleanImapSettings(stored.imap);
     if (!imap) return null;
-    const out: DeviceSyncAccount = { email: account, kind: 'imap', imap };
-    for (const field of ['smtp', 'caldav', 'carddav', 'dav'] as const) {
-      if (stored[field] && typeof stored[field] === 'object') out[field] = stored[field];
-    }
-    return out;
+    return { email: account, kind: 'imap', imap, ...portableServers(stored) };
   }
 
   const active = sameAccount(Local.get('email'), account);
@@ -178,7 +188,14 @@ const readSettings = (account: string): Record<string, unknown> => {
     // across would overwrite whatever the receiving device already chose.
     const raw = Local.get(localKey);
     if (raw === null || raw === undefined) continue;
-    if (id === TEMPLATES_KEY && raw.length > MAX_TEMPLATES_IN_CODE) continue;
+    if (id === TEMPLATES_KEY) {
+      // One list for the device. Those kept for another account go only with
+      // that account, which the user may have left out of the code.
+      const templates = templatesFor(normalizeTemplates(raw), account);
+      if (!templates.length || JSON.stringify(templates).length > MAX_TEMPLATES_IN_CODE) continue;
+      out[id] = templates;
+      continue;
+    }
 
     out[id] = parseLocalValue(def, raw);
   }
@@ -463,11 +480,7 @@ function accountCredentials(account: DeviceSyncAccount): Record<string, unknown>
   const imap = cleanImapSettings(account.imap);
   // A token sign-in is never sent, and one that arrives cannot be used here.
   if (!imap || imap.auth === 'xoauth2' || !imap.password) return null;
-  const out: Record<string, unknown> = { kind: 'imap', imap };
-  for (const field of ['smtp', 'caldav', 'carddav', 'dav'] as const) {
-    if (account[field] && typeof account[field] === 'object') out[field] = account[field];
-  }
-  return out;
+  return { kind: 'imap', imap, ...portableServers(account) };
 }
 
 export type ApplyResult = {

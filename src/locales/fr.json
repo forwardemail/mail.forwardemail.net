@@ -1045,7 +1045,8 @@
         "clearConfirmTitle": "Retirer les clés PGP enregistrées ?",
         "clearConfirmDescription": "Toutes les clés PGP et phrases secrètes enregistrées sur cet appareil pour ce compte sont supprimées, ainsi que les copies déchiffrées des messages chiffrés. Gardez une copie de toute clé dont vous avez encore besoin. Vous restez connecté.",
         "removeKeys": "Retirer les clés",
-        "keyRemoved": "Clé de chiffrement retirée."
+        "keyRemoved": "Clé de chiffrement retirée.",
+        "removeConfirm": "La clé PGP « {name} » et sa phrase secrète sont retirées de cet appareil, ainsi que les copies déchiffrées des messages chiffrés. Si vous n’avez pas de copie de la clé, les messages chiffrés avec elle ne pourront plus jamais être lus."
       },
       "markRead": {
         "immediately": "Immédiatement",
@@ -1391,7 +1392,8 @@
         "updatedOne": "{count} événement mis à jour",
         "importFailed": "Impossible d'importer le calendrier : {error}",
         "inviteQueuedOne": "Invitation mise en file d'attente pour {count} participant.",
-        "invitesQueuedMany": "Invitations mises en file d'attente pour {count} participants."
+        "invitesQueuedMany": "Invitations mises en file d'attente pour {count} participants.",
+        "importedSome": "Événements importés : {count}. Non importés : {failed}."
       },
       "a11y": {
         "newEventDialog": "Boîte de dialogue de nouvel événement ouverte",
@@ -2855,7 +2857,8 @@
           "spamNotFound": "Dossier des spams introuvable",
           "movedMessages": "{count} messages déplacés",
           "loadTimeout": "Le chargement du message a expiré. Veuillez réessayer.",
-          "loadMessageFailed": "Impossible de charger le message"
+          "loadMessageFailed": "Impossible de charger le message",
+          "deleteInTrash": "Les messages déjà dans la corbeille seront supprimés définitivement. Cette action est irréversible."
         },
         "spam": {
           "reportedOneMoved": "Signalé à {address} et déplacé vers {folder}",
@@ -2964,7 +2967,8 @@
           "imageMany": "{count} images",
           "and": "{first} et {second}",
           "blocked": "{what} bloqué(s)"
-        }
+        },
+        "dropToMove": "Déposer pour déplacer ici"
       },
       "outbox": {
         "error": "Erreur : {message}",
@@ -3080,7 +3084,8 @@
         "saveLocationFailed": "Impossible d'ouvrir un emplacement d'enregistrement pour « {filename} ». Veuillez réessayer.",
         "unlock": "Déverrouiller",
         "unlockYubiKeyDescription": "Saisissez le code PIN de votre YubiKey ou de votre carte à puce pour déchiffrer ce message. Touchez ensuite la clé si elle clignote.",
-        "unlockYubiKeyTitle": "Déverrouiller votre YubiKey"
+        "unlockYubiKeyTitle": "Déverrouiller votre YubiKey",
+        "downloadFailed": "Impossible de télécharger « {filename} ». Vérifiez votre connexion et réessayez."
       },
       "mailTransfer": {
         "accountNotReady": "Ce compte n'est pas encore prêt.",
@@ -3132,7 +3137,8 @@
         "unableToOpenOriginal": "Impossible d'ouvrir le message d'origine",
         "missingIdReadStatus": "Impossible de mettre à jour l'état de lecture : identifiant de message serveur manquant.",
         "missingIdStar": "Impossible de mettre à jour le suivi : identifiant de message serveur manquant.",
-        "missingIdLabels": "Impossible de mettre à jour les libellés : identifiant de message serveur manquant."
+        "missingIdLabels": "Impossible de mettre à jour les libellés : identifiant de message serveur manquant.",
+        "forwardAttachmentsMissing": "Impossible de charger les pièces jointes d'origine. Joignez-les à nouveau avant l'envoi"
       },
       "mailboxStore": {
         "aMessage": "un message",
@@ -3391,7 +3397,9 @@
           "notStoredForSummary": "Ce message n'est pas encore enregistré sur cet appareil, il ne peut donc pas être résumé.",
           "noSummary": "Le modèle n'a renvoyé aucun résumé. Réessayez ou essayez un autre modèle.",
           "noSearch": "Le modèle n'a proposé aucune recherche. Essayez avec d'autres mots.",
-          "writeFirst": "Écrivez d'abord une partie du message."
+          "writeFirst": "Écrivez d'abord une partie du message.",
+          "noChat": "{host} ne propose pas de réponses de chat avec sa configuration actuelle ({status}).{detail}",
+          "limitBeforeText": "Le modèle a atteint la limite de sa réponse avant d'écrire quoi que ce soit. Augmentez « Réponse la plus longue » dans Paramètres > Assistant IA, ou laissez ce champ vide."
         },
         "chat": {
           "noTools": "Ce modèle ne peut pas utiliser d'outils, je ne peux donc pas consulter la boîte aux lettres. Choisissez un modèle compatible avec les outils dans Paramètres > Assistant IA.",
@@ -3436,7 +3444,23 @@
           "noSubject": "(sans objet)"
         },
         "compose": {
-          "insertedInstead": "Vous avez modifié ce texte pendant que l'assistant écrivait ; sa version a donc été ajoutée au lieu de remplacer la vôtre"
+          "insertedInstead": "Vous avez modifié ce texte pendant que l'assistant écrivait ; sa version a donc été ajoutée au lieu de remplacer la vôtre",
+          "cutOff": "Le modèle a atteint la limite de sa réponse : il manque donc la fin. Sélectionnez une partie plus courte, ou augmentez « Réponse la plus longue » dans Paramètres > Assistant IA.",
+          "linkLost": "Le nouveau texte a omis un lien que vous aviez. Annuler le rétablit",
+          "done": {
+            "improve": "Amélioré",
+            "shorten": "Raccourci",
+            "expand": "Développé",
+            "fix": "Corrigé",
+            "rewrite": "Réécrit",
+            "friendly": "Ton plus amical",
+            "formal": "Ton plus formel",
+            "direct": "Ton plus direct",
+            "confident": "Ton plus assuré",
+            "translate": "Traduit en {language}",
+            "reply": "Réponse",
+            "draft": "Brouillon"
+          }
         }
       },
       "aiProviders": {
@@ -3615,7 +3639,8 @@
       },
       "labelValidation": {
         "required": "Le nom est obligatoire.",
-        "invalid": "Utilisez des lettres, des chiffres, _, - ou . ; commencez par une lettre, un chiffre ou $. Pas d'espaces ni de ponctuation."
+        "invalid": "Utilisez des lettres, des chiffres, _, - ou . ; commencez par une lettre, un chiffre ou $. Pas d'espaces ni de ponctuation.",
+        "reserved": "Les systèmes de messagerie utilisent déjà ce nom. Choisissez-en un autre."
       },
       "mailtoHandler": {
         "noResponse": "Aucune réponse du gestionnaire natif",
@@ -4062,7 +4087,9 @@
         "completedOn": "Terminée : {date}",
         "addedOn": "Ajoutée : {date}",
         "deleted": "Tâche supprimée.",
-        "emailNotOnDevice": "Cet e-mail n'est pas sur cet appareil. Recherchez-le dans la boîte aux lettres."
+        "emailNotOnDevice": "Cet e-mail n'est pas sur cet appareil. Recherchez-le dans la boîte aux lettres.",
+        "deleteTitle": "Supprimer la tâche ?",
+        "deleteBody": "Cette tâche sera définitivement supprimée. Cette action est irréversible."
       },
       "add": {
         "task": "Tâche",
@@ -4220,7 +4247,8 @@
       "engineMissing": "Le moteur de messagerie n'est pas installé. Quittez et exécutez : forwardemail engine",
       "engineStopped": "Le moteur de messagerie s'est arrêté. Réessayez.",
       "allowLocal": "{server} se trouve sur cet ordinateur ou sur votre réseau. S'y connecter ?",
-      "sessionOnly": "Cet ordinateur n'a pas de trousseau pour sceller le mot de passe : ce compte reste donc connecté jusqu'à ce que vous quittiez. Activez le Verrouillage de l'app pour le conserver."
+      "sessionOnly": "Cet ordinateur n'a pas de trousseau pour sceller le mot de passe : ce compte reste donc connecté jusqu'à ce que vous quittiez. Activez le Verrouillage de l'app pour le conserver.",
+      "quitUnsent": "Un message n'a pas encore été envoyé et sera perdu. Quitter quand même ?"
     },
     "unified2": {
       "labelNotInAccount": "Non étiquetés : {count} dans des comptes sans l’étiquette « {label} »."

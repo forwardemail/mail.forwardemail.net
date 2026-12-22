@@ -68,10 +68,14 @@ them, or print them in logs.
 
 ## Snap Store
 
-The Snap is named `forwardemail-mail`, uses strict confinement, and exposes only
-the `home`, `network`, and `network-status` interfaces. The manifest builds the
-normal Debian bundle from the tagged source and stages its runtime dependencies;
-therefore the Snap version follows `src-tauri/tauri.conf.json` exactly. Snapcraft
+The Snap is named `forwardemail-mail` and uses strict confinement. The `gnome`
+extension supplies the display interfaces, GTK and WebKitGTK; the app adds
+`home`, `network`, `network-status` and `password-manager-service` (the system
+keyring that holds the device key). snapd does not connect the last one by
+itself unless the store grants it: until then the user runs
+`sudo snap connect forwardemail-mail:password-manager-service`. The manifest
+builds the normal Debian bundle from the tagged source; therefore the Snap
+version follows `src-tauri/tauri.conf.json` exactly. Snapcraft
 requires a registered name before automated pushes can succeed. [1] [2]
 
 The application disables Tauri's GitHub updater when `SNAP` is present, for the

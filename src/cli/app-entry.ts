@@ -3,6 +3,9 @@
  * what the terminal needs from inside the app bundle.
  */
 import '../main';
+import { getAttachedPendingSendQueue } from '../utils/pending-send';
+// @ts-expect-error -- a plain JS module without type declarations
+import { db } from '../utils/db';
 // @ts-expect-error -- a plain JS module without type declarations
 import { keyboardShortcuts } from '../utils/keyboard-shortcuts.js';
 // @ts-expect-error -- a plain JS module without type declarations
@@ -19,3 +22,13 @@ keyboardShortcuts.isMac = false;
 
 // Text the terminal code shows (src/cli/i18n.ts) follows the app's language.
 (globalThis as Record<string, unknown>).__forwardemailI18n = i18n;
+
+// The database is in this process's memory (environment.ts), so what it holds
+// that no server has goes with the process. app.ts asks for it before then.
+(globalThis as Record<string, unknown>).__forwardemailUnsaved = {
+  // The outbox last: nothing in it can start being sent between this answer
+  // and what the caller does with it at once.
+  rows: async () => ({ drafts: await db.drafts.toArray(), outbox: await db.outbox.toArray() }),
+  /** Sends what Undo Send still holds back. */
+  sendHeld: async () => getAttachedPendingSendQueue()?.flushAll(),
+};

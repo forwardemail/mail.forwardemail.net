@@ -172,11 +172,22 @@
   const offersOAuth = (kind: SetupKind) =>
     kind !== 'smtp' && oauthProvider !== null && Boolean(DAV_OVER_OAUTH[oauthProvider][kind]);
 
+  // Nothing tells the app that the provider's page was closed. Cancel stops
+  // waiting for it, and whatever it answers afterwards is not saved.
+  let signInAbort = $state.raw<AbortController | null>(null);
+  const cancelSignIn = () => {
+    signInAbort?.abort();
+    signInAbort = null;
+    busy = '';
+  };
+
   const signInForDav = async (kind: SetupKind) => {
     if (!oauthProvider || kind === 'smtp' || busy) return;
     busy = kind;
+    const abort = new AbortController();
+    signInAbort = abort;
     try {
-      const on = await connectDavOverOAuth(account, oauthProvider);
+      const on = await connectDavOverOAuth(account, oauthProvider, { signal: abort.signal });
       if (on.length) {
         onToast?.(
           i18n.t(
@@ -187,9 +198,13 @@
         );
       }
     } catch (error) {
+      if (abort.signal.aborted) return;
       onToast?.(davErrorText(error, kind), 'error');
     } finally {
-      busy = '';
+      if (signInAbort === abort) {
+        signInAbort = null;
+        busy = '';
+      }
     }
   };
 
@@ -203,7 +218,12 @@
       let suggestedSmtp: SuggestedServer | undefined;
       if (!smtpSettingsFor(account)) {
         const found = await findMailSettings(account).catch(() => null);
-        suggestedSmtp = found?.smtp ?? undefined;
+        // Signing in there sends this account's password, so only when it goes
+        // with the server the account is on. A domain can receive mail at one
+        // provider and keep its mailbox at another.
+        if (found?.imap?.host === incoming.host.trim().toLowerCase()) {
+          suggestedSmtp = found.smtp ?? undefined;
+        }
       }
       await finishAccountSetup(account, { suggestedSmtp, showCard: false });
       const after = setupFor(account, get(setupProgress));
@@ -316,6 +336,16 @@
                     provider: OAUTH_SERVERS[oauthProvider as OAuthProvider].label,
                   })}
             </Button>
+            {#if busy === kind && signInAbort}
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid={`servers-${kind}-oauth-cancel`}
+                onclick={cancelSignIn}
+              >
+                {$t('common.cancel')}
+              </Button>
+            {/if}
           {/if}
           {#if item.state === 'found' && open !== kind}
             <Button

@@ -820,13 +820,16 @@ async function queryWhere(
       // decrypted and full bodies never cross the worker boundary.
       if (options.offset) collection = collection.offset(options.offset);
       if (options.limit) collection = collection.limit(options.limit);
-      const rows = (await collection.toArray()) as Array<Record<string, unknown>>;
-      return rows.map((row) => {
+      // One row in memory at a time: a page of message bodies (each with its raw
+      // message and attachments) is hundreds of megabytes.
+      const summaries: Array<Record<string, unknown>> = [];
+      await collection.each((row: Record<string, unknown>) => {
         const summary: Record<string, unknown> = {};
         for (const field of fields) summary[field] = row[field];
         summary.approxBytes = approxStoredBytes(row);
-        return summary;
+        summaries.push(summary);
       });
+      return summaries;
     }
     case 'fields': {
       // Decrypted rows cut down to the requested fields, so a scan that needs

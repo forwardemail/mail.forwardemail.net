@@ -49,31 +49,6 @@
             'data-density',
             density === 'comfortable' || density === 'power' ? density : 'compact',
           );
-
-          // App Lock cold start: decide "locked" here, before any bundle
-          // loads, and paint the lock cover immediately. The real lock screen
-          // mounts from main.ts, but every route component mounts first and
-          // the shell painted for a moment before the overlay caught up,
-          // leaking folder names and looking like the app forgot to lock.
-          // Same three facts crypto-store.js reads (prefs, vault, session).
-          var prefs = JSON.parse(localStorage.getItem('webmail_lock_prefs') || 'null');
-          var vault = JSON.parse(localStorage.getItem('webmail_crypto_vault') || 'null');
-          var unlocked = sessionStorage.getItem('webmail_lock_session_unlocked') === '1';
-          if (prefs && prefs.enabled === true && vault && vault.encryptedDek && !unlocked) {
-            var overlay = document.getElementById('app-lock-overlay');
-            var cover = document.getElementById('app-lock-boot');
-            if (overlay && cover) {
-              overlay.style.display = 'block';
-              overlay.style.position = 'fixed';
-              overlay.style.inset = '0';
-              overlay.style.zIndex = '99999';
-              overlay.style.visibility = 'visible';
-              overlay.style.backgroundColor = dark ? '#182238' : '#f5f7fb';
-              cover.style.display = 'flex';
-              cover.style.color = dark ? '#e5e7eb' : '#111827';
-              document.documentElement.classList.add('app-lock-boot');
-            }
-          }
         } catch (e) {}
       })();
     </script>
@@ -112,7 +87,7 @@
     <div id="toasts-root"></div>
     <div id="app-lock-overlay">
       <!--
-        Static stand-in for the lock screen, shown by the head script on a
+        Static stand-in for the lock screen, shown by the script below on a
         locked cold start and hidden by main.ts the moment the real lock screen
         mounts. Inline styles only: an inline <style> would make Tauri add a
         style-src nonce (see the note above the head script).
@@ -152,6 +127,37 @@
         <div style="font-size: 1.5rem; font-weight: 600">Forward Email</div>
       </div>
     </div>
+    <script>
+      // App Lock cold start: decide "locked" here, before any bundle loads,
+      // and paint the lock cover immediately. The real lock screen mounts from
+      // main.ts, but every route component mounts first and the shell painted
+      // for a moment before the overlay caught up, leaking folder names and
+      // looking like the app forgot to lock. Same three facts crypto-store.js
+      // reads (prefs, vault, session). It has to come after the overlay: in
+      // the head there is no overlay to paint yet.
+      (function () {
+        try {
+          var prefs = JSON.parse(localStorage.getItem('webmail_lock_prefs') || 'null');
+          var vault = JSON.parse(localStorage.getItem('webmail_crypto_vault') || 'null');
+          var unlocked = sessionStorage.getItem('webmail_lock_session_unlocked') === '1';
+          if (prefs && prefs.enabled === true && vault && vault.encryptedDek && !unlocked) {
+            // Set by the head script from the stored theme
+            var dark = document.documentElement.classList.contains('dark');
+            var overlay = document.getElementById('app-lock-overlay');
+            var cover = document.getElementById('app-lock-boot');
+            overlay.style.display = 'block';
+            overlay.style.position = 'fixed';
+            overlay.style.inset = '0';
+            overlay.style.zIndex = '99999';
+            overlay.style.visibility = 'visible';
+            overlay.style.backgroundColor = dark ? '#182238' : '#f5f7fb';
+            cover.style.display = 'flex';
+            cover.style.color = dark ? '#e5e7eb' : '#111827';
+            document.documentElement.classList.add('app-lock-boot');
+          }
+        } catch (e) {}
+      })();
+    </script>
 
     <!-- Fallback recovery UI for catastrophic errors before main JS loads -->
     <div
@@ -473,6 +479,9 @@
         function clearAssetCachesAndReload() {
           // A load cancelled by leaving the page is not a stale chunk
           if (window.__fePageLeaving) return;
+          // Nor is one that failed for want of a network. The caches are what
+          // the app still runs from offline, and a reload could not replace them.
+          if (navigator.onLine === false) return;
           if (alreadyRecovering) return;
           alreadyRecovering = true;
 

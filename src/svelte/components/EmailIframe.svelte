@@ -361,8 +361,9 @@
     }
 
     // Only accept messages from our own iframe to prevent cross-contamination
-    // when multiple EmailIframe instances exist (e.g., conversation view)
-    if (iframeRef && event.source !== iframeRef.contentWindow) {
+    // when multiple EmailIframe instances exist (e.g., conversation view). One
+    // with no content yet has no iframe, so no message is its own.
+    if (!iframeRef || event.source !== iframeRef.contentWindow) {
       return;
     }
 

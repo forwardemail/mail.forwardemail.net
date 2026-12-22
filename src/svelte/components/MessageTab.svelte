@@ -254,7 +254,7 @@
             const checked = message;
             if (checked && !checked.pgpEncrypted && isPgpSignedNodemailer(meta.nodemailer)) {
               void verifySignedMessage(checked).then((signature) => {
-                if (signature && message && message.id === checked.id) {
+                if (signature !== undefined && message?.id === checked.id) {
                   message = { ...message, pgpSignature: signature };
                 }
               });

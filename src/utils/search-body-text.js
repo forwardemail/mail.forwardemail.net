@@ -8,11 +8,13 @@ export const MAX_INDEXED_BODY_CHARS = 10_000;
 // megabytes of markup with little text; reading past this gains nothing.
 const MAX_HTML_SCAN_CHARS = MAX_INDEXED_BODY_CHARS * 8;
 
+// Any sender can write this, so no pattern may scan to the end again from
+// every "<" (see stripHtmlToPlaintext in sync-helpers.ts).
 const htmlToText = (html) =>
   html
     .slice(0, MAX_HTML_SCAN_CHARS)
-    .replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<[^>]*>/g, ' ')
+    .replace(/<(style|script)\b[^<>]*>[\s\S]*?(?:<\/\1>|$)/gi, ' ')
+    .replace(/<[^<>]*>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 

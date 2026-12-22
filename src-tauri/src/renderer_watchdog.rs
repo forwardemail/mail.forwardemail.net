@@ -134,6 +134,13 @@ impl Inner {
         self.armed = true;
         std::mem::take(&mut self.pending_notice)
     }
+
+    /// The page is about to open a dialog that stops its scripts until it is
+    /// closed. Silence means nothing until the page answers again.
+    fn pause(&mut self) {
+        self.missed = 0;
+        self.armed = false;
+    }
 }
 
 #[derive(Serialize)]
@@ -157,6 +164,12 @@ pub fn renderer_heartbeat(state: State<'_, WatchdogState>, seq: u64) -> Heartbea
     let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     let reloaded = inner.ack(seq);
     HeartbeatReply { reloaded }
+}
+
+#[tauri::command]
+pub fn renderer_watchdog_pause(state: State<'_, WatchdogState>) {
+    let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+    inner.pause();
 }
 
 #[tauri::command]
@@ -353,6 +366,18 @@ mod tests {
         assert!(inner.ack(inner.seq));
         assert!(!inner.ack(inner.seq));
         assert!(inner.armed);
+    }
+
+    #[test]
+    fn a_page_stopped_by_its_own_dialog_is_not_reloaded() {
+        let mut inner = armed();
+        inner.pause();
+        for _ in 0..MISSES_BEFORE_RELOAD + 2 {
+            assert!(matches!(inner.tick(true, NOW), TickAction::Ping(_)));
+        }
+        // The dialog closed: the page answers, and is watched again.
+        assert!(!inner.ack(inner.seq));
+        assert_eq!(die(&mut inner, NOW), TickAction::Reload);
     }
 
     #[test]

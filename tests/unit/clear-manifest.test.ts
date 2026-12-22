@@ -1,4 +1,4 @@
-import { checkClearManifest, isVersionBelow } from '../../src/utils/clear-manifest';
+import { checkClearManifest, clearSiteData, isVersionBelow } from '../../src/utils/clear-manifest';
 
 const manifestResponse = (body: unknown, ok = true) =>
   ({ ok, json: async () => body }) as unknown as Response;
@@ -70,5 +70,32 @@ describe('checkClearManifest', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('clearSiteData', () => {
+  it('signs out every account and deletes what exists only on the device', async () => {
+    localStorage.setItem('webmail_accounts', '[]');
+    localStorage.setItem('webmail_pgp_keys_a@example.com', '[]');
+    localStorage.setItem('webmail_mail_templates', '[]');
+    sessionStorage.setItem('webmail_alias_auth', 'a@example.com:pw');
+    const deleted: string[] = [];
+    vi.stubGlobal('indexedDB', {
+      databases: async () => [{ name: 'webmail-cache' }],
+      deleteDatabase: (name: string) => {
+        deleted.push(name);
+        const request: { onsuccess?: () => void } = {};
+        queueMicrotask(() => request.onsuccess?.());
+        return request;
+      },
+    });
+    try {
+      await clearSiteData();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    expect(deleted).toEqual(['webmail-cache']);
   });
 });

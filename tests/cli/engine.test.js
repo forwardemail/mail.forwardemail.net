@@ -12,10 +12,11 @@
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MailEngine,
   engineAssetName,
@@ -284,6 +285,59 @@ describe('a copy without the engine program', () => {
     await expect(keyForStorage(file, engine)).resolves.toBeNull();
     fs.rmSync(file);
     await expect(keyForStorage(file, engine)).resolves.toBeNull();
+  });
+});
+
+describe('a standalone executable, which carries the engine', () => {
+  it('writes out the engine of its version, and removes the one before it', () => {
+    const sea = createRequire(import.meta.url)('node:sea');
+    const isSea = vi.spyOn(sea, 'isSea').mockReturnValue(true);
+    const getAsset = vi
+      .spyOn(sea, 'getAsset')
+      .mockImplementation(() => new TextEncoder().encode('the engine').buffer);
+    try {
+      findEngine(dir, '1.0.0', {});
+      const found = findEngine(dir, '1.0.1', {});
+      expect(found).toEqual({
+        program: path.join(dir, 'engine', '1.0.1', name),
+        outdated: false,
+      });
+      expect(fs.readFileSync(found.program, 'utf8')).toBe('the engine');
+      expect(fs.readdirSync(path.join(dir, 'engine'))).toEqual(['1.0.1']);
+      // A window left open across the update still uses the old one, and
+      // leaves the new one where it is.
+      expect(findEngine(dir, '1.0.0', {}).program).toBe(path.join(dir, 'engine', '1.0.0', name));
+      expect(fs.readdirSync(path.join(dir, 'engine')).sort()).toEqual(['1.0.0', '1.0.1']);
+    } finally {
+      isSea.mockRestore();
+      getAsset.mockRestore();
+    }
+  });
+});
+
+describe('the storage file when the client ends', () => {
+  // The storage's own exit listener, run as the process would run it.
+  function open(file) {
+    const before = new Set(process.listeners('exit'));
+    const storage = new FileStorage(file);
+    const [end] = process.listeners('exit').filter((listener) => !before.has(listener));
+    return { storage, end };
+  }
+
+  it('gets what is unsaved, and keeps what another client saved since', () => {
+    const file = path.join(dir, 'local-storage.json');
+    const first = open(file);
+    first.storage.setItem('webmail_theme', 'dark');
+    first.end();
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ webmail_theme: 'dark' });
+
+    const second = open(file);
+    second.storage.setItem('webmail_theme', 'light');
+    second.storage.flush();
+    const saved = '{"webmail_theme":"dark","webmail_email":"me@example.com"}';
+    fs.writeFileSync(file, saved);
+    second.end();
+    expect(fs.readFileSync(file, 'utf8')).toBe(saved);
   });
 });
 

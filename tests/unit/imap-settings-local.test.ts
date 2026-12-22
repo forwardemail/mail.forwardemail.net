@@ -132,6 +132,7 @@ describe('settings for an account on a custom IMAP server', () => {
     await updateSettings({ mail: { undo_send_delay: 5000 } } as never);
     await createLabel({ name: 'Work' });
 
-    expect(h.requests.map((r) => r.action)).toEqual(['AccountUpdate', 'AccountUpdate']);
+    // (labels are read again before they are changed)
+    expect(h.requests.map((r) => r.action)).toEqual(['AccountUpdate', 'Account', 'AccountUpdate']);
   });
 });

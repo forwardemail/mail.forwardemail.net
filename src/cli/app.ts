@@ -1,10 +1,11 @@
-import { spawn } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { installEnvironment, type ImageMode } from './environment';
 import { installDevHooks } from './dev';
 import { MailEngine, findEngine, installEngine, keyForStorage, terminalEngine } from './engine';
+import { tr } from './i18n';
 import { redirectConsole } from './logging';
 import { installFocus } from './focus';
 import { installHints } from './hints';
@@ -12,6 +13,8 @@ import { createSystemNotifier } from './notifications';
 import { getPageMarkup, injectStyles } from './page';
 import { seal, unseal } from './storage';
 import { checkForTerminalUpdate, isStandaloneBinary } from './update';
+// @ts-expect-error -- a plain JS module without type declarations
+import { writeStash } from '../utils/db-recovery.js';
 
 export interface StartOptions {
   version: string;
@@ -93,7 +96,51 @@ interface Resume {
   key?: string;
 }
 
-function readResume(dataDir: string): { url?: string; sessionState?: Record<string, string> } {
+// The entry of the session file that holds the rows below.
+const ROWS_ENTRY = 'forwardemail-terminal-rows';
+
+/** Database rows that no server has, by table. */
+type LocalRows = Record<string, Array<Record<string, unknown>>>;
+
+interface Unsaved {
+  rows(): Promise<LocalRows>;
+  sendHeld(): Promise<void>;
+}
+
+/** What only this process has (app-entry.ts), once the app is loaded. */
+const unsaved = () => (globalThis as { __forwardemailUnsaved?: Unsaved }).__forwardemailUnsaved;
+
+/** `work`, or null when it failed or took longer than `ms`. */
+function within<T>(ms: number, work: Promise<T> | undefined): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  return Promise.race([Promise.resolve(work ?? null).catch(() => null), limit]).finally(() =>
+    clearTimeout(timer),
+  );
+}
+
+/** Whether the outbox has a message that is lost if the process ends now. */
+export async function hasUnsent(): Promise<boolean> {
+  const rows = await within(5_000, unsaved()?.rows());
+  return Boolean(
+    rows?.outbox.some(
+      (row) =>
+        // (a failed one waits for the user to change it or press Retry)
+        ['pending', 'sending', 'scheduled', 'failed'].includes(String(row.status)) &&
+        // (one the server has and sends at its time)
+        !row.serverScheduled &&
+        !row.serverId,
+    ),
+  );
+}
+
+function readResume(dataDir: string): {
+  url?: string;
+  sessionState?: Record<string, string>;
+  rows?: LocalRows;
+} {
   const raw = process.env[RESUME_VARIABLE];
   delete process.env[RESUME_VARIABLE];
   if (!raw) return {};
@@ -118,7 +165,12 @@ function readResume(dataDir: string): { url?: string; sessionState?: Record<stri
         fs.rmSync(session, { force: true });
       }
     }
-    return { url: url.origin === ORIGIN ? url.href : undefined, sessionState };
+    let rows: LocalRows | undefined;
+    if (sessionState?.[ROWS_ENTRY]) {
+      rows = JSON.parse(sessionState[ROWS_ENTRY]) as LocalRows;
+      delete sessionState[ROWS_ENTRY];
+    }
+    return { url: url.origin === ORIGIN ? url.href : undefined, sessionState, rows };
   } catch {
     return {};
   }
@@ -164,15 +216,21 @@ export async function startApp({
     find: () => findEngine(dataDir, version)?.program ?? null,
   });
   const fetchEngine = () => installEngine({ dataDir, version, fetchImpl: nodeFetch });
-  const storageKey = await keyForStorage(path.join(dataDir, 'local-storage.json'), engine);
+  const storageKey = await keyForStorage(path.join(dataDir, 'local-storage.json'), engine).catch(
+    (error) => {
+      // The engine still running would keep the process from ending.
+      engine.stop();
+      throw error;
+    },
+  );
   // An engine kept from before an update of the client: the one for this
   // version is fetched for the next start.
   if (findEngine(dataDir, version)?.outdated) fetchEngine().catch(() => {});
 
   let restarting = false;
   // A page load: the app starts over at `url` in a fresh process, keeping
-  // localStorage (on disk) and sessionStorage (handed over in a file), as a
-  // browser tab keeps both across a reload.
+  // localStorage (on disk), sessionStorage, drafts and the outbox (handed over
+  // in a file), as a browser tab keeps them across a reload.
   const restart = async (url: string) => {
     if (restarting) return;
     restarting = true;
@@ -187,23 +245,52 @@ export async function startApp({
     // password, so the file is sealed with a key that only the new instance
     // is given, and that instance removes the file once it has read it.
     const key = randomBytes(32);
+    await env.term.dispose();
+    engine.stop();
+    // Nothing is waited for after this: a message sent in the meantime would
+    // be sent again by the new instance.
+    const rows = await within(5_000, unsaved()?.rows());
+    if (rows) state[ROWS_ENTRY] = JSON.stringify(rows);
     fs.writeFileSync(session, seal(JSON.stringify(state), key), { mode: 0o600 });
     env.localStorage.flush();
-    await env.term.dispose();
 
     const args = (isStandaloneBinary() ? process.argv.slice(2) : process.argv.slice(1)).filter(
       (arg) => arg !== '--demo',
     );
-    const child = spawn(process.execPath, args, {
+    // The new instance owns the terminal and the account. This one only waits
+    // for it, and stands still while it does, as a page that was left: its
+    // timers, connections and notifications would otherwise go on beside the
+    // new one's.
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => {});
+    const { status, error } = spawnSync(process.execPath, args, {
       stdio: 'inherit',
       env: {
         ...process.env,
         [RESUME_VARIABLE]: JSON.stringify({ url, session, key: key.toString('base64') }),
       },
     });
-    // The new instance owns the terminal; this one only waits for it.
-    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => {});
-    child.on('exit', (code) => process.exit(code ?? 0));
+    if (error) throw error;
+    process.exit(status ?? 0);
+  };
+
+  // Quitting ends the process, and the outbox with it: what Undo Send holds
+  // goes out first, as when the desktop app quits, and the user is asked about
+  // what cannot.
+  let quitting = false;
+  const quit = async () => {
+    if (!quitting && (await hasUnsent())) {
+      quitting = true;
+      env.window.dispatchEvent(
+        new CustomEvent('fe-terminal-notice', { detail: tr('ui.calendar.invite.sending') }),
+      );
+      await within(10_000, unsaved()?.sendHeld());
+      if ((await hasUnsent()) && !env.window.confirm(tr('ui.termimap.quitUnsent'))) {
+        quitting = false;
+        return;
+      }
+    }
+    await env.term.dispose();
+    process.exit(130);
   };
 
   const env = installEnvironment({
@@ -214,6 +301,7 @@ export async function startApp({
     sessionState: resume.sessionState,
     version,
     reload: (url) => void restart(url),
+    quit: () => void quit(),
     notifier: notifications ? createSystemNotifier({ dataDir, version }) : null,
     images,
     storageKey,
@@ -251,6 +339,8 @@ export async function startApp({
       fetchImpl: nodeFetch,
     });
   installFocus(env.window);
+  // The app puts these back when it opens its database.
+  if (resume.rows) await writeStash(resume.rows).catch(() => {});
   __forwardemailLoadApp();
   if (hints) installHints(env.window, { columns: () => process.stdout.columns || 80 });
   // (A reload drops --demo, so this is a first start, or a test that starts

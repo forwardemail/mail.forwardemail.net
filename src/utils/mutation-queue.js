@@ -1,5 +1,5 @@
 import { db } from './db';
-import { Local } from './storage';
+import { Accounts, Local } from './storage';
 import { backendKindForAccount, getMailBackend } from '../backends/index.ts';
 import { writable } from 'svelte/store';
 import { warn } from './logger.ts';
@@ -8,7 +8,6 @@ import { swReadyWithTimeout, isTauri } from './platform.js';
 import { exponentialBackoff } from './backoff.js';
 import { queuedToggleBody } from './message-changes.ts';
 import {
-  MUTATION_MAX_RETRIES,
   MUTATION_RUN_LOCK,
   MUTATION_WRITE_LOCK,
   applySettled,
@@ -37,7 +36,6 @@ import {
  *   createdAt: timestamp
  */
 
-const MAX_RETRIES = MUTATION_MAX_RETRIES;
 const BASE_BACKOFF_MS = 3000;
 const MAX_BACKOFF_MS = 2 * 60 * 1000;
 const QUEUE_KEY_PREFIX = 'mutation_queue_';
@@ -66,6 +64,12 @@ function withQueueLock(fn) {
 
 function getAccount() {
   return Local.get('email') || 'default';
+}
+
+// Every signed-in account, the one on screen first. All inboxes changes mail of
+// the others, and those changes are sent without opening their account.
+function queueAccounts() {
+  return [...new Set([getAccount(), ...Accounts.getAll().map((a) => a?.email)])].filter(Boolean);
 }
 
 function queueKey(account) {
@@ -109,12 +113,28 @@ export async function getQueuedMessageIds(account) {
 }
 
 /**
+ * The moves an account still has to send: message id -> the folder it goes to
+ * (the last one, when it was moved more than once).
+ */
+export async function getQueuedMoves(account) {
+  const moves = new Map();
+  for (const { type, status, payload } of await readQueue(account)) {
+    if (type !== 'move' || status === 'completed' || !payload?.messageId) continue;
+    moves.set(String(payload.messageId), payload.targetFolder);
+  }
+  return moves;
+}
+
+/**
  * Write the mutation queue for the current account to IndexedDB.
  */
 async function writeQueue(account, queue) {
   const key = queueKey(account || getAccount());
   await db.meta.put({ key, value: queue, updatedAt: Date.now() });
-  mutationQueueCount.set(queue.filter((m) => m.status !== 'completed').length);
+  // (the count is the account on screen's)
+  if (key === queueKey(getAccount())) {
+    mutationQueueCount.set(queue.filter((m) => m.status !== 'completed').length);
+  }
 }
 
 /**
@@ -125,7 +145,7 @@ async function writeQueue(account, queue) {
  * @param {Object} payload - Operation-specific payload
  * @param {Object} [options]
  * @param {string} [options.account] - Queue it for this signed-in account
- *   instead of the active one. It runs the next time that account is active.
+ *   instead of the active one. It is sent as that account.
  * @returns {Promise<Object>} The queued mutation record
  */
 export async function queueMutation(type, payload, { account: forAccount } = {}) {
@@ -161,8 +181,6 @@ export async function queueMutation(type, payload, { account: forAccount } = {})
   });
 
   // If online, process immediately; otherwise register Background Sync.
-  // Another account's queue only drains once that account is active.
-  if (account !== getAccount()) return mutation;
   if (isOnline()) {
     processMutationQueue();
   } else {
@@ -295,7 +313,8 @@ function isRunnable(mutation, now = Date.now()) {
 }
 
 /**
- * Process the mutation queue: execute pending mutations in order.
+ * Process the mutation queue of every signed-in account: execute each one's
+ * pending mutations in order.
  *
  * Runs under the cross-context run lock, so the service worker's Background
  * Sync and another tab never send the same queued change at the same time.
@@ -304,54 +323,24 @@ function isRunnable(mutation, now = Date.now()) {
 export async function processMutationQueue() {
   if (processing || !isOnline()) return;
 
-  const account = getAccount();
   processing = true;
   mutationQueueProcessing.set(true);
   let queuedDuringRun = false;
 
   try {
     await withNamedLock(MUTATION_RUN_LOCK, async () => {
-      const queue = await readQueue(account);
-      if (!queue.length) return;
-
-      const seen = new Set(queue.map((m) => m?.id));
-      const results = await drainMutationQueue(queue, {
-        canContinue: () => isOnline(),
-        backoff: calculateBackoff,
-        execute: (mutation) => executeMutation(mutation, account),
-        isCurrent: async (mutation) => {
-          const current = (await readQueue(account)).find((m) => m?.id === mutation.id);
-          return (
-            Boolean(current) && current.status !== 'completed' && !isExhaustedMutation(current)
-          );
-        },
-        settle: (settled) =>
-          withQueueLock(async () => {
-            const next = applySettled(await readQueue(account), settled);
-            if (next) await writeQueue(account, next);
-          }),
-      });
-
-      const permanentlyFailed = results
-        .filter((r) => r.exhausted)
-        .map((r) => r.entry)
-        .filter(Boolean);
-      if (permanentlyFailed.length) {
-        // Reverted below, so they leave the queue now
-        const ids = new Set(permanentlyFailed.map((m) => m.id));
-        await withQueueLock(async () => {
-          const current = await readQueue(account);
-          const remaining = current.filter((m) => !ids.has(m?.id));
-          if (remaining.length !== current.length) await writeQueue(account, remaining);
-        });
-        notifyPermanentFailures(permanentlyFailed);
+      const seen = new Map();
+      for (const account of queueAccounts()) {
+        seen.set(account, await processAccountQueue(account));
       }
 
-      // Changes queued while this ran were not in its snapshot, and their own
-      // processMutationQueue call hit the `processing` guard. Run again so
-      // they don't wait for the 30s sweep.
-      const after = await readQueue(account);
-      queuedDuringRun = after.some((m) => !seen.has(m?.id) && isRunnable(m));
+      // Changes queued while this ran were not in its snapshots, and their
+      // own processMutationQueue call hit the `processing` guard. Run again
+      // so they don't wait for the 30s sweep.
+      for (const [account, ids] of seen) {
+        const after = await readQueue(account);
+        if (after.some((m) => !ids.has(m?.id) && isRunnable(m))) queuedDuringRun = true;
+      }
     });
   } finally {
     processing = false;
@@ -361,6 +350,45 @@ export async function processMutationQueue() {
   if (queuedDuringRun) {
     await processMutationQueue();
   }
+}
+
+/** Sends one account's queue. Returns the ids that were in it at the start. */
+async function processAccountQueue(account) {
+  const queue = await readQueue(account);
+  const seen = new Set(queue.map((m) => m?.id));
+  if (!queue.length) return seen;
+
+  const results = await drainMutationQueue(queue, {
+    canContinue: () => isOnline(),
+    backoff: calculateBackoff,
+    execute: (mutation) => executeMutation(mutation, account),
+    isCurrent: async (mutation) => {
+      const current = (await readQueue(account)).find((m) => m?.id === mutation.id);
+      return Boolean(current) && current.status !== 'completed' && !isExhaustedMutation(current);
+    },
+    settle: (settled) =>
+      withQueueLock(async () => {
+        const next = applySettled(await readQueue(account), settled);
+        if (next) await writeQueue(account, next);
+      }),
+  });
+
+  const permanentlyFailed = results
+    .filter((r) => r.exhausted)
+    .map((r) => r.entry)
+    .filter(Boolean);
+  if (permanentlyFailed.length) {
+    // Reverted below, so they leave the queue now
+    const ids = new Set(permanentlyFailed.map((m) => m.id));
+    await withQueueLock(async () => {
+      const current = await readQueue(account);
+      const remaining = current.filter((m) => !ids.has(m?.id));
+      if (remaining.length !== current.length) await writeQueue(account, remaining);
+    });
+    notifyPermanentFailures(permanentlyFailed);
+  }
+
+  return seen;
 }
 
 function notifyPermanentFailures(permanentlyFailed) {
@@ -466,17 +494,20 @@ function dispatchPermanentFailures(mutations) {
  * can't race processMutationQueue's own prune of the same entries.
  */
 export async function reconcilePermanentlyFailedMutations() {
-  const account = getAccount();
-  let permanentlyFailed = [];
-  await withQueueLock(async () => {
-    const queue = await readQueue(account);
-    permanentlyFailed = queue.filter((m) => m.status === 'failed' && m.retryCount >= MAX_RETRIES);
-    if (!permanentlyFailed.length) return;
-    const remaining = queue.filter((m) => !(m.status === 'failed' && m.retryCount >= MAX_RETRIES));
-    await writeQueue(account, remaining);
-  });
-  if (permanentlyFailed.length) {
-    dispatchPermanentFailures(permanentlyFailed);
+  for (const account of queueAccounts()) {
+    let permanentlyFailed = [];
+    await withQueueLock(async () => {
+      const queue = await readQueue(account);
+      permanentlyFailed = queue.filter(isExhaustedMutation);
+      if (!permanentlyFailed.length) return;
+      await writeQueue(
+        account,
+        queue.filter((m) => !isExhaustedMutation(m)),
+      );
+    });
+    if (permanentlyFailed.length) {
+      dispatchPermanentFailures(permanentlyFailed);
+    }
   }
 }
 
@@ -541,7 +572,7 @@ export function initMutationQueue() {
   if (isTauri) {
     import('./background-service.js').then(({ onResume }) => {
       onResume(() => {
-        if (navigator.onLine && !processing) {
+        if (isOnline() && !processing) {
           processMutationQueue();
         }
       });

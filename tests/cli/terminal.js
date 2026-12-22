@@ -317,6 +317,8 @@ export function startTerminal({
       term.resize(nextCols, nextRows);
       execFileSync('stty', ['-F', tty, 'cols', String(nextCols), 'rows', String(nextRows)]);
     },
+    // There once the client has finished starting.
+    readyFile,
     // Resolves once the client has finished starting (see send).
     whenReady: async () => {
       while (!isReady() && !exited) await new Promise((resolve) => setTimeout(resolve, 50));
