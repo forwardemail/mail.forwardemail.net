@@ -305,6 +305,8 @@ export function installFocusNavigation(win: AnyRecord) {
         point: startingPoint,
       };
     } else if (!compose && beforeCompose) {
+      // (its "Discard draft?" closes after it: wait for the focus to be free)
+      if (focused()?.closest?.(LAYERS)) return;
       const { element, point } = beforeCompose;
       beforeCompose = null;
       if (focused()) return;

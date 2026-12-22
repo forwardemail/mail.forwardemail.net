@@ -1419,7 +1419,8 @@ process.stdin.on('end', () => process.exit());
         label: 'the question about the message',
       });
       session.type('n');
-      await session.waitFor((text) => text.split('\n').at(-1).includes('Quit'), {
+      // (not "Quit anyway?", the question itself)
+      await session.waitFor((text) => text.split('\n').at(-1).includes('Ctrl+C Quit'), {
         label: 'the hint bar back',
       });
       expect(sent).toHaveLength(0);
