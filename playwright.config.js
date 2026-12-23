@@ -115,7 +115,11 @@ export default defineConfig({
         // The phone view of tasks; the desktop page's tests skip here.
         /tasks(-demo)?\.spec/,
         // The templates sheet, and the setup and tour as a phone shows them
-        /(templates|first-run)\.spec/,
+        /(templates|first-run|get-started)\.spec/,
+        /reader-safety\.spec/,
+        /mail-transfer\.spec/,
+        /language\.spec/,
+        /calendar-swipe\.spec/,
         /adapters\/web\//,
       ],
     },
@@ -140,7 +144,13 @@ export default defineConfig({
         /tasks(-demo)?\.spec/,
         // Search on a phone, in WebKit as on an iPhone
         /mobile-search\.spec/,
-        /(templates|first-run)\.spec/,
+        /(templates|first-run|get-started)\.spec/,
+        /mail-transfer\.spec/,
+        /language\.spec/,
+        /mobile-list-position\.spec/,
+        /mobile-reader-toolbar\.spec/,
+        /unified-inbox-look\.spec/,
+        /ai-dock\.spec/,
       ],
       testIgnore: [/mailbox\.spec/],
     },

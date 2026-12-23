@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import { setupAuthenticatedMailbox } from '../fixtures/mailbox-helpers.js';
 import {
@@ -155,5 +156,67 @@ test.describe('import and export', () => {
     await expect(page.getByTestId('transfer-summary')).toContainText('1 failed');
     await page.getByText('1 not done').click();
     await expect(page.getByTestId('transfer-problems')).toContainText('Broken.pst');
+  });
+
+  test('saves separate .eml files in one .zip, each readable on its own', async ({ page }) => {
+    await openSettings(page);
+    await page.getByTestId('export-format-eml').check();
+    const downloading = page.waitForEvent('download');
+    await page.getByTestId('export-start').click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toMatch(/\.zip$/);
+    // Read with a tool other than the app's own, as the user's computer will
+    const zip = await download.path();
+    const unzip = (...args) => execFileSync('unzip', args, { encoding: 'utf8' });
+    const names = unzip('-Z1', zip)
+      .split('\n')
+      .filter((name) => name.endsWith('.eml'));
+    expect(names).toHaveLength(2);
+    expect(names.every((name) => name.startsWith('INBOX/'))).toBe(true);
+    const texts = names.map((name) => unzip('-p', zip, name));
+    expect(texts.map((text) => /^Subject: (.*)$/m.exec(text)[1].trim()).sort()).toEqual([
+      'First',
+      'Second',
+    ]);
+    // A message, and not an .mbox with its "From " line
+    expect(texts.every((text) => !text.startsWith('From '))).toBe(true);
+  });
+
+  test('from this device only, it asks the server for no message', async ({ page }) => {
+    await openSettings(page);
+    const asked = [];
+    page.on('request', (request) => {
+      if (/\/v1\/messages/.test(request.url())) asked.push(request.url());
+    });
+    await page.getByTestId('export-device-only').check();
+    await page.getByTestId('export-start').click();
+    // Nothing was opened, so nothing is saved here, and it says so.
+    await expect(page.getByTestId('transfer-summary')).not.toBeEmpty({ timeout: 15_000 });
+    expect(asked.filter((url) => url.includes('eml=true'))).toEqual([]);
+  });
+
+  test('files dropped on it go into the folder chosen', async ({ page }) => {
+    const created = [];
+    await openSettings(page, created);
+    await page.getByTestId('import-folder').selectOption('Archive');
+    const data = await page.evaluateHandle(
+      ([one, two]) => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([one], 'One.mbox', { type: 'application/mbox' }));
+        transfer.items.add(new File([two], 'Two.mbox', { type: 'application/mbox' }));
+        return transfer;
+      },
+      [mboxOf({ id: 'one' }), mboxOf({ id: 'two' })],
+    );
+    const drop = page.getByTestId('import-drop');
+    await drop.dispatchEvent('dragover', { dataTransfer: data });
+    await drop.dispatchEvent('drop', { dataTransfer: data });
+    await expect(page.getByTestId('import-chosen')).toContainText('2');
+    await page.getByTestId('import-start').click();
+    await expect(page.getByTestId('transfer-summary')).toContainText('2 imported', {
+      timeout: 20_000,
+    });
+    // Not into folders named after the files
+    expect(created.map((body) => body.folder)).toEqual(['Archive', 'Archive']);
   });
 });

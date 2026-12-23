@@ -58,6 +58,46 @@ Where the WebView context is used (iOS, and every BrowserStack real device), the
 
 `.github/workflows/e2e-mobile-android.yml` runs nightly at 06:00 UTC plus `workflow_dispatch`. Single matrix row: API 34, `google_apis`, `x86_64`, Pixel 6 profile. Test step uses `continue-on-error: true` (informational). The desktop release pipeline handles release blocking.
 
+## The specs
+
+| Spec                | What it covers                                                                                                                                                                |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `smoke.spec.ts`     | The app starts, its mail engine answers, the demo mailbox opens; search, tasks, mailto                                                                                        |
+| `reader.spec.ts`    | An email is drawn and the device can read it out; long and wide emails; the link dialog; attachments                                                                          |
+| `gestures.spec.ts`  | Real touches: tap, swipe to archive or delete, a drag too short to count, scroll, pull to refresh, back                                                                       |
+| `writing.spec.ts`   | Typing with the keyboard up, templates, what stays written when a send is refused                                                                                             |
+| `screens.spec.ts`   | Every settings section, the inbox and the calendar fit the screen, in German, French, Japanese and Arabic as well; the month swipe, contacts, the tour, dark and light themes |
+| `assistant.spec.ts` | The AI Assistant with a model that answers inside the page: where its button and sheet go, and that it asks for nothing on its own                                            |
+| `device.spec.ts`    | Turning the phone, the background, loading again, ending the app and starting it                                                                                              |
+
+Each file is one session, set up by `useApp()` in `support/session.ts`. All of
+them use the demo mailbox, which needs no account and refuses to send, move or
+delete. Except for the native checks in `smoke.spec.ts` they look inside the
+page, so they are skipped on the Android emulator of CI (see the caveat above)
+and run on the iOS simulator and on real devices.
+
+`click` presses an element from the page. `tap`, `swipeAcross` and `hold` go
+through the phone's own input, as a finger does. Use those for anything a
+finger could miss: what is under something else, moves, or scrolls.
+
+## Without a phone
+
+The same specs run in a phone-sized browser on the web build, as a phone, a
+small phone and a tablet. CI does this for every pull request (`e2e (phone
+specs)` in `ci.yml`), since the real devices only see a change after it is on
+`main`.
+
+```bash
+pnpm build
+pnpm --dir e2e-mobile test:web                          # everything, about 2 minutes
+pnpm --dir e2e-mobile test:web specs/reader.spec.ts     # one spec
+E2E_WEB_DEVICE="iPad Mini" pnpm --dir e2e-mobile test:web
+```
+
+It checks the specs and the page, not the phone: there is no Tauri, no
+keyboard, no system back and no background there, and it is Chromium also at
+the size of an iPad. Tests of those are skipped (`onPhone`).
+
 ## Real devices (BrowserStack App Automate)
 
 The same suite runs on BrowserStack real devices when `E2E_REMOTE=browserstack`
@@ -77,14 +117,14 @@ BROWSERSTACK_APP_URL=bs://… BS_DEVICE="Google Pixel 8" BS_OS_VERSION=14.0 \
 pnpm test
 ```
 
-| Variable                     | Meaning                                                       |
-| ---------------------------- | ------------------------------------------------------------- |
-| `E2E_REMOTE`                 | `local` (default, Appium on 127.0.0.1:4723) or `browserstack` |
-| `BROWSERSTACK_APP_URL`       | `bs://…` id from `POST /app-automate/upload`                  |
-| `BS_DEVICE`, `BS_OS_VERSION` | device and OS version as BrowserStack names them              |
-| `BS_BUILD_NAME`              | groups sessions in the BrowserStack dashboard                 |
-| `BS_APPIUM_VERSION`          | optional Appium server version on BrowserStack                |
-| `BS_VIDEO`                   | `false` turns off session video                               |
+| Variable                     | Meaning                                                              |
+| ---------------------------- | -------------------------------------------------------------------- |
+| `E2E_REMOTE`                 | `local` (default, Appium on 127.0.0.1:4723), `browserstack` or `web` |
+| `BROWSERSTACK_APP_URL`       | `bs://…` id from `POST /app-automate/upload`                         |
+| `BS_DEVICE`, `BS_OS_VERSION` | device and OS version as BrowserStack names them                     |
+| `BS_BUILD_NAME`              | groups sessions in the BrowserStack dashboard                        |
+| `BS_APPIUM_VERSION`          | optional Appium server version on BrowserStack                       |
+| `BS_VIDEO`                   | `false` turns off session video                                      |
 
 Builds: Android needs an **arm64** debug APK (`--target aarch64`). iOS needs an
 IPA for a device whose web view can be inspected; neither the simulator `.app`
@@ -102,23 +142,29 @@ the list against BrowserStack's device list (`GET /app-automate/devices.json`)
 before it builds anything. A name BrowserStack does not offer fails the run
 within seconds, and the error names the closest devices it does offer. Names
 and versions must match BrowserStack's exactly (`"14.0"` for Android, `"17"`
-for iOS). A `note` field is for people and is ignored.
+for iOS).
+
+A push runs the devices without a `when`. Those with `"when": "nightly"`
+(newer and older systems, other makers, tablets) join them at night and when
+the workflow is started by hand. `or` lists devices to take instead, in
+order, for when BrowserStack no longer offers the first; no device runs
+twice. A `note` is for people and is ignored.
 
 ### Results on the run page
 
 You don't need to open BrowserStack to see how a run went:
 
 - **Each device job's summary** shows pass or fail, every test with its time,
-  the failures with their errors, and a link to the BrowserStack session (its
-  `public_url`, which opens without a BrowserStack login).
+  the failures with their errors, and links to the BrowserStack sessions, one
+  for each spec (their `public_url`, which opens without a BrowserStack login).
 - **Failed tests are annotated** on the run, one annotation for each.
-- **A failed device keeps its evidence.** Its reports artifact holds the
-  session video, the device log and the Appium log, under `browserstack/`.
+- **A failed spec keeps its evidence.** The device's reports artifact holds
+  the session's video, device log and Appium log, under `browserstack/<spec>/`.
 - **The Summary job** puts every device, Android and iOS, in one table.
 
-The spec saves the session id (or why no session started) in
-`reports/browserstack-session.json`. Then `scripts/browserstack.mjs report`
-asks BrowserStack for that session and writes all of the above. The helpers
+Each spec adds its session id (or why no session started) to
+`reports/browserstack-sessions.json`. Then `scripts/browserstack.mjs report`
+asks BrowserStack for those sessions and writes all of the above. The helpers
 in `scripts/browserstack-lib.mjs` are covered by
 `tests/unit/browserstack-lib.test.js`.
 

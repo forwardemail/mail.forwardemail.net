@@ -3,17 +3,19 @@
  * The BrowserStack workflow's steps that talk to BrowserStack or write to the
  * GitHub run page. Run from e2e-mobile/.
  *
- *   node scripts/browserstack.mjs check-devices <android|ios>
+ *   node scripts/browserstack.mjs check-devices <android|ios> [--all]
  *     Checks browserstack-devices.json against the devices BrowserStack
  *     offers, before anything is built. Writes the matrix to GITHUB_OUTPUT as
- *     `devices`, or fails naming the closest devices it does offer.
+ *     `devices`, or fails naming the closest devices it does offer. Without
+ *     --all, the devices marked "when": "nightly" are left out.
  *
  *   node scripts/browserstack.mjs report
- *     After a device run: reads reports/junit.xml and the session id the spec
- *     wrote, asks BrowserStack for the session, writes the job summary and
- *     one annotation per failed test, saves reports/result.json for the run
- *     table, and on a failure downloads the video and logs into
- *     reports/browserstack/ (uploaded with the reports artifact).
+ *     After a device run: reads reports/junit.xml and the session ids the
+ *     specs wrote, one for each spec file, asks BrowserStack for the sessions,
+ *     writes the job summary and one annotation per failed test, saves
+ *     reports/result.json for the run table, and downloads the video and logs
+ *     of the specs that failed into reports/browserstack/<spec>/ (uploaded
+ *     with the reports artifact).
  *
  *   node scripts/browserstack.mjs summary <dir>
  *     Gathers every result.json under <dir> into one table for the run.
@@ -30,6 +32,8 @@ import {
   checkDevices,
   deviceResult,
   deviceSummary,
+  devicesFor,
+  failedSessions,
   failureAnnotations,
   parseJunit,
   runSummary,
@@ -39,7 +43,7 @@ import {
 const API = process.env.BROWSERSTACK_API_BASE || 'https://api-cloud.browserstack.com/app-automate';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPORTS = path.join(ROOT, 'reports');
-export const SESSION_FILE = path.join(REPORTS, 'browserstack-session.json');
+const SESSIONS_FILE = path.join(REPORTS, 'browserstack-sessions.json');
 
 function authHeader() {
   const user = process.env.BROWSERSTACK_USERNAME;
@@ -63,12 +67,11 @@ const appendTo = (envName, text) => {
 
 const readIf = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
 
-async function checkDevicesCommand(platform) {
+async function checkDevicesCommand(platform, flag) {
   if (platform !== 'android' && platform !== 'ios')
     throw new Error('platform must be android or ios');
-  const wanted = JSON.parse(fs.readFileSync(path.join(ROOT, 'browserstack-devices.json'), 'utf8'))[
-    platform
-  ];
+  const matrix = JSON.parse(fs.readFileSync(path.join(ROOT, 'browserstack-devices.json'), 'utf8'));
+  const wanted = devicesFor(matrix[platform], { all: flag === '--all' });
   const available = await api('/devices.json');
   const { valid, invalid } = checkDevices(wanted, available, platform);
   for (const d of invalid) {
@@ -87,7 +90,7 @@ async function checkDevicesCommand(platform) {
     return;
   }
   appendTo('GITHUB_OUTPUT', `devices=${JSON.stringify(valid)}`);
-  console.log(`All ${valid.length} ${platform} devices are offered by BrowserStack.`);
+  console.log(`Running on ${valid.map((d) => `${d.device} (${d.os})`).join(', ')}.`);
 }
 
 // Videos are processed after the session ends, so a missing one is retried.
@@ -109,27 +112,23 @@ async function reportCommand() {
   const os = process.env.BS_OS_VERSION || '';
   const stepFailed = process.env.TEST_OUTCOME !== 'success';
   const cases = parseJunit(readIf(path.join(REPORTS, 'junit.xml')));
-  const recorded = JSON.parse(readIf(SESSION_FILE) || '{}');
+  const recorded = JSON.parse(readIf(SESSIONS_FILE) || '[]');
 
-  let session = null;
-  if (recorded.sessionId) {
-    try {
-      session = (await api(`/sessions/${encodeURIComponent(recorded.sessionId)}.json`))
-        .automation_session;
-    } catch (err) {
-      console.log(`::warning::Could not read the BrowserStack session: ${err.message}`);
-    }
-  }
+  const sessions = await Promise.all(
+    recorded.map(async ({ name, sessionId, error }) => {
+      if (!sessionId) return { name, startError: error || '' };
+      try {
+        const found = (await api(`/sessions/${encodeURIComponent(sessionId)}.json`))
+          .automation_session;
+        return { name, publicUrl: found.public_url, status: found.status, found };
+      } catch (err) {
+        console.log(`::warning::Could not read the BrowserStack session ${name}: ${err.message}`);
+        return { name };
+      }
+    }),
+  );
 
-  const result = deviceResult({
-    platform,
-    device,
-    os,
-    cases,
-    stepFailed,
-    session,
-    startError: recorded.error,
-  });
+  const result = deviceResult({ platform, device, os, cases, stepFailed, sessions });
   fs.mkdirSync(REPORTS, { recursive: true });
   fs.writeFileSync(path.join(REPORTS, 'result.json'), JSON.stringify(result, null, 2));
   appendTo('GITHUB_STEP_SUMMARY', deviceSummary(result, cases));
@@ -140,19 +139,23 @@ async function reportCommand() {
     );
   }
 
-  if (result.state === 'failed' && session) {
-    const dir = path.join(REPORTS, 'browserstack');
+  if (result.state !== 'failed') return;
+  const wanted = [
+    ['video_url', 'video.mp4'],
+    ['device_logs_url', 'device.log'],
+    ['appium_logs_url', 'appium.log'],
+    ['crash_logs_url', 'crash.log'],
+  ];
+  for (const { name, found } of failedSessions(sessions, cases)) {
+    if (!found) continue;
+    const dir = path.join(REPORTS, 'browserstack', name);
     fs.mkdirSync(dir, { recursive: true });
-    const wanted = [
-      ['video_url', 'video.mp4'],
-      ['device_logs_url', 'device.log'],
-      ['appium_logs_url', 'appium.log'],
-      ['crash_logs_url', 'crash.log'],
-    ];
-    for (const [field, name] of wanted) {
-      if (!session[field]) continue;
-      const ok = await download(session[field], path.join(dir, name));
-      console.log(ok ? `Saved ${name}` : `::warning::Could not download the session's ${name}`);
+    for (const [field, file] of wanted) {
+      if (!found[field]) continue;
+      const ok = await download(found[field], path.join(dir, file));
+      console.log(
+        ok ? `Saved ${name}/${file}` : `::warning::Could not download the ${file} of ${name}`,
+      );
     }
   }
 }
@@ -172,14 +175,16 @@ function summaryCommand(dir) {
   appendTo('GITHUB_STEP_SUMMARY', runSummary(results));
 }
 
-const [command, arg] = process.argv.slice(2);
+const [command, arg, flag] = process.argv.slice(2);
 const commands = {
-  'check-devices': () => checkDevicesCommand(arg),
+  'check-devices': () => checkDevicesCommand(arg, flag),
   report: reportCommand,
   summary: () => summaryCommand(arg || '.'),
 };
 if (!commands[command]) {
-  console.error('usage: browserstack.mjs check-devices <android|ios> | report | summary <dir>');
+  console.error(
+    'usage: browserstack.mjs check-devices <android|ios> [--all] | report | summary <dir>',
+  );
   process.exit(2);
 }
 try {

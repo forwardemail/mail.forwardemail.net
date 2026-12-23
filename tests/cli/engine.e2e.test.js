@@ -127,9 +127,22 @@ describe.skipIf(!canRunInteractive || !ENGINE)('an account at another provider',
     session.click('you@example.com');
     session.type(ADDRESS);
     session.type(KEYS.enter);
-    await session.waitFor('Enter another provider');
-    session.click('Enter another provider');
-    await session.waitFor('imap.example.com');
+    // With an answer from the lookup the server fields open by themselves.
+    // Without one (no network) they are behind a button.
+    await session.waitFor(
+      (text) => text.includes('imap.example.com') || text.includes('Enter another provider'),
+      { label: 'the server fields, or the button for them' },
+    );
+    if (!session.screen().includes('imap.example.com')) {
+      session.click('Enter another provider');
+      await session.waitFor('imap.example.com');
+    }
+    // The lookup ends with a note above the fields, which moves them down, and
+    // with the focus in one of them. Filled in before that, the form lost what
+    // was typed or the click on Sign In.
+    await session.waitFor((text) => /No settings were found|lookup could not be run/.test(text), {
+      label: 'the end of the lookup',
+    });
     session.click('Password');
     session.type(MAIL_PASSWORD);
     session.click('imap.example.com');

@@ -108,7 +108,7 @@ html[data-layout-preview] .fe-app-rail-foot button.fe-ai-launcher:hover {
 /* The tasks list's add field sits at the foot of the page: the button waits
  * above it, clear of the field's Add button. */
 body:has(.fe-tasks-add) .fe-ai-launcher[data-placement='floating'] {
-  bottom: calc(6.75rem + env(safe-area-inset-bottom, 0px));
+  bottom: calc(7.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 @media (min-width: 768px) {

@@ -6,6 +6,7 @@
   "description": "Android (and later iOS) E2E tests via Vitest + raw webdriverio + Appium 2",
   "scripts": {
     "test": "vitest run",
+    "test:web": "node scripts/web.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

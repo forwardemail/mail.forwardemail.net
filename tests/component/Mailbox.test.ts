@@ -223,8 +223,12 @@ beforeEach(async () => {
   await db.messages.clear();
   // (the list is drawn a moment after it is set: without this, a test could act
   // on the rows of the one before)
-  state.messages.set([]);
-  await waitFor(() => expect(get(state.messages as never)).toEqual([]));
+  await waitFor(() => {
+    // A move the test before started can still write its row, so what comes in
+    // meanwhile is cleared again.
+    if ((get(state.messages as never) as Row[]).length) state.messages.set([]);
+    expect(get(state.messages as never)).toEqual([]);
+  });
   h.inbox = {};
   h.lists = [];
   h.moves = [];

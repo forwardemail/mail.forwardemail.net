@@ -16,7 +16,7 @@ export function e2ePlatform(): 'android' | 'ios' {
  * the simulator .app. The app path comes from the workflow (APK_PATH /
  * IOS_APP_PATH) after the Tauri mobile build step.
  */
-export function mobileCapabilities(): WebdriverIO.Capabilities {
+export function mobileCapabilities(name = 'smoke'): WebdriverIO.Capabilities {
   if (onRealDevice()) {
     // BrowserStack real devices: the app is an uploaded bs:// id and the device
     // is picked by name, so none of the local simulator or emulator settings
@@ -28,7 +28,7 @@ export function mobileCapabilities(): WebdriverIO.Capabilities {
       'appium:autoWebview': false,
       'appium:newCommandTimeout': 240,
       ...(platform === 'android' ? { 'appium:autoGrantPermissions': true } : {}),
-      ...browserstackCapabilities(platform),
+      ...browserstackCapabilities(platform, name),
     } as WebdriverIO.Capabilities;
   }
   if (e2ePlatform() === 'ios') {

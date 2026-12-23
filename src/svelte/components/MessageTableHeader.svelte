@@ -96,18 +96,23 @@
     const key = (event: KeyboardEvent) => {
       if (event.key === 'Escape') menuAt = null;
     };
+    const resized = () => (menuAt = null);
     // Escape works at once; the outside click waits a turn, so the
-    // right-click that opened the menu does not close it.
+    // right-click that opened the menu does not close it. A menu closed
+    // before that turn must not start listening: nothing would stop it, and
+    // it would close every later menu as soon as that one is pressed.
     document.addEventListener('keydown', key, true);
-    setTimeout(() => {
+    const nextTurn = setTimeout(() => {
       document.addEventListener('pointerdown', away, true);
-      window.addEventListener('resize', () => (menuAt = null), { once: true });
+      window.addEventListener('resize', resized);
     });
     node.querySelector<HTMLElement>('button')?.focus();
     return {
       destroy() {
+        clearTimeout(nextTurn);
         document.removeEventListener('pointerdown', away, true);
         document.removeEventListener('keydown', key, true);
+        window.removeEventListener('resize', resized);
         node.remove();
       },
     };

@@ -15,6 +15,8 @@ d047ea29645deddeabfd1a61d7c72538d5ac3cbb:tests/unit/device-sync-bundle.test.ts:p
 cf1c384710d6592a8b39bf646d2542b8c076fc6a:tests/fixtures/redaction-cases.json:generic-api-key:37
 # YOUR_AUTH_TOKEN placeholder in a curl example
 c603083ad97ee83a0a43a65568004e90cd39d234:docs/PUSH_NOTIFICATIONS.md:curl-auth-header:312
+# YOUR_API_KEY style placeholder in the first version of the same example
+337f3b36521af2fcab407af794025f31be7ad091:docs/PUSH_NOTIFICATIONS.md:curl-auth-header:306
 # API_TOKEN placeholder in a curl example
 ed4187ef243d631070a76b6b6d5bc62449a33e80:README.md:curl-auth-header:272
 # public key that gives the unpacked browser extension a fixed id (not a secret)

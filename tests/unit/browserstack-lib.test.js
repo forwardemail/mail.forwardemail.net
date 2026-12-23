@@ -5,6 +5,8 @@ import {
   checkDevices,
   deviceResult,
   deviceSummary,
+  devicesFor,
+  failedSessions,
   failureAnnotations,
   parseJunit,
   runSummary,
@@ -87,6 +89,82 @@ describe('checkDevices', () => {
   });
 });
 
+describe('the device list', () => {
+  const newest = {
+    device: 'Google Pixel 99',
+    os: '99.0',
+    or: [
+      { device: 'Google Pixel 8', os: '14.0' },
+      { device: 'Samsung Galaxy A54', os: '13.0' },
+    ],
+  };
+
+  it('takes the first one offered when BrowserStack does not have the device', () => {
+    const { valid, invalid } = checkDevices([newest], offered, 'android');
+    expect(invalid).toEqual([]);
+    expect(valid).toEqual([{ device: 'Google Pixel 8', os: '14.0' }]);
+  });
+
+  it('never runs one device twice for two entries', () => {
+    const pixel = { device: 'Google Pixel 8', os: '14.0' };
+    expect(checkDevices([pixel, newest], offered, 'android').valid).toEqual([
+      pixel,
+      { device: 'Samsung Galaxy A54', os: '13.0' },
+    ]);
+    // All it could be is running already: nothing to add, and nothing wrong.
+    const only = { ...newest, or: [pixel] };
+    expect(checkDevices([pixel, only], offered, 'android')).toEqual({
+      valid: [pixel],
+      invalid: [],
+    });
+  });
+
+  it('names the device it could not find when none of the others is offered either', () => {
+    const { valid, invalid } = checkDevices(
+      [{ ...newest, or: [{ device: 'Google Pixel 98', os: '98.0' }] }],
+      offered,
+      'android',
+    );
+    expect(valid).toEqual([]);
+    expect(invalid[0]).toMatchObject({
+      device: 'Google Pixel 99',
+      suggestions: ['Google Pixel 8 (14.0)'],
+    });
+  });
+
+  it('leaves the nightly devices out of a push', () => {
+    const entries = [
+      { device: 'a', os: '1' },
+      { device: 'b', os: '2', when: 'nightly' },
+    ];
+    expect(devicesFor(entries, { all: false }).map((d) => d.device)).toEqual(['a']);
+    expect(devicesFor(entries, { all: true }).map((d) => d.device)).toEqual(['a', 'b']);
+  });
+
+  // The file is only read on CI, after the push. A misspelled key there would
+  // quietly run a nightly device on every push, or drop its replacements.
+  it('is written with the keys the script reads, and has both platforms on every push', () => {
+    const matrix = JSON.parse(
+      readFileSync(resolve(__dirname, '../../e2e-mobile/browserstack-devices.json'), 'utf8'),
+    );
+    expect(Object.keys(matrix)).toEqual(['android', 'ios']);
+    for (const entries of Object.values(matrix)) {
+      expect(devicesFor(entries, { all: false }).length).toBeGreaterThanOrEqual(2);
+      for (const { device, os, note, when, or, ...unknown } of entries) {
+        expect(unknown, device).toEqual({});
+        expect(['string', 'undefined'], device).toContain(typeof note);
+        expect([undefined, 'nightly'], device).toContain(when);
+        for (const choice of [{ device, os }, ...(or || [])]) {
+          expect(choice, device).toEqual({
+            device: expect.stringMatching(/\S/),
+            os: expect.stringMatching(/^\d+(\.\d+)?$/),
+          });
+        }
+      }
+    }
+  });
+});
+
 describe('parseJunit', () => {
   it('reads every case, with names and messages decoded', () => {
     const cases = parseJunit(junit);
@@ -121,21 +199,20 @@ describe('failureAnnotations', () => {
 
 describe('deviceResult', () => {
   const base = { platform: 'android', device: 'Google Pixel 8', os: '14.0' };
-  const session = {
-    status: 'passed',
-    public_url: 'https://app-automate.browserstack.com/s/x?auth_token=t',
-  };
+  const session = { name: 'reader', status: 'passed', publicUrl: 'https://example.test/s/1' };
 
   it('passes only when tests passed and the step did not fail', () => {
     const cases = [{ name: 'a', state: 'passed', time: 2.4 }];
-    expect(deviceResult({ ...base, cases, stepFailed: false, session })).toMatchObject({
+    expect(deviceResult({ ...base, cases, stepFailed: false, sessions: [session] })).toMatchObject({
       state: 'passed',
       passed: 1,
       seconds: 2,
-      publicUrl: session.public_url,
+      sessions: [session],
     });
     // A step that failed with no failed case (a crash after the report) is a failure.
-    expect(deviceResult({ ...base, cases, stepFailed: true, session }).state).toBe('failed');
+    expect(deviceResult({ ...base, cases, stepFailed: true, sessions: [session] }).state).toBe(
+      'failed',
+    );
   });
 
   it('fails a run with no tests at all, rather than calling it green', () => {
@@ -143,20 +220,54 @@ describe('deviceResult', () => {
       ...base,
       cases: [],
       stepFailed: false,
-      session: null,
-      startError: 'no device',
+      sessions: [{ name: 'smoke', startError: 'no device' }],
     });
     expect(result).toMatchObject({
       state: 'failed',
       passed: 0,
-      publicUrl: '',
+      sessions: [],
       startError: 'no device',
     });
+  });
+
+  it('says why a spec did not start, when the ones around it did', () => {
+    const result = deviceResult({
+      ...base,
+      cases: [{ name: 'a', state: 'passed', time: 1 }],
+      stepFailed: true,
+      sessions: [session, { name: 'gestures', startError: 'the queue is full' }],
+    });
+    expect(result.sessions).toEqual([session]);
+    expect(result.startError).toBe('the queue is full');
+  });
+});
+
+describe('failedSessions', () => {
+  const sessions = [
+    { name: 'smoke', status: 'passed' },
+    { name: 'reader', status: 'passed' },
+    { name: 'gestures', status: 'failed' },
+  ];
+  const failedIn = (file) => [{ name: 'x', file, state: 'failed', time: 1 }];
+
+  it('keeps the evidence of the specs that failed, and of no other', () => {
+    expect(failedSessions(sessions, failedIn('specs/reader.spec.ts')).map((s) => s.name)).toEqual([
+      'reader',
+      'gestures',
+    ]);
+  });
+
+  it('keeps everything when the run failed and nothing says where', () => {
+    const passed = sessions.map((s) => ({ ...s, status: 'passed' }));
+    expect(failedSessions(passed, [])).toEqual(passed);
+    // A spec whose session never started has no evidence, and is not a reason
+    // to download everyone else's.
+    expect(failedSessions(passed, failedIn('specs/writing.spec.ts'))).toEqual([]);
   });
 });
 
 describe('summaries', () => {
-  it('links the session and opens the failures for one device', () => {
+  it('links the sessions and opens the failures for one device', () => {
     const cases = parseJunit(junit);
     const result = deviceResult({
       platform: 'android',
@@ -164,11 +275,14 @@ describe('summaries', () => {
       os: '14.0',
       cases,
       stepFailed: true,
-      session: { public_url: 'https://example.test/s' },
+      sessions: [
+        { name: 'smoke', publicUrl: 'https://example.test/1' },
+        { name: 'reader', publicUrl: 'https://example.test/2' },
+      ],
     });
     const md = deviceSummary(result, cases);
     expect(md).toContain('### ❌ android · Google Pixel 8 (14.0)');
-    expect(md).toContain('[BrowserStack session: video and logs](https://example.test/s)');
+    expect(md).toContain('[smoke](https://example.test/1) · [reader](https://example.test/2)');
     expect(md).toContain(
       '| ✅ | android app smoke (real device) &gt; runs inside the native WebView |',
     );
@@ -185,7 +299,6 @@ describe('summaries', () => {
       os: '16',
       cases: [],
       stepFailed: true,
-      session: null,
     });
     expect(deviceSummary(result, [])).toContain('No BrowserStack session was created.');
   });
@@ -201,7 +314,7 @@ describe('summaries', () => {
         failed: 0,
         skipped: 0,
         seconds: 90,
-        publicUrl: 'https://example.test/1',
+        sessions: [{ name: 'smoke', publicUrl: 'https://example.test/1' }],
         startError: '',
       },
       {
@@ -213,7 +326,7 @@ describe('summaries', () => {
         failed: 1,
         skipped: 0,
         seconds: 0,
-        publicUrl: '',
+        sessions: [],
         startError: 'refused',
       },
       {
@@ -225,7 +338,7 @@ describe('summaries', () => {
         failed: 0,
         skipped: 0,
         seconds: 80,
-        publicUrl: 'https://example.test/2',
+        sessions: [{ name: 'smoke', publicUrl: 'https://example.test/2' }],
         startError: '',
       },
     ]);
@@ -236,6 +349,7 @@ describe('summaries', () => {
       'Samsung Galaxy A52 (11.0)',
       'iPhone 15 (17)',
     ]);
+    expect(rows[0]).toContain('[smoke](https://example.test/2)');
     expect(rows[1]).toContain('did not start');
   });
 

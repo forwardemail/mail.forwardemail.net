@@ -250,6 +250,10 @@ const originalNotification = globalThis.Notification;
 const originalServiceWorker = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
 const originalFetch = globalThis.fetch;
 
+// Every test loads the notification modules again, which takes seconds on a
+// busy machine, and one waits out the 3 seconds a service worker is given.
+vi.setConfig({ testTimeout: 20_000 });
+
 describe('browser notifications when Web Push cannot deliver', () => {
   let cleanup = null;
 
@@ -458,7 +462,7 @@ describe('browser notifications when Web Push cannot deliver', () => {
     cleanup = manager.connectNotifications(ws);
     ws.emit('newMessage', newMessage('installing-2'));
 
-    await vi.waitFor(() => expect(state.created).toHaveLength(1), { timeout: 5000 });
+    await vi.waitFor(() => expect(state.created).toHaveLength(1), { timeout: 15_000 });
     expect(state.created[0].title).toBe('Alice');
     expect(registration.showNotification).not.toHaveBeenCalled();
   });

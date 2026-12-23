@@ -306,6 +306,8 @@ function createMailServer({
         path: f.path,
         name: f.name,
         special_use: f.special_use,
+        // Milliseconds the server keeps a message here (Trash and Junk)
+        ...(f.retention == null ? {} : { retention: f.retention }),
         subscribed: true,
         total: inFolder.length,
         unseen_count: inFolder.filter(isUnread).length,

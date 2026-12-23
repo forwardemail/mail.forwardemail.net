@@ -363,9 +363,9 @@ test.describe('All inboxes: selecting messages of several accounts', () => {
     test.setTimeout(60_000);
     await three(page);
     await openAllInboxes(page, 'alex 1', ALL.length);
-    // Rows checked with Ctrl+click (no checkboxes shown) and with checkboxes.
-    await unifiedRow(page, 'support 2').click({ modifiers: ['Control'] });
-    await unifiedRow(page, 'sales 3').click({ modifiers: ['Control'] });
+    // Rows checked with Ctrl+click, Cmd+click on a Mac (no checkboxes shown), and with checkboxes.
+    await unifiedRow(page, 'support 2').click({ modifiers: ['ControlOrMeta'] });
+    await unifiedRow(page, 'sales 3').click({ modifiers: ['ControlOrMeta'] });
     await expect.poll(() => checkedCount(page)).toBe(2);
     await page.keyboard.press('Escape');
     await expect.poll(() => checkedCount(page)).toBe(0);

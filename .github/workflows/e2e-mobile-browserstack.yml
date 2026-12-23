@@ -3,6 +3,9 @@ name: E2E Mobile (BrowserStack real devices)
 # Real-device companion to e2e-mobile-android.yml and e2e-mobile-ios.yml.
 # Android and iOS both run on every push to main that changes the app, every
 # night, and on demand. A newer push cancels the run of the one before it.
+# A push takes the devices of e2e-mobile/browserstack-devices.json that have no
+# "when": "nightly"; the night, and a run by hand unless told otherwise, takes
+# all of them (newer and older systems, other makers, tablets).
 # `pnpm release` waits for the checks on the commit it releases, these
 # included (scripts/release-ci-check.mjs).
 # Same Vitest + webdriverio + Appium suite (e2e-mobile/), pointed at
@@ -35,6 +38,11 @@ on:
         type: choice
         options: [both, android, ios]
         default: both
+      devices:
+        description: All devices, as at night, or the ones a push runs
+        type: choice
+        options: [all, push]
+        default: all
 
 permissions:
   contents: read
@@ -76,7 +84,7 @@ jobs:
         env:
           BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
           BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
-        run: node scripts/browserstack.mjs check-devices android
+        run: node scripts/browserstack.mjs check-devices android ${{ (github.event_name == 'schedule' || inputs.devices == 'all') && '--all' || '' }}
 
       - name: Install Linux dependencies
         run: |
@@ -163,7 +171,8 @@ jobs:
     needs: android-build
     runs-on: ubuntu-22.04
     name: Android · ${{ matrix.device }} (${{ matrix.os }})
-    timeout-minutes: 30
+    # (one session for each spec file, one after the other)
+    timeout-minutes: 60
     environment: browserstack
     strategy:
       fail-fast: false
@@ -191,7 +200,7 @@ jobs:
         working-directory: e2e-mobile
         run: pnpm install --frozen-lockfile
 
-      - name: Run smoke on BrowserStack
+      - name: Run the phone specs on BrowserStack
         id: bs-test
         continue-on-error: true
         working-directory: e2e-mobile
@@ -206,8 +215,9 @@ jobs:
           BS_BUILD_NAME: android · ${{ github.ref_name }} · run ${{ github.run_number }}
         run: pnpm test
 
-      # The run page gets the result, the session link and an annotation per
-      # failed test; a failure also saves the video and logs to the reports.
+      # The run page gets the result, the session links and an annotation per
+      # failed test; a spec that failed also has its video and logs saved to
+      # the reports.
       - name: Report BrowserStack result
         if: always()
         working-directory: e2e-mobile
@@ -278,7 +288,7 @@ jobs:
         env:
           BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
           BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
-        run: node scripts/browserstack.mjs check-devices ios
+        run: node scripts/browserstack.mjs check-devices ios ${{ (github.event_name == 'schedule' || inputs.devices == 'all') && '--all' || '' }}
 
       - name: Install clang, lld and llvm
         run: |
@@ -344,7 +354,8 @@ jobs:
     needs: ios-build
     runs-on: ubuntu-22.04
     name: iOS · ${{ matrix.device }} (${{ matrix.os }})
-    timeout-minutes: 30
+    # (one session for each spec file, one after the other)
+    timeout-minutes: 60
     environment: browserstack
     strategy:
       fail-fast: false
@@ -369,7 +380,7 @@ jobs:
         working-directory: e2e-mobile
         run: pnpm install --frozen-lockfile
 
-      - name: Run smoke on BrowserStack
+      - name: Run the phone specs on BrowserStack
         id: bs-test
         continue-on-error: true
         working-directory: e2e-mobile
@@ -384,8 +395,9 @@ jobs:
           BS_BUILD_NAME: ios · ${{ github.ref_name }} · run ${{ github.run_number }}
         run: pnpm test
 
-      # The run page gets the result, the session link and an annotation per
-      # failed test; a failure also saves the video and logs to the reports.
+      # The run page gets the result, the session links and an annotation per
+      # failed test; a spec that failed also has its video and logs saved to
+      # the reports.
       - name: Report BrowserStack result
         if: always()
         working-directory: e2e-mobile

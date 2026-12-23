@@ -1,85 +1,18 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { newBrowser, closeBrowser } from '../support/browser.js';
-import {
-  switchToTauriWebview,
-  waitForFrontendReady,
-  isTauriWebview,
-  waitForTauriWebviewContext,
-  appActivityInForeground,
-  mobileCapabilities,
-  e2ePlatform,
-} from '../support/app.js';
-import {
-  appiumConnection,
-  markBrowserstackSession,
-  onRealDevice,
-  recordBrowserstackSession,
-} from '../support/remote.js';
-
-const platform = e2ePlatform();
-
-// The full in-WebView assertions need a real GPU. The iOS simulator has one, and
-// so does every BrowserStack real device. Only the software-GL Android CI
-// emulator stays native-only (WebView GPU-rasterization storm, see the notes
-// in support/app.ts).
-const fullWebview = platform === 'ios' || onRealDevice();
+import { describe, it, expect } from 'vitest';
+import { appActivityInForeground, isTauriWebview } from '../support/app.js';
+import { onRealDevice } from '../support/remote.js';
+import { fullWebview, onPhone, platform, useApp } from '../support/session.js';
 
 describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () => {
-  let browser: WebdriverIO.Browser;
-  let webviewContext = '';
-  // Starts true and is cleared only when setup finishes, so a beforeAll that
-  // fails after the session exists (no test runs, no afterEach) still marks
-  // the BrowserStack session failed.
-  let failed = true;
-
-  beforeAll(async () => {
-    try {
-      browser = await newBrowser({
-        ...appiumConnection(),
-        logLevel: 'warn',
-        // The POST /session that creates the session also compiles WebDriverAgent
-        // on the first iOS run (~4-5 min cold). The default 120s client timeout —
-        // and even 300s — aborts mid-build, so give the HTTP request room to
-        // outlast the whole WDA xcodebuild (must exceed appium:wdaLaunchTimeout).
-        // On BrowserStack it also covers waiting in the device queue.
-        connectionRetryTimeout: 600_000,
-        capabilities: mobileCapabilities(),
-      });
-    } catch (err) {
-      // (BrowserStack refused the capabilities, or no device came free)
-      recordBrowserstackSession({ error: err instanceof Error ? err.message : String(err) });
-      throw err;
-    }
-    recordBrowserstackSession({ sessionId: browser.sessionId });
-    if (fullWebview) {
-      await switchToTauriWebview(browser);
-      await waitForFrontendReady(browser);
-    } else {
-      // Android emulator: NATIVE-ONLY. Switching into the WebView context
-      // (setContext via chromedriver) reliably takes the software-GL CI emulator
-      // offline, so we verify the app and WebView launched from the native side
-      // and never attach chromedriver.
-      webviewContext = await waitForTauriWebviewContext(browser);
-    }
-    failed = false;
-  }, 660_000);
-
-  afterEach((ctx) => {
-    if (ctx.task.result?.state === 'fail') failed = true;
-  });
-
-  afterAll(async () => {
-    await markBrowserstackSession(browser, failed ? 'failed' : 'passed');
-    await closeBrowser();
-  });
+  const app = useApp('smoke', { demo: false });
 
   if (fullWebview) {
-    it('runs inside the native WebView (Tauri-bridged)', async () => {
-      expect(await isTauriWebview(browser)).toBe(true);
+    it.skipIf(!onPhone)('runs inside the native WebView (Tauri-bridged)', async () => {
+      expect(await isTauriWebview(app.browser)).toBe(true);
     });
 
     it('loads the frontend with a non-empty title', async () => {
-      expect(await browser.getTitle()).toBeTruthy();
+      expect(await app.browser.getTitle()).toBeTruthy();
     });
 
     // The mail engine for accounts on other providers is in the phone apps
@@ -89,96 +22,89 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
     // A refusal comes back as `failure`, never `error`: WebDriver reads a
     // result with an `error` key as its own command failing, so webdriverio
     // retried the call and then failed with "[object Object]".
-    it('has the mail engine, which answers and refuses what it should', async () => {
-      const ask = (cmd: string, args: Record<string, unknown>) =>
-        browser.executeAsync(
-          (command: string, given: Record<string, unknown>, done: (answer: unknown) => void) => {
-            const tauri = (
-              window as unknown as {
-                __TAURI_INTERNALS__: {
-                  invoke: (cmd: string, args: Record<string, unknown>) => Promise<unknown>;
-                };
-              }
-            ).__TAURI_INTERNALS__;
-            tauri.invoke(command, given).then(
-              (result) => done({ ok: true, result }),
-              (failure) => done({ ok: false, failure }),
-            );
+    it.skipIf(!onPhone)(
+      'has the mail engine, which answers and refuses what it should',
+      async () => {
+        const ask = (cmd: string, args: Record<string, unknown>) =>
+          app.browser.executeAsync(
+            (command: string, given: Record<string, unknown>, done: (answer: unknown) => void) => {
+              const tauri = (
+                window as unknown as {
+                  __TAURI_INTERNALS__: {
+                    invoke: (cmd: string, args: Record<string, unknown>) => Promise<unknown>;
+                  };
+                }
+              ).__TAURI_INTERNALS__;
+              tauri.invoke(command, given).then(
+                (result) => done({ ok: true, result }),
+                (failure) => done({ ok: false, failure }),
+              );
+            },
+            cmd,
+            args,
+          ) as Promise<{ ok: boolean; result?: unknown; failure?: { kind?: string } }>;
+
+        expect(await ask('mail_enabled', {})).toEqual({ ok: true, result: true });
+        // Not an address: refused before any lookup.
+        const route = await ask('mail_route', { email: 'nobody' });
+        expect(route.ok).toBe(false);
+        expect(route.failure?.kind).toBe('input');
+        // A handle the engine never issued.
+        const rows = await ask('imap_rows', {
+          handle: 'mail-0-0',
+          folder: 'INBOX',
+          page: 1,
+          limit: 5,
+        });
+        expect(rows.failure?.kind).toBe('handle');
+        // A server on the device itself is refused unless the user allowed it,
+        // whatever the page sends.
+        const local = await ask('mail_test', {
+          imap: {
+            host: '127.0.0.1',
+            port: 9,
+            security: 'tls',
+            username: 'u',
+            password: 'p',
+            allowLocal: true,
           },
-          cmd,
-          args,
-        ) as Promise<{ ok: boolean; result?: unknown; failure?: { kind?: string } }>;
+        });
+        expect(local.failure?.kind).toBe('local');
 
-      expect(await ask('mail_enabled', {})).toEqual({ ok: true, result: true });
-      // Not an address: refused before any lookup.
-      const route = await ask('mail_route', { email: 'nobody' });
-      expect(route.ok).toBe(false);
-      expect(route.failure?.kind).toBe('input');
-      // A handle the engine never issued.
-      const rows = await ask('imap_rows', {
-        handle: 'mail-0-0',
-        folder: 'INBOX',
-        page: 1,
-        limit: 5,
-      });
-      expect(rows.failure?.kind).toBe('handle');
-      // A server on the device itself is refused unless the user allowed it,
-      // whatever the page sends.
-      const local = await ask('mail_test', {
-        imap: {
-          host: '127.0.0.1',
-          port: 9,
-          security: 'tls',
-          username: 'u',
-          password: 'p',
-          allowLocal: true,
-        },
-      });
-      expect(local.failure?.kind).toBe('local');
-
-      // Looking for new mail in the background: a timer on both, and an open
-      // connection on Android only. It is off until the user turns it on,
-      // and accounts are checked before anything is stored.
-      const status = await ask('mail_background_status', {});
-      expect(status.ok).toBe(true);
-      const told = status.result as { mode: string; modes: string[] };
-      expect(told.mode).toBe('off');
-      expect(told.modes).toEqual(platform === 'ios' ? ['periodic'] : ['periodic', 'watch']);
-      const unknown = await ask('mail_background_set', {
-        mode: platform === 'ios' ? 'watch' : 'always',
-        config: '{"accounts":[]}',
-      });
-      expect(unknown.failure?.kind).toBe('input');
-      const nobody = await ask('mail_background_set', {
-        mode: 'periodic',
-        config: '{"accounts":[{"email":"","imap":{}}]}',
-      });
-      expect(nobody.failure?.kind).toBe('input');
-    });
+        // Looking for new mail in the background: a timer on both, and an open
+        // connection on Android only. It is off until the user turns it on,
+        // and accounts are checked before anything is stored.
+        const status = await ask('mail_background_status', {});
+        expect(status.ok).toBe(true);
+        const told = status.result as { mode: string; modes: string[] };
+        expect(told.mode).toBe('off');
+        expect(told.modes).toEqual(platform === 'ios' ? ['periodic'] : ['periodic', 'watch']);
+        const unknown = await ask('mail_background_set', {
+          mode: platform === 'ios' ? 'watch' : 'always',
+          config: '{"accounts":[]}',
+        });
+        expect(unknown.failure?.kind).toBe('input');
+        const nobody = await ask('mail_background_set', {
+          mode: 'periodic',
+          config: '{"accounts":[{"email":"","imap":{}}]}',
+        });
+        expect(nobody.failure?.kind).toBe('input');
+      },
+    );
 
     // ── What a person sees, before and after the demo sign-in ──────────────
     // Each step polls the page: a real phone's web view takes its time.
-    const waitFor = async (check: () => boolean, what: string, timeout = 30_000) => {
-      const end = Date.now() + timeout;
-      while (Date.now() < end) {
-        if (await browser.execute(check).catch(() => false)) return;
-        await new Promise((r) => setTimeout(r, 500));
-      }
-      throw new Error(`timed out waiting for ${what}`);
-    };
+    const waitFor = (check: () => boolean, what: string, timeout?: number) =>
+      app.waitFor(check, what, timeout);
     const choose = (value: string) =>
-      browser.execute((code: string) => {
+      app.browser.execute((code: string) => {
         const select = document.querySelector<HTMLSelectElement>('[data-testid="login-language"]');
         if (!select) return false;
         select.value = code;
         select.dispatchEvent(new Event('change', { bubbles: true }));
         return true;
       }, value);
-    const go = (path: string) =>
-      browser.execute((to: string) => {
-        history.pushState({}, '', to);
-        dispatchEvent(new PopStateEvent('popstate'));
-      }, path);
+    const go = (path: string) => app.go(path);
 
     it('changes the language on the sign-in screen, right to left for Arabic', async () => {
       await waitFor(
@@ -194,7 +120,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
       await waitFor(() => document.documentElement.dir !== 'rtl', 'left to right again');
     });
 
-    it('offers to scan a pairing code on the sign-in screen', async () => {
+    it.skipIf(!onPhone)('offers to scan a pairing code on the sign-in screen', async () => {
       await waitFor(() => {
         const button = document.querySelector<HTMLElement>('[data-testid="scan-pairing-btn"]');
         return Boolean(button && button.offsetParent);
@@ -202,7 +128,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
     });
 
     it('opens the demo mailbox, and Select all checks every row in one tap', async () => {
-      await browser.execute(() =>
+      await app.browser.execute(() =>
         document.querySelector<HTMLElement>('[data-testid="try-demo-btn"]')?.click(),
       );
       await waitFor(
@@ -210,7 +136,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
         'message rows',
         60_000,
       );
-      const counts = (await browser.execute(() => {
+      const counts = (await app.browser.execute(() => {
         const button = document.querySelector<HTMLElement>('[data-testid="select-all"]');
         if (!button || !button.offsetParent) return null;
         button.click();
@@ -224,7 +150,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
           );
           return rows.length > 0 && rows.every((r) => r.getAttribute('aria-selected') === 'true');
         }, 'every row checked');
-        await browser.execute(() =>
+        await app.browser.execute(() =>
           document.querySelector<HTMLElement>('[data-testid="select-all"]')?.click(),
         );
         await waitFor(
@@ -233,7 +159,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
         );
       }
       expect(
-        await browser.execute(() => document.querySelectorAll('.fe-tooltip-layer').length),
+        await app.browser.execute(() => document.querySelectorAll('.fe-tooltip-layer').length),
       ).toBe(1);
     });
 
@@ -243,7 +169,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
         () => Boolean(document.querySelector('[data-testid="ai-enabled"]')),
         'the AI settings',
       );
-      const on = await browser.execute(() => {
+      const on = await app.browser.execute(() => {
         const toggle = document.querySelector('[data-testid="ai-enabled"]') as HTMLInputElement;
         return toggle.getAttribute('aria-checked') === 'true' || toggle.checked === true;
       });
@@ -262,7 +188,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
         () => Boolean(document.querySelector('[data-testid="confirm-open-links"]')),
         'the link setting',
       );
-      const state = await browser.execute(() => {
+      const state = await app.browser.execute(() => {
         const box = document.querySelector('[data-testid="confirm-open-links"]') as HTMLElement;
         return {
           on: box.getAttribute('aria-checked') === 'true' || box.dataset.state === 'checked',
@@ -280,7 +206,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
     // The search screen closes on a search; the list then says what was asked
     // for, and a tap on it opens the search again with the words in it.
     it('keeps the search words above the results, to change or clear', async () => {
-      const opened = await browser.execute(() => {
+      const opened = await app.browser.execute(() => {
         const tab = document.querySelector<HTMLElement>('[data-testid="mobile-tab-search"]');
         if (!tab || !tab.offsetParent) return false;
         tab.click();
@@ -292,7 +218,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
         () => Boolean(document.querySelector('[data-testid="mobile-search-input"]')),
         'the search screen',
       );
-      await browser.execute(() => {
+      await app.browser.execute(() => {
         const input = document.querySelector<HTMLInputElement>(
           '[data-testid="mobile-search-input"]',
         )!;
@@ -307,7 +233,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
             ?.textContent?.includes('welcome') === true,
         'the words above the list',
       );
-      await browser.execute(() =>
+      await app.browser.execute(() =>
         document.querySelector<HTMLElement>('[data-testid="mobile-search-bar-query"]')?.click(),
       );
       await waitFor(
@@ -316,7 +242,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
           'welcome',
         'the search screen with the words in it',
       );
-      await browser.execute(() => {
+      await app.browser.execute(() => {
         const input = document.querySelector<HTMLInputElement>(
           '[data-testid="mobile-search-input"]',
         )!;
@@ -326,7 +252,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
         () => Boolean(document.querySelector('[data-testid="mobile-search-bar-clear"]')),
         'the bar again',
       );
-      await browser.execute(() =>
+      await app.browser.execute(() =>
         document.querySelector<HTMLElement>('[data-testid="mobile-search-bar-clear"]')?.click(),
       );
       await waitFor(
@@ -339,7 +265,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
 
     // Tasks on a phone live in Calendar's tasks tab, in one column. The demo
     // has a few and refuses changes, so a tick is taken back and it says why.
-    // tests/e2e/tasks-demo.spec.js walks the same steps in a browser.
+    // tests/e2e/tasks-demo.spec.js walks the same steps in a app.browser.
     it('shows the demo tasks by day in Calendar, opens one in a sheet, and puts a tick back', async () => {
       await go('/calendar#tasks');
       await waitFor(
@@ -353,13 +279,13 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
         60_000,
       );
       expect(
-        await browser.execute(
+        await app.browser.execute(
           () => document.querySelector('[data-testid="tasks-compact"]')?.textContent ?? '',
         ),
       ).not.toContain('Team Meeting');
 
       // A task opens in a sheet from the bottom of the screen.
-      await browser.execute(() => {
+      await app.browser.execute(() => {
         const row = [
           ...document.querySelectorAll('[data-testid="tasks-compact"] [data-testid="task-row"]'),
         ].find((r) => r.textContent?.includes('Reply to Alice about the roadmap'));
@@ -371,7 +297,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
         );
         return title?.value === 'Reply to Alice about the roadmap';
       }, 'the task sheet');
-      await browser.execute(() =>
+      await app.browser.execute(() =>
         document.querySelector<HTMLElement>('[data-testid="task-detail-close"]')?.click(),
       );
       await waitFor(
@@ -380,7 +306,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
       );
 
       // Ticked: the demo refuses it, the tick goes back and a message says so.
-      await browser.execute(() =>
+      await app.browser.execute(() =>
         document
           .querySelector<HTMLElement>(
             '[data-testid="tasks-compact"] [data-testid="tasks-view-upcoming"]',
@@ -388,7 +314,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
           ?.click(),
       );
       const tickFlights = () =>
-        browser.execute(() => {
+        app.browser.execute(() => {
           const row = [
             ...document.querySelectorAll('[data-testid="tasks-compact"] [data-testid="task-row"]'),
           ].find((r) => r.textContent?.includes('Book flights for the offsite'));
@@ -425,7 +351,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
         () => document.querySelectorAll('[data-conversation-row]').length > 0,
         'the inbox',
       );
-      await browser.execute(() => {
+      await app.browser.execute(() => {
         const row = [...document.querySelectorAll<HTMLElement>('[data-testid="message-row"]')].find(
           (r) => r.offsetParent,
         );
@@ -438,7 +364,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
           ),
         'the reader and its message actions',
       );
-      await browser.execute(() =>
+      await app.browser.execute(() =>
         [...document.querySelectorAll<HTMLElement>('button[aria-label="Message actions"]')]
           .find((b) => b.offsetParent)
           ?.click(),
@@ -447,7 +373,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
         () => Boolean(document.querySelector('[data-testid="action-menu-add-task"]')),
         'Add to tasks in the menu',
       );
-      await browser.execute(() =>
+      await app.browser.execute(() =>
         document.querySelector<HTMLElement>('[data-testid="action-menu-add-task"]')?.click(),
       );
       await waitFor(() => {
@@ -458,7 +384,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
         return sheet?.getAttribute('data-layout') === 'sheet' && Boolean(title?.value);
       }, 'the Add to tasks sheet with the subject as its title');
       // Leave the inbox as the next test expects it.
-      await browser.execute(() =>
+      await app.browser.execute(() =>
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
       );
       await go('/mailbox');
@@ -470,7 +396,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
     // results also waited for the local index to finish loading. The demo
     // mailbox is searched by the demo backend through the same store, worker
     // start-up and screen as a real account. tests/e2e/mobile-search.spec.js
-    // walks the same steps in a browser.
+    // walks the same steps in a app.browser.
     describe('search', () => {
       // Taps the element once it is there. The tab bar comes back a moment
       // after the reader or the search screen closes, and the list behind
@@ -478,7 +404,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
       const tap = async (testid: string, timeout = 15_000) => {
         const end = Date.now() + timeout;
         while (Date.now() < end) {
-          const tapped = (await browser.execute((id: string) => {
+          const tapped = (await app.browser.execute((id: string) => {
             const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
             el?.click();
             return Boolean(el);
@@ -489,7 +415,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
         return false;
       };
       const resultTexts = () =>
-        browser.execute(() =>
+        app.browser.execute(() =>
           [...document.querySelectorAll('[data-testid="mobile-search-result"]')].map(
             (r) => r.textContent?.replace(/\s+/g, ' ').trim() ?? '',
           ),
@@ -500,18 +426,18 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
       // field the text is put in from the page instead, so a driver that
       // cannot type here does not hide whether search works; the log says so.
       const typeInto = async (text: string) => {
-        const input = await browser.$('[data-testid="mobile-search-input"]');
+        const input = await app.browser.$('[data-testid="mobile-search-input"]');
         await input.waitForExist({ timeout: 30_000 });
         await input.click();
         await input.addValue(text);
-        const value = await browser.execute(
+        const value = await app.browser.execute(
           () =>
             (document.querySelector('[data-testid="mobile-search-input"]') as HTMLInputElement)
               ?.value ?? '',
         );
         if (value === text) return;
         console.warn(`WebDriver typing left "${value}" in the search field; setting it directly`);
-        await browser.execute((t: string) => {
+        await app.browser.execute((t: string) => {
           const field = document.querySelector(
             '[data-testid="mobile-search-input"]',
           ) as HTMLInputElement;
@@ -520,7 +446,8 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
         }, text);
       };
 
-      it('finds a message as it is typed and opens the one tapped', async () => {
+      it('finds a message as it is typed and opens the one tapped', async ({ skip }) => {
+        skip(!(await app.hasTabs()), 'a tablet searches from its header');
         await go('/mailbox');
         // The test before leaves a message open, and the tab bar is hidden
         // while the reader is. Its rows are still in the page behind it, so
@@ -549,9 +476,16 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
           'the invoice among the results on the search screen',
           30_000,
         );
-        expect((await resultTexts()).every((r) => /invoice/i.test(r))).toBe(true);
+        // (each letter searched on its own: the list narrows until the last)
+        await waitFor(
+          () =>
+            [...document.querySelectorAll('[data-testid="mobile-search-result"]')].every((r) =>
+              /invoice/i.test(r.textContent || ''),
+            ),
+          'only results with "invoice" in them',
+        );
 
-        await browser.execute(() =>
+        await app.browser.execute(() =>
           [...document.querySelectorAll<HTMLElement>('[data-testid="mobile-search-result"]')]
             .find((r) => r.textContent?.includes('Invoice #2024-0892'))
             ?.click(),
@@ -600,7 +534,8 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
         );
       });
 
-      it('says when nothing matches, and the Inbox tab ends the search', async () => {
+      it('says when nothing matches, and the Inbox tab ends the search', async ({ skip }) => {
+        skip(!(await app.hasTabs()), 'a tablet searches from its header');
         // Usually still open from the test before, with its text in. If that
         // test stopped with a message open, close it: the tab bar is hidden
         // while the reader is.
@@ -610,7 +545,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
           if (back?.offsetParent) back.click();
           return Boolean(document.querySelector('[data-testid="mobile-tab-search"]'));
         }, 'the search screen or the tab bar');
-        const open = await browser.execute(() =>
+        const open = await app.browser.execute(() =>
           Boolean(document.querySelector('[data-testid="mobile-search-input"]')),
         );
         if (!open) expect(await tap('mobile-tab-search')).toBe(true);
@@ -654,23 +589,23 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
     // Another app's "email us" link (ACTION_SENDTO / VIEW mailto:) comes to
     // this app, which opens a new message to that address. iOS hands mailto:
     // links only to the mail app the user chose, which a test cannot set.
-    if (platform === 'android') {
+    if (platform === 'android' && onPhone) {
       it('opens a mailto: link from another app as a new message', async () => {
-        const webview = await browser.getContext();
-        await browser.switchContext('NATIVE_APP');
+        const webview = await app.browser.getContext();
+        await app.browser.switchContext('NATIVE_APP');
         try {
-          await browser.execute('mobile: deepLink', {
+          await app.browser.execute('mobile: deepLink', {
             url: 'mailto:support@example.com?subject=Hello%20from%20a%20link',
             package: 'net.forwardemail.mail',
           });
         } finally {
-          await browser.switchContext(typeof webview === 'string' ? webview : webview.id);
+          await app.browser.switchContext(typeof webview === 'string' ? webview : webview.id);
         }
         await waitFor(() => {
           const compose = document.querySelector('[data-testid="compose-modal"]');
           return Boolean(compose && compose.textContent?.includes('support@example.com'));
         }, 'a new message to the address');
-        const subject = await browser.execute(
+        const subject = await app.browser.execute(
           () =>
             (
               document.querySelector(
@@ -688,7 +623,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
       // (which crashes the emulator). This is the weaker, emulator-safe
       // guarantee chosen for 1.0; the full in-WebView assertions run on iOS
       // and on BrowserStack real devices.
-      expect(webviewContext).toContain('net.forwardemail.mail');
+      expect(app.webviewContext).toContain('net.forwardemail.mail');
     });
 
     it('keeps the Tauri app activity in the foreground (native-only)', async () => {
@@ -698,7 +633,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
       // crashes UiAutomator2 on the software-GL emulator (see app.ts). Together
       // with the bundle-id WebView context above, this proves the app launched,
       // brought up a WebView, AND is the foreground activity.
-      expect(await appActivityInForeground(browser)).toBe(true);
+      expect(await appActivityInForeground(app.browser)).toBe(true);
     });
   }
 });

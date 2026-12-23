@@ -6,10 +6,88 @@
       "device": "Samsung Galaxy M32",
       "os": "11.0",
       "note": "budget, low RAM: the OOM case from the emulator notes (BrowserStack has no A-series)"
+    },
+    {
+      "device": "Google Pixel 11",
+      "os": "17.0",
+      "when": "nightly",
+      "note": "the newest Android",
+      "or": [
+        { "device": "Google Pixel 9", "os": "17.0" },
+        { "device": "Google Pixel 10", "os": "16.0" }
+      ]
+    },
+    {
+      "device": "Samsung Galaxy S26",
+      "os": "16.0",
+      "when": "nightly",
+      "or": [
+        { "device": "Samsung Galaxy S24", "os": "16.0" },
+        { "device": "Samsung Galaxy S25", "os": "15.0" }
+      ]
+    },
+    {
+      "device": "OnePlus 13R",
+      "os": "15.0",
+      "when": "nightly",
+      "note": "another maker's WebView, keyboard and gesture bar",
+      "or": [{ "device": "OnePlus 12R", "os": "14.0" }]
+    },
+    {
+      "device": "Samsung Galaxy S20",
+      "os": "10.0",
+      "when": "nightly",
+      "note": "the oldest Android BrowserStack had on 2026-12-16",
+      "or": [{ "device": "Samsung Galaxy S21", "os": "11.0" }]
+    },
+    {
+      "device": "Samsung Galaxy Tab S11",
+      "os": "16.0",
+      "when": "nightly",
+      "note": "tablet layout: no tabs, search and compose in the header",
+      "or": [
+        { "device": "Samsung Galaxy Tab S10 Plus", "os": "15.0" },
+        { "device": "Samsung Galaxy Tab S9", "os": "13.0" }
+      ]
     }
   ],
   "ios": [
     { "device": "iPhone 15", "os": "17" },
-    { "device": "iPhone 13", "os": "16", "note": "matches IPHONEOS_DEPLOYMENT_TARGET 16.0" }
+    { "device": "iPhone 13", "os": "16", "note": "matches IPHONEOS_DEPLOYMENT_TARGET 16.0" },
+    {
+      "device": "iPhone 18 Pro",
+      "os": "27",
+      "when": "nightly",
+      "note": "the newest iOS",
+      "or": [
+        { "device": "iPhone 16", "os": "27" },
+        { "device": "iPhone 15", "os": "27" }
+      ]
+    },
+    {
+      "device": "iPhone 17",
+      "os": "26",
+      "when": "nightly",
+      "or": [
+        { "device": "iPhone 15", "os": "26" },
+        { "device": "iPhone 14", "os": "26" }
+      ]
+    },
+    {
+      "device": "iPhone 16",
+      "os": "18",
+      "when": "nightly",
+      "or": [{ "device": "iPhone 14", "os": "18" }]
+    },
+    {
+      "device": "iPad Air 13 2025",
+      "os": "26",
+      "when": "nightly",
+      "note": "tablet layout",
+      "or": [
+        { "device": "iPad 10th", "os": "27" },
+        { "device": "iPad Air 6", "os": "17" }
+      ]
+    }
   ]
 }

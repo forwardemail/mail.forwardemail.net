@@ -8,23 +8,37 @@
 const lower = (s) => String(s ?? '').toLowerCase();
 
 /**
- * Check the matrix against GET /app-automate/devices.json.
+ * The entries of the matrix that this run is for: a push takes the ones
+ * without a `when`, and a nightly or manual run takes all of them.
+ */
+export const devicesFor = (entries, { all }) =>
+  (entries || []).filter((entry) => all || entry.when !== 'nightly');
+
+/**
+ * Check the matrix against GET /app-automate/devices.json. An entry can name
+ * others to take instead (`or`), for when BrowserStack retires a device: the
+ * first one it offers that no entry before took is used.
  * Returns { valid, invalid }, where each invalid entry carries up to five
  * suggestions on the same platform: the same device on another OS version,
  * else the same maker (the device's first word), nearest OS version first.
  */
 export function checkDevices(wanted, available, platform) {
   const offered = (available || []).filter((d) => lower(d.os) === lower(platform));
+  const isOffered = ({ device, os }) =>
+    offered.some((d) => lower(d.device) === lower(device) && String(d.os_version) === String(os));
   const valid = [];
   const invalid = [];
   for (const entry of wanted || []) {
-    const match = offered.some(
-      (d) => lower(d.device) === lower(entry.device) && String(d.os_version) === String(entry.os),
-    );
+    const choices = [entry, ...(entry.or || [])].filter(isOffered);
+    const isTaken = ({ device, os }) =>
+      valid.some((v) => lower(v.device) === lower(device) && v.os === String(os));
+    const match = choices.find((choice) => !isTaken(choice));
     if (match) {
-      valid.push({ device: entry.device, os: String(entry.os) });
+      valid.push({ device: match.device, os: String(match.os) });
       continue;
     }
+    // (every choice runs already, for another entry)
+    if (choices.length) continue;
     // Closest first: the same device on another version, then the same
     // maker, each nearest in OS version (what a device stands in for).
     const maker = lower(entry.device).split(/\s+/)[0];
@@ -130,12 +144,28 @@ const cell = (s) =>
     .replace(/\n/g, ' ');
 const icon = (state) => ({ passed: '✅', failed: '❌', skipped: '⏭️' })[state] || '❔';
 
+/** The spec a case belongs to, which its session is named after: "reader". */
+const specOf = (c) =>
+  (c.file || '')
+    .split('/')
+    .pop()
+    .replace(/\.spec\.\w+$/, '');
+
+/** The sessions whose video and logs are worth keeping: those of failed specs. */
+export function failedSessions(sessions, cases) {
+  const failed = new Set(cases.filter((c) => c.state === 'failed').map(specOf));
+  const wanted = sessions.filter((s) => failed.has(s.name) || s.status === 'failed');
+  // A run that failed with no failed case to point at: all of them.
+  return wanted.length || failed.size ? wanted : sessions;
+}
+
 /**
  * The outcome of one device run, from its test cases, whether the test step
- * failed, and the BrowserStack session (null when none was created, as when
- * BrowserStack refused the capabilities).
+ * failed, and its BrowserStack sessions, one for each spec file: { name,
+ * publicUrl, status, startError }. One that never started, as when
+ * BrowserStack refused the capabilities, has only the error.
  */
-export function deviceResult({ platform, device, os, cases, stepFailed, session, startError }) {
+export function deviceResult({ platform, device, os, cases, stepFailed, sessions = [] }) {
   const failed = cases.filter((c) => c.state === 'failed').length;
   const passed = cases.filter((c) => c.state === 'passed').length;
   return {
@@ -147,11 +177,15 @@ export function deviceResult({ platform, device, os, cases, stepFailed, session,
     failed,
     skipped: cases.filter((c) => c.state === 'skipped').length,
     seconds: Math.round(cases.reduce((sum, c) => sum + c.time, 0)),
-    publicUrl: session?.public_url || '',
-    sessionStatus: session?.status || '',
-    startError: startError || '',
+    sessions: sessions
+      .filter((s) => s.publicUrl)
+      .map(({ name, publicUrl, status }) => ({ name, publicUrl, status: status || '' })),
+    startError: sessions.find((s) => s.startError)?.startError || '',
   };
 }
+
+const sessionLinks = (sessions) =>
+  sessions.map((s) => `[${cell(s.name)}](${s.publicUrl})`).join(' · ');
 
 /** The job summary for one device. */
 export function deviceSummary(result, cases) {
@@ -159,8 +193,8 @@ export function deviceSummary(result, cases) {
     `### ${icon(result.state)} ${result.platform} · ${result.device} (${result.os})`,
     '',
   ];
-  if (result.publicUrl)
-    lines.push(`[BrowserStack session: video and logs](${result.publicUrl})`, '');
+  if (result.sessions.length)
+    lines.push(`BrowserStack sessions, with video and logs: ${sessionLinks(result.sessions)}`, '');
   else lines.push('No BrowserStack session was created.', '');
   if (result.startError) lines.push('```', result.startError.slice(0, 1500), '```', '');
   if (cases.length) {
@@ -197,12 +231,14 @@ export function runSummary(results) {
   const lines = [
     `## BrowserStack real devices: ${headline}`,
     '',
-    '| | Platform | Device | Tests | Time | Session |',
+    '| | Platform | Device | Tests | Time | Sessions |',
     '|---|---|---|---|---|---|',
   ];
   for (const r of sorted) {
     const tests = `${r.passed} passed${r.failed ? `, ${r.failed} failed` : ''}${r.skipped ? `, ${r.skipped} skipped` : ''}`;
-    const link = r.publicUrl ? `[open](${r.publicUrl})` : r.startError ? 'did not start' : '';
+    const link = [r.sessions?.length && sessionLinks(r.sessions), r.startError && 'did not start']
+      .filter(Boolean)
+      .join(' · ');
     lines.push(
       `| ${icon(r.state)} | ${r.platform} | ${cell(r.device)} (${r.os}) | ${tests} | ${r.seconds}s | ${link} |`,
     );

@@ -5,20 +5,22 @@
  *   driving the CI emulator or simulator. Unchanged behaviour.
  * - `browserstack`: BrowserStack App Automate real devices. The workflow uploads
  *   the build first and passes the returned `bs://…` id as BROWSERSTACK_APP_URL.
+ * - `web`: no Appium and no phone, a phone-sized browser on the web build
+ *   (support/web-phone.ts), to check the specs themselves.
  *
- * Selected with E2E_REMOTE=browserstack. Credentials come from
+ * Selected with E2E_REMOTE. For BrowserStack, credentials come from
  * BROWSERSTACK_USERNAME and BROWSERSTACK_ACCESS_KEY and never appear in
  * capabilities, logs or reports.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 
-export type AppiumRemote = 'local' | 'browserstack';
+export type AppiumRemote = 'local' | 'browserstack' | 'web';
 
 export function appiumRemote(): AppiumRemote {
   const v = (process.env.E2E_REMOTE || 'local').toLowerCase();
-  if (v !== 'local' && v !== 'browserstack') {
-    throw new Error(`E2E_REMOTE must be "local" or "browserstack" (got "${v}").`);
+  if (v !== 'local' && v !== 'browserstack' && v !== 'web') {
+    throw new Error(`E2E_REMOTE must be "local", "browserstack" or "web" (got "${v}").`);
   }
   return v;
 }
@@ -50,7 +52,10 @@ export function appiumConnection() {
 }
 
 /** BrowserStack-only capabilities, merged into mobileCapabilities(). */
-export function browserstackCapabilities(platform: 'ios' | 'android'): Record<string, unknown> {
+export function browserstackCapabilities(
+  platform: 'ios' | 'android',
+  name = 'smoke',
+): Record<string, unknown> {
   const app = process.env.BROWSERSTACK_APP_URL;
   if (!app?.startsWith('bs://')) {
     throw new Error(
@@ -79,10 +84,10 @@ export function browserstackCapabilities(platform: 'ios' | 'android'): Record<st
     'bstack:options': {
       projectName: 'mail.forwardemail.net',
       buildName: process.env.BS_BUILD_NAME || `local-${platform}`,
-      sessionName: `${platform} smoke · ${device} · ${osVersion}`,
+      sessionName: `${platform} ${name} · ${device} · ${osVersion}`,
       ...(process.env.BS_APPIUM_VERSION ? { appiumVersion: process.env.BS_APPIUM_VERSION } : {}),
       deviceLogs: true,
-      // The smoke spec never signs in, but network capture stays off so a
+      // The specs only use the demo mailbox, but network capture stays off so a
       // future sign-in spec cannot leak test account credentials to BrowserStack.
       networkLogs: false,
       video: process.env.BS_VIDEO !== 'false',
@@ -112,17 +117,24 @@ export async function markBrowserstackSession(
 }
 
 /**
- * Leave the session id (or why no session started) in
- * reports/browserstack-session.json, where scripts/browserstack.mjs report
- * reads it to fetch the session's link, video and logs for the run page.
+ * Add a spec file's session id (or why no session started) to
+ * reports/browserstack-sessions.json, where scripts/browserstack.mjs report
+ * reads them to fetch each session's link, video and logs for the run page.
+ * The spec files run one after the other, so nothing else writes meanwhile.
  * Does nothing on local runs.
  */
-export function recordBrowserstackSession(info: { sessionId?: string; error?: string }): void {
+export function recordBrowserstackSession(info: {
+  name: string;
+  sessionId?: string;
+  error?: string;
+}): void {
   if (!onRealDevice()) return;
   try {
     const dir = path.resolve('./reports');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'browserstack-session.json'), JSON.stringify(info));
+    const file = path.join(dir, 'browserstack-sessions.json');
+    const known = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
+    fs.writeFileSync(file, JSON.stringify([...known, info]));
   } catch {
     // The report then says no session was found; the test result stands.
   }

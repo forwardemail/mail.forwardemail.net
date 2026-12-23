@@ -10,7 +10,7 @@
  * for the commit's check runs, waits while some are still running, and stops
  * the release when one failed or none ran.
  *
- * RELEASE_CI_WAIT_MINUTES  how long to wait for running checks (default 45)
+ * RELEASE_CI_WAIT_MINUTES  how long to wait for running checks (default 75)
  * RELEASE_SKIP_CI_CHECK=1  release anyway (say why in the release notes)
  * GITHUB_TOKEN / GH_TOKEN  optional; a public repository needs none
  */
@@ -81,7 +81,8 @@ export async function main({
   repo,
   api = 'https://api.github.com',
   token,
-  waitMinutes = 45,
+  // (the real phones take the longest, after a build each for Android and iOS)
+  waitMinutes = 75,
   everySeconds = 30,
   log = console.log,
   fetcher = fetch,
@@ -138,7 +139,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     repo: process.env.GITHUB_REPOSITORY || repositorySlug(pkg.repository?.url),
     api: process.env.GITHUB_API_URL || 'https://api.github.com',
     token: process.env.GITHUB_TOKEN || process.env.GH_TOKEN,
-    waitMinutes: Number(process.env.RELEASE_CI_WAIT_MINUTES ?? 45),
+    waitMinutes: Number(process.env.RELEASE_CI_WAIT_MINUTES ?? 75),
     everySeconds: Number(process.env.RELEASE_CI_POLL_SECONDS ?? 30),
   });
   process.exit(code);

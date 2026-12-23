@@ -9,6 +9,11 @@ export async function newBrowser(opts: RemoteOptions): Promise<WebdriverIO.Brows
   return current;
 }
 
+/** The stand-in's browser (web-phone.ts), so a failure's screenshot is of it. */
+export function setCurrentBrowser(browser: WebdriverIO.Browser): void {
+  current = browser;
+}
+
 export function currentBrowser(): WebdriverIO.Browser | undefined {
   return current;
 }

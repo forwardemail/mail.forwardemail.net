@@ -259,6 +259,28 @@ test.describe('Templates', () => {
     await expect(page.getByTestId('template-blanks')).toContainText('blanks to fill');
   });
 
+  test('Next goes round the blanks, and Manage leads to Settings', async ({ page }, testInfo) => {
+    test.skip(isMobileProject(testInfo), 'The toolbar is on desktop');
+    await seed(page, [{ ...FOLLOW_UP, subject: 'Hello', html: '<p>⟦one⟧ and ⟦two⟧</p>' }]);
+    await newMessage(page, 'zoe@example.com');
+    await page.getByTestId('compose-templates').click();
+    await page.getByTestId('template-insert').click();
+    // (it waits a moment for the contacts, who may have the name to fill in)
+    await expect(editor(page)).toContainText('⟦one⟧ and');
+    // Typed over the first one, which is selected when it is put in
+    await page.keyboard.type('First');
+    await expect(editor(page)).toContainText('First and');
+    await page.getByTestId('template-next-blank').click();
+    await page.keyboard.type('second');
+    await expect(editor(page)).toContainText('First and second');
+    await expect(page.getByTestId('template-blanks')).toHaveCount(0);
+
+    await page.getByTestId('compose-templates').click();
+    await page.getByTestId('template-manage').click();
+    await expect(page).toHaveURL(/\/mailbox\/settings#templates/);
+    await expect(page.getByTestId('template-list')).toContainText('Meeting follow-up');
+  });
+
   test('Settings: examples, edits that are not lost, delete, and a file', async ({ page }) => {
     await navigateToMailbox(page);
     await page.goto('/mailbox/settings#templates');
