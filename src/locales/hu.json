@@ -2932,7 +2932,20 @@
           "existing": "Megnyílt az üzenethez már meglévő válaszpiszkozat",
           "saved": "A válaszpiszkozat mentve. Küldés előtt nézze át.",
           "failed": "A válasz piszkozata nem készíthető el",
-          "draftReply": "Válasz piszkozata AI-jal"
+          "draftReply": "Válasz piszkozata AI-jal",
+          "review": {
+            "action": "Piszkozat készítése átnézésre MI-vel",
+            "progress": "Válasz írása: {index} / {total}…",
+            "drafted": "Átnézésre váró piszkozatok: {count}",
+            "failed": "Nem készült el: {count}",
+            "waiting": "Egy válaszpiszkozat az átnézésére vár.",
+            "open": "Piszkozat megnyitása",
+            "notFound": "Ezen az eszközön nem található piszkozat. Nézze meg a Piszkozatok mappát.",
+            "limit": "Egyszerre legfeljebb {count} beszélgetést jelöljön ki.",
+            "existing": "Már van piszkozat: {count}",
+            "encrypted": "Titkosított: {count}",
+            "showDrafts": "Piszkozatok megjelenítése"
+          }
         },
         "search": {
           "label": "Címke",
@@ -3399,7 +3412,9 @@
           "noSearch": "A modell ehhez nem adott keresést. Próbálja más szavakkal.",
           "writeFirst": "Előbb írjon meg valamennyit az üzenetből.",
           "noChat": "A(z) {host} a jelenlegi beállításaival nem kínál csevegési válaszokat ({status}).{detail}",
-          "limitBeforeText": "A modell elérte a válasz korlátját, mielőtt bármit írt volna. Növelje a „Leghosszabb válasz” értékét a Beállítások > MI-asszisztens részen, vagy hagyja üresen."
+          "limitBeforeText": "A modell elérte a válasz korlátját, mielőtt bármit írt volna. Növelje a „Leghosszabb válasz” értékét a Beállítások > MI-asszisztens részen, vagy hagyja üresen.",
+          "messageNotLoaded": "Az üzenetet nem sikerült betölteni, ezért nem készült válasz.",
+          "replyCutOff": "A modell elérte a válasz korlátját, ezért hiányzik a vége"
         },
         "chat": {
           "noTools": "Ez a modell nem tud eszközöket használni, ezért nem tudok a postafiókban keresni. Válasszon eszköztámogatással rendelkező modellt a Beállítások > MI-asszisztens részen.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "A szolgáltató alapértéke",
       "temperatureHint": "Az alacsonyabb érték kiszámíthatóbb, a magasabb változatosabb. Hagyja üresen a szolgáltató saját értékéhez; egyes modellek mást nem is fogadnak el.",
       "maxTokensPlaceholder": "Nincs korlát",
-      "maxTokensHint": "Egy token nagyjából háromnegyed szó. A válasz előtt gondolkodó modell a gondolkodását is beleszámolja, ezért hagyja üresen, hacsak nem túl hosszúak a válaszok."
+      "maxTokensHint": "Egy token nagyjából háromnegyed szó. A válasz előtt gondolkodó modell a gondolkodását is beleszámolja, ezért hagyja üresen, hacsak nem túl hosszúak a válaszok.",
+      "reviewLabel": "Átnézési címke",
+      "reviewLabelHint": "A „Piszkozat készítése átnézésre MI-vel” a válaszokat a Piszkozatok közé menti, és ezzel a címkével látja el a megválaszolt üzeneteket. A címke lekerül, amikor elküldi a választ vagy elveti a piszkozatot."
     },
     "aiPanels": {
       "common": {

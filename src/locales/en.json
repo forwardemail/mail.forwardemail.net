@@ -2932,7 +2932,20 @@
           "existing": "Opened the reply draft this message already has",
           "saved": "Reply draft saved. Review it before you send.",
           "failed": "Could not draft a reply",
-          "draftReply": "Draft reply with AI"
+          "draftReply": "Draft reply with AI",
+          "review": {
+            "action": "Draft for review with AI",
+            "progress": "Drafting reply {index} of {total}…",
+            "drafted": "Drafts ready to review: {count}",
+            "failed": "Not drafted: {count}",
+            "waiting": "A reply draft is waiting for your review.",
+            "open": "Open draft",
+            "notFound": "No draft was found on this device. Look in your Drafts folder.",
+            "limit": "Select up to {count} conversations at a time.",
+            "existing": "Already drafted: {count}",
+            "encrypted": "Encrypted: {count}",
+            "showDrafts": "Show drafts"
+          }
         },
         "search": {
           "label": "Label",
@@ -3399,7 +3412,9 @@
           "noSearch": "The model gave no search for that. Try other words.",
           "writeFirst": "Write some of the message first.",
           "noChat": "{host} does not offer chat completions with its current setup ({status}).{detail}",
-          "limitBeforeText": "The model reached the limit on its answer before writing anything. Raise \"Longest answer\" in Settings > AI Assistant, or leave it empty."
+          "limitBeforeText": "The model reached the limit on its answer before writing anything. Raise \"Longest answer\" in Settings > AI Assistant, or leave it empty.",
+          "messageNotLoaded": "The message could not be loaded, so no reply was drafted.",
+          "replyCutOff": "The model reached the limit on its answer, so the end is missing"
         },
         "chat": {
           "noTools": "This model cannot use tools, so I cannot look in the mailbox. Choose a model with tool support in Settings > AI Assistant.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Provider's default",
       "temperatureHint": "Lower is more predictable, higher more varied. Leave empty for the provider's own; some models refuse any other.",
       "maxTokensPlaceholder": "No limit",
-      "maxTokensHint": "A token is about three quarters of a word. A model that thinks before it answers counts its thinking too, so leave this empty unless answers run long."
+      "maxTokensHint": "A token is about three quarters of a word. A model that thinks before it answers counts its thinking too, so leave this empty unless answers run long.",
+      "reviewLabel": "Review label",
+      "reviewLabelHint": "\"Draft for review with AI\" saves replies in Drafts and puts this label on the messages they answer. It comes off when you send the reply or discard the draft."
     },
     "aiPanels": {
       "common": {

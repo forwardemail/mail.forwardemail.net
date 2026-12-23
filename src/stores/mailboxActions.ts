@@ -30,7 +30,15 @@ import {
 } from './settingsStore';
 import { resolveSpamReportAddress, buildSpamReportEmail } from '../utils/spam-report.js';
 import { saveDraft } from '../utils/draft-service';
-import { draftReplyWithAi } from '../utils/ai/reply-draft';
+import { AiError, aiText } from '../utils/ai/client';
+import {
+  draftReplyWithAi,
+  findReplyDraft,
+  replyDraftId,
+  type ReplyDraftDeps,
+} from '../utils/ai/reply-draft';
+import { draftAllForReview, type ReviewResult } from '../utils/ai/review-drafts';
+import { awaitsReview, reviewLabelOf, setReviewLabelRemover } from '../utils/ai/review-label';
 import { normalizeLayoutMode } from './settingsRegistry';
 import { getMessageApiId } from '../utils/sync-helpers';
 import { attachmentToBase64 } from '../utils/mime-utils.js';
@@ -47,7 +55,12 @@ import {
 import { startInitialSync, queueBodiesForFolder } from '../utils/sync-controller';
 import { resetSyncWorkerReady, revokeSyncWorkerAuth } from '../utils/sync-worker-client.js';
 import { isDemoBlockedError, isDemoMode } from '../utils/demo-mode';
-import { clearMailServiceState, decryptRawMessage, decryptedAttachments } from './mailService';
+import {
+  clearMailServiceState,
+  decryptRawMessage,
+  decryptedAttachments,
+  decryptedBody,
+} from './mailService';
 import { setAppNavigate } from '../utils/app-navigate';
 import { resetFilters } from './filtersStore';
 import {
@@ -55,6 +68,7 @@ import {
   dedupeAddresses,
   displayAddresses,
   extractAddressList,
+  getReplyToList,
 } from '../utils/address.ts';
 import { validateLabelName } from '../utils/label-validation.ts';
 import { resolveSearchBodyIndexing } from '../utils/search-body-indexing.js';
@@ -316,8 +330,11 @@ export const computeReplyTargets = (
     if (isOwnMessage) {
       return nonMeTo[0] || toList[0] || nonMeReplyTo[0] || replyToList[0];
     }
+    // Anyone else comes before the user. A support form sends from support@
+    // to the customer with a copy to support@, or from the customer with
+    // support@ as Reply-To; the customer is the one to answer either way.
     return (
-      nonMeReplyTo[0] || replyToList[0] || nonMeFrom[0] || fromList[0] || nonMeTo[0] || toList[0]
+      nonMeReplyTo[0] || nonMeFrom[0] || nonMeTo[0] || replyToList[0] || fromList[0] || toList[0]
     );
   };
 
@@ -1036,10 +1053,10 @@ const showDelayedNotice = (message, delayMs = 600) => {
  * Fetch the full parsed message from the server. Same call the reader makes;
  * the caller decides what to keep out of it.
  */
-const fetchMessageDetail = async (msg: { account?: string | null }, msgId, folder) => {
+const fetchMessageDetail = async (msg: { account?: string | null }, msgId, folder, raw = false) => {
   const detailRes = await requireMailBackend(accountOfMessage(msg)).requestMessage(msgId, {
     folder: folder || '',
-    raw: false,
+    raw,
   });
   return detailRes?.Result || detailRes;
 };
@@ -1339,6 +1356,15 @@ export const replyTo = async (msg, options = {}) => {
 
 export const replyAll = (msg) => replyTo(msg, { replyAll: true });
 
+const replyDraftDeps: ReplyDraftDeps = {
+  prefill: buildReplyPrefill,
+  body: getMessageBodyForReply,
+  quote: buildReplyQuotedBody,
+  signature: (acct) => LocalSettings.getSignature(acct),
+  listDrafts: (acct) => db.drafts.where('account').equals(acct).toArray(),
+  saveDraft,
+};
+
 /**
  * "Draft reply with AI" (utils/ai/reply-draft.ts): have the account's AI
  * Assistant write a reply to the message, save it as a draft and open it in
@@ -1357,21 +1383,160 @@ export const draftReplyWithAssistant = async (
   // signature and address, also from All inboxes.
   const onScreen = Local.get('email') || 'default';
   const account = accountOfMessage(msg);
-  const result = await draftReplyWithAi(
-    { account, message: msg, locked, signal },
-    {
-      prefill: buildReplyPrefill,
-      body: getMessageBodyForReply,
-      quote: buildReplyQuotedBody,
-      signature: (acct) => LocalSettings.getSignature(acct),
-      listDrafts: (acct) => db.drafts.where('account').equals(acct).toArray(),
-      saveDraft,
-    },
-  );
+  const result = await draftReplyWithAi({ account, message: msg, locked, signal }, replyDraftDeps);
   // (another account was opened while it was written)
   if (signal?.aborted || (Local.get('email') || 'default') !== onScreen) return null;
   composeModalRef.open({ draftId: result.draftId, account });
   return result;
+};
+
+/**
+ * The row with the Reply-To of the message's own headers, where the row has
+ * none. The reader adds it when a message is opened; a row may lack it.
+ */
+const withReplyTo = async (msg) => {
+  if (getReplyToList(msg).length) return msg;
+  const cached = await db.messageBodies.get([accountOfMessage(msg), getMessageApiId(msg)]);
+  const meta = cached?.meta;
+  if (!meta) return msg;
+  const replyTo = getReplyToList({
+    reply_to: meta.reply_to,
+    nodemailer: meta.nodemailer,
+    headers: meta.headers || meta.rawHeaders,
+    headerLines: meta.headerLines,
+    raw: meta.raw,
+  });
+  return replyTo.length ? { ...msg, reply_to: replyTo } : msg;
+};
+
+/**
+ * The message with its text at hand. A row of the list may never have been
+ * opened here, and may lack who wrote it, so what is missing is asked for.
+ * Drafting from the preview line alone would answer half a question.
+ *
+ * An encrypted message is read when a key unlocked or saved here opens it,
+ * without asking for a passphrase. Without App Lock its text is not kept on
+ * disk, so even one that was just read is decrypted again.
+ */
+const readForReview = async (msg) => {
+  const cached = await getMessageBodyForReply(msg);
+  const readable = isPgpEncrypted(cached) ? '' : cached;
+  if (readable && buildReplyPrefill(msg).to.length) {
+    return { message: await withReplyTo(msg), html: readable };
+  }
+  const load = async (raw: boolean) => {
+    try {
+      const folder = msg.folder_path || msg.folder;
+      return await fetchMessageDetail(msg, getMessageApiId(msg), folder, raw);
+    } catch (err) {
+      warn('[mailboxActions] could not load a message to draft a reply', err);
+      throw new AiError('empty', aiText('errors.messageNotLoaded'));
+    }
+  };
+  const contentOf = (detail) => detailHtml(detail) || detailText(detail);
+  const isEncrypted = (detail) =>
+    isPgpEncrypted(contentOf(detail)) ||
+    isPgpEncrypted(detail?.raw) ||
+    detailAttachmentList(detail).some((att) => /pgp-encrypted/i.test(att?.contentType || ''));
+
+  let detail = await load(Boolean(!readable && msg.pgpEncrypted));
+  // Only the source holds all of an encrypted message.
+  if (!readable && !detail?.raw && (isEncrypted(detail) || !contentOf(detail))) {
+    detail = await load(true);
+  }
+  const known = Object.fromEntries(
+    Object.entries(msg).filter(([, value]) => value != null && value !== ''),
+  );
+  const message = { ...detail, ...known };
+  if (readable) return { message, html: readable };
+  const encrypted = isEncrypted(detail);
+  const html = encrypted
+    ? await decryptedBody(String(detail?.raw || contentOf(detail)), {
+        account: accountOfMessage(msg),
+      })
+    : sanitizeHtml(contentOf(detail)).html;
+  if (html) return { message, html };
+  throw encrypted
+    ? new AiError('encrypted', aiText('errors.stillEncrypted'))
+    : new AiError('empty', aiText('errors.messageNotLoaded'));
+};
+
+/** Why no reply is written for a message, from what this device knows of it. */
+const reviewSkipReason = async (msg, lockedId: string | null) => {
+  const account = accountOfMessage(msg);
+  // Drafted before, perhaps on another device: the label travels, the
+  // record of the draft does not.
+  if (awaitsReview(msg, account)) return 'existing' as const;
+  const { inReplyTo, replyToMessageId } = buildReplyPrefill(msg);
+  const answers = {
+    id: replyDraftId(account, inReplyTo || String(replyToMessageId || '')),
+    inReplyTo,
+    messageId: replyToMessageId,
+  };
+  if (findReplyDraft(await replyDraftDeps.listDrafts(account), answers)) {
+    return 'existing' as const;
+  }
+  // Open in the reader, which could not decrypt it.
+  return lockedId != null && msg.id === lockedId ? ('encrypted' as const) : null;
+};
+
+/**
+ * "Draft for review with AI": reply drafts for these messages, saved in
+ * Drafts without opening compose. Each message drafted for gets the
+ * account's review label, once its draft is saved. Never sends.
+ */
+export const draftForReview = (
+  msgs,
+  {
+    lockedId = null,
+    signal,
+    onProgress,
+  }: {
+    lockedId?: string | null;
+    signal?: AbortSignal;
+    onProgress?: (index: number, total: number) => void;
+  } = {},
+): Promise<ReviewResult> =>
+  draftAllForReview(
+    msgs,
+    async (msg) => {
+      const account = accountOfMessage(msg);
+      const { message, html } = await readForReview(msg);
+      const result = await draftReplyWithAi(
+        { account, message, locked: lockedId != null && msg.id === lockedId, signal },
+        { ...replyDraftDeps, body: async () => html },
+      );
+      if (!result.existing) {
+        const label = reviewLabelOf(account);
+        await contextLabel(msg, label, { action: 'add', silent: true });
+        await mergeNewLabels([{ labels: [label] }], account);
+      }
+      return result;
+    },
+    { check: (msg) => reviewSkipReason(msg, lockedId), signal, onProgress },
+  );
+
+/** Open the draft that waits for review for this message. False when there is none to find. */
+export const openReviewDraft = async (msg): Promise<boolean> => {
+  if (!msg || !composeModalRef?.open) return false;
+  const account = accountOfMessage(msg);
+  const { inReplyTo } = buildReplyPrefill(msg);
+  const answers = { id: '', inReplyTo, messageId: getMessageApiId(msg) };
+  const draft = findReplyDraft(await replyDraftDeps.listDrafts(account), answers);
+  if (draft) {
+    composeModalRef.open({ draftId: draft.id, account });
+    return true;
+  }
+  // Written on another device: the copy on the server, if the list has it.
+  const bareId = (value) => String(value || '').replace(/[<>\s]/g, '');
+  const folder = getEffectiveSettingValue('drafts_folder', { account }) || 'Drafts';
+  const rows = await db.messages.where('[account+folder]').equals([account, folder]).toArray();
+  const row = rows.find(
+    (entry) => bareId(inReplyTo) && bareId(entry.in_reply_to) === bareId(inReplyTo),
+  );
+  if (!row) return false;
+  await openServerDraft({ ...row, account });
+  return true;
 };
 
 export const forwardMessage = async (msg) => {
@@ -1675,6 +1840,8 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
     }
   }
 };
+
+setReviewLabelRemover((msg, label) => contextLabel(msg, label, { action: 'remove', silent: true }));
 
 // Max concurrent /v1/folders/:id detail requests when discovering label flags.
 // Bounds the fan-out so label load doesn't serialize one round-trip per folder,

@@ -2932,7 +2932,20 @@
           "existing": "Đã mở thư nháp trả lời mà thư này đã có",
           "saved": "Đã lưu thư nháp trả lời. Hãy xem lại trước khi gửi.",
           "failed": "Không soạn nháp được thư trả lời",
-          "draftReply": "Soạn nháp trả lời bằng AI"
+          "draftReply": "Soạn nháp trả lời bằng AI",
+          "review": {
+            "action": "Soạn nháp để duyệt bằng AI",
+            "progress": "Đang soạn thư trả lời {index} trên {total}…",
+            "drafted": "Thư nháp chờ duyệt: {count}",
+            "failed": "Chưa soạn được: {count}",
+            "waiting": "Có một thư trả lời nháp đang chờ bạn duyệt.",
+            "open": "Mở thư nháp",
+            "notFound": "Không tìm thấy thư nháp trên thiết bị này. Hãy xem trong thư mục Thư nháp.",
+            "limit": "Chọn tối đa {count} cuộc trò chuyện mỗi lần.",
+            "existing": "Đã có thư nháp: {count}",
+            "encrypted": "Đã mã hóa: {count}",
+            "showDrafts": "Xem thư nháp"
+          }
         },
         "search": {
           "label": "Nhãn",
@@ -3399,7 +3412,9 @@
           "noSearch": "Mô hình không tạo được truy vấn tìm kiếm cho yêu cầu đó. Hãy thử từ khác.",
           "writeFirst": "Hãy viết một phần thư trước.",
           "noChat": "{host} không hỗ trợ trả lời trò chuyện với cấu hình hiện tại ({status}).{detail}",
-          "limitBeforeText": "Mô hình đã đạt giới hạn câu trả lời trước khi viết được gì. Hãy tăng \"Độ dài câu trả lời tối đa\" trong Cài đặt > Trợ lý AI, hoặc để trống."
+          "limitBeforeText": "Mô hình đã đạt giới hạn câu trả lời trước khi viết được gì. Hãy tăng \"Độ dài câu trả lời tối đa\" trong Cài đặt > Trợ lý AI, hoặc để trống.",
+          "messageNotLoaded": "Không tải được thư nên chưa soạn thư trả lời.",
+          "replyCutOff": "Mô hình đã đạt giới hạn câu trả lời nên thiếu phần cuối"
         },
         "chat": {
           "noTools": "Mô hình này không dùng được công cụ nên tôi không thể xem hộp thư. Hãy chọn mô hình hỗ trợ công cụ trong Cài đặt > Trợ lý AI.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Mặc định của nhà cung cấp",
       "temperatureHint": "Thấp hơn thì dễ đoán hơn, cao hơn thì đa dạng hơn. Để trống để dùng giá trị của nhà cung cấp; một số mô hình không chấp nhận giá trị khác.",
       "maxTokensPlaceholder": "Không giới hạn",
-      "maxTokensHint": "Một token xấp xỉ ba phần tư một từ. Mô hình suy nghĩ trước khi trả lời cũng tính cả phần suy nghĩ, vì vậy hãy để trống trừ khi câu trả lời quá dài."
+      "maxTokensHint": "Một token xấp xỉ ba phần tư một từ. Mô hình suy nghĩ trước khi trả lời cũng tính cả phần suy nghĩ, vì vậy hãy để trống trừ khi câu trả lời quá dài.",
+      "reviewLabel": "Nhãn chờ duyệt",
+      "reviewLabelHint": "\"Soạn nháp để duyệt bằng AI\" lưu thư trả lời vào Thư nháp và gắn nhãn này cho các thư được trả lời. Nhãn được gỡ khi bạn gửi thư trả lời hoặc hủy thư nháp."
     },
     "aiPanels": {
       "common": {

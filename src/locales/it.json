@@ -2932,7 +2932,20 @@
           "existing": "Aperta la bozza di risposta già presente per questo messaggio",
           "saved": "Bozza di risposta salvata. Controllala prima di inviare.",
           "failed": "Impossibile scrivere una bozza di risposta",
-          "draftReply": "Scrivi bozza di risposta con IA"
+          "draftReply": "Scrivi bozza di risposta con IA",
+          "review": {
+            "action": "Prepara bozza da rivedere con l'IA",
+            "progress": "Scrittura della risposta {index} di {total}…",
+            "drafted": "Bozze pronte da rivedere: {count}",
+            "failed": "Non scritte: {count}",
+            "waiting": "Una bozza di risposta attende la tua revisione.",
+            "open": "Apri bozza",
+            "notFound": "Nessuna bozza trovata su questo dispositivo. Guarda nella cartella Bozze.",
+            "limit": "Seleziona al massimo {count} conversazioni alla volta.",
+            "existing": "Bozza già presente: {count}",
+            "encrypted": "Crittografati: {count}",
+            "showDrafts": "Mostra bozze"
+          }
         },
         "search": {
           "label": "Etichetta",
@@ -3399,7 +3412,9 @@
           "noSearch": "Il modello non ha proposto alcuna ricerca. Prova con altre parole.",
           "writeFirst": "Scrivi prima una parte del messaggio.",
           "noChat": "{host} non offre risposte di chat con la configurazione attuale ({status}).{detail}",
-          "limitBeforeText": "Il modello ha raggiunto il limite della risposta prima di scrivere qualcosa. Aumenta \"Risposta più lunga\" in Impostazioni > Assistente IA, oppure lascia vuoto."
+          "limitBeforeText": "Il modello ha raggiunto il limite della risposta prima di scrivere qualcosa. Aumenta \"Risposta più lunga\" in Impostazioni > Assistente IA, oppure lascia vuoto.",
+          "messageNotLoaded": "Non è stato possibile caricare il messaggio, quindi non è stata scritta alcuna risposta.",
+          "replyCutOff": "Il modello ha raggiunto il limite della risposta, quindi manca la fine"
         },
         "chat": {
           "noTools": "Questo modello non può usare strumenti, quindi non posso consultare la casella di posta. Scegli un modello con supporto per gli strumenti in Impostazioni > Assistente IA.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Valore predefinito del provider",
       "temperatureHint": "Più basso è più prevedibile, più alto è più vario. Lascia vuoto per usare il valore del provider; alcuni modelli non ne accettano altri.",
       "maxTokensPlaceholder": "Nessun limite",
-      "maxTokensHint": "Un token equivale a circa tre quarti di parola. Un modello che ragiona prima di rispondere conta anche il ragionamento, quindi lascia vuoto a meno che le risposte non siano troppo lunghe."
+      "maxTokensHint": "Un token equivale a circa tre quarti di parola. Un modello che ragiona prima di rispondere conta anche il ragionamento, quindi lascia vuoto a meno che le risposte non siano troppo lunghe.",
+      "reviewLabel": "Etichetta di revisione",
+      "reviewLabelHint": "\"Prepara bozza da rivedere con l'IA\" salva le risposte in Bozze e aggiunge questa etichetta ai messaggi a cui rispondono. Viene tolta quando invii la risposta o elimini la bozza."
     },
     "aiPanels": {
       "common": {

@@ -4,11 +4,13 @@ import StarterKit from '@tiptap/starter-kit';
 import { cleanTemplateHtml, templateHtmlFor } from '../../src/utils/template-html';
 import {
   editorBlanks,
+  editorChecks,
   fillBlanks,
   insertTemplateHtml,
   insertTemplatePlain,
   ownHtml,
   plainBlankNames,
+  plainChecks,
   selectPlainBlank,
   slashQuery,
   TemplateBlanks,
@@ -244,5 +246,28 @@ describe('plain text', () => {
     expect(plainBlankNames(element.value)).toEqual(['topic', '@today']);
     expect(selectPlainBlank(element)).toBe(true);
     expect(element.value.slice(element.selectionStart, element.selectionEnd)).toBe('⟦topic⟧');
+  });
+});
+
+describe('notes the assistant left to check', () => {
+  it('are found in the own text and not in the email being answered', () => {
+    open(
+      '<p>It ships [check: the date] to [Check with Ana].</p><p>See [checkout] and [1].</p>' +
+        '<blockquote><p>On Monday Ana wrote: [check: my order]</p></blockquote>',
+    );
+    const own = editorChecks(editor).map(({ name }) => name);
+    expect(own.slice(0, 2)).toEqual(['check: the date', 'Check with Ana']);
+    expect(own).not.toContain('checkout');
+  });
+
+  it('are found and selected in plain text, after any blank', () => {
+    const field = document.createElement('textarea');
+    field.value = 'It ships [check: the date].';
+    expect(plainChecks(field.value)).toEqual(['check: the date']);
+    expect(selectPlainBlank(field)).toBe(true);
+    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe('[check: the date]');
+    field.value = '[check: the date] ⟦name⟧';
+    selectPlainBlank(field);
+    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe('⟦name⟧');
   });
 });

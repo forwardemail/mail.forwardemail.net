@@ -2932,7 +2932,20 @@
           "existing": "Otwarto szkic odpowiedzi, który ta wiadomość już ma",
           "saved": "Szkic odpowiedzi zapisany. Przejrzyj go przed wysłaniem.",
           "failed": "Nie udało się przygotować szkicu odpowiedzi",
-          "draftReply": "Szkic odpowiedzi z AI"
+          "draftReply": "Szkic odpowiedzi z AI",
+          "review": {
+            "action": "Przygotuj szkic do sprawdzenia z AI",
+            "progress": "Pisanie odpowiedzi {index} z {total}…",
+            "drafted": "Szkice gotowe do sprawdzenia: {count}",
+            "failed": "Nie napisano: {count}",
+            "waiting": "Szkic odpowiedzi czeka na Twoje sprawdzenie.",
+            "open": "Otwórz szkic",
+            "notFound": "Nie znaleziono szkicu na tym urządzeniu. Sprawdź folder Szkice.",
+            "limit": "Zaznacz jednocześnie najwyżej {count} rozmów.",
+            "existing": "Szkic już istnieje: {count}",
+            "encrypted": "Zaszyfrowane: {count}",
+            "showDrafts": "Pokaż szkice"
+          }
         },
         "search": {
           "label": "Etykieta",
@@ -3399,7 +3412,9 @@
           "noSearch": "Model nie utworzył z tego wyszukiwania. Spróbuj innych słów.",
           "writeFirst": "Najpierw napisz część wiadomości.",
           "noChat": "{host} w obecnej konfiguracji nie oferuje odpowiedzi czatu ({status}).{detail}",
-          "limitBeforeText": "Model osiągnął limit odpowiedzi, zanim cokolwiek napisał. Zwiększ „Najdłuższa odpowiedź” w Ustawienia > Asystent AI albo pozostaw to pole puste."
+          "limitBeforeText": "Model osiągnął limit odpowiedzi, zanim cokolwiek napisał. Zwiększ „Najdłuższa odpowiedź” w Ustawienia > Asystent AI albo pozostaw to pole puste.",
+          "messageNotLoaded": "Nie udało się wczytać wiadomości, więc nie napisano odpowiedzi.",
+          "replyCutOff": "Model osiągnął limit odpowiedzi, więc brakuje zakończenia"
         },
         "chat": {
           "noTools": "Ten model nie obsługuje narzędzi, więc nie mogę przeszukać skrzynki. Wybierz model obsługujący narzędzia w Ustawienia > Asystent AI.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Domyślna dostawcy",
       "temperatureHint": "Niższa daje bardziej przewidywalne odpowiedzi, wyższa bardziej zróżnicowane. Zostaw puste, aby użyć wartości dostawcy; niektóre modele nie przyjmują żadnej innej.",
       "maxTokensPlaceholder": "Bez limitu",
-      "maxTokensHint": "Token to mniej więcej trzy czwarte słowa. Model, który myśli przed odpowiedzią, wlicza też swoje rozumowanie, więc zostaw to pole puste, chyba że odpowiedzi są zbyt długie."
+      "maxTokensHint": "Token to mniej więcej trzy czwarte słowa. Model, który myśli przed odpowiedzią, wlicza też swoje rozumowanie, więc zostaw to pole puste, chyba że odpowiedzi są zbyt długie.",
+      "reviewLabel": "Etykieta sprawdzania",
+      "reviewLabelHint": "„Przygotuj szkic do sprawdzenia z AI” zapisuje odpowiedzi w szkicach i dodaje tę etykietę do wiadomości, na które odpowiadają. Znika, gdy wyślesz odpowiedź lub odrzucisz szkic."
     },
     "aiPanels": {
       "common": {

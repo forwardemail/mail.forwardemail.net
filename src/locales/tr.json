@@ -2932,7 +2932,20 @@
           "existing": "Bu iletinin zaten var olan yanıt taslağı açıldı",
           "saved": "Yanıt taslağı kaydedildi. Göndermeden önce gözden geçirin.",
           "failed": "Yanıt taslağı hazırlanamadı",
-          "draftReply": "Yapay zekâ ile yanıt taslağı hazırla"
+          "draftReply": "Yapay zekâ ile yanıt taslağı hazırla",
+          "review": {
+            "action": "YZ ile incelenecek taslak hazırla",
+            "progress": "Yanıt yazılıyor ({index}/{total})…",
+            "drafted": "İncelemeye hazır taslaklar: {count}",
+            "failed": "Yazılamayan: {count}",
+            "waiting": "Bir yanıt taslağı incelemenizi bekliyor.",
+            "open": "Taslağı aç",
+            "notFound": "Bu cihazda taslak bulunamadı. Taslaklar klasörüne bakın.",
+            "limit": "Tek seferde en fazla {count} konuşma seçin.",
+            "existing": "Zaten taslağı var: {count}",
+            "encrypted": "Şifreli: {count}",
+            "showDrafts": "Taslakları göster"
+          }
         },
         "search": {
           "label": "Etiket",
@@ -3399,7 +3412,9 @@
           "noSearch": "Model bunun için bir arama oluşturamadı. Başka sözcükler deneyin.",
           "writeFirst": "Önce iletinin bir kısmını yazın.",
           "noChat": "{host} mevcut yapılandırmasıyla sohbet yanıtı sunmuyor ({status}).{detail}",
-          "limitBeforeText": "Model hiçbir şey yazmadan yanıt sınırına ulaştı. Ayarlar > Yapay Zekâ Asistanı bölümünde \"En uzun yanıt\" değerini artırın veya boş bırakın."
+          "limitBeforeText": "Model hiçbir şey yazmadan yanıt sınırına ulaştı. Ayarlar > Yapay Zekâ Asistanı bölümünde \"En uzun yanıt\" değerini artırın veya boş bırakın.",
+          "messageNotLoaded": "İleti yüklenemedi, bu yüzden yanıt yazılmadı.",
+          "replyCutOff": "Model yanıt sınırına ulaştığı için metnin sonu eksik"
         },
         "chat": {
           "noTools": "Bu model araçları kullanamıyor, bu yüzden posta kutusuna bakamam. Ayarlar > Yapay Zekâ Asistanı bölümünde araç desteği olan bir model seçin.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Sağlayıcının varsayılanı",
       "temperatureHint": "Düşük değer daha öngörülebilir, yüksek değer daha çeşitli sonuç verir. Sağlayıcının kendi değeri için boş bırakın; bazı modeller başka değer kabul etmez.",
       "maxTokensPlaceholder": "Sınır yok",
-      "maxTokensHint": "Bir token yaklaşık bir sözcüğün dörtte üçüdür. Yanıtlamadan önce düşünen bir model düşünmesini de sayar; bu yüzden yanıtlar çok uzamadıkça boş bırakın."
+      "maxTokensHint": "Bir token yaklaşık bir sözcüğün dörtte üçüdür. Yanıtlamadan önce düşünen bir model düşünmesini de sayar; bu yüzden yanıtlar çok uzamadıkça boş bırakın.",
+      "reviewLabel": "İnceleme etiketi",
+      "reviewLabelHint": "\"YZ ile incelenecek taslak hazırla\" yanıtları Taslaklar'a kaydeder ve yanıtlanan iletilere bu etiketi ekler. Yanıtı gönderdiğinizde veya taslağı sildiğinizde etiket kaldırılır."
     },
     "aiPanels": {
       "common": {

@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { expect, test } from '@playwright/test';
+import * as openpgp from 'openpgp';
 import {
   setupAuthenticatedMailbox,
   navigateToMailbox,
@@ -1013,6 +1014,321 @@ test.describe('draft reply with AI', () => {
     await page.getByRole('button', { name: 'Message actions' }).first().click();
     await expect(page.getByTestId('action-menu-reply')).toBeVisible();
     await expect(page.getByTestId('action-menu-ai-reply')).toHaveCount(0);
+  });
+});
+
+test.describe('draft for review with AI', () => {
+  const rowOf = (page, subject) =>
+    page.locator('[data-conversation-row]').filter({ hasText: subject }).first();
+
+  /** The mail server's side: what was saved, labelled and sent. */
+  const watchMail = (page) => {
+    const seen = { drafts: [], labels: [], sends: [] };
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url());
+      const body = () => request.postDataJSON() || {};
+      if (request.method() === 'POST' && pathname.endsWith('/v1/emails')) seen.sends.push(body());
+      if (request.method() === 'POST' && pathname.endsWith('/v1/messages'))
+        seen.drafts.push(body());
+      if (request.method() === 'PUT' && pathname.includes('/v1/messages/') && body().labels)
+        seen.labels.push({ id: pathname.split('/').pop(), labels: body().labels });
+    });
+    return seen;
+  };
+
+  test('from the right-click menu: saves the draft, labels the message, opens nothing', async ({
+    page,
+  }, testInfo) => {
+    await enableAssistant(page);
+    const requests = await mockProvider(page, () => ['Thanks. [check: the start date]']);
+    const mail = watchMail(page);
+    await navigateToMailbox(page);
+    const row = rowOf(page, 'Welcome to Webmail');
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    // Never opened here, so its text has to be fetched first.
+    await row.click({ button: 'right' });
+    await page.getByTestId('context-ai-review').click();
+
+    await expect(page.getByText('Drafts ready to review: 1')).toBeVisible();
+    await expect(compose(page)).toHaveCount(0);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].body.messages.at(-1).content).toContain('Welcome to the mocked inbox');
+    expect(mail.drafts).toHaveLength(1);
+    expect(mail.drafts[0].subject).toBe('Re: Welcome to Webmail');
+    expect(mail.drafts[0].html).toContain('Thanks.');
+    await expect.poll(() => mail.labels.length).toBe(1);
+    expect(mail.labels[0].labels).toContain('human-review');
+
+    // The message says a draft is waiting, and opens it.
+    await selectMessageBySubject(page, 'Welcome to Webmail');
+    await waitForReaderToOpen(page, testInfo);
+    await page.getByTestId('review-draft-open').click();
+    await expect(editorOf(page)).toContainText('Thanks. [check: the start date]');
+    expect(requests).toHaveLength(1);
+
+    // Sending with an open note asks first, and nothing has left yet.
+    await compose(page).getByRole('button', { name: 'Send', exact: true }).first().click();
+    const warning = page.getByTestId('template-blanks-warning');
+    await expect(warning).toContainText('check: the start date');
+    expect(mail.sends).toEqual([]);
+
+    // Sent as it is: the message no longer waits for review.
+    await page.getByTestId('template-send-anyway').click();
+    await expect.poll(() => mail.labels.length, { timeout: 30_000 }).toBe(2);
+    expect(mail.labels[1].labels).not.toContain('human-review');
+    await expect(page.getByTestId('review-draft-bar')).toHaveCount(0);
+  });
+
+  test('discarding the draft takes the label off', async ({ page }, testInfo) => {
+    await enableAssistant(page);
+    await mockProvider(page, () => ['Thank you.']);
+    const mail = watchMail(page);
+    await navigateToMailbox(page);
+    await selectMessageBySubject(page, 'Welcome to Webmail');
+    await waitForReaderToOpen(page, testInfo);
+    await page.getByRole('button', { name: 'Message actions' }).first().click();
+    await page.getByTestId('action-menu-ai-review').click();
+    await page.getByTestId('review-draft-open').click();
+    await expect(editorOf(page)).toContainText('Thank you.');
+    await compose(page).getByRole('button', { name: 'Discard draft' }).first().click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /^Discard/ })
+      .last()
+      .click();
+    await expect(page.getByTestId('review-draft-bar')).toHaveCount(0);
+    await expect.poll(() => mail.labels.length).toBe(2);
+    expect(mail.labels[1].labels).not.toContain('human-review');
+    expect(mail.sends).toEqual([]);
+  });
+
+  test('discarding the draft while it is minimized takes the label off', async ({
+    page,
+  }, testInfo) => {
+    await enableAssistant(page);
+    await mockProvider(page, () => ['Thank you.']);
+    const mail = watchMail(page);
+    await navigateToMailbox(page);
+    await selectMessageBySubject(page, 'Welcome to Webmail');
+    await waitForReaderToOpen(page, testInfo);
+    await page.getByRole('button', { name: 'Message actions' }).first().click();
+    await page.getByTestId('action-menu-ai-review').click();
+    await page.getByTestId('review-draft-open').click();
+    await expect(editorOf(page)).toContainText('Thank you.');
+    await compose(page).getByLabel('Minimize to dock').last().click();
+    const dock = page.locator('.fe-minimized-drafts');
+    await dock.getByLabel('Discard draft').click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /^Discard/ })
+      .last()
+      .click();
+    await expect(dock).toHaveCount(0);
+    await expect(page.getByTestId('review-draft-bar')).toHaveCount(0);
+    await expect.poll(() => mail.labels.length).toBe(2);
+    expect(mail.labels[1].labels).not.toContain('human-review');
+    expect(mail.sends).toEqual([]);
+  });
+
+  test('for several selected messages: one draft each, and a failure can be tried again', async ({
+    page,
+  }) => {
+    await enableAssistant(page);
+    let broken = true;
+    const requests = await mockProvider(page, (body) => {
+      const about = body.messages.at(-1).content;
+      return broken && !about.includes('Welcome') ? [''] : ['On it.'];
+    });
+    const mail = watchMail(page);
+    await navigateToMailbox(page);
+    const rows = page.locator('[data-conversation-row]');
+    await expect(rows.first()).toBeVisible({ timeout: 15_000 });
+    // Select the first two without opening them.
+    await rows.nth(0).click({ modifiers: ['ControlOrMeta'] });
+    await rows.nth(1).click({ modifiers: ['ControlOrMeta'] });
+    await page.getByTestId('bulk-ai-review').click();
+    await expect(page.getByText(/Drafts ready to review: 1 .* Not drafted: 1/)).toBeVisible();
+    expect(mail.drafts).toHaveLength(1);
+
+    broken = false;
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByText('Drafts ready to review: 1', { exact: true })).toBeVisible();
+    expect(mail.drafts).toHaveLength(2);
+    expect(requests).toHaveLength(3);
+    expect(mail.sends).toEqual([]);
+
+    // Asked again: the AI is left alone, no progress flashes by, and the
+    // message says why and leads to the drafts.
+    await page.evaluate(() => {
+      window.__toasts = [];
+      new MutationObserver(() => {
+        const text = document.querySelector('[data-testid="toast-message"]')?.textContent;
+        if (text && text !== window.__toasts.at(-1)) window.__toasts.push(text);
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
+    await rows.nth(0).click({ modifiers: ['ControlOrMeta'] });
+    await rows.nth(1).click({ modifiers: ['ControlOrMeta'] });
+    await page.getByTestId('bulk-ai-review').click();
+    await expect(page.getByText('Already drafted: 2', { exact: true })).toBeVisible();
+    expect((await page.evaluate(() => window.__toasts)).join()).not.toContain('Drafting reply');
+    expect(requests).toHaveLength(3);
+    await page
+      .getByTestId('toast')
+      .filter({ hasText: 'Already drafted: 2' })
+      .getByRole('button', { name: 'Show drafts' })
+      .click();
+    await expect(page).toHaveURL(/drafts/i);
+  });
+
+  test('reads encrypted mail its key opens, and leaves out the rest', async ({
+    page,
+  }, testInfo) => {
+    const passphrase = 'correct horse battery staple';
+    const { privateKey, publicKey } = await openpgp.generateKey({
+      userIDs: [{ email: ACCOUNT }],
+      passphrase,
+    });
+    const other = await openpgp.generateKey({ userIDs: [{ email: 'old@example.com' }] });
+    // PGP/MIME, as a mail app sends it.
+    const encrypt = async (text, key) => {
+      const armored = await openpgp.encrypt({
+        message: await openpgp.createMessage({
+          text: `Content-Type: text/plain; charset=utf-8\r\n\r\n${text}\r\n`,
+        }),
+        encryptionKeys: await openpgp.readKey({ armoredKey: key }),
+      });
+      return [
+        'From: ana@example.com',
+        `To: ${ACCOUNT}`,
+        'Subject: ...',
+        'MIME-Version: 1.0',
+        'Content-Type: multipart/encrypted; protocol="application/pgp-encrypted"; boundary="b1"',
+        '',
+        '--b1',
+        'Content-Type: application/pgp-encrypted',
+        '',
+        'Version: 1',
+        '',
+        '--b1',
+        'Content-Type: application/octet-stream; name="encrypted.asc"',
+        '',
+        armored.trim(),
+        '--b1--',
+        '',
+      ].join('\r\n');
+    };
+    const sources = {
+      'msg-1': await encrypt('Can we move the closing to Friday?', publicKey),
+      'msg-2': await encrypt('For another key.', other.publicKey),
+    };
+
+    await enableAssistant(page);
+    await page.addInitScript(
+      ({ account, value, secret }) => {
+        try {
+          localStorage.setItem(
+            `webmail_pgp_keys_${account}`,
+            JSON.stringify([{ name: 'mine', value }]),
+          );
+          localStorage.setItem(
+            `webmail_pgp_passphrases_${account}`,
+            JSON.stringify({ mine: secret }),
+          );
+        } catch {
+          // sandboxed frame
+        }
+      },
+      { account: ACCOUNT, value: privateKey, secret: passphrase },
+    );
+    const requests = await mockProvider(page, () => ['Friday works.']);
+    const mail = watchMail(page);
+    await page.route(/\/v1\/messages\/msg-[12](\?|$)/, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const { pathname, searchParams } = new URL(route.request().url());
+      const id = pathname.split('/').pop();
+      const attachments = [
+        { filename: 'version.txt', contentType: 'application/pgp-encrypted' },
+        { filename: 'encrypted.asc', contentType: 'application/octet-stream' },
+      ];
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id,
+          folder_path: 'INBOX',
+          ...(searchParams.get('raw') === 'false' ? {} : { raw: sources[id] }),
+          nodemailer: { text: '', attachments },
+        }),
+      });
+    });
+    await navigateToMailbox(page);
+
+    await selectMessageBySubject(page, 'Welcome to Webmail');
+    await waitForReaderToOpen(page, testInfo);
+    await expect(
+      page.frameLocator('iframe').first().getByText('Can we move the closing to Friday?'),
+    ).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Back to list' }).click();
+    const rows = page.locator('[data-conversation-row]');
+    await rows.filter({ hasText: 'Welcome to Webmail' }).click({ modifiers: ['ControlOrMeta'] });
+    await rows.filter({ hasText: 'Your calendar invite' }).click({ modifiers: ['ControlOrMeta'] });
+    await page.getByTestId('bulk-ai-review').click();
+
+    await expect(page.getByText(/Drafts ready to review: 1 .* Encrypted: 1/)).toBeVisible({
+      timeout: 20_000,
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].body.messages.at(-1).content).toContain('move the closing to Friday');
+    expect(JSON.stringify(requests)).not.toContain('BEGIN PGP');
+    expect(mail.drafts).toHaveLength(1);
+    expect(mail.drafts[0].html).toContain('Friday works.');
+  });
+
+  test('answers the Reply-To in the headers when the list does not carry it', async ({
+    page,
+  }, testInfo) => {
+    await enableAssistant(page);
+    await mockProvider(page, () => ['On it.']);
+    const mail = watchMail(page);
+    await page.route(/\/v1\/messages\/msg-1(\?|$)/, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: 'msg-1',
+          folder_path: 'INBOX',
+          nodemailer: {
+            text: 'My domain stopped working.',
+            html: '<p>My domain stopped working.</p>',
+            headers: { 'reply-to': 'ana@customer.test' },
+            attachments: [],
+          },
+        }),
+      });
+    });
+    await navigateToMailbox(page);
+    await selectMessageBySubject(page, 'Welcome to Webmail');
+    await waitForReaderToOpen(page, testInfo);
+    await expect(
+      page.frameLocator('iframe').first().getByText('My domain stopped working.'),
+    ).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Back to list' }).click();
+    await rowOf(page, 'Welcome to Webmail').click({ button: 'right' });
+    await page.getByTestId('context-ai-review').click();
+    await expect(page.getByText('Drafts ready to review: 1')).toBeVisible();
+    expect([mail.drafts[0].to].flat().join()).toContain('ana@customer.test');
+  });
+
+  test('is in no menu unless the account turned drafting on', async ({ page }) => {
+    await enableAssistant(page, {
+      config: { features: { compose: true, chat: true, autoDraft: false, voice: false } },
+    });
+    await navigateToMailbox(page);
+    const row = rowOf(page, 'Welcome to Webmail');
+    await row.click({ button: 'right' });
+    await expect(page.locator('[data-context-menu]')).toBeVisible();
+    await expect(page.getByTestId('context-ai-review')).toHaveCount(0);
   });
 });
 

@@ -2932,7 +2932,20 @@
           "existing": "Der bereits vorhandene Antwortentwurf dieser Nachricht wurde geöffnet",
           "saved": "Antwortentwurf gespeichert. Prüfen Sie ihn, bevor Sie ihn senden.",
           "failed": "Antwort konnte nicht entworfen werden",
-          "draftReply": "Antwort mit KI entwerfen"
+          "draftReply": "Antwort mit KI entwerfen",
+          "review": {
+            "action": "Entwurf zur Prüfung mit KI erstellen",
+            "progress": "Antwort {index} von {total} wird entworfen…",
+            "drafted": "Entwürfe zur Prüfung bereit: {count}",
+            "failed": "Nicht entworfen: {count}",
+            "waiting": "Ein Antwortentwurf wartet auf Ihre Prüfung.",
+            "open": "Entwurf öffnen",
+            "notFound": "Auf diesem Gerät wurde kein Entwurf gefunden. Sehen Sie im Ordner „Entwürfe“ nach.",
+            "limit": "Wählen Sie höchstens {count} Unterhaltungen auf einmal aus.",
+            "existing": "Bereits entworfen: {count}",
+            "encrypted": "Verschlüsselt: {count}",
+            "showDrafts": "Entwürfe anzeigen"
+          }
         },
         "search": {
           "label": "Label",
@@ -3399,7 +3412,9 @@
           "noSearch": "Das Modell hat dazu keine Suche geliefert. Versuchen Sie es mit anderen Worten.",
           "writeFirst": "Schreiben Sie zuerst einen Teil der Nachricht.",
           "noChat": "{host} bietet in der aktuellen Konfiguration keine Chat-Antworten an ({status}).{detail}",
-          "limitBeforeText": "Das Modell hat das Limit für seine Antwort erreicht, bevor es etwas geschrieben hat. Erhöhen Sie „Längste Antwort“ unter Einstellungen > KI-Assistent oder lassen Sie das Feld leer."
+          "limitBeforeText": "Das Modell hat das Limit für seine Antwort erreicht, bevor es etwas geschrieben hat. Erhöhen Sie „Längste Antwort“ unter Einstellungen > KI-Assistent oder lassen Sie das Feld leer.",
+          "messageNotLoaded": "Die Nachricht konnte nicht geladen werden, daher wurde keine Antwort entworfen.",
+          "replyCutOff": "Das Modell hat das Limit für seine Antwort erreicht, daher fehlt das Ende"
         },
         "chat": {
           "noTools": "Dieses Modell kann keine Tools verwenden, daher kann ich nicht im Postfach nachsehen. Wählen Sie unter Einstellungen > KI-Assistent ein Modell mit Tool-Unterstützung.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Standard des Anbieters",
       "temperatureHint": "Niedriger ist vorhersehbarer, höher abwechslungsreicher. Leer lassen für den Standard des Anbieters; manche Modelle lehnen jeden anderen Wert ab.",
       "maxTokensPlaceholder": "Kein Limit",
-      "maxTokensHint": "Ein Token entspricht etwa drei Vierteln eines Wortes. Ein Modell, das vor der Antwort nachdenkt, zählt auch sein Nachdenken mit. Lassen Sie das Feld daher leer, sofern die Antworten nicht zu lang werden."
+      "maxTokensHint": "Ein Token entspricht etwa drei Vierteln eines Wortes. Ein Modell, das vor der Antwort nachdenkt, zählt auch sein Nachdenken mit. Lassen Sie das Feld daher leer, sofern die Antworten nicht zu lang werden.",
+      "reviewLabel": "Prüf-Label",
+      "reviewLabelHint": "„Entwurf zur Prüfung mit KI erstellen“ speichert Antworten in den Entwürfen und versieht die beantworteten Nachrichten mit diesem Label. Es wird entfernt, wenn Sie die Antwort senden oder den Entwurf verwerfen."
     },
     "aiPanels": {
       "common": {

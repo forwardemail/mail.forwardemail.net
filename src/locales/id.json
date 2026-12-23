@@ -2932,7 +2932,20 @@
           "existing": "Membuka draf balasan yang sudah dimiliki pesan ini",
           "saved": "Draf balasan disimpan. Tinjau sebelum mengirim.",
           "failed": "Tidak dapat membuat draf balasan",
-          "draftReply": "Buat draf balasan dengan AI"
+          "draftReply": "Buat draf balasan dengan AI",
+          "review": {
+            "action": "Buat draf untuk ditinjau dengan AI",
+            "progress": "Menulis balasan {index} dari {total}…",
+            "drafted": "Draf siap ditinjau: {count}",
+            "failed": "Tidak dibuat: {count}",
+            "waiting": "Ada draf balasan yang menunggu tinjauan Anda.",
+            "open": "Buka draf",
+            "notFound": "Tidak ada draf di perangkat ini. Periksa folder Draf Anda.",
+            "limit": "Pilih maksimal {count} percakapan sekaligus.",
+            "existing": "Sudah ada draf: {count}",
+            "encrypted": "Terenkripsi: {count}",
+            "showDrafts": "Lihat draf"
+          }
         },
         "search": {
           "label": "Label",
@@ -3399,7 +3412,9 @@
           "noSearch": "Model tidak memberikan pencarian untuk itu. Coba kata lain.",
           "writeFirst": "Tulis sebagian pesan terlebih dahulu.",
           "noChat": "{host} tidak menyediakan jawaban obrolan dengan pengaturannya saat ini ({status}).{detail}",
-          "limitBeforeText": "Model mencapai batas jawabannya sebelum menulis apa pun. Naikkan \"Jawaban terpanjang\" di Pengaturan > Asisten AI, atau kosongkan."
+          "limitBeforeText": "Model mencapai batas jawabannya sebelum menulis apa pun. Naikkan \"Jawaban terpanjang\" di Pengaturan > Asisten AI, atau kosongkan.",
+          "messageNotLoaded": "Pesan tidak dapat dimuat, jadi balasan tidak dibuat.",
+          "replyCutOff": "Model mencapai batas jawabannya, jadi bagian akhirnya hilang"
         },
         "chat": {
           "noTools": "Model ini tidak dapat menggunakan alat, jadi saya tidak dapat melihat isi kotak surat. Pilih model yang mendukung alat di Pengaturan > Asisten AI.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Bawaan penyedia",
       "temperatureHint": "Makin rendah makin mudah ditebak, makin tinggi makin bervariasi. Kosongkan untuk memakai nilai dari penyedia; beberapa model menolak nilai lain.",
       "maxTokensPlaceholder": "Tanpa batas",
-      "maxTokensHint": "Satu token kira-kira tiga perempat kata. Model yang berpikir sebelum menjawab juga menghitung proses berpikirnya, jadi kosongkan kecuali jawabannya terlalu panjang."
+      "maxTokensHint": "Satu token kira-kira tiga perempat kata. Model yang berpikir sebelum menjawab juga menghitung proses berpikirnya, jadi kosongkan kecuali jawabannya terlalu panjang.",
+      "reviewLabel": "Label tinjauan",
+      "reviewLabelHint": "\"Buat draf untuk ditinjau dengan AI\" menyimpan balasan di Draf dan memberi label ini pada pesan yang dijawab. Label dilepas saat Anda mengirim balasan atau membuang draf."
     },
     "aiPanels": {
       "common": {

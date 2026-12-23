@@ -142,6 +142,8 @@
     toggleStar,
     openServerDraft,
     draftReplyWithAssistant,
+    draftForReview,
+    openReviewDraft,
     initialSyncStarted,
     DRAWER_MAX_WIDTH,
   } from '../stores/mailboxActions';
@@ -266,6 +268,8 @@
   import Reply from '@lucide/svelte/icons/reply';
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import { AiError, isAiAbort } from '../utils/ai/client';
+  import { REVIEW_LIMIT } from '../utils/ai/review-drafts';
+  import { awaitsReview } from '../utils/ai/review-label';
   import { aiConfigVersion, aiEndpoint, aiFeatureOn, loadAiConfig } from '../utils/ai/config';
   import ReplyAll from '@lucide/svelte/icons/reply-all';
   import Forward from '@lucide/svelte/icons/forward';
@@ -4060,8 +4064,8 @@
     if (event) event.stopPropagation?.();
     // Don't force checkbox ("selection") mode here: cmd/ctrl- and shift-click
     // highlight rows and enable the bulk-action bar without showing checkboxes.
-    // Checkbox mode is entered only via the explicit toolbar toggle
-    // (selectAllVisible). Selection highlight + the action bar are both driven
+    // Checkbox mode is entered by the toolbar toggle (selectAllVisible), a
+    // click on a checkbox, and the keyboard shortcuts that check rows. Selection highlight + the action bar are both driven
     // by selectedConversationIds, independent of selectionMode.
     if (mailboxStore?.actions?.toggleConversationSelection) {
       mailboxStore.actions.toggleConversationSelection({ id: selectionIdOf(item) });
@@ -4177,6 +4181,8 @@
     if (!item) return;
     lastSelectionAnchorId = id;
     selectionCursorId = id;
+    // Show the checkboxes: the row's highlight alone is lost on the open one.
+    selectionMode = true;
     toggleSelection(item, null);
   };
 
@@ -4196,6 +4202,7 @@
       .map(selectionIdOf)
       .filter((it) => it !== undefined && it !== null);
     if (ids.length === 0) return;
+    selectionMode = true;
     const selected = $selectedConversationIds || [];
     let cursor =
       selected.length > 0 && selectionCursorId !== null && ids.includes(selectionCursorId)
@@ -5988,6 +5995,9 @@
           onToggleRead: contextToggleRead,
           onReply: contextReply,
           onForward: contextForward,
+          onDraftForReview: canDraftForReview(reviewTarget(item))
+            ? contextDraftForReview
+            : undefined,
           onArchive: contextArchive,
           onDelete: contextDelete,
           onReportSpam:
@@ -6962,6 +6972,137 @@
     } finally {
       if (aiDraftRequest === request) aiDraftRequest = null;
     }
+  };
+
+  // ── "Draft for review with AI": replies written in the background ──
+  const messageAccount = (msg) =>
+    msg?.account || $currentAccount || Local.get('email') || 'default';
+  // The message of a conversation that is answered: the latest one received.
+  const reviewTarget = (item) => {
+    const list = Array.isArray(item?.messages) ? item.messages : [item];
+    return [...list].reverse().find((msg) => {
+      const key = normalizeFolderKey(msg?.folder || '');
+      return (
+        msg &&
+        !isDraftFolder(msg.folder) &&
+        key !== sentFolderKey &&
+        !matchesFolderKey(msg.folder, ['SENT', 'SENT MAIL', 'SENT ITEMS'])
+      );
+    });
+  };
+  const canDraftForReview = (msg) => {
+    void $aiConfigVersion;
+    return (
+      Boolean(msg) &&
+      !listIsSpamOrJunk &&
+      !listIsDraftFolder &&
+      !listIsSentFolder &&
+      aiFeatureOn(messageAccount(msg), 'autoDraft')
+    );
+  };
+  const selectedForReview = () => {
+    const ids = get(selectedConversationIds) || [];
+    const items = $threadingEnabled ? get(filteredConversations) : get(filteredMessages);
+    return (items || [])
+      .filter((item) => ids.includes(item.id))
+      .map(reviewTarget)
+      .filter(canDraftForReview);
+  };
+
+  let aiReviewRequest: AbortController | null = null;
+
+  const aiDraftForReview = async (targets) => {
+    if (!targets.length || aiReviewRequest) return;
+    if (targets.length > REVIEW_LIMIT) {
+      showToast(i18n.t('ui.mail.mailbox.ai.review.limit', { count: REVIEW_LIMIT }), 'info');
+      return;
+    }
+    const request = new AbortController();
+    aiReviewRequest = request;
+    let progressToast = null;
+    try {
+      const { drafted, existing, encrypted, failed, cancelled } = await draftForReview(targets, {
+        lockedId: $pgpLocked ? $selectedMessage?.id : null,
+        signal: request.signal,
+        onProgress: (index, total) => {
+          const text = i18n.t('ui.mail.mailbox.ai.review.progress', { index, total });
+          // One message whose text changes. It comes back when another took its
+          // place, since it holds the Cancel button.
+          if (mailboxView?.toasts?.update?.(progressToast, text)) return;
+          progressToast = showToast(text, 'info', {
+            duration: 0,
+            action: { label: i18n.t('common.cancel'), callback: () => request.abort() },
+          });
+        },
+      });
+      if (cancelled && !drafted) {
+        if (progressToast != null) mailboxView?.toasts?.dismiss?.(progressToast);
+        return;
+      }
+      if (existing && targets.length === 1) {
+        showToast(i18n.t('ui.mail.mailbox.ai.review.waiting'), 'info', {
+          duration: 15_000,
+          action: {
+            label: i18n.t('ui.mail.mailbox.ai.review.open'),
+            callback: () => showReviewDraft(targets[0]),
+          },
+        });
+        return;
+      }
+      const count = (key: string, value: number) =>
+        value ? i18n.t(`ui.mail.mailbox.ai.review.${key}`, { count: value }) : '';
+      const reason = failed[0]?.error;
+      const parts = [
+        count('drafted', drafted),
+        count('existing', existing),
+        count('encrypted', encrypted),
+        count('failed', failed.length),
+        reason instanceof AiError ? reason.message : '',
+      ];
+      // The Drafts folder on screen is the one of the current account.
+      const here = targets.every((msg) => messageAccount(msg) === $currentAccount);
+      let action;
+      if (failed.length) {
+        action = {
+          label: i18n.t('common.retry'),
+          callback: () => aiDraftForReview(failed.map(({ message }) => message)),
+        };
+      } else if (here && (drafted || existing)) {
+        action = {
+          label: i18n.t('ui.mail.mailbox.ai.review.showDrafts'),
+          callback: () => handleSelectFolder(draftsFolderPath),
+        };
+      }
+      const type = failed.length ? 'error' : drafted ? 'success' : 'info';
+      showToast(parts.filter(Boolean).join(' \u00b7 '), type, { duration: 15_000, action });
+    } catch (err) {
+      console.error('[Mailbox] Drafting for review failed', err);
+      showToast(i18n.t('ui.mail.mailbox.ai.failed'), 'error');
+    } finally {
+      aiReviewRequest = null;
+    }
+  };
+
+  const contextDraftForReview = () => {
+    const target = reviewTarget(contextMenuConversation || contextMenuMessage);
+    closeContextMenu();
+    if (target) void aiDraftForReview([target]);
+  };
+
+  const bulkDraftForReview = () => {
+    const targets = selectedForReview();
+    if (targets.length <= REVIEW_LIMIT) clearSelection();
+    void aiDraftForReview(targets);
+  };
+
+  const showReviewDraft = async (msg) => {
+    let found = false;
+    try {
+      found = await openReviewDraft(msg);
+    } catch (err) {
+      console.error('[Mailbox] Could not open the draft', err);
+    }
+    if (!found) showToast(i18n.t('ui.mail.mailbox.ai.review.notFound'), 'info');
   };
 
   const openDraftFromMessage = async (msg) => {
@@ -10466,6 +10607,19 @@
                     <MailIcon class={bulkIcon} />
                   </button>
                 {/if}
+                {#if aiAutoDraftOn && !listIsSpamOrJunk && !listIsDraftFolder && !listIsSentFolder}
+                  <button
+                    class={bulkButton}
+                    type="button"
+                    aria-label={$t('ui.mail.mailbox.ai.review.action')}
+                    data-tooltip={$t('ui.mail.mailbox.ai.review.action')}
+                    data-tooltip-position="bottom"
+                    data-testid="bulk-ai-review"
+                    onclick={bulkDraftForReview}
+                  >
+                    <Sparkles class={bulkIcon} />
+                  </button>
+                {/if}
                 <div class="relative" data-bulk-move>
                   <button
                     class={bulkButton}
@@ -11687,6 +11841,17 @@
                 <Forward class="h-4.5 w-4.5 mr-2" />
                 <span>{$t('actions.forward')}</span>
               </button>
+              {#if canDraftForReview(reviewTarget(contextMenuConversation || contextMenuMessage))}
+                <button
+                  type="button"
+                  class="flex items-center w-full px-2 py-1.5 text-sm hover:bg-accent cursor-pointer"
+                  onclick={contextDraftForReview}
+                  data-testid="context-ai-review"
+                >
+                  <Sparkles class="h-4.5 w-4.5 mr-2" />
+                  <span>{$t('ui.mail.mailbox.ai.review.action')}</span>
+                </button>
+              {/if}
               <div class="my-1 h-px bg-border"></div>
               {#if isDraftMessage(contextMenuMessage)}
                 <button
@@ -12472,6 +12637,18 @@
                                     <Sparkles class="h-4 w-4" />
                                     <span>{$t('ui.mail.mailbox.ai.draftReply')}</span>
                                   </button>
+                                  <button
+                                    type="button"
+                                    class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer active:bg-accent"
+                                    onclick={() => {
+                                      actionMenuOpen = false;
+                                      aiDraftForReview([$selectedMessage]);
+                                    }}
+                                    data-testid="action-menu-ai-review"
+                                  >
+                                    <FileEdit class="h-4 w-4" />
+                                    <span>{$t('ui.mail.mailbox.ai.review.action')}</span>
+                                  </button>
                                 {/if}
                               {/if}
                               {#if canForward}
@@ -12834,6 +13011,23 @@
                       <Plus class="h-3.5 w-3.5" />
                       {$t('ui.late2.mailbox.addAsTask')}
                     </button>
+                  {/if}
+                  {#if $selectedMessage && canDraftForReview($selectedMessage) && awaitsReview($selectedMessage, messageAccount($selectedMessage))}
+                    <div
+                      class="mb-3 flex items-center gap-2 border border-border bg-muted/50 px-3 py-2 text-sm"
+                      data-testid="review-draft-bar"
+                    >
+                      <Sparkles class="h-4 w-4 shrink-0 text-fg-link" aria-hidden="true" />
+                      <span class="min-w-0 flex-1">{$t('ui.mail.mailbox.ai.review.waiting')}</span>
+                      <button
+                        type="button"
+                        class="shrink-0 text-sm text-primary hover:underline"
+                        onclick={() => showReviewDraft($selectedMessage)}
+                        data-testid="review-draft-open"
+                      >
+                        {$t('ui.mail.mailbox.ai.review.open')}
+                      </button>
+                    </div>
                   {/if}
                   {#if readerTasks.length}
                     <ReaderTaskStrip

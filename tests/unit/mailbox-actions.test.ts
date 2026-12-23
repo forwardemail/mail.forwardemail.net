@@ -614,6 +614,43 @@ describe('computeReplyTargets', () => {
     expect(out.to).toEqual(['mwrightx@gmail.com']);
   });
 
+  describe('mail from a support form, in the inbox of support@', () => {
+    beforeEach(() => {
+      hoisted.localStore.set('email', 'support@example.com');
+      currentAccount.set('support@example.com');
+    });
+
+    it('answers the customer it was sent to, not support@ that sent it', () => {
+      const msg = {
+        from: 'Example Support <support@example.com>',
+        to: 'ana@customer.test',
+        cc: 'support@example.com',
+        reply_to: null,
+        folder: 'INBOX',
+      };
+      expect(computeReplyTargets(msg).to).toEqual(['ana@customer.test']);
+      expect(computeReplyTargets(msg, { replyAll: true })).toMatchObject({
+        to: ['ana@customer.test'],
+        cc: [],
+      });
+    });
+
+    it('answers the customer in From when Reply-To is support@ itself', () => {
+      const msg = {
+        from: 'Ana <ana@customer.test>',
+        to: 'support@example.com',
+        reply_to: 'support@example.com',
+        folder: 'INBOX',
+      };
+      expect(computeReplyTargets(msg).to.join()).toContain('ana@customer.test');
+    });
+
+    it('still answers a note to self', () => {
+      const msg = { from: 'support@example.com', to: 'support@example.com', folder: 'INBOX' };
+      expect(computeReplyTargets(msg).to).toEqual(['support@example.com']);
+    });
+  });
+
   it('still redirects reply to TO recipients for a message genuinely in the Sent folder', () => {
     const msg = {
       from: ['user@example.com'],

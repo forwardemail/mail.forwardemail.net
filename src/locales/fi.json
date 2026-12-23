@@ -2932,7 +2932,20 @@
           "existing": "Avattiin vastausluonnos, joka tällä viestillä jo on",
           "saved": "Vastausluonnos tallennettu. Tarkista se ennen lähettämistä.",
           "failed": "Vastausta ei voitu luonnostella",
-          "draftReply": "Luonnostele vastaus tekoälyllä"
+          "draftReply": "Luonnostele vastaus tekoälyllä",
+          "review": {
+            "action": "Luonnos tarkistettavaksi tekoälyllä",
+            "progress": "Kirjoitetaan vastausta {index}/{total}…",
+            "drafted": "Tarkistettavia luonnoksia: {count}",
+            "failed": "Ei kirjoitettu: {count}",
+            "waiting": "Vastausluonnos odottaa tarkistustasi.",
+            "open": "Avaa luonnos",
+            "notFound": "Tältä laitteelta ei löytynyt luonnosta. Katso Luonnokset-kansiosta.",
+            "limit": "Valitse enintään {count} keskustelua kerralla.",
+            "existing": "Luonnos jo olemassa: {count}",
+            "encrypted": "Salattu: {count}",
+            "showDrafts": "Näytä luonnokset"
+          }
         },
         "search": {
           "label": "Tunniste",
@@ -3399,7 +3412,9 @@
           "noSearch": "Malli ei antanut tälle hakua. Kokeile muita sanoja.",
           "writeFirst": "Kirjoita ensin osa viestistä.",
           "noChat": "{host} ei tarjoa keskusteluvastauksia nykyisillä asetuksillaan ({status}).{detail}",
-          "limitBeforeText": "Malli saavutti vastauksensa rajan ennen kuin kirjoitti mitään. Suurenna arvoa ”Pisin vastaus” kohdassa Asetukset > Tekoälyavustaja tai jätä se tyhjäksi."
+          "limitBeforeText": "Malli saavutti vastauksensa rajan ennen kuin kirjoitti mitään. Suurenna arvoa ”Pisin vastaus” kohdassa Asetukset > Tekoälyavustaja tai jätä se tyhjäksi.",
+          "messageNotLoaded": "Viestiä ei voitu ladata, joten vastausta ei kirjoitettu.",
+          "replyCutOff": "Malli saavutti vastauksensa rajan, joten loppu puuttuu"
         },
         "chat": {
           "noTools": "Tämä malli ei voi käyttää työkaluja, joten en voi etsiä postilaatikosta. Valitse työkaluja tukeva malli kohdasta Asetukset > Tekoälyavustaja.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Palveluntarjoajan oletus",
       "temperatureHint": "Matalampi on ennustettavampi, korkeampi vaihtelevampi. Jätä tyhjäksi, jos haluat käyttää palveluntarjoajan omaa arvoa; jotkin mallit eivät hyväksy muita.",
       "maxTokensPlaceholder": "Ei rajaa",
-      "maxTokensHint": "Token on noin kolme neljäsosaa sanasta. Ennen vastaamista ajatteleva malli laskee mukaan myös ajattelunsa, joten jätä tämä tyhjäksi, elleivät vastaukset veny liian pitkiksi."
+      "maxTokensHint": "Token on noin kolme neljäsosaa sanasta. Ennen vastaamista ajatteleva malli laskee mukaan myös ajattelunsa, joten jätä tämä tyhjäksi, elleivät vastaukset veny liian pitkiksi.",
+      "reviewLabel": "Tarkistustunniste",
+      "reviewLabelHint": "”Luonnos tarkistettavaksi tekoälyllä” tallentaa vastaukset luonnoksiin ja lisää tämän tunnisteen viesteihin, joihin ne vastaavat. Tunniste poistuu, kun lähetät vastauksen tai hylkäät luonnoksen."
     },
     "aiPanels": {
       "common": {

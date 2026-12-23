@@ -20,16 +20,16 @@ export interface Blank {
   to: number;
 }
 
-/** The blanks in a document up to `end`, in reading order. */
-export function findBlanks(doc: ProseMirrorNode, end = doc.content.size): Blank[] {
+/** What `pattern` finds in a document up to `end`, in reading order; its first group is the name. */
+function findNamed(doc: ProseMirrorNode, end: number, open: string, pattern: RegExp): Blank[] {
   const found: Blank[] = [];
   doc.descendants((node, pos) => {
     if (pos >= end) return false;
     if (!node.isTextblock) return true;
     // One character for each picture or break, so an index is a position.
     const content = node.textBetween(0, node.content.size, undefined, '\ufffc');
-    if (!content.includes(BLANK_OPEN)) return false;
-    for (const match of content.matchAll(blankPattern())) {
+    if (!content.includes(open)) return false;
+    for (const match of content.matchAll(pattern)) {
       const from = pos + 1 + match.index;
       const to = from + match[0].length;
       if (to <= end) found.push({ name: match[1].trim(), from, to });
@@ -38,6 +38,20 @@ export function findBlanks(doc: ProseMirrorNode, end = doc.content.size): Blank[
   });
   return found;
 }
+
+/** The blanks in a document up to `end`, in reading order. */
+export const findBlanks = (doc: ProseMirrorNode, end = doc.content.size): Blank[] =>
+  findNamed(doc, end, BLANK_OPEN, blankPattern());
+
+// "[check: the order number]": what the AI Assistant could not confirm.
+const checkNote = () => /\[(check\b[^\]\n]{0,200})\]/gi;
+
+/** The notes the assistant left for the user to settle, in their own text. */
+export const editorChecks = (editor: Editor): Blank[] =>
+  findNamed(editor.state.doc, editorOwnEnd(editor), '[', checkNote());
+
+export const plainChecks = (value: string): string[] =>
+  [...ownText({ value }).matchAll(checkNote())].map((match) => match[1].trim());
 
 /** The blanks the user has to fill in, one the app could not fill among them; not in the quote. */
 export const editorBlanks = (editor: Editor): Blank[] =>
@@ -146,9 +160,10 @@ function replaceIn(field: HTMLTextAreaElement, text: string, from: number, to: n
 const ownText = (field: Pick<HTMLTextAreaElement, 'value'>): string =>
   field.value.slice(0, readTextarea(field as HTMLTextAreaElement).own.to);
 
-/** Select the first blank left in the user's own text. False when there is none. */
+/** Select the first blank left in the user's own text, or else the first [check] note. False when there is none. */
 export function selectPlainBlank(field: HTMLTextAreaElement): boolean {
-  const [match] = ownText(field).matchAll(blankPattern());
+  const own = ownText(field);
+  const match = [...own.matchAll(blankPattern()), ...own.matchAll(checkNote())][0];
   if (!match) return false;
   field.focus();
   field.setSelectionRange(match.index, match.index + match[0].length);

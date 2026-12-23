@@ -23,6 +23,7 @@ import { isActiveAccount } from './account-scope.ts';
 import { queueMutation } from './mutation-queue';
 import { isOnline } from './network-status';
 import { warn } from './logger.ts';
+import { clearReviewLabel } from './ai/review-label';
 
 export const ANSWERED = '\\Answered';
 
@@ -47,6 +48,8 @@ export async function markOriginalAnswered(
   // Read once, before anything is awaited: the user can switch accounts while
   // IndexedDB answers, and the change belongs to the mailbox it was made in.
   const owner = account || Local.get('email') || 'default';
+  // The reply was sent, so its draft no longer waits to be read.
+  void clearReviewLabel(id, { account: owner });
   const shownFlags = markMessageAnsweredInStore(id);
   const key = [owner, id];
 

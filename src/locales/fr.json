@@ -2932,7 +2932,20 @@
           "existing": "Le brouillon de réponse que ce message possède déjà a été ouvert",
           "saved": "Brouillon de réponse enregistré. Relisez-le avant de l'envoyer.",
           "failed": "Impossible de rédiger une réponse",
-          "draftReply": "Rédiger une réponse avec l'IA"
+          "draftReply": "Rédiger une réponse avec l'IA",
+          "review": {
+            "action": "Préparer un brouillon à relire avec l’IA",
+            "progress": "Rédaction de la réponse {index} sur {total}…",
+            "drafted": "Brouillons prêts à relire : {count}",
+            "failed": "Non rédigés : {count}",
+            "waiting": "Un brouillon de réponse attend votre relecture.",
+            "open": "Ouvrir le brouillon",
+            "notFound": "Aucun brouillon trouvé sur cet appareil. Regardez dans le dossier Brouillons.",
+            "limit": "Sélectionnez au maximum {count} conversations à la fois.",
+            "existing": "Déjà rédigés : {count}",
+            "encrypted": "Chiffrés : {count}",
+            "showDrafts": "Voir les brouillons"
+          }
         },
         "search": {
           "label": "Libellé",
@@ -3399,7 +3412,9 @@
           "noSearch": "Le modèle n'a proposé aucune recherche. Essayez avec d'autres mots.",
           "writeFirst": "Écrivez d'abord une partie du message.",
           "noChat": "{host} ne propose pas de réponses de chat avec sa configuration actuelle ({status}).{detail}",
-          "limitBeforeText": "Le modèle a atteint la limite de sa réponse avant d'écrire quoi que ce soit. Augmentez « Réponse la plus longue » dans Paramètres > Assistant IA, ou laissez ce champ vide."
+          "limitBeforeText": "Le modèle a atteint la limite de sa réponse avant d'écrire quoi que ce soit. Augmentez « Réponse la plus longue » dans Paramètres > Assistant IA, ou laissez ce champ vide.",
+          "messageNotLoaded": "Le message n’a pas pu être chargé, aucune réponse n’a donc été rédigée.",
+          "replyCutOff": "Le modèle a atteint la limite de sa réponse : il manque donc la fin"
         },
         "chat": {
           "noTools": "Ce modèle ne peut pas utiliser d'outils, je ne peux donc pas consulter la boîte aux lettres. Choisissez un modèle compatible avec les outils dans Paramètres > Assistant IA.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Valeur par défaut du fournisseur",
       "temperatureHint": "Plus bas, c'est plus prévisible ; plus haut, plus varié. Laissez vide pour utiliser la valeur du fournisseur ; certains modèles n'en acceptent aucune autre.",
       "maxTokensPlaceholder": "Aucune limite",
-      "maxTokensHint": "Un token correspond à environ trois quarts de mot. Un modèle qui réfléchit avant de répondre compte aussi sa réflexion ; laissez donc ce champ vide, sauf si les réponses sont trop longues."
+      "maxTokensHint": "Un token correspond à environ trois quarts de mot. Un modèle qui réfléchit avant de répondre compte aussi sa réflexion ; laissez donc ce champ vide, sauf si les réponses sont trop longues.",
+      "reviewLabel": "Libellé de relecture",
+      "reviewLabelHint": "« Préparer un brouillon à relire avec l’IA » enregistre les réponses dans Brouillons et ajoute ce libellé aux messages concernés. Il est retiré lorsque vous envoyez la réponse ou supprimez le brouillon."
     },
     "aiPanels": {
       "common": {

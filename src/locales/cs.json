@@ -2932,7 +2932,20 @@
           "existing": "Otevřen návrh odpovědi, který tato zpráva už má",
           "saved": "Návrh odpovědi uložen. Před odesláním ho zkontrolujte.",
           "failed": "Návrh odpovědi se nepodařilo vytvořit",
-          "draftReply": "Navrhnout odpověď pomocí AI"
+          "draftReply": "Navrhnout odpověď pomocí AI",
+          "review": {
+            "action": "Připravit koncept ke kontrole pomocí AI",
+            "progress": "Připravuje se odpověď {index} z {total}…",
+            "drafted": "Koncepty připravené ke kontrole: {count}",
+            "failed": "Nepřipraveno: {count}",
+            "waiting": "Koncept odpovědi čeká na vaši kontrolu.",
+            "open": "Otevřít koncept",
+            "notFound": "Na tomto zařízení nebyl nalezen žádný koncept. Podívejte se do složky Koncepty.",
+            "limit": "Vyberte najednou nejvýše {count} konverzací.",
+            "existing": "Koncept už existuje: {count}",
+            "encrypted": "Šifrované: {count}",
+            "showDrafts": "Zobrazit koncepty"
+          }
         },
         "search": {
           "label": "Štítek",
@@ -3399,7 +3412,9 @@
           "noSearch": "Model k tomu nenavrhl žádné hledání. Zkuste jiná slova.",
           "writeFirst": "Nejdřív napište část zprávy.",
           "noChat": "{host} v současném nastavení nenabízí chatové odpovědi ({status}).{detail}",
-          "limitBeforeText": "Model dosáhl limitu odpovědi dřív, než něco napsal. Zvyšte hodnotu „Nejdelší odpověď“ v Nastavení > Asistent AI, nebo ji nechte prázdnou."
+          "limitBeforeText": "Model dosáhl limitu odpovědi dřív, než něco napsal. Zvyšte hodnotu „Nejdelší odpověď“ v Nastavení > Asistent AI, nebo ji nechte prázdnou.",
+          "messageNotLoaded": "Zprávu se nepodařilo načíst, odpověď proto nebyla připravena.",
+          "replyCutOff": "Model dosáhl limitu odpovědi, takže konec chybí"
         },
         "chat": {
           "noTools": "Tento model nepodporuje nástroje, takže nemohu prohledávat schránku. Vyberte model s podporou nástrojů v Nastavení > Asistent AI.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Výchozí hodnota poskytovatele",
       "temperatureHint": "Nižší hodnota je předvídatelnější, vyšší pestřejší. Ponechte prázdné pro hodnotu poskytovatele; některé modely jinou odmítají.",
       "maxTokensPlaceholder": "Bez omezení",
-      "maxTokensHint": "Token je zhruba tři čtvrtiny slova. Model, který před odpovědí přemýšlí, počítá i své přemýšlení, takže pole ponechte prázdné, pokud nejsou odpovědi příliš dlouhé."
+      "maxTokensHint": "Token je zhruba tři čtvrtiny slova. Model, který před odpovědí přemýšlí, počítá i své přemýšlení, takže pole ponechte prázdné, pokud nejsou odpovědi příliš dlouhé.",
+      "reviewLabel": "Štítek kontroly",
+      "reviewLabelHint": "„Připravit koncept ke kontrole pomocí AI“ ukládá odpovědi do konceptů a zprávy, na které odpovídají, označí tímto štítkem. Štítek zmizí, když odpověď odešlete nebo koncept zahodíte."
     },
     "aiPanels": {
       "common": {

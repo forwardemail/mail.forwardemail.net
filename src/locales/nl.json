@@ -2932,7 +2932,20 @@
           "existing": "Het conceptantwoord geopend dat dit bericht al heeft",
           "saved": "Conceptantwoord opgeslagen. Controleer het voordat je verzendt.",
           "failed": "Kon geen conceptantwoord opstellen",
-          "draftReply": "Antwoord opstellen met AI"
+          "draftReply": "Antwoord opstellen met AI",
+          "review": {
+            "action": "Concept ter controle maken met AI",
+            "progress": "Antwoord {index} van {total} wordt geschreven…",
+            "drafted": "Concepten klaar voor controle: {count}",
+            "failed": "Niet geschreven: {count}",
+            "waiting": "Er wacht een conceptantwoord op je controle.",
+            "open": "Concept openen",
+            "notFound": "Er is geen concept gevonden op dit apparaat. Kijk in de map Concepten.",
+            "limit": "Selecteer maximaal {count} gesprekken tegelijk.",
+            "existing": "Al een concept: {count}",
+            "encrypted": "Versleuteld: {count}",
+            "showDrafts": "Concepten tonen"
+          }
         },
         "search": {
           "label": "Label",
@@ -3399,7 +3412,9 @@
           "noSearch": "Het model kon hier geen zoekopdracht van maken. Probeer andere woorden.",
           "writeFirst": "Schrijf eerst een stuk van het bericht.",
           "noChat": "{host} biedt met de huidige configuratie geen chatantwoorden ({status}).{detail}",
-          "limitBeforeText": "Het model bereikte de limiet van zijn antwoord voordat het iets schreef. Verhoog \"Langste antwoord\" in Instellingen > AI-assistent of laat het leeg."
+          "limitBeforeText": "Het model bereikte de limiet van zijn antwoord voordat het iets schreef. Verhoog \"Langste antwoord\" in Instellingen > AI-assistent of laat het leeg.",
+          "messageNotLoaded": "Het bericht kon niet worden geladen, dus er is geen antwoord geschreven.",
+          "replyCutOff": "Het model bereikte de limiet van zijn antwoord, dus het einde ontbreekt"
         },
         "chat": {
           "noTools": "Dit model kan geen tools gebruiken, dus ik kan niet in de mailbox kijken. Kies een model met ondersteuning voor tools in Instellingen > AI-assistent.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Standaard van de provider",
       "temperatureHint": "Lager is voorspelbaarder, hoger gevarieerder. Laat leeg voor de standaardwaarde van de provider; sommige modellen weigeren elke andere waarde.",
       "maxTokensPlaceholder": "Geen limiet",
-      "maxTokensHint": "Een token is ongeveer driekwart woord. Bij een model dat eerst nadenkt, tellen die gedachten ook mee, dus laat dit leeg tenzij de antwoorden te lang worden."
+      "maxTokensHint": "Een token is ongeveer driekwart woord. Bij een model dat eerst nadenkt, tellen die gedachten ook mee, dus laat dit leeg tenzij de antwoorden te lang worden.",
+      "reviewLabel": "Controlelabel",
+      "reviewLabelHint": "\"Concept ter controle maken met AI\" bewaart antwoorden in Concepten en zet dit label op de berichten die ze beantwoorden. Het verdwijnt als je het antwoord verzendt of het concept weggooit."
     },
     "aiPanels": {
       "common": {

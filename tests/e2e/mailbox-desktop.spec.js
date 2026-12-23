@@ -303,7 +303,13 @@ test.describe('Desktop — Selection Mode', () => {
     // (a row with the keyboard focus, e.g. reached with Tab; none is open)
     await rows.nth(0).focus();
     await expect(rows.nth(0)).toBeFocused();
+    const box = (n) => rows.nth(n).locator('[data-slot="checkbox"]');
+    await expect(box(0)).toBeHidden();
     await page.keyboard.press('x');
+    // The check itself shows, not only the bar with the count
+    await expect(box(0)).toBeVisible();
+    await expect(box(0)).toHaveAccessibleName('Deselect');
+    await expect(box(1)).toHaveAccessibleName('Select');
     const selected = () =>
       rows.evaluateAll((elements) =>
         elements.slice(0, 3).map((row) => row.getAttribute('aria-selected') === 'true'),
@@ -319,6 +325,10 @@ test.describe('Desktop — Selection Mode', () => {
     // X again unchecks the row it is on
     await page.keyboard.press('x');
     await expect.poll(selected).toEqual([false, true, false]);
+    // With nothing checked any more, the checkboxes go away again
+    await page.keyboard.press('Escape');
+    await expect.poll(selected).toEqual([false, false, false]);
+    await expect(box(0)).toBeHidden();
   });
 
   test('Shift+Down from a focused row checks it and the next one', async ({ page }) => {
@@ -331,6 +341,7 @@ test.describe('Desktop — Selection Mode', () => {
         elements.slice(0, 3).map((row) => row.getAttribute('aria-selected') === 'true'),
       );
     await expect.poll(selected).toEqual([false, true, true]);
+    await expect(rows.nth(1).locator('[data-slot="checkbox"]')).toBeVisible();
   });
 
   test('shows bulk action bar when messages are selected', async ({ page }) => {

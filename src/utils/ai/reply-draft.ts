@@ -157,8 +157,10 @@ export async function draftReplyWithAi(
       }),
       { ...options, signal },
     );
-    const text = cleanOutput(result.text, 'reply');
+    let text = cleanOutput(result.text, 'reply');
     if (!text) throw new AiError('empty', aiText('errors.returnedNothing'));
+    // As a [check] note, so the user is asked about it before it can be sent.
+    if (result.cutOff) text += `\n\n[check: ${aiText('errors.replyCutOff')}]`;
 
     // A reply may have been started by hand while the model wrote.
     const meanwhile = await existing();

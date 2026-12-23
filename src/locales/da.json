@@ -2932,7 +2932,20 @@
           "existing": "Åbnede det svarudkast, som denne meddelelse allerede har",
           "saved": "Svarudkastet er gemt. Gennemgå det, før du sender.",
           "failed": "Der kunne ikke laves et svarudkast",
-          "draftReply": "Lav svarkladde med AI"
+          "draftReply": "Lav svarkladde med AI",
+          "review": {
+            "action": "Lav kladde til gennemsyn med AI",
+            "progress": "Skriver svar {index} af {total}…",
+            "drafted": "Kladder klar til gennemsyn: {count}",
+            "failed": "Ikke skrevet: {count}",
+            "waiting": "Et svarudkast venter på dit gennemsyn.",
+            "open": "Åbn kladde",
+            "notFound": "Der blev ikke fundet en kladde på denne enhed. Se i mappen Kladder.",
+            "limit": "Vælg højst {count} samtaler ad gangen.",
+            "existing": "Har allerede en kladde: {count}",
+            "encrypted": "Krypteret: {count}",
+            "showDrafts": "Vis kladder"
+          }
         },
         "search": {
           "label": "Mærkat",
@@ -3399,7 +3412,9 @@
           "noSearch": "Modellen gav ingen søgning til det. Prøv med andre ord.",
           "writeFirst": "Skriv først noget af meddelelsen.",
           "noChat": "{host} tilbyder ikke chatsvar med sin nuværende opsætning ({status}).{detail}",
-          "limitBeforeText": "Modellen nåede grænsen for sit svar, før den skrev noget. Hæv \"Længste svar\" i Indstillinger > AI-assistent, eller lad feltet være tomt."
+          "limitBeforeText": "Modellen nåede grænsen for sit svar, før den skrev noget. Hæv \"Længste svar\" i Indstillinger > AI-assistent, eller lad feltet være tomt.",
+          "messageNotLoaded": "Beskeden kunne ikke indlæses, så der blev ikke skrevet et svar.",
+          "replyCutOff": "Modellen nåede grænsen for sit svar, så slutningen mangler"
         },
         "chat": {
           "noTools": "Denne model kan ikke bruge værktøjer, så jeg kan ikke søge i postkassen. Vælg en model med understøttelse af værktøjer i Indstillinger > AI-assistent.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Udbyderens standard",
       "temperatureHint": "Lavere er mere forudsigelig, højere mere varieret. Lad feltet stå tomt for at bruge udbyderens egen; nogle modeller afviser alle andre værdier.",
       "maxTokensPlaceholder": "Ingen grænse",
-      "maxTokensHint": "En token svarer til cirka tre fjerdedele af et ord. En model, der tænker, før den svarer, tæller også sin tænkning med, så lad feltet stå tomt, medmindre svarene bliver for lange."
+      "maxTokensHint": "En token svarer til cirka tre fjerdedele af et ord. En model, der tænker, før den svarer, tæller også sin tænkning med, så lad feltet stå tomt, medmindre svarene bliver for lange.",
+      "reviewLabel": "Etiket til gennemsyn",
+      "reviewLabelHint": "\"Lav kladde til gennemsyn med AI\" gemmer svar i Kladder og sætter denne etiket på de beskeder, de besvarer. Den fjernes, når du sender svaret eller kasserer kladden."
     },
     "aiPanels": {
       "common": {

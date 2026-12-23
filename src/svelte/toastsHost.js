@@ -8,6 +8,7 @@ export function createToastHost(target) {
     return {
       show: () => {},
       dismiss: () => {},
+      update: () => false,
       destroy: () => {},
       items: {
         subscribe: (run) => {
@@ -66,6 +67,19 @@ export function createToastHost(target) {
     return id;
   };
 
+  /** Change the text of a toast where it stands. False when it is gone. */
+  const update = (id, message) => {
+    let found = false;
+    items.update((list) =>
+      list.map((toast) => {
+        if (toast.id !== id) return toast;
+        found = true;
+        return { ...toast, message };
+      }),
+    );
+    return found;
+  };
+
   // Use Svelte 5 mount API
   const component = mount(Toasts, {
     target,
@@ -78,5 +92,5 @@ export function createToastHost(target) {
     unmount(component);
   };
 
-  return { show, dismiss, destroy, items };
+  return { show, dismiss, update, destroy, items };
 }

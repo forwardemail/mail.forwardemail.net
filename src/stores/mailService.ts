@@ -2359,6 +2359,19 @@ export async function decryptedAttachments(
   }));
 }
 
+/**
+ * The text of an encrypted message as the reader shows it, or '' when no key
+ * unlocked here opens it. Never asks for a passphrase or PIN.
+ */
+export async function decryptedBody(
+  raw: string,
+  { account }: { account?: string } = {},
+): Promise<string> {
+  if (!isPgpEncrypted(raw)) return '';
+  const result = await tryDecrypt(extractPgpArmor(raw), { allowPrompt: false, account });
+  return result.success ? sanitizeHtml(result.body || '').html : '';
+}
+
 async function decryptUncached(
   armored: string,
   options: { allowPrompt?: boolean; messageId?: string; account?: string } = {},

@@ -2932,7 +2932,20 @@
           "existing": "Åpnet svarutkastet som denne meldingen allerede har",
           "saved": "Svarutkastet er lagret. Gå gjennom det før du sender.",
           "failed": "Kunne ikke lage et svarutkast",
-          "draftReply": "Lag svarutkast med KI"
+          "draftReply": "Lag svarutkast med KI",
+          "review": {
+            "action": "Lag utkast til gjennomgang med KI",
+            "progress": "Skriver svar {index} av {total}…",
+            "drafted": "Utkast klare til gjennomgang: {count}",
+            "failed": "Ikke skrevet: {count}",
+            "waiting": "Et svarutkast venter på gjennomgangen din.",
+            "open": "Åpne utkast",
+            "notFound": "Fant ikke noe utkast på denne enheten. Se i Utkast-mappen.",
+            "limit": "Velg høyst {count} samtaler om gangen.",
+            "existing": "Har allerede utkast: {count}",
+            "encrypted": "Kryptert: {count}",
+            "showDrafts": "Vis utkast"
+          }
         },
         "search": {
           "label": "Etikett",
@@ -3399,7 +3412,9 @@
           "noSearch": "Modellen fant ikke noe søk for dette. Prøv andre ord.",
           "writeFirst": "Skriv litt av meldingen først.",
           "noChat": "{host} tilbyr ikke chatsvar med det nåværende oppsettet ({status}).{detail}",
-          "limitBeforeText": "Modellen nådde grensen for svaret før den skrev noe. Øk «Lengste svar» i Innstillinger > AI-assistent, eller la feltet stå tomt."
+          "limitBeforeText": "Modellen nådde grensen for svaret før den skrev noe. Øk «Lengste svar» i Innstillinger > AI-assistent, eller la feltet stå tomt.",
+          "messageNotLoaded": "Meldingen kunne ikke lastes inn, så det ble ikke skrevet noe svar.",
+          "replyCutOff": "Modellen nådde grensen for svaret, så slutten mangler"
         },
         "chat": {
           "noTools": "Denne modellen kan ikke bruke verktøy, så jeg kan ikke søke i postkassen. Velg en modell med støtte for verktøy i Innstillinger > AI-assistent.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Leverandørens standard",
       "temperatureHint": "Lavere gir mer forutsigbare svar, høyere mer varierte. La feltet stå tomt for å bruke leverandørens egen verdi; noen modeller godtar ingen annen.",
       "maxTokensPlaceholder": "Ingen grense",
-      "maxTokensHint": "Et token er omtrent tre firedels ord. En modell som tenker før den svarer, teller også med tenkingen, så la dette stå tomt med mindre svarene blir for lange."
+      "maxTokensHint": "Et token er omtrent tre firedels ord. En modell som tenker før den svarer, teller også med tenkingen, så la dette stå tomt med mindre svarene blir for lange.",
+      "reviewLabel": "Etikett for gjennomgang",
+      "reviewLabelHint": "«Lag utkast til gjennomgang med KI» lagrer svar i Utkast og setter denne etiketten på meldingene de besvarer. Den fjernes når du sender svaret eller forkaster utkastet."
     },
     "aiPanels": {
       "common": {

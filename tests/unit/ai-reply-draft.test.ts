@@ -16,6 +16,8 @@ vi.mock('../../src/utils/storage.js', () => ({
 }));
 vi.mock('../../src/utils/crypto-store.js', () => ({ isVaultLocked: () => h.locked }));
 
+import { htmlToPlainText } from '../../src/utils/sanitize.js';
+import { plainChecks } from '../../src/utils/template-blanks';
 import { saveAiConfig, DEFAULT_AI_CONFIG as OLLAMA_CONFIG } from '../../src/utils/ai/config';
 import {
   draftReplyWithAi,
@@ -159,9 +161,30 @@ describe('drafting a reply', () => {
     // The message went to the model as untrusted material, with no tools.
     const sent = JSON.parse(String((fetch.mock.calls[0][1] as { body: string }).body));
     expect(sent.tools).toBeUndefined();
+    // Servers between the app and a model tell a reply from other requests by
+    // this line (docs/ai-assistant.md, "Your own knowledge").
+    expect(sent.messages.at(-1).content).toMatch(/^Write the body of a reply\b/);
     expect(sent.messages.at(-1).content).toContain(
       '<email>\nCan you send the report by Friday?\n</email>',
     );
+  });
+
+  it('notes in the draft that the model stopped at its length limit', async () => {
+    const { ask, drafts, fetch } = setup();
+    fetch.mockImplementationOnce(
+      async () =>
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: 'Yes, and the' }, finish_reason: 'length' }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    await ask();
+    const [draft] = [...drafts.values()];
+    const own = String(draft.body).split('Ada Example')[0];
+    expect(own).toMatch(/Yes, and the.*\[check: [^\]]+\]/s);
+    expect(plainChecks(htmlToPlainText(own))).toHaveLength(1);
   });
 
   it('opens the draft it made instead of writing a second one', async () => {

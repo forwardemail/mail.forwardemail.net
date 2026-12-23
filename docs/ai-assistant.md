@@ -6,16 +6,17 @@ The app talks to the provider the user chooses, directly. There is no Forward Em
 
 ## What it does
 
-| Feature                 | Where                                                     | What happens                                                                                                                                                                           |
-| ----------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Writing help            | Selection toolbar, reply chips, Sparkles button or Ctrl+J | Draft, reply, improve, shorten, expand, correct, change the tone, translate, or suggest a subject. The result appears in the message as a tracked change to accept, adjust or discard. |
-| Templates               | The blanks bar in a reply, and the template editor        | Finds what goes in a template's blanks in the email being answered, or suggests which words of a message to make blanks. See [Templates](./templates.md).                              |
-| Draft reply with AI     | "Message actions" menu, and the summary card              | Writes a reply, saves it as a draft and opens it in compose. One draft per message. Never sends.                                                                                       |
-| Summarize               | Sparkles button by the open message's actions             | A few points about the conversation, each linked to its message, and what it asks of the reader, with Add to calendar for a deadline.                                                  |
-| Catch me up             | Button next to the Inbox title                            | The unread inbox mail on this device, sorted into needs a reply, worth knowing, and newsletters, with Mark read and Archive per group.                                                 |
-| Search in plain words   | "Ask AI" in the search box when it holds a sentence       | The words typed become search terms in the box, editable, with "Search words as typed" to undo.                                                                                        |
-| Chat about this mailbox | Button in the corner of the mailbox                       | Answers from lookups in the account's mail on this device, with numbered links to the messages, and can suggest archive, move or mark read for the user to confirm.                    |
-| Dictation               | Microphone button in the panels                           | Speech becomes text in the prompt field, which the user reads and submits. Shown only where the browser has speech recognition.                                                        |
+| Feature                  | Where                                                               | What happens                                                                                                                                                                           |
+| ------------------------ | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Writing help             | Selection toolbar, reply chips, Sparkles button or Ctrl+J           | Draft, reply, improve, shorten, expand, correct, change the tone, translate, or suggest a subject. The result appears in the message as a tracked change to accept, adjust or discard. |
+| Templates                | The blanks bar in a reply, and the template editor                  | Finds what goes in a template's blanks in the email being answered, or suggests which words of a message to make blanks. See [Templates](./templates.md).                              |
+| Draft reply with AI      | "Message actions" menu, and the summary card                        | Writes a reply, saves it as a draft and opens it in compose. One draft per message. Never sends.                                                                                       |
+| Draft for review with AI | Right-click menu, "Message actions" menu, bar for selected messages | Writes replies in the background, saves them in Drafts and labels the messages they answer. Never sends.                                                                               |
+| Summarize                | Sparkles button by the open message's actions                       | A few points about the conversation, each linked to its message, and what it asks of the reader, with Add to calendar for a deadline.                                                  |
+| Catch me up              | Button next to the Inbox title                                      | The unread inbox mail on this device, sorted into needs a reply, worth knowing, and newsletters, with Mark read and Archive per group.                                                 |
+| Search in plain words    | "Ask AI" in the search box when it holds a sentence                 | The words typed become search terms in the box, editable, with "Search words as typed" to undo.                                                                                        |
+| Chat about this mailbox  | Button in the corner of the mailbox                                 | Answers from lookups in the account's mail on this device, with numbered links to the messages, and can suggest archive, move or mark read for the user to confirm.                    |
+| Dictation                | Microphone button in the panels                                     | Speech becomes text in the prompt field, which the user reads and submits. Shown only where the browser has speech recognition.                                                        |
 
 Writing help, chat, summaries (with Catch me up) and plain-language search are on once the assistant is enabled; each has its own switch. "Draft reply with AI" and dictation are separate switches that start off. Nothing is sent to the provider until the user presses a button or a shortcut: opening a message, a reply or the search box sends nothing.
 
@@ -28,7 +29,7 @@ Writing help, chat, summaries (with Catch me up) and plain-language search are o
 - **The API key** is stored under `ai_key_{account}`, apart from the other settings. It is sent in a header (`Authorization: Bearer` or `x-api-key`), never in a URL, and a base URL containing a query string or a sign-in is refused. The field in Settings is write-only: a saved key is never rendered again. The client removes the key from any provider text before it reaches an error message, and logs nothing.
 - **Nothing syncs.** The settings are not in the settings registry, have no remote path and are not part of device pairing. They are removed when the account signs out (`ACCOUNT_LOCAL_KEY_PREFIXES` in `storage.js`).
 - **App Lock.** `ai_key_*` and `ai_chat_*` are on crypto-store's list of sensitive keys: encrypted with the App Lock key while App Lock is on, sealed with the device key where the OS keeps one. While the app is locked they cannot be read, every feature reports itself unavailable, writes are refused (they could not be encrypted), requests in flight are aborted and the chat panel is emptied.
-- **PGP.** A message that is still encrypted is never sent to a provider. "Draft reply with AI" refuses it, and the chat's `get_message` and the summary return a note instead of the armor. Text the user has already decrypted is treated like any other text.
+- **PGP.** A message that is still encrypted is never sent to a provider. "Draft reply with AI" refuses it, and the chat's `get_message` and the summary return a note instead of the armor. Text the user has already decrypted is treated like any other text. "Draft for review with AI" also decrypts the messages the user selects, with the keys at hand.
 
 ## Architecture
 
@@ -60,6 +61,8 @@ Catch me up
 | `src/utils/ai/catch-up.ts`                  | Sorting unread mail into groups.                                                              |
 | `src/utils/ai/chat-actions.ts`              | Runs a change the chat suggested, after the user confirms it.                                 |
 | `src/utils/ai/reply-draft.ts`               | "Draft reply with AI" and its de-duplication.                                                 |
+| `src/utils/ai/review-drafts.ts`             | "Draft for review with AI": several messages, one after the other.                            |
+| `src/utils/ai/review-label.ts`              | The label on a message whose draft waits to be read, and taking it off.                       |
 | `src/utils/ai/tools.ts`, `chat.ts`          | The chat's read-only tools and the loop that runs them.                                       |
 | `src/utils/ai/voice.ts`                     | Dictation through the Web Speech API.                                                         |
 | `src/stores/aiChatStore.ts`                 | Chat state and actions; binds the tools to the database and search workers.                   |
@@ -118,6 +121,23 @@ When the search box holds three or more words and no operator, an "Ask AI" butto
 
 The draft's id is derived from the account and the message's Message-ID (`replyDraftId`), so the same message always maps to the same draft record. Before writing, the account's drafts are checked for that id and for any other reply to the same message (matching `inReplyTo` or `replyToMessageId`); if one exists it is opened and the model is not called. The check runs again after the model answers, in case a reply was started by hand meanwhile, and two simultaneous requests share one run. The draft is saved through the normal draft service and opened in compose. There is no code path from here to sending.
 
+### Draft for review with AI
+
+The same draft, without opening compose, for one message or up to 20 selected conversations (`draftForReview` in `mailboxActions.ts`). It shares the "Draft a reply" switch, which starts off.
+
+- For a conversation, the latest message received is answered. Messages are drafted one at a time, so a model on the user's own computer gets one request at a time.
+- A message never opened on this device is fetched first. If it cannot be loaded, nothing is drafted: a reply to the preview line alone would answer half a question. An encrypted message is read when a key saved or unlocked on this device opens it, without asking for a passphrase; one that no key here opens is left out. Its text then goes to the provider, and its quote into the draft, as when a reply is written by hand.
+- Once the draft is saved, the message gets the account's review label, `human-review` unless it was renamed in Settings > AI Assistant. A message that already has the label is skipped. The label travels with the message, so this also holds for a draft written on another device.
+- What is left out is sorted out first, from what the device knows, so the progress counts only replies being written. The result names each reason ("Already drafted", "Encrypted") and leads to the Drafts folder.
+- A failure does not stop the others, except one every message would meet, such as a wrong key. The failed ones can be tried again from the message at the end.
+- The reader shows "A reply draft is waiting for your review" on a message with the label, with a button that opens the draft from this device, or else from the server's Drafts folder.
+- The label comes off when the reply is sent (`markOriginalAnswered`, which every way of sending calls) and when the draft is discarded in compose. A reply sent from another mail app, or a draft deleted from the Drafts list, leaves it on.
+- Send and Schedule ask first while the text still has a `[check: ...]` note, in the dialog used for empty template blanks.
+
+### Your own knowledge
+
+The app itself knows nothing about the user's business beyond the standing instructions. For replies that need more, point "Custom (OpenAI-compatible)" at a server that looks things up before it answers, such as the assistant gateway: each of its assistants is a model name that "Fetch models" lists. Such a server recognizes a request to write an email by its first line, "Write the body of a reply" or "Write the body of an email" (`composeMessages` in `prompts.ts`). `tests/unit/ai-reply-draft.test.ts` holds that line in place.
+
 ### Chat and tools
 
 The model is offered four tools that read, `search_messages`, `get_message`, `summarize_thread` and `list_folders` (folders and labels), and one that only shows something: `propose_action` (archive, move to an existing folder, or mark as read). A proposal checks that the messages belong to the account and the folder exists, then appears in the chat as a card listing a few of the messages; nothing changes until the user presses Confirm, and it runs at most once. Confirm refuses when the account on screen is no longer the chat's account. The cards are not saved, so a reload never brings back a change to confirm. There is no tool that sends, deletes, flags or writes, so text inside an email cannot make the assistant do more than suggest; a call to a tool that does not exist gets an explanation back and touches nothing.
@@ -175,6 +195,7 @@ The alternative considered was a separate same-origin frame with its own, wider 
 - `tests/unit/ai-compose-session.test.ts`, `ai-format.test.ts`: the compose flow (stream, stop, retry, adjust, accept) and the Markdown conversion, including escaping.
 - `tests/unit/ai-reader.test.ts`: summaries and their links, plain-language search and what it keeps, Catch me up grouping and what it sends, and the Calendar hand-off.
 - `tests/unit/ai-reply-draft.test.ts`: the draft key and every de-duplication path.
+- `tests/unit/ai-review-drafts.test.ts`: drafting for several messages, failures, cancelling, and the review label.
 - `tests/unit/ai-tools.test.ts`, `ai-chat-store.test.ts`: tool routing, numbering and sources, proposals that change nothing until confirmed, and account isolation.
 - `tests/unit/ai-voice.test.ts`: dictation.
 - `tests/unit/ai-limits.test.ts`: the budget, what is cut and in which order, what an Ollama server is asked and what is assumed when it does not answer, a model without tools, and what counts as an answer that is not language.

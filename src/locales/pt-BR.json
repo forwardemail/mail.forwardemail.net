@@ -2932,7 +2932,20 @@
           "existing": "Abriu o rascunho de resposta que esta mensagem já tem",
           "saved": "Rascunho de resposta salvo. Revise-o antes de enviar.",
           "failed": "Não foi possível criar um rascunho de resposta",
-          "draftReply": "Rascunho de resposta com IA"
+          "draftReply": "Rascunho de resposta com IA",
+          "review": {
+            "action": "Criar rascunho para revisão com IA",
+            "progress": "Escrevendo a resposta {index} de {total}…",
+            "drafted": "Rascunhos prontos para revisar: {count}",
+            "failed": "Não escritos: {count}",
+            "waiting": "Um rascunho de resposta aguarda sua revisão.",
+            "open": "Abrir rascunho",
+            "notFound": "Nenhum rascunho foi encontrado neste dispositivo. Procure na pasta Rascunhos.",
+            "limit": "Selecione no máximo {count} conversas por vez.",
+            "existing": "Já tinham rascunho: {count}",
+            "encrypted": "Criptografados: {count}",
+            "showDrafts": "Ver rascunhos"
+          }
         },
         "search": {
           "label": "Marcador",
@@ -3399,7 +3412,9 @@
           "noSearch": "O modelo não gerou uma pesquisa para isso. Tente outras palavras.",
           "writeFirst": "Escreva primeiro uma parte da mensagem.",
           "noChat": "{host} não oferece respostas de chat com a configuração atual ({status}).{detail}",
-          "limitBeforeText": "O modelo atingiu o limite da resposta antes de escrever algo. Aumente \"Resposta mais longa\" em Configurações > Assistente de IA ou deixe em branco."
+          "limitBeforeText": "O modelo atingiu o limite da resposta antes de escrever algo. Aumente \"Resposta mais longa\" em Configurações > Assistente de IA ou deixe em branco.",
+          "messageNotLoaded": "Não foi possível carregar a mensagem, então nenhuma resposta foi escrita.",
+          "replyCutOff": "O modelo atingiu o limite da resposta, por isso falta o final"
         },
         "chat": {
           "noTools": "Este modelo não consegue usar ferramentas, então não posso consultar a caixa de correio. Escolha um modelo com suporte a ferramentas em Configurações > Assistente de IA.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Padrão do provedor",
       "temperatureHint": "Mais baixa é mais previsível; mais alta, mais variada. Deixe em branco para usar a do provedor; alguns modelos recusam qualquer outra.",
       "maxTokensPlaceholder": "Sem limite",
-      "maxTokensHint": "Um token equivale a cerca de três quartos de uma palavra. Um modelo que pensa antes de responder também conta o raciocínio, então deixe em branco, a menos que as respostas fiquem longas."
+      "maxTokensHint": "Um token equivale a cerca de três quartos de uma palavra. Um modelo que pensa antes de responder também conta o raciocínio, então deixe em branco, a menos que as respostas fiquem longas.",
+      "reviewLabel": "Etiqueta de revisão",
+      "reviewLabelHint": "\"Criar rascunho para revisão com IA\" salva as respostas em Rascunhos e coloca esta etiqueta nas mensagens respondidas. Ela é removida quando você envia a resposta ou descarta o rascunho."
     },
     "aiPanels": {
       "common": {

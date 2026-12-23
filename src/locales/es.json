@@ -2932,7 +2932,20 @@
           "existing": "Se abrió el borrador de respuesta que ya tenía este mensaje",
           "saved": "Borrador de respuesta guardado. Revísalo antes de enviar.",
           "failed": "No se pudo redactar una respuesta",
-          "draftReply": "Redactar respuesta con IA"
+          "draftReply": "Redactar respuesta con IA",
+          "review": {
+            "action": "Crear borrador para revisar con IA",
+            "progress": "Redactando la respuesta {index} de {total}…",
+            "drafted": "Borradores listos para revisar: {count}",
+            "failed": "Sin redactar: {count}",
+            "waiting": "Hay un borrador de respuesta pendiente de tu revisión.",
+            "open": "Abrir borrador",
+            "notFound": "No se encontró ningún borrador en este dispositivo. Busca en la carpeta Borradores.",
+            "limit": "Selecciona un máximo de {count} conversaciones a la vez.",
+            "existing": "Ya tenían borrador: {count}",
+            "encrypted": "Cifrados: {count}",
+            "showDrafts": "Ver borradores"
+          }
         },
         "search": {
           "label": "Etiqueta",
@@ -3399,7 +3412,9 @@
           "noSearch": "El modelo no propuso ninguna búsqueda para eso. Prueba con otras palabras.",
           "writeFirst": "Escribe primero parte del mensaje.",
           "noChat": "{host} no ofrece respuestas de chat con su configuración actual ({status}).{detail}",
-          "limitBeforeText": "El modelo llegó al límite de su respuesta antes de escribir nada. Aumenta «Respuesta más larga» en Configuración > Asistente de IA, o déjalo vacío."
+          "limitBeforeText": "El modelo llegó al límite de su respuesta antes de escribir nada. Aumenta «Respuesta más larga» en Configuración > Asistente de IA, o déjalo vacío.",
+          "messageNotLoaded": "No se pudo cargar el mensaje, así que no se redactó ninguna respuesta.",
+          "replyCutOff": "El modelo llegó al límite de su respuesta, así que falta el final"
         },
         "chat": {
           "noTools": "Este modelo no puede usar herramientas, así que no puedo consultar el buzón. Elige un modelo compatible con herramientas en Configuración > Asistente de IA.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Valor predeterminado del proveedor",
       "temperatureHint": "Más baja es más predecible; más alta, más variada. Déjala vacía para usar la del proveedor; algunos modelos rechazan cualquier otra.",
       "maxTokensPlaceholder": "Sin límite",
-      "maxTokensHint": "Un token equivale a unas tres cuartas partes de una palabra. Un modelo que piensa antes de responder también cuenta lo que piensa, así que déjalo vacío salvo que las respuestas se alarguen demasiado."
+      "maxTokensHint": "Un token equivale a unas tres cuartas partes de una palabra. Un modelo que piensa antes de responder también cuenta lo que piensa, así que déjalo vacío salvo que las respuestas se alarguen demasiado.",
+      "reviewLabel": "Etiqueta de revisión",
+      "reviewLabelHint": "«Crear borrador para revisar con IA» guarda las respuestas en Borradores y pone esta etiqueta a los mensajes que responden. Se quita cuando envías la respuesta o descartas el borrador."
     },
     "aiPanels": {
       "common": {

@@ -2932,7 +2932,20 @@
           "existing": "已打开此邮件已有的回复草稿",
           "saved": "回复草稿已保存。发送前请先审阅。",
           "failed": "无法起草回复",
-          "draftReply": "用 AI 起草回复"
+          "draftReply": "用 AI 起草回复",
+          "review": {
+            "action": "用 AI 起草待审回复",
+            "progress": "正在起草第 {index} 封回复，共 {total} 封…",
+            "drafted": "待审草稿：{count}",
+            "failed": "未能起草：{count}",
+            "waiting": "有一封回复草稿等待您审阅。",
+            "open": "打开草稿",
+            "notFound": "此设备上未找到草稿。请查看“草稿”文件夹。",
+            "limit": "一次最多选择 {count} 个会话。",
+            "existing": "已有草稿：{count}",
+            "encrypted": "已加密：{count}",
+            "showDrafts": "查看草稿"
+          }
         },
         "search": {
           "label": "标签",
@@ -3399,7 +3412,9 @@
           "noSearch": "模型未能据此生成搜索。请换些词试试。",
           "writeFirst": "请先写一部分邮件内容。",
           "noChat": "{host} 当前的配置不提供聊天回复（{status}）。{detail}",
-          "limitBeforeText": "模型还没写出内容就达到了回答长度上限。请在设置 > AI 助手中调高“最长回答”，或将其留空。"
+          "limitBeforeText": "模型还没写出内容就达到了回答长度上限。请在设置 > AI 助手中调高“最长回答”，或将其留空。",
+          "messageNotLoaded": "无法加载该邮件，因此未起草回复。",
+          "replyCutOff": "模型达到了回答长度上限，因此缺少结尾"
         },
         "chat": {
           "noTools": "此模型无法使用工具，因此我无法查看邮箱。请在设置 > AI 助手中选择支持工具的模型。",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "服务商默认值",
       "temperatureHint": "数值越低，回答越稳定；越高，回答越多样。留空则使用服务商的默认值；有些模型不接受其他值。",
       "maxTokensPlaceholder": "不限制",
-      "maxTokensHint": "一个 token 大约相当于四分之三个英文单词。会先思考再回答的模型也会把思考内容计入，因此除非回答过长，否则请留空。"
+      "maxTokensHint": "一个 token 大约相当于四分之三个英文单词。会先思考再回答的模型也会把思考内容计入，因此除非回答过长，否则请留空。",
+      "reviewLabel": "待审标签",
+      "reviewLabelHint": "“用 AI 起草待审回复”会将回复保存到草稿，并为所回复的邮件加上此标签。发送回复或丢弃草稿后，标签会被移除。"
     },
     "aiPanels": {
       "common": {

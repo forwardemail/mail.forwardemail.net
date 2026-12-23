@@ -2932,7 +2932,20 @@
           "existing": "Öppnade svarsutkastet som det här meddelandet redan har",
           "saved": "Svarsutkastet har sparats. Granska det innan du skickar.",
           "failed": "Det gick inte att skriva ett svarsutkast",
-          "draftReply": "Skriv svarsutkast med AI"
+          "draftReply": "Skriv svarsutkast med AI",
+          "review": {
+            "action": "Skapa utkast för granskning med AI",
+            "progress": "Skriver svar {index} av {total}…",
+            "drafted": "Utkast klara att granska: {count}",
+            "failed": "Inte skrivna: {count}",
+            "waiting": "Ett svarsutkast väntar på din granskning.",
+            "open": "Öppna utkast",
+            "notFound": "Inget utkast hittades på den här enheten. Titta i mappen Utkast.",
+            "limit": "Välj högst {count} konversationer åt gången.",
+            "existing": "Har redan utkast: {count}",
+            "encrypted": "Krypterade: {count}",
+            "showDrafts": "Visa utkast"
+          }
         },
         "search": {
           "label": "Etikett",
@@ -3399,7 +3412,9 @@
           "noSearch": "Modellen gav ingen sökning för det. Prova andra ord.",
           "writeFirst": "Skriv en del av meddelandet först.",
           "noChat": "{host} erbjuder inte chattsvar med sin nuvarande konfiguration ({status}).{detail}",
-          "limitBeforeText": "Modellen nådde gränsen för sitt svar innan den skrev något. Höj \"Längsta svar\" i Inställningar > AI-assistent, eller lämna fältet tomt."
+          "limitBeforeText": "Modellen nådde gränsen för sitt svar innan den skrev något. Höj \"Längsta svar\" i Inställningar > AI-assistent, eller lämna fältet tomt.",
+          "messageNotLoaded": "Meddelandet kunde inte läsas in, så inget svar skrevs.",
+          "replyCutOff": "Modellen nådde gränsen för sitt svar, så slutet saknas"
         },
         "chat": {
           "noTools": "Den här modellen kan inte använda verktyg, så jag kan inte söka i brevlådan. Välj en modell med stöd för verktyg i Inställningar > AI-assistent.",
@@ -3859,7 +3874,9 @@
       "temperaturePlaceholder": "Leverantörens standard",
       "temperatureHint": "Lägre ger mer förutsägbara svar, högre mer varierade. Lämna tomt för leverantörens eget värde; vissa modeller godtar inget annat.",
       "maxTokensPlaceholder": "Ingen gräns",
-      "maxTokensHint": "En token motsvarar ungefär tre fjärdedelar av ett ord. En modell som tänker innan den svarar räknar även sitt tänkande, så lämna tomt om inte svaren blir för långa."
+      "maxTokensHint": "En token motsvarar ungefär tre fjärdedelar av ett ord. En modell som tänker innan den svarar räknar även sitt tänkande, så lämna tomt om inte svaren blir för långa.",
+      "reviewLabel": "Etikett för granskning",
+      "reviewLabelHint": "”Skapa utkast för granskning med AI” sparar svar i Utkast och sätter den här etiketten på meddelandena de besvarar. Den tas bort när du skickar svaret eller kasserar utkastet."
     },
     "aiPanels": {
       "common": {

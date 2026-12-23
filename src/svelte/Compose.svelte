@@ -118,6 +118,7 @@
     LocalSettings,
   } from '../stores/settingsStore';
   import { applySignatureHtml, applySignaturePlain, isSignatureEmpty } from '../utils/signature';
+  import { clearReviewLabel } from '../utils/ai/review-label';
   import { markOriginalAnswered } from '../utils/answered-flag';
   import { createMessageId } from '../utils/message-id';
   import { Button } from '$lib/components/ui/button';
@@ -208,11 +209,13 @@
   import { templateHtmlFor } from '../utils/template-html';
   import {
     editorBlanks,
+    editorChecks,
     fillBlanks,
     insertTemplateHtml,
     insertTemplatePlain,
     ownHtml,
     plainBlankNames,
+    plainChecks,
     replacePlainBlanks,
     selectBlank,
     selectPlainBlank,
@@ -1067,10 +1070,7 @@
       return;
     }
     error = '';
-    if (blanks.length) {
-      blanksWarning = 'schedule';
-      return;
-    }
+    if (askAboutUnfinished('schedule')) return;
     initScheduleDefaults();
     showScheduleModal = true;
   };
@@ -1637,6 +1637,9 @@
   // Instead of persisting a blank draft, remove anything saved earlier so no
   // empty draft lingers in the Drafts folder.
   const discardEmptyDraft = async () => {
+    if (currentDraftId) {
+      void clearReviewLabel(replyToMessageId, { account: draftAccount || undefined });
+    }
     const deleted = deleteCurrentDraft();
     currentDraftServerId = null;
     currentDraftSyncedAt = null;
@@ -1925,6 +1928,7 @@
     closeTemplates();
     templateDraft = null;
     blanksWarning = null;
+    checksAccepted = '';
     linkUrl = '';
     showAttachmentReminderModal = false;
     attachmentReminderKeyword = '';
@@ -2071,10 +2075,11 @@
   const discardMinimizedDraft = async (draft: unknown) => {
     const d = draft as {
       key: string;
-      data?: { account?: string };
+      data?: { account?: string; replyToMessageId?: string | null };
       meta?: { currentDraftId?: string; sourceMessageId?: string; currentDraftServerId?: string };
     };
     minimizedDrafts = minimizedDrafts.filter((md) => (md as { key: string }).key !== d.key);
+    void clearReviewLabel(d.data?.replyToMessageId, { account: d.data?.account });
     await deleteDraftCopies({
       id: d.meta?.currentDraftId || null,
       serverId: d.meta?.currentDraftServerId || null,
@@ -2204,6 +2209,8 @@
       return;
     }
     autosaveTimer?.stop();
+    // Thrown away, so nothing waits for review on the message it answers.
+    void clearReviewLabel(replyToMessageId, { account: draftAccount || undefined });
     const deleted = deleteCurrentDraft();
     setVisible(false);
     reset();
@@ -2740,6 +2747,28 @@
   let templateDraft = $state<MailTemplate | null>(null);
   let blanksWarning = $state<'send' | 'schedule' | null>(null);
 
+  // What still stands in the way of sending: empty blanks, and the notes the
+  // AI Assistant left where it was not sure ("[check: the order number]").
+  let warnedAbout = $state<string[]>([]);
+  // The notes the user chose to send as they are.
+  let checksAccepted = '';
+  const openChecks = () => [
+    ...new Set(
+      isPlainText || !editorView
+        ? plainChecks(body)
+        : editorChecks(editorView).map((note) => note.name),
+    ),
+  ];
+  /** True when the user was asked first, and sending waits for the answer. */
+  const askAboutUnfinished = (next: 'send' | 'schedule'): boolean => {
+    const checks = openChecks();
+    const names = [...blanks, ...(checks.join('\n') === checksAccepted ? [] : checks)];
+    if (!names.length) return false;
+    warnedAbout = names;
+    blanksWarning = next;
+    return true;
+  };
+
   const bodyBlanks = $derived.by(() => {
     if (!body.includes(BLANK_OPEN)) return [];
     if (isPlainText) return plainBlankNames(body);
@@ -2862,7 +2891,7 @@
     } else if (isPlainText) {
       if (plainTextInputEl) selectPlainBlank(plainTextInputEl);
     } else if (editorView) {
-      const [first] = editorBlanks(editorView);
+      const [first] = [...editorBlanks(editorView), ...editorChecks(editorView)];
       if (first) selectBlank(editorView, first);
     }
   };
@@ -2894,6 +2923,7 @@
   const continueWithBlanks = () => {
     const next = blanksWarning;
     blanksWarning = null;
+    checksAccepted = openChecks().join('\n');
     const values = Object.fromEntries(blanks.map((name) => [name, `[${blankLabel(name)}]`]));
     if (!isPlainText && editorView) fillBlanks(editorView, values);
     else body = blanksAsText(fillText(body, values));
@@ -3962,10 +3992,7 @@
         error = i18n.t('ui.mail.compose.waitAttachments');
         return;
       }
-      if (blanks.length) {
-        blanksWarning = 'send';
-        return;
-      }
+      if (askAboutUnfinished('send')) return;
       if (checkAttachmentReminder()) {
         showAttachmentReminderModal = true;
         return;
@@ -5901,7 +5928,7 @@
       >
         <Dialog.Header>
           <Dialog.Title>
-            {$t('templates.blanksLeft', { names: blanks.map(blankLabel).join(', ') })}
+            {$t('templates.blanksLeft', { names: warnedAbout.map(blankLabel).join(', ') })}
           </Dialog.Title>
         </Dialog.Header>
         <Dialog.Footer>

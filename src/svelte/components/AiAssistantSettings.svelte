@@ -24,6 +24,7 @@
   import { AiError, listModels, testConnection } from '../../utils/ai/client';
   import {
     AI_LIMITS,
+    DEFAULT_REVIEW_LABEL,
     aiEndpoint,
     copyAiSettings,
     aiKeyHeldFor,
@@ -43,6 +44,7 @@
   } from '../../utils/ai/providers';
   import { voiceSupported } from '../../utils/ai/voice';
   import { i18n, t } from '../../utils/i18n';
+  import { validateLabelKeyword } from '../../utils/label-validation';
 
   interface Props {
     account: string;
@@ -122,6 +124,15 @@
 
   const setFeature = (id: AiFeature, on: boolean) =>
     update({ features: { ...config.features, [id]: on } });
+
+  const saveReviewLabel = (event: Event & { currentTarget: HTMLInputElement }) => {
+    const field = event.currentTarget;
+    const typed = field.value.trim();
+    const checked = validateLabelKeyword(typed || DEFAULT_REVIEW_LABEL);
+    if (checked.ok) update({ reviewLabel: checked.value });
+    else onToast?.(checked.error || '', 'error');
+    field.value = config.reviewLabel;
+  };
 
   const saveKey = () => {
     if (!keyInput.trim()) return;
@@ -531,6 +542,22 @@
             <span>{feature.label}</span>
           </label>
           <p class="ml-7 text-sm text-muted-foreground">{feature.hint}</p>
+          {#if feature.id === 'autoDraft' && config.features.autoDraft}
+            <div class="ml-7 mt-3 space-y-2">
+              <Label for="ai-review-label">{$t('ui.aiSettings.reviewLabel')}</Label>
+              <Input
+                id="ai-review-label"
+                class="max-w-xs"
+                autocomplete="off"
+                spellcheck={false}
+                placeholder={DEFAULT_REVIEW_LABEL}
+                value={config.reviewLabel}
+                onchange={saveReviewLabel}
+                data-testid="ai-review-label"
+              />
+              <p class="text-sm text-muted-foreground">{$t('ui.aiSettings.reviewLabelHint')}</p>
+            </div>
+          {/if}
         </div>
       {/each}
     </fieldset>

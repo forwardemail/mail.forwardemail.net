@@ -25,6 +25,8 @@ interface ContextMenuActions {
   onToggleRead: () => void;
   onReply: () => void;
   onForward: () => void;
+  /** Left out where the AI assistant does not draft replies. */
+  onDraftForReview?: () => void;
   onArchive: () => void;
   onDelete: () => void;
   onReportSpam?: () => void;
@@ -77,6 +79,14 @@ export async function showNativeContextMenu(options: ContextMenuOptions): Promis
     // Reply / Forward
     items.push(await MenuItem.new({ text: i18n.t('actions.reply'), action: actions.onReply }));
     items.push(await MenuItem.new({ text: i18n.t('actions.forward'), action: actions.onForward }));
+    if (actions.onDraftForReview) {
+      items.push(
+        await MenuItem.new({
+          text: i18n.t('ui.mail.mailbox.ai.review.action'),
+          action: actions.onDraftForReview,
+        }),
+      );
+    }
     items.push(await PredefinedMenuItem.new({ item: 'Separator' }));
 
     // Read / Unread

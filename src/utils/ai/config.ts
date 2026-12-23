@@ -21,6 +21,7 @@
 import { writable, type Readable } from 'svelte/store';
 import { normalizeEmail } from '../address';
 import { isVaultLocked } from '../crypto-store.js';
+import { validateLabelKeyword } from '../label-validation.ts';
 import { Local } from '../storage.js';
 import { AiError, aiText, type AiEndpoint } from './client';
 import type { ChatProposal, ChatSource } from './tools';
@@ -50,6 +51,8 @@ export interface AiConfig {
   /** Null sets no limit, apart from the one Anthropic requires. */
   maxTokens: number | null;
   systemPrompt: string;
+  /** Put on a message whose reply draft waits to be read (review-label.ts). */
+  reviewLabel: string;
   features: Record<AiFeature, boolean>;
   /**
    * The origin the saved key was entered for. The key is sent nowhere else:
@@ -63,6 +66,8 @@ export const AI_LIMITS = {
   maxTokens: { min: 16, max: 64_000 },
   systemPrompt: 4000,
 } as const;
+
+export const DEFAULT_REVIEW_LABEL = 'human-review';
 
 const AUTH_STYLES: AiAuth[] = ['bearer', 'x-api-key', 'none'];
 
@@ -114,6 +119,12 @@ export function normalizeAiConfig(raw: unknown): AiConfig {
       ? null
       : roundOrNull(clamp(input.maxTokens, AI_LIMITS.maxTokens)),
     systemPrompt: String(input.systemPrompt ?? '').slice(0, AI_LIMITS.systemPrompt),
+    reviewLabel:
+      typeof input.reviewLabel === 'string' &&
+      input.reviewLabel &&
+      validateLabelKeyword(input.reviewLabel).ok
+        ? input.reviewLabel.trim()
+        : DEFAULT_REVIEW_LABEL,
     keyOrigin: typeof input.keyOrigin === 'string' ? input.keyOrigin : '',
     features: {
       compose: features.compose !== false,
