@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "Le modèle n'a rien renvoyé. Réessayez ou essayez un autre modèle.",
           "notStoredForSummary": "Ce message n'est pas encore enregistré sur cet appareil, il ne peut donc pas être résumé.",
           "noSummary": "Le modèle n'a renvoyé aucun résumé. Réessayez ou essayez un autre modèle.",
-          "noSearch": "Le modèle n'a proposé aucune recherche. Essayez avec d'autres mots.",
           "writeFirst": "Écrivez d'abord une partie du message.",
           "noChat": "{host} ne propose pas de réponses de chat avec sa configuration actuelle ({status}).{detail}",
           "limitBeforeText": "Le modèle a atteint la limite de sa réponse avant d'écrire quoi que ce soit. Augmentez « Réponse la plus longue » dans Paramètres > Assistant IA, ou laissez ce champ vide.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "{count} modèle trouvé. Choisissez-en un dans la liste.",
       "modelsFoundMany": "{count} modèles trouvés. Choisissez-en un dans la liste.",
       "features": {
-        "summary": "Résumés et Faire le point",
-        "search": "Recherche en langage courant"
+        "summary": "Résumés et Faire le point"
       },
       "featureHints": {
         "compose": "Rédigez à partir d'une consigne, commencez une réponse en un clic, ou sélectionnez du texte pour l'améliorer, le raccourcir, le corriger, en changer le ton ou le traduire. Chaque modification s'affiche d'abord dans le message et n'est conservée que si vous l'acceptez.",
         "chat": "Un panneau de chat qui peut rechercher et lire le courrier de ce compte enregistré sur cet appareil, et qui relie ses réponses aux messages dont elles proviennent. Il peut suggérer d'archiver, de déplacer ou de marquer des messages comme lus ; rien ne change tant que vous n'avez pas confirmé. Il ne peut rien envoyer ni supprimer.",
-        "summary": "Un bouton Résumer sur le message que vous lisez, et Faire le point dans la boîte de réception, qui regroupe votre courrier non lu. Chacun ne s'exécute que lorsque vous appuyez dessus.",
-        "search": "Posez une question dans le champ de recherche, par exemple « factures d'Acme du mois dernier ». Seul ce que vous avez saisi est envoyé ; la question devient une recherche que vous pouvez voir et modifier, exécutée dans l'app comme d'habitude."
+        "summary": "Un bouton Résumer sur le message que vous lisez, et Faire le point dans la boîte de réception, qui regroupe votre courrier non lu. Chacun ne s'exécute que lorsque vous appuyez dessus."
       },
       "keyHeldFor": "La clé enregistrée a été saisie pour {address} et n'est pas envoyée à cette adresse. Saisissez la clé de ce fournisseur pour la remplacer.",
       "keyStorageNote": "Elle reste uniquement sur cet appareil, chiffrée lorsque le Verrouillage de l'app est activé, et n'est envoyée qu'à l'adresse pour laquelle elle a été saisie.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} sur {total} messages",
         "catchMeUp": "Faire le point",
         "summarizeWithAi": "Résumer avec l'IA",
-        "addAsTask": "Ajouter comme tâche",
-        "aiSearch": {
-          "aria": "Transformer ceci en recherche avec l'IA",
-          "tooltip": "Rechercher avec l'IA (Ctrl+Enter). Seul ce que vous avez saisi est envoyé.",
-          "asking": "Demande en cours…",
-          "ask": "Demander à l'IA",
-          "searchFor": "Recherche IA pour « {question} »",
-          "asTyped": "Rechercher les mots tels que saisis",
-          "hide": "Masquer cette note",
-          "failed": "Impossible d'en faire une recherche."
-        }
+        "addAsTask": "Ajouter comme tâche"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Régénérer",
       "latest": "Aller au plus récent",
       "stopped": "Arrêté.",
-      "stopAsking": "Arrêter d’interroger l’assistant",
       "aboutDraft": "votre brouillon",
       "aboutSelection": "le texte sélectionné",
       "askAbout": "Poser plutôt une question sur : {what}",

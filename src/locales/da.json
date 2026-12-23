@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "Modellen returnerede ingenting. Prøv igen, eller prøv en anden model.",
           "notStoredForSummary": "Denne meddelelse er endnu ikke gemt på denne enhed, så den kan ikke opsummeres.",
           "noSummary": "Modellen returnerede intet resumé. Prøv igen, eller prøv en anden model.",
-          "noSearch": "Modellen gav ingen søgning til det. Prøv med andre ord.",
           "writeFirst": "Skriv først noget af meddelelsen.",
           "noChat": "{host} tilbyder ikke chatsvar med sin nuværende opsætning ({status}).{detail}",
           "limitBeforeText": "Modellen nåede grænsen for sit svar, før den skrev noget. Hæv \"Længste svar\" i Indstillinger > AI-assistent, eller lad feltet være tomt.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "{count} model fundet. Vælg en på listen.",
       "modelsFoundMany": "{count} modeller fundet. Vælg en på listen.",
       "features": {
-        "summary": "Resuméer og Giv mig et overblik",
-        "search": "Søgning med dine egne ord"
+        "summary": "Resuméer og Giv mig et overblik"
       },
       "featureHints": {
         "compose": "Lav en kladde ud fra en instruktion, start et svar med ét klik, eller markér tekst for at forbedre, forkorte, rette, ændre tonen eller oversætte den. Hver ændring vises først i meddelelsen og beholdes kun, når du accepterer den.",
         "chat": "Et chatpanel, der kan søge i og læse den post fra denne konto, som er gemt på denne enhed, og som linker sine svar til de meddelelser, de stammer fra. Det kan foreslå at arkivere, flytte eller markere meddelelser som læst; intet ændres, før du bekræfter. Det kan ikke sende eller slette noget.",
-        "summary": "En Opsummer-knap på den meddelelse, du læser, og Giv mig et overblik i indbakken, som grupperer din ulæste post. De kører kun, når du trykker på dem.",
-        "search": "Stil søgefeltet et spørgsmål som \"fakturaer fra Acme sidste måned\". Kun det, du har skrevet, sendes; det bliver til en søgning, du kan se og redigere, og som kører i appen som normalt."
+        "summary": "En Opsummer-knap på den meddelelse, du læser, og Giv mig et overblik i indbakken, som grupperer din ulæste post. De kører kun, når du trykker på dem."
       },
       "keyHeldFor": "Den gemte nøgle blev indtastet til {address} og sendes ikke til denne adresse. Indtast denne udbyders nøgle for at erstatte den.",
       "keyStorageNote": "Den opbevares kun på denne enhed, krypteret når Applås er slået til, og sendes kun til den adresse, den blev indtastet til.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} af {total} meddelelser",
         "catchMeUp": "Giv mig et overblik",
         "summarizeWithAi": "Opsummer med AI",
-        "addAsTask": "Tilføj som opgave",
-        "aiSearch": {
-          "aria": "Lav dette om til en søgning med AI",
-          "tooltip": "Søg med AI (Ctrl+Enter). Kun det, du har skrevet, sendes.",
-          "asking": "Spørger…",
-          "ask": "Spørg AI",
-          "searchFor": "AI-søgning efter \"{question}\"",
-          "asTyped": "Søg på ordene, som de er skrevet",
-          "hide": "Skjul denne note",
-          "failed": "Det kunne ikke laves om til en søgning."
-        }
+        "addAsTask": "Tilføj som opgave"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Generér igen",
       "latest": "Gå til nyeste",
       "stopped": "Stoppet.",
-      "stopAsking": "Stop med at spørge assistenten",
       "aboutDraft": "din kladde",
       "aboutSelection": "den markerede tekst",
       "askAbout": "Spørg om {what} i stedet",

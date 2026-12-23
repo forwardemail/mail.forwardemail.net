@@ -1,17 +1,12 @@
 /**
  * The AI outside compose and chat: the summary of an open conversation,
- * plain-language search, Catch me up, and the event a summary hands to
+ * Catch me up, and the event a summary hands to
  * Calendar. What matters in each is what goes to the provider, and that
  * whatever comes back is kept only as far as the app can use it.
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { AiEndpoint } from '../../src/utils/ai/client';
 import { catchUp, CATCH_UP_LIMIT, groupCatchUp } from '../../src/utils/ai/catch-up';
-import {
-  cleanSearchQuery,
-  looksLikeQuestion,
-  questionToSearch,
-} from '../../src/utils/ai/search-query';
 import {
   cachedSummary,
   forgetSummaries,
@@ -158,58 +153,6 @@ describe('summarizing a conversation', () => {
       summarizeThread({ account: ADA, id: 'nope', endpoint, reader, options: { fetch } }),
     ).rejects.toMatchObject({ code: 'empty' });
     expect(fetch).not.toHaveBeenCalled();
-  });
-});
-
-describe('searching in plain words', () => {
-  it('is offered for a sentence, not for search terms', () => {
-    expect(looksLikeQuestion('invoices from acme last month')).toBe(true);
-    expect(looksLikeQuestion('invoice')).toBe(false);
-    expect(looksLikeQuestion('from:acme invoice 2026')).toBe(false);
-  });
-
-  it('keeps only what the app can search for', () => {
-    expect(
-      cleanSearchQuery(
-        'Query: from:"Acme Corp" invoice after:2026-11-01 before:2026-13-45 is:important has:attachment delete:all',
-      ),
-    ).toBe('from:"Acme Corp" invoice after:2026-11-01 has:attachment');
-    expect(cleanSearchQuery('<think>dates…</think>\n```\nis:unread -label:news\n```')).toBe(
-      'is:unread -label:news',
-    );
-  });
-
-  it('sends the words typed and the date, and nothing of the mail', async () => {
-    const fetch = answer('from:acme invoice after:2026-11-01');
-    const query = await questionToSearch(endpoint, 'invoices from Acme last month', {
-      fetch,
-      today: new Date('2026-12-17T10:00:00Z'),
-    });
-    expect(query).toBe('from:acme invoice after:2026-11-01');
-    const messages = sent(fetch);
-    expect(messages).toHaveLength(2);
-    expect(messages[1].content).toBe(
-      'Today is 2026-12-17.\nQuestion: invoices from Acme last month',
-    );
-  });
-
-  it('names the day where the user is, not in UTC', async () => {
-    const fetch = answer('invoice');
-    for (const hour of [0, 23]) {
-      const today = new Date(2026, 11, 21, hour, 30);
-      await questionToSearch(endpoint, 'mail from today please', { fetch, today });
-      expect(sent(fetch)[1].content).toContain('Today is 2026-12-21.');
-      fetch.mockClear();
-    }
-  });
-
-  it('says so when nothing usable came back', async () => {
-    await expect(
-      questionToSearch(endpoint, 'what about the thing', { fetch: answer('I cannot help.') }),
-    ).rejects.toMatchObject({ code: 'empty' });
-    await expect(
-      questionToSearch(endpoint, 'what about the thing', { fetch: answer('drop:table') }),
-    ).rejects.toMatchObject({ code: 'empty' });
   });
 });
 

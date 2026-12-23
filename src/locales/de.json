@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "Das Modell hat nichts zurückgegeben. Versuchen Sie es erneut oder mit einem anderen Modell.",
           "notStoredForSummary": "Diese Nachricht ist noch nicht auf diesem Gerät gespeichert und kann daher nicht zusammengefasst werden.",
           "noSummary": "Das Modell hat keine Zusammenfassung geliefert. Versuchen Sie es erneut oder mit einem anderen Modell.",
-          "noSearch": "Das Modell hat dazu keine Suche geliefert. Versuchen Sie es mit anderen Worten.",
           "writeFirst": "Schreiben Sie zuerst einen Teil der Nachricht.",
           "noChat": "{host} bietet in der aktuellen Konfiguration keine Chat-Antworten an ({status}).{detail}",
           "limitBeforeText": "Das Modell hat das Limit für seine Antwort erreicht, bevor es etwas geschrieben hat. Erhöhen Sie „Längste Antwort“ unter Einstellungen > KI-Assistent oder lassen Sie das Feld leer.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "{count} Modell gefunden. Wählen Sie eines aus der Liste.",
       "modelsFoundMany": "{count} Modelle gefunden. Wählen Sie eines aus der Liste.",
       "features": {
-        "summary": "Zusammenfassungen und „Auf den Stand bringen“",
-        "search": "Suche in eigenen Worten"
+        "summary": "Zusammenfassungen und „Auf den Stand bringen“"
       },
       "featureHints": {
         "compose": "Entwerfen Sie Text aus einer Anweisung, beginnen Sie eine Antwort mit einem Klick, oder markieren Sie Text, um ihn zu verbessern, zu kürzen, zu korrigieren, im Ton zu ändern oder zu übersetzen. Jede Änderung wird zuerst in der Nachricht angezeigt und nur übernommen, wenn Sie sie annehmen.",
         "chat": "Ein Chat-Bereich, der die auf diesem Gerät gespeicherten E-Mails dieses Kontos durchsuchen und lesen kann und seine Antworten mit den zugrunde liegenden Nachrichten verknüpft. Er kann vorschlagen, Nachrichten zu archivieren, zu verschieben oder als gelesen zu markieren; nichts ändert sich, bevor Sie bestätigen. Er kann nichts senden oder löschen.",
-        "summary": "Eine Schaltfläche „Zusammenfassen“ bei der Nachricht, die Sie gerade lesen, und „Auf den Stand bringen“ im Posteingang, das Ihre ungelesenen E-Mails gruppiert. Beides läuft nur, wenn Sie es auslösen.",
-        "search": "Stellen Sie dem Suchfeld eine Frage wie „Rechnungen von Acme vom letzten Monat“. Gesendet wird nur, was Sie eingegeben haben; daraus wird eine Suche, die Sie sehen und bearbeiten können und die wie gewohnt in der App ausgeführt wird."
+        "summary": "Eine Schaltfläche „Zusammenfassen“ bei der Nachricht, die Sie gerade lesen, und „Auf den Stand bringen“ im Posteingang, das Ihre ungelesenen E-Mails gruppiert. Beides läuft nur, wenn Sie es auslösen."
       },
       "keyHeldFor": "Der gespeicherte Schlüssel wurde für {address} eingegeben und wird nicht an diese Adresse gesendet. Geben Sie den Schlüssel dieses Anbieters ein, um ihn zu ersetzen.",
       "keyStorageNote": "Er bleibt nur auf diesem Gerät, wird bei aktivierter App-Sperre verschlüsselt und nur an die Adresse gesendet, für die er eingegeben wurde.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} von {total} Nachrichten",
         "catchMeUp": "Auf den Stand bringen",
         "summarizeWithAi": "Mit KI zusammenfassen",
-        "addAsTask": "Als Aufgabe hinzufügen",
-        "aiSearch": {
-          "aria": "Mit KI in eine Suche umwandeln",
-          "tooltip": "Mit KI suchen (Ctrl+Enter). Gesendet wird nur, was Sie eingegeben haben.",
-          "asking": "Wird gefragt…",
-          "ask": "KI fragen",
-          "searchFor": "KI-Suche nach „{question}“",
-          "asTyped": "Suchbegriffe wie eingegeben",
-          "hide": "Diesen Hinweis ausblenden",
-          "failed": "Daraus konnte keine Suche erstellt werden."
-        }
+        "addAsTask": "Als Aufgabe hinzufügen"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Neu generieren",
       "latest": "Zum Neuesten springen",
       "stopped": "Angehalten.",
-      "stopAsking": "Anfrage an den Assistenten abbrechen",
       "aboutDraft": "dein Entwurf",
       "aboutSelection": "der markierte Text",
       "askAbout": "Stattdessen nach „{what}“ fragen",

@@ -116,7 +116,6 @@ test.describe('a real model on this computer', () => {
             autoDraft: false,
             voice: false,
             summary: true,
-            search: true,
             ...features,
           },
         },
@@ -450,25 +449,6 @@ test.describe('a real model on this computer', () => {
     await expect(editorOf(page)).not.toContainText('<think>');
     // What the model wrote, above the quoted message.
     sane((await editorOf(page).innerText()).split(/\n.*wrote:/)[0]);
-  });
-
-  test('turns a question in the search box into a search', async ({ page }) => {
-    await enable(page);
-    await navigateToMailbox(page);
-    const box = page.getByPlaceholder('Search mail').first();
-    await box.fill('what did the team send me about the welcome?');
-    await page.getByTestId('search-ai').first().click();
-    await expect(page.getByTestId('search-ai-hint').first()).toBeVisible(SLOW);
-    // Either a search the box now holds, or a plain statement of what failed:
-    // a very small model does not always write a search this app accepts.
-    const hint = (await page.getByTestId('search-ai-hint').first().innerText()).trim();
-    expect(hint.length).toBeGreaterThan(3);
-    const query = await box.inputValue();
-    expect(query.trim().length).toBeGreaterThan(0);
-    expect(query).not.toMatch(/<think>|\n/);
-    // A search has operators and quotes of its own: checked as text, not as prose.
-    sane(query, { lines: false, prose: false });
-    sane(hint, { lines: false });
   });
 
   test('the chat looks in the mailbox and answers in words about what it found', async ({

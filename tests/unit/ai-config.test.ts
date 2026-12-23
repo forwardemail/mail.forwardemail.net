@@ -73,7 +73,6 @@ describe('what is stored for an account', () => {
       compose: true,
       chat: true,
       summary: true,
-      search: true,
       autoDraft: false,
       voice: false,
     });
@@ -141,7 +140,6 @@ describe('what is stored for an account', () => {
       compose: false,
       chat: true,
       summary: true,
-      search: true,
       autoDraft: false,
       voice: false,
     });

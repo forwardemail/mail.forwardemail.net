@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "Model tidak memberikan hasil apa pun. Coba lagi, atau coba model lain.",
           "notStoredForSummary": "Pesan ini belum tersimpan di perangkat ini, jadi tidak dapat diringkas.",
           "noSummary": "Model tidak memberikan ringkasan. Coba lagi, atau coba model lain.",
-          "noSearch": "Model tidak memberikan pencarian untuk itu. Coba kata lain.",
           "writeFirst": "Tulis sebagian pesan terlebih dahulu.",
           "noChat": "{host} tidak menyediakan jawaban obrolan dengan pengaturannya saat ini ({status}).{detail}",
           "limitBeforeText": "Model mencapai batas jawabannya sebelum menulis apa pun. Naikkan \"Jawaban terpanjang\" di Pengaturan > Asisten AI, atau kosongkan.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "{count} model ditemukan. Pilih dari daftar.",
       "modelsFoundMany": "{count} model ditemukan. Pilih salah satu dari daftar.",
       "features": {
-        "summary": "Ringkasan dan Rangkum yang Terlewat",
-        "search": "Cari dengan bahasa sehari-hari"
+        "summary": "Ringkasan dan Rangkum yang Terlewat"
       },
       "featureHints": {
         "compose": "Buat draf dari perintah, mulai balasan dengan sekali klik, atau pilih teks untuk diperbaiki, dipersingkat, dikoreksi, diubah nadanya, atau diterjemahkan. Setiap perubahan ditampilkan dulu di pesan dan hanya disimpan jika Anda menerimanya.",
         "chat": "Panel obrolan yang dapat mencari dan membaca email akun ini yang tersimpan di perangkat ini, serta menautkan jawabannya ke pesan sumbernya. Asisten dapat menyarankan untuk mengarsipkan, memindahkan, atau menandai pesan sudah dibaca; tidak ada yang berubah sampai Anda mengonfirmasi. Asisten tidak dapat mengirim atau menghapus apa pun.",
-        "summary": "Tombol Ringkas pada pesan yang sedang Anda baca, dan Rangkum yang Terlewat di kotak masuk, yang mengelompokkan email yang belum dibaca. Masing-masing hanya berjalan saat Anda menekannya.",
-        "search": "Ajukan pertanyaan di kotak pencarian, misalnya \"faktur dari Acme bulan lalu\". Hanya yang Anda ketik yang dikirim; pertanyaan itu diubah menjadi pencarian yang dapat Anda lihat dan edit, lalu dijalankan di aplikasi seperti biasa."
+        "summary": "Tombol Ringkas pada pesan yang sedang Anda baca, dan Rangkum yang Terlewat di kotak masuk, yang mengelompokkan email yang belum dibaca. Masing-masing hanya berjalan saat Anda menekannya."
       },
       "keyHeldFor": "Kunci yang tersimpan dimasukkan untuk {address} dan tidak dikirim ke alamat ini. Masukkan kunci penyedia ini untuk menggantinya.",
       "keyStorageNote": "Kunci hanya disimpan di perangkat ini, dienkripsi saat Kunci Aplikasi aktif, dan hanya dikirim ke alamat yang dituju saat kunci dimasukkan.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} dari {total} pesan",
         "catchMeUp": "Rangkum yang Terlewat",
         "summarizeWithAi": "Ringkas dengan AI",
-        "addAsTask": "Tambahkan sebagai tugas",
-        "aiSearch": {
-          "aria": "Ubah ini menjadi pencarian dengan AI",
-          "tooltip": "Cari dengan AI (Ctrl+Enter). Hanya yang Anda ketik yang dikirim.",
-          "asking": "Bertanya…",
-          "ask": "Tanya AI",
-          "searchFor": "Pencarian AI untuk \"{question}\"",
-          "asTyped": "Cari kata seperti yang diketik",
-          "hide": "Sembunyikan catatan ini",
-          "failed": "Tidak dapat mengubahnya menjadi pencarian."
-        }
+        "addAsTask": "Tambahkan sebagai tugas"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Buat ulang",
       "latest": "Lompat ke yang terbaru",
       "stopped": "Dihentikan.",
-      "stopAsking": "Berhenti bertanya kepada asisten",
       "aboutDraft": "draf Anda",
       "aboutSelection": "teks yang dipilih",
       "askAbout": "Tanyakan tentang {what} saja",

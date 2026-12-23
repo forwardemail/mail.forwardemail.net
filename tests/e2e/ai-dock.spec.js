@@ -700,18 +700,6 @@ test.describe('on a computer', () => {
     await expect(page.getByTestId('compose-ai-subject-suggestion')).toHaveCount(0);
   });
 
-  test('Stop closes the connection of a question asked from the search box', async ({ page }) => {
-    await enableAssistant(page, model, { features: { search: true } });
-    model.answer = () => {};
-    await navigateToMailbox(page);
-    await page.getByPlaceholder('Search mail').fill('what did the team send me last week?');
-    await page.getByTestId('search-ai').click();
-    await expect.poll(() => model.requests.length).toBe(1);
-    await page.getByTestId('search-ai-stop').click();
-    await expect.poll(() => model.aborted).toBe(1);
-    await expect(page.getByTestId('search-ai')).toBeVisible();
-  });
-
   test('whatever way the text is cut up, it is drawn as the text it is', async ({ page }) => {
     await enableAssistant(page, model);
     const pause = () => new Promise((resolve) => setTimeout(resolve, 15));

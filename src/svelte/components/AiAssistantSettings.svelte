@@ -84,7 +84,6 @@
     { id: 'compose', label: `${C}.compose`, hint: `${N}.featureHints.compose` },
     { id: 'chat', label: `${C}.chat`, hint: `${N}.featureHints.chat` },
     { id: 'summary', label: `${N}.features.summary`, hint: `${N}.featureHints.summary` },
-    { id: 'search', label: `${N}.features.search`, hint: `${N}.featureHints.search` },
     { id: 'autoDraft', label: `${C}.autoDraft`, hint: `${C}.autoDraftHint` },
     ...(canDictate
       ? [{ id: 'voice' as AiFeature, label: `${C}.voice`, hint: `${C}.voiceHint` }]

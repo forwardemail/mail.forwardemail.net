@@ -116,7 +116,6 @@
   import { messageIdOf } from '../utils/tasks/task-email';
   import type { TaskItem } from '../utils/tasks/task-model';
   import AiCatchUp from './components/AiCatchUp.svelte';
-  import { looksLikeQuestion, questionToSearch } from '../utils/ai/search-query';
   import { isTauriMobile, isTouchPrimary, nativePlatform } from '../utils/platform.js';
   import { getLayoutWidth, onLayoutWidthChange } from '../utils/viewport-guard';
   import { openExternalUrl } from '../utils/external-links.js';
@@ -270,7 +269,7 @@
   import { AiError, isAiAbort } from '../utils/ai/client';
   import { REVIEW_LIMIT } from '../utils/ai/review-drafts';
   import { awaitsReview } from '../utils/ai/review-label';
-  import { aiConfigVersion, aiEndpoint, aiFeatureOn, loadAiConfig } from '../utils/ai/config';
+  import { aiConfigVersion, aiFeatureOn } from '../utils/ai/config';
   import ReplyAll from '@lucide/svelte/icons/reply-all';
   import Forward from '@lucide/svelte/icons/forward';
   import Eye from '@lucide/svelte/icons/eye';
@@ -6830,66 +6829,6 @@
     if (archive && message) void archiveMessage(message);
   };
 
-  // Plain-language search: the words typed become a query the user sees.
-  const aiSearchOn = $derived.by(() => {
-    void $aiConfigVersion;
-    return aiFeatureOn($currentAccount || Local.get('email'), 'search');
-  });
-  let aiSearch = $state<{ question: string; query: string } | null>(null);
-  let aiSearchBusy = $state(false);
-  let aiSearchError = $state('');
-  let aiSearchRequest: AbortController | null = null;
-  const aiSearchOffer = $derived(
-    aiSearchOn && !aiSearchBusy && looksLikeQuestion($query || '') && aiSearch?.query !== $query,
-  );
-  const askAiSearch = async () => {
-    const question = ($query || '').trim();
-    const owner = $currentAccount || Local.get('email') || '';
-    if (!question || !owner) return;
-    aiSearchRequest?.abort();
-    const request = new AbortController();
-    aiSearchRequest = request;
-    aiSearchBusy = true;
-    aiSearchError = '';
-    try {
-      const converted = await questionToSearch(aiEndpoint(owner), question, {
-        signal: request.signal,
-        systemPrompt: loadAiConfig(owner).systemPrompt,
-      });
-      if (aiSearchRequest !== request) return;
-      aiSearch = { question, query: converted };
-      onSearch(converted);
-    } catch (err) {
-      if (aiSearchRequest !== request || isAiAbort(err)) return;
-      aiSearchError =
-        err instanceof AiError ? err.message : i18n.t('ui.late2.mailbox.aiSearch.failed');
-    } finally {
-      if (aiSearchRequest === request) {
-        aiSearchRequest = null;
-        aiSearchBusy = false;
-      }
-    }
-  };
-  const stopAiSearch = () => {
-    aiSearchRequest?.abort();
-    aiSearchRequest = null;
-    aiSearchBusy = false;
-  };
-  const searchAsTyped = () => {
-    const question = aiSearch?.question || '';
-    aiSearch = null;
-    onSearch(question);
-    searchInputEl?.focus?.();
-  };
-  // The hint stays while the box holds the converted search.
-  $effect(() => {
-    if (aiSearch && ($query || '') !== aiSearch.query) aiSearch = null;
-  });
-  $effect(() => {
-    void $query;
-    aiSearchError = '';
-  });
-
   // "Catch me up" over the inbox (components/AiCatchUp.svelte).
   let aiCatchUpOpen = $state(false);
   const aiCatchUpAvailable = $derived(
@@ -9072,68 +9011,7 @@
         showSuggestions();
         onSearch((e.target as HTMLInputElement).value);
       }}
-      onkeydown={(e) => {
-        if (aiSearchOffer && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-          e.preventDefault();
-          void askAiSearch();
-        }
-      }}
     />
-    {#if aiSearchOffer || aiSearchBusy}
-      <button
-        type="button"
-        class="absolute right-7 top-1/2 -translate-y-1/2 inline-flex h-7 items-center gap-1 px-2 text-xs font-medium text-fg-link hover:bg-accent"
-        aria-label={aiSearchBusy
-          ? $t('ui.aiDock.stopAsking')
-          : $t('ui.late2.mailbox.aiSearch.aria')}
-        data-tooltip={aiSearchBusy ? undefined : $t('ui.late2.mailbox.aiSearch.tooltip')}
-        data-tooltip-position="bottom"
-        onmousedown={(e) => e.preventDefault()}
-        onclick={aiSearchBusy ? stopAiSearch : askAiSearch}
-        data-testid={aiSearchBusy ? 'search-ai-stop' : 'search-ai'}
-      >
-        <!-- While the model is asked, the same button stops asking. -->
-        {#if aiSearchBusy}
-          <span role="status">{$t('ui.late2.mailbox.aiSearch.asking')}</span>
-          <span class="text-destructive">{$t('ui.cards.aiChat.stop')}</span>
-        {:else}
-          <Sparkles class="h-3.5 w-3.5" />
-          <span>{$t('ui.late2.mailbox.aiSearch.ask')}</span>
-        {/if}
-      </button>
-    {/if}
-    {#if aiSearch || aiSearchError}
-      <div
-        class="absolute top-full left-0 right-0 mt-1 z-40 flex items-center gap-2 border border-border bg-popover px-2.5 py-1 text-xs shadow-sm"
-        role="status"
-        data-testid="search-ai-hint"
-      >
-        {#if aiSearchError}
-          <span class="text-destructive">{aiSearchError}</span>
-        {:else if aiSearch}
-          <Sparkles class="h-3 w-3 shrink-0 text-fg-link" aria-hidden="true" />
-          <span class="min-w-0 flex-1 truncate text-muted-foreground" title={aiSearch.question}>
-            {$t('ui.late2.mailbox.aiSearch.searchFor', { question: aiSearch.question })}
-          </span>
-          <button
-            type="button"
-            class="shrink-0 font-medium text-fg-link hover:underline"
-            onclick={searchAsTyped}
-            data-testid="search-ai-as-typed"
-          >
-            {$t('ui.late2.mailbox.aiSearch.asTyped')}
-          </button>
-          <button
-            type="button"
-            class="shrink-0 text-muted-foreground hover:text-foreground"
-            aria-label={$t('ui.late2.mailbox.aiSearch.hide')}
-            onclick={() => (aiSearch = null)}
-          >
-            <X class="h-3.5 w-3.5" />
-          </button>
-        {/if}
-      </div>
-    {/if}
     {#if $searchingStore}
       <span
         class="absolute right-2.5 top-1/2 -translate-y-1/2 h-3 w-3 animate-spin rounded-full border-2 border-border border-t-primary"

@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "Malli ei palauttanut mitään. Yritä uudelleen tai kokeile toista mallia.",
           "notStoredForSummary": "Tätä viestiä ei ole vielä tallennettu tälle laitteelle, joten sitä ei voi tiivistää.",
           "noSummary": "Malli ei palauttanut yhteenvetoa. Yritä uudelleen tai kokeile toista mallia.",
-          "noSearch": "Malli ei antanut tälle hakua. Kokeile muita sanoja.",
           "writeFirst": "Kirjoita ensin osa viestistä.",
           "noChat": "{host} ei tarjoa keskusteluvastauksia nykyisillä asetuksillaan ({status}).{detail}",
           "limitBeforeText": "Malli saavutti vastauksensa rajan ennen kuin kirjoitti mitään. Suurenna arvoa ”Pisin vastaus” kohdassa Asetukset > Tekoälyavustaja tai jätä se tyhjäksi.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "{count} malli löytyi. Valitse se luettelosta.",
       "modelsFoundMany": "{count} mallia löytyi. Valitse yksi luettelosta.",
       "features": {
-        "summary": "Yhteenvedot ja Tilannekatsaus",
-        "search": "Haku omin sanoin"
+        "summary": "Yhteenvedot ja Tilannekatsaus"
       },
       "featureHints": {
         "compose": "Luonnostele kehotteen pohjalta, aloita vastaus yhdellä napsautuksella tai valitse tekstiä, jota haluat parantaa, lyhentää, korjata, muuttaa sävyltään tai kääntää. Jokainen muutos näytetään ensin viestissä ja säilytetään vain, jos hyväksyt sen.",
         "chat": "Chat-paneeli, joka voi hakea ja lukea tämän tilin tälle laitteelle tallennettuja viestejä ja linkittää vastauksensa viesteihin, joihin ne perustuvat. Se voi ehdottaa viestien arkistointia, siirtämistä tai merkitsemistä luetuiksi; mikään ei muutu ennen kuin vahvistat. Se ei voi lähettää eikä poistaa mitään.",
-        "summary": "Tiivistä-painike lukemassasi viestissä ja Saapuneet-kansion Tilannekatsaus, joka ryhmittelee lukemattomat viestisi. Kumpikin toimii vain, kun painat sitä.",
-        "search": "Kysy hakukentässä esimerkiksi ”Acmen laskut viime kuulta”. Vain kirjoittamasi lähetetään; siitä muodostetaan haku, jonka näet ja jota voit muokata, ja se suoritetaan sovelluksessa tavalliseen tapaan."
+        "summary": "Tiivistä-painike lukemassasi viestissä ja Saapuneet-kansion Tilannekatsaus, joka ryhmittelee lukemattomat viestisi. Kumpikin toimii vain, kun painat sitä."
       },
       "keyHeldFor": "Tallennettu avain on annettu osoitteelle {address}, eikä sitä lähetetä tähän osoitteeseen. Korvaa se antamalla tämän palveluntarjoajan avain.",
       "keyStorageNote": "Se säilytetään vain tällä laitteella, salattuna kun Sovelluslukitus on käytössä, ja lähetetään vain siihen osoitteeseen, jolle se annettiin.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} / {total} viestiä",
         "catchMeUp": "Tilannekatsaus",
         "summarizeWithAi": "Tiivistä tekoälyllä",
-        "addAsTask": "Lisää tehtäväksi",
-        "aiSearch": {
-          "aria": "Muunna tämä hauksi tekoälyllä",
-          "tooltip": "Hae tekoälyllä (Ctrl+Enter). Vain kirjoittamasi lähetetään.",
-          "asking": "Kysytään…",
-          "ask": "Kysy tekoälyltä",
-          "searchFor": "Tekoälyhaku: ”{question}”",
-          "asTyped": "Hae sanoilla sellaisinaan",
-          "hide": "Piilota tämä huomautus",
-          "failed": "Tästä ei voitu muodostaa hakua."
-        }
+        "addAsTask": "Lisää tehtäväksi"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Luo uudelleen",
       "latest": "Siirry uusimpaan",
       "stopped": "Pysäytetty.",
-      "stopAsking": "Lopeta avustajalta kysyminen",
       "aboutDraft": "luonnoksesi",
       "aboutSelection": "valittu teksti",
       "askAbout": "Kysy sen sijaan aiheesta: {what}",

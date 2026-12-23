@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "Model nic nevrátil. Zkuste to znovu nebo vyzkoušejte jiný model.",
           "notStoredForSummary": "Tato zpráva ještě není uložena v tomto zařízení, takže ji nelze shrnout.",
           "noSummary": "Model nevrátil žádné shrnutí. Zkuste to znovu nebo vyzkoušejte jiný model.",
-          "noSearch": "Model k tomu nenavrhl žádné hledání. Zkuste jiná slova.",
           "writeFirst": "Nejdřív napište část zprávy.",
           "noChat": "{host} v současném nastavení nenabízí chatové odpovědi ({status}).{detail}",
           "limitBeforeText": "Model dosáhl limitu odpovědi dřív, než něco napsal. Zvyšte hodnotu „Nejdelší odpověď“ v Nastavení > Asistent AI, nebo ji nechte prázdnou.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "Nalezen {count} model. Vyberte ho ze seznamu.",
       "modelsFoundMany": "Nalezeno modelů: {count}. Vyberte jeden ze seznamu.",
       "features": {
-        "summary": "Shrnutí a Co je nového",
-        "search": "Hledání vlastními slovy"
+        "summary": "Shrnutí a Co je nového"
       },
       "featureHints": {
         "compose": "Napište koncept podle zadání, začněte odpověď jedním kliknutím nebo označte text a nechte ho vylepšit, zkrátit, opravit, změnit jeho tón nebo ho přeložit. Každá změna se nejdřív zobrazí ve zprávě a zůstane jen tehdy, když ji přijmete.",
         "chat": "Panel chatu, který umí prohledávat a číst poštu tohoto účtu uloženou v tomto zařízení a své odpovědi propojuje se zprávami, ze kterých vychází. Může navrhnout archivaci, přesunutí nebo označení zpráv jako přečtených; nic se nezmění, dokud to nepotvrdíte. Nemůže nic odeslat ani smazat.",
-        "summary": "Tlačítko Shrnout u zprávy, kterou právě čtete, a Co je nového v doručené poště, které seskupí vaši nepřečtenou poštu. Obojí se spustí, jen když na ně kliknete.",
-        "search": "Položte vyhledávacímu poli otázku, například „faktury od Acme za minulý měsíc“. Odešle se jen to, co jste napsali; převede se to na hledání, které vidíte a můžete upravit a které proběhne v aplikaci jako obvykle."
+        "summary": "Tlačítko Shrnout u zprávy, kterou právě čtete, a Co je nového v doručené poště, které seskupí vaši nepřečtenou poštu. Obojí se spustí, jen když na ně kliknete."
       },
       "keyHeldFor": "Uložený klíč byl zadán pro adresu {address} a na tuto adresu se neodesílá. Chcete-li ho nahradit, zadejte klíč tohoto poskytovatele.",
       "keyStorageNote": "Uchovává se jen v tomto zařízení, šifrovaně, pokud je zapnutý Zámek aplikace, a odesílá se jen na adresu, pro kterou byl zadán.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} z {total} zpráv",
         "catchMeUp": "Co je nového",
         "summarizeWithAi": "Shrnout pomocí AI",
-        "addAsTask": "Přidat jako úkol",
-        "aiSearch": {
-          "aria": "Převést na hledání pomocí AI",
-          "tooltip": "Hledat pomocí AI (Ctrl+Enter). Odešle se jen to, co jste napsali.",
-          "asking": "Probíhá dotaz…",
-          "ask": "Zeptat se AI",
-          "searchFor": "Hledání pomocí AI: „{question}“",
-          "asTyped": "Hledat slova tak, jak byla napsána",
-          "hide": "Skrýt tuto poznámku",
-          "failed": "Nepodařilo se to převést na hledání."
-        }
+        "addAsTask": "Přidat jako úkol"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Vygenerovat znovu",
       "latest": "Přejít na nejnovější",
       "stopped": "Zastaveno.",
-      "stopAsking": "Přestat se ptát asistenta",
       "aboutDraft": "váš koncept",
       "aboutSelection": "vybraný text",
       "askAbout": "Zeptat se raději na: {what}",

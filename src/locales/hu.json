@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "A modell nem adott választ. Próbálja újra, vagy próbáljon másik modellt.",
           "notStoredForSummary": "Ez az üzenet még nincs ezen az eszközön tárolva, ezért nem foglalható össze.",
           "noSummary": "A modell nem adott összefoglalót. Próbálja újra, vagy próbáljon másik modellt.",
-          "noSearch": "A modell ehhez nem adott keresést. Próbálja más szavakkal.",
           "writeFirst": "Előbb írjon meg valamennyit az üzenetből.",
           "noChat": "A(z) {host} a jelenlegi beállításaival nem kínál csevegési válaszokat ({status}).{detail}",
           "limitBeforeText": "A modell elérte a válasz korlátját, mielőtt bármit írt volna. Növelje a „Leghosszabb válasz” értékét a Beállítások > MI-asszisztens részen, vagy hagyja üresen.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "{count} modell található. Válassza ki a listából.",
       "modelsFoundMany": "{count} modell található. Válasszon egyet a listából.",
       "features": {
-        "summary": "Összefoglalók és Gyors áttekintés",
-        "search": "Keresés hétköznapi szavakkal"
+        "summary": "Összefoglalók és Gyors áttekintés"
       },
       "featureHints": {
         "compose": "Írasson piszkozatot egy utasításból, kezdjen választ egy kattintással, vagy jelöljön ki szöveget, hogy az asszisztens jobbá tegye, rövidítse, kijavítsa, más hangnemre írja át vagy lefordítsa. Minden módosítás előbb megjelenik az üzenetben, és csak akkor marad meg, ha Ön elfogadja.",
         "chat": "Csevegőpanel, amely keresni és olvasni tud a fiók ezen az eszközön tárolt levelei között, és a válaszaihoz hivatkozásokat ad a forrásul szolgáló üzenetekre. Javasolhatja üzenetek archiválását, áthelyezését vagy olvasottként való megjelölését; semmi sem változik, amíg Ön meg nem erősíti. Semmit sem tud elküldeni vagy törölni.",
-        "summary": "Összefoglalás gomb az éppen olvasott üzeneten, valamint Gyors áttekintés a beérkezett üzeneteknél, amely csoportosítja az olvasatlan leveleit. Mindkettő csak akkor fut le, amikor Ön megnyomja.",
-        "search": "Tegyen fel kérdést a keresőmezőben, például: „Acme számlák a múlt hónapból”. Csak a beírt szöveg kerül elküldésre; ebből olyan keresés lesz, amelyet láthat és szerkeszthet, és amely a szokott módon az alkalmazásban fut le."
+        "summary": "Összefoglalás gomb az éppen olvasott üzeneten, valamint Gyors áttekintés a beérkezett üzeneteknél, amely csoportosítja az olvasatlan leveleit. Mindkettő csak akkor fut le, amikor Ön megnyomja."
       },
       "keyHeldFor": "A mentett kulcsot ehhez a címhez adták meg: {address}, ezért a mostani címre nem kerül elküldésre. A cseréhez adja meg ennek a szolgáltatónak a kulcsát.",
       "keyStorageNote": "Csak ezen az eszközön tárolódik, bekapcsolt alkalmazászár mellett titkosítva, és csak arra a címre kerül elküldésre, amelyhez megadták.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} / {total} üzenet",
         "catchMeUp": "Gyors áttekintés",
         "summarizeWithAi": "Összefoglalás MI-vel",
-        "addAsTask": "Hozzáadás feladatként",
-        "aiSearch": {
-          "aria": "Kereséssé alakítás MI-vel",
-          "tooltip": "Keresés MI-vel (Ctrl+Enter). Csak a beírt szöveg kerül elküldésre.",
-          "asking": "Kérdezés…",
-          "ask": "MI megkérdezése",
-          "searchFor": "MI-keresés erre: „{question}”",
-          "asTyped": "Keresés a beírt szavakra",
-          "hide": "Megjegyzés elrejtése",
-          "failed": "Ebből nem sikerült keresést készíteni."
-        }
+        "addAsTask": "Hozzáadás feladatként"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Újragenerálás",
       "latest": "Ugrás a legújabbhoz",
       "stopped": "Leállítva.",
-      "stopAsking": "Az asszisztens kérdezésének leállítása",
       "aboutDraft": "a piszkozatod",
       "aboutSelection": "a kijelölt szöveg",
       "askAbout": "Kérdezz inkább erről: {what}",

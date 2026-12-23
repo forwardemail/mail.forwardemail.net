@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "The model returned nothing. Try again, or try another model.",
           "notStoredForSummary": "This message is not stored on this device yet, so it cannot be summarized.",
           "noSummary": "The model returned no summary. Try again, or try another model.",
-          "noSearch": "The model gave no search for that. Try other words.",
           "writeFirst": "Write some of the message first.",
           "noChat": "{host} does not offer chat completions with its current setup ({status}).{detail}",
           "limitBeforeText": "The model reached the limit on its answer before writing anything. Raise \"Longest answer\" in Settings > AI Assistant, or leave it empty.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "{count} model found. Choose one from the list.",
       "modelsFoundMany": "{count} models found. Choose one from the list.",
       "features": {
-        "summary": "Summaries and Catch me up",
-        "search": "Search in plain words"
+        "summary": "Summaries and Catch me up"
       },
       "featureHints": {
         "compose": "Draft from a prompt, start a reply in one click, or select text to improve, shorten, fix, change the tone or translate it. Every change is shown in the message first and kept only when you accept it.",
         "chat": "A chat panel that can search and read the mail of this account that is stored on this device, and links its answers to the messages they come from. It can suggest archiving, moving or marking messages as read; nothing changes until you confirm. It cannot send or delete anything.",
-        "summary": "A Summarize button on the message you are reading, and Catch me up on the inbox, which groups your unread mail. Each runs only when you press it.",
-        "search": "Ask the search box a question such as \"invoices from Acme last month\". Only what you typed is sent; it is turned into a search you can see and edit, which runs in the app as usual."
+        "summary": "A Summarize button on the message you are reading, and Catch me up on the inbox, which groups your unread mail. Each runs only when you press it."
       },
       "keyHeldFor": "The saved key was entered for {address} and is not sent to this address. Enter this provider's key to replace it.",
       "keyStorageNote": "It is kept on this device only, encrypted when App Lock is on, and sent only to the address it was entered for.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} of {total} messages",
         "catchMeUp": "Catch me up",
         "summarizeWithAi": "Summarize with AI",
-        "addAsTask": "Add as task",
-        "aiSearch": {
-          "aria": "Turn this into a search with AI",
-          "tooltip": "Search with AI (Ctrl+Enter). Only what you typed is sent.",
-          "asking": "Asking…",
-          "ask": "Ask AI",
-          "searchFor": "AI search for \"{question}\"",
-          "asTyped": "Search words as typed",
-          "hide": "Hide this note",
-          "failed": "Could not turn that into a search."
-        }
+        "addAsTask": "Add as task"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Regenerate",
       "latest": "Jump to latest",
       "stopped": "Stopped.",
-      "stopAsking": "Stop asking the assistant",
       "aboutDraft": "your draft",
       "aboutSelection": "the selected text",
       "askAbout": "Ask about {what} instead",

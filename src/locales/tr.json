@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "Model hiçbir şey döndürmedi. Yeniden deneyin veya başka bir model deneyin.",
           "notStoredForSummary": "Bu ileti henüz bu cihazda saklanmadığı için özetlenemiyor.",
           "noSummary": "Model özet döndürmedi. Yeniden deneyin veya başka bir model deneyin.",
-          "noSearch": "Model bunun için bir arama oluşturamadı. Başka sözcükler deneyin.",
           "writeFirst": "Önce iletinin bir kısmını yazın.",
           "noChat": "{host} mevcut yapılandırmasıyla sohbet yanıtı sunmuyor ({status}).{detail}",
           "limitBeforeText": "Model hiçbir şey yazmadan yanıt sınırına ulaştı. Ayarlar > Yapay Zekâ Asistanı bölümünde \"En uzun yanıt\" değerini artırın veya boş bırakın.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "{count} model bulundu. Listeden birini seçin.",
       "modelsFoundMany": "{count} model bulundu. Listeden birini seçin.",
       "features": {
-        "summary": "Özetler ve Kaçırdıklarım",
-        "search": "Günlük dille arama"
+        "summary": "Özetler ve Kaçırdıklarım"
       },
       "featureHints": {
         "compose": "Bir istemden taslak oluşturun, tek tıklamayla yanıta başlayın veya metni seçip geliştirin, kısaltın, düzeltin, tonunu değiştirin ya da çevirin. Her değişiklik önce iletide gösterilir ve yalnızca kabul ettiğinizde kalır.",
         "chat": "Bu hesabın bu cihazda saklanan postasında arama yapabilen ve postayı okuyabilen, yanıtlarını dayandıkları iletilere bağlayan bir sohbet paneli. İletileri arşivlemeyi, taşımayı veya okundu olarak işaretlemeyi önerebilir; siz onaylayana kadar hiçbir şey değişmez. Hiçbir şeyi gönderemez veya silemez.",
-        "summary": "Okuduğunuz iletide bir Özetle düğmesi ve gelen kutusunda okunmamış postanızı gruplayan Kaçırdıklarım. Her biri yalnızca siz bastığınızda çalışır.",
-        "search": "Arama kutusuna \"geçen ay Acme'den gelen faturalar\" gibi bir soru yazın. Yalnızca yazdığınız metin gönderilir; görüp düzenleyebileceğiniz bir aramaya dönüştürülür ve arama her zamanki gibi uygulamada çalışır."
+        "summary": "Okuduğunuz iletide bir Özetle düğmesi ve gelen kutusunda okunmamış postanızı gruplayan Kaçırdıklarım. Her biri yalnızca siz bastığınızda çalışır."
       },
       "keyHeldFor": "Kayıtlı anahtar {address} için girildi ve bu adrese gönderilmez. Değiştirmek için bu sağlayıcının anahtarını girin.",
       "keyStorageNote": "Yalnızca bu cihazda saklanır, Uygulama Kilidi açıkken şifrelenir ve yalnızca girildiği adrese gönderilir.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} / {total} ileti",
         "catchMeUp": "Kaçırdıklarım",
         "summarizeWithAi": "Yapay zekâ ile özetle",
-        "addAsTask": "Görev olarak ekle",
-        "aiSearch": {
-          "aria": "Bunu yapay zekâ ile aramaya dönüştür",
-          "tooltip": "Yapay zekâ ile ara (Ctrl+Enter). Yalnızca yazdığınız metin gönderilir.",
-          "asking": "Soruluyor…",
-          "ask": "Yapay zekâya sor",
-          "searchFor": "\"{question}\" için yapay zekâ araması",
-          "asTyped": "Sözcükleri yazıldığı gibi ara",
-          "hide": "Bu notu gizle",
-          "failed": "Bu, aramaya dönüştürülemedi."
-        }
+        "addAsTask": "Görev olarak ekle"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Yeniden oluştur",
       "latest": "En yeniye git",
       "stopped": "Durduruldu.",
-      "stopAsking": "Asistana sormayı durdur",
       "aboutDraft": "taslağınız",
       "aboutSelection": "seçili metin",
       "askAbout": "Bunun yerine şunu sor: {what}",

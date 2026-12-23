@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "Il modello non ha restituito nulla. Riprova o prova un altro modello.",
           "notStoredForSummary": "Questo messaggio non è ancora salvato su questo dispositivo, quindi non può essere riassunto.",
           "noSummary": "Il modello non ha restituito alcun riepilogo. Riprova o prova un altro modello.",
-          "noSearch": "Il modello non ha proposto alcuna ricerca. Prova con altre parole.",
           "writeFirst": "Scrivi prima una parte del messaggio.",
           "noChat": "{host} non offre risposte di chat con la configurazione attuale ({status}).{detail}",
           "limitBeforeText": "Il modello ha raggiunto il limite della risposta prima di scrivere qualcosa. Aumenta \"Risposta più lunga\" in Impostazioni > Assistente IA, oppure lascia vuoto.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "{count} modello trovato. Sceglilo dall'elenco.",
       "modelsFoundMany": "{count} modelli trovati. Scegline uno dall'elenco.",
       "features": {
-        "summary": "Riepiloghi e Aggiornami",
-        "search": "Ricerca in parole semplici"
+        "summary": "Riepiloghi e Aggiornami"
       },
       "featureHints": {
         "compose": "Scrivi una bozza da un prompt, inizia una risposta con un clic oppure seleziona del testo per migliorarlo, accorciarlo, correggerlo, cambiarne il tono o tradurlo. Ogni modifica viene prima mostrata nel messaggio e resta solo se la accetti.",
         "chat": "Un pannello di chat che può cercare e leggere la posta di questo account salvata su questo dispositivo, e collega le risposte ai messaggi da cui provengono. Può suggerire di archiviare, spostare o segnare come letti i messaggi; non cambia nulla finché non confermi. Non può inviare né eliminare nulla.",
-        "summary": "Un pulsante Riassumi sul messaggio che stai leggendo e Aggiornami nella posta in arrivo, che raggruppa la posta da leggere. Ognuno si avvia solo quando lo premi.",
-        "search": "Fai una domanda nella casella di ricerca, ad esempio «fatture di Acme del mese scorso». Viene inviato solo ciò che hai digitato; la domanda diventa una ricerca che puoi vedere e modificare, eseguita nell'app come sempre."
+        "summary": "Un pulsante Riassumi sul messaggio che stai leggendo e Aggiornami nella posta in arrivo, che raggruppa la posta da leggere. Ognuno si avvia solo quando lo premi."
       },
       "keyHeldFor": "La chiave salvata è stata inserita per {address} e non viene inviata a questo indirizzo. Inserisci la chiave di questo provider per sostituirla.",
       "keyStorageNote": "Resta solo su questo dispositivo, crittografata quando il Blocco dell'app è attivo, e viene inviata solo all'indirizzo per cui è stata inserita.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} di {total} messaggi",
         "catchMeUp": "Aggiornami",
         "summarizeWithAi": "Riassumi con l'IA",
-        "addAsTask": "Aggiungi come attività",
-        "aiSearch": {
-          "aria": "Trasforma in una ricerca con l'IA",
-          "tooltip": "Cerca con l'IA (Ctrl+Enter). Viene inviato solo ciò che hai digitato.",
-          "asking": "Richiesta in corso…",
-          "ask": "Chiedi all'IA",
-          "searchFor": "Ricerca IA per «{question}»",
-          "asTyped": "Cerca le parole come digitate",
-          "hide": "Nascondi questa nota",
-          "failed": "Impossibile trasformarlo in una ricerca."
-        }
+        "addAsTask": "Aggiungi come attività"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Rigenera",
       "latest": "Vai al più recente",
       "stopped": "Interrotto.",
-      "stopAsking": "Smetti di chiedere all’assistente",
       "aboutDraft": "la tua bozza",
       "aboutSelection": "il testo selezionato",
       "askAbout": "Chiedi invece di: {what}",

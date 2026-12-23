@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "模型没有返回任何内容。请重试，或换一个模型。",
           "notStoredForSummary": "此邮件尚未存储在此设备上，因此无法生成摘要。",
           "noSummary": "模型没有返回摘要。请重试，或换一个模型。",
-          "noSearch": "模型未能据此生成搜索。请换些词试试。",
           "writeFirst": "请先写一部分邮件内容。",
           "noChat": "{host} 当前的配置不提供聊天回复（{status}）。{detail}",
           "limitBeforeText": "模型还没写出内容就达到了回答长度上限。请在设置 > AI 助手中调高“最长回答”，或将其留空。",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "找到 {count} 个模型。请从列表中选择。",
       "modelsFoundMany": "找到 {count} 个模型。请从列表中选择一个。",
       "features": {
-        "summary": "摘要和未读速览",
-        "search": "用日常语言搜索"
+        "summary": "摘要和未读速览"
       },
       "featureHints": {
         "compose": "根据提示起草邮件、一键开始回复，或选中文字进行润色、缩短、修正、调整语气或翻译。每项更改都会先显示在邮件中，只有您接受后才会保留。",
         "chat": "聊天面板可以搜索和阅读此账户存储在此设备上的邮件，并将回答链接到所依据的邮件。它可以建议归档、移动邮件或将邮件标为已读；在您确认之前不会有任何更改。它不能发送或删除任何内容。",
-        "summary": "在您正在阅读的邮件上提供“摘要”按钮，并在收件箱提供“未读速览”，将未读邮件分组。两者都只在您点击时运行。",
-        "search": "在搜索框中提问，例如“上个月 Acme 的发票”。只会发送您输入的内容；它会被转换为您可以查看和编辑的搜索，并照常在应用内运行。"
+        "summary": "在您正在阅读的邮件上提供“摘要”按钮，并在收件箱提供“未读速览”，将未读邮件分组。两者都只在您点击时运行。"
       },
       "keyHeldFor": "已保存的密钥是为 {address} 输入的，不会发送到此地址。请输入此服务商的密钥以替换它。",
       "keyStorageNote": "它仅保存在此设备上，开启应用锁后会加密，并且只会发送到输入密钥时对应的地址。",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current}/{total} 封邮件",
         "catchMeUp": "未读速览",
         "summarizeWithAi": "用 AI 总结",
-        "addAsTask": "添加为任务",
-        "aiSearch": {
-          "aria": "用 AI 将其转换为搜索",
-          "tooltip": "用 AI 搜索（Ctrl+Enter）。只会发送您输入的内容。",
-          "asking": "正在询问…",
-          "ask": "问 AI",
-          "searchFor": "AI 搜索“{question}”",
-          "asTyped": "按输入的词搜索",
-          "hide": "隐藏此提示",
-          "failed": "无法将其转换为搜索。"
-        }
+        "addAsTask": "添加为任务"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "重新生成",
       "latest": "跳到最新",
       "stopped": "已停止。",
-      "stopAsking": "停止询问助手",
       "aboutDraft": "你的草稿",
       "aboutSelection": "所选文字",
       "askAbout": "改为询问：{what}",

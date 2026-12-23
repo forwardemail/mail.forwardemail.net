@@ -643,32 +643,6 @@ test.describe('in the mailbox and the reader', () => {
     expect(page.url()).not.toContain('keyboard');
   });
 
-  test('turns a question into a search the user can see and undo', async ({ page }) => {
-    await enableAssistant(page);
-    const bodies = await provider(page, () => 'from:team');
-    await navigateToMailbox(page);
-    await expect(page.locator('[data-conversation-row]').first()).toBeVisible({ timeout: 15_000 });
-
-    const box = page.locator('.fe-search-field input[type="search"]').first();
-    await box.fill('mail from the team');
-    expect(bodies).toHaveLength(0);
-    await page.getByTestId('search-ai').first().click();
-    await expect(box).toHaveValue('from:team');
-    await expect(page.getByTestId('search-ai-hint').first()).toContainText('mail from the team');
-    // Only the words typed went to the provider.
-    expect(bodies[0].messages.at(-1).content).toMatch(/Question: mail from the team$/);
-    await expect(
-      page.locator('[data-conversation-row]', { hasText: 'Welcome to Webmail' }),
-    ).toBeVisible();
-    await expect(
-      page.locator('[data-conversation-row]', { hasText: 'Starred important message' }),
-    ).toHaveCount(0);
-
-    await page.getByTestId('search-ai-as-typed').first().click();
-    await expect(box).toHaveValue('mail from the team');
-    await expect(page.getByTestId('search-ai-hint')).toHaveCount(0);
-  });
-
   test('sorts unread mail, and marks a group read only when asked', async ({ page }) => {
     await enableAssistant(page);
     const bodies = await provider(page, (body) => {

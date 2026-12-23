@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "Model nic nie zwrócił. Spróbuj ponownie lub wybierz inny model.",
           "notStoredForSummary": "Ta wiadomość nie jest jeszcze zapisana na tym urządzeniu, więc nie można jej podsumować.",
           "noSummary": "Model nie zwrócił podsumowania. Spróbuj ponownie lub wybierz inny model.",
-          "noSearch": "Model nie utworzył z tego wyszukiwania. Spróbuj innych słów.",
           "writeFirst": "Najpierw napisz część wiadomości.",
           "noChat": "{host} w obecnej konfiguracji nie oferuje odpowiedzi czatu ({status}).{detail}",
           "limitBeforeText": "Model osiągnął limit odpowiedzi, zanim cokolwiek napisał. Zwiększ „Najdłuższa odpowiedź” w Ustawienia > Asystent AI albo pozostaw to pole puste.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "Znaleziono {count} model. Wybierz go z listy.",
       "modelsFoundMany": "Liczba znalezionych modeli: {count}. Wybierz jeden z listy.",
       "features": {
-        "summary": "Podsumowania i Co mnie ominęło",
-        "search": "Wyszukiwanie zwykłymi słowami"
+        "summary": "Podsumowania i Co mnie ominęło"
       },
       "featureHints": {
         "compose": "Utwórz szkic na podstawie polecenia, zacznij odpowiedź jednym kliknięciem albo zaznacz tekst, aby go poprawić, skrócić, skorygować, zmienić ton lub przetłumaczyć. Każda zmiana jest najpierw pokazywana w wiadomości i zostaje tylko wtedy, gdy ją zaakceptujesz.",
         "chat": "Panel czatu, który może przeszukiwać i czytać pocztę tego konta zapisaną na tym urządzeniu, a swoje odpowiedzi łączy z wiadomościami, z których pochodzą. Może zaproponować archiwizację, przeniesienie lub oznaczenie wiadomości jako przeczytanych; nic się nie zmieni, dopóki tego nie potwierdzisz. Nie może niczego wysłać ani usunąć.",
-        "summary": "Przycisk Podsumuj przy czytanej wiadomości oraz Co mnie ominęło w Odebranych, które grupuje nieprzeczytaną pocztę. Każda z tych funkcji działa tylko po naciśnięciu.",
-        "search": "Zadaj pytanie w polu wyszukiwania, na przykład „faktury od Acme z zeszłego miesiąca”. Wysyłane jest tylko to, co wpiszesz; powstaje z tego wyszukiwanie, które możesz zobaczyć i edytować, a które działa w aplikacji jak zwykle."
+        "summary": "Przycisk Podsumuj przy czytanej wiadomości oraz Co mnie ominęło w Odebranych, które grupuje nieprzeczytaną pocztę. Każda z tych funkcji działa tylko po naciśnięciu."
       },
       "keyHeldFor": "Zapisany klucz został wprowadzony dla adresu {address} i nie jest wysyłany pod ten adres. Wprowadź klucz tego dostawcy, aby go zastąpić.",
       "keyStorageNote": "Jest przechowywany tylko na tym urządzeniu, zaszyfrowany, gdy włączona jest blokada aplikacji, i wysyłany wyłącznie pod adres, dla którego został wprowadzony.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} z {total} wiadomości",
         "catchMeUp": "Co mnie ominęło",
         "summarizeWithAi": "Podsumuj z AI",
-        "addAsTask": "Dodaj jako zadanie",
-        "aiSearch": {
-          "aria": "Zamień to na wyszukiwanie z pomocą AI",
-          "tooltip": "Szukaj z AI (Ctrl+Enter). Wysyłane jest tylko to, co wpiszesz.",
-          "asking": "Pytanie…",
-          "ask": "Zapytaj AI",
-          "searchFor": "Wyszukiwanie AI dla „{question}”",
-          "asTyped": "Szukaj wpisanych słów",
-          "hide": "Ukryj tę informację",
-          "failed": "Nie udało się zamienić tego na wyszukiwanie."
-        }
+        "addAsTask": "Dodaj jako zadanie"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Wygeneruj ponownie",
       "latest": "Przejdź do najnowszych",
       "stopped": "Zatrzymano.",
-      "stopAsking": "Przestań pytać asystenta",
       "aboutDraft": "Twoja wersja robocza",
       "aboutSelection": "zaznaczony tekst",
       "askAbout": "Zapytaj zamiast tego o: {what}",

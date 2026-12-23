@@ -14,17 +14,16 @@ The app talks to the provider the user chooses, directly. There is no Forward Em
 | Draft for review with AI | Right-click menu, "Message actions" menu, bar for selected messages | Writes replies in the background, saves them in Drafts and labels the messages they answer. Never sends.                                                                               |
 | Summarize                | Sparkles button by the open message's actions                       | A few points about the conversation, each linked to its message, and what it asks of the reader, with Add to calendar for a deadline.                                                  |
 | Catch me up              | Button next to the Inbox title                                      | The unread inbox mail on this device, sorted into needs a reply, worth knowing, and newsletters, with Mark read and Archive per group.                                                 |
-| Search in plain words    | "Ask AI" in the search box when it holds a sentence                 | The words typed become search terms in the box, editable, with "Search words as typed" to undo.                                                                                        |
 | Chat about this mailbox  | Button in the corner of the mailbox                                 | Answers from lookups in the account's mail on this device, with numbered links to the messages, and can suggest archive, move or mark read for the user to confirm.                    |
 | Dictation                | Microphone button in the panels                                     | Speech becomes text in the prompt field, which the user reads and submits. Shown only where the browser has speech recognition.                                                        |
 
-Writing help, chat, summaries (with Catch me up) and plain-language search are on once the assistant is enabled; each has its own switch. "Draft reply with AI" and dictation are separate switches that start off. Nothing is sent to the provider until the user presses a button or a shortcut: opening a message, a reply or the search box sends nothing.
+Writing help, chat and summaries (with Catch me up) are on once the assistant is enabled; each has its own switch. "Draft reply with AI" and dictation are separate switches that start off. Nothing is sent to the provider until the user presses a button or a shortcut: opening a message or a reply sends nothing.
 
 ## Privacy model
 
 - **Off by default, per account.** With the assistant off, none of it is drawn and no request is made. The cost is one `localStorage` read where a button would be.
 - **Direct to the chosen provider.** Requests go from the page to the configured base URL with `credentials: 'omit'` and no referrer. Nothing is sent to Forward Email.
-- **What is sent.** Only the text an action works on: the selection or the user's own text for a rewrite, the quoted message for a reply, the stored messages of the conversation for a summary, sender, subject and preview line (no body) of at most 40 unread messages for Catch me up, only the typed words and today's date for plain-language search, and for chat the results of the lookups the model asks for. The compose panel shows a token estimate before sending, and the review bar, summary card and Catch me up name where the request went. Settings states this above the enable switch, and marks every provider that is not on the user's computer.
+- **What is sent.** Only the text an action works on: the selection or the user's own text for a rewrite, the quoted message for a reply, the stored messages of the conversation for a summary, sender, subject and preview line (no body) of at most 40 unread messages for Catch me up, and for chat the results of the lookups the model asks for. The compose panel shows a token estimate before sending, and the review bar, summary card and Catch me up name where the request went. Settings states this above the enable switch, and marks every provider that is not on the user's computer.
 - **Local models are the recommendation.** Ollama and LM Studio presets come first, and the default configuration points at `http://localhost:11434/v1`.
 - **The API key** is stored under `ai_key_{account}`, apart from the other settings. It is sent in a header (`Authorization: Bearer` or `x-api-key`), never in a URL, and a base URL containing a query string or a sign-in is refused. The field in Settings is write-only: a saved key is never rendered again. The client removes the key from any provider text before it reaches an error message, and logs nothing.
 - **Nothing syncs.** The settings are not in the settings registry, have no remote path and are not part of device pairing. They are removed when the account signs out (`ACCOUNT_LOCAL_KEY_PREFIXES` in `storage.js`).
@@ -38,7 +37,7 @@ Settings card ─┐
 Compose panel ─┼─► utils/ai/config.ts ──► utils/ai/client.ts ──► provider (user's choice)
 Reader action ─┤        (per account)      (fetch, streaming)
 Chat panel ────┤
-Summary, search,┘
+Summary, ──────┘
 Catch me up
      │
      └─► stores/aiChatStore.ts ─► utils/ai/tools.ts ─► db worker / search worker (read only)
@@ -57,7 +56,6 @@ Catch me up
 | `src/utils/ai/compose-session.ts`           | One compose window's AI: run, stream, retry, adjust, accept, discard, subject suggestion.     |
 | `src/utils/ai/format.ts`                    | The light Markdown the models write, to escaped HTML or plain text.                           |
 | `src/utils/ai/summary.ts`                   | Summarize, kept in memory per conversation for the session.                                   |
-| `src/utils/ai/search-query.ts`              | A question into the app's search operators, keeping only valid ones.                          |
 | `src/utils/ai/catch-up.ts`                  | Sorting unread mail into groups.                                                              |
 | `src/utils/ai/chat-actions.ts`              | Runs a change the chat suggested, after the user confirms it.                                 |
 | `src/utils/ai/reply-draft.ts`               | "Draft reply with AI" and its de-duplication.                                                 |
@@ -112,10 +110,6 @@ Selecting text in the user's own part of the message shows a toolbar (Improve, S
 Summarize reads the conversation the way the chat's `summarize_thread` does (stored messages only, latest 10, encrypted ones left out) and asks for JSON: up to four points with the numbers of the messages they come from, and up to three things the reader is asked to do, with a deadline when there is one. Numbers the model was never given link nowhere; a date that does not parse is dropped; an answer in prose still shows as points. The summary is kept in memory for the session, keyed by account, message and the newest message's date, so reopening it does not ask again. Add to calendar puts the event in an in-memory store and opens Calendar, which opens the new-event dialog with it filled in for the user to save; a draft no calendar took within a minute is dropped.
 
 Catch me up sends the sender, subject and preview line of up to 40 unread inbox messages, newest first. Every message lands in a group: those the model left out, or put in a group that does not exist, go to "Worth knowing". Mark read and Archive act on a group through the same code as the chat's confirmed actions.
-
-### Search in plain words
-
-When the search box holds three or more words and no operator, an "Ask AI" button appears (or Ctrl+Enter). Only the typed words and today's date are sent. The answer is kept only as far as it is the app's own search syntax: known operators (`from:`, `to:`, `subject:`, `in:`, `label:`, `is:unread|read|starred`, `has:attachment`, `before:`/`after:` with real dates, `larger:`/`smaller:`), plain words, at most ten tokens; a sentence back counts as no answer. The result replaces the text in the box, where it can be edited, and a note under the box offers "Search words as typed".
 
 ### Draft reply with AI
 
@@ -193,7 +187,7 @@ The alternative considered was a separate same-origin frame with its own, wider 
 - `tests/unit/ai-config.test.ts`: settings round trip, copy between accounts, removal with the account, and encryption at rest with the real App Lock vault.
 - `tests/unit/ai-compose-edit.test.ts`: reading a real editor, proposals in the message, accepting after edits elsewhere and inside the range, undo, and what is sent.
 - `tests/unit/ai-compose-session.test.ts`, `ai-format.test.ts`: the compose flow (stream, stop, retry, adjust, accept) and the Markdown conversion, including escaping.
-- `tests/unit/ai-reader.test.ts`: summaries and their links, plain-language search and what it keeps, Catch me up grouping and what it sends, and the Calendar hand-off.
+- `tests/unit/ai-reader.test.ts`: summaries and their links, Catch me up grouping and what it sends, and the Calendar hand-off.
 - `tests/unit/ai-reply-draft.test.ts`: the draft key and every de-duplication path.
 - `tests/unit/ai-review-drafts.test.ts`: drafting for several messages, failures, cancelling, and the review label.
 - `tests/unit/ai-tools.test.ts`, `ai-chat-store.test.ts`: tool routing, numbering and sources, proposals that change nothing until confirmed, and account isolation.

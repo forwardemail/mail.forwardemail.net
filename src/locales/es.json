@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "El modelo no devolvió nada. Vuelve a intentarlo o prueba con otro modelo.",
           "notStoredForSummary": "Este mensaje aún no está guardado en este dispositivo, así que no se puede resumir.",
           "noSummary": "El modelo no devolvió ningún resumen. Vuelve a intentarlo o prueba con otro modelo.",
-          "noSearch": "El modelo no propuso ninguna búsqueda para eso. Prueba con otras palabras.",
           "writeFirst": "Escribe primero parte del mensaje.",
           "noChat": "{host} no ofrece respuestas de chat con su configuración actual ({status}).{detail}",
           "limitBeforeText": "El modelo llegó al límite de su respuesta antes de escribir nada. Aumenta «Respuesta más larga» en Configuración > Asistente de IA, o déjalo vacío.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "Se encontró {count} modelo. Elige uno de la lista.",
       "modelsFoundMany": "Se encontraron {count} modelos. Elige uno de la lista.",
       "features": {
-        "summary": "Resúmenes y Ponme al día",
-        "search": "Búsqueda con tus propias palabras"
+        "summary": "Resúmenes y Ponme al día"
       },
       "featureHints": {
         "compose": "Redacta a partir de una indicación, empieza una respuesta con un clic o selecciona texto para mejorarlo, acortarlo, corregirlo, cambiarle el tono o traducirlo. Cada cambio se muestra primero en el mensaje y solo se conserva si lo aceptas.",
         "chat": "Un panel de chat que puede buscar y leer el correo de esta cuenta guardado en este dispositivo, y que enlaza sus respuestas con los mensajes de los que proceden. Puede sugerir archivar, mover o marcar mensajes como leídos; nada cambia hasta que lo confirmas. No puede enviar ni eliminar nada.",
-        "summary": "Un botón Resumir en el mensaje que estás leyendo, y Ponme al día en la bandeja de entrada, que agrupa tu correo no leído. Cada uno se ejecuta solo cuando lo pulsas.",
-        "search": "Hazle una pregunta al cuadro de búsqueda, como «facturas de Acme del mes pasado». Solo se envía lo que has escrito; se convierte en una búsqueda que puedes ver y editar, y que se ejecuta en la app como siempre."
+        "summary": "Un botón Resumir en el mensaje que estás leyendo, y Ponme al día en la bandeja de entrada, que agrupa tu correo no leído. Cada uno se ejecuta solo cuando lo pulsas."
       },
       "keyHeldFor": "La clave guardada se introdujo para {address} y no se envía a esta dirección. Introduce la clave de este proveedor para sustituirla.",
       "keyStorageNote": "Se guarda solo en este dispositivo, cifrada cuando el Bloqueo de la app está activado, y solo se envía a la dirección para la que se introdujo.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} de {total} mensajes",
         "catchMeUp": "Ponme al día",
         "summarizeWithAi": "Resumir con IA",
-        "addAsTask": "Añadir como tarea",
-        "aiSearch": {
-          "aria": "Convertir esto en una búsqueda con IA",
-          "tooltip": "Buscar con IA (Ctrl+Enter). Solo se envía lo que has escrito.",
-          "asking": "Preguntando…",
-          "ask": "Preguntar a la IA",
-          "searchFor": "Búsqueda con IA de «{question}»",
-          "asTyped": "Buscar las palabras tal como se escribieron",
-          "hide": "Ocultar esta nota",
-          "failed": "No se pudo convertir eso en una búsqueda."
-        }
+        "addAsTask": "Añadir como tarea"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Regenerar",
       "latest": "Ir a lo más reciente",
       "stopped": "Detenido.",
-      "stopAsking": "Dejar de preguntar al asistente",
       "aboutDraft": "tu borrador",
       "aboutSelection": "el texto seleccionado",
       "askAbout": "Preguntar sobre {what} en su lugar",

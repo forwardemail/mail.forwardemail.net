@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "Het model gaf geen antwoord. Probeer het opnieuw of kies een ander model.",
           "notStoredForSummary": "Dit bericht staat nog niet op dit apparaat en kan daarom niet worden samengevat.",
           "noSummary": "Het model gaf geen samenvatting. Probeer het opnieuw of kies een ander model.",
-          "noSearch": "Het model kon hier geen zoekopdracht van maken. Probeer andere woorden.",
           "writeFirst": "Schrijf eerst een stuk van het bericht.",
           "noChat": "{host} biedt met de huidige configuratie geen chatantwoorden ({status}).{detail}",
           "limitBeforeText": "Het model bereikte de limiet van zijn antwoord voordat het iets schreef. Verhoog \"Langste antwoord\" in Instellingen > AI-assistent of laat het leeg.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "{count} model gevonden. Kies er een uit de lijst.",
       "modelsFoundMany": "{count} modellen gevonden. Kies er een uit de lijst.",
       "features": {
-        "summary": "Samenvattingen en Praat me bij",
-        "search": "Zoeken in gewone taal"
+        "summary": "Samenvattingen en Praat me bij"
       },
       "featureHints": {
         "compose": "Stel een concept op vanuit een prompt, begin met één klik aan een antwoord of selecteer tekst om die te verbeteren, in te korten, te corrigeren, van toon te veranderen of te vertalen. Elke wijziging zie je eerst in het bericht en blijft alleen staan als je die accepteert.",
         "chat": "Een chatvenster dat de e-mail van dit account die op dit apparaat staat kan doorzoeken en lezen, en zijn antwoorden koppelt aan de berichten waaruit ze komen. Het kan voorstellen om berichten te archiveren, te verplaatsen of als gelezen te markeren; er verandert niets totdat je bevestigt. Het kan niets verzenden of verwijderen.",
-        "summary": "Een knop Samenvatten bij het bericht dat je leest, en Praat me bij in Postvak IN, dat je ongelezen e-mail groepeert. Beide werken alleen als je erop drukt.",
-        "search": "Stel het zoekvak een vraag zoals \"facturen van Acme van vorige maand\". Alleen wat je hebt getypt wordt verstuurd; het wordt omgezet in een zoekopdracht die je kunt zien en aanpassen en die zoals gewoonlijk in de app wordt uitgevoerd."
+        "summary": "Een knop Samenvatten bij het bericht dat je leest, en Praat me bij in Postvak IN, dat je ongelezen e-mail groepeert. Beide werken alleen als je erop drukt."
       },
       "keyHeldFor": "De opgeslagen sleutel is ingevoerd voor {address} en wordt niet naar dit adres gestuurd. Voer de sleutel van deze provider in om hem te vervangen.",
       "keyStorageNote": "De sleutel blijft alleen op dit apparaat, versleuteld als Appvergrendeling aan staat, en wordt alleen verstuurd naar het adres waarvoor hij is ingevoerd.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} van {total} berichten",
         "catchMeUp": "Praat me bij",
         "summarizeWithAi": "Samenvatten met AI",
-        "addAsTask": "Toevoegen als taak",
-        "aiSearch": {
-          "aria": "Hier met AI een zoekopdracht van maken",
-          "tooltip": "Zoeken met AI (Ctrl+Enter). Alleen wat je hebt getypt wordt verstuurd.",
-          "asking": "Vragen…",
-          "ask": "Vraag het AI",
-          "searchFor": "AI-zoekopdracht voor \"{question}\"",
-          "asTyped": "Zoeken op de getypte woorden",
-          "hide": "Deze melding verbergen",
-          "failed": "Daar kon geen zoekopdracht van worden gemaakt."
-        }
+        "addAsTask": "Toevoegen als taak"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Opnieuw genereren",
       "latest": "Naar het nieuwste",
       "stopped": "Gestopt.",
-      "stopAsking": "Stoppen met vragen aan de assistent",
       "aboutDraft": "je concept",
       "aboutSelection": "de geselecteerde tekst",
       "askAbout": "Vraag in plaats daarvan over {what}",

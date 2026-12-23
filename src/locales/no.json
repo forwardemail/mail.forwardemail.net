@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "Modellen ga ikke noe svar. Prøv på nytt, eller prøv en annen modell.",
           "notStoredForSummary": "Denne meldingen er ikke lagret på denne enheten ennå, så den kan ikke oppsummeres.",
           "noSummary": "Modellen ga ingen oppsummering. Prøv på nytt, eller prøv en annen modell.",
-          "noSearch": "Modellen fant ikke noe søk for dette. Prøv andre ord.",
           "writeFirst": "Skriv litt av meldingen først.",
           "noChat": "{host} tilbyr ikke chatsvar med det nåværende oppsettet ({status}).{detail}",
           "limitBeforeText": "Modellen nådde grensen for svaret før den skrev noe. Øk «Lengste svar» i Innstillinger > AI-assistent, eller la feltet stå tomt.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "Fant {count} modell. Velg en fra listen.",
       "modelsFoundMany": "Fant {count} modeller. Velg en fra listen.",
       "features": {
-        "summary": "Oppsummeringer og Oppdater meg",
-        "search": "Søk med vanlige ord"
+        "summary": "Oppsummeringer og Oppdater meg"
       },
       "featureHints": {
         "compose": "Lag et utkast fra en instruks, start et svar med ett klikk, eller merk tekst for å forbedre, forkorte, rette, endre tonen eller oversette den. Hver endring vises i meldingen først og beholdes bare når du godtar den.",
         "chat": "Et chatpanel som kan søke i og lese e-posten for denne kontoen som er lagret på denne enheten, og som lenker svarene til meldingene de kommer fra. Det kan foreslå å arkivere, flytte eller merke meldinger som lest; ingenting endres før du bekrefter. Det kan ikke sende eller slette noe.",
-        "summary": "En Oppsummer-knapp på meldingen du leser, og Oppdater meg i innboksen, som grupperer den uleste e-posten din. Begge kjører bare når du trykker på dem.",
-        "search": "Still søkefeltet et spørsmål, for eksempel «fakturaer fra Acme forrige måned». Bare det du skrev, sendes; det gjøres om til et søk du kan se og redigere, og som kjøres i appen som vanlig."
+        "summary": "En Oppsummer-knapp på meldingen du leser, og Oppdater meg i innboksen, som grupperer den uleste e-posten din. Begge kjører bare når du trykker på dem."
       },
       "keyHeldFor": "Den lagrede nøkkelen ble lagt inn for {address} og sendes ikke til denne adressen. Skriv inn nøkkelen for denne leverandøren for å erstatte den.",
       "keyStorageNote": "Den lagres bare på denne enheten, kryptert når applås er på, og sendes bare til adressen den ble lagt inn for.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} av {total} meldinger",
         "catchMeUp": "Oppdater meg",
         "summarizeWithAi": "Oppsummer med AI",
-        "addAsTask": "Legg til som oppgave",
-        "aiSearch": {
-          "aria": "Gjør dette om til et søk med AI",
-          "tooltip": "Søk med AI (Ctrl+Enter). Bare det du skrev, sendes.",
-          "asking": "Spør…",
-          "ask": "Spør AI",
-          "searchFor": "AI-søk etter «{question}»",
-          "asTyped": "Søk på ordene slik de er skrevet",
-          "hide": "Skjul denne merknaden",
-          "failed": "Kunne ikke gjøre dette om til et søk."
-        }
+        "addAsTask": "Legg til som oppgave"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Generer på nytt",
       "latest": "Gå til nyeste",
       "stopped": "Stoppet.",
-      "stopAsking": "Slutt å spørre assistenten",
       "aboutDraft": "utkastet ditt",
       "aboutSelection": "den merkede teksten",
       "askAbout": "Spør om {what} i stedet",

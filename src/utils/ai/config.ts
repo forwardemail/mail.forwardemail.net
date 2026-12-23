@@ -37,7 +37,7 @@ export const AI_CONFIG_KEY_PREFIX = 'ai_config_';
 export const AI_KEY_KEY_PREFIX = 'ai_key_';
 export const AI_CHAT_KEY_PREFIX = 'ai_chat_';
 
-export type AiFeature = 'compose' | 'autoDraft' | 'chat' | 'summary' | 'search' | 'voice';
+export type AiFeature = 'compose' | 'autoDraft' | 'chat' | 'summary' | 'voice';
 
 export interface AiConfig {
   enabled: boolean;
@@ -131,7 +131,6 @@ export function normalizeAiConfig(raw: unknown): AiConfig {
       chat: features.chat !== false,
       // Each of these runs only when its button is pressed.
       summary: features.summary !== false,
-      search: features.search !== false,
       // These two act without being asked each time, so they start off.
       autoDraft: features.autoDraft === true,
       voice: features.voice === true,

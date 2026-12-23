@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "Mô hình không trả về gì. Hãy thử lại hoặc thử mô hình khác.",
           "notStoredForSummary": "Thư này chưa được lưu trên thiết bị này nên không thể tóm tắt.",
           "noSummary": "Mô hình không trả về bản tóm tắt. Hãy thử lại hoặc thử mô hình khác.",
-          "noSearch": "Mô hình không tạo được truy vấn tìm kiếm cho yêu cầu đó. Hãy thử từ khác.",
           "writeFirst": "Hãy viết một phần thư trước.",
           "noChat": "{host} không hỗ trợ trả lời trò chuyện với cấu hình hiện tại ({status}).{detail}",
           "limitBeforeText": "Mô hình đã đạt giới hạn câu trả lời trước khi viết được gì. Hãy tăng \"Độ dài câu trả lời tối đa\" trong Cài đặt > Trợ lý AI, hoặc để trống.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "Tìm thấy {count} mô hình. Hãy chọn trong danh sách.",
       "modelsFoundMany": "Tìm thấy {count} mô hình. Hãy chọn một mô hình trong danh sách.",
       "features": {
-        "summary": "Tóm tắt và Cập nhật nhanh",
-        "search": "Tìm kiếm bằng ngôn ngữ thường ngày"
+        "summary": "Tóm tắt và Cập nhật nhanh"
       },
       "featureHints": {
         "compose": "Soạn nháp từ một yêu cầu, bắt đầu thư trả lời chỉ với một cú nhấp, hoặc chọn văn bản để cải thiện, rút gọn, sửa lỗi, đổi giọng điệu hay dịch. Mọi thay đổi đều được hiển thị trong thư trước và chỉ được giữ lại khi bạn chấp nhận.",
         "chat": "Bảng trò chuyện có thể tìm kiếm và đọc thư của tài khoản này được lưu trên thiết bị này, đồng thời liên kết câu trả lời với các thư nguồn. Trợ lý có thể đề xuất lưu trữ, di chuyển hoặc đánh dấu thư là đã đọc; không có gì thay đổi cho đến khi bạn xác nhận. Trợ lý không thể gửi hay xóa bất cứ thứ gì.",
-        "summary": "Nút Tóm tắt trên thư bạn đang đọc và Cập nhật nhanh trong hộp thư đến, tính năng nhóm các thư chưa đọc của bạn. Mỗi tính năng chỉ chạy khi bạn nhấn.",
-        "search": "Đặt câu hỏi trong ô tìm kiếm, ví dụ \"hóa đơn từ Acme tháng trước\". Chỉ nội dung bạn nhập được gửi đi; nội dung đó được chuyển thành truy vấn tìm kiếm mà bạn có thể xem và chỉnh sửa, rồi chạy trong ứng dụng như bình thường."
+        "summary": "Nút Tóm tắt trên thư bạn đang đọc và Cập nhật nhanh trong hộp thư đến, tính năng nhóm các thư chưa đọc của bạn. Mỗi tính năng chỉ chạy khi bạn nhấn."
       },
       "keyHeldFor": "Khóa đã lưu được nhập cho {address} và không được gửi đến địa chỉ này. Hãy nhập khóa của nhà cung cấp này để thay thế.",
       "keyStorageNote": "Khóa chỉ được lưu trên thiết bị này, được mã hóa khi bật Khóa ứng dụng và chỉ được gửi đến địa chỉ mà khóa được nhập cho.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current}/{total} thư",
         "catchMeUp": "Cập nhật nhanh",
         "summarizeWithAi": "Tóm tắt bằng AI",
-        "addAsTask": "Thêm làm công việc",
-        "aiSearch": {
-          "aria": "Chuyển nội dung này thành truy vấn tìm kiếm bằng AI",
-          "tooltip": "Tìm kiếm bằng AI (Ctrl+Enter). Chỉ nội dung bạn nhập được gửi đi.",
-          "asking": "Đang hỏi…",
-          "ask": "Hỏi AI",
-          "searchFor": "Tìm kiếm bằng AI cho \"{question}\"",
-          "asTyped": "Tìm theo đúng từ đã nhập",
-          "hide": "Ẩn ghi chú này",
-          "failed": "Không thể chuyển nội dung đó thành truy vấn tìm kiếm."
-        }
+        "addAsTask": "Thêm làm công việc"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Tạo lại",
       "latest": "Đến tin mới nhất",
       "stopped": "Đã dừng.",
-      "stopAsking": "Dừng hỏi trợ lý",
       "aboutDraft": "bản nháp của bạn",
       "aboutSelection": "văn bản đã chọn",
       "askAbout": "Hỏi về {what} thay vào đó",

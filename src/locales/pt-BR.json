@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "O modelo não retornou nada. Tente novamente ou use outro modelo.",
           "notStoredForSummary": "Esta mensagem ainda não está armazenada neste dispositivo, por isso não pode ser resumida.",
           "noSummary": "O modelo não retornou nenhum resumo. Tente novamente ou use outro modelo.",
-          "noSearch": "O modelo não gerou uma pesquisa para isso. Tente outras palavras.",
           "writeFirst": "Escreva primeiro uma parte da mensagem.",
           "noChat": "{host} não oferece respostas de chat com a configuração atual ({status}).{detail}",
           "limitBeforeText": "O modelo atingiu o limite da resposta antes de escrever algo. Aumente \"Resposta mais longa\" em Configurações > Assistente de IA ou deixe em branco.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "{count} modelo encontrado. Escolha um na lista.",
       "modelsFoundMany": "{count} modelos encontrados. Escolha um na lista.",
       "features": {
-        "summary": "Resumos e Me atualize",
-        "search": "Pesquisa em linguagem simples"
+        "summary": "Resumos e Me atualize"
       },
       "featureHints": {
         "compose": "Crie um rascunho a partir de um pedido, comece uma resposta com um clique ou selecione um texto para melhorar, resumir, corrigir, mudar o tom ou traduzir. Cada alteração aparece primeiro na mensagem e só é mantida quando você aceita.",
         "chat": "Um painel de chat que pesquisa e lê os e-mails desta conta armazenados neste dispositivo e vincula as respostas às mensagens de onde vieram. Ele pode sugerir arquivar, mover ou marcar mensagens como lidas; nada muda até você confirmar. Ele não pode enviar nem excluir nada.",
-        "summary": "Um botão Resumir na mensagem que você está lendo e o Me atualize na caixa de entrada, que agrupa seus e-mails não lidos. Cada um só é executado quando você aciona.",
-        "search": "Faça uma pergunta na caixa de pesquisa, como \"faturas da Acme do mês passado\". Só o que você digitou é enviado; isso vira uma pesquisa que você pode ver e editar e que é executada no app como de costume."
+        "summary": "Um botão Resumir na mensagem que você está lendo e o Me atualize na caixa de entrada, que agrupa seus e-mails não lidos. Cada um só é executado quando você aciona."
       },
       "keyHeldFor": "A chave salva foi informada para {address} e não é enviada para este endereço. Informe a chave deste provedor para substituí-la.",
       "keyStorageNote": "Ela fica somente neste dispositivo, criptografada quando o Bloqueio do app está ativado, e só é enviada para o endereço para o qual foi informada.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} de {total} mensagens",
         "catchMeUp": "Me atualize",
         "summarizeWithAi": "Resumir com IA",
-        "addAsTask": "Adicionar como tarefa",
-        "aiSearch": {
-          "aria": "Transformar isto em uma pesquisa com IA",
-          "tooltip": "Pesquisar com IA (Ctrl+Enter). Só o que você digitou é enviado.",
-          "asking": "Perguntando…",
-          "ask": "Perguntar à IA",
-          "searchFor": "Pesquisa com IA por \"{question}\"",
-          "asTyped": "Pesquisar as palavras como digitadas",
-          "hide": "Ocultar este aviso",
-          "failed": "Não foi possível transformar isso em uma pesquisa."
-        }
+        "addAsTask": "Adicionar como tarefa"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Gerar novamente",
       "latest": "Ir para o mais recente",
       "stopped": "Interrompido.",
-      "stopAsking": "Parar de perguntar ao assistente",
       "aboutDraft": "seu rascunho",
       "aboutSelection": "o texto selecionado",
       "askAbout": "Perguntar sobre {what} em vez disso",

@@ -3409,7 +3409,6 @@
           "returnedNothingOtherModel": "Modellen returnerade ingenting. Försök igen eller prova en annan modell.",
           "notStoredForSummary": "Det här meddelandet är inte sparat på den här enheten än, så det går inte att sammanfatta.",
           "noSummary": "Modellen returnerade ingen sammanfattning. Försök igen eller prova en annan modell.",
-          "noSearch": "Modellen gav ingen sökning för det. Prova andra ord.",
           "writeFirst": "Skriv en del av meddelandet först.",
           "noChat": "{host} erbjuder inte chattsvar med sin nuvarande konfiguration ({status}).{detail}",
           "limitBeforeText": "Modellen nådde gränsen för sitt svar innan den skrev något. Höj \"Längsta svar\" i Inställningar > AI-assistent, eller lämna fältet tomt.",
@@ -3859,14 +3858,12 @@
       "modelsFoundOne": "{count} modell hittades. Välj en i listan.",
       "modelsFoundMany": "{count} modeller hittades. Välj en i listan.",
       "features": {
-        "summary": "Sammanfattningar och Kom ikapp",
-        "search": "Sök med vanliga ord"
+        "summary": "Sammanfattningar och Kom ikapp"
       },
       "featureHints": {
         "compose": "Skriv ett utkast utifrån en instruktion, påbörja ett svar med ett klick eller markera text för att förbättra, korta ned, rätta, ändra tonen eller översätta den. Varje ändring visas först i meddelandet och behålls bara om du godkänner den.",
         "chat": "En chattpanel som kan söka i och läsa den e-post för det här kontot som finns på den här enheten, och som länkar sina svar till meddelandena de bygger på. Den kan föreslå att arkivera, flytta eller markera meddelanden som lästa; inget ändras förrän du bekräftar. Den kan inte skicka eller ta bort något.",
-        "summary": "En Sammanfatta-knapp på meddelandet du läser, och Kom ikapp i inkorgen, som grupperar din olästa e-post. Båda körs bara när du trycker på dem.",
-        "search": "Ställ en fråga i sökrutan, till exempel ”fakturor från Acme förra månaden”. Bara det du skrev skickas; det görs om till en sökning som du kan se och redigera och som körs i appen som vanligt."
+        "summary": "En Sammanfatta-knapp på meddelandet du läser, och Kom ikapp i inkorgen, som grupperar din olästa e-post. Båda körs bara när du trycker på dem."
       },
       "keyHeldFor": "Den sparade nyckeln angavs för {address} och skickas inte till den här adressen. Ange den här leverantörens nyckel för att ersätta den.",
       "keyStorageNote": "Den sparas bara på den här enheten, krypteras när applåset är på och skickas bara till den adress den angavs för.",
@@ -4145,17 +4142,7 @@
         "syncProgress": "{current} av {total} meddelanden",
         "catchMeUp": "Kom ikapp",
         "summarizeWithAi": "Sammanfatta med AI",
-        "addAsTask": "Lägg till som uppgift",
-        "aiSearch": {
-          "aria": "Gör om detta till en sökning med AI",
-          "tooltip": "Sök med AI (Ctrl+Enter). Bara det du skrev skickas.",
-          "asking": "Frågar…",
-          "ask": "Fråga AI",
-          "searchFor": "AI-sökning efter ”{question}”",
-          "asTyped": "Sök på orden som de skrevs",
-          "hide": "Dölj den här informationen",
-          "failed": "Det gick inte att göra om det till en sökning."
-        }
+        "addAsTask": "Lägg till som uppgift"
       },
       "calendar": {
         "invite": {
@@ -4216,7 +4203,6 @@
       "regenerate": "Generera igen",
       "latest": "Gå till senaste",
       "stopped": "Stoppad.",
-      "stopAsking": "Sluta fråga assistenten",
       "aboutDraft": "ditt utkast",
       "aboutSelection": "den markerade texten",
       "askAbout": "Fråga om {what} i stället",
