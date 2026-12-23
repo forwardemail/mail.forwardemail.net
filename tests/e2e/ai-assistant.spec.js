@@ -1395,3 +1395,16 @@ test.describe('a model on this computer', () => {
     await expect(compose(page)).toBeVisible();
   });
 });
+
+test('answers on an iPhone before iOS 17.4, which has no AbortSignal.any', async ({ page }) => {
+  await page.addInitScript(() => {
+    delete AbortSignal.any;
+  });
+  await enableAssistant(page);
+  await mockProvider(page, () => ['Alice wants your notes.']);
+  await navigateToMailbox(page);
+  await page.getByTestId('ai-chat-button').click();
+  await page.getByTestId('ai-chat-input').fill('What does Alice want?');
+  await page.getByTestId('ai-chat-send').click();
+  await expect(page.getByTestId('ai-chat-assistant')).toContainText('Alice wants your notes.');
+});

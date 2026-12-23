@@ -3,6 +3,8 @@
  * module so they load only when a request is made: someone who never turns
  * the assistant on never downloads them.
  */
+import '../../polyfills';
+
 export {
   extractReasoningMiddleware,
   jsonSchema,
