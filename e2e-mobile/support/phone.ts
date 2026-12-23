@@ -112,6 +112,10 @@ export class AppiumPhone implements Phone {
       const view = await this.browser.$(
         this.ios ? '-ios class chain:**/XCUIElementTypeWebView' : 'android.webkit.WebView',
       );
+      await view.waitForExist({
+        timeout: 15_000,
+        timeoutMsg: 'the device finds no web view: is a system prompt over the app?',
+      });
       const frame = await this.browser.getElementRect(await view.elementId);
       const scale = frame.width / pageWidth;
       const at = ({ x, y }: Point) => ({
@@ -170,8 +174,30 @@ export class AppiumPhone implements Phone {
   async type(selector: string, text: string): Promise<void> {
     const field = await this.browser.$(selector);
     await field.waitForExist({ timeout: 30_000 });
+    // On an iPhone, Appium types into the page with a script. That fills an
+    // input but not the editor, and never brings up the keyboard.
+    if (this.ios && (await field.getAttribute('contenteditable')) === 'true') {
+      return this.typeWithKeyboard(selector, text);
+    }
     await field.click();
     await field.addValue(text);
+  }
+
+  private async typeWithKeyboard(selector: string, text: string): Promise<void> {
+    const at = await this.browser.execute((css) => {
+      const box = document.querySelector(css)!.getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + Math.min(24, box.height / 2) };
+    }, selector);
+    await this.finger([at]);
+    await this.native(async () => {
+      await this.browser.waitUntil(() => this.browser.isKeyboardShown(), {
+        timeout: 15_000,
+        timeoutMsg: `no keyboard came up for ${selector}`,
+      });
+      const keys = this.browser.action('key');
+      for (const letter of text) keys.down(letter).up(letter);
+      await keys.perform();
+    });
   }
 
   async back(): Promise<void> {

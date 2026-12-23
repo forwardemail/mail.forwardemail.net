@@ -52,7 +52,7 @@ async function openSettings(page, created = []) {
 }
 
 test.describe('import and export', () => {
-  test('backs up a folder as an .mbox that holds every message', async ({ page }) => {
+  test('backs up a folder as an .mbox that holds every message', async ({ page, browserName }) => {
     await openSettings(page);
     await page.getByTestId('export-everything').uncheck();
     await expect(page.getByTestId('export-start')).toBeDisabled();
@@ -60,7 +60,9 @@ test.describe('import and export', () => {
     const downloading = page.waitForEvent('download');
     await page.getByTestId('export-start').click();
     const download = await downloading;
-    expect(download.suggestedFilename()).toMatch(
+    // WebKit on Linux reports the spaces in the app's file name as underscores.
+    const fileName = download.suggestedFilename();
+    expect(browserName === 'webkit' ? fileName.replaceAll('_', ' ') : fileName).toMatch(
       /^test at example\.com INBOX \d{4}-\d\d-\d\d\.mbox$/,
     );
     const text = await readFile(await download.path(), 'utf8');

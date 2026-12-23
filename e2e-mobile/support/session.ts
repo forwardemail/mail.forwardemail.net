@@ -290,6 +290,9 @@ export class App {
       'the demo inbox',
       60_000,
     );
+    // The page answers questions with this over it, but nobody can use it.
+    const fatal = await this.text('#fe-fatal-error');
+    if (fatal) throw new Error(`the app is covered by its fatal error screen: ${fatal}`);
   }
 
   /** To the inbox with nothing over it, whatever the test before left. */

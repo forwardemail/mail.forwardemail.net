@@ -176,8 +176,10 @@ jobs:
     environment: browserstack
     strategy:
       fail-fast: false
-      # Match the BrowserStack plan's parallel session limit.
-      max-parallel: 2
+      # One Android and one iPhone at a time. With two of each, sessions waited
+      # in BrowserStack's queue past the 10 minute limit and whole spec files
+      # were lost (run 51364915809).
+      max-parallel: 1
       matrix:
         # From e2e-mobile/browserstack-devices.json, checked against
         # BrowserStack's device list by the build job.
@@ -214,6 +216,16 @@ jobs:
           BS_OS_VERSION: ${{ matrix.os }}
           BS_BUILD_NAME: android · ${{ github.ref_name }} · run ${{ github.run_number }}
         run: pnpm test
+
+      # A session left open by a cancelled run keeps its place until it times
+      # out, and the run that replaced this one waits for it.
+      - name: End the BrowserStack session of a cancelled run
+        if: cancelled()
+        working-directory: e2e-mobile
+        env:
+          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+        run: node scripts/browserstack.mjs stop
 
       # The run page gets the result, the session links and an annotation per
       # failed test; a spec that failed also has its video and logs saved to
@@ -359,7 +371,7 @@ jobs:
     environment: browserstack
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
         include: ${{ fromJSON(needs.ios-build.outputs.devices) }}
     steps:
@@ -394,6 +406,16 @@ jobs:
           BS_OS_VERSION: ${{ matrix.os }}
           BS_BUILD_NAME: ios · ${{ github.ref_name }} · run ${{ github.run_number }}
         run: pnpm test
+
+      # A session left open by a cancelled run keeps its place until it times
+      # out, and the run that replaced this one waits for it.
+      - name: End the BrowserStack session of a cancelled run
+        if: cancelled()
+        working-directory: e2e-mobile
+        env:
+          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+        run: node scripts/browserstack.mjs stop
 
       # The run page gets the result, the session links and an annotation per
       # failed test; a spec that failed also has its video and logs saved to

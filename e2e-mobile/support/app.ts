@@ -27,7 +27,11 @@ export function mobileCapabilities(name = 'smoke'): WebdriverIO.Capabilities {
       'appium:automationName': platform === 'ios' ? 'XCUITest' : 'UiAutomator2',
       'appium:autoWebview': false,
       'appium:newCommandTimeout': 240,
-      ...(platform === 'android' ? { 'appium:autoGrantPermissions': true } : {}),
+      // A system prompt nobody answers covers the app for the whole session:
+      // the device then finds nothing of it, and touches do not reach it.
+      ...(platform === 'android'
+        ? { 'appium:autoGrantPermissions': true }
+        : { 'appium:autoAcceptAlerts': true }),
       ...browserstackCapabilities(platform, name),
     } as WebdriverIO.Capabilities;
   }
@@ -46,6 +50,7 @@ export function mobileCapabilities(name = 'smoke'): WebdriverIO.Capabilities {
         ? { 'appium:platformVersion': process.env.IOS_PLATFORM_VERSION }
         : {}),
       'appium:autoWebview': false,
+      'appium:autoAcceptAlerts': true,
       'appium:newCommandTimeout': 240,
       // CI runners are headless. The workflow pre-boots the simulator with
       // `simctl boot` (no UI), so without this XCUITest sees a "booted but UI
