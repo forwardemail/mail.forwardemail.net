@@ -110,7 +110,7 @@ function runProbe(timeoutMs: number, onLateReady: () => void): Promise<boolean> 
     frame.setAttribute('aria-hidden', 'true');
     frame.tabIndex = -1;
     frame.style.cssText =
-      'position:absolute;width:1px;height:1px;left:-9999px;top:-9999px;border:0;visibility:hidden';
+      'position:absolute;width:1px;height:1px;left:0;top:0;border:0;visibility:hidden';
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     let timedOut = false;

@@ -1,7 +1,8 @@
 # Vendored fork of tauri-plugin-notification 2.3.3
 
 Identical to the crates.io 2.3.3 release except for the changes below in
-ios/Sources, android/src/main/java and this README. (android/build,
+ios/Sources, android/src/main/java, guest-js/init.ts, src/init-iife.js and this
+README. (android/build,
 Cargo.toml.orig and Cargo.lock from the published crate are left out.)
 
 `toActiveNotification` force-unwrapped `notificationsMap[request.identifier]`.
@@ -33,6 +34,12 @@ On Android:
   `actionPerformed` listener.
 - `requestPermissions` answers when the permission is already granted. It never
   settled on Android 13 and later.
+
+In the page (guest-js/init.ts and its build, src/init-iife.js), a refused
+`is_permission_granted` at startup is caught. On Android the script can run
+while the web view's address is still about:blank; Tauri refuses the call, and
+the unhandled rejection covered the app with the fatal error screen
+(BrowserStack run 51364915809, Galaxy S23 and M32).
 
 Delete this directory and restore the crates.io dependency once an upstream
 release fixes these.

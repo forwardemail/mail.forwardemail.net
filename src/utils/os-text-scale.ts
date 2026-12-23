@@ -49,8 +49,10 @@ function measureSystemBodyPx(): number | null {
     probe = document.createElement('span');
     // `font` must be set as the shorthand for iOS to resolve the system text
     // style; setting font-family alone does not pick up Dynamic Type.
+    // Hidden in the corner, not moved off the left side: in a right-to-left
+    // language the page scrolls that way, and became 10,000px wide.
     probe.style.cssText =
-      'position:absolute;left:-9999px;top:0;visibility:hidden;' +
+      'position:absolute;left:0;top:0;visibility:hidden;' +
       'pointer-events:none;font:-apple-system-body;';
     probe.setAttribute('aria-hidden', 'true');
     probe.textContent = 'M';

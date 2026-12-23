@@ -423,6 +423,14 @@
           },
           true,
         );
+        // A fault while starting that did not stop the start leaves the
+        // overlay over a working app, so it goes once the app has booted.
+        // The scripts below wrap this function and call it.
+        window.__markAppBootstrapped = function () {
+          var fatal = document.getElementById('fe-fatal-error');
+          if (fatal) fatal.remove();
+          SHOWN = false;
+        };
         window.addEventListener('unhandledrejection', function (event) {
           var reason = event.reason || { message: 'unhandled rejection' };
           // Skip chunk-load rejections — chunk-recovery handler handles them.

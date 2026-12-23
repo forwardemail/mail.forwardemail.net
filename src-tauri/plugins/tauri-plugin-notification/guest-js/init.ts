@@ -86,5 +86,9 @@ import type { Options } from './index'
     } else {
       setNotificationPermission(response ? 'granted' : 'denied')
     }
+  }).catch(() => {
+    // Android can run this script while the web view's address is still
+    // about:blank, and the call is then refused. The permission stays
+    // 'default', so the next isPermissionGranted() asks again.
   })
 })()

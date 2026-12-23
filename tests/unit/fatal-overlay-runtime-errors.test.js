@@ -124,6 +124,14 @@ describe('index.html fatal overlay', () => {
     expect(overlay(after)).toBeNull();
   });
 
+  it('takes the overlay away once the app has booted all the same', () => {
+    const window = bootWithRecovery();
+    fireRejection(window, new window.Error('refused while starting'));
+    expect(overlay(window)).not.toBeNull();
+    window.__markAppBootstrapped();
+    expect(overlay(window)).toBeNull();
+  });
+
   it('leaves every chunk-load rejection the recovery knows to the recovery', () => {
     for (const message of [
       'Unable to preload CSS for /assets/index-abc123.css',

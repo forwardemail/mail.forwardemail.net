@@ -29,6 +29,7 @@
  */
 
 import { notify, requestPermission } from './notification-bridge.js';
+import { isDemoMode } from './demo-mode.js';
 import { isTauri } from './platform.js';
 import { i18n } from './i18n';
 
@@ -284,8 +285,8 @@ export function refreshTaskReminders(events: TaskLike[] | undefined): void {
   // get no ask from here. This runs when the calendar loads, not from a
   // click, and browsers ignore a prompt that no user action started (some
   // count it against the site). The web app asks from the Turn on toast and
-  // from Settings instead.
-  if (isTauri && !permissionRequested) {
+  // from Settings instead. The demo never asks.
+  if (isTauri && !permissionRequested && !isDemoMode()) {
     permissionRequested = true;
     requestPermission()
       .then((p: unknown) => debug('permission', p))
