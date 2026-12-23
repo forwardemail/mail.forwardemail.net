@@ -2442,7 +2442,6 @@ function initKeyboardShortcuts() {
 }
 
 function showShortcutsHelp() {
-  if (currentRoute() !== 'mailbox') return;
   mailboxApi?.showShortcutsHelp?.();
 }
 

@@ -625,3 +625,73 @@ describe('go to a folder from the keyboard', () => {
     expect(inbox).toHaveBeenCalledOnce();
   });
 });
+
+describe('the ? key', () => {
+  let keyboardShortcuts;
+  let help;
+
+  const load = async (stored) => {
+    localStorage.clear();
+    if (stored) localStorage.setItem('keyboard_shortcuts', JSON.stringify(stored));
+    vi.resetModules();
+    ({ keyboardShortcuts } = await import('../../src/utils/keyboard-shortcuts.js'));
+    help = vi.fn();
+    keyboardShortcuts.on('help', help);
+  };
+  const press = (init) =>
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }),
+    );
+  const US = { key: '?', code: 'Slash', keyCode: 191, shiftKey: true };
+  const GERMAN = { key: '?', code: 'Minus', keyCode: 219, shiftKey: true };
+
+  afterEach(() => {
+    keyboardShortcuts.destroy();
+    localStorage.clear();
+  });
+
+  it.each([
+    ['a US keyboard', US],
+    ['a German keyboard, where it is on another key', GERMAN],
+  ])('opens the help once on %s', async (_name, event) => {
+    await load();
+    press(event);
+    expect(help).toHaveBeenCalledTimes(1);
+  });
+
+  it('works on the pages beside the mailbox, and not while a message is written', async () => {
+    await load();
+    keyboardShortcuts.setEnabled(false);
+    press(US);
+    expect(help).toHaveBeenCalledTimes(1);
+    keyboardShortcuts.setEveryPageEnabled(false);
+    press(US);
+    press(GERMAN);
+    expect(help).toHaveBeenCalledTimes(1);
+  });
+
+  it('works with shortcuts an older version saved, on every page, and keeps the rebound ones', async () => {
+    await load({
+      '?': { action: 'help', label: 'Show help' },
+      'ctrl+y': { action: 'archive', label: 'Archive message' },
+    });
+    const archive = vi.fn();
+    keyboardShortcuts.on('archive', archive);
+    press({ key: 'y', code: 'KeyY', keyCode: 89, ctrlKey: true });
+    expect(archive).toHaveBeenCalledTimes(1);
+    keyboardShortcuts.setEnabled(false);
+    press(US);
+    expect(help).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the character to a text field', async () => {
+    await load();
+    const field = document.body.appendChild(document.createElement('input'));
+    for (const event of [US, GERMAN])
+      field.dispatchEvent(
+        new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...event }),
+      );
+    field.remove();
+    expect(help).not.toHaveBeenCalled();
+  });
+});

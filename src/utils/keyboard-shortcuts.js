@@ -135,7 +135,7 @@ const DEFAULT_SHORTCUTS = {
   // resolves a bare '?' binding to a fallback char code that never matches
   // what an actual Shift+/ keypress dispatches, so it would never fire.
   // formatKey() below displays this back as "?".
-  'shift+/': { action: 'help', label: 'Show keyboard shortcuts' },
+  'shift+/': { action: 'help', label: 'Show keyboard shortcuts', everyPage: true },
 };
 
 const camelCase = (action) => action.replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
@@ -235,18 +235,18 @@ class KeyboardShortcutManager {
       if (stored) {
         const custom = JSON.parse(stored);
         const shortcuts = {};
-        // A stored shortcut keeps its key, but takes its name from the app, so
-        // a renamed action reads the same for everyone.
-        const defaultLabels = new Map(
-          Object.values(DEFAULT_SHORTCUTS).map((definition) => [
-            definition.action,
-            definition.label,
-          ]),
+        // A stored shortcut keeps its key, but takes its name and where it
+        // runs from the app, so a change to either reaches everyone.
+        const defaults = new Map(
+          Object.values(DEFAULT_SHORTCUTS).map((definition) => [definition.action, definition]),
         );
         Object.entries(custom || {}).forEach(([combo, definition]) => {
           if (typeof definition?.action !== 'string') return;
-          const label = defaultLabels.get(definition.action);
-          shortcuts[this.normalizeShortcut(combo)] = label ? { ...definition, label } : definition;
+          const key = this.normalizeShortcut(combo);
+          // Older versions stored the help key as "?", which never fires (see
+          // 'shift+/' above) and kept the working one from being added.
+          const stored = key === '?' ? 'shift+/' : key;
+          shortcuts[stored] = defaults.get(definition.action) ?? definition;
         });
         // What is stored is every shortcut as it was when one was last
         // changed, so a default missing from it was either rebound or added
@@ -467,6 +467,12 @@ class KeyboardShortcutManager {
     }
 
     this.sequenceListener = (event) => {
+      // hotkeys-js goes by the key's place on a US keyboard. Where a symbol is
+      // on another key ("?" on a German one) the character decides.
+      if (SHIFTED_SYMBOL_TO_BASE[event.key] && !this.captureInProgress) {
+        this.boundHandlers.get(this.comboFromEvent(event))?.(event);
+        if (handledPresses.has(event)) return;
+      }
       if (!this.enabled || this.captureInProgress) return;
       if (this.shouldIgnoreEvent(event)) return;
 
