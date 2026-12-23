@@ -24,9 +24,6 @@ export function parseCalendarHashTarget(hash: string): CalendarHashTarget | null
 
 /**
  * The hash to leave in the URL once an `#event=` / `#task=` target has been
- * opened. Keeps the user on the section they are looking at so the next
- * hash read does not flip them between the calendar and tasks views.
+ * opened.
  */
-export function consumedCalendarHash(section: 'calendar' | 'tasks'): string {
-  return section === 'tasks' ? '#tasks' : '#calendar';
-}
+export const CONSUMED_CALENDAR_HASH = '#calendar';

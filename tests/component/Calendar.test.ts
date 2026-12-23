@@ -21,17 +21,27 @@ const h = vi.hoisted(() => ({
   calendars: [] as Array<{ id: string; name: string }>,
   queued: [] as Array<{ text: string; attachments: Array<{ content: string }> }>,
   download: vi.fn(),
+  reads: 0,
+  // The calendar grid's own object, which reports a click on an item
+  grid: null as null | {
+    events: { getAll(): Array<Record<string, unknown>> };
+    $app: { config: { callbacks: { onEventClick(event: unknown, e: unknown): void } } };
+  },
 }));
 
 vi.mock('@schedule-x/svelte', async () => ({
-  ScheduleXCalendar: (await import('svelte')).createRawSnippet(() => ({
-    render: () => '<div></div>',
-  })),
+  ScheduleXCalendar: (await import('svelte')).createRawSnippet((props: unknown) => {
+    h.grid = (props as { calendarApp: typeof h.grid }).calendarApp;
+    return { render: () => '<div></div>' };
+  }),
 }));
 vi.mock('../../src/backends/calendar', () => ({
   calendarBackendFor: () => ({
     listCalendars: async () => structuredClone(h.calendars),
-    listEvents: async () => structuredClone(h.events),
+    listEvents: async () => {
+      h.reads += 1;
+      return structuredClone(h.events);
+    },
     createEvent: (...a: unknown[]) => h.create(...a),
     updateEvent: (...a: unknown[]) => h.update(...a),
     deleteEvent: (...a: unknown[]) => h.remove(...a),
@@ -176,19 +186,40 @@ describe('a new event from its title', () => {
   });
 });
 
-it('a new task gets its due date from its title', async () => {
-  history.replaceState(null, '', '/calendar#tasks');
-  render(Calendar, { active: true, toasts });
-  const add = await screen.findByRole('button', { name: /new task/i }, { timeout: 10_000 });
-  await waitFor(() => expect(add).toBeEnabled());
-  await fireEvent.click(add);
-  await screen.findByRole('dialog');
+it('a copied task without a date gets one from its new title', async () => {
+  stored('sam', 'Call Sam', '', '', calendar(...vevent('sam', ['SUMMARY:Call Sam'], 'VTODO')), {
+    component_type: 'VTODO',
+  });
+  await openItem('id-sam');
+  await fireEvent.click(button('Duplicate'));
   await type(title(), 'Call Sam tomorrow 3pm');
   await fireEvent.keyDown(title(), { key: 'Enter' });
   await waitFor(() => expect(h.create).toHaveBeenCalledTimes(1));
   const ical = lines(lastIcal(h.create, 1));
   expect(ical).toContain('SUMMARY:Call Sam');
   expect(ical).toContain('DUE;TZID=America/New_York:20270113T150000');
+});
+
+it('has no Tasks tab: tasks have a page of their own', async () => {
+  render(Calendar, { active: true, toasts });
+  await waitFor(() => expect(h.grid).toBeTruthy(), { timeout: 10_000 });
+  expect(screen.queryByRole('button', { name: /^(new )?tasks?$/i })).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Tasks' })).toBeNull();
+});
+
+it('reads its items again for a task changed on the Tasks page while it is hidden', async () => {
+  // (the task's reminder is scheduled from what it reads)
+  let api: { reload(): void } | undefined;
+  render(Calendar, { active: false, toasts, registerApi: (a: unknown) => (api = a as typeof api) });
+  h.reads = 0;
+  api!.reload();
+  await waitFor(() => expect(h.reads).toBeGreaterThan(0));
+  await new Promise((r) => setTimeout(r, 300));
+  const before = h.reads;
+  window.dispatchEvent(
+    new CustomEvent('webmail:calendar-events-changed', { detail: { source: 'tasks' } }),
+  );
+  await waitFor(() => expect(h.reads).toBeGreaterThan(before), { timeout: 5_000 });
 });
 
 const setTimes = async (dialog: HTMLElement, from: string, to: string) => {
@@ -994,13 +1025,15 @@ describe('with two calendars', () => {
       ...todo,
       calendar_id: 'team',
     });
-    history.replaceState(null, '', '/calendar#tasks');
+    h.grid = null;
     render(Calendar, { active: true, toasts });
-    await fireEvent.click(await screen.findByText('Team bill', {}, { timeout: 10_000 }));
+    const shown = () => h.grid?.events.getAll().map((item) => item.title) ?? [];
+    await waitFor(() => expect(shown().sort()).toEqual(['Bill', 'Team bill']), { timeout: 10_000 });
+    const picked = h.grid!.events.getAll().find((item) => item.title === 'Team bill');
+    h.grid!.$app.config.callbacks.onEventClick(picked, new MouseEvent('click'));
     await screen.findByRole('dialog');
     await remove();
     expect(h.remove).toHaveBeenCalledWith('id-bill', 'team');
-    await waitFor(() => expect(screen.queryByText('Team bill')).toBeNull());
-    expect(screen.getByText('Bill')).toBeTruthy();
+    await waitFor(() => expect(shown()).toEqual(['Bill']));
   });
 });

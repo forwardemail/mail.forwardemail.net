@@ -330,17 +330,32 @@ test.describe('on a phone or in a narrow window', () => {
 
   const nextMonday = (now) => addDays(now, (1 - now.getDay() + 7) % 7 || 7);
 
-  test('/tasks opens the tasks tab in Calendar, with the tasks in one column', async ({ page }) => {
+  test('/tasks shows the tasks in one column', async ({ page }) => {
     await fakeCalendarServer(page);
     await page.goto('/tasks');
-    await expect(page).toHaveURL(/\/calendar#tasks$/, { timeout: 15000 });
     const compact = page.getByTestId('tasks-compact');
-    await expect(compact).toBeVisible();
-    await expect(page.getByTestId('tasks-header')).toBeHidden();
+    await expect(compact).toBeVisible({ timeout: 15000 });
+    await expect(page).toHaveURL(/\/tasks$/);
+    await expect(page.getByTestId('tasks-header')).toBeVisible();
+    await expect(page.getByTestId('tasks-nav')).toHaveCount(0);
     await expect(compact.getByTestId('tasks-group-overdue')).toContainText('Renew passport');
     await expect(compact.getByTestId('tasks-group-today')).toContainText('Pay the venue invoice');
     await expect(compact.getByText('Standup')).toHaveCount(0);
     await expect(compact.getByTestId('tasks-view-today')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('a link to the old tab in Calendar opens the page, and Calendar has no such tab', async ({
+    page,
+  }) => {
+    await fakeCalendarServer(page);
+    await page.goto('/calendar#tasks');
+    await expect(page.getByTestId('tasks-compact')).toBeVisible({ timeout: 15000 });
+    await expect(page).toHaveURL(/\/tasks$/);
+    await page.goto('/calendar');
+    await expect(page.getByTestId('calendar-ready')).toBeVisible({ timeout: 15000 });
+    await expect(
+      page.locator('#calendar-root').getByRole('button', { name: 'Tasks', exact: true }),
+    ).toHaveCount(0);
   });
 
   test('adds a task at the bottom, edits it in a sheet and ticks it off', async ({ page }) => {
@@ -351,7 +366,7 @@ test.describe('on a phone or in a narrow window', () => {
     now.setHours(10, 0, 0, 0);
     await page.clock.setFixedTime(now);
     const server = await fakeCalendarServer(page, { now });
-    await page.goto('/calendar#tasks');
+    await page.goto('/tasks');
     const compact = page.getByTestId('tasks-compact');
     await expect(compact.getByTestId('tasks-group-today')).toBeVisible({ timeout: 15000 });
 
@@ -388,6 +403,9 @@ test.describe('on a phone or in a narrow window', () => {
       .poll(() => server.writes.filter((w) => w.method === 'PUT').pop().body.ical)
       .toContain('STATUS:COMPLETED');
     await expect.poll(gets, { timeout: 5000 }).toBeGreaterThan(before);
+    // Ticking a task off leaves the page where it is.
+    await expect(page).toHaveURL(/\/tasks$/);
+    await expect(compact).toBeVisible();
 
     await compact.getByTestId('tasks-view-done').click();
     await expect(row(page, 'Call Sam about the venue')).toBeVisible();

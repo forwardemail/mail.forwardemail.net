@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "พรุ่งนี้",
-        "daysAgo": "{count} วันที่แล้ว",
-        "inDays": "ใน {count} วัน"
-      },
-      "untitled": "งานที่ไม่มีชื่อ",
-      "empty": "ไม่มีงาน",
-      "emptyHint": "งาน (VTODO) จากปฏิทินของคุณจะปรากฏที่นี่",
-      "markIncomplete": "ทำเครื่องหมายงานว่ายังไม่เสร็จ",
-      "markComplete": "ทำเครื่องหมายงานว่าเสร็จแล้ว",
-      "sort": {
-        "due": "วันครบกำหนด",
-        "title": "ชื่อเรื่อง",
-        "created": "สร้างเมื่อ (ใหม่สุด)"
+        "tomorrow": "พรุ่งนี้"
       },
       "reminder": {
         "none": "ไม่มี",
         "min15": "15 นาที",
         "hour1": "1 ชั่วโมง",
         "day1": "1 วัน"
-      },
-      "sortLabel": "เรียงลำดับงาน",
-      "sortValue": "เรียงตาม: {label}",
-      "newTask": "งานใหม่"
+      }
     },
     "contacts": {
       "noContactsAccount": "บัญชีนี้ไม่มีรายชื่อติดต่อ",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "ข้อความรหัสผ่าน PGP",
         "defaultCalendarId": "ปฏิทินเริ่มต้นสำหรับคำเชิญ",
         "hideCompletedTodos": "ซ่อนงานที่ทำเสร็จแล้ว",
-        "tasksSort": "ลำดับการเรียงงาน",
         "startWeekOnSunday": "เริ่มสัปดาห์ในวันอาทิตย์",
         "notificationPreviewUnlocked": "เนื้อหาการแจ้งเตือนเมื่อปลดล็อก",
         "notificationPreviewLocked": "เนื้อหาการแจ้งเตือนเมื่อล็อก"

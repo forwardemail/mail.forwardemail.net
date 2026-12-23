@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Mañana",
-        "daysAgo": "Hace {count} días",
-        "inDays": "En {count} días"
-      },
-      "untitled": "Tarea sin título",
-      "empty": "No hay tareas",
-      "emptyHint": "Aquí aparecerán las tareas (VTODO) de tus calendarios.",
-      "markIncomplete": "Marcar la tarea como pendiente",
-      "markComplete": "Marcar la tarea como completada",
-      "sort": {
-        "due": "Fecha límite",
-        "title": "Título",
-        "created": "Creación (más recientes)"
+        "tomorrow": "Mañana"
       },
       "reminder": {
         "none": "Ninguno",
         "min15": "15 min",
         "hour1": "1 hora",
         "day1": "1 día"
-      },
-      "sortLabel": "Ordenar tareas",
-      "sortValue": "Orden: {label}",
-      "newTask": "Tarea nueva"
+      }
     },
     "contacts": {
       "noContactsAccount": "Esta cuenta no tiene contactos",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "Frases de contraseña PGP",
         "defaultCalendarId": "Calendario predeterminado para invitaciones",
         "hideCompletedTodos": "Ocultar tareas completadas",
-        "tasksSort": "Orden de las tareas",
         "startWeekOnSunday": "Empezar la semana en domingo",
         "notificationPreviewUnlocked": "Contenido de las notificaciones con el dispositivo desbloqueado",
         "notificationPreviewLocked": "Contenido de las notificaciones con el dispositivo bloqueado"

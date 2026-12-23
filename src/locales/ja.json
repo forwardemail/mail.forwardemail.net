@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "明日",
-        "daysAgo": "{count} 日前",
-        "inDays": "{count} 日後"
-      },
-      "untitled": "無題のタスク",
-      "empty": "タスクなし",
-      "emptyHint": "カレンダーのタスク（VTODO）がここに表示されます。",
-      "markIncomplete": "タスクを未完了にする",
-      "markComplete": "タスクを完了にする",
-      "sort": {
-        "due": "期限",
-        "title": "タイトル",
-        "created": "作成日（新しい順）"
+        "tomorrow": "明日"
       },
       "reminder": {
         "none": "なし",
         "min15": "15 分前",
         "hour1": "1 時間前",
         "day1": "1 日前"
-      },
-      "sortLabel": "タスクを並べ替え",
-      "sortValue": "並べ替え: {label}",
-      "newTask": "新しいタスク"
+      }
     },
     "contacts": {
       "noContactsAccount": "このアカウントには連絡先がありません",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "PGP パスフレーズ",
         "defaultCalendarId": "招待に使う標準カレンダー",
         "hideCompletedTodos": "完了した ToDo を非表示",
-        "tasksSort": "タスクの並べ替え順",
         "startWeekOnSunday": "週の始まりを日曜日にする",
         "notificationPreviewUnlocked": "ロック解除時の通知内容",
         "notificationPreviewLocked": "ロック時の通知内容"

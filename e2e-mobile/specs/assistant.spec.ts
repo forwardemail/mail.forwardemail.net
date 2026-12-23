@@ -92,7 +92,7 @@ describe.runIf(fullWebview)(`${platform} assistant`, () => {
   });
 
   it('stays clear of the Add field of the tasks list', async () => {
-    await app.go('/calendar#tasks');
+    await app.go('/tasks');
     await app.sees('.fe-tasks-add');
     const field = await app.browser.execute(() =>
       document

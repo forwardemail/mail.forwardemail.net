@@ -18,7 +18,6 @@ vi.mock('../../src/stores/mailboxActions', () => ({
 import AddToTaskPopover from '../../src/svelte/components/AddToTaskPopover.svelte';
 import ReaderTaskStrip from '../../src/svelte/components/ReaderTaskStrip.svelte';
 import Tasks from '../../src/svelte/Tasks.svelte';
-import TasksList from '../../src/svelte/components/TasksList.svelte';
 import TasksCompact from '../../src/svelte/components/tasks/TasksCompact.svelte';
 import { loadTasks, resetTasksStore, tasksState } from '../../src/stores/tasksStore';
 import { addDays, dayOf } from '../../src/utils/tasks/task-dates';
@@ -57,7 +56,7 @@ afterEach(async () => {
 const openSheet = async () => {
   shown = mount(TasksCompact, {
     target: document.body,
-    props: { active: true, navigate: () => {} },
+    props: { navigate: () => {} },
   });
   await settle();
   (document.querySelector('[data-testid="task-title"]') as HTMLElement).click();
@@ -147,31 +146,6 @@ describe('one task id in two lists', () => {
     await vi.waitFor(() =>
       expect(h.server!.updateEvent).toHaveBeenCalledWith('t1', 'home', expect.any(String)),
     );
-  });
-
-  it('shows both in the list of Calendar', async () => {
-    shown = mount(TasksList, {
-      target: document.body,
-      props: { tasks: get(tasksState).tasks as never },
-    });
-    await settle();
-    expect(document.body.textContent).toMatch(/In work[^]*In home/);
-  });
-
-  it('marks a task without a time as overdue only once its day is over', async () => {
-    const task = (id: string, day: string) => ({ id, title: id, end: `${day}T00:00:00` });
-    shown = mount(TasksList, {
-      target: document.body,
-      props: {
-        tasks: [
-          task('today', dayOf(new Date())),
-          task('yesterday', dayOf(addDays(new Date(), -1))),
-        ],
-      },
-    });
-    await settle();
-    const overdue = [...document.querySelectorAll('.text-destructive')];
-    expect(overdue.map((el) => el.textContent?.trim())).toEqual(['Yesterday']);
   });
 
   it('opens the one picked', async () => {

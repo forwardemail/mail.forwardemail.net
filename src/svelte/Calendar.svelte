@@ -43,7 +43,7 @@
     tzidParam,
     zoneOffsetMinutes,
   } from '../utils/ical-datetime';
-  import { parseCalendarHashTarget, consumedCalendarHash } from '../utils/calendar-hash';
+  import { parseCalendarHashTarget, CONSUMED_CALENDAR_HASH } from '../utils/calendar-hash';
   import { buildMonthAgendaContent } from '../utils/month-agenda-content';
   import { parseNaturalLanguage } from '../utils/calendar-nlp';
   import {
@@ -63,10 +63,8 @@
   import {
     effectiveTheme,
     hideCompletedTodos,
-    tasksSort,
     startWeekOnSunday,
     setSettingValue,
-    type TasksSortKey,
   } from '../stores/settingsStore';
   import { currentAccount } from '../stores/mailboxActions';
   import { attendeesOfIcal, mergeEditedIcal, withoutMethod } from '../utils/ical-merge';
@@ -96,11 +94,7 @@
   import * as Select from '$lib/components/ui/select';
   import * as Tooltip from '$lib/components/ui/tooltip';
   import { Separator } from '$lib/components/ui/separator';
-  import TasksList from './components/TasksList.svelte';
-  import TasksCompact from './components/tasks/TasksCompact.svelte';
   import { watchCalendarWrites } from '../stores/tasksStore';
-  import { DRAWER_MAX_WIDTH, getLayoutWidth } from '../utils/viewport-guard';
-  import { isTauriMobile } from '../utils/platform.js';
   import TimezoneCombobox from './components/TimezoneCombobox.svelte';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -230,11 +224,6 @@
   let scheduleView = $state('');
   let scheduleSelectedDay = $state(new Date());
   let scheduleRange = $state<{ start: Date; end: Date } | null>(null);
-  // Where the Tasks page does not fit (main.ts sends /tasks here), the tasks
-  // tab shows the same tasks in one column.
-  const compactTasks = $derived(
-    (void viewportWidth, isTauriMobile || getLayoutWidth() <= DRAWER_MAX_WIDTH),
-  );
   // On mobile, show all calendars; on desktop, use the user's selection
   const effectiveSelectedCalendarIds = $derived(
     isMobile
@@ -271,7 +260,7 @@
    * account's own CalDAV server (src/backends/calendar.ts). The Calendar tab
    * is only offered when there is one (capabilities.calendar).
    */
-  // A task changed here is changed in the tasks view too (tasksStore.ts).
+  // A task changed here is changed on the Tasks page too (tasksStore.ts).
   const calendarBackend = (): CalendarBackend => {
     const backend = calendarBackendFor(getAccountKey());
     if (!backend) throw new Error(i18n.t('ui.calendar.errors.noCalendarAccount'));
@@ -670,12 +659,11 @@
   const consumeCalendarHashTarget = () => {
     if (typeof window === 'undefined' || typeof history === 'undefined') return;
     if (!getCalendarHashTarget()) return;
-    const section = currentSection === 'tasks' ? 'tasks' : 'calendar';
     try {
       history.replaceState(
         history.state,
         '',
-        `${window.location.pathname}${window.location.search}${consumedCalendarHash(section)}`,
+        `${window.location.pathname}${window.location.search}${CONSUMED_CALENDAR_HASH}`,
       );
     } catch {
       // Best effort. A blocked replaceState only means the old behaviour.
@@ -739,22 +727,6 @@
 
   const applyCalendarHashSelection = () => {
     if (applyEventDraft()) return true;
-    // #tasks / #calendar deep-link to the corresponding tab. The Tasks
-    // and Calendar shortcut icons in Mailbox push these hashes; we
-    // listen on hashchange so in-page nav (calendar ↔ tasks) toggles
-    // the section without remount.
-    if (typeof window !== 'undefined') {
-      const hash = (window.location.hash || '').toLowerCase();
-      if (hash === '#tasks' || hash === '#section=tasks') {
-        currentSection = 'tasks';
-        return true;
-      }
-      if (hash === '' || hash === '#' || hash === '#calendar' || hash === '#section=calendar') {
-        currentSection = 'calendar';
-        // Fall through so #event= / #task= targets still get picked up
-        // when they're present alongside the section hash.
-      }
-    }
     const target = getCalendarHashTarget();
     if (!target?.id) return false;
     const match = findCalendarItemById(target.id);
@@ -2775,90 +2747,6 @@
       : events,
   );
 
-  let currentSection = $state<'calendar' | 'tasks'>('calendar');
-
-  const taskTitleOf = (t: Record<string, unknown>) =>
-    String(t.title || t.summary || t.name || '').toLowerCase();
-  const taskCreatedAt = (t: Record<string, unknown>) => {
-    const raw = (t.created || t.createdAt || t.dtstamp || t.start) as string | undefined;
-    const ms = raw ? new Date(raw).getTime() : 0;
-    return Number.isFinite(ms) ? ms : 0;
-  };
-  const taskDueMs = (t: Record<string, unknown>) => {
-    const raw = (t.end || t.start) as string | undefined;
-    const ms = raw ? new Date(raw).getTime() : NaN;
-    return Number.isFinite(ms) ? ms : 0;
-  };
-
-  // Recurring VTODOs come in pre-expanded (one row per occurrence in the
-  // recurrence window) because the calendar grid wants every instance.
-  // The tasks list should show one entry per series, with its date set to
-  // the nearest-upcoming occurrence — or the most recent past one when
-  // every occurrence is already due. Non-recurring tasks pass through.
-  const collapseRecurringTasks = (tasks: Record<string, unknown>[]) => {
-    const now = Date.now();
-    const picked = new Map<string, Record<string, unknown>>();
-    const passthrough: Record<string, unknown>[] = [];
-    const pickBetter = (cur: Record<string, unknown>, cand: Record<string, unknown>) => {
-      const cMs = taskDueMs(cur);
-      const nMs = taskDueMs(cand);
-      const cUp = cMs >= now;
-      const nUp = nMs >= now;
-      if (nUp && !cUp) return cand;
-      if (cUp && !nUp) return cur;
-      // both upcoming → keep the earlier; both past → keep the later
-      if (cUp ? nMs < cMs : nMs > cMs) return cand;
-      return cur;
-    };
-    for (const t of tasks) {
-      const masterId = t.recurrenceMasterId as string | undefined;
-      if (!masterId) {
-        passthrough.push(t);
-        continue;
-      }
-      const cur = picked.get(masterId);
-      picked.set(masterId, cur ? pickBetter(cur, t) : t);
-    }
-    return [...passthrough, ...picked.values()];
-  };
-
-  const tasksList = $derived.by(() => {
-    const list = events.filter((ev) => {
-      const task = ev as Record<string, unknown>;
-      if (!isTaskEvent(task)) return false;
-      if ($hideCompletedTodos && isCompletedTask(task)) return false;
-      return true;
-    });
-    const collapsed = collapseRecurringTasks(list as Record<string, unknown>[]);
-    const sortKey = $tasksSort;
-    return collapsed.slice().sort((a, b) => {
-      const ar = a as Record<string, unknown>;
-      const br = b as Record<string, unknown>;
-      const aDone = isCompletedTask(ar) ? 1 : 0;
-      const bDone = isCompletedTask(br) ? 1 : 0;
-      if (aDone !== bDone) return aDone - bDone;
-      if (sortKey === 'title') {
-        return taskTitleOf(ar).localeCompare(taskTitleOf(br));
-      }
-      if (sortKey === 'created') {
-        // Newest first
-        return taskCreatedAt(br) - taskCreatedAt(ar);
-      }
-      const aDue = (ar.end || ar.start) as string | undefined;
-      const bDue = (br.end || br.start) as string | undefined;
-      if (!aDue && !bDue) return 0;
-      if (!aDue) return 1;
-      if (!bDue) return -1;
-      return new Date(aDue).getTime() - new Date(bDue).getTime();
-    });
-  });
-
-  const TASK_SORT_OPTIONS: { value: TasksSortKey; label: string }[] = $derived([
-    { value: 'due', label: $t('ui.tasks.sort.due') },
-    { value: 'title', label: $t('ui.tasks.sort.title') },
-    { value: 'created', label: $t('ui.tasks.sort.created') },
-  ]);
-
   // Minutes before due. 0 = no reminder (no VALARM emitted).
   // Stored as VALARM TRIGGER;RELATED=END:-PT{N}M on the VTODO.
   const REMINDER_OPTIONS: { value: number; label: string }[] = $derived([
@@ -2867,21 +2755,6 @@
     { value: 60, label: $t('ui.tasks.reminder.hour1') },
     { value: 1440, label: $t('ui.tasks.reminder.day1') },
   ]);
-  const taskSortLabel = $derived(
-    TASK_SORT_OPTIONS.find((o) => o.value === $tasksSort)?.label || $t('ui.tasks.sort.due'),
-  );
-  const handleTaskSortChange = (value: string | undefined) => {
-    if (!value) return;
-    void setSettingValue('tasks_sort', value);
-  };
-
-  const resolveTaskColor = (task: Record<string, unknown>) => {
-    const calId = String(task.calendarId || task.calendar_id || '');
-    const idx = calendars.findIndex((c) => getCalendarId(c) === calId);
-    if (idx === -1) return calendarColorPalette[0];
-    return resolveCalendarColor(calendars[idx], idx);
-  };
-
   let lastEventSignature: string | null = null;
   let calendarCreated = false;
   // Refresh local task reminders whenever the events list changes.
@@ -3066,7 +2939,7 @@
     return { start, end };
   };
 
-  const openNewEvent = (dateInput: unknown, opts: { componentType?: 'VEVENT' | 'VTODO' } = {}) => {
+  const openNewEvent = (dateInput: unknown) => {
     const calendar = ensureEventCalendarSelected();
     if (!calendar) return;
 
@@ -3080,11 +2953,10 @@
     const [endDatePart, endTimePart] = formatDateTimeLocal(endDate).split('T');
     const startSplit = to12Hour(timePart);
     const endSplit = to12Hour(endTimePart);
-    const componentType = opts.componentType || 'VEVENT';
 
     newEvent = {
-      calendarId: cannotTake(calendar, componentType)
-        ? resolveActiveCalendarId(componentType)
+      calendarId: cannotTake(calendar, 'VEVENT')
+        ? resolveActiveCalendarId()
         : getCalendarId(calendar),
       title: '',
       date: datePart,
@@ -3100,9 +2972,9 @@
       timezone: getDefaultTimezone(),
       attendees: '',
       notify: 0,
-      componentType,
-      hasDate: componentType !== 'VTODO',
-      hasTime: componentType !== 'VTODO',
+      componentType: 'VEVENT',
+      hasDate: true,
+      hasTime: true,
       recurrence: { ...DEFAULT_RECURRENCE },
       _editingRawDescription: false,
     };
@@ -3114,15 +2986,9 @@
     modalDirty = false;
     lastDurationMinutes = 60;
     titleError = '';
-    announceModal(
-      componentType === 'VTODO'
-        ? i18n.t('ui.calendar.a11y.newTaskDialog')
-        : i18n.t('ui.calendar.a11y.newEventDialog'),
-    );
+    announceModal(i18n.t('ui.calendar.a11y.newEventDialog'));
     focusTitleInput();
   };
-
-  const openNewTask = (dateInput: unknown) => openNewEvent(dateInput, { componentType: 'VTODO' });
 
   const handleTitleBlur = () => {
     applyParsedTitle();
@@ -5104,14 +4970,13 @@
     };
     window.addEventListener('resize', handleResize);
 
-    // A change from the tasks view reloads only while Calendar is on screen:
-    // a hidden Calendar loads again when it is next shown.
+    // A change from the Tasks page reloads Calendar even while it is hidden:
+    // task reminders are scheduled from the events here.
     let tasksChangeTimer: ReturnType<typeof setTimeout> | null = null;
     const handleExternalChange = (event: Event) => {
       if (!hasMounted) return;
       const source = (event as CustomEvent<{ source?: string }>).detail?.source;
       if (source === 'tasks') {
-        if (!isActive) return;
         if (tasksChangeTimer) clearTimeout(tasksChangeTimer);
         tasksChangeTimer = setTimeout(() => {
           tasksChangeTimer = null;
@@ -5363,28 +5228,8 @@
       </Alert.Root>
     {/if}
 
-    <div class="flex items-center gap-1 border-b border-border px-4 pt-1 shrink-0">
-      <button
-        type="button"
-        class="px-3 py-2 text-sm font-medium border-b-2 transition-colors
-          {currentSection === 'calendar'
-          ? 'border-primary text-foreground'
-          : 'border-transparent text-muted-foreground hover:text-foreground'}"
-        onclick={() => (currentSection = 'calendar')}
-      >
-        {$t('nav.calendar')}
-      </button>
-      <button
-        type="button"
-        class="px-3 py-2 text-sm font-medium border-b-2 transition-colors
-          {currentSection === 'tasks'
-          ? 'border-primary text-foreground'
-          : 'border-transparent text-muted-foreground hover:text-foreground'}"
-        onclick={() => (currentSection = 'tasks')}
-      >
-        {$t('nav.tasks')}
-      </button>
-      {#if showViewChips && currentSection === 'calendar' && calendarInstance}
+    {#if showViewChips && calendarInstance}
+      <div class="flex items-center border-b border-border px-4 pt-1 shrink-0">
         <ChoiceChips
           name="calendar-view"
           label={$t('ui.calendar.views.label')}
@@ -5400,11 +5245,11 @@
             attrs: { 'data-testid': `calendar-view-${option.value}` },
           }))}
         />
-      {/if}
-    </div>
+      </div>
+    {/if}
 
     <div class="flex flex-1 min-h-0">
-      {#if showSidebar && currentSection === 'calendar'}
+      {#if showSidebar}
         <aside class="calendar-sidebar" data-testid="calendar-sidebar">
           <Button
             class="calendar-sidebar-new w-full gap-2"
@@ -5492,49 +5337,9 @@
       <div
         class="calendar-content fe-mobile-page-scroll fe-above-footer flex-1 flex flex-col p-4 min-h-0 min-w-0"
       >
-        {#if currentSection === 'tasks' && compactTasks}
-          <TasksCompact active={isActive} {navigate} {toasts} />
-        {:else if loading}
+        {#if loading}
           <div class="flex items-center justify-center h-64 text-muted-foreground">
             {$t('ui.calendar.loading')}
-          </div>
-        {:else if currentSection === 'tasks'}
-          <div class="flex items-center justify-between gap-2 pb-3 shrink-0">
-            <Select.Root
-              type="single"
-              value={$tasksSort}
-              onValueChange={(v) => handleTaskSortChange(v)}
-            >
-              <Select.Trigger class="h-8 w-[180px] text-xs" aria-label={$t('ui.tasks.sortLabel')}>
-                <span class="truncate">{$t('ui.tasks.sortValue', { label: taskSortLabel })}</span>
-              </Select.Trigger>
-              <Select.Content>
-                {#each TASK_SORT_OPTIONS as opt}
-                  <Select.Item value={opt.value}>{opt.label}</Select.Item>
-                {/each}
-              </Select.Content>
-            </Select.Root>
-            <Button
-              size="sm"
-              variant="outline"
-              onclick={() => openNewTask(new Date())}
-              disabled={!activeCalendar()}
-            >
-              <Plus class="h-4 w-4 mr-1" />
-              {$t('ui.tasks.newTask')}
-            </Button>
-          </div>
-          <div
-            class="fe-mobile-page-scroll fe-above-footer flex-1 overflow-y-auto"
-            data-testid="tasks-list"
-          >
-            <TasksList
-              tasks={tasksList as Record[]}
-              onSelect={(task) => openEditEvent(task)}
-              onToggleComplete={(task) => setTaskCompletion(task, !isCompletedTask(task))}
-              {resolveTaskColor}
-              isCompleted={(task) => isCompletedTask(task)}
-            />
           </div>
         {:else if calendarInstance}
           <div

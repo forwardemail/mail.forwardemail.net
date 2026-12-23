@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Morgen",
-        "daysAgo": "{count} dagen geleden",
-        "inDays": "Over {count} dagen"
-      },
-      "untitled": "Taak zonder titel",
-      "empty": "Geen taken",
-      "emptyHint": "Taken (VTODO) uit je agenda's verschijnen hier.",
-      "markIncomplete": "Taak markeren als niet voltooid",
-      "markComplete": "Taak markeren als voltooid",
-      "sort": {
-        "due": "Vervaldatum",
-        "title": "Titel",
-        "created": "Aangemaakt (nieuwste)"
+        "tomorrow": "Morgen"
       },
       "reminder": {
         "none": "Geen",
         "min15": "15 min",
         "hour1": "1 uur",
         "day1": "1 dag"
-      },
-      "sortLabel": "Taken sorteren",
-      "sortValue": "Sorteren: {label}",
-      "newTask": "Nieuwe taak"
+      }
     },
     "contacts": {
       "noContactsAccount": "Dit account heeft geen contacten",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "PGP-wachtwoordzinnen",
         "defaultCalendarId": "Standaardagenda voor uitnodigingen",
         "hideCompletedTodos": "Voltooide taken verbergen",
-        "tasksSort": "Sorteervolgorde van taken",
         "startWeekOnSunday": "Week beginnen op zondag",
         "notificationPreviewUnlocked": "Inhoud van meldingen bij ontgrendeld apparaat",
         "notificationPreviewLocked": "Inhoud van meldingen bij vergrendeld apparaat"

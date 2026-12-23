@@ -3,18 +3,19 @@
 The Tasks page (`/tasks`) and "Add to tasks" in the reader's message actions
 menu ("⋯").
 
-## Two views of the same tasks
+## Two layouts of the same page
 
-- **Wide screens (web and desktop):** the Tasks page, with views and lists at
-  the left, the tasks in the middle and the task picked at the right
-  (`src/svelte/Tasks.svelte`).
+- **Wide screens (web and desktop):** views and lists at the left, the tasks
+  in the middle and the task picked at the right (`src/svelte/Tasks.svelte`).
 - **Phones and narrow windows (the Android and iOS apps, mobile web, and any
-  window at or below the drawer breakpoint):** `/tasks` opens the tasks tab
-  in Calendar, which keeps Calendar's own page around it. The tab shows the
-  same tasks in one column (`components/tasks/TasksCompact.svelte`): the
-  views as chips along the top, a list picker, rows sized for a finger, and
-  the add field at the bottom. A task opens in a sheet from the bottom of the
-  screen. A desktop window narrowed with the page open moves to the tab.
+  window at or below the drawer breakpoint):** one column
+  (`components/tasks/TasksCompact.svelte`): the views as chips along the top,
+  a list picker, rows sized for a finger, and the add field at the bottom. A
+  task opens in a sheet from the bottom of the screen. A desktop window
+  narrowed with the page open changes to it.
+
+Calendar shows tasks on their days and edits them there, and has no list of
+them. It had a Tasks tab once; `/calendar#tasks` opens `/tasks`.
 
 Both use the same views (`src/utils/tasks/task-views.ts`) and the same editor
 (`components/tasks/TaskEditor.svelte`, as a pane or a sheet), which adds
@@ -29,7 +30,7 @@ read and written through the same calendar backend as Calendar
 (`src/backends/calendar.ts`): the Forward Email API, or the CalDAV server of an
 account on another provider. A list on the page is a calendar that takes tasks
 (one whose server does not say `has_vtodo: false`). Nothing is stored anywhere
-else, so the same tasks show in Calendar's tasks tab and in other CalDAV apps
+else, so the same tasks show in Calendar and in other CalDAV apps
 (Apple Reminders, Thunderbird, Tasks.org).
 
 What the page writes, and where:
@@ -99,10 +100,10 @@ Refresh is pressed, and when a calendar changes elsewhere (the
 `fe:calendar-event-changed` and `fe:calendar-changed` events from the
 WebSocket).
 
-The tasks view and Calendar keep each other current. A change saved in the
-tasks view sends `webmail:calendar-events-changed` with `source: 'tasks'`;
-Calendar reads its events again if it is on screen (it does when shown
-otherwise), which also schedules the task's reminder. Calendar's own writes go
+The Tasks page and Calendar keep each other current. A change saved on the
+page sends `webmail:calendar-events-changed` with `source: 'tasks'`; Calendar
+reads its events again, on screen or not, which also schedules the task's
+reminder. Calendar's own writes go
 through `watchCalendarWrites`, which marks the tasks copy stale, so the next
 look at the tasks reads the server again.
 
@@ -111,12 +112,7 @@ sealed while App Lock is on and removed with the account like Calendar's.
 
 ## Not yet
 
-- Reminders are scheduled by Calendar when it loads (`refreshTaskReminders`).
-  On a phone the tasks tab is in Calendar, so they are scheduled there; a
-  reminder set on the wide Tasks page goes off once Calendar has been opened.
 - No subtasks, and no editing of repeat rules (a repeating task says so).
 - The text is English only, as Contacts' is.
 - No swipe on a task row yet (the Next week button in the sheet does what a
   swipe to snooze would).
-- Calendar's tasks tab on a wide screen is the older list; the Section
-  switcher and the mailbox links go to the Tasks page there instead.

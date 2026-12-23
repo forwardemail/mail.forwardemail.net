@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Yarın",
-        "daysAgo": "{count} gün önce",
-        "inDays": "{count} gün sonra"
-      },
-      "untitled": "Adsız görev",
-      "empty": "Görev yok",
-      "emptyHint": "Takvimlerinizdeki görevler (VTODO) burada görünür.",
-      "markIncomplete": "Görevi tamamlanmadı olarak işaretle",
-      "markComplete": "Görevi tamamlandı olarak işaretle",
-      "sort": {
-        "due": "Bitiş tarihi",
-        "title": "Başlık",
-        "created": "Oluşturulma (en yeni)"
+        "tomorrow": "Yarın"
       },
       "reminder": {
         "none": "Yok",
         "min15": "15 dk",
         "hour1": "1 saat",
         "day1": "1 gün"
-      },
-      "sortLabel": "Görevleri sırala",
-      "sortValue": "Sıralama: {label}",
-      "newTask": "Yeni Görev"
+      }
     },
     "contacts": {
       "noContactsAccount": "Bu hesabın kişisi yok",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "PGP Parola İfadeleri",
         "defaultCalendarId": "Davetler için Varsayılan Takvim",
         "hideCompletedTodos": "Tamamlanan Yapılacakları Gizle",
-        "tasksSort": "Görev Sıralama Düzeni",
         "startWeekOnSunday": "Haftayı Pazar Günü Başlat",
         "notificationPreviewUnlocked": "Kilit açıkken bildirim içeriği",
         "notificationPreviewLocked": "Kilitliyken bildirim içeriği"

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseCalendarHashTarget, consumedCalendarHash } from '../../src/utils/calendar-hash';
+import { parseCalendarHashTarget, CONSUMED_CALENDAR_HASH } from '../../src/utils/calendar-hash';
 
 describe('parseCalendarHashTarget', () => {
   it('reads event and task targets', () => {
@@ -18,13 +18,6 @@ describe('parseCalendarHashTarget', () => {
   });
 });
 
-describe('consumedCalendarHash', () => {
-  it('replaces the target with the section hash so the view does not flip', () => {
-    expect(consumedCalendarHash('calendar')).toBe('#calendar');
-    expect(consumedCalendarHash('tasks')).toBe('#tasks');
-  });
-  it('yields a hash the parser no longer treats as a target', () => {
-    expect(parseCalendarHashTarget(consumedCalendarHash('calendar'))).toBeNull();
-    expect(parseCalendarHashTarget(consumedCalendarHash('tasks'))).toBeNull();
-  });
+it('the hash left behind names nothing to open again', () => {
+  expect(parseCalendarHashTarget(CONSUMED_CALENDAR_HASH)).toBeNull();
 });

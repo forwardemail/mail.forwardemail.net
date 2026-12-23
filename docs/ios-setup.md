@@ -84,6 +84,36 @@ Pass through extra flags when you need a different target:
 pnpm tauri:ios:build --target x86_64-sim
 ```
 
+### Install a test build on your iPhone over USB
+
+By hand, from a Mac signed in to the team in Xcode (Settings → Accounts), with an iPhone that has
+Developer Mode on (Settings → Privacy & Security) and is registered with the team:
+
+```bash
+bash scripts/configure-ios-project.sh
+pnpm tauri ios build --debug --target aarch64 --export-method debugging
+xcrun devicectl list devices
+xcrun devicectl device install app --device "<name or identifier>" src-tauri/gen/apple/build/arm64/*.ipa
+```
+
+- Not through `pnpm tauri:ios:build`: for a device it sets up manual signing for a release, which
+  refuses the development profile Xcode manages. If it was run before, delete `src-tauri/gen/apple`
+  and run `pnpm tauri ios init` first.
+- "Multiple commands produce ... libapp.a": a library from an earlier simulator build is in the way.
+  Delete the `libapp.a` files under `src-tauri/gen/apple/Externals` and run both build commands again.
+- The build has the app's own bundle ID, so it takes the place of the TestFlight or App Store copy.
+- A freshly generated project has no push entitlement, so push notifications do not register.
+
+For an Android phone with USB debugging on:
+
+```bash
+pnpm tauri:android:build:debug --target aarch64
+adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+```
+
+It is signed with the debug key, so a Play or release copy has to be uninstalled first, which erases
+the app's data on that phone.
+
 ### Run on a physical device with a free Apple ID
 
 1. Open the generated workspace: `open src-tauri/gen/apple/forwardemail_mail.xcworkspace`

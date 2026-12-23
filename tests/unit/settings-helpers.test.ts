@@ -7,7 +7,6 @@ import {
   labelsArrayToMap,
   extractSettingsFromAccount,
   buildAccountUpdatePayload,
-  normalizeTasksSort,
   parseOverrideValue,
   buildRemoteSettingChange,
 } from '../../src/stores/settings-helpers';
@@ -262,25 +261,6 @@ describe('buildAccountUpdatePayload', () => {
     expect(buildAccountUpdatePayload({})).toEqual({});
     // a mail object with no defined keys produces no settings
     expect(buildAccountUpdatePayload({ mail: {} })).toEqual({});
-  });
-});
-
-describe('normalizeTasksSort', () => {
-  it('accepts the valid keys', () => {
-    expect(normalizeTasksSort('due')).toBe('due');
-    expect(normalizeTasksSort('title')).toBe('title');
-    expect(normalizeTasksSort('created')).toBe('created');
-  });
-
-  it('is case-insensitive', () => {
-    expect(normalizeTasksSort('TITLE')).toBe('title');
-  });
-
-  it('defaults to "due" for anything unrecognized or empty', () => {
-    expect(normalizeTasksSort('whatever')).toBe('due');
-    expect(normalizeTasksSort('')).toBe('due');
-    expect(normalizeTasksSort(null)).toBe('due');
-    expect(normalizeTasksSort(undefined)).toBe('due');
   });
 });
 

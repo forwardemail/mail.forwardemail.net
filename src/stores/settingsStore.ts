@@ -35,19 +35,13 @@ import {
   canonicalizeLabels,
   extractSettingsFromAccount,
   buildAccountUpdatePayload,
-  normalizeTasksSort,
   parseOverrideValue,
   buildRemoteSettingChange,
 } from './settings-helpers';
-import type {
-  RemoteSettings,
-  SettingsChanges,
-  AccountResponse,
-  TasksSortKey,
-} from './settings-helpers';
+import type { RemoteSettings, SettingsChanges, AccountResponse } from './settings-helpers';
 // Re-export the public setting types that moved into settings-helpers so
-// existing importers (e.g. Calendar.svelte's TasksSortKey) keep working.
-export type { RemoteSettings, TasksSortKey } from './settings-helpers';
+// existing importers keep working.
+export type { RemoteSettings } from './settings-helpers';
 
 // Surface a toast via the existing fe:mail-service-toast bridge wired
 // in main.ts. Used by label sync paths so failures aren't silently
@@ -220,10 +214,6 @@ export const attachmentReminder: Readable<boolean> = derived(
 export const hideCompletedTodos: Readable<boolean> = derived(
   [remoteSettings, localSettingsVersion],
   ([$remote]) => Boolean(getEffectiveSettingValue('hide_completed_todos', { remote: $remote })),
-);
-export const tasksSort: Readable<TasksSortKey> = derived(
-  [remoteSettings, localSettingsVersion],
-  ([$remote]) => normalizeTasksSort(getEffectiveSettingValue('tasks_sort', { remote: $remote })),
 );
 export const startWeekOnSunday: Readable<boolean> = derived(
   [remoteSettings, localSettingsVersion],

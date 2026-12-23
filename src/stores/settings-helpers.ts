@@ -68,8 +68,6 @@ export interface SettingsChanges {
   [key: string]: unknown;
 }
 
-export type TasksSortKey = 'due' | 'title' | 'created';
-
 // Default remote settings (API-backed, account-scoped)
 export const DEFAULT_REMOTE_SETTINGS: RemoteSettings = {
   mail: {
@@ -84,8 +82,6 @@ export const DEFAULT_REMOTE_SETTINGS: RemoteSettings = {
     defaults: {},
   },
 };
-
-const VALID_TASKS_SORT: TasksSortKey[] = ['due', 'title', 'created'];
 
 /**
  * Map an API/HTTP error from a label mutation into a user-facing message,
@@ -255,15 +251,6 @@ export function buildAccountUpdatePayload(changes: SettingsChanges = {}): {
   }
 
   return Object.keys(payload.settings).length ? payload : {};
-}
-
-/**
- * Coerce an arbitrary stored value into a valid tasks-sort key, defaulting to
- * 'due' for anything unrecognized.
- */
-export function normalizeTasksSort(raw: unknown): TasksSortKey {
-  const value = String(raw || '').toLowerCase() as TasksSortKey;
-  return VALID_TASKS_SORT.includes(value) ? value : 'due';
 }
 
 /**

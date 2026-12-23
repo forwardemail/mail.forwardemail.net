@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Besok",
-        "daysAgo": "{count} hari lalu",
-        "inDays": "Dalam {count} hari"
-      },
-      "untitled": "Tugas tanpa judul",
-      "empty": "Tidak ada tugas",
-      "emptyHint": "Tugas (VTODO) dari kalender Anda akan muncul di sini.",
-      "markIncomplete": "Tandai tugas belum selesai",
-      "markComplete": "Tandai tugas selesai",
-      "sort": {
-        "due": "Tenggat",
-        "title": "Judul",
-        "created": "Dibuat (terbaru)"
+        "tomorrow": "Besok"
       },
       "reminder": {
         "none": "Tidak ada",
         "min15": "15 menit",
         "hour1": "1 jam",
         "day1": "1 hari"
-      },
-      "sortLabel": "Urutkan tugas",
-      "sortValue": "Urutan: {label}",
-      "newTask": "Tugas Baru"
+      }
     },
     "contacts": {
       "noContactsAccount": "Akun ini tidak memiliki kontak",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "Frasa Sandi PGP",
         "defaultCalendarId": "Kalender Default untuk Undangan",
         "hideCompletedTodos": "Sembunyikan Tugas Selesai",
-        "tasksSort": "Urutan Pengurutan Tugas",
         "startWeekOnSunday": "Mulai Pekan pada Hari Minggu",
         "notificationPreviewUnlocked": "Isi notifikasi saat tidak terkunci",
         "notificationPreviewLocked": "Isi notifikasi saat terkunci"

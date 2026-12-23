@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Jutro",
-        "daysAgo": "{count} dni temu",
-        "inDays": "Za {count} dni"
-      },
-      "untitled": "Zadanie bez tytułu",
-      "empty": "Brak zadań",
-      "emptyHint": "Tutaj pojawią się zadania (VTODO) z Twoich kalendarzy.",
-      "markIncomplete": "Oznacz zadanie jako nieukończone",
-      "markComplete": "Oznacz zadanie jako ukończone",
-      "sort": {
-        "due": "Termin",
-        "title": "Tytuł",
-        "created": "Utworzone (najnowsze)"
+        "tomorrow": "Jutro"
       },
       "reminder": {
         "none": "Brak",
         "min15": "15 min",
         "hour1": "1 godzina",
         "day1": "1 dzień"
-      },
-      "sortLabel": "Sortuj zadania",
-      "sortValue": "Sortowanie: {label}",
-      "newTask": "Nowe zadanie"
+      }
     },
     "contacts": {
       "noContactsAccount": "To konto nie ma kontaktów",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "Hasła kluczy PGP",
         "defaultCalendarId": "Domyślny kalendarz dla zaproszeń",
         "hideCompletedTodos": "Ukryj ukończone zadania",
-        "tasksSort": "Kolejność sortowania zadań",
         "startWeekOnSunday": "Zaczynaj tydzień od niedzieli",
         "notificationPreviewUnlocked": "Zawartość powiadomień po odblokowaniu",
         "notificationPreviewLocked": "Zawartość powiadomień przy zablokowanym ekranie"

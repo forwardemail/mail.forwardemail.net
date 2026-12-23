@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Domani",
-        "daysAgo": "{count} giorni fa",
-        "inDays": "Tra {count} giorni"
-      },
-      "untitled": "Attività senza titolo",
-      "empty": "Nessuna attività",
-      "emptyHint": "Qui compariranno le attività (VTODO) dei tuoi calendari.",
-      "markIncomplete": "Segna l'attività come da completare",
-      "markComplete": "Segna l'attività come completata",
-      "sort": {
-        "due": "Scadenza",
-        "title": "Titolo",
-        "created": "Creazione (più recenti)"
+        "tomorrow": "Domani"
       },
       "reminder": {
         "none": "Nessuno",
         "min15": "15 min",
         "hour1": "1 ora",
         "day1": "1 giorno"
-      },
-      "sortLabel": "Ordina attività",
-      "sortValue": "Ordine: {label}",
-      "newTask": "Nuova attività"
+      }
     },
     "contacts": {
       "noContactsAccount": "Questo account non ha contatti",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "Passphrase PGP",
         "defaultCalendarId": "Calendario predefinito per gli inviti",
         "hideCompletedTodos": "Nascondi attività completate",
-        "tasksSort": "Ordinamento delle attività",
         "startWeekOnSunday": "Inizia la settimana di domenica",
         "notificationPreviewUnlocked": "Contenuto delle notifiche a dispositivo sbloccato",
         "notificationPreviewLocked": "Contenuto delle notifiche a dispositivo bloccato"

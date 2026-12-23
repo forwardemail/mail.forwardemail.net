@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * The tasks tab in Calendar on a phone, and in a window too narrow for the
-   * Tasks page: one column of the same tasks, the views as chips along the
-   * top, the add field at the bottom where the thumb is, and a task opened
+   * The Tasks page on a phone, and in a window too narrow for its three
+   * columns: one column of the same tasks, the views as chips along the top,
+   the add field at the bottom where the thumb is, and a task opened
    * in a sheet from the bottom of the screen.
    */
   import { onDestroy } from 'svelte';
@@ -11,10 +11,8 @@
   import {
     createTask,
     defaultListId,
-    hydrateTasks,
     loadTasks,
     setTaskDone,
-    setTasksPageActive,
     tasksState,
   } from '../../../stores/tasksStore';
   import { bucketOf, dayOf, dueLabel, parseQuickTask } from '../../../utils/tasks/task-dates';
@@ -38,13 +36,11 @@
   }
 
   interface Props {
-    /** True while the tab is on screen. */
-    active: boolean;
     navigate: (path: string) => void;
     toasts?: ToastApi | null;
   }
 
-  let { active, navigate, toasts = null }: Props = $props();
+  let { navigate, toasts = null }: Props = $props();
 
   let view = $state<SmartView>('today');
   let listFilter = $state('');
@@ -56,19 +52,7 @@
     const next = new Date();
     if (dayOf(next) !== dayOf(now) || next.getMinutes() !== now.getMinutes()) now = next;
   }, 30_000);
-  onDestroy(() => {
-    clearInterval(clock);
-    setTasksPageActive(false, 'calendar');
-  });
-
-  $effect(() => {
-    const account = $currentAccount;
-    if (!active || !account) {
-      setTasksPageActive(false, 'calendar');
-      return;
-    }
-    void hydrateTasks(account).then(() => setTasksPageActive(true, 'calendar'));
-  });
+  onDestroy(() => clearInterval(clock));
 
   // The account changed: what was open belongs to the other one.
   let lastAccount = '';

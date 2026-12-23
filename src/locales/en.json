@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Tomorrow",
-        "daysAgo": "{count} days ago",
-        "inDays": "In {count} days"
-      },
-      "untitled": "Untitled task",
-      "empty": "No tasks",
-      "emptyHint": "Tasks (VTODO) from your calendars will appear here.",
-      "markIncomplete": "Mark task incomplete",
-      "markComplete": "Mark task complete",
-      "sort": {
-        "due": "Due date",
-        "title": "Title",
-        "created": "Created (newest)"
+        "tomorrow": "Tomorrow"
       },
       "reminder": {
         "none": "None",
         "min15": "15 min",
         "hour1": "1 hour",
         "day1": "1 day"
-      },
-      "sortLabel": "Sort tasks",
-      "sortValue": "Sort: {label}",
-      "newTask": "New Task"
+      }
     },
     "contacts": {
       "noContactsAccount": "This account has no contacts",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "PGP Passphrases",
         "defaultCalendarId": "Default Calendar for Invites",
         "hideCompletedTodos": "Hide Completed Todos",
-        "tasksSort": "Tasks Sort Order",
         "startWeekOnSunday": "Start Week on Sunday",
         "notificationPreviewUnlocked": "Notification content when unlocked",
         "notificationPreviewLocked": "Notification content when locked"

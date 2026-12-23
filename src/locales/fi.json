@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Huomenna",
-        "daysAgo": "{count} päivää sitten",
-        "inDays": "{count} päivän kuluttua"
-      },
-      "untitled": "Nimetön tehtävä",
-      "empty": "Ei tehtäviä",
-      "emptyHint": "Kalentereidesi tehtävät (VTODO) näkyvät täällä.",
-      "markIncomplete": "Merkitse tehtävä keskeneräiseksi",
-      "markComplete": "Merkitse tehtävä valmiiksi",
-      "sort": {
-        "due": "Eräpäivä",
-        "title": "Otsikko",
-        "created": "Luotu (uusin)"
+        "tomorrow": "Huomenna"
       },
       "reminder": {
         "none": "Ei mitään",
         "min15": "15 min",
         "hour1": "1 tunti",
         "day1": "1 päivä"
-      },
-      "sortLabel": "Lajittele tehtävät",
-      "sortValue": "Lajittelu: {label}",
-      "newTask": "Uusi tehtävä"
+      }
     },
     "contacts": {
       "noContactsAccount": "Tällä tilillä ei ole yhteystietoja",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "PGP-salalauseet",
         "defaultCalendarId": "Kutsujen oletuskalenteri",
         "hideCompletedTodos": "Piilota suoritetut tehtävät",
-        "tasksSort": "Tehtävien lajittelujärjestys",
         "startWeekOnSunday": "Aloita viikko sunnuntaina",
         "notificationPreviewUnlocked": "Ilmoituksen sisältö, kun lukitus on avattu",
         "notificationPreviewLocked": "Ilmoituksen sisältö, kun lukittu"

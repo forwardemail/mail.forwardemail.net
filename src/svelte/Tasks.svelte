@@ -5,9 +5,8 @@
    * was made from one click away.
    *
    * Lists are the account's calendars that take tasks, so the same tasks
-   * show in Calendar's tasks tab and in other CalDAV apps. Narrow screens
-   * get a simpler view of the same tasks in that tab (main.ts sends /tasks
-   * there; components/tasks/TasksCompact.svelte).
+   * show on the days of the Calendar and in other CalDAV apps. A phone or a
+   * narrow window gets one column (components/tasks/TasksCompact.svelte).
    */
   import { onDestroy, tick } from 'svelte';
   import { titlebarOverlay } from '../utils/titlebar';
@@ -33,6 +32,9 @@
     type TaskView,
   } from '../utils/tasks/task-views';
   import TaskEditor from './components/tasks/TaskEditor.svelte';
+  import TasksCompact from './components/tasks/TasksCompact.svelte';
+  import { isTauriMobile } from '../utils/platform.js';
+  import { DRAWER_MAX_WIDTH, getLayoutWidth, onLayoutWidthChange } from '../utils/viewport-guard';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
@@ -81,7 +83,16 @@
     const next = new Date();
     if (dayOf(next) !== dayOf(now) || next.getMinutes() !== now.getMinutes()) now = next;
   }, 30_000);
-  onDestroy(() => clearInterval(clock));
+
+  const fitsColumns = () => !isTauriMobile && getLayoutWidth() > DRAWER_MAX_WIDTH;
+  let compact = $state(!fitsColumns());
+  const measure = () => (compact = !fitsColumns());
+  const stopLayoutWidth = onLayoutWidthChange(measure);
+
+  onDestroy(() => {
+    clearInterval(clock);
+    stopLayoutWidth();
+  });
 
   const lists = $derived($tasksState.lists);
   const listById = $derived(new Map(lists.map((list) => [list.id, list])));
@@ -217,7 +228,7 @@
 
   async function onKey(event: KeyboardEvent) {
     const root = document.querySelector('#tasks-root') as HTMLElement | null;
-    if (!root || root.style.display === 'none') return;
+    if (compact || !root || root.style.display === 'none') return;
     // (a dialog that Escape closes takes the key)
     if (event.defaultPrevented) return;
     if (event.key === 'Escape' && selectedKey && !isTyping(event.target)) {
@@ -242,7 +253,7 @@
   const accountLabel = $derived($currentAccount);
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onresize={measure} />
 
 <div class="fe-tasks flex h-full flex-col" style="min-height: 0; overflow: hidden;">
   <div
@@ -267,18 +278,20 @@
       </div>
     </div>
     <div class="flex items-center gap-2">
-      <div class="relative">
-        <Search
-          class="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          class="h-8 w-56 pl-8"
-          placeholder={$t('ui.tasksPage.searchTasks')}
-          aria-label={$t('ui.tasksPage.searchTasks')}
-          data-testid="tasks-search"
-          bind:value={query}
-        />
-      </div>
+      {#if !compact}
+        <div class="relative">
+          <Search
+            class="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            class="h-8 w-56 pl-8"
+            placeholder={$t('ui.tasksPage.searchTasks')}
+            aria-label={$t('ui.tasksPage.searchTasks')}
+            data-testid="tasks-search"
+            bind:value={query}
+          />
+        </div>
+      {/if}
       <Button
         variant="ghost"
         size="icon"
@@ -291,274 +304,289 @@
     </div>
   </div>
 
-  <div class="flex min-h-0 flex-1">
-    <!-- Views and lists -->
-    <nav
-      class="flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border p-2"
-      aria-label={$t('ui.tasksPage.taskLists')}
-      data-testid="tasks-nav"
-    >
-      {#each SMART_VIEWS as smart (smart.id)}
-        {@const Icon = ICONS[smart.id]}
-        <button
-          type="button"
-          class="fe-tasks-nav-item"
-          aria-current={view === smart.id ? 'page' : undefined}
-          data-testid="tasks-view-{smart.id}"
-          onclick={() => (view = smart.id)}
-        >
-          <Icon class="h-4 w-4 shrink-0" />
-          <span class="flex-1 truncate">{$t(`ui.tasksPage.views.${smart.id}`)}</span>
-          {#if counts[smart.id]}
-            <span class="text-xs text-muted-foreground">{counts[smart.id]}</span>
-          {/if}
-        </button>
-      {/each}
-
-      <div class="mt-4 px-2 pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        {$t('ui.tasksPage.lists')}
-      </div>
-      {#each lists as list (list.id)}
-        <button
-          type="button"
-          class="fe-tasks-nav-item"
-          aria-current={view === `list:${list.id}` ? 'page' : undefined}
-          data-testid="tasks-list-{list.id}"
-          onclick={() => (view = `list:${list.id}`)}
-        >
-          <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background: {list.color}"></span>
-          <span class="flex-1 truncate">{list.name}</span>
-          {#if counts[list.id]}
-            <span class="text-xs text-muted-foreground">{counts[list.id]}</span>
-          {/if}
-        </button>
-      {/each}
-      {#if addingList}
-        <form class="px-1 pt-1" onsubmit={addList}>
-          <!-- svelte-ignore a11y_autofocus -->
-          <Input
-            class="h-8"
-            placeholder={$t('ui.tasksPage.listName')}
-            aria-label={$t('ui.tasksPage.newListName')}
-            data-testid="tasks-new-list-name"
-            autofocus
-            bind:value={newListName}
-            onblur={() => {
-              if (!newListName.trim()) addingList = false;
-            }}
-            onkeydown={(event: KeyboardEvent) => {
-              if (event.key === 'Escape') addingList = false;
-            }}
-          />
-        </form>
-      {:else}
-        <button
-          type="button"
-          class="fe-tasks-nav-item text-muted-foreground"
-          data-testid="tasks-new-list"
-          onclick={() => (addingList = true)}
-        >
-          <Plus class="h-4 w-4" />
-          <span>{$t('ui.tasksPage.newList')}</span>
-        </button>
-      {/if}
-    </nav>
-
-    <!-- The tasks -->
-    <section class="flex min-w-0 flex-1 flex-col" aria-label={viewTitle}>
-      <div class="shrink-0 px-6 pb-2 pt-5">
-        <h2 class="text-xl font-semibold" data-testid="tasks-view-title">{viewTitle}</h2>
-        {#if view === 'today'}
-          <p class="text-sm text-muted-foreground">
-            {now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
-          </p>
-        {/if}
-      </div>
-
-      {#if view !== 'done'}
-        <form class="shrink-0 px-6 pb-3" onsubmit={addQuick}>
-          <div
-            class="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 focus-within:ring-2 focus-within:ring-ring"
+  {#if compact}
+    <div class="fe-mobile-page-scroll fe-above-footer flex min-h-0 min-w-0 flex-1 flex-col p-4">
+      <TasksCompact {navigate} {toasts} />
+    </div>
+  {:else}
+    <div class="flex min-h-0 flex-1">
+      <!-- Views and lists -->
+      <nav
+        class="flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border p-2"
+        aria-label={$t('ui.tasksPage.taskLists')}
+        data-testid="tasks-nav"
+      >
+        {#each SMART_VIEWS as smart (smart.id)}
+          {@const Icon = ICONS[smart.id]}
+          <button
+            type="button"
+            class="fe-tasks-nav-item"
+            aria-current={view === smart.id ? 'page' : undefined}
+            data-testid="tasks-view-{smart.id}"
+            onclick={() => (view = smart.id)}
           >
-            <Plus class="h-4 w-4 shrink-0 text-muted-foreground" />
-            <input
-              bind:this={quickInput}
-              bind:value={quick}
-              class="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-              placeholder={$t('ui.tasksPage.quickAddPlaceholder')}
-              aria-label={$t('ui.tasksPage.addATask')}
-              data-testid="tasks-quick-add"
-              disabled={!writableLists.length}
+            <Icon class="h-4 w-4 shrink-0" />
+            <span class="flex-1 truncate">{$t(`ui.tasksPage.views.${smart.id}`)}</span>
+            {#if counts[smart.id]}
+              <span class="text-xs text-muted-foreground">{counts[smart.id]}</span>
+            {/if}
+          </button>
+        {/each}
+
+        <div
+          class="mt-4 px-2 pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground"
+        >
+          {$t('ui.tasksPage.lists')}
+        </div>
+        {#each lists as list (list.id)}
+          <button
+            type="button"
+            class="fe-tasks-nav-item"
+            aria-current={view === `list:${list.id}` ? 'page' : undefined}
+            data-testid="tasks-list-{list.id}"
+            onclick={() => (view = `list:${list.id}`)}
+          >
+            <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background: {list.color}"></span>
+            <span class="flex-1 truncate">{list.name}</span>
+            {#if counts[list.id]}
+              <span class="text-xs text-muted-foreground">{counts[list.id]}</span>
+            {/if}
+          </button>
+        {/each}
+        {#if addingList}
+          <form class="px-1 pt-1" onsubmit={addList}>
+            <!-- svelte-ignore a11y_autofocus -->
+            <Input
+              class="h-8"
+              placeholder={$t('ui.tasksPage.listName')}
+              aria-label={$t('ui.tasksPage.newListName')}
+              data-testid="tasks-new-list-name"
+              autofocus
+              bind:value={newListName}
+              onblur={() => {
+                if (!newListName.trim()) addingList = false;
+              }}
+              onkeydown={(event: KeyboardEvent) => {
+                if (event.key === 'Escape') addingList = false;
+              }}
             />
-            {#each parsed.understood as chip (chip.kind)}
-              <span
-                class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-                data-testid="tasks-quick-chip"
-              >
-                {chip.kind === 'list' &&
-                !writableLists.some((l) => l.name.toLowerCase() === chip.text.toLowerCase())
-                  ? `#${chip.text}?`
-                  : chipText(chip)}
-              </span>
-            {/each}
-          </div>
-          {#if quick.trim() && writableLists.length > 1}
-            <p class="mt-1 text-xs text-muted-foreground">
-              {$t('ui.tasksPage.addsTo', {
-                list: listById.get(targetListId)?.name || $t('ui.tasksPage.title'),
+          </form>
+        {:else}
+          <button
+            type="button"
+            class="fe-tasks-nav-item text-muted-foreground"
+            data-testid="tasks-new-list"
+            onclick={() => (addingList = true)}
+          >
+            <Plus class="h-4 w-4" />
+            <span>{$t('ui.tasksPage.newList')}</span>
+          </button>
+        {/if}
+      </nav>
+
+      <!-- The tasks -->
+      <section class="flex min-w-0 flex-1 flex-col" aria-label={viewTitle}>
+        <div class="shrink-0 px-6 pb-2 pt-5">
+          <h2 class="text-xl font-semibold" data-testid="tasks-view-title">{viewTitle}</h2>
+          {#if view === 'today'}
+            <p class="text-sm text-muted-foreground">
+              {now.toLocaleDateString(undefined, {
+                weekday: 'long',
+                month: 'long',
+                day: 'numeric',
               })}
             </p>
           {/if}
-        </form>
-      {/if}
+        </div>
 
-      <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-testid="tasks-list">
-        {#if $tasksState.status === 'error' && !$tasksState.tasks.length}
-          <div
-            class="px-2 py-10 text-center text-sm text-muted-foreground"
-            data-testid="tasks-error"
-          >
-            <p>{$tasksState.error}</p>
-            <Button
-              class="mt-3"
-              variant="outline"
-              size="sm"
-              onclick={() => void loadTasks({ force: true })}
+        {#if view !== 'done'}
+          <form class="shrink-0 px-6 pb-3" onsubmit={addQuick}>
+            <div
+              class="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 focus-within:ring-2 focus-within:ring-ring"
             >
-              {$t('common.tryAgain')}
-            </Button>
-          </div>
-        {:else if $tasksState.status === 'loading' && !$tasksState.tasks.length}
-          <p class="px-2 py-10 text-center text-sm text-muted-foreground">
-            {$t('ui.tasksPage.loading')}
-          </p>
-        {:else if !groups.length}
-          <div
-            class="px-2 py-16 text-center text-sm text-muted-foreground"
-            data-testid="tasks-empty"
-          >
-            {emptyText(view, query)}
-            {#if view === 'today' && !query.trim()}
-              {$t('ui.tasksPage.todayHint')}
-            {/if}
-          </div>
-        {:else}
-          {#each groups as group (group.key)}
-            <div class="mt-3" data-testid="tasks-group-{group.key}">
-              <h3
-                class="px-2 pb-1 text-xs font-semibold uppercase tracking-wide {group.key ===
-                'overdue'
-                  ? 'text-destructive'
-                  : 'text-muted-foreground'}"
-              >
-                {$t(`ui.tasksPage.groups.${group.key}`)}
-                <span class="font-normal">{group.tasks.length}</span>
-              </h3>
-              <ul class="flex flex-col">
-                {#each group.tasks as task (taskKey(task))}
-                  {@const list = listById.get(task.calendarId)}
-                  <li
-                    class="fe-task-row group"
-                    class:is-selected={taskKey(task) === selectedKey}
-                    class:is-done={task.done}
-                    data-testid="task-row"
-                    data-task-id={task.id}
-                  >
-                    <button
-                      type="button"
-                      class="fe-task-check"
-                      role="checkbox"
-                      aria-checked={task.done}
-                      aria-label={$t(
-                        task.done ? 'ui.tasksPage.reopenTask' : 'ui.tasksPage.completeTask',
-                        {
-                          title: task.title,
-                        },
-                      )}
-                      data-testid="task-check"
-                      disabled={list?.readOnly}
-                      onclick={() => void toggle(task)}
-                    >
-                      {#if task.done}<CheckCircle class="h-4 w-4" />{/if}
-                    </button>
-                    <button
-                      type="button"
-                      class="flex min-w-0 flex-1 flex-col items-start text-left"
-                      onclick={() => (selectedKey = taskKey(task))}
-                    >
-                      <span class="w-full truncate text-sm" data-testid="task-title">
-                        {task.title}
-                      </span>
-                      <span
-                        class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground"
-                      >
-                        {#if task.due}
-                          <span
-                            class:text-destructive={!task.done && bucketOf(task, now) === 'overdue'}
-                            data-testid="task-due"
-                          >
-                            {dueText(dueLabel(task, now))}
-                          </span>
-                        {/if}
-                        {#if task.email}
-                          <span class="flex min-w-0 items-center gap-1">
-                            <Mail class="h-3 w-3 shrink-0" />
-                            <span class="truncate">
-                              {task.email.subject || $t('ui.tasksPage.emailFallback')}
-                            </span>
-                          </span>
-                        {/if}
-                        {#if task.reminder}<Bell
-                            class="h-3 w-3"
-                            aria-label={$t('ui.tasksPage.hasReminder')}
-                          />{/if}
-                        {#if task.recurring}<Repeat
-                            class="h-3 w-3"
-                            aria-label={$t('ui.tasksPage.repeats')}
-                          />{/if}
-                        {#if !view.startsWith('list:') && list && lists.length > 1}
-                          <span class="flex items-center gap-1">
-                            <span class="h-1.5 w-1.5 rounded-full" style="background: {list.color}"
-                            ></span>
-                            {list.name}
-                          </span>
-                        {/if}
-                      </span>
-                    </button>
-                    {#if task.priority !== 'none'}
-                      <Flag
-                        class="h-3.5 w-3.5 shrink-0 {PRIORITY_CLASS[task.priority]}"
-                        aria-label={$t(`ui.tasksPage.priorityLabel.${task.priority}`)}
-                      />
-                    {/if}
-                  </li>
-                {/each}
-              </ul>
+              <Plus class="h-4 w-4 shrink-0 text-muted-foreground" />
+              <input
+                bind:this={quickInput}
+                bind:value={quick}
+                class="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                placeholder={$t('ui.tasksPage.quickAddPlaceholder')}
+                aria-label={$t('ui.tasksPage.addATask')}
+                data-testid="tasks-quick-add"
+                disabled={!writableLists.length}
+              />
+              {#each parsed.understood as chip (chip.kind)}
+                <span
+                  class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+                  data-testid="tasks-quick-chip"
+                >
+                  {chip.kind === 'list' &&
+                  !writableLists.some((l) => l.name.toLowerCase() === chip.text.toLowerCase())
+                    ? `#${chip.text}?`
+                    : chipText(chip)}
+                </span>
+              {/each}
             </div>
-          {/each}
+            {#if quick.trim() && writableLists.length > 1}
+              <p class="mt-1 text-xs text-muted-foreground">
+                {$t('ui.tasksPage.addsTo', {
+                  list: listById.get(targetListId)?.name || $t('ui.tasksPage.title'),
+                })}
+              </p>
+            {/if}
+          </form>
         {/if}
-      </div>
-    </section>
 
-    <!-- The task picked -->
-    {#if selected}
-      <aside
-        class="flex w-80 shrink-0 flex-col overflow-y-auto border-l border-border p-4"
-        aria-label={$t('ui.tasksPage.taskDetails')}
-      >
-        <TaskEditor
-          task={selected}
-          {lists}
-          {navigate}
-          {toasts}
-          onClose={() => (selectedKey = '')}
-          onMoved={(from, to) => {
-            if (selectedKey === from) selectedKey = to;
-          }}
-        />
-      </aside>
-    {/if}
-  </div>
+        <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-testid="tasks-list">
+          {#if $tasksState.status === 'error' && !$tasksState.tasks.length}
+            <div
+              class="px-2 py-10 text-center text-sm text-muted-foreground"
+              data-testid="tasks-error"
+            >
+              <p>{$tasksState.error}</p>
+              <Button
+                class="mt-3"
+                variant="outline"
+                size="sm"
+                onclick={() => void loadTasks({ force: true })}
+              >
+                {$t('common.tryAgain')}
+              </Button>
+            </div>
+          {:else if $tasksState.status === 'loading' && !$tasksState.tasks.length}
+            <p class="px-2 py-10 text-center text-sm text-muted-foreground">
+              {$t('ui.tasksPage.loading')}
+            </p>
+          {:else if !groups.length}
+            <div
+              class="px-2 py-16 text-center text-sm text-muted-foreground"
+              data-testid="tasks-empty"
+            >
+              {emptyText(view, query)}
+              {#if view === 'today' && !query.trim()}
+                {$t('ui.tasksPage.todayHint')}
+              {/if}
+            </div>
+          {:else}
+            {#each groups as group (group.key)}
+              <div class="mt-3" data-testid="tasks-group-{group.key}">
+                <h3
+                  class="px-2 pb-1 text-xs font-semibold uppercase tracking-wide {group.key ===
+                  'overdue'
+                    ? 'text-destructive'
+                    : 'text-muted-foreground'}"
+                >
+                  {$t(`ui.tasksPage.groups.${group.key}`)}
+                  <span class="font-normal">{group.tasks.length}</span>
+                </h3>
+                <ul class="flex flex-col">
+                  {#each group.tasks as task (taskKey(task))}
+                    {@const list = listById.get(task.calendarId)}
+                    <li
+                      class="fe-task-row group"
+                      class:is-selected={taskKey(task) === selectedKey}
+                      class:is-done={task.done}
+                      data-testid="task-row"
+                      data-task-id={task.id}
+                    >
+                      <button
+                        type="button"
+                        class="fe-task-check"
+                        role="checkbox"
+                        aria-checked={task.done}
+                        aria-label={$t(
+                          task.done ? 'ui.tasksPage.reopenTask' : 'ui.tasksPage.completeTask',
+                          {
+                            title: task.title,
+                          },
+                        )}
+                        data-testid="task-check"
+                        disabled={list?.readOnly}
+                        onclick={() => void toggle(task)}
+                      >
+                        {#if task.done}<CheckCircle class="h-4 w-4" />{/if}
+                      </button>
+                      <button
+                        type="button"
+                        class="flex min-w-0 flex-1 flex-col items-start text-left"
+                        onclick={() => (selectedKey = taskKey(task))}
+                      >
+                        <span class="w-full truncate text-sm" data-testid="task-title">
+                          {task.title}
+                        </span>
+                        <span
+                          class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground"
+                        >
+                          {#if task.due}
+                            <span
+                              class:text-destructive={!task.done &&
+                                bucketOf(task, now) === 'overdue'}
+                              data-testid="task-due"
+                            >
+                              {dueText(dueLabel(task, now))}
+                            </span>
+                          {/if}
+                          {#if task.email}
+                            <span class="flex min-w-0 items-center gap-1">
+                              <Mail class="h-3 w-3 shrink-0" />
+                              <span class="truncate">
+                                {task.email.subject || $t('ui.tasksPage.emailFallback')}
+                              </span>
+                            </span>
+                          {/if}
+                          {#if task.reminder}<Bell
+                              class="h-3 w-3"
+                              aria-label={$t('ui.tasksPage.hasReminder')}
+                            />{/if}
+                          {#if task.recurring}<Repeat
+                              class="h-3 w-3"
+                              aria-label={$t('ui.tasksPage.repeats')}
+                            />{/if}
+                          {#if !view.startsWith('list:') && list && lists.length > 1}
+                            <span class="flex items-center gap-1">
+                              <span
+                                class="h-1.5 w-1.5 rounded-full"
+                                style="background: {list.color}"
+                              ></span>
+                              {list.name}
+                            </span>
+                          {/if}
+                        </span>
+                      </button>
+                      {#if task.priority !== 'none'}
+                        <Flag
+                          class="h-3.5 w-3.5 shrink-0 {PRIORITY_CLASS[task.priority]}"
+                          aria-label={$t(`ui.tasksPage.priorityLabel.${task.priority}`)}
+                        />
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              </div>
+            {/each}
+          {/if}
+        </div>
+      </section>
+
+      <!-- The task picked -->
+      {#if selected}
+        <aside
+          class="flex w-80 shrink-0 flex-col overflow-y-auto border-l border-border p-4"
+          aria-label={$t('ui.tasksPage.taskDetails')}
+        >
+          <TaskEditor
+            task={selected}
+            {lists}
+            {navigate}
+            {toasts}
+            onClose={() => (selectedKey = '')}
+            onMoved={(from, to) => {
+              if (selectedKey === from) selectedKey = to;
+            }}
+          />
+        </aside>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <style>

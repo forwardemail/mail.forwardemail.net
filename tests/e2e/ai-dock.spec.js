@@ -1173,14 +1173,24 @@ test.describe('on a phone', () => {
   test("the button stays clear of the tasks list's Add field", async ({ page }) => {
     await enableAssistant(page, model);
     await navigateToMailbox(page);
-    await page.goto('/calendar');
-    await page.getByRole('button', { name: 'Tasks', exact: true }).first().click();
+    await page.goto('/tasks');
     const field = page.locator('.fe-tasks-add').getByTestId('tasks-quick-add');
     await expect(field).toBeVisible({ timeout: 15_000 });
     const add = await boxOf(field.locator('..'));
     const button = await boxOf(launcher(page));
     // Above the field, so its Add button is not under it.
     expect(button.y + button.height).toBeLessThanOrEqual(add.y);
+
+    // Back in the mailbox it is down in its corner again: the Tasks page is
+    // only hidden, and its field must not hold the button up there.
+    await page.locator('#tasks-root').getByRole('button', { name: 'Back' }).click();
+    const bar = await boxOf(page.locator('.fe-mobile-tabbar'));
+    await expect
+      .poll(async () => {
+        const { y, height } = await boxOf(launcher(page));
+        return bar.y - (y + height);
+      })
+      .toBeLessThanOrEqual(24);
   });
 
   test('the button floats above the tab bar, and the panel is a sheet that minimises and comes back', async ({

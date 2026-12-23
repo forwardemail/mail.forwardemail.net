@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Demain",
-        "daysAgo": "Il y a {count} jours",
-        "inDays": "Dans {count} jours"
-      },
-      "untitled": "Tâche sans titre",
-      "empty": "Aucune tâche",
-      "emptyHint": "Les tâches (VTODO) de vos calendriers apparaîtront ici.",
-      "markIncomplete": "Marquer la tâche comme non terminée",
-      "markComplete": "Marquer la tâche comme terminée",
-      "sort": {
-        "due": "Échéance",
-        "title": "Titre",
-        "created": "Création (la plus récente d'abord)"
+        "tomorrow": "Demain"
       },
       "reminder": {
         "none": "Aucun",
         "min15": "15 min",
         "hour1": "1 heure",
         "day1": "1 jour"
-      },
-      "sortLabel": "Trier les tâches",
-      "sortValue": "Tri : {label}",
-      "newTask": "Nouvelle tâche"
+      }
     },
     "contacts": {
       "noContactsAccount": "Ce compte n'a pas de contacts",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "Phrases secrètes PGP",
         "defaultCalendarId": "Calendrier par défaut pour les invitations",
         "hideCompletedTodos": "Masquer les tâches terminées",
-        "tasksSort": "Ordre de tri des tâches",
         "startWeekOnSunday": "Commencer la semaine le dimanche",
         "notificationPreviewUnlocked": "Contenu des notifications lorsque l'appareil est déverrouillé",
         "notificationPreviewLocked": "Contenu des notifications lorsque l'appareil est verrouillé"

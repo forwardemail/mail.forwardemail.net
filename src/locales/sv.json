@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Imorgon",
-        "daysAgo": "För {count} dagar sedan",
-        "inDays": "Om {count} dagar"
-      },
-      "untitled": "Namnlös uppgift",
-      "empty": "Inga uppgifter",
-      "emptyHint": "Uppgifter (VTODO) från dina kalendrar visas här.",
-      "markIncomplete": "Markera uppgiften som ej slutförd",
-      "markComplete": "Markera uppgiften som slutförd",
-      "sort": {
-        "due": "Förfallodatum",
-        "title": "Titel",
-        "created": "Skapad (nyast)"
+        "tomorrow": "Imorgon"
       },
       "reminder": {
         "none": "Ingen",
         "min15": "15 min",
         "hour1": "1 timme",
         "day1": "1 dag"
-      },
-      "sortLabel": "Sortera uppgifter",
-      "sortValue": "Sortering: {label}",
-      "newTask": "Ny uppgift"
+      }
     },
     "contacts": {
       "noContactsAccount": "Det här kontot har inga kontakter",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "PGP-lösenfraser",
         "defaultCalendarId": "Standardkalender för inbjudningar",
         "hideCompletedTodos": "Dölj slutförda uppgifter",
-        "tasksSort": "Sorteringsordning för uppgifter",
         "startWeekOnSunday": "Börja veckan på söndag",
         "notificationPreviewUnlocked": "Aviseringsinnehåll när upplåst",
         "notificationPreviewLocked": "Aviseringsinnehåll när låst"

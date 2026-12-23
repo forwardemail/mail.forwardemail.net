@@ -506,14 +506,10 @@ export async function createTaskList(name: string): Promise<void> {
 // Another device or app changed a calendar: the copy is stale. The page on
 // screen reads it again; elsewhere the next visit does.
 let remoteTimer: ReturnType<typeof setTimeout> | null = null;
-// Where tasks are on screen: the Tasks page, or the tasks tab in Calendar.
-const activeViews = new Set<string>();
 let pageActive = false;
-export function setTasksPageActive(active: boolean, view: 'page' | 'calendar' = 'page'): void {
-  const was = activeViews.has(view);
-  if (active) activeViews.add(view);
-  else activeViews.delete(view);
-  pageActive = activeViews.size > 0;
+export function setTasksPageActive(active: boolean): void {
+  const was = pageActive;
+  pageActive = active;
   if (active && !was) void loadTasks();
 }
 if (typeof window !== 'undefined') {

@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Zítra",
-        "daysAgo": "před {count} dny",
-        "inDays": "Za {count} dní"
-      },
-      "untitled": "Úkol bez názvu",
-      "empty": "Žádné úkoly",
-      "emptyHint": "Zde se zobrazí úkoly (VTODO) z vašich kalendářů.",
-      "markIncomplete": "Označit úkol jako nedokončený",
-      "markComplete": "Označit úkol jako dokončený",
-      "sort": {
-        "due": "Termín",
-        "title": "Název",
-        "created": "Vytvořeno (nejnovější)"
+        "tomorrow": "Zítra"
       },
       "reminder": {
         "none": "Žádné",
         "min15": "15 min",
         "hour1": "1 hodina",
         "day1": "1 den"
-      },
-      "sortLabel": "Řadit úkoly",
-      "sortValue": "Řazení: {label}",
-      "newTask": "Nový úkol"
+      }
     },
     "contacts": {
       "noContactsAccount": "Tento účet nemá žádné kontakty",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "Hesla klíčů PGP",
         "defaultCalendarId": "Výchozí kalendář pro pozvánky",
         "hideCompletedTodos": "Skrýt dokončené úkoly",
-        "tasksSort": "Pořadí řazení úkolů",
         "startWeekOnSunday": "Začínat týden nedělí",
         "notificationPreviewUnlocked": "Obsah oznámení při odemknutí",
         "notificationPreviewLocked": "Obsah oznámení při zamknutí"

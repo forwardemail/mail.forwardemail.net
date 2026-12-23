@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "내일",
-        "daysAgo": "{count}일 전",
-        "inDays": "{count}일 후"
-      },
-      "untitled": "제목 없는 작업",
-      "empty": "작업 없음",
-      "emptyHint": "캘린더의 작업(VTODO)이 여기에 표시됩니다.",
-      "markIncomplete": "작업을 미완료로 표시",
-      "markComplete": "작업을 완료로 표시",
-      "sort": {
-        "due": "마감일",
-        "title": "제목",
-        "created": "생성일(최신순)"
+        "tomorrow": "내일"
       },
       "reminder": {
         "none": "없음",
         "min15": "15분",
         "hour1": "1시간",
         "day1": "1일"
-      },
-      "sortLabel": "작업 정렬",
-      "sortValue": "정렬: {label}",
-      "newTask": "새 작업"
+      }
     },
     "contacts": {
       "noContactsAccount": "이 계정에는 연락처가 없습니다",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "PGP 암호",
         "defaultCalendarId": "초대용 기본 캘린더",
         "hideCompletedTodos": "완료된 할 일 숨기기",
-        "tasksSort": "할 일 정렬 순서",
         "startWeekOnSunday": "한 주를 일요일부터 시작",
         "notificationPreviewUnlocked": "잠금 해제 시 알림 내용",
         "notificationPreviewLocked": "잠금 상태일 때 알림 내용"

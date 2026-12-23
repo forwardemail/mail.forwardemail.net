@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Morgen",
-        "daysAgo": "Vor {count} Tagen",
-        "inDays": "In {count} Tagen"
-      },
-      "untitled": "Unbenannte Aufgabe",
-      "empty": "Keine Aufgaben",
-      "emptyHint": "Aufgaben (VTODO) aus Ihren Kalendern erscheinen hier.",
-      "markIncomplete": "Aufgabe als unerledigt markieren",
-      "markComplete": "Aufgabe als erledigt markieren",
-      "sort": {
-        "due": "Fälligkeitsdatum",
-        "title": "Titel",
-        "created": "Erstellt (neueste zuerst)"
+        "tomorrow": "Morgen"
       },
       "reminder": {
         "none": "Keine",
         "min15": "15 Min.",
         "hour1": "1 Stunde",
         "day1": "1 Tag"
-      },
-      "sortLabel": "Aufgaben sortieren",
-      "sortValue": "Sortierung: {label}",
-      "newTask": "Neue Aufgabe"
+      }
     },
     "contacts": {
       "noContactsAccount": "Dieses Konto hat keine Kontakte",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "PGP-Passphrasen",
         "defaultCalendarId": "Standardkalender für Einladungen",
         "hideCompletedTodos": "Erledigte Aufgaben ausblenden",
-        "tasksSort": "Sortierung der Aufgaben",
         "startWeekOnSunday": "Woche mit Sonntag beginnen",
         "notificationPreviewUnlocked": "Benachrichtigungsinhalt bei entsperrtem Gerät",
         "notificationPreviewLocked": "Benachrichtigungsinhalt bei gesperrtem Gerät"

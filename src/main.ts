@@ -73,12 +73,7 @@ import {
 } from './utils/platform.js';
 import { initOsTextScale } from './utils/os-text-scale';
 import { checkClearManifest } from './utils/clear-manifest';
-import {
-  DRAWER_MAX_WIDTH,
-  getLayoutWidth,
-  installKeyboardViewport,
-  installViewportGuard,
-} from './utils/viewport-guard';
+import { installKeyboardViewport, installViewportGuard } from './utils/viewport-guard';
 import { openComposeWindow, initComposeWindowListener } from './utils/compose-window';
 import {
   isLockEnabled,
@@ -900,6 +895,10 @@ let _bootstrapComplete = false;
 // mailbox route to avoid errors on the login page, but must only start once.
 let _backgroundServicesStarted = false;
 
+// The Tasks page loads Calendar too: task reminders are scheduled from what
+// Calendar reads.
+const loadsCalendar = (route: string) => route === 'calendar' || route === 'tasks';
+
 // Calendar is now statically imported — mount synchronously.
 function mountCalendar() {
   if (_calendarApp || !calendarRoot) {
@@ -916,7 +915,7 @@ function mountCalendar() {
         registerApi(api: typeof calendarApi) {
           if (api) {
             calendarApi = api;
-            if (currentRoute() === 'calendar') {
+            if (loadsCalendar(currentRoute())) {
               calendarApi.reload?.();
             }
           }
@@ -975,14 +974,10 @@ function mountContacts() {
   }
 }
 
-// The Tasks page, where it fits (tasksPageFits). Phones and narrow windows
-// have the same tasks in Calendar's tasks tab, so /tasks opens that there.
+// The Tasks page. It shows one column on a phone or in a narrow window.
 const tasksRoot = document.querySelector('#tasks-root') as HTMLElement | null;
 function mountTasks() {
   if (!tasksRoot || tasksRoot.dataset.mounted) return;
-  // A phone or a narrow window shows tasks in Calendar and never this page.
-  // It is mounted on the next route change once the window is wide enough.
-  if (!tasksPageFits()) return;
   try {
     tasksRoot.dataset.mounted = '1';
     mount(Tasks, {
@@ -998,18 +993,14 @@ function mountTasks() {
   }
 }
 
-const tasksPageFits = () => !isTauriMobile && getLayoutWidth() > DRAWER_MAX_WIDTH;
-// A window narrowed with the page open goes to the tasks tab as well.
-let tasksResizeTimer: ReturnType<typeof setTimeout> | null = null;
-globalThis.addEventListener('resize', () => {
-  if (tasksResizeTimer) clearTimeout(tasksResizeTimer);
-  tasksResizeTimer = setTimeout(() => {
-    tasksResizeTimer = null;
-    if (currentRoute() === 'tasks' && !tasksPageFits()) {
-      viewModel.navigate('/calendar#tasks', { replace: true });
-    }
-  }, 250);
-});
+// Calendar had a Tasks tab at this address before tasks had a page of their
+// own. Bookmarks and links to it open the page.
+const isOldTasksLink = () =>
+  currentRoute() === 'calendar' && globalThis.location.hash.toLowerCase() === '#tasks';
+const openOldTasksLink = () => {
+  if (isOldTasksLink()) viewModel.navigate('/tasks', { replace: true });
+};
+globalThis.addEventListener('hashchange', openOldTasksLink);
 
 // Wire WebSocket CustomEvents to the Calendar API.
 // The websocket-updater dispatches these events when CalDAV changes arrive.
@@ -1529,11 +1520,7 @@ viewModel.navigate = (path, options) => {
     return;
   }
 
-  // The Tasks page is for wide screens; a narrow one has the tasks tab in
-  // Calendar.
-  if (path.startsWith('/tasks') && !tasksPageFits()) {
-    path = '/calendar#tasks';
-  }
+  if (path === '/calendar#tasks') path = '/tasks';
 
   // Check auth for protected routes
   const targetRoute = path.startsWith('/mailbox/settings')
@@ -2038,10 +2025,7 @@ routeStore.subscribe((route) => {
   settingsActive.set(route === 'settings');
   pageRoute.set(route);
   setTasksPageActive(route === 'tasks');
-  // Opened at /tasks on a narrow screen (a reload, a link): the tasks tab.
-  if (route === 'tasks' && _bootstrapComplete && !tasksPageFits()) {
-    queueMicrotask(() => viewModel.navigate('/calendar#tasks', { replace: true }));
-  }
+  if (_bootstrapComplete && isOldTasksLink()) queueMicrotask(openOldTasksLink);
   if (mailboxMode && _bootstrapComplete) {
     // Lazily mount Calendar and Contacts on first authenticated route.
     // They are deferred to avoid Svelte 5 runtime crashes on the login page.
@@ -2095,7 +2079,7 @@ routeStore.subscribe((route) => {
     mountDiagnostics();
   }
 
-  if (route === 'calendar') {
+  if (loadsCalendar(route)) {
     viewModel.calendarView.load();
   }
 
@@ -3221,7 +3205,7 @@ async function bootstrap() {
       viewModel.settingsModal.open();
     }
 
-    if (route === 'calendar') {
+    if (loadsCalendar(route)) {
       viewModel.calendarView.load();
     }
 
@@ -3230,9 +3214,10 @@ async function bootstrap() {
     }
 
     if (route === 'tasks') {
-      if (tasksPageFits()) setTasksPageActive(true);
-      else queueMicrotask(() => viewModel.navigate('/calendar#tasks', { replace: true }));
+      setTasksPageActive(true);
     }
+
+    if (isOldTasksLink()) queueMicrotask(openOldTasksLink);
 
     // Mark bootstrap complete so routeStore.subscribe can mount components
     // on subsequent route changes (e.g. navigating to calendar/contacts).

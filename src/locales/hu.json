@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Holnap",
-        "daysAgo": "{count} napja",
-        "inDays": "{count} nap múlva"
-      },
-      "untitled": "Névtelen feladat",
-      "empty": "Nincsenek feladatok",
-      "emptyHint": "A naptárai teendői (VTODO) itt jelennek meg.",
-      "markIncomplete": "Feladat megjelölése befejezetlenként",
-      "markComplete": "Feladat megjelölése befejezettként",
-      "sort": {
-        "due": "Határidő",
-        "title": "Cím",
-        "created": "Létrehozva (legújabb elöl)"
+        "tomorrow": "Holnap"
       },
       "reminder": {
         "none": "Nincs",
         "min15": "15 perc",
         "hour1": "1 óra",
         "day1": "1 nap"
-      },
-      "sortLabel": "Feladatok rendezése",
-      "sortValue": "Rendezés: {label}",
-      "newTask": "Új feladat"
+      }
     },
     "contacts": {
       "noContactsAccount": "Ennek a fióknak nincsenek névjegyei",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "PGP-jelmondatok",
         "defaultCalendarId": "Alapértelmezett naptár a meghívókhoz",
         "hideCompletedTodos": "Befejezett teendők elrejtése",
-        "tasksSort": "Feladatok rendezési sorrendje",
         "startWeekOnSunday": "A hét kezdete vasárnap",
         "notificationPreviewUnlocked": "Értesítés tartalma feloldott állapotban",
         "notificationPreviewLocked": "Értesítés tartalma zárolt állapotban"

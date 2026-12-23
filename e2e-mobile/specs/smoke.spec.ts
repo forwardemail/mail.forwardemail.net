@@ -263,11 +263,11 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
       );
     });
 
-    // Tasks on a phone live in Calendar's tasks tab, in one column. The demo
+    // The Tasks page is one column on a phone. The demo
     // has a few and refuses changes, so a tick is taken back and it says why.
     // tests/e2e/tasks-demo.spec.js walks the same steps in a app.browser.
-    it('shows the demo tasks by day in Calendar, opens one in a sheet, and puts a tick back', async () => {
-      await go('/calendar#tasks');
+    it('shows the demo tasks by day, opens one in a sheet, and puts a tick back', async () => {
+      await go('/tasks');
       await waitFor(
         () =>
           Boolean(
@@ -275,7 +275,7 @@ describe(`${platform} app smoke${onRealDevice() ? ' (real device)' : ''}`, () =>
               .querySelector('[data-testid="tasks-compact"] [data-testid="tasks-group-overdue"]')
               ?.textContent?.includes('Renew the domain'),
           ),
-        'the overdue demo task in the tasks tab',
+        'the overdue demo task on the Tasks page',
         60_000,
       );
       expect(

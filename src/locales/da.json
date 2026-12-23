@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "I morgen",
-        "daysAgo": "For {count} dage siden",
-        "inDays": "Om {count} dage"
-      },
-      "untitled": "Opgave uden titel",
-      "empty": "Ingen opgaver",
-      "emptyHint": "Opgaver (VTODO) fra dine kalendere vises her.",
-      "markIncomplete": "Markér opgaven som ikke udført",
-      "markComplete": "Markér opgaven som udført",
-      "sort": {
-        "due": "Forfaldsdato",
-        "title": "Titel",
-        "created": "Oprettet (nyeste)"
+        "tomorrow": "I morgen"
       },
       "reminder": {
         "none": "Ingen",
         "min15": "15 min.",
         "hour1": "1 time",
         "day1": "1 dag"
-      },
-      "sortLabel": "Sortér opgaver",
-      "sortValue": "Sortering: {label}",
-      "newTask": "Ny opgave"
+      }
     },
     "contacts": {
       "noContactsAccount": "Denne konto har ingen kontakter",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "PGP-adgangssætninger",
         "defaultCalendarId": "Standardkalender til invitationer",
         "hideCompletedTodos": "Skjul fuldførte opgaver",
-        "tasksSort": "Sorteringsrækkefølge for opgaver",
         "startWeekOnSunday": "Start ugen om søndagen",
         "notificationPreviewUnlocked": "Notifikationsindhold, når låst op",
         "notificationPreviewLocked": "Notifikationsindhold, når låst"

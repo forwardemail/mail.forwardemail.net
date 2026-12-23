@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Завтра",
-        "daysAgo": "{count} дн. назад",
-        "inDays": "Через {count} дн."
-      },
-      "untitled": "Задача без названия",
-      "empty": "Нет задач",
-      "emptyHint": "Здесь появятся задачи (VTODO) из ваших календарей.",
-      "markIncomplete": "Отметить задачу как невыполненную",
-      "markComplete": "Отметить задачу как выполненную",
-      "sort": {
-        "due": "Срок",
-        "title": "Название",
-        "created": "Дата создания (сначала новые)"
+        "tomorrow": "Завтра"
       },
       "reminder": {
         "none": "Нет",
         "min15": "15 мин",
         "hour1": "1 час",
         "day1": "1 день"
-      },
-      "sortLabel": "Сортировка задач",
-      "sortValue": "Сортировка: {label}",
-      "newTask": "Новая задача"
+      }
     },
     "contacts": {
       "noContactsAccount": "В этом аккаунте нет контактов",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "Парольные фразы PGP",
         "defaultCalendarId": "Календарь по умолчанию для приглашений",
         "hideCompletedTodos": "Скрывать выполненные задачи",
-        "tasksSort": "Порядок сортировки задач",
         "startWeekOnSunday": "Начинать неделю с воскресенья",
         "notificationPreviewUnlocked": "Содержимое уведомлений при разблокированном экране",
         "notificationPreviewLocked": "Содержимое уведомлений при заблокированном экране"

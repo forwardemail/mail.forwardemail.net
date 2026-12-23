@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "غدًا",
-        "daysAgo": "قبل {count} يومًا",
-        "inDays": "بعد {count} يومًا"
-      },
-      "untitled": "مهمة بلا عنوان",
-      "empty": "لا توجد مهام",
-      "emptyHint": "ستظهر هنا المهام (VTODO) من تقاويمك.",
-      "markIncomplete": "تعليم المهمة كغير مكتملة",
-      "markComplete": "تعليم المهمة كمكتملة",
-      "sort": {
-        "due": "تاريخ الاستحقاق",
-        "title": "العنوان",
-        "created": "تاريخ الإنشاء (الأحدث)"
+        "tomorrow": "غدًا"
       },
       "reminder": {
         "none": "بلا",
         "min15": "15 دقيقة",
         "hour1": "ساعة واحدة",
         "day1": "يوم واحد"
-      },
-      "sortLabel": "ترتيب المهام",
-      "sortValue": "الترتيب: {label}",
-      "newTask": "مهمة جديدة"
+      }
     },
     "contacts": {
       "noContactsAccount": "لا يحتوي هذا الحساب على جهات اتصال",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "عبارات مرور PGP",
         "defaultCalendarId": "التقويم الافتراضي للدعوات",
         "hideCompletedTodos": "إخفاء المهام المكتملة",
-        "tasksSort": "ترتيب فرز المهام",
         "startWeekOnSunday": "بدء الأسبوع يوم الأحد",
         "notificationPreviewUnlocked": "محتوى الإشعار عند فتح القفل",
         "notificationPreviewLocked": "محتوى الإشعار عند القفل"

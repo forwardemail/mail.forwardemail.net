@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Завтра",
-        "daysAgo": "{count} дн. тому",
-        "inDays": "Через {count} дн."
-      },
-      "untitled": "Завдання без назви",
-      "empty": "Немає завдань",
-      "emptyHint": "Тут з’являться завдання (VTODO) з ваших календарів.",
-      "markIncomplete": "Позначити завдання як невиконане",
-      "markComplete": "Позначити завдання як виконане",
-      "sort": {
-        "due": "Термін",
-        "title": "Назва",
-        "created": "Дата створення (спочатку нові)"
+        "tomorrow": "Завтра"
       },
       "reminder": {
         "none": "Немає",
         "min15": "15 хв",
         "hour1": "1 година",
         "day1": "1 день"
-      },
-      "sortLabel": "Сортування завдань",
-      "sortValue": "Сортування: {label}",
-      "newTask": "Нове завдання"
+      }
     },
     "contacts": {
       "noContactsAccount": "У цьому обліковому записі немає контактів",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "Парольні фрази PGP",
         "defaultCalendarId": "Календар за замовчуванням для запрошень",
         "hideCompletedTodos": "Приховувати виконані завдання",
-        "tasksSort": "Порядок сортування завдань",
         "startWeekOnSunday": "Починати тиждень з неділі",
         "notificationPreviewUnlocked": "Вміст сповіщень на розблокованому екрані",
         "notificationPreviewLocked": "Вміст сповіщень на заблокованому екрані"

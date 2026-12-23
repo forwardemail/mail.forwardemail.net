@@ -226,6 +226,7 @@ body:not(.mailbox-mode) {
     #settings-root,
     #profile-root,
     #contacts-root,
+    #tasks-root,
     #calendar-root {
       height: 100dvh;
     }

@@ -35,7 +35,7 @@ test.describe('demo tasks on a phone', () => {
   });
 
   test('shows them by day, opens one in a sheet, and puts a tick back', async ({ page }) => {
-    await page.goto('/calendar#tasks');
+    await page.goto('/tasks');
     const compact = page.getByTestId('tasks-compact');
     await expect(compact).toBeVisible({ timeout: 15000 });
     await expect(compact.getByTestId('tasks-group-overdue')).toContainText('Renew the domain');

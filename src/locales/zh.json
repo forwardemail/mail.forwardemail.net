@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "明天",
-        "daysAgo": "{count} 天前",
-        "inDays": "{count} 天后"
-      },
-      "untitled": "未命名任务",
-      "empty": "没有任务",
-      "emptyHint": "您日历中的任务（VTODO）会显示在这里。",
-      "markIncomplete": "将任务标为未完成",
-      "markComplete": "将任务标为已完成",
-      "sort": {
-        "due": "截止日期",
-        "title": "标题",
-        "created": "创建时间（最新）"
+        "tomorrow": "明天"
       },
       "reminder": {
         "none": "无",
         "min15": "15 分钟",
         "hour1": "1 小时",
         "day1": "1 天"
-      },
-      "sortLabel": "任务排序",
-      "sortValue": "排序：{label}",
-      "newTask": "新建任务"
+      }
     },
     "contacts": {
       "noContactsAccount": "此账户没有联系人",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "PGP 密码短语",
         "defaultCalendarId": "邀请使用的默认日历",
         "hideCompletedTodos": "隐藏已完成的待办",
-        "tasksSort": "任务排序方式",
         "startWeekOnSunday": "每周从星期日开始",
         "notificationPreviewUnlocked": "解锁时的通知内容",
         "notificationPreviewLocked": "锁定时的通知内容"

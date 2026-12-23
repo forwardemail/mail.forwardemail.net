@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "Ngày mai",
-        "daysAgo": "{count} ngày trước",
-        "inDays": "{count} ngày nữa"
-      },
-      "untitled": "Công việc chưa đặt tên",
-      "empty": "Không có công việc",
-      "emptyHint": "Công việc (VTODO) từ các lịch của bạn sẽ xuất hiện ở đây.",
-      "markIncomplete": "Đánh dấu công việc chưa hoàn thành",
-      "markComplete": "Đánh dấu công việc đã hoàn thành",
-      "sort": {
-        "due": "Hạn chót",
-        "title": "Tiêu đề",
-        "created": "Ngày tạo (mới nhất)"
+        "tomorrow": "Ngày mai"
       },
       "reminder": {
         "none": "Không có",
         "min15": "15 phút",
         "hour1": "1 giờ",
         "day1": "1 ngày"
-      },
-      "sortLabel": "Sắp xếp công việc",
-      "sortValue": "Sắp xếp: {label}",
-      "newTask": "Công việc mới"
+      }
     },
     "contacts": {
       "noContactsAccount": "Tài khoản này không có danh bạ",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "Cụm mật khẩu PGP",
         "defaultCalendarId": "Lịch mặc định cho lời mời",
         "hideCompletedTodos": "Ẩn việc cần làm đã hoàn thành",
-        "tasksSort": "Thứ tự sắp xếp tác vụ",
         "startWeekOnSunday": "Bắt đầu tuần vào Chủ nhật",
         "notificationPreviewUnlocked": "Nội dung thông báo khi đã mở khóa",
         "notificationPreviewLocked": "Nội dung thông báo khi đang khóa"

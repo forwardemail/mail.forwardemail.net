@@ -1573,29 +1573,14 @@
     },
     "tasks": {
       "due": {
-        "tomorrow": "מחר",
-        "daysAgo": "לפני {count} ימים",
-        "inDays": "בעוד {count} ימים"
-      },
-      "untitled": "משימה ללא שם",
-      "empty": "אין משימות",
-      "emptyHint": "משימות (VTODO) מלוחות השנה שלך יופיעו כאן.",
-      "markIncomplete": "סמן משימה כלא הושלמה",
-      "markComplete": "סמן משימה כהושלמה",
-      "sort": {
-        "due": "תאריך יעד",
-        "title": "כותרת",
-        "created": "נוצר (החדש ביותר)"
+        "tomorrow": "מחר"
       },
       "reminder": {
         "none": "ללא",
         "min15": "15 דקות",
         "hour1": "שעה אחת",
         "day1": "יום אחד"
-      },
-      "sortLabel": "מיין משימות",
-      "sortValue": "מיון: {label}",
-      "newTask": "משימה חדשה"
+      }
     },
     "contacts": {
       "noContactsAccount": "לחשבון הזה אין אנשי קשר",
@@ -3815,7 +3800,6 @@
         "pgpPassphrases": "ביטויי סיסמה של PGP",
         "defaultCalendarId": "לוח שנה ברירת מחדל להזמנות",
         "hideCompletedTodos": "הסתר משימות שהושלמו",
-        "tasksSort": "סדר מיון משימות",
         "startWeekOnSunday": "התחל את השבוע ביום ראשון",
         "notificationPreviewUnlocked": "תוכן ההתראה כשהמכשיר פתוח",
         "notificationPreviewLocked": "תוכן ההתראה כשהמכשיר נעול"
