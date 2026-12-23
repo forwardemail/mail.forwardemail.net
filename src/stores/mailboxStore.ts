@@ -304,6 +304,42 @@ const withCurrentId = <M extends { id?: unknown; account?: string | null }>(msg:
   const ref = parseImapMessageId(String(id));
   return { ...msg, id, ...(ref ? { uid: ref.uid } : {}) };
 };
+/**
+ * Moves and deletes still being made, by account and message id. A second one
+ * for the same message waits for the first: until the server has answered it,
+ * nobody knows the id the message has now. Archive, then delete at once, sent
+ * the delete with the inbox id. An IMAP server says OK to that and does
+ * nothing, so the message was back in the Archive a moment later.
+ */
+const changesUnderWay = new Map<string, Promise<void>>();
+const takeTurn = (account: string, ids: unknown[]) => {
+  const keyOf = (id: unknown) => `${account}\n${String(id)}`;
+  const before = new Set(
+    ids.map((id) => changesUnderWay.get(keyOf(id))).filter((turn) => turn !== undefined),
+  );
+  let finish: () => void = () => {};
+  const mine = new Promise<void>((resolve) => (finish = resolve));
+  const keys: string[] = [];
+  const hold = (more: unknown[]) => {
+    for (const id of more) {
+      keys.push(keyOf(id));
+      changesUnderWay.set(keyOf(id), mine);
+    }
+  };
+  hold(ids);
+  return {
+    /** The earlier changes to these messages, or null when there are none. */
+    before: before.size ? Promise.all(before) : null,
+    /** Ids the messages turned out to have, for a change made after this one. */
+    hold,
+    done() {
+      for (const key of keys) {
+        if (changesUnderWay.get(key) === mine) changesUnderWay.delete(key);
+      }
+      finish();
+    },
+  };
+};
 /** Drop the cached copy kept under an id the message no longer has. */
 const forgetStaleRow = async (account: string, staleId: unknown) => {
   if (staleId == null) return;
@@ -3220,13 +3256,10 @@ const createMailboxStore = () => {
     }
 
     // Permanent delete, already in trash, or trash folder not found - use DELETE API
-    const apiId = currentId(getMessageApiId(msg), account);
-    if (!apiId) return;
+    if (!getMessageApiId(msg)) return;
     if (await demoRefuses((demo) => demo.deleteMessage())) {
       return { success: false, blocked: true };
     }
-
-    const recordId = msg.id;
 
     const originalSelected = get(selectedMessage);
 
@@ -3239,6 +3272,31 @@ const createMailboxStore = () => {
     if (sameMessage(originalSelected, msg)) {
       selectedMessage.set(null);
     }
+
+    const turn = takeTurn(account, [msg.id]);
+    try {
+      await turn.before;
+      await deleteForGood(account, msg, permanent, turn.hold);
+    } finally {
+      turn.done();
+    }
+  };
+
+  // The rest of a permanent delete, once no earlier change to the message is
+  // under way.
+  const deleteForGood = async (
+    account: string,
+    shown,
+    permanent: boolean,
+    hold: (ids: unknown[]) => void,
+  ) => {
+    const msg = withCurrentId(shown);
+    if (msg !== shown) {
+      hold([msg.id]);
+      addPendingDeletes([msg.id], { account });
+    }
+    const recordId = msg.id;
+    const apiId = currentId(getMessageApiId(msg), account);
 
     // Snapshot the row before the destructive write below, so a permanently
     // failed delete can restore it exactly (see revertFailedMutation).
@@ -3356,17 +3414,17 @@ const createMailboxStore = () => {
     }
 
     // Permanent delete - process with parallel API calls
-    const validMessages = messagesToDelete.filter((msg) => msg?.id && getMessageApiId(msg));
+    const shown = messagesToDelete.filter((msg) => msg?.id && getMessageApiId(msg));
 
-    if (!validMessages.length) return { success: 0, failed: 0 };
+    if (!shown.length) return { success: 0, failed: 0 };
 
     if (await demoRefuses((demo) => demo.deleteMessage())) {
-      return { success: 0, failed: validMessages.length, blocked: true };
+      return { success: 0, failed: shown.length, blocked: true };
     }
 
     // Optimistic UI update - remove all messages at once, before any await,
     // so the rows go the moment the user acts.
-    const idsToRemove = new Set(validMessages.map((m) => m.id));
+    const idsToRemove = new Set(shown.map((m) => m.id));
     if (isOnScreen(account)) {
       messages.update((list) => list.filter((m) => !idsToRemove.has(m.id)));
     }
@@ -3374,8 +3432,31 @@ const createMailboxStore = () => {
     tellUnified(account, { removed: [...idsToRemove] });
     reprojectSearchResults();
     clearRemovedSelection(new Set([...idsToRemove].map(String)), account);
-    for (const msg of validMessages) noteUnreadMove(account, msg, null);
+    for (const msg of shown) noteUnreadMove(account, msg, null);
 
+    const turn = takeTurn(
+      account,
+      shown.map((m) => m.id),
+    );
+    try {
+      await turn.before;
+      const validMessages = shown.map(withCurrentId);
+      const renumbered = validMessages.filter((m, idx) => m !== shown[idx]).map((m) => m.id);
+      if (renumbered.length) {
+        turn.hold(renumbered);
+        addPendingDeletes(renumbered, { account });
+      }
+      return await deleteManyForGood(account, validMessages, permanent);
+    } finally {
+      turn.done();
+    }
+  };
+
+  const deleteManyForGood = async (
+    account: string,
+    validMessages,
+    permanent: boolean,
+  ): Promise<BulkResult> => {
     // Rows as they are before the delete, so a delete that fails for good can
     // put them back (see revertFailedMutation). The IDB rows are only deleted
     // further down, so reading them after the optimistic removal is safe.
@@ -3396,7 +3477,7 @@ const createMailboxStore = () => {
     }
 
     // Clear selection for deleted messages
-    uncheckRemoved(idsToRemove, account);
+    uncheckRemoved(new Set(validMessages.map((m) => m.id)), account);
 
     // Sent through the backend of the account the messages belong to, even if
     // the user switches accounts while a long bulk delete is still running.
@@ -3569,8 +3650,8 @@ const createMailboxStore = () => {
     // (a row shown before an earlier move of it came back: see withCurrentId)
     const shown = msg;
     msg = withCurrentId(msg);
-    const staleId = shown !== msg ? shown.id : null;
-    const apiId = getMessageApiId(msg);
+    let staleId = shown !== msg ? shown.id : null;
+    let apiId = getMessageApiId(msg);
     if (!apiId) return { success: false };
     const target = targetOverride;
     if (!target || target === msg.folder) return { success: false };
@@ -3596,7 +3677,7 @@ const createMailboxStore = () => {
       return { success: false, blocked: true };
     }
 
-    const recordId = msg.id;
+    let recordId = msg.id;
     const result = { success: false };
 
     // (All inboxes is the list on screen while it is open)
@@ -3644,84 +3725,111 @@ const createMailboxStore = () => {
         selectedMessage.set(nextSelected);
         selectedConversation.set(nextSelected);
       }
-    } else {
-      selectedFolder.set(target);
-      page.set(1);
-      await loadMessages();
     }
 
-    // Invalidate in-memory folder cache so stale entries don't reappear on refresh
-    invalidateFolderInMemCache(account, msg.folder);
-    // The target folder's cached view is stale too (it doesn't include the
-    // moved message yet), so drop it as well.
-    invalidateFolderInMemCache(account, target);
-
-    // Update IDB cache immediately (optimistic)
-    if (recordId != null) {
-      try {
-        const existing = await db.messages.get([account, recordId]);
-        const updated = {
-          ...(existing || msg),
-          id: recordId,
-          account,
-          folder: target,
-          // The UID belongs to the source folder; the target assigns a new
-          // one, which the next sync fills in. Kept, it would match a
-          // different message in the target folder named by a later event.
-          uid: null,
-          labels: existing?.labels ?? msg.labels ?? [],
-          updatedAt: Date.now(),
-        };
-        await db.messages.put(updated);
-        await forgetStaleRow(account, staleId);
-        const bodyRecord = await db.messageBodies.get([account, recordId]);
-        if (bodyRecord) {
-          await db.messageBodies.put({
-            ...bodyRecord,
-            folder: target,
-            updatedAt: Date.now(),
-          });
-        }
-        if (isOnScreen(account)) await searchStore.actions.indexMessages([updated]);
-      } catch {
-        // IDB update is best-effort
-      }
-    } else if (isOnScreen(account)) {
-      await searchStore.actions.indexMessages([{ ...msg, folder: target }]).catch(() => {});
-    }
-
-    // Sync to server or queue for later. sourceFolder lets a permanently
-    // failed mutation restore the pre-move folder.
-    const mutationPayload = {
-      messageId: apiId,
-      internalId: recordId,
-      subject: msg.subject,
-      targetFolder: target,
-      sourceFolder: msg.folder,
-    };
-
-    if (!isOnline()) {
-      await queueMutation('move', mutationPayload, { account });
-      result.success = true;
-      return result;
-    }
-
+    const turn = takeTurn(account, [msg.id]);
     try {
-      const remap = await requireMailBackend(account).moveMessage(apiId, target);
-      await applyIdRemap(account, remap);
-      settleUnreadChange(recordId, account);
-      settlePendingDeletes([msg.id]);
-      result.success = true;
-      // Only a move the server has made can be undone; a queued one has not
-      // happened yet.
-      const undoId = idAfterMove(account, apiId, remap, recordId);
-      if (offerUndo && msg.folder && undoId != null) {
-        noteMoved(account, target, [{ id: undoId, from: msg.folder, message: { ...msg } }]);
+      if (!stayInFolder) {
+        selectedFolder.set(target);
+        page.set(1);
+        await loadMessages();
       }
-    } catch (err) {
-      warn('moveMessage failed, queuing for retry', err);
-      await queueMutation('move', mutationPayload, { account });
-      result.success = true; // Queued successfully, treat as success from UI perspective
+
+      if (turn.before) {
+        await turn.before;
+        const moved = withCurrentId(msg);
+        if (moved !== msg) {
+          staleId = msg.id;
+          msg = moved;
+          apiId = getMessageApiId(msg);
+          recordId = msg.id;
+          turn.hold([msg.id]);
+          if (stayInFolder) {
+            addPendingDeletes([msg.id], {
+              sourceFolder: msg.folder,
+              targetFolder: target,
+              row: { ...msg, folder: target, uid: null },
+              account,
+            });
+          }
+        }
+      }
+
+      // Invalidate in-memory folder cache so stale entries don't reappear on refresh
+      invalidateFolderInMemCache(account, msg.folder);
+      // The target folder's cached view is stale too (it doesn't include the
+      // moved message yet), so drop it as well.
+      invalidateFolderInMemCache(account, target);
+
+      // Update IDB cache immediately (optimistic)
+      if (recordId != null) {
+        try {
+          const existing = await db.messages.get([account, recordId]);
+          const updated = {
+            ...(existing || msg),
+            id: recordId,
+            account,
+            folder: target,
+            // The UID belongs to the source folder; the target assigns a new
+            // one, which the next sync fills in. Kept, it would match a
+            // different message in the target folder named by a later event.
+            uid: null,
+            labels: existing?.labels ?? msg.labels ?? [],
+            updatedAt: Date.now(),
+          };
+          await db.messages.put(updated);
+          await forgetStaleRow(account, staleId);
+          const bodyRecord = await db.messageBodies.get([account, recordId]);
+          if (bodyRecord) {
+            await db.messageBodies.put({
+              ...bodyRecord,
+              folder: target,
+              updatedAt: Date.now(),
+            });
+          }
+          if (isOnScreen(account)) await searchStore.actions.indexMessages([updated]);
+        } catch {
+          // IDB update is best-effort
+        }
+      } else if (isOnScreen(account)) {
+        await searchStore.actions.indexMessages([{ ...msg, folder: target }]).catch(() => {});
+      }
+
+      // Sync to server or queue for later. sourceFolder lets a permanently
+      // failed mutation restore the pre-move folder.
+      const mutationPayload = {
+        messageId: apiId,
+        internalId: recordId,
+        subject: msg.subject,
+        targetFolder: target,
+        sourceFolder: msg.folder,
+      };
+
+      if (!isOnline()) {
+        await queueMutation('move', mutationPayload, { account });
+        result.success = true;
+        return result;
+      }
+
+      try {
+        const remap = await requireMailBackend(account).moveMessage(apiId, target);
+        await applyIdRemap(account, remap);
+        settleUnreadChange(recordId, account);
+        settlePendingDeletes([msg.id]);
+        result.success = true;
+        // Only a move the server has made can be undone; a queued one has not
+        // happened yet.
+        const undoId = idAfterMove(account, apiId, remap, recordId);
+        if (offerUndo && msg.folder && undoId != null) {
+          noteMoved(account, target, [{ id: undoId, from: msg.folder, message: { ...msg } }]);
+        }
+      } catch (err) {
+        warn('moveMessage failed, queuing for retry', err);
+        await queueMutation('move', mutationPayload, { account });
+        result.success = true; // Queued successfully, treat as success from UI perspective
+      }
+    } finally {
+      turn.done();
     }
 
     // Reconcile with the server after the optimistic update so any new
@@ -3871,145 +3979,170 @@ const createMailboxStore = () => {
     // Clear selection for moved messages
     uncheckRemoved(idsToRemove, account);
 
-    // Sent through the backend of the account the messages belong to, even if
-    // the user switches accounts while a long bulk move is still running.
-    // Process API calls in parallel with concurrency limit
-    const CONCURRENCY = capabilitiesFor(account).changesAtOnce;
-    const results = [];
-    const successfulMoves = [];
-    const queuedMoves = [];
-    // New ids from a server where a move changes them (IMAP). Applied after
-    // the cached rows are moved below: renamed first, those rows would not be
-    // found under the ids this function still holds, and the source folder
-    // would keep a stale copy of each message.
-    const remaps = [];
+    const turn = takeTurn(
+      account,
+      validMessages.map((m) => m.id),
+    );
+    try {
+      if (turn.before) {
+        await turn.before;
+        validMessages.forEach((msg, idx) => {
+          const moved = withCurrentId(msg);
+          if (moved === msg) return;
+          staleIds.set(String(moved.id), msg.id);
+          validMessages[idx] = moved;
+          turn.hold([moved.id]);
+          addPendingDeletes([moved.id], {
+            sourceFolder: moved.folder,
+            targetFolder: target,
+            row: { ...moved, folder: target, uid: null },
+            account,
+          });
+        });
+      }
 
-    for (let i = 0; i < validMessages.length; i += CONCURRENCY) {
-      const chunk = validMessages.slice(i, i + CONCURRENCY);
-      const chunkResults = await Promise.allSettled(
-        chunk.map(async (msg) => {
-          const apiId = currentId(getMessageApiId(msg), account);
-          const remap = await requireMailBackend(account).moveMessage(apiId, target);
-          // Known at once: the cached rows are renamed below, after the batch,
-          // and a change made meanwhile has to find the message.
-          pendingDeleteTracker.rename(Object.entries(remap || {}), account);
-          remaps.push(remap);
-          return msg;
-        }),
-      );
-      for (let idx = 0; idx < chunkResults.length; idx++) {
-        const result = chunkResults[idx];
-        if (result.status === 'fulfilled') {
-          successfulMoves.push(chunk[idx]);
-          results.push(true);
-        } else {
-          results.push(false);
-          // An undo that the server refused is not retried: the message is
-          // most likely gone (Trash emptied, deleted elsewhere), and a queued
-          // retry would put its row back in the folder it came from.
-          if (!queueFailed) continue;
-          // Queued for retry. The cached row moves too (below), as in the
-          // single-message path, or the message would reappear in the source
-          // folder once the pending delete expires while still offline. A
-          // retry that fails for good moves it back (revertFailedMutation).
-          const failedMsg = chunk[idx];
-          const failedApiId = getMessageApiId(failedMsg);
-          if (failedApiId) {
-            await queueMutation(
-              'move',
-              {
-                messageId: failedApiId,
-                internalId: failedMsg.id,
-                subject: failedMsg.subject,
-                targetFolder: target,
-                sourceFolder: failedMsg.folder,
-              },
-              { account },
-            );
-            queuedMoves.push(failedMsg);
+      // Sent through the backend of the account the messages belong to, even if
+      // the user switches accounts while a long bulk move is still running.
+      // Process API calls in parallel with concurrency limit
+      const CONCURRENCY = capabilitiesFor(account).changesAtOnce;
+      const results = [];
+      const successfulMoves = [];
+      const queuedMoves = [];
+      // New ids from a server where a move changes them (IMAP). Applied after
+      // the cached rows are moved below: renamed first, those rows would not be
+      // found under the ids this function still holds, and the source folder
+      // would keep a stale copy of each message.
+      const remaps = [];
+
+      for (let i = 0; i < validMessages.length; i += CONCURRENCY) {
+        const chunk = validMessages.slice(i, i + CONCURRENCY);
+        const chunkResults = await Promise.allSettled(
+          chunk.map(async (msg) => {
+            const apiId = currentId(getMessageApiId(msg), account);
+            const remap = await requireMailBackend(account).moveMessage(apiId, target);
+            // Known at once: the cached rows are renamed below, after the batch,
+            // and a change made meanwhile has to find the message.
+            pendingDeleteTracker.rename(Object.entries(remap || {}), account);
+            remaps.push(remap);
+            return msg;
+          }),
+        );
+        for (let idx = 0; idx < chunkResults.length; idx++) {
+          const result = chunkResults[idx];
+          if (result.status === 'fulfilled') {
+            successfulMoves.push(chunk[idx]);
+            results.push(true);
+          } else {
+            results.push(false);
+            // An undo that the server refused is not retried: the message is
+            // most likely gone (Trash emptied, deleted elsewhere), and a queued
+            // retry would put its row back in the folder it came from.
+            if (!queueFailed) continue;
+            // Queued for retry. The cached row moves too (below), as in the
+            // single-message path, or the message would reappear in the source
+            // folder once the pending delete expires while still offline. A
+            // retry that fails for good moves it back (revertFailedMutation).
+            const failedMsg = chunk[idx];
+            const failedApiId = getMessageApiId(failedMsg);
+            if (failedApiId) {
+              await queueMutation(
+                'move',
+                {
+                  messageId: failedApiId,
+                  internalId: failedMsg.id,
+                  subject: failedMsg.subject,
+                  targetFolder: target,
+                  sourceFolder: failedMsg.folder,
+                },
+                { account },
+              );
+              queuedMoves.push(failedMsg);
+            }
           }
         }
       }
-    }
 
-    for (const msg of successfulMoves) settleUnreadChange(msg.id, account);
-    settlePendingDeletes(successfulMoves.map((m) => m.id));
+      for (const msg of successfulMoves) settleUnreadChange(msg.id, account);
+      settlePendingDeletes(successfulMoves.map((m) => m.id));
 
-    // Batch DB updates for moved and queued messages
-    const moved = [...successfulMoves, ...queuedMoves];
-    if (moved.length > 0) {
-      try {
-        // Get existing records in batch
-        const recordIds = moved.map((m) => [account, m.id]);
-        const existingMessages = await db.messages.bulkGet(recordIds);
-        const existingBodies = await db.messageBodies.bulkGet(recordIds);
+      // Batch DB updates for moved and queued messages
+      const moved = [...successfulMoves, ...queuedMoves];
+      if (moved.length > 0) {
+        try {
+          // Get existing records in batch
+          const recordIds = moved.map((m) => [account, m.id]);
+          const existingMessages = await db.messages.bulkGet(recordIds);
+          const existingBodies = await db.messageBodies.bulkGet(recordIds);
 
-        // Prepare batch updates — use normalizeMessageForCache as fallback
-        // when the IDB record is missing, to ensure only cloneable data is sent
-        // to the db worker via postMessage
-        const messageUpdates = moved.map((msg, idx) => ({
-          ...(existingMessages[idx] || normalizeMessageForCache(msg, msg.folder, account)),
-          id: msg.id,
-          account,
-          folder: target,
-          // The source UID means another message in the target (see moveMessage).
-          uid: null,
-          // A copy: the row on screen is a reactive object, which the
-          // database worker cannot be sent.
-          labels: Array.from(existingMessages[idx]?.labels ?? msg.labels ?? []),
-          updatedAt: Date.now(),
-        }));
+          // Prepare batch updates — use normalizeMessageForCache as fallback
+          // when the IDB record is missing, to ensure only cloneable data is sent
+          // to the db worker via postMessage
+          const messageUpdates = moved.map((msg, idx) => ({
+            ...(existingMessages[idx] || normalizeMessageForCache(msg, msg.folder, account)),
+            id: msg.id,
+            account,
+            folder: target,
+            // The source UID means another message in the target (see moveMessage).
+            uid: null,
+            // A copy: the row on screen is a reactive object, which the
+            // database worker cannot be sent.
+            labels: Array.from(existingMessages[idx]?.labels ?? msg.labels ?? []),
+            updatedAt: Date.now(),
+          }));
 
-        const bodyUpdates = existingBodies
-          .map((body) => (body ? { ...body, folder: target, updatedAt: Date.now() } : null))
-          .filter(Boolean);
+          const bodyUpdates = existingBodies
+            .map((body) => (body ? { ...body, folder: target, updatedAt: Date.now() } : null))
+            .filter(Boolean);
 
-        // Batch write to DB
-        await db.messages.bulkPut(messageUpdates);
-        if (bodyUpdates.length) {
-          await db.messageBodies.bulkPut(bodyUpdates);
+          // Batch write to DB
+          await db.messages.bulkPut(messageUpdates);
+          if (bodyUpdates.length) {
+            await db.messageBodies.bulkPut(bodyUpdates);
+          }
+          for (const staleId of staleIds.values()) await forgetStaleRow(account, staleId);
+
+          // Batch index for search
+          if (isOnScreen(account)) await searchStore.actions.indexMessages(messageUpdates);
+        } catch (err) {
+          console.error('bulkMoveMessages DB update failed', err);
         }
-        for (const staleId of staleIds.values()) await forgetStaleRow(account, staleId);
 
-        // Batch index for search
-        if (isOnScreen(account)) await searchStore.actions.indexMessages(messageUpdates);
-      } catch (err) {
-        console.error('bulkMoveMessages DB update failed', err);
+        for (const remap of remaps) await applyIdRemap(account, remap);
+
+        if (offerUndo && successfulMoves.length) {
+          const newIds = Object.assign({}, ...remaps.map((remap) => remap || {}));
+          noteMoved(
+            account,
+            target,
+            successfulMoves
+              .map((msg) => ({ msg, id: idAfterMove(account, msg.id, newIds, msg.id) }))
+              .filter(({ msg, id }) => msg.folder && id != null)
+              .map(({ msg, id }) => ({
+                id: id as string | number,
+                from: msg.folder,
+                message: { ...msg },
+              })),
+          );
+        }
+
+        // Recount sidebar folder badges now that db.messages has the moved
+        // messages under the target folder. Without this the target folder
+        // (especially a just-created one) shows a stale zero until the next
+        // full folder refresh or re-login. Not waited for: the caller's notice
+        // ("Reported to … and moved to Spam") and cleared selection came only
+        // after the recount, seconds late in Safari.
+        updateFolderUnreadCounts().catch((err) => {
+          console.warn('bulkMoveMessages folder recount failed', err);
+        });
       }
 
-      for (const remap of remaps) await applyIdRemap(account, remap);
+      const success = results.filter(Boolean).length;
+      const failed = results.length - success;
 
-      if (offerUndo && successfulMoves.length) {
-        const newIds = Object.assign({}, ...remaps.map((remap) => remap || {}));
-        noteMoved(
-          account,
-          target,
-          successfulMoves
-            .map((msg) => ({ msg, id: idAfterMove(account, msg.id, newIds, msg.id) }))
-            .filter(({ msg, id }) => msg.folder && id != null)
-            .map(({ msg, id }) => ({
-              id: id as string | number,
-              from: msg.folder,
-              message: { ...msg },
-            })),
-        );
-      }
-
-      // Recount sidebar folder badges now that db.messages has the moved
-      // messages under the target folder. Without this the target folder
-      // (especially a just-created one) shows a stale zero until the next
-      // full folder refresh or re-login. Not waited for: the caller's notice
-      // ("Reported to … and moved to Spam") and cleared selection came only
-      // after the recount, seconds late in Safari.
-      updateFolderUnreadCounts().catch((err) => {
-        console.warn('bulkMoveMessages folder recount failed', err);
-      });
+      return { success, failed };
+    } finally {
+      turn.done();
     }
-
-    const success = results.filter(Boolean).length;
-    const failed = results.length - success;
-
-    return { success, failed };
   };
 
   // A move can be undone in the account on screen, and in every account

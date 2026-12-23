@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   indexed: vi.fn().mockResolvedValue(undefined),
   unindexed: vi.fn().mockResolvedValue(undefined),
   moveMessage: vi.fn(),
+  deleteMessage: vi.fn(),
 }));
 
 vi.mock('../../src/backends', () => {
@@ -22,6 +23,7 @@ vi.mock('../../src/backends', () => {
     kind: 'imap',
     isReady: () => h.backendReady,
     moveMessage: (...a: unknown[]) => h.moveMessage(...a),
+    deleteMessage: (...a: unknown[]) => h.deleteMessage(...a),
   };
   return { getMailBackend: () => backend, requireMailBackend: () => backend };
 });
@@ -50,6 +52,9 @@ vi.mock('../../src/utils/db', () => {
     bulkPut: vi.fn(async (list: Array<Record<string, unknown>>) => {
       // The real table hands rows to a worker, which refuses what it cannot copy.
       for (const row of structuredClone(list)) rows.set(String(row.id), row);
+    }),
+    bulkDelete: vi.fn(async (keys: Array<[string, string]>) => {
+      for (const [, id] of keys) rows.delete(id);
     }),
     where: () => ({
       equals: ([, id]: [string, string]) => ({
@@ -135,6 +140,7 @@ beforeEach(() => {
   h.indexed.mockClear();
   h.unindexed.mockClear();
   h.moveMessage.mockReset();
+  h.deleteMessage.mockReset();
   mailboxStore.state.messages.setImmediate([]);
   mailboxStore.state.selectedMessage.set(null);
   // (the tests reuse ids, which a server never does after a move)
@@ -294,6 +300,101 @@ describe('a bulk move on a server where the id changes', () => {
 
     expect(result).toEqual({ success: 1, failed: 0 });
     expect([...h.messages.keys()]).toEqual([inArchive]);
+  });
+});
+
+// Archived, then deleted from the Archive list before the server has answered
+// the archive: the message has no new id yet, and the old one names nothing
+// in the inbox any more. An IMAP server says OK to moving a message that is
+// not there, so the delete looked done and the message stayed in the Archive.
+describe('a change made while the server is still moving the message', () => {
+  const inTrash = imapMessageId({ uidValidity: 41, uid: 9, folder: 'Trash' });
+  const cached = { id: inInbox, account: ME, folder: 'INBOX', uid: 12, subject: 'Lease' };
+  const shownInArchive = { ...cached, folder: 'Archive', uid: null };
+  let answerArchive: () => void;
+  // Where the message is on the server, which ignores an id that is not it.
+  let onServer: string | null;
+
+  beforeEach(() => {
+    onServer = inInbox;
+    h.messages.set(inInbox, { ...cached });
+    mailboxStore.state.messages.setImmediate([{ ...cached }] as never);
+    const archiveAnswered = new Promise<void>((resolve) => (answerArchive = resolve));
+    h.moveMessage.mockImplementation(async (id: string, target: string) => {
+      if (id !== onServer) return {};
+      onServer = target === 'Archive' ? inArchive : inTrash;
+      const next = onServer;
+      if (target === 'Archive') await archiveAnswered;
+      return { [id]: next };
+    });
+    h.deleteMessage.mockImplementation(async (id: string) => {
+      if (id === onServer) onServer = null;
+      return {};
+    });
+  });
+
+  const move = {
+    'the reader or a selection': (msg: object, to: string) =>
+      mailboxStore.actions.bulkMoveMessages([msg], to),
+    'a single message': (msg: object, to: string) => mailboxStore.actions.moveMessage(msg, to),
+  };
+  for (const [first, archive] of Object.entries(move)) {
+    for (const [second, bin] of Object.entries(move)) {
+      it(`reaches the message where it went (${first}, then ${second})`, async () => {
+        const archiving = archive({ ...cached }, 'Archive');
+        mailboxStore.state.messages.setImmediate([{ ...shownInArchive }] as never);
+        const binning = bin({ ...shownInArchive }, 'Trash');
+        // Off the list at once, without waiting for the server
+        await vi.waitFor(() => expect(get(mailboxStore.state.messages)).toEqual([]));
+        answerArchive();
+        await Promise.all([archiving, binning]);
+
+        expect(onServer).toBe(inTrash);
+        expect([...h.messages.keys()]).toEqual([inTrash]);
+        expect(h.messages.get(inTrash)).toMatchObject({ folder: 'Trash', subject: 'Lease' });
+      });
+    }
+  }
+
+  const erase = {
+    'a selection': (msg: object) =>
+      mailboxStore.actions.bulkDeleteMessages([msg], { permanent: true }),
+    'a single message': (msg: object) =>
+      mailboxStore.actions.deleteMessage(msg, { permanent: true }),
+  };
+  for (const [name, forGood] of Object.entries(erase)) {
+    it(`deletes it for good where it went (${name})`, async () => {
+      const archiving = mailboxStore.actions.bulkMoveMessages([{ ...cached }], 'Archive');
+      const erasing = forGood({ ...shownInArchive });
+      answerArchive();
+      await Promise.all([archiving, erasing]);
+
+      expect(onServer).toBeNull();
+      expect([...h.messages.keys()]).toEqual([]);
+    });
+  }
+
+  it('keeps three changes in the order they were made', async () => {
+    const archiving = mailboxStore.actions.bulkMoveMessages([{ ...cached }], 'Archive');
+    const binning = mailboxStore.actions.bulkMoveMessages([{ ...shownInArchive }], 'Trash');
+    const erasing = mailboxStore.actions.bulkDeleteMessages(
+      [{ ...cached, folder: 'Trash', uid: null }],
+      { permanent: true },
+    );
+    answerArchive();
+    await Promise.all([archiving, binning, erasing]);
+
+    expect(onServer).toBeNull();
+    expect([...h.messages.keys()]).toEqual([]);
+  });
+
+  it('does not hold up a change to another message', async () => {
+    const other = { ...cached, id: imapMessageId({ uidValidity: 7, uid: 13, folder: 'INBOX' }) };
+    const archiving = mailboxStore.actions.bulkMoveMessages([{ ...cached }], 'Archive');
+    await mailboxStore.actions.bulkMoveMessages([other], 'Trash');
+    expect(h.moveMessage).toHaveBeenLastCalledWith(other.id, 'Trash');
+    answerArchive();
+    await archiving;
   });
 });
 
