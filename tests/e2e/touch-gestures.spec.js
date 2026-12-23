@@ -155,10 +155,57 @@ test.describe('Phone inbox', () => {
     await expect(page).toHaveURL(inbox);
     await expect(page.locator('.fe-reader.mobile-reader-active')).toHaveCount(0);
 
+    // On CI's Linux runners this tap has sometimes opened nothing. What the
+    // browser made of the touch goes in the failure, to tell a tap that never
+    // became a click from a click the app did not act on.
+    await page.evaluate(() => {
+      window.__touches = [];
+      for (const type of ['touchstart', 'touchend', 'touchcancel', 'mousedown', 'click']) {
+        window.addEventListener(
+          type,
+          (event) => {
+            const row = event.target.closest?.('[data-conversation-row]');
+            window.__touches.push(`${type} on ${row ? 'a row' : event.target.tagName}`);
+          },
+          { capture: true, passive: true },
+        );
+      }
+    });
     await rowFor(page, 'Welcome to Webmail').tap();
-    await expect(page).toHaveURL(/#INBOX\/msg-1/);
+    await expect
+      .poll(async () => ({
+        opened: /#INBOX\/msg-1/.test(page.url()),
+        touches: await page.evaluate(() => window.__touches),
+      }))
+      .toMatchObject({ opened: true });
     await page.goBack();
     await expect(page).toHaveURL(inbox);
+  });
+});
+
+test.describe('A short drag on a row', () => {
+  test.use(touchDevice(390, 844));
+
+  test('opens nothing, though an iPhone sends a click for it, and the next tap opens the message', async ({
+    page,
+  }) => {
+    const row = rowFor(page, 'Welcome to Webmail');
+    const inbox = page.url();
+    const box = await row.boundingBox();
+    const y = box.y + box.height / 2;
+    const x = box.x + box.width / 2;
+    // Chromium sends no click after a drag, so the iPhone's is sent here,
+    // right behind the end of the touch as it is there.
+    await row.evaluate((el) => {
+      el.addEventListener('touchend', () => setTimeout(() => el.click(), 0), { once: true });
+    });
+    await drag(page, { x, y }, { x: x + 36, y }, 4);
+    await page.waitForTimeout(500);
+    await expect(page).toHaveURL(inbox);
+    await expect(page.locator('.fe-reader.mobile-reader-active')).toHaveCount(0);
+
+    await row.tap();
+    await expect(page).toHaveURL(/#INBOX\/msg-1/);
   });
 });
 

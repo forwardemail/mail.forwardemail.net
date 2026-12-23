@@ -190,7 +190,12 @@ export class App {
           if (!el) return null;
           const at = el.getBoundingClientRect();
           const taller = at.height > innerHeight;
-          if (!taller && (at.top < 0 || at.bottom > innerHeight)) {
+          // (a row behind the tabs is on the page, but a finger gets the tab)
+          const over = document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2);
+          const behindTabs = Boolean(
+            over?.closest('.fe-mobile-tabbar') && !over.contains(el) && !el.contains(over),
+          );
+          if (!taller && (at.top < 0 || at.bottom > innerHeight || behindTabs)) {
             el.scrollIntoView({ block: 'center' });
           }
           const { x, y, width, height } = el.getBoundingClientRect();

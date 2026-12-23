@@ -1307,6 +1307,12 @@
   let swipeVelocity = 0;
   let swipeAnimating = $state(false);
   let swipeThresholdCrossed = false;
+  // A finger that moved sideways on a row was not tapping it. Android sends no
+  // click for that; an iPhone still does after a short drag, and the row that
+  // was nudged and let go opened. The click comes right after the touch, so
+  // one that comes later (a mouse) is not held back.
+  let swipeMoved = false;
+  let ignoreRowClickUntil = 0;
 
   // Reader swipe navigation state
   let readerSwipeStartX = 0;
@@ -4079,6 +4085,10 @@
   // The `open` callback is the plain-click action — passed by each row so
   // we don't lose the existing draft / conversation-vs-message branching.
   const handleRowClick = (item, event, list, open) => {
+    if (Date.now() < ignoreRowClickUntil) {
+      ignoreRowClickUntil = 0;
+      return;
+    }
     const isAdditive = !!(event?.metaKey || event?.ctrlKey);
     const isRange = !!event?.shiftKey;
     if (!isAdditive && !isRange) {
@@ -4363,6 +4373,8 @@
 
   const handleSwipeStart = (e, item) => {
     swipeCandidateId = null;
+    swipeMoved = false;
+    ignoreRowClickUntil = 0;
     if (!swipesEnabled()) return;
     if (swipeAnimating) return;
     // A touch on a control in the row (the avatar that checks the message)
@@ -4387,6 +4399,7 @@
     const currentX = e.touches[0].clientX;
     const currentY = e.touches[0].clientY;
     const movedX = currentX - swipeStartX;
+    if (Math.abs(movedX) > 8) swipeMoved = true;
     const deltaX = movedX > 0 && !canArchiveRow(item) ? 0 : movedX;
     const deltaY = currentY - swipeStartY;
 
@@ -4424,6 +4437,10 @@
   };
 
   const handleSwipeEnd = async (item) => {
+    if (swipeMoved) {
+      swipeMoved = false;
+      ignoreRowClickUntil = Date.now() + 400;
+    }
     if (swipeCandidateId === item.id && swipeItemId !== item.id) {
       // a tap or a scroll: the row was never touched
       swipeCandidateId = null;
