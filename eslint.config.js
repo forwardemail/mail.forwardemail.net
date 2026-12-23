@@ -13,7 +13,9 @@ export default [
     // vite.config.js.timestamp-*.mjs is a transient bundle Vite writes while
     // loading the config. It normally gets deleted, but a crashed or killed
     // process can leave one behind and it should never be linted.
+    // .claude/ holds local agent worktrees, which are full copies of this repo.
     ignores: [
+      '.claude/**',
       'dist/**',
       'dist-extension/**',
       'extension/.wxt/**',

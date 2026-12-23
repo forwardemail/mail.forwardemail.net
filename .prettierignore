@@ -26,3 +26,6 @@ cli/dist
 
 # Lighthouse reports, kept as generated
 .lighthouseci/
+
+# Local agent worktrees (full copies of this repo)
+.claude/
