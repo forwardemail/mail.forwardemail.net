@@ -96,7 +96,7 @@ describe('keyboard shortcuts', () => {
         'ctrl+p',
         'delete',
         'backspace',
-        'shift+r',
+        'ctrl+shift+l',
         'f5',
         'ctrl+shift+u',
         'arrowdown',
@@ -168,7 +168,7 @@ describe('keyboard shortcuts', () => {
       .getShortcutsList()
       .filter((shortcut) => shortcut.action === 'reply')
       .map((shortcut) => shortcut.originalKey);
-    expect(replyKeys).toEqual(['q']);
+    expect(replyKeys).toEqual(['q', 'ctrl+r']);
     // (and a shortcut added since the keys were saved is still there)
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
     delete saved['ctrl+enter'];
@@ -703,5 +703,135 @@ describe('the ? key', () => {
       );
     field.remove();
     expect(help).not.toHaveBeenCalled();
+  });
+});
+
+// The core message keys are Thunderbird's, with R for reply and E for archive
+// kept beside them.
+describe('message keys', () => {
+  const ACTIONS = ['reply', 'reply-all', 'reply-list', 'forward', 'archive', 'mark-thread-read'];
+  let manager;
+  let calls;
+
+  const load = async (stored) => {
+    if (stored) localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+    manager?.destroy();
+    manager = await loadManager();
+    calls = [];
+    for (const action of ACTIONS) manager.on(action, () => calls.push(action));
+  };
+  const type = (combo, target = document.body) => {
+    const parts = combo.split('+');
+    const letter = parts.pop();
+    const shiftKey = parts.includes('shift');
+    const event = (name) =>
+      new KeyboardEvent(name, {
+        key: shiftKey ? letter.toUpperCase() : letter,
+        keyCode: letter.toUpperCase().charCodeAt(0),
+        ctrlKey: parts.includes('ctrl'),
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+    const down = event('keydown');
+    target.dispatchEvent(down);
+    target.dispatchEvent(event('keyup'));
+    return down;
+  };
+  const run = (combo) => {
+    calls.length = 0;
+    type(combo);
+    return calls.join();
+  };
+  const keysOf = (action) =>
+    manager
+      .getShortcutsList()
+      .filter((shortcut) => shortcut.action === action)
+      .map((shortcut) => shortcut.originalKey);
+
+  // What a version before the change saved once any shortcut was rebound.
+  const OLD = {
+    r: { action: 'reply', label: 'Reply to sender' },
+    a: { action: 'reply-all', label: 'Reply All' },
+    'shift+r': { action: 'reply-list', label: 'Reply to list' },
+    f: { action: 'forward', label: 'Forward message' },
+    'shift+i': { action: 'mark-thread-read', label: 'Mark thread as read' },
+    e: { action: 'archive', label: 'Archive message' },
+  };
+  const NEW_KEYS = [
+    ['r', 'reply'],
+    ['ctrl+r', 'reply'],
+    ['ctrl+shift+r', 'reply-all'],
+    ['ctrl+shift+l', 'reply-list'],
+    ['ctrl+l', 'forward'],
+    ['a', 'archive'],
+    ['e', 'archive'],
+    ['shift+i', 'mark-thread-read'],
+    ['f', ''],
+    ['shift+r', ''],
+  ];
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => {
+    manager.destroy();
+    manager = undefined;
+    delete globalThis.__FORWARDEMAIL_TERMINAL__;
+  });
+
+  it.each([
+    ['for someone new', undefined],
+    ['for someone whose saved keys are the old ones', OLD],
+  ])('run their action %s', async (_name, stored) => {
+    await load(stored);
+    expect(NEW_KEYS.map(([combo]) => [combo, run(combo)])).toEqual(NEW_KEYS);
+    expect(manager.keyFor('archive')).toBe('A');
+    expect(manager.keyFor('reply')).toBe('R');
+  });
+
+  it('leave alone the keys someone chose', async () => {
+    const others = { ...OLD };
+    delete others.r;
+    delete others.f;
+    await load({
+      ...others,
+      q: OLD.r,
+      w: OLD.f,
+      'ctrl+shift+r': { action: 'mark-folder-read', label: 'Mark all messages read in folder' },
+    });
+    expect(keysOf('reply')).toEqual(['q', 'ctrl+r']);
+    expect(keysOf('forward')).toEqual(['w']);
+    // (Reply all's new key is taken, so it keeps A, and archive keeps E)
+    expect(keysOf('reply-all')).toEqual(['a']);
+    expect(keysOf('archive')).toEqual(['e']);
+  });
+
+  it('can be put back by hand, and stay so after a reload', async () => {
+    await load(OLD);
+    manager.updateShortcut('a', 'y');
+    manager.updateShortcut('ctrl+shift+r', 'a');
+    manager.updateShortcut('ctrl+l', 'f');
+    await load();
+    expect(keysOf('reply-all')).toEqual(['a']);
+    expect(keysOf('forward')).toEqual(['f']);
+    expect(keysOf('archive')).toEqual(['y', 'e']);
+    expect(manager.keyFor('archive')).toBe('Y');
+  });
+
+  it('leave Ctrl+Shift+R and the others to a text field, which aligns text with them', async () => {
+    await load();
+    const editor = document.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    document.body.append(editor);
+    for (const combo of ['ctrl+r', 'ctrl+l', 'ctrl+shift+r', 'ctrl+shift+l'])
+      expect(type(combo, editor).defaultPrevented).toBe(false);
+    editor.remove();
+    expect(calls).toEqual([]);
+  });
+
+  it('have a reply all a terminal can send', async () => {
+    globalThis.__FORWARDEMAIL_TERMINAL__ = true;
+    await load(OLD);
+    expect(run('shift+r')).toBe('reply-all');
+    expect(run('ctrl+r')).toBe('reply');
   });
 });

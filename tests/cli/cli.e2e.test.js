@@ -839,12 +839,26 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
     await session.waitFor('Welcome to Forward Email!');
     const bottom = () => session.screen().split('\n').at(-1);
     await session.waitFor(() => bottom().includes('r Reply'), { label: 'the list hints' });
-    for (const hint of ['Ctrl+N New', 'e Archive', '? Shortcuts']) expect(bottom()).toContain(hint);
+    for (const hint of ['Ctrl+N New', 'a Archive', '? Shortcuts']) expect(bottom()).toContain(hint);
 
     session.type(KEYS.down);
     await session.waitFor('To: Demo User');
     await session.waitFor(() => bottom().includes('Esc Back'), { label: 'the message hints' });
-    for (const hint of ['a Reply all', 'f Forward', 'Del Delete']) expect(bottom()).toContain(hint);
+    for (const hint of ['Shift+R Reply all', 'Ctrl+L Forward', 'a Archive'])
+      expect(bottom()).toContain(hint);
+  });
+
+  // A terminal has no Ctrl+Shift+R, so reply all is Shift+R there.
+  it.each([
+    ['Shift+R', 'R', 'Re: Welcome to Forward Email!'],
+    ['Ctrl+L', '\x0c', 'Fwd: Welcome to Forward Email!'],
+  ])('starts a message with %s', async (_name, bytes, subject) => {
+    session = startTerminal({ home: tempHome(), args: ['--demo'] });
+    await session.waitFor('Welcome to Forward Email!');
+    session.type(KEYS.down);
+    await session.waitFor('To: Demo User');
+    session.type(bytes);
+    await session.waitFor(subject);
   });
 
   it('rebinds a shortcut in settings and shows the new key', async () => {

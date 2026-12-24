@@ -1145,8 +1145,8 @@ fn setup_menu(app: &tauri::App) -> Result<Menu<tauri::Wry>, Box<dyn std::error::
         ],
     )?;
 
-    // View menu
-    let reload = MenuItem::with_id(app, "reload", "Reload", true, Some("CmdOrCtrl+R"))?;
+    // View menu. (Ctrl/Cmd+R is Reply, see src/utils/keyboard-shortcuts.js)
+    let reload = MenuItem::with_id(app, "reload", "Reload", true, Some("CmdOrCtrl+Alt+R"))?;
     let view_menu = Submenu::with_items(app, "View", true, &[&reload])?;
 
     // Window menu

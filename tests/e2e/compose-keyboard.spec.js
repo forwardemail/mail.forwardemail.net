@@ -134,7 +134,7 @@ test('a plain text forward keeps the caret at the top while To has the focus', a
 }, testInfo) => {
   await usePlainText(page);
   await openReader(page, testInfo);
-  await page.keyboard.press('f');
+  await page.keyboard.press('ControlOrMeta+l');
   const body = compose(page).getByPlaceholder('Message');
   await expect(body).toBeVisible();
   await expect(compose(page).getByPlaceholder('To', { exact: true })).toBeFocused();

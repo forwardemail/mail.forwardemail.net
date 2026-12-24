@@ -27,10 +27,9 @@ describe('tooltips that name a keyboard shortcut', () => {
 
   it('adds the key to the label, by default', () => {
     const tip = get(env.withShortcut);
-    expect(tip('Archive', 'archive')).toBe('Archive (E)');
+    expect(tip('Archive', 'archive')).toBe('Archive (A)');
     expect(tip('Reply', 'reply')).toBe('Reply (R)');
-    // Reply all is A, not R as the reader button used to say
-    expect(tip('Reply all', 'reply-all')).toBe('Reply all (A)');
+    expect(tip('Reply all', 'reply-all')).toBe('Reply all (Ctrl+Shift+R)');
     expect(tip('Compose', 'new-message')).toBe('Compose (Ctrl+N)');
     expect(tip('Delete', 'delete')).toBe('Delete (Delete)');
     expect(tip('Not spam', 'mark-not-junk')).toBe('Not spam (Shift+J)');
@@ -46,11 +45,11 @@ describe('tooltips that name a keyboard shortcut', () => {
     expect(get(env.withFixedShortcut)('Bold', 'ctrl+b')).toBe('Bold');
 
     await env.setSettingValue('tooltip_shortcuts', true);
-    expect(get(env.withShortcut)('Archive', 'archive')).toBe('Archive (E)');
+    expect(get(env.withShortcut)('Archive', 'archive')).toBe('Archive (A)');
   });
 
   it('follows a rebound shortcut', () => {
-    env.manager.updateShortcut('e', 'y');
+    env.manager.updateShortcut('a', 'y');
     expect(get(env.withShortcut)('Archive', 'archive')).toBe('Archive (Y)');
   });
 

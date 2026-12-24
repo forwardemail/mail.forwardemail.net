@@ -169,27 +169,28 @@ If the keychain is locked or gone when you start the client, it says so and stop
 The bottom row always shows the keys for what is on screen, for example with a message open:
 
 ```text
-Esc Back   r Reply   a Reply all   f Forward   e Archive   s Star   m Read/unread   Del Delete   ? Shortcuts
+Esc Back   r Reply   Shift+R Reply all   Ctrl+L Forward   a Archive   s Star   m Read/unread   Del Delete   ? Shortcuts
 ```
 
 Click a hint to press its key. Press `?` for every shortcut. To change one, choose **Change keys in Settings** in the bar while that list is open, or go to **Settings › Keyboard Shortcuts**. There, choose **Edit** next to the shortcut and press the new key (Esc cancels). The hint bar and the `?` list show the new key straight away. Hide the bar with `--no-hints`.
 
-What you type right after a new-message, reply or forward shortcut (Ctrl+N, `r`, `a`, `f`, or the keys you gave them) goes into the new message, even before its window has appeared.
+What you type right after a new-message, reply or forward shortcut (Ctrl+N, `r`, `Shift+R`, `Ctrl+L`, or the keys you gave them) goes into the new message, even before its window has appeared.
 
-| Key                   | Action                                                                           |
-| :-------------------- | :------------------------------------------------------------------------------- |
-| `Tab` / `Shift+Tab`   | Move between controls, starting from where you clicked. Focus is highlighted.    |
-| `Enter` / `Space`     | Activate the focused button or link.                                             |
-| `↑` / `↓`             | Open the next or previous message, counting from the focused row in the list.    |
-| `Shift+↓` / `Shift+↑` | Check messages below or above, for the bulk actions (archive, delete, …).        |
-| `x`                   | Check or uncheck the open or focused message.                                    |
-| `Esc`                 | Close a dialog or menu; otherwise go back (from a message, a contact, settings). |
-| `Ctrl+N`              | Compose a new message.                                                           |
-| `Ctrl+O`              | Attach a file to the message you are writing (see [Attachments](#attachments)).  |
-| `r` / `a` / `f`       | Reply, reply all, forward.                                                       |
-| `e` / `s` / `Del`     | Archive, star, delete.                                                           |
-| `?`                   | Show every keyboard shortcut.                                                    |
-| `Ctrl+C`              | Copy the selected text; with nothing selected, quit (after asking).              |
+| Key                   | Action                                                                            |
+| :-------------------- | :-------------------------------------------------------------------------------- |
+| `Tab` / `Shift+Tab`   | Move between controls, starting from where you clicked. Focus is highlighted.     |
+| `Enter` / `Space`     | Activate the focused button or link.                                              |
+| `↑` / `↓`             | Open the next or previous message, counting from the focused row in the list.     |
+| `Shift+↓` / `Shift+↑` | Check messages below or above, for the bulk actions (archive, delete, …).         |
+| `x`                   | Check or uncheck the open or focused message.                                     |
+| `Esc`                 | Close a dialog or menu; otherwise go back (from a message, a contact, settings).  |
+| `Ctrl+N`              | Compose a new message.                                                            |
+| `Ctrl+O`              | Attach a file to the message you are writing (see [Attachments](#attachments)).   |
+| `r` / `Shift+R`       | Reply, reply all. (In a browser and the desktop app reply all is `Ctrl+Shift+R`.) |
+| `Ctrl+L`              | Forward.                                                                          |
+| `a` / `s` / `Del`     | Archive (`e` works too), star, delete.                                            |
+| `?`                   | Show every keyboard shortcut.                                                     |
+| `Ctrl+C`              | Copy the selected text; with nothing selected, quit (after asking).               |
 
 Opening a message moves the keyboard into it, so `Tab` goes through its buttons and addresses. Going back to the list puts the focus on that message's row.
 

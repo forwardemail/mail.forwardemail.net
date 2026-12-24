@@ -20,7 +20,7 @@ test('toolbar tooltips name their keyboard shortcut by default', async ({ page }
   await navigateToMailbox(page);
   await expect(refresh(page)).toHaveAttribute('data-tooltip', /^Refresh \((F5|⇧⌘U)\)$/);
   await page.locator('[data-testid="message-row"]:visible').first().click();
-  await expect(archive(page)).toHaveAttribute('data-tooltip', 'Archive (E)');
+  await expect(archive(page)).toHaveAttribute('data-tooltip', 'Archive (A)');
 });
 
 test('turned off in Settings, tooltips are the plain label', async ({ page }) => {

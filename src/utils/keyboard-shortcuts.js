@@ -11,20 +11,32 @@ import { isTauriDesktop } from './platform.js';
 
 const STORAGE_KEY = 'keyboard_shortcuts';
 
-// Default keyboard shortcuts (Gmail-inspired set for better UX)
+// Saved with the shortcuts. 2: the message keys became Thunderbird's.
+const STORAGE_VERSION = 2;
+
 // The keys before the number that switch to an account, and in the desktop
 // app the ones that switch to one of its message tabs.
 const ACCOUNT_KEYS = isTauriDesktop ? 'ctrl' : 'ctrl+alt';
 const TAB_KEYS = 'ctrl+alt';
 
+// A terminal sends Ctrl+Shift+R as Ctrl+R, so reply all has a key of its own
+// in the terminal client (src/cli).
+const REPLY_ALL_KEY = globalThis.__FORWARDEMAIL_TERMINAL__ === true ? 'shift+r' : 'ctrl+shift+r';
+
+// Default keyboard shortcuts: Thunderbird's for the core actions, with R for
+// reply and E for archive kept beside them. An action's first key is the one
+// tooltips show.
 const DEFAULT_SHORTCUTS = {
   // Common / Message-level
   'ctrl+n': { action: 'new-message', label: 'New message' },
   'ctrl+m': { action: 'new-message', label: 'New message' },
   r: { action: 'reply', label: 'Reply to sender' },
-  a: { action: 'reply-all', label: 'Reply All' },
-  'shift+r': { action: 'reply-list', label: 'Reply to list' },
-  f: { action: 'forward', label: 'Forward message' },
+  // The keys with Ctrl stay out of text fields: Ctrl+Shift+L and Ctrl+Shift+R
+  // align text in the composer.
+  'ctrl+r': { action: 'reply', label: 'Reply to sender', notInFields: true },
+  [REPLY_ALL_KEY]: { action: 'reply-all', label: 'Reply All', notInFields: true },
+  'ctrl+shift+l': { action: 'reply-list', label: 'Reply to list', notInFields: true },
+  'ctrl+l': { action: 'forward', label: 'Forward message', notInFields: true },
   'ctrl+s': { action: 'save-draft', label: 'Save draft' },
   // Handled by the composer itself (Compose.svelte), which asks matches():
   // the other shortcuts are off while a message is being written.
@@ -69,6 +81,7 @@ const DEFAULT_SHORTCUTS = {
   j: { action: 'mark-junk', label: 'Report spam' },
   'shift+j': { action: 'mark-not-junk', label: 'Not spam' },
   s: { action: 'star', label: 'Add / remove star' },
+  a: { action: 'archive', label: 'Archive message' },
   e: { action: 'archive', label: 'Archive message' },
   delete: { action: 'delete', label: 'Delete message' },
   'shift+delete': { action: 'delete-permanent', label: 'Delete bypassing Trash' },
@@ -248,6 +261,7 @@ class KeyboardShortcutManager {
           const stored = key === '?' ? 'shift+/' : key;
           shortcuts[stored] = defaults.get(definition.action) ?? definition;
         });
+        if (custom?._version !== STORAGE_VERSION) this.adoptThunderbirdKeys(shortcuts);
         // What is stored is every shortcut as it was when one was last
         // changed, so a default missing from it was either rebound or added
         // to the app since. It is added only while its action has fewer keys
@@ -283,11 +297,37 @@ class KeyboardShortcutManager {
   }
 
   /**
+   * Shortcuts saved before the message keys became Thunderbird's: the keys the
+   * app gave move to the new ones. A key the user chose stays, and so does an
+   * old key whose new one the user has given to something else.
+   */
+  adoptThunderbirdKeys(shortcuts) {
+    const move = (from, action, to) => {
+      if (shortcuts[from]?.action !== action || shortcuts[to]) return;
+      delete shortcuts[from];
+      shortcuts[to] = DEFAULT_SHORTCUTS[to];
+    };
+    move('shift+r', 'reply-list', 'ctrl+shift+l');
+    move('a', 'reply-all', REPLY_ALL_KEY);
+    move('f', 'forward', 'ctrl+l');
+    shortcuts['ctrl+r'] ??= DEFAULT_SHORTCUTS['ctrl+r'];
+    if (!shortcuts.a) {
+      const keptE = shortcuts.e?.action === 'archive';
+      if (keptE) delete shortcuts.e;
+      shortcuts.a = DEFAULT_SHORTCUTS.a;
+      if (keptE) shortcuts.e = DEFAULT_SHORTCUTS.e;
+    }
+  }
+
+  /**
    * Save custom shortcuts to localStorage
    */
   saveCustomShortcuts() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.shortcuts));
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ ...this.shortcuts, _version: STORAGE_VERSION }),
+      );
     } catch (error) {
       console.error('Failed to save custom shortcuts:', error);
     }
@@ -691,11 +731,13 @@ class KeyboardShortcutManager {
       throw new Error(`Shortcut "${normalizedOld}" not found`);
     }
 
-    // Remove the old key
-    delete this.shortcuts[normalizedOld];
-
-    // Add the new key
-    this.shortcuts[normalizedNew] = shortcutDef;
+    // In the old key's place, so that an action's main key stays its first
+    this.shortcuts = Object.fromEntries(
+      Object.entries(this.shortcuts).map(([combo, definition]) => [
+        combo === normalizedOld ? normalizedNew : combo,
+        definition,
+      ]),
+    );
 
     // Save to localStorage
     this.saveCustomShortcuts();

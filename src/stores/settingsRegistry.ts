@@ -310,7 +310,7 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
     localSerialize: (value) => JSON.stringify(normalizeTemplates(value)),
   },
   // Settings > Keyboard shortcuts: name the key in a button's tooltip,
-  // "Archive (E)". On by default, so every button that has a key says which.
+  // "Archive (A)". On by default, so every button that has a key says which.
   tooltip_shortcuts: {
     id: 'tooltip_shortcuts',
     portable: true,

@@ -84,7 +84,7 @@ interface ShortcutManager {
 }
 
 // A key press written the way the shortcut manager stores it: ctrl+n,
-// shift+r, f.
+// shift+r, r.
 function comboOf(event: AnyRecord): string {
   const key = String(event.key);
   const parts: string[] = [];
@@ -143,7 +143,7 @@ const KEY_BYTES: Record<string, string> = {
 /**
  * Type-ahead for a compose window that is opening. Keys typed between a
  * compose shortcut (or the window appearing) and the window's first field
- * taking focus would reach the mailbox's one-key shortcuts (e archives,
+ * taking focus would reach the mailbox's one-key shortcuts (a archives,
  * Delete deletes) instead of the message. They are held and then typed
  * again, through the terminal input like any key press: the characters into
  * the window's first field once it has focus (the To field, or the editor of

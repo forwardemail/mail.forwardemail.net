@@ -1,5 +1,5 @@
 /**
- * Tooltip text that names a button's keyboard shortcut: "Archive (E)", or
+ * Tooltip text that names a button's keyboard shortcut: "Archive (A)", or
  * "Archive" when Settings > Keyboard shortcuts > "Show keyboard shortcuts in
  * tooltips" is off or the action has no key.
  *

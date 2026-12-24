@@ -2,7 +2,7 @@
  * The hint bar: one row at the bottom of the terminal with the keys for
  * what is on screen, the way terminal mail programs show them.
  *
- *   r Reply  a Reply all  f Forward  e Archive  s Star  Del Delete  ? Shortcuts
+ *   r Reply  Shift+R Reply all  Ctrl+L Forward  a Archive  s Star  Del Delete  ? Shortcuts
  *
  * The keys are read from the webmail's own shortcut manager, so a shortcut
  * rebound in Settings › Keyboard Shortcuts shows its new key here at once.
