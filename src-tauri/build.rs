@@ -10,5 +10,10 @@ fn main() {
     // Set only where the mail engine is built as the terminal client's own
     // program (engine/build.rs), without the app around it.
     println!("cargo::rustc-check-cfg=cfg(standalone_engine)");
+    // Devices with 16 KB memory pages load only a library aligned to them, and
+    // Google Play asks for it. The NDK does so by itself only from r28 on.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+        println!("cargo::rustc-link-arg-cdylib=-Wl,-z,max-page-size=16384");
+    }
     tauri_build::build()
 }

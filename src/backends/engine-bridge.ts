@@ -182,12 +182,12 @@ export async function mailEngineSetup(
   }
 }
 
-export async function invokeEngine<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+export async function invokeEngine<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   try {
-    if (invokeOverride) return (await invokeOverride(cmd, args)) as T;
+    if (invokeOverride) return (await invokeOverride(cmd, args!)) as T;
     if (!isTauri && extensionPresent()) return (await invokeExtension(cmd, args)) as T;
     const terminal = terminalEngine();
-    if (terminal) return (await terminal.invoke(cmd, args)) as T;
+    if (terminal) return (await terminal.invoke(cmd, args!)) as T;
     const { invoke } = await import('@tauri-apps/api/core');
     return await invoke<T>(cmd, args);
   } catch (err) {

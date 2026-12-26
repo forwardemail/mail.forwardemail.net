@@ -1,6 +1,7 @@
 /**
  * The prompt shown when a message is encrypted with PGP and no private key
- * for it has been added: go to Settings to add one, or not now.
+ * for it has been added: go to Settings to add one, or not now. With other
+ * words it also asks before a key of another account is used (mailService.ts).
  */
 import { DARK_SURFACE, LIGHT_SURFACE } from './dark-surface.ts';
 import { i18n } from './i18n';
@@ -8,9 +9,16 @@ import { i18n } from './i18n';
 const say = (key: string) => i18n.t(`ui.utils.pgpKeyPrompt.${key}`);
 
 export function createPgpModal({
+  title = say('title'),
+  text = [say('needKey'), say('goToSettingsQuestion')],
+  confirmLabel = say('goToSettings'),
   onConfirm,
   onClose,
 }: {
+  title?: string;
+  /** One paragraph each. */
+  text?: string[];
+  confirmLabel?: string;
   onConfirm?: () => void;
   onClose?: () => void;
 }): () => void {
@@ -58,6 +66,7 @@ export function createPgpModal({
   dialog.setAttribute('role', 'alertdialog');
   dialog.setAttribute('aria-modal', 'true');
   dialog.setAttribute('aria-labelledby', 'fe-pgp-modal-title');
+  dialog.setAttribute('aria-describedby', 'fe-pgp-modal-text');
   const add = (
     parent: HTMLElement,
     tag: string,
@@ -70,23 +79,23 @@ export function createPgpModal({
     parent.appendChild(el);
     return el;
   };
-  const heading = add(dialog, 'h3', say('title'), {
+  const heading = add(dialog, 'h3', title, {
     marginTop: '0',
     color: headingColor,
     fontSize: '18px',
     fontWeight: '600',
   });
   heading.id = 'fe-pgp-modal-title';
-  add(dialog, 'p', say('needKey'), {
-    margin: '8px 0 12px',
-    color: textColor,
-    lineHeight: '1.5',
-  });
-  add(dialog, 'p', say('goToSettingsQuestion'), {
-    margin: '0 0 16px',
-    color: textColor,
-    lineHeight: '1.5',
-  });
+  const body = add(dialog, 'div', '', {});
+  body.id = 'fe-pgp-modal-text';
+  text.forEach((paragraph, index) =>
+    add(body, 'p', paragraph, {
+      margin: `${index ? 0 : 8}px 0 ${index === text.length - 1 ? 16 : 12}px`,
+      color: textColor,
+      lineHeight: '1.5',
+      overflowWrap: 'anywhere',
+    }),
+  );
   const actions = add(dialog, 'div', '', {
     display: 'flex',
     gap: '10px',
@@ -99,7 +108,7 @@ export function createPgpModal({
   cancel.type = 'button';
   cancel.className = 'fe-button ghost';
   cancel.dataset.role = 'cancel';
-  const confirm = add(actions, 'button', say('goToSettings'), {
+  const confirm = add(actions, 'button', confirmLabel, {
     padding: '8px 16px',
     cursor: 'pointer',
   }) as HTMLButtonElement;
@@ -107,8 +116,13 @@ export function createPgpModal({
   confirm.className = 'fe-button';
   confirm.dataset.role = 'confirm';
 
-  // Escape closes it, as it does every other dialog.
+  // Escape closes it, as it does every other dialog, and Tab stays inside.
   const onKeydown = (event: KeyboardEvent): void => {
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      (document.activeElement === cancel ? confirm : cancel).focus();
+      return;
+    }
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();

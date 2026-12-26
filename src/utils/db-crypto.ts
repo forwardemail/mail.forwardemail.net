@@ -236,10 +236,13 @@ export async function configureDbCrypto(options: {
     if (bytes.byteLength !== 32) {
       throw new Error('db-crypto key must be 32 bytes');
     }
-    aesKey = await crypto.subtle.importKey('raw', bytes, { name: 'AES-GCM' }, false, [
-      'encrypt',
-      'decrypt',
-    ]);
+    aesKey = await crypto.subtle.importKey(
+      'raw',
+      bytes as Uint8Array<ArrayBuffer>,
+      { name: 'AES-GCM' },
+      false,
+      ['encrypt', 'decrypt'],
+    );
   } else {
     aesKey = null;
   }
@@ -271,7 +274,7 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function base64ToBytes(b64: string): Uint8Array {
+function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(b64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);

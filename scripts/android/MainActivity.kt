@@ -13,6 +13,7 @@ import android.os.Message
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.ClientCertRequest
 import android.webkit.HttpAuthHandler
 import android.webkit.RenderProcessGoneDetail
@@ -36,6 +37,9 @@ private const val MAX_DEEP_LINK_LENGTH = 8192
 private const val SHARE_RETRY_MS = 500L
 private const val SHARE_MAX_ATTEMPTS = 600
 
+// When, after a link has come in, the page is asked to look for it.
+private val LINK_CHECKS_MS = longArrayOf(300, 1500)
+
 class MainActivity : TauriActivity() {
   private var webView: WebView? = null
   private var crashClientInstallAttempts = 0
@@ -50,6 +54,13 @@ class MainActivity : TauriActivity() {
     if (savedInstanceState != null || fromHistory) intent = Intent(Intent.ACTION_MAIN)
     openSendToAsLink(intent)
     super.onCreate(savedInstanceState)
+    // Up to Android 10 the keyboard is only part of the insets below when the
+    // window is resized for it. Without that the page kept its height, and what
+    // is at its foot (a sheet, Send) was behind the keyboard.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+      @Suppress("DEPRECATION")
+      window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    }
     handleShareIntent(intent)
 
     // Pad the activity's root content view with system bar insets so the WebView
@@ -108,6 +119,19 @@ class MainActivity : TauriActivity() {
     setIntent(intent)
     super.onNewIntent(intent)
     handleShareIntent(intent)
+    if (intent.action == Intent.ACTION_VIEW) askForLinks()
+  }
+
+  // A link that comes to the running app is queued in Rust, and the event that
+  // tells the page can wait until something else wakes the event loop (seen on
+  // Android 15 and later): the link opened nothing until the next tap. Have the
+  // page look in the queue itself (initTauriBridge in src/utils/tauri-bridge.js).
+  private fun askForLinks() {
+    for (delay in LINK_CHECKS_MS) {
+      webView?.postDelayed({
+        webView?.evaluateJavascript("window.dispatchEvent(new Event('app:check-links'))", null)
+      }, delay)
+    }
   }
 
   override fun onDestroy() {

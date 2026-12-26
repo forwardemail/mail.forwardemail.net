@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * The setup after the first sign-in on a device (four short steps, each
+   * The setup after the first sign-in on a device (five short steps, each
    * choice saved as it is made) and the tour of the main screen, which About
    * & Help can start again. Both can be left at any point.
    */
@@ -18,23 +18,29 @@
   } from '../utils/push-notifications.js';
   import { getEffectiveSettingValue, setSettingValue } from '../stores/settingsStore';
   import { endSetup, endTour, firstRunStage } from '../stores/firstRun';
+  import { currentAccount } from '../stores/mailboxActions';
+  import { loadAiConfig, saveAiConfig } from '../utils/ai/config';
   import Tour from './components/Tour.svelte';
 
   interface Props {
     route: Readable<string>;
     navigate: (path: string) => void;
     applyTheme?: (theme: string) => void;
+    /** Shows a message with a button, until one of the two is pressed. */
+    notify?: (message: string, action: { label: string; callback: () => void }) => void;
   }
 
-  let { route, navigate, applyTheme }: Props = $props();
+  let { route, navigate, applyTheme, notify }: Props = $props();
 
-  const STEPS = 4;
+  const STEPS = 5;
   let step = $state(1);
   let theme = $state('system');
   let layout = $state('full');
   let showSubject = $state(true);
   let blockImages = $state(true);
   let wantsLock = $state(false);
+  let wantsAi = $state(false);
+  let wantsPgp = $state(false);
   let permission = $state('default');
   let asking = $state(false);
 
@@ -44,6 +50,8 @@
     if ($firstRunStage !== 'setup') return;
     step = 1;
     wantsLock = false;
+    wantsAi = false;
+    wantsPgp = false;
     theme = String(getEffectiveSettingValue('theme') || 'system');
     layout = getEffectiveSettingValue('layout_mode') === 'classic' ? 'classic' : 'full';
     showSubject = getEffectiveSettingValue('notification_preview_unlocked') === 'sender_subject';
@@ -55,6 +63,7 @@
     $t('firstRun.lookTitle'),
     $t('firstRun.notifyTitle'),
     $t('firstRun.privacyTitle'),
+    $t('firstRun.extrasTitle'),
     $t('firstRun.readyTitle'),
   ]);
   const texts = $derived([
@@ -63,6 +72,7 @@
       ? $t('ui.cards.push.unsupportedWeb')
       : $t('firstRun.notifyText'),
     $t('firstRun.privacyText'),
+    $t('firstRun.extrasText'),
     $t('firstRun.readyText'),
   ]);
 
@@ -89,15 +99,26 @@
     }
   };
 
-  const openLock = () => {
-    if (!wantsLock) return;
+  // What was asked for is set up in Settings. The assistant is turned on here
+  // (its button shows at once) and its provider is chosen there. App Lock and PGP keys are on the same page of it; the
+  // assistant has its own, offered after theirs.
+  const openChosen = () => {
+    const security = wantsLock || wantsPgp;
+    const ai = wantsAi;
     wantsLock = false;
-    navigate('/mailbox/settings#security');
+    wantsPgp = false;
+    wantsAi = false;
+    if (ai) saveAiConfig($currentAccount, { ...loadAiConfig($currentAccount), enabled: true });
+    const openAi = () => navigate('/mailbox/settings#ai');
+    if (security) {
+      navigate('/mailbox/settings#security');
+      if (ai) notify?.($t('firstRun.nextAi'), { label: $t('firstRun.setUp'), callback: openAi });
+    } else if (ai) openAi();
   };
 
   const finish = (next: 'tour' | 'off') => {
     endSetup(next);
-    if (next === 'off') openLock();
+    if (next === 'off') openChosen();
   };
 
   const row = 'flex items-start justify-between gap-4 border-b border-border py-3 last:border-b-0';
@@ -198,6 +219,21 @@
           </span>
           <Switch bind:checked={wantsLock} data-testid="first-run-lock" />
         </label>
+      {:else if step === 4}
+        <label class={row}>
+          <span>
+            {$t('settingsNav.ai')}
+            <span class="block text-sm text-muted-foreground">{$t('firstRun.aiHelp')}</span>
+          </span>
+          <Switch bind:checked={wantsAi} data-testid="first-run-ai" />
+        </label>
+        <label class={row}>
+          <span>
+            {$t('ui.settings.pgp.title')}
+            <span class="block text-sm text-muted-foreground">{$t('firstRun.pgpHelp')}</span>
+          </span>
+          <Switch bind:checked={wantsPgp} data-testid="first-run-pgp" />
+        </label>
       {/if}
     </div>
 
@@ -235,7 +271,12 @@
     {navigate}
     onEnd={() => {
       endTour();
-      openLock();
+      openChosen();
+    }}
+    onTurnOnAi={() => {
+      wantsAi = true;
+      endTour();
+      openChosen();
     }}
   />
 {/if}

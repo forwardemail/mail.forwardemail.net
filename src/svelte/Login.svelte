@@ -121,7 +121,7 @@
   // password typed early cannot go to Forward Email for an address that is
   // elsewhere. The check gives up after a few seconds.
   const checkingSignIn = $derived(customServerAllowed === null);
-  const addressOnly = $derived(checkingSignIn || (twoStep && step === 'address'));
+  const addressOnly = $derived.by(() => checkingSignIn || (twoStep && step === 'address'));
   let step = $state<'address' | 'password'>('address');
   let route = $state<MailRoute | null>(null);
   let routeBusy = $state(false);

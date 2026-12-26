@@ -213,13 +213,18 @@ const readExtras = (account: string): Record<string, string> => {
   return out;
 };
 
+type SavedSearchRow = { key: string; value: SavedSearchEntry['value'] };
+
 const readSavedSearches = async (account: string): Promise<SavedSearchEntry[]> => {
   try {
     const prefix = savedSearchPrefix(account);
     const rows = await db.meta.where('key').startsWith(prefix).toArray();
     return rows
-      .filter((row) => row?.value)
-      .map((row) => ({ name: String(row.key).slice(prefix.length), value: row.value }));
+      .filter((row: SavedSearchRow) => row?.value)
+      .map((row: SavedSearchRow) => ({
+        name: String(row.key).slice(prefix.length),
+        value: row.value,
+      }));
   } catch {
     // Saved searches are a nicety; a cache read failure must not sink the
     // whole pairing code.
@@ -323,7 +328,9 @@ export async function readCurrentState(account: string): Promise<CurrentState> {
   try {
     const prefix = savedSearchPrefix(account);
     const rows = await db.meta.where('key').startsWith(prefix).toArray();
-    savedSearchNames = new Set(rows.map((row) => String(row.key).slice(prefix.length)));
+    savedSearchNames = new Set(
+      rows.map((row: SavedSearchRow) => String(row.key).slice(prefix.length)),
+    );
   } catch {
     savedSearchNames = new Set();
   }

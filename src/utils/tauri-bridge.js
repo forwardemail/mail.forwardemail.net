@@ -395,6 +395,9 @@ export async function initTauriBridge() {
     window.dispatchEvent(new CustomEvent('app:deep-link', { detail: { url } }));
   };
   await onDeepLink(dispatchDeepLink);
+  // Android asks for this after a link, as the event above can come late there
+  // (askForLinks in scripts/android/MainActivity.kt).
+  window.addEventListener('app:check-links', () => drainPendingDeepLinks(dispatchDeepLink));
 
   // Listen for single-instance events (second launch with args).
   await onSingleInstance((payload) => {

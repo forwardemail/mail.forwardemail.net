@@ -52,6 +52,50 @@ const useStyle = (page, style) =>
 test.describe('All inboxes: selecting messages of several accounts', () => {
   test.skip(({ isMobile }) => isMobile, 'Desktop; the phone has its own test');
 
+  for (const threading of [true, false]) {
+    test(`checked rows are drafted for review where their account allows it (conversations ${
+      threading ? 'on' : 'off'
+    })`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.addInitScript((on) => {
+        try {
+          localStorage.setItem('webmail_conversation_view', String(on));
+          // Not for the account on screen.
+          localStorage.setItem(
+            'webmail_ai_config_support@example.org',
+            JSON.stringify({
+              enabled: true,
+              provider: 'ollama',
+              baseUrl: 'http://127.0.0.1:11434/v1',
+              model: 'm',
+              features: { autoDraft: true },
+            }),
+          );
+        } catch {
+          // sandboxed email frame
+        }
+      }, threading);
+      await three(page);
+      const asked = [];
+      await page.route('http://127.0.0.1:11434/**', (route) => {
+        const body = route.request().postDataJSON();
+        if (body?.messages) asked.push(body);
+        return route.fulfill({
+          contentType: 'text/event-stream',
+          body: 'data: {"choices":[{"delta":{"content":"On it."}}]}\n\ndata: [DONE]\n\n',
+        });
+      });
+      await openAllInboxes(page, 'alex 1', ALL.length);
+      await check(page, 'alex 4');
+      await expect(page.getByTestId('bulk-ai-review')).toHaveCount(0);
+      await check(page, 'support 5');
+      await page.getByTestId('bulk-ai-review').click();
+      await expect(page.getByText('Drafts ready to review: 1', { exact: true })).toBeVisible();
+      expect(asked).toHaveLength(1);
+      expect(JSON.stringify(asked[0])).toContain('support 5');
+    });
+  }
+
   for (const style of ['lines', 'cards', 'table']) {
     test(`checked rows of three accounts are archived, each in its own account (${style})`, async ({
       page,
@@ -529,7 +573,8 @@ test.describe('All inboxes: a message is acted on in its own account', () => {
     }, ALEX.email);
     await two(page);
     await openAllInboxes(page, 'alex 1', 2);
-    const entry = page.getByRole('button', { name: 'Draft reply with AI' });
+    // The toolbar shows it too where there is room
+    const entry = page.getByRole('button', { name: 'Draft reply with AI' }).first();
     const menu = () => reader(page).getByRole('button', { name: 'Message actions' }).first();
 
     await unifiedRow(page, 'alex 1').click();

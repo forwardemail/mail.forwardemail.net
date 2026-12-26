@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Kaikki tälle laitteelle tälle tilille tallennetut PGP-avaimet ja salalauseet poistetaan, samoin salattujen viestien puretut kopiot. Säilytä kopio avaimista, joita vielä tarvitset. Pysyt kirjautuneena.",
         "removeKeys": "Poista avaimet",
         "keyRemoved": "Salausavain poistettu.",
-        "removeConfirm": "PGP-avain \"{name}\" ja sen salalause poistetaan tältä laitteelta, samoin salattujen viestien puretut kopiot. Jos sinulla ei ole avaimesta kopiota, sille salattuja viestejä ei voi enää koskaan lukea."
+        "removeConfirm": "PGP-avain \"{name}\" ja sen salalause poistetaan tältä laitteelta, samoin salattujen viestien puretut kopiot. Jos sinulla ei ole avaimesta kopiota, sille salattuja viestejä ei voi enää koskaan lukea.",
+        "keyInAccount": "{name} · tilillä {owner}",
+        "useHereToo": "Käytä myös täällä",
+        "keyAddedTo": "Avain lisätty: {accounts}.",
+        "keyAlsoFor": "Avain tallennettu. Se on myös osoitteelle {accounts}.",
+        "useInOthers": "Käytä muilla tileilläni",
+        "removeConfirmKept": "PGP-avain \"{name}\" ja sen salalause poistetaan tältä tililtä, samoin sen salattujen viestien puretut kopiot. Avain säilyy täällä: {accounts}."
       },
       "markRead": {
         "immediately": "Heti",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Päivitä kaikki saapuneet",
         "closeAndShow": "Sulje Kaikki saapuneet ja näytä {account}",
         "refreshFailed": "Tilien {accounts} päivittäminen epäonnistui. Näytetään tälle laitteelle tallennettu posti.",
+        "searchFailed": "Palvelinhaku epäonnistui: {accounts}. Näytetään osumat tälle laitteelle tallennetuista viesteistä.",
         "noAccounts": "Mikään tili ei ole mukana Kaikki saapuneet -näkymässä.",
         "chooseAccounts": "Valitse tilit",
         "loading": "Ladataan…",
@@ -3673,7 +3680,10 @@
         "needKey": "Sinun on lisättävä yksityinen PGP-avain tämän viestin salauksen purkamiseksi.",
         "goToSettingsQuestion": "Siirrytäänkö kohtaan Asetukset > Tietosuoja ja turvallisuus lisäämään avain nyt?",
         "notNow": "Ei nyt",
-        "goToSettings": "Siirry asetuksiin"
+        "goToSettings": "Siirry asetuksiin",
+        "reuseTitle": "Käytetäänkö avainta, joka sinulla jo on?",
+        "reuseQuestion": "Tämän viestin avain on tilillä {owner}. Käytetäänkö sitä myös tilillä {account}?",
+        "useKey": "Käytä avainta"
       },
       "pgpKeygen": {
         "needsEmail": "Avain tarvitsee sähköpostiosoitteen, johon se kuuluu.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "Ei muistutusta",
           "min10": "10 minuuttia ennen",
+          "min15": "15 minuuttia ennen",
           "min30": "30 minuuttia ennen",
           "hour1": "1 tunti ennen",
           "day1": "1 päivä ennen",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Ei merkitty: {count} tileillä, joilla ei ole tunnistetta ”{label}”."
+    },
+    "accountLook": {
+      "color": "Väri",
+      "colorNumber": "Väri {n}",
+      "custom": "Oma väri",
+      "colorOf": "Tilin {email} väri",
+      "similar": "Muistuttaa tilin {email} väriä. Valitse toinen, niin erotat ne yhdellä silmäyksellä."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Ohita",
     "next": "Seuraava",
     "done": "Valmis",
+    "extrasTitle": "Valinnaiset lisät",
+    "extrasText": "Ohita molemmat tai valitse haluamasi. Määrität ne asetuksissa tämän jälkeen.",
+    "aiHelp": "Pois päältä, kunnes otat sen käyttöön. Käyttää tietokoneesi mallia tai valitsemaasi palveluntarjoajaa.",
+    "pgpHelp": "Luo tai lisää avain salatun postin lukemiseen ja allekirjoittamiseen.",
+    "nextAi": "Seuraavaksi: ota tekoälyavustaja käyttöön.",
+    "setUp": "Määritä",
     "stops": {
       "compose": {
         "title": "Kirjoita viesti",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Avaa ja käsittele",
         "text": "Lue viesti napauttamalla sitä. Pyyhkäise viestiä, kun haluat käsitellä sitä avaamatta."
+      },
+      "ai": {
+        "title": "Tekoälyavustaja",
+        "text": "Valinnainen ja pois päältä, kunnes otat sen käyttöön asetuksissa. Se voi luonnostella vastauksia, tiivistää keskustelun ja vastata postiasi koskeviin kysymyksiin tietokoneesi mallilla tai valitsemallasi palveluntarjoajalla."
       }
     }
   }

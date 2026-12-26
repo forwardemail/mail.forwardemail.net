@@ -78,13 +78,13 @@ test.describe('Mark as read', () => {
     page,
   }) => {
     await openMailbox(page, 'Message 0001');
-    const loaded = page.waitForResponse(
-      (r) => r.request().method() === 'GET' && r.url().includes('/v1/messages/msg-2'),
-    );
     await page.getByPlaceholder('Search mail').fill('Quarterly');
     await expect(page.locator('[data-conversation-row]')).toHaveCount(1);
     // The top result is selected, and its body loaded, behind the closed reader.
-    await loaded;
+    // (it may have been loaded ahead, before the search)
+    await expect
+      .poll(() => server.requests({ method: 'GET', path: '/v1/messages/msg-2' }).length)
+      .toBeGreaterThan(0);
     await expect(reader(page)).toHaveCount(0);
     await expectStaysUnread(page, server, 'msg-2', shownInList(page, 'Quarterly report'));
 

@@ -22,6 +22,8 @@
     snippet?: string;
     date?: string;
     unread?: boolean;
+    // All inboxes: the account the message is in.
+    account?: string;
   }
 
   interface Props {
@@ -262,6 +264,9 @@
               </span>
               {#if result.snippet}
                 <span class="fe-search-result-snippet">{result.snippet}</span>
+              {/if}
+              {#if result.account}
+                <span class="fe-search-result-snippet">{result.account}</span>
               {/if}
             </button>
           {/each}

@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Alla PGP-nycklar och lösenfraser som sparats på den här enheten för det här kontot tas bort, tillsammans med de dekrypterade kopiorna av krypterade meddelanden. Behåll en kopia av alla nycklar du fortfarande behöver. Du förblir inloggad.",
         "removeKeys": "Ta bort nycklar",
         "keyRemoved": "Krypteringsnyckeln har tagits bort.",
-        "removeConfirm": "PGP-nyckeln \"{name}\" och dess lösenfras tas bort från den här enheten, tillsammans med de dekrypterade kopiorna av krypterade meddelanden. Om du inte har en kopia av nyckeln kan meddelanden som krypterats till den aldrig läsas igen."
+        "removeConfirm": "PGP-nyckeln \"{name}\" och dess lösenfras tas bort från den här enheten, tillsammans med de dekrypterade kopiorna av krypterade meddelanden. Om du inte har en kopia av nyckeln kan meddelanden som krypterats till den aldrig läsas igen.",
+        "keyInAccount": "{name} · i {owner}",
+        "useHereToo": "Använd här också",
+        "keyAddedTo": "Nyckeln har lagts till i {accounts}.",
+        "keyAlsoFor": "Nyckeln har sparats. Den gäller även för {accounts}.",
+        "useInOthers": "Använd i mina andra konton",
+        "removeConfirmKept": "PGP-nyckeln \"{name}\" och dess lösenfras tas bort från det här kontot, tillsammans med de dekrypterade kopiorna av kontots krypterade meddelanden. Nyckeln finns kvar i {accounts}."
       },
       "markRead": {
         "immediately": "Omedelbart",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Uppdatera alla inkorgar",
         "closeAndShow": "Stäng Alla inkorgar och visa {account}",
         "refreshFailed": "Det gick inte att uppdatera {accounts}. Visar e-posten som sparats på den här enheten.",
+        "searchFailed": "Det gick inte att söka på servern för {accounts}. Visar träffar från e-posten som sparats på den här enheten.",
         "noAccounts": "Inget konto ingår i Alla inkorgar.",
         "chooseAccounts": "Välj konton",
         "loading": "Läser in…",
@@ -3673,7 +3680,10 @@
         "needKey": "Du måste lägga till en privat PGP-nyckel för att dekryptera det här meddelandet.",
         "goToSettingsQuestion": "Gå till Inställningar > Integritet och säkerhet och lägg till en nyckel nu?",
         "notNow": "Inte nu",
-        "goToSettings": "Gå till inställningar"
+        "goToSettings": "Gå till inställningar",
+        "reuseTitle": "Vill du använda en nyckel du redan har?",
+        "reuseQuestion": "Du har nyckeln till det här meddelandet i {owner}. Vill du använda den för {account} också?",
+        "useKey": "Använd nyckel"
       },
       "pgpKeygen": {
         "needsEmail": "En nyckel behöver den e-postadress den tillhör.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "Ingen påminnelse",
           "min10": "10 minuter före",
+          "min15": "15 minuter före",
           "min30": "30 minuter före",
           "hour1": "1 timme före",
           "day1": "1 dag före",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Inte märkta: {count} i konton som saknar etiketten ”{label}”."
+    },
+    "accountLook": {
+      "color": "Färg",
+      "colorNumber": "Färg {n}",
+      "custom": "Egen färg",
+      "colorOf": "Färg för {email}",
+      "similar": "Den liknar {email}. Välj en annan så att du ser skillnad direkt."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Hoppa över",
     "next": "Nästa",
     "done": "Klart",
+    "extrasTitle": "Valfria tillägg",
+    "extrasText": "Hoppa över båda eller välj det du vill ha. Du ställer in det i Inställningar efteråt.",
+    "aiHelp": "Av tills du slår på den. Använder en modell på din dator eller en leverantör du väljer.",
+    "pgpHelp": "Skapa eller lägg till en nyckel för att läsa och signera krypterad e-post.",
+    "nextAi": "Nästa: ställ in AI-assistenten.",
+    "setUp": "Ställ in",
     "stops": {
       "compose": {
         "title": "Skriv ett meddelande",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Öppna och hantera",
         "text": "Tryck på ett meddelande för att läsa det. Svep på det för att hantera det utan att öppna det."
+      },
+      "ai": {
+        "title": "AI-assistent",
+        "text": "Valfri, och av tills du slår på den i Inställningar. Den kan skriva utkast till svar, sammanfatta en konversation och svara på frågor om din e-post, med en modell på din dator eller en leverantör du väljer."
       }
     }
   }

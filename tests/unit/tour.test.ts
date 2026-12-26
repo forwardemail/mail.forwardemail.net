@@ -6,7 +6,7 @@ describe('the stops', () => {
     tourStops(phone, (stop) => !missing.includes(stop.id)).map((stop) => stop.id);
 
   it('explains acting on the open message, or on the list when none is open', () => {
-    expect(ids(false)).toEqual(['compose', 'folders', 'search', 'act', 'apps', 'accounts']);
+    expect(ids(false)).toEqual(['compose', 'folders', 'search', 'act', 'apps', 'accounts', 'ai']);
     expect(ids(false, ['act'])).toContain('open');
   });
 
@@ -16,8 +16,14 @@ describe('the stops', () => {
       'folders',
       'search',
       'apps',
+      'ai',
     ]);
-    expect(ids(true, ['openTouch'])).toEqual(['tabs', 'menu']);
+    expect(ids(true, ['openTouch'])).toEqual(['tabs', 'menu', 'ai']);
+  });
+
+  it('ends with the assistant, whose button is not there until it is turned on', () => {
+    expect(ids(false, ['ai']).at(-1)).toBe('ai');
+    expect(ids(true, ['ai']).at(-1)).toBe('ai');
   });
 });
 

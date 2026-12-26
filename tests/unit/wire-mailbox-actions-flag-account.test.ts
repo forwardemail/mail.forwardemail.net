@@ -79,7 +79,10 @@ vi.mock('../../src/utils/websocket-updater', () => ({
 vi.mock('../../src/utils/search-body-indexing.js', () => ({
   resolveSearchBodyIndexing: () => false,
 }));
-vi.mock('../../src/utils/i18n', () => ({ i18n: { getFormattingLocale: () => 'en-US' } }));
+vi.mock('../../src/utils/i18n', async () => ({
+  i18n: { getFormattingLocale: () => 'en-US' },
+  t: (await import('svelte/store')).readable((key: string) => key),
+}));
 vi.mock('../../src/config', () => ({ config: { apiBase: 'https://api.test' } }));
 vi.mock('dexie', () => {
   class Dexie {

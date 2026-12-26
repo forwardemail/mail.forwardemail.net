@@ -1517,6 +1517,7 @@ describe('a PGP message opened while the keys load', () => {
       onmessage()({
         data: {
           type: 'pgpKeys',
+          account: ACCOUNT,
           keys: [{ name: 'early', value: 'armored-early' }],
           persistPgpPlaintext: true,
         },

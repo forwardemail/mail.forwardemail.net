@@ -42,6 +42,7 @@ function getPgpPayload() {
     // Pinned contact keys, which the worker checks signatures against
     const contactKeys = readRecipientKeys(currentAcct).map((k) => k.armored);
     return {
+      account: currentAcct,
       keys: Array.isArray(keys) ? keys : [],
       passphrases: passphrases || {},
       contactKeys,
@@ -429,6 +430,18 @@ export async function requestPgpBlock(raw) {
 }
 
 /**
+ * What each of these private keys is, in their order (null for an unreadable
+ * one), and whether it opens `raw`. The worker keeps none of them.
+ *
+ * @param {string[]} keys - Armored private keys
+ * @param {string} [raw] - A message encrypted with PGP
+ * @returns {Promise<{keys?: Array<{fingerprint: string, addresses: string[], opens: boolean}|null>, hiddenRecipients?: boolean}>}
+ */
+export async function describePgpKeys(keys, raw = '') {
+  return sendSyncTask({ type: 'describePgpKeys', keys, raw }, { timeout: 30000 });
+}
+
+/**
  * Parse plaintext the system gpg decrypted into the reader's result.
  *
  * @param {Object} options
@@ -448,7 +461,7 @@ export async function requestParseDecrypted({ plaintext, signed = false, signatu
  * @param {string[]} options.recipientKeys - Armored public keys
  * @param {boolean} [options.sign] - Also sign when a private key is unlocked
  * @param {string} [options.from] - The sender's address, to pick the key to sign with
- * @returns {Promise<Object>} { success, armored, signed } or { success:false, reason, message }
+ * @returns {Promise<any>} { success, armored, signed } or { success:false, reason, message }
  */
 export async function requestPgpEncryption({ plaintext, recipientKeys, sign = true, from }) {
   return sendSyncTask(
@@ -485,11 +498,12 @@ export async function requestPgpSignatureCheck({ raw }) {
  *
  * @param {Object} options - Unlock options
  * @param {string} options.keyName - Name/identifier of the key
- * @param {string} options.passphrase - User-provided passphrase
+ * @param {string} [options.passphrase] - User-provided passphrase
  * @param {string} options.keyValue - The armored private key
- * @param {boolean} options.remember - Whether to remember passphrase
- * @param {boolean} options.checkOnly - If true, only check if key needs passphrase without unlocking
- * @returns {Promise<Object>} Result with success status and needsPassphrase flag
+ * @param {boolean} [options.remember] - Whether to remember passphrase
+ * @param {boolean} [options.checkOnly] - If true, only check if key needs passphrase without unlocking
+ * @param {string} [options.account] - The account the key is saved in; the one on screen when left out
+ * @returns {Promise<any>} Result with success status and needsPassphrase flag
  */
 export async function unlockPgpKey({
   keyName,
@@ -497,6 +511,7 @@ export async function unlockPgpKey({
   keyValue,
   remember = false,
   checkOnly = false,
+  account = undefined,
 }) {
   return sendSyncRequest('unlockPgpKey', {
     keyName,
@@ -504,6 +519,7 @@ export async function unlockPgpKey({
     keyValue,
     remember,
     checkOnly,
+    account,
   });
 }
 

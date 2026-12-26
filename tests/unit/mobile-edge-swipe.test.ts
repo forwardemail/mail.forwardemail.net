@@ -187,3 +187,25 @@ describe('global mobile edge-swipe binding', () => {
     expect(onBack).not.toHaveBeenCalled();
   });
 });
+
+describe('a window wider than the drawer', () => {
+  const swipe = () => {
+    dispatchTouch('touchstart', [{ clientX: 4, clientY: 300 }]);
+    dispatchTouch('touchmove', [{ clientX: 60, clientY: 302 }]);
+    dispatchTouch('touchmove', [{ clientX: 160, clientY: 304 }]);
+    dispatchTouch('touchend');
+  };
+
+  it('swipes back only where the page says there is a way back', () => {
+    setViewportWidth(1024);
+    const onBack = vi.fn();
+    let covered = false;
+    const unbind = bindEdgeSwipeBack({ isWideEnabled: () => covered, onBack });
+    swipe();
+    expect(onBack).not.toHaveBeenCalled();
+    covered = true;
+    swipe();
+    expect(onBack).toHaveBeenCalledTimes(1);
+    unbind();
+  });
+});

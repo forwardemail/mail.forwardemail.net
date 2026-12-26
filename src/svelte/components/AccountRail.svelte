@@ -10,6 +10,10 @@
    * on the current account (mailboxActions.signOut), so the others offer no
    * sign out of their own.
    *
+   * The accounts are dragged into any order (Alt with the arrow keys moves the
+   * focused one, and the menu has Move up and Move down for touch), and the
+   * menu picks the colour of the avatar.
+   *
    * The current account's menu also shows its storage, which the classic
    * layout keeps at the foot of the sidebar.
    *
@@ -22,8 +26,14 @@
   import Plus from '@lucide/svelte/icons/plus';
   import SettingsIcon from '@lucide/svelte/icons/settings';
   import User from '@lucide/svelte/icons/user';
+  import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
-  import { accountColor, accountInitials } from '../../utils/account-unread';
+  import ArrowUp from '@lucide/svelte/icons/arrow-up';
+  import { accountColor, moveBy, placeBefore } from '../../stores/accountLook';
+  import { reorderAccounts } from '../../stores/mailboxActions';
+  import { inkOn } from '../../utils/account-colors';
+  import { accountInitials } from '../../utils/account-unread';
+  import AccountColorPicker from './AccountColorPicker.svelte';
   import { accountServiceLabel, imapSettingsFor } from '../../backends/imap-account';
   import { Local } from '../../utils/storage';
   import { withShortcut } from '../../stores/shortcutTooltips';
@@ -78,6 +88,16 @@
   }: Props = $props();
 
   let menu: { email: string; top: number; left: number } | null = $state(null);
+  let menuHeight = $state(0);
+  let listEl: HTMLElement | null = $state(null);
+
+  // The account on screen is in view, also when it was reached by a key.
+  $effect(() => {
+    void accounts.length;
+    listEl
+      ?.querySelector(`[data-account="${CSS.escape(current)}"]`)
+      ?.scrollIntoView?.({ block: 'nearest' });
+  });
 
   // Every account keeps its own profile name and picture (settingsStore
   // profile_name_<email>, profile_image_<email>). The current account's come
@@ -129,6 +149,49 @@
     else openMenu(email, event.currentTarget as HTMLElement);
   }
 
+  // ── The order ──
+  const emails = $derived(accounts.map((account) => account.email));
+  let dragging = $state('');
+  let dropAt = $state<{ email: string; after: boolean } | null>(null);
+  const DRAG_TYPE = 'application/x-fe-account';
+
+  function dragStart(email: string, event: DragEvent) {
+    if (!event.dataTransfer) return;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData(DRAG_TYPE, email);
+    closeMenu();
+    dragging = email;
+  }
+
+  function dragOver(email: string, event: DragEvent) {
+    if (!dragging) return;
+    event.preventDefault();
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    dropAt = { email, after: event.clientY > box.top + box.height / 2 };
+  }
+
+  function drop(event: DragEvent) {
+    if (!dragging) return;
+    event.preventDefault();
+    if (dropAt) {
+      const next = dropAt.after ? (emails[emails.indexOf(dropAt.email) + 1] ?? null) : dropAt.email;
+      if (next !== dragging) reorderAccounts(placeBefore(emails, dragging, next));
+    }
+    dragEnd();
+  }
+
+  function dragEnd() {
+    dragging = '';
+    dropAt = null;
+  }
+
+  function moveKey(email: string, event: KeyboardEvent) {
+    if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    reorderAccounts(moveBy(emails, email, event.key === 'ArrowUp' ? -1 : 1));
+  }
+
   function handleContextMenu(email: string, event: MouseEvent) {
     event.preventDefault();
     openMenu(email, event.currentTarget as HTMLElement);
@@ -170,39 +233,59 @@
       {/if}
     </div>
   {/if}
-  {#each accounts as account, index (account.email)}
-    <!-- While All inboxes is open it is the one marked, not an account. -->
-    {@const isCurrent = account.email === current && !unified?.open}
-    {@const count = unread[account.email] || 0}
-    {@const profile = profileOf(account.email)}
-    <div class="fe-account-rail-item" data-current={isCurrent ? 'true' : undefined}>
-      <button
-        type="button"
-        class="fe-account-avatar"
-        style={`background:${accountColor(account.email)}`}
-        aria-label={describe(account.email)}
-        aria-current={isCurrent ? 'true' : undefined}
-        aria-haspopup={isCurrent && !onCurrent ? 'menu' : undefined}
-        data-tooltip={index < 9
-          ? $withShortcut(describe(account.email), `account-${index + 1}`)
-          : describe(account.email)}
-        data-tooltip-position="right"
-        data-testid="account-rail-avatar"
-        data-account={account.email}
-        onclick={(e) => handleClick(account.email, e)}
-        oncontextmenu={(e) => handleContextMenu(account.email, e)}
+  <!-- With more than fit, the accounts scroll between All inboxes and +. -->
+  <div class="fe-account-rail-list" bind:this={listEl} data-testid="account-rail-list">
+    {#each accounts as account, index (account.email)}
+      <!-- While All inboxes is open it is the one marked, not an account. -->
+      {@const isCurrent = account.email === current && !unified?.open}
+      {@const count = unread[account.email] || 0}
+      {@const profile = profileOf(account.email)}
+      <div
+        class="fe-account-rail-item"
+        class:fe-account-dragging={dragging === account.email}
+        data-current={isCurrent ? 'true' : undefined}
+        data-drop={dropAt?.email === account.email && dragging !== account.email
+          ? dropAt.after
+            ? 'after'
+            : 'before'
+          : undefined}
+        role="presentation"
+        ondragover={(e) => dragOver(account.email, e)}
+        ondrop={drop}
       >
-        {#if profile.photo}
-          <img src={profile.photo} alt="" />
-        {:else}
-          {accountInitials(account.email, profile.name)}
+        <button
+          type="button"
+          class="fe-account-avatar"
+          style={`background:${$accountColor(account.email)};color:${inkOn($accountColor(account.email))}`}
+          draggable={accounts.length > 1 ? 'true' : undefined}
+          aria-keyshortcuts={accounts.length > 1 ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+          ondragstart={(e) => dragStart(account.email, e)}
+          ondragend={dragEnd}
+          onkeydown={(e) => moveKey(account.email, e)}
+          aria-label={describe(account.email)}
+          aria-current={isCurrent ? 'true' : undefined}
+          aria-haspopup={isCurrent && !onCurrent ? 'menu' : undefined}
+          data-tooltip={index < 9
+            ? $withShortcut(describe(account.email), `account-${index + 1}`)
+            : describe(account.email)}
+          data-tooltip-position="right"
+          data-testid="account-rail-avatar"
+          data-account={account.email}
+          onclick={(e) => handleClick(account.email, e)}
+          oncontextmenu={(e) => handleContextMenu(account.email, e)}
+        >
+          {#if profile.photo}
+            <img src={profile.photo} alt="" draggable="false" />
+          {:else}
+            {accountInitials(account.email, profile.name)}
+          {/if}
+        </button>
+        {#if count > 0}
+          <span class="fe-account-badge" aria-hidden="true">{badge(count)}</span>
         {/if}
-      </button>
-      {#if count > 0}
-        <span class="fe-account-badge" aria-hidden="true">{badge(count)}</span>
-      {/if}
-    </div>
-  {/each}
+      </div>
+    {/each}
+  </div>
   <button
     type="button"
     class="fe-account-add"
@@ -217,6 +300,7 @@
 </nav>
 
 {#if menu}
+  {@const chosen = menu.email}
   <div
     class="fixed inset-0 z-40"
     role="presentation"
@@ -230,7 +314,8 @@
     class="fe-account-rail-menu"
     role="menu"
     aria-label={menu.email}
-    style={`top:${menu.top}px;left:${menu.left}px`}
+    bind:offsetHeight={menuHeight}
+    style={`top:${Math.max(8, Math.min(menu.top, window.innerHeight - menuHeight - 8))}px;left:${menu.left}px`}
     data-testid="account-rail-menu"
   >
     <div class="fe-account-rail-menu-head">
@@ -303,5 +388,26 @@
         <span>{$t('nav.switchToAccount')}</span>
       </button>
     {/if}
+    {#if accounts.length > 1}
+      {#each [-1, 1] as const as by (by)}
+        {@const next = moveBy(emails, chosen, by)}
+        {#if next !== emails}
+          <button
+            type="button"
+            role="menuitem"
+            data-testid={by < 0 ? 'account-rail-up' : 'account-rail-down'}
+            onclick={() => {
+              // (read before the menu, which it depends on, is gone)
+              const order = next;
+              choose(() => reorderAccounts(order));
+            }}
+          >
+            {#if by < 0}<ArrowUp class="h-4 w-4" />{:else}<ArrowDown class="h-4 w-4" />{/if}
+            <span>{by < 0 ? $t('ui.cards.filters.moveUp') : $t('ui.cards.filters.moveDown')}</span>
+          </button>
+        {/if}
+      {/each}
+    {/if}
+    <AccountColorPicker email={chosen} />
   </div>
 {/if}

@@ -237,6 +237,41 @@ test.describe('on a computer', () => {
     expect(await hits(page, 'ai-chat-button', ...middle(button))).toBe(true);
   });
 
+  test('in a window too low for the whole rail the button floats', async ({ page }) => {
+    await enableAssistant(page, model);
+    await navigateToMailbox(page);
+    await expect(launcher(page)).toHaveAttribute('data-placement', 'rail');
+    await page.setViewportSize({ width: 1000, height: 340 });
+    await expect(launcher(page)).toHaveAttribute('data-placement', 'floating');
+    await expect(launcher(page)).toHaveCount(1);
+    const button = await boxOf(launcher(page));
+    expect(button.y + button.height).toBeLessThanOrEqual(340);
+    expect(await hits(page, 'ai-chat-button', ...middle(button))).toBe(true);
+    await page.setViewportSize({ width: 1400, height: 850 });
+    await expect(launcher(page)).toHaveAttribute('data-placement', 'rail');
+    await expect(launcher(page)).toHaveCount(1);
+  });
+
+  test('turned on in one tab, the button shows in the others', async ({ page }) => {
+    await navigateToMailbox(page);
+    await expect(launcher(page)).toHaveCount(0);
+    const other = await page.context().newPage();
+    await other.route('**/*', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<title>x</title>' }),
+    );
+    await other.goto('/');
+    await other.evaluate(
+      ([account, baseUrl]) =>
+        localStorage.setItem(
+          `webmail_ai_config_${account}`,
+          JSON.stringify({ enabled: true, provider: 'ollama', baseUrl, model: 'm' }),
+        ),
+      [ACCOUNT, model.baseUrl],
+    );
+    await expect(launcher(page)).toBeVisible();
+    await other.close();
+  });
+
   test('the panel and a message being written are both usable while an answer streams', async ({
     page,
   }) => {

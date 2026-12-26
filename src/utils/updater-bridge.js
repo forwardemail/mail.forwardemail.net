@@ -183,7 +183,7 @@ async function getInstallLocationIssue() {
  * for the current architecture from the GitHub release assets.
  *
  * @param {object} updateInfo - The object returned by checkForUpdates().
- * @param {function} [onProgress] - Optional callback: ({ downloaded, contentLength }) => void
+ * @param {(progress: { downloaded: number, contentLength: number }) => void} [onProgress] - Optional callback
  */
 export async function downloadAndInstall(updateInfo, onProgress) {
   if (!isTauriDesktop || !updateInfo?._update) return;

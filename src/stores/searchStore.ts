@@ -2,7 +2,7 @@ import { writable, get } from 'svelte/store';
 import type { Writable } from 'svelte/store';
 import { SearchService, SavedSearchService, setSearchDbClient } from '../utils/search-service';
 import { isMemoryConstrained } from '../utils/memory-profile';
-import { mapMessageToDoc } from '../utils/search-mapping';
+import { mapMessageToDoc, rowsWithWords } from '../utils/search-mapping';
 import { Local } from '../utils/storage';
 import { i18n } from '../utils/i18n';
 import { db } from '../utils/db';
@@ -10,15 +10,29 @@ import { parseSearchQuery, applySearchFilters, newestMatches } from '../utils/se
 import { SearchWorkerClient } from '../utils/search-worker-client';
 import { connectSearchWorker } from '../utils/sync-controller';
 import { indexProgress } from './mailboxActions';
+import { otherAccountFolders } from './folderStore';
+import { normalizeAccount, sameAccount } from '../utils/account-scope';
 import { resolveSearchBodyIndexing } from '../utils/search-body-indexing.js';
 import { requireMailBackend } from '../backends';
 import { normalizeMessageForCache } from '../utils/sync-helpers';
 import { isDemoMode } from '../utils/demo-mode';
-import type { Message, SearchStats, SearchResult } from '../types';
+import type { Message } from '../types';
 import { warn } from '../utils/logger.ts';
 import { buildServerSearchParams, mergeResults } from './search-helpers';
 import { isVaultLocked } from '../utils/crypto-store.js';
 import { withDeadline } from '../utils/with-deadline';
+import type { Loose } from '../types/loose';
+
+interface SearchStats {
+  count: number;
+  sizeBytes: number;
+  includeBody: boolean;
+  account: string;
+  preset?: string;
+}
+
+// Rows from the index, the cache or the server; the index keeps dates as strings too.
+type SearchResult = Omit<Message, 'date'> & { date: Loose };
 
 export interface SearchHealth {
   healthy: boolean;
@@ -41,6 +55,14 @@ export interface SearchOptions {
   crossFolder?: boolean;
   limit?: number;
   candidates?: Message[];
+}
+
+/** A search of several accounts at once (All inboxes). */
+export interface AccountsSearchOptions extends SearchOptions {
+  /** Rows of those accounts already loaded, which their caches may lack. */
+  rows?: Message[];
+  /** Called for each account as it is done; `failed`: its server gave no answer. */
+  onResults: (account: string, rows: SearchResult[], failed: boolean) => void;
 }
 
 export interface RebuildOptions {
@@ -186,7 +208,7 @@ const ensureMainThreadService = async (): Promise<void> => {
     includeBody: get(includeBody),
     account: accountId,
     lite: isMemoryConstrained,
-  });
+  } as Loose);
   await searchService.loadFromCache();
   refreshStats();
 };
@@ -517,6 +539,8 @@ interface ServerSearchOutcome {
   // The server ran the search and answered. False when there was nothing it
   // could search for (a filter-only query) or the request failed (offline).
   answered: boolean;
+  // It was asked and gave none.
+  failed?: boolean;
 }
 
 /**
@@ -530,11 +554,12 @@ const serverSearch = async (
   folder: string | null,
   limit: number,
   account: string,
+  filtersAlone = false,
 ): Promise<ServerSearchOutcome> => {
   // Demo mode is served by the demo interceptor inside Remote.request, and it
   // is the only search source there: demo messages are never indexed or
   // persisted, so the local paths below always come back empty.
-  const params = buildServerSearchParams(text, filters, folder, limit);
+  const params = buildServerSearchParams(text, filters, folder, limit, { filtersAlone });
   if (!params) return { hits: [], answered: false };
 
   try {
@@ -574,7 +599,7 @@ const serverSearch = async (
   } catch (err) {
     // Server search is best-effort; local results are still returned
     warn('[searchStore] server search failed, using local results only', err);
-    return { hits: [], answered: false };
+    return { hits: [], answered: false, failed: true };
   }
 };
 
@@ -613,9 +638,11 @@ const matching = (
 // case-sensitive). The name as typed when the folder list does not have it.
 const folderPath = async (account: string, typed: string): Promise<string> => {
   try {
-    const rows = (await db.folders.where('account').equals(account).toArray()) as Array<{
+    let rows = (await db.folders.where('account').equals(account).toArray()) as Array<{
       path?: string;
     }>;
+    // (one never opened on this device: the list All inboxes asked it for)
+    if (!rows.length) rows = get(otherAccountFolders)[normalizeAccount(account)] || [];
     const paths = rows.map((row) => String(row?.path || ''));
     const wanted = typed.toLowerCase();
     return (
@@ -752,6 +779,40 @@ const searchLocally = async ({
   return localHits;
 };
 
+// The local half for an account that is not on screen. The index (and its
+// worker) are the account on screen's, so this one's cached mail is looked
+// through as it is, with the rows of it already loaded.
+const searchOtherAccount = async ({
+  q,
+  branches,
+  account,
+  folder,
+  crossFolder,
+  limit,
+  candidates,
+}: LocalSearchRequest): Promise<SearchResult[]> => {
+  const loaded = branches.flatMap((branch) =>
+    matching(branch, rowsWithWords(candidates, branch.text), folder, crossFolder),
+  );
+  let cached: SearchResult[] = [];
+  try {
+    await whenSearchable();
+    const res = await workerClient?.search({
+      account,
+      query: q,
+      folder,
+      crossFolder,
+      limit,
+      includeBody: get(includeBody),
+      withoutIndex: true,
+    });
+    cached = res?.results || [];
+  } catch (err) {
+    warn('[searchStore] searching the cache of another account failed', err);
+  }
+  return mergeResults(cached as Loose, loaded as Loose) as Loose;
+};
+
 // Write server hits the cache does not hold yet into db.messages, so they
 // show up in later local searches and in their folder's list. Rows already
 // cached are left alone: a search answer is a light copy, and writing it over
@@ -769,15 +830,16 @@ const cacheServerHits = async (hits: SearchResult[], account: string): Promise<v
   await db.messages.bulkPut(fresh.map((hit) => ({ ...hit, account })));
 };
 
-const search = async (
+// One account's part of a search. Null when it was superseded: by a newer
+// search, or by a switch of the account on screen.
+const runSearch = async (
+  generation: number,
+  searchAccount: string,
   q: string,
   { folder = null, crossFolder = false, limit = 200, candidates = [] }: SearchOptions = {},
-): Promise<SearchResult[]> => {
-  const generation = ++searchGeneration;
-  // Pin the account for the whole search: the server request, the local index
-  // and the rows cached afterwards all belong to the account that was active
-  // when it was issued, even if the user switches while it runs.
-  const searchAccount = Local.get('email') || 'default';
+): Promise<{ rows: SearchResult[]; failed: boolean } | null> => {
+  const activeAccount = Local.get('email') || 'default';
+  const onScreen = searchAccount === activeAccount;
   const parsed = parseSearchQuery(q || '');
   const { text, filters, ast, branches } = parsed;
   query.set(q || '');
@@ -796,10 +858,7 @@ const search = async (
     filters.after ||
     ast;
 
-  if (!hasFilters) {
-    if (generation === searchGeneration) results.set([]);
-    return [];
-  }
+  if (!hasFilters) return generation === searchGeneration ? { rows: [], failed: false } : null;
 
   // ── Run local and server search in parallel ───────────────────────
   // Local search provides instant results from the FlexSearch index.
@@ -815,10 +874,17 @@ const search = async (
       if (serverFolder && branch.filters.folder) {
         serverFolder = await folderPath(searchAccount, serverFolder);
       }
-      return serverSearch(branch.text, branch.filters, serverFolder, limit, searchAccount);
+      return serverSearch(
+        branch.text,
+        branch.filters,
+        serverFolder,
+        limit,
+        searchAccount,
+        !onScreen,
+      );
     }),
   );
-  const localPromise = searchLocally({
+  const localPromise = (onScreen ? searchLocally : searchOtherAccount)({
     q,
     branches,
     account: searchAccount,
@@ -855,8 +921,8 @@ const search = async (
 
   // A newer search has started, or the account changed underneath us (the
   // server hits were fetched as the old account): discard these results.
-  if (generation !== searchGeneration || searchAccount !== (Local.get('email') || 'default')) {
-    return [];
+  if (generation !== searchGeneration || activeAccount !== (Local.get('email') || 'default')) {
+    return null;
   }
 
   // Merge local + server results, then apply client-side filters. Each server
@@ -868,7 +934,7 @@ const search = async (
       .concat(localHits)
       .map((hit) => hit.id),
   );
-  const merged = mergeResults(localHits, serverHits);
+  const merged: SearchResult[] = mergeResults(localHits as Loose, serverHits as Loose) as Loose;
   const passing = new Set(
     branches.flatMap((branch) => matching(branch, merged, folder, crossFolder)),
   );
@@ -876,8 +942,9 @@ const search = async (
 
   // Also cache any new server-returned messages into IndexedDB so they
   // appear in subsequent local searches and the message list. Demo mode is
-  // IndexedDB-free by design, so its (in-memory) hits are not cached.
-  if (serverHits.length && !isDemoMode()) {
+  // IndexedDB-free by design, so its (in-memory) hits are not cached. Nor are
+  // those of an account that is not on screen: the index is not that account's.
+  if (onScreen && serverHits.length && !isDemoMode()) {
     const localIds = new Set(localHits.map((h) => h.id).filter(Boolean));
     const newFromServer = serverHits.filter((h) => h.id && !localIds.has(h.id));
     if (newFromServer.length) {
@@ -887,8 +954,46 @@ const search = async (
     }
   }
 
-  results.set(filtered || []);
-  return filtered;
+  return { rows: filtered, failed: outcomes.some((outcome) => outcome.failed) };
+};
+
+const search = async (q: string, options: SearchOptions = {}): Promise<SearchResult[]> => {
+  // Pin the account for the whole search: the server request, the local index
+  // and the rows cached afterwards all belong to the account that was active
+  // when it was issued, even if the user switches while it runs.
+  const found = await runSearch(++searchGeneration, Local.get('email') || 'default', q, options);
+  if (!found) return [];
+  results.set(found.rows);
+  return found.rows;
+};
+
+/**
+ * Search several accounts (All inboxes): each on its own server and in its own
+ * cached mail. `onResults` gets each account's rows as soon as that account is
+ * done, so one that is slow or cannot be reached holds up none of the others.
+ */
+const searchAccounts = async (
+  q: string,
+  accounts: string[],
+  { rows = [], onResults, ...options }: AccountsSearchOptions,
+): Promise<void> => {
+  const generation = ++searchGeneration;
+  const active = Local.get('email') || 'default';
+  await Promise.all(
+    accounts.map(async (listed) => {
+      // (the account on screen as its cache is keyed)
+      const account = sameAccount(listed, active) ? active : listed;
+      const candidates =
+        account === active ? [] : rows.filter((row) => sameAccount(row.account, account));
+      const found = await runSearch(generation, account, q, { ...options, candidates });
+      if (!found) return;
+      onResults(
+        account,
+        found.rows.map((row) => (row.account ? row : { ...row, account })),
+        found.failed,
+      );
+    }),
+  );
 };
 
 const rebuildFromCache = async (options: RebuildOptions = {}): Promise<{ count: number }> => {
@@ -930,7 +1035,7 @@ const rebuildFromCache = async (options: RebuildOptions = {}): Promise<{ count: 
 
     let bodyMap: Map<string, string> | null = null;
     if (get(includeBody)) {
-      const keys = messages.map((msg) => [accountId, msg.id]);
+      const keys = messages.map((msg: Loose) => [accountId, msg.id]);
       try {
         bodyMap = await loadBodyTexts(keys);
       } catch (err) {
@@ -943,7 +1048,7 @@ const rebuildFromCache = async (options: RebuildOptions = {}): Promise<{ count: 
     for (let i = 0; i < messages.length; i += BATCH_SIZE) {
       const batch = messages.slice(i, i + BATCH_SIZE);
       searchService!.upsertEntries(
-        batch.map((msg) => mapMessageToDoc(msg, bodyMap?.get(msg.id) || '')),
+        batch.map((msg: Loose) => mapMessageToDoc(msg, bodyMap?.get(msg.id) || '')),
       );
       indexProgress.set({
         active: true,
@@ -1000,7 +1105,7 @@ const saveSearch = async (
   await ensureInitialized();
   const saved = await savedSearchService!.save(name, q, options);
   await refreshSavedSearches();
-  return saved;
+  return saved as SavedSearch;
 };
 
 const deleteSavedSearch = async (name: string): Promise<void> => {
@@ -1124,6 +1229,7 @@ export const searchStore = {
     indexMessages,
     removeFromIndex,
     search,
+    searchAccounts,
     rebuildFromCache,
     syncMissingMessages,
     saveSearch,

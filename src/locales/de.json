@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Alle auf diesem Gerät für dieses Konto gespeicherten PGP-Schlüssel und Passphrasen werden entfernt, ebenso die entschlüsselten Kopien verschlüsselter Nachrichten. Bewahren Sie eine Kopie jedes Schlüssels auf, den Sie noch brauchen. Sie bleiben angemeldet.",
         "removeKeys": "Schlüssel entfernen",
         "keyRemoved": "Verschlüsselungsschlüssel entfernt.",
-        "removeConfirm": "Der PGP-Schlüssel „{name}“ und seine Passphrase werden von diesem Gerät entfernt, ebenso die entschlüsselten Kopien verschlüsselter Nachrichten. Wenn Sie keine Kopie des Schlüssels haben, können damit verschlüsselte Nachrichten nie wieder gelesen werden."
+        "removeConfirm": "Der PGP-Schlüssel „{name}“ und seine Passphrase werden von diesem Gerät entfernt, ebenso die entschlüsselten Kopien verschlüsselter Nachrichten. Wenn Sie keine Kopie des Schlüssels haben, können damit verschlüsselte Nachrichten nie wieder gelesen werden.",
+        "keyInAccount": "{name} · im Konto {owner}",
+        "useHereToo": "Auch hier verwenden",
+        "keyAddedTo": "Schlüssel zu {accounts} hinzugefügt.",
+        "keyAlsoFor": "Schlüssel gespeichert. Er gilt auch für {accounts}.",
+        "useInOthers": "In meinen anderen Konten verwenden",
+        "removeConfirmKept": "Der PGP-Schlüssel „{name}“ und seine Passphrase werden aus diesem Konto entfernt, ebenso die entschlüsselten Kopien seiner verschlüsselten Nachrichten. In {accounts} bleibt der Schlüssel erhalten."
       },
       "markRead": {
         "immediately": "Sofort",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Alle Posteingänge aktualisieren",
         "closeAndShow": "„Alle Posteingänge“ schließen und {account} anzeigen",
         "refreshFailed": "Aktualisierung von {accounts} fehlgeschlagen. Es werden die auf diesem Gerät gespeicherten E-Mails angezeigt.",
+        "searchFailed": "Suche auf dem Server für {accounts} fehlgeschlagen. Es werden Treffer aus den auf diesem Gerät gespeicherten E-Mails angezeigt.",
         "noAccounts": "In „Alle Posteingänge“ ist kein Konto enthalten.",
         "chooseAccounts": "Konten auswählen",
         "loading": "Wird geladen…",
@@ -3673,7 +3680,10 @@
         "needKey": "Sie müssen einen privaten PGP-Schlüssel hinzufügen, um diese Nachricht zu entschlüsseln.",
         "goToSettingsQuestion": "Zu Einstellungen > Datenschutz und Sicherheit gehen, um jetzt einen Schlüssel hinzuzufügen?",
         "notNow": "Jetzt nicht",
-        "goToSettings": "Zu den Einstellungen"
+        "goToSettings": "Zu den Einstellungen",
+        "reuseTitle": "Einen vorhandenen Schlüssel verwenden?",
+        "reuseQuestion": "Sie haben den Schlüssel für diese Nachricht in {owner}. Auch für {account} verwenden?",
+        "useKey": "Schlüssel verwenden"
       },
       "pgpKeygen": {
         "needsEmail": "Ein Schlüssel benötigt die E-Mail-Adresse, zu der er gehört.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "Keine Erinnerung",
           "min10": "10 Minuten vorher",
+          "min15": "15 Minuten vorher",
           "min30": "30 Minuten vorher",
           "hour1": "1 Stunde vorher",
           "day1": "1 Tag vorher",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Nicht beschriftet: {count} in Konten ohne das Label „{label}“."
+    },
+    "accountLook": {
+      "color": "Farbe",
+      "colorNumber": "Farbe {n}",
+      "custom": "Eigene Farbe",
+      "colorOf": "Farbe von {email}",
+      "similar": "Sieht aus wie {email}. Wählen Sie eine andere, um beide auf einen Blick zu unterscheiden."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Überspringen",
     "next": "Weiter",
     "done": "Fertig",
+    "extrasTitle": "Optionale Extras",
+    "extrasText": "Überspringen Sie beides oder wählen Sie aus, was Sie möchten. Eingerichtet wird es anschließend in den Einstellungen.",
+    "aiHelp": "Aus, bis Sie ihn einschalten. Nutzt ein Modell auf Ihrem Computer oder einen Anbieter Ihrer Wahl.",
+    "pgpHelp": "Erstellen oder hinterlegen Sie einen Schlüssel, um verschlüsselte E-Mails zu lesen und zu signieren.",
+    "nextAi": "Als Nächstes: den KI-Assistenten einrichten.",
+    "setUp": "Einrichten",
     "stops": {
       "compose": {
         "title": "Nachricht schreiben",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Öffnen und bearbeiten",
         "text": "Tippen Sie auf eine Nachricht, um sie zu lesen. Wischen Sie darüber, um sie zu bearbeiten, ohne sie zu öffnen."
+      },
+      "ai": {
+        "title": "KI-Assistent",
+        "text": "Optional und aus, bis Sie ihn in den Einstellungen einschalten. Er kann Antworten entwerfen, Unterhaltungen zusammenfassen und Fragen zu Ihren E-Mails beantworten, mit einem Modell auf Ihrem Computer oder einem Anbieter Ihrer Wahl."
       }
     }
   }

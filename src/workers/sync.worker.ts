@@ -51,14 +51,15 @@ import { assertAccountScoped } from '../utils/account-scope.ts';
 import { createForwardEmailReads } from '../backends/forward-email-reads';
 import { createRelayReads, fromRelayedError, type RelayMethod } from '../backends/relay-reads';
 import { leanPartOf } from '../backends/imap-mapping';
+import type { Loose } from '../types/loose';
 
 // ============================================================================
 // Database Client via MessageChannel
 // ============================================================================
 
-let dbPort = null;
+let dbPort: MessagePort | null = null;
 let dbRequestId = 0;
-const dbPendingRequests = new Map();
+const dbPendingRequests = new Map<number, Loose>();
 
 // How long a database request may go unanswered. A port whose db worker died
 // never replies, and without a deadline every sync waiting on it hangs.
@@ -73,7 +74,11 @@ let dbTimeouts = 0;
 let dbReconnects = 0;
 let lastDbTimeoutAt = 0;
 
-function dbSend(action, table: string | null = null, payload: Record<string, unknown> = {}) {
+function dbSend(
+  action: string,
+  table: string | null = null,
+  payload: Record<string, unknown> = {},
+): Promise<Loose> {
   return new Promise((resolve, reject) => {
     if (!dbPort) {
       reject(new Error('Database worker not connected'));
@@ -101,7 +106,7 @@ function dbSend(action, table: string | null = null, payload: Record<string, unk
 
 // Fail every request still waiting on the current port. Used when a new port
 // replaces it, since the db worker closes the old one and will not answer.
-function rejectPendingDbRequests(error) {
+function rejectPendingDbRequests(error: Error) {
   for (const pending of dbPendingRequests.values()) {
     clearTimeout(pending.timer);
     pending.reject(error);
@@ -109,7 +114,7 @@ function rejectPendingDbRequests(error) {
   dbPendingRequests.clear();
 }
 
-function handleDbResponse(event) {
+function handleDbResponse(event: MessageEvent) {
   const { id, ok, result, error } = event.data || {};
   const pending = dbPendingRequests.get(id);
   if (!pending) return;
@@ -149,48 +154,49 @@ function dbHealthSnapshot() {
 // Database proxy object
 const db = {
   syncManifests: {
-    get: (key) => dbSend('get', 'syncManifests', { key }),
-    put: (record) => dbSend('put', 'syncManifests', { record }),
+    get: (key: Loose) => dbSend('get', 'syncManifests', { key }),
+    put: (record: Loose) => dbSend('put', 'syncManifests', { record }),
   },
   messages: {
-    bulkGet: (keys) => dbSend('bulkGet', 'messages', { keys }),
-    bulkPut: (records) => dbSend('bulkPut', 'messages', { records }),
-    bulkDelete: (keys) => dbSend('bulkDelete', 'messages', { keys }),
+    bulkGet: (keys: Loose[]) => dbSend('bulkGet', 'messages', { keys }),
+    bulkPut: (records: Loose[]) => dbSend('bulkPut', 'messages', { records }),
+    bulkDelete: (keys: Loose[]) => dbSend('bulkDelete', 'messages', { keys }),
     // Field-level write: only `changes` are written, read and merged inside
     // the db worker, so fields another writer changed meanwhile survive.
-    update: (key, changes) => dbSend('update', 'messages', { key, changes }),
-    where: (index) => ({
-      equals: (value) => ({
+    update: (key: Loose, changes: Loose) => dbSend('update', 'messages', { key, changes }),
+    where: (index: string) => ({
+      equals: (value: Loose) => ({
         toArray: () => dbSend('queryEquals', 'messages', { index, value }),
         delete: () => dbSend('queryEqualsDelete', 'messages', { index, value }),
-        modify: (changes) => dbSend('queryEqualsModify', 'messages', { index, value, changes }),
+        modify: (changes: Loose) =>
+          dbSend('queryEqualsModify', 'messages', { index, value, changes }),
       }),
     }),
   },
   messageBodies: {
-    get: (key) => dbSend('get', 'messageBodies', { key }),
-    bulkGet: (keys) => dbSend('bulkGet', 'messageBodies', { keys }),
-    put: (record) => dbSend('put', 'messageBodies', { record }),
-    bulkDelete: (keys) => dbSend('bulkDelete', 'messageBodies', { keys }),
-    where: (index) => ({
-      equals: (value) => ({
+    get: (key: Loose) => dbSend('get', 'messageBodies', { key }),
+    bulkGet: (keys: Loose[]) => dbSend('bulkGet', 'messageBodies', { keys }),
+    put: (record: Loose) => dbSend('put', 'messageBodies', { record }),
+    bulkDelete: (keys: Loose[]) => dbSend('bulkDelete', 'messageBodies', { keys }),
+    where: (index: string) => ({
+      equals: (value: Loose) => ({
         toArray: () => dbSend('queryEquals', 'messageBodies', { index, value }),
       }),
     }),
   },
   folders: {
-    get: (key) => dbSend('get', 'folders', { key }),
-    bulkPut: (records) => dbSend('bulkPut', 'folders', { records }),
-    where: (index) => ({
-      equals: (value) => ({
+    get: (key: Loose) => dbSend('get', 'folders', { key }),
+    bulkPut: (records: Loose[]) => dbSend('bulkPut', 'folders', { records }),
+    where: (index: string) => ({
+      equals: (value: Loose) => ({
         delete: () => dbSend('queryEqualsDelete', 'folders', { index, value }),
       }),
     }),
   },
   drafts: {
-    put: (record) => dbSend('put', 'drafts', { record }),
-    where: (index) => ({
-      equals: (value) => ({
+    put: (record: Loose) => dbSend('put', 'drafts', { record }),
+    where: (index: string) => ({
+      equals: (value: Loose) => ({
         toArray: () => dbSend('queryEquals', 'drafts', { index, value }),
       }),
     }),
@@ -214,11 +220,30 @@ let apiBase = '';
 // request does not go out at all.
 const authHeaders = new Map<string, string>();
 
-let unlockedPgpKeys = [];
+let unlockedPgpKeys: openpgp.PrivateKey[] = [];
 // Fingerprints of the keys of the account on screen, locked ones included.
 // unlockedPgpKeys can also hold another account's, unlocked to read a message
 // of it in All inboxes.
 let ownPgpFingerprints = new Set<string>();
+// The accounts each unlocked key (by fingerprint) was given for. A message is
+// only opened with the keys of its own account: opened with another's, mail
+// sent to one address would show its sender that both are the same person.
+let pgpKeyAccounts = new Map<string, Set<string>>();
+let pgpAccount = '';
+const pgpAccountId = (account?: string) => (account || pgpAccount).trim().toLowerCase();
+const pgpKeysFor = (account?: string) =>
+  unlockedPgpKeys.filter((key) =>
+    pgpKeyAccounts.get(key.getFingerprint())?.has(pgpAccountId(account)),
+  );
+/** Notes that `account` has this key; true when that is new. */
+function givePgpKeyTo(fingerprint: string, account?: string): boolean {
+  const owners = pgpKeyAccounts.get(fingerprint) || new Set<string>();
+  pgpKeyAccounts.set(fingerprint, owners);
+  const id = pgpAccountId(account);
+  if (owners.has(id)) return false;
+  owners.add(id);
+  return true;
+}
 // Bumped whenever the unlocked keys change. A PGP body cached still encrypted
 // (pgpLocked) is tried again once per key set: a pass that ran before the
 // keys were unlocked must not leave it encrypted for good, and one encrypted
@@ -232,9 +257,9 @@ const pgpLockedTried = new Map<string, number>();
 const lockedTriedWithCurrentKeys = (account: string, id: string) =>
   pgpLockedTried.get(`${account}::${id}`) === pgpKeysVersion;
 const canTryLockedBody = (account: string, id: string) =>
-  unlockedPgpKeys.length > 0 && !lockedTriedWithCurrentKeys(account, id);
-let pgpPassphrases = {};
-let searchPort = null;
+  pgpKeysFor(account).length > 0 && !lockedTriedWithCurrentKeys(account, id);
+let pgpPassphrases: Record<string, string> = {};
+let searchPort: MessagePort | null = null;
 
 const authFor = (account: string): string => authHeaders.get(account) || '';
 
@@ -300,7 +325,7 @@ const inFlightBodyRequests = new Map(); // key: `${account}::${id}`
 // Manifest Management
 // ============================================================================
 
-async function getManifest(account, folder) {
+async function getManifest(account: string, folder: string) {
   const key = toKey(account, folder);
   if (manifests.has(key)) return manifests.get(key);
 
@@ -328,7 +353,7 @@ async function getManifest(account, folder) {
   return manifest;
 }
 
-async function updateManifest(account, folder, updates = {}) {
+async function updateManifest(account: string, folder: string, updates = {}) {
   const manifest = await getManifest(account, folder);
   const next = {
     ...manifest,
@@ -353,7 +378,7 @@ async function updateManifest(account, folder, updates = {}) {
 // Utilities
 // ============================================================================
 
-async function syncDraftRecord(draft, account) {
+async function syncDraftRecord(draft: Loose, account: string) {
   const payload = buildDraftPayload(draft);
   const url = draft.serverId
     ? `${apiBase.replace(/\/$/, '')}/v1/messages/${encodeURIComponent(draft.serverId)}`
@@ -404,7 +429,11 @@ async function syncDraftRecord(draft, account) {
 // struggling we fail background GETs fast here too instead of hammering it.
 const fetchCircuit = createCircuitBreaker();
 
-function fetchWithTimeout(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS) {
+function fetchWithTimeout(
+  url: string,
+  options: Parameters<typeof fetch>[1] = {},
+  timeoutMs = FETCH_TIMEOUT_MS,
+) {
   const method = (options.method || 'GET').toUpperCase();
 
   // Fail GETs fast while the breaker is open. Mutations (draft sync POST/PUT)
@@ -454,9 +483,9 @@ let liveOverlay: { deleteIds: Set<string>; flags: PendingFlagMap } = {
 };
 
 async function writeMessages(
-  account,
-  folder,
-  normalized,
+  account: string,
+  folder: string,
+  normalized: Loose,
   taskPendingDeleteIds: string[] = [],
   taskPendingFlags: PendingFlagMap | null = null,
 ) {
@@ -477,12 +506,12 @@ async function writeMessages(
   // whose records disagree with the partition they are headed for.
   assertAccountScoped('sync.worker.writeMessages', account, normalized);
 
-  const keys = normalized.map((m) => [account, m.id]);
+  const keys = normalized.map((m: Loose) => [account, m.id]);
   const existingRecords = await db.messages.bulkGet(keys);
   const pendingSet = pendingDeleteIds.length ? new Set(pendingDeleteIds) : null;
 
-  const toUpsert = [];
-  const changedForIndex = [];
+  const toUpsert: Loose[] = [];
+  const changedForIndex: Loose[] = [];
   // Unread messages this batch added, in the order the server listed them
   // (newest first). A metadata pass started by a new-mail event downloads
   // their bodies next (see newMailBodies in sync-controller.js).
@@ -490,7 +519,7 @@ async function writeMessages(
   let inserted = 0;
   let updated = 0;
 
-  normalized.forEach((msg, idx) => {
+  normalized.forEach((msg: Loose, idx: number) => {
     // Skip messages that were optimistically deleted/moved — prevents the
     // sync worker from re-inserting or updating records the user just removed.
     if (pendingSet?.has(msg.id)) return;
@@ -501,7 +530,7 @@ async function writeMessages(
       const fresh = applyPendingFlagChange(msg, pendingFlag);
       toUpsert.push(fresh);
       changedForIndex.push(fresh);
-      if (fresh.is_unread) insertedIds.push(fresh.id);
+      if (fresh.is_unread) insertedIds.push(fresh.id!);
       inserted += 1;
       return;
     }
@@ -553,7 +582,7 @@ const forwardEmailReadsFor = (account: string) =>
 // worth downloading ahead of a click.
 const NEW_UNREAD_IDS_CAP = 20;
 
-async function runMetadataTask(task, postProgress) {
+async function runMetadataTask(task: Loose, postProgress: (progress: Loose) => void) {
   const account = accountKey(task.account);
   const folder = task.folder;
   const limit = task.pageSize || DEFAULT_LIMIT;
@@ -575,7 +604,7 @@ async function runMetadataTask(task, postProgress) {
   // Every page of this pass asks for the same window; lastModSeq moves as
   // pages arrive and is only saved for the next pass.
   const sinceModSeq = lastModSeq;
-  let passToken = null;
+  let passToken: string | null = null;
   let page = 1;
   let totalFetched = 0;
   let totalInserted = 0;
@@ -879,7 +908,7 @@ async function fetchListPage(
   return { list: rows, total };
 }
 
-async function runBackfillTask(task, postProgress) {
+async function runBackfillTask(task: Loose, postProgress: (progress: Loose) => void) {
   const account = accountKey(task.account);
   const folder = task.folder;
   if (!account || !folder) return { done: true, reason: 'invalid_task' };
@@ -977,7 +1006,7 @@ async function runBackfillTask(task, postProgress) {
   // from page 1 yields the full listing that skip detection and pruning need.
   // A saved page from a different page size is converted by offset, rounding
   // down so nothing is skipped.
-  let page;
+  let page: number;
   if (manifest.backfillPage == null) {
     page = 1;
   } else {
@@ -1069,7 +1098,7 @@ async function runBackfillTask(task, postProgress) {
     emptyStreak = 0;
 
     const normalized = rawList
-      .map((item) => normalizeMessageForCache(item, folder, account))
+      .map((item) => normalizeMessageForCache(item as Loose, folder, account))
       .filter((item) => item?.id);
 
     if (normalized.length) {
@@ -1377,7 +1406,7 @@ async function pruneUnlisted(account: string, folder: string, pendingDeleteIds: 
 // single worker lifetime. Cleared automatically when the worker restarts.
 const healedFromFieldFolders = new Set<string>();
 
-async function runHealFromFieldPass(account, folder, limit = 25) {
+async function runHealFromFieldPass(account: string, folder: string, limit = 25) {
   if (!dbPort || !account || !folder) return { healed: 0, scanned: 0 };
   const sessionKey = `${account}::${folder}`;
   if (healedFromFieldFolders.has(sessionKey)) return { healed: 0, scanned: 0 };
@@ -1387,7 +1416,7 @@ async function runHealFromFieldPass(account, folder, limit = 25) {
   // (account, folder) in memory — Dexie compound-index queries don't allow
   // mixing an equality on one indexed key with a different equality on
   // another. The empty-from set is small in practice.
-  let empties = [];
+  let empties: Loose[] = [];
   try {
     empties = await db.messages.where('from').equals('').toArray();
   } catch (err) {
@@ -1417,7 +1446,7 @@ async function runHealFromFieldPass(account, folder, limit = 25) {
   return { healed, scanned: scoped.length };
 }
 
-async function refetchAndExtractFrom(msg, account) {
+async function refetchAndExtractFrom(msg: Loose, account: string) {
   if (!msg?.id) return '';
   let detail;
   try {
@@ -1432,7 +1461,7 @@ async function refetchAndExtractFrom(msg, account) {
   return hasFromValue(candidate) ? candidate : '';
 }
 
-async function runBodiesTask(task, postProgress) {
+async function runBodiesTask(task: Loose, postProgress: (progress: Loose) => void) {
   const account = accountKey(task.account);
   const folder = task.folder;
   const limit = task.limit || DEFAULT_BODY_LIMIT;
@@ -1589,12 +1618,13 @@ function isPgpLockedBody(
   return Boolean(record.pgpLocked) && typeof record.raw === 'string' && isPgpContent(record.raw);
 }
 
-async function fetchAndCacheBody(account, folder, msg, options = {}) {
+async function fetchAndCacheBody(account: string, folder: string, msg: Loose, options = {}) {
   return fetchAndCacheBodyWithOptions(account, folder, msg, options);
 }
 
 // postal-mime gives a part's content as an ArrayBuffer and no size
-const contentSize = (att) => att.size || (att.content?.byteLength ?? att.content?.length) || 0;
+const contentSize = (att: Loose) =>
+  att.size || (att.content?.byteLength ?? att.content?.length) || 0;
 
 // How many attached messages inside each other are unpacked, the server's limit
 // too. Each level parses and keeps the whole of what is left, so without one a
@@ -1602,7 +1632,7 @@ const contentSize = (att) => att.size || (att.content?.byteLength ?? att.content
 // further in is still listed, as an .eml, by the one it came in.
 const MAX_EMBEDDED_DEPTH = 8;
 
-async function extractNestedAttachments(att, depth = 0) {
+async function extractNestedAttachments(att: Loose, depth = 0): Promise<Loose[]> {
   if (depth >= MAX_EMBEDDED_DEPTH) return [];
   try {
     if (!att.content || (!att.content.byteLength && typeof att.content !== 'string')) return [];
@@ -1639,9 +1669,10 @@ async function extractNestedAttachments(att, depth = 0) {
           disposition: (child.disposition || '').toLowerCase(),
           href: bufferToDataUrl({
             content: child.content,
-            contentType: child.mimeType || child.contentType || 'application/octet-stream',
+            contentType:
+              child.mimeType || (child as Loose).contentType || 'application/octet-stream',
           }),
-          contentType: child.mimeType || child.contentType || 'application/octet-stream',
+          contentType: child.mimeType || (child as Loose).contentType || 'application/octet-stream',
         });
       }
     }
@@ -1705,7 +1736,7 @@ function inlineMessages(root: InlineMessageNode | undefined): InlineMessageNode[
   return found;
 }
 
-async function parseRawMessage(raw, existingAttachments = []) {
+async function parseRawMessage(raw: Loose, existingAttachments: Loose[] = []) {
   if (!raw) return null;
   try {
     const parser = new PostalMime();
@@ -1736,7 +1767,7 @@ async function parseRawMessage(raw, existingAttachments = []) {
         // Left on the server when the message was fetched without its large
         // attachments (an account on a custom IMAP server). Listed with what
         // is needed to fetch it when it is opened, and no content.
-        const part = leanPartOf(att.content);
+        const part = leanPartOf(att.content)!;
         parentAttachments.push({
           name: att.filename || 'attachment',
           filename: att.filename || 'attachment',
@@ -1744,7 +1775,7 @@ async function parseRawMessage(raw, existingAttachments = []) {
           size: part.encoding === 'base64' ? Math.floor((part.size * 3) / 4) : part.size,
           contentId: att.contentId || undefined,
           disposition: (att.disposition || '').toLowerCase(),
-          contentType: att.mimeType || att.contentType || 'application/octet-stream',
+          contentType: att.mimeType || (att as Loose).contentType || 'application/octet-stream',
           partId: part.section,
           partEncoding: part.encoding,
           needsDownload: true,
@@ -1758,9 +1789,9 @@ async function parseRawMessage(raw, existingAttachments = []) {
           disposition: (att.disposition || '').toLowerCase(),
           href: bufferToDataUrl({
             content: att.content,
-            contentType: att.mimeType || att.contentType || 'application/octet-stream',
+            contentType: att.mimeType || (att as Loose).contentType || 'application/octet-stream',
           }),
-          contentType: att.mimeType || att.contentType || 'application/octet-stream',
+          contentType: att.mimeType || (att as Loose).contentType || 'application/octet-stream',
         });
       }
     }
@@ -1773,7 +1804,7 @@ async function parseRawMessage(raw, existingAttachments = []) {
       parentAttachments.push({
         name: emlName,
         filename: emlName,
-        size: node.content.length,
+        size: node.content!.length,
         contentId: undefined,
         disposition: 'attachment',
         href: bufferToDataUrl({ content: node.content, contentType: 'message/rfc822' }),
@@ -1789,7 +1820,7 @@ async function parseRawMessage(raw, existingAttachments = []) {
       nestedAttachments.push(...nested);
     }
     // The PGP envelope and a detached signature are not files to list
-    const listed = (att) =>
+    const listed = (att: Loose) =>
       !isPgpEnvelopePart(att) &&
       !/^application\/pgp-signature/i.test(att.contentType || '') &&
       (att.filename || att.name || '').toLowerCase() !== 'msg.asc';
@@ -1800,9 +1831,9 @@ async function parseRawMessage(raw, existingAttachments = []) {
     // has to have the same size too: it can be another one of that name. The
     // caller's are this message's own parts, and sizes there may be missing.
     const deduped = parentAttachments.filter(listed);
-    const nameOf = (att) => att.filename || att.name || '';
-    const cidOf = (att) => (att.contentId || '').replace(/^<|>$/g, '');
-    const addUnlisted = (atts, same) => {
+    const nameOf = (att: Loose) => att.filename || att.name || '';
+    const cidOf = (att: Loose) => (att.contentId || '').replace(/^<|>$/g, '');
+    const addUnlisted = (atts: Loose, same: Loose) => {
       for (const att of atts.filter(listed)) {
         const cid = cidOf(att);
         const known = deduped.some((other) =>
@@ -1811,7 +1842,10 @@ async function parseRawMessage(raw, existingAttachments = []) {
         if (!known) deduped.push(att);
       }
     };
-    addUnlisted(nestedAttachments, (other, att) => !cidOf(other) && other.size === att.size);
+    addUnlisted(
+      nestedAttachments,
+      (other: Loose, att: Loose) => !cidOf(other) && other.size === att.size,
+    );
     addUnlisted(existingAttachments, () => true);
 
     // Use HTML if available, otherwise wrap text in <pre>
@@ -1852,7 +1886,12 @@ async function parseRawMessage(raw, existingAttachments = []) {
   }
 }
 
-async function fetchAndCacheBodyWithOptions(account, folder, msg, options = {}) {
+async function fetchAndCacheBodyWithOptions(
+  account: string,
+  folder: string,
+  msg: Loose,
+  options: { returnPayload?: boolean } = {},
+) {
   const { returnPayload = false } = options;
   const apiId = msg?.id || msg?.uid;
   if (!apiId) return;
@@ -1862,7 +1901,7 @@ async function fetchAndCacheBodyWithOptions(account, folder, msg, options = {}) 
   // concern: when the database is slow (another tab, a large clean-up), waiting
   // for the write kept the reader on a skeleton until it gave up. Background
   // passes still wait, so they do not run ahead of the database.
-  const cacheWrite = async (write, label) => {
+  const cacheWrite = async (write: () => unknown, label: string) => {
     const done = Promise.resolve()
       .then(write)
       .catch((err) => console.warn(`[sync.worker] ${label} failed`, err));
@@ -1880,7 +1919,13 @@ async function fetchAndCacheBodyWithOptions(account, folder, msg, options = {}) 
   // plaintext with them (invalidatePgpCachedBodies); it is not cached again.
   let decryptedWithKeys = -1;
   const keysChangedSinceDecrypt = () => Boolean(pgpInfo) && decryptedWithKeys !== pgpKeysVersion;
-  const persistBody = async (body, textContent, attachments = [], meta = null, textPart = '') => {
+  const persistBody = async (
+    body: string,
+    textContent: string,
+    attachments: Loose[] = [],
+    meta: Loose = null,
+    textPart = '',
+  ) => {
     // A phone keeps a lean copy: no raw message, no large attachment content
     // (see slimBodyMeta). The reader gets the same lean copy it would read
     // back from the cache.
@@ -1949,7 +1994,7 @@ async function fetchAndCacheBodyWithOptions(account, folder, msg, options = {}) 
     };
   };
   // A PGP body cached still encrypted that the current keys may open.
-  let lockedCopy = null;
+  let lockedCopy: Loose = null;
   if (dbPort && !(returnPayload && dbStalled)) {
     try {
       // The reader would rather download again than wait on a busy database.
@@ -2042,7 +2087,7 @@ async function fetchAndCacheBodyWithOptions(account, folder, msg, options = {}) 
         // Keys still loading raise the version when they arrive
         await pgpKeysReady.catch(() => {});
         decryptedWithKeys = pgpKeysVersion;
-        const { text: decrypted, signed, signature } = await decryptPgp(raw);
+        const { text: decrypted, signed, signature } = await decryptPgp(raw, account);
         // Decrypted, but the plaintext may not be cached (no App Lock): cache
         // the ciphertext as if it had not decrypted, so later passes neither
         // download nor decrypt it again. The reader decrypts on open and keeps
@@ -2146,7 +2191,7 @@ async function fetchAndCacheBodyWithOptions(account, folder, msg, options = {}) 
         '';
 
       const detailAttachments = result?.nodemailer?.attachments || result?.attachments || [];
-      attachments = (detailAttachments || []).map((att) => {
+      attachments = (detailAttachments || []).map((att: Loose) => {
         const contentId = att.cid || att.contentId;
         const disposition = (att.disposition || att.contentDisposition || '')
           .toString()
@@ -2193,7 +2238,7 @@ async function fetchAndCacheBodyWithOptions(account, folder, msg, options = {}) 
 /**
  * Extract PGP armor block from raw content (handles PGP/MIME).
  */
-function extractPgpArmor(raw) {
+function extractPgpArmor(raw: Loose) {
   if (!raw || typeof raw !== 'string') return raw;
   const beginIdx = raw.indexOf('-----BEGIN PGP MESSAGE-----');
   const endIdx = raw.indexOf('-----END PGP MESSAGE-----');
@@ -2219,11 +2264,16 @@ interface PgpSignatureCheck {
   signers: string[];
 }
 
-async function checkSignatures(signatures, keys): Promise<PgpSignatureCheck | null> {
+async function checkSignatures(
+  signatures: Loose[],
+  keys: openpgp.Key[],
+): Promise<PgpSignatureCheck | null> {
   if (!Array.isArray(signatures) || !signatures.length) return null;
   let sawUnknown = false;
   for (const sig of signatures) {
-    const signer = (keys || []).find((key) => key.getKeyIDs().some((id) => id.equals(sig.keyID)));
+    const signer = (keys || []).find((key: Loose) =>
+      key.getKeyIDs().some((id: Loose) => id.equals(sig.keyID)),
+    );
     if (!signer) {
       sawUnknown = true;
       continue;
@@ -2242,12 +2292,12 @@ async function checkSignatures(signatures, keys): Promise<PgpSignatureCheck | nu
   return sawUnknown ? { status: 'unverified', signers: [] } : null;
 }
 
-function keyAddresses(key): string[] {
+function keyAddresses(key: openpgp.Key): string[] {
   try {
     return key.users
-      .map((user) => user.userID?.email)
-      .filter((email) => typeof email === 'string' && email)
-      .map((email) => email.toLowerCase());
+      .map((user: Loose) => user.userID?.email)
+      .filter((email: Loose) => typeof email === 'string' && email)
+      .map((email: Loose) => email.toLowerCase());
   } catch {
     return [];
   }
@@ -2348,10 +2398,11 @@ interface DecryptedPgp {
 
 // Several messages are decrypted at a time, so all that was found about one
 // is returned with its text and never kept in the module.
-async function decryptPgp(armored): Promise<DecryptedPgp> {
+async function decryptPgp(armored: string, account?: string): Promise<DecryptedPgp> {
   const failed = (error = '') => ({ text: '', signed: false, signature: null, error });
   await pgpKeysReady.catch(() => {});
-  if (!armored || !unlockedPgpKeys.length) return failed();
+  const decryptionKeys = pgpKeysFor(account);
+  if (!armored || !decryptionKeys.length) return failed();
 
   try {
     const found = await findPgpBlock(armored);
@@ -2366,7 +2417,7 @@ async function decryptPgp(armored): Promise<DecryptedPgp> {
     // the message that was encrypted.
     const { data, signatures } = await openpgp.decrypt({
       message,
-      decryptionKeys: unlockedPgpKeys,
+      decryptionKeys,
       verificationKeys: keys,
       format: 'binary',
     });
@@ -2378,7 +2429,7 @@ async function decryptPgp(armored): Promise<DecryptedPgp> {
       signature,
       error: '',
     };
-  } catch (err) {
+  } catch (err: Loose) {
     const error = err?.message || String(err);
     console.warn('[sync.worker] PGP decryption failed:', error);
     return failed(error);
@@ -2393,15 +2444,17 @@ async function decryptPgp(armored): Promise<DecryptedPgp> {
  * Handle on-demand message decryption from main thread
  * This allows the main thread to request decryption without importing openpgp
  */
-async function handleDecryptMessageTask(task) {
-  const { raw } = task;
+async function handleDecryptMessageTask(task: Loose) {
+  const { raw, account } = task;
+  await pgpKeysReady.catch(() => {});
+  const keyCount = pgpKeysFor(account).length;
 
   if (!raw || typeof raw !== 'string') {
     return {
       success: false,
       reason: 'invalid_input',
       message: 'No raw message provided',
-      keyCount: unlockedPgpKeys.length,
+      keyCount,
     };
   }
 
@@ -2410,11 +2463,11 @@ async function handleDecryptMessageTask(task) {
       success: false,
       reason: 'not_pgp',
       message: 'Message is not PGP encrypted',
-      keyCount: unlockedPgpKeys.length,
+      keyCount,
     };
   }
 
-  if (!unlockedPgpKeys.length) {
+  if (!keyCount) {
     return {
       success: false,
       reason: 'no_keys',
@@ -2423,15 +2476,15 @@ async function handleDecryptMessageTask(task) {
     };
   }
 
-  // Attempt decryption with all unlocked keys (openpgp.js tries each automatically)
-  const { text: decrypted, signed, signature, error } = await decryptPgp(raw);
+  // Attempt decryption with the account's unlocked keys (openpgp.js tries each automatically)
+  const { text: decrypted, signed, signature, error } = await decryptPgp(raw, account);
   if (!decrypted) {
     const detail = error ? ` (${error})` : '';
     return {
       success: false,
       reason: 'decrypt_failed',
-      message: `None of your ${unlockedPgpKeys.length} unlocked key(s) could decrypt this message.${detail}`,
-      keyCount: unlockedPgpKeys.length,
+      message: `None of your ${keyCount} unlocked key(s) could decrypt this message.${detail}`,
+      keyCount,
     };
   }
 
@@ -2442,7 +2495,7 @@ async function handleDecryptMessageTask(task) {
  * The reader's result for decrypted plaintext: the inner MIME parsed into
  * body, text and attachments, or the plaintext itself when it is not MIME.
  */
-async function buildDecryptedResult(decrypted: string, signed: boolean, signature) {
+async function buildDecryptedResult(decrypted: string, signed: boolean, signature: Loose) {
   let parsed = null;
   try {
     parsed = await parseRawMessage(decrypted);
@@ -2487,15 +2540,51 @@ async function buildDecryptedResult(decrypted: string, signed: boolean, signatur
  * The armored block to hand the system gpg (desktop app, src-tauri/src/gpg.rs)
  * for a key the app does not hold, such as one on a YubiKey.
  */
-async function handleExtractPgpBlockTask(task) {
+async function handleExtractPgpBlockTask(task: Loose) {
   const raw = typeof task?.raw === 'string' ? task.raw : '';
   if (!raw || !isPgpContent(raw)) return { success: false, block: '', error: 'not_pgp' };
   const found = await findPgpBlock(raw);
   return { success: Boolean(found.block), block: found.block, error: found.error };
 }
 
+/**
+ * What the given armored private keys are, in their order (null for one that
+ * cannot be read): fingerprint, addresses, and whether `raw`, when given, was
+ * encrypted to it. For offering a key saved in another account
+ * (mailService.ts, Settings); the keys are not kept here.
+ */
+async function handleDescribePgpKeysTask(task: Loose) {
+  const isHidden = (id: openpgp.KeyID) => /^0*$/.test(id.toHex());
+  let recipients: openpgp.KeyID[] = [];
+  if (isPgpContent(task?.raw)) {
+    try {
+      const { block } = await findPgpBlock(task.raw);
+      recipients = (await openpgp.readMessage({ armoredMessage: block })).getEncryptionKeyIDs();
+    } catch {
+      // not a message any key opens
+    }
+  }
+  const keys = await Promise.all(
+    (Array.isArray(task?.keys) ? task.keys : []).map(async (armoredKey: string) => {
+      try {
+        const key = await openpgp.readPrivateKey({ armoredKey });
+        const ids = key.getKeyIDs();
+        return {
+          fingerprint: key.getFingerprint(),
+          addresses: keyAddresses(key),
+          opens: recipients.some((to) => !isHidden(to) && ids.some((id) => id.equals(to))),
+        };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  // The sender can hide who a message is for; any key may then open it
+  return { success: true, keys, hiddenRecipients: recipients.some(isHidden) };
+}
+
 /** Parse plaintext the system gpg decrypted, as for the worker's own. */
-async function handleParseDecryptedTask(task) {
+async function handleParseDecryptedTask(task: Loose) {
   const plaintext = typeof task?.plaintext === 'string' ? task.plaintext : '';
   if (!plaintext) {
     return { success: false, reason: 'invalid_input', message: 'Nothing was decrypted' };
@@ -2516,7 +2605,7 @@ async function handleParseDecryptedTask(task) {
  * signed too, but a locked or expired key must never block sending an encrypted
  * message.
  */
-async function handleEncryptMessageTask(task) {
+async function handleEncryptMessageTask(task: Loose) {
   const { plaintext, recipientKeys = [], sign = true, from } = task;
 
   if (!plaintext || typeof plaintext !== 'string') {
@@ -2531,7 +2620,7 @@ async function handleEncryptMessageTask(task) {
     publicKeys = await Promise.all(
       recipientKeys.map((armored) => openpgp.readKey({ armoredKey: armored })),
     );
-  } catch (err) {
+  } catch (err: Loose) {
     return {
       success: false,
       reason: 'bad_recipient_key',
@@ -2555,7 +2644,7 @@ async function handleEncryptMessageTask(task) {
       signed: Boolean(signingKey),
       recipientCount: publicKeys.length,
     };
-  } catch (err) {
+  } catch (err: Loose) {
     return {
       success: false,
       reason: 'encrypt_failed',
@@ -2570,11 +2659,11 @@ async function handleEncryptMessageTask(task) {
  * Another account's key is not one of them: its signature would tell the
  * recipient that both accounts are the same person's.
  */
-function signingCandidates(from) {
+function signingCandidates(from: Loose) {
   const address = String(from || '')
     .trim()
     .toLowerCase();
-  const isMatch = (key) => Boolean(address) && keyAddresses(key).includes(address);
+  const isMatch = (key: Loose) => Boolean(address) && keyAddresses(key).includes(address);
   return [
     ...unlockedPgpKeys.filter(isMatch),
     ...unlockedPgpKeys.filter(
@@ -2587,7 +2676,7 @@ function signingCandidates(from) {
  * The first of them that can sign: expired or revoked keys stay loaded to
  * read old mail and cannot.
  */
-async function signingKeyFor(from) {
+async function signingKeyFor(from: Loose) {
   for (const key of signingCandidates(from)) {
     try {
       await key.getSigningKey();
@@ -2607,7 +2696,7 @@ async function signingKeyFor(from) {
  * is how receivers canonicalize it before checking. `micalg` names the hash
  * the signature used, since the outer Content-Type has to say it.
  */
-async function handleSignMessageTask(task) {
+async function handleSignMessageTask(task: Loose) {
   const { plaintext, from } = task;
   if (!plaintext || typeof plaintext !== 'string') {
     return { success: false, reason: 'invalid_input', message: 'Nothing to sign' };
@@ -2636,13 +2725,14 @@ async function handleSignMessageTask(task) {
     });
     const signature = await openpgp.readSignature({ armoredSignature: armored });
     const hashId = signature.packets?.[0]?.hashAlgorithm;
-    const hashName = hashId !== undefined ? openpgp.enums.read(openpgp.enums.hash, hashId) : '';
+    const hashName =
+      hashId !== undefined ? openpgp.enums.read(openpgp.enums.hash as Loose, hashId as Loose) : '';
     return {
       success: true,
       signature: armored,
       micalg: `pgp-${String(hashName || 'sha256').toLowerCase()}`,
     };
-  } catch (err) {
+  } catch (err: Loose) {
     return { success: false, reason: 'sign_failed', message: err?.message || 'Signing failed' };
   }
 }
@@ -2678,7 +2768,7 @@ async function handleVerifySignedTask(task: { raw?: string }) {
   }
 }
 
-async function handleParseRawTask(task) {
+async function handleParseRawTask(task: Loose) {
   const { raw, existingAttachments = [] } = task;
 
   if (!raw) {
@@ -2704,7 +2794,7 @@ async function handleParseRawTask(task) {
 // Task Handlers
 // ============================================================================
 
-async function handleTask(taskId, task) {
+async function handleTask(taskId: Loose, task: Loose) {
   try {
     // Auth is checked per task account, not against a shared header, so a task
     // left over from a switched-away account fails here instead of borrowing
@@ -2712,6 +2802,7 @@ async function handleTask(taskId, task) {
     const isLocalOnlyTask =
       task?.type === 'decryptMessage' ||
       task?.type === 'extractPgpBlock' ||
+      task?.type === 'describePgpKeys' ||
       task?.type === 'parseDecrypted' ||
       task?.type === 'parseRaw' ||
       task?.type === 'encryptMessage' ||
@@ -2724,28 +2815,30 @@ async function handleTask(taskId, task) {
 
     let summary = null;
     if (task.type === 'metadata') {
-      summary = await runMetadataTask(task, (p) => {
+      summary = await runMetadataTask(task, (p: Loose) => {
         self.postMessage({ ...p, taskId });
       });
     } else if (task.type === 'backfill') {
-      summary = await runBackfillTask(task, (p) => {
+      summary = await runBackfillTask(task, (p: Loose) => {
         self.postMessage({ ...p, taskId });
       });
     } else if (task.type === 'bodies' || task.type === 'prefetch' || task.type === 'newMail') {
       // 'prefetch' and 'newMail' are ID-targeted body warms; runBodiesTask
       // branches on task.messageIds and stays silent (no progress, no
       // manifest write).
-      await runBodiesTask(task, (p) => {
+      await runBodiesTask(task, (p: Loose) => {
         self.postMessage({ ...p, taskId });
       });
     } else if (task.type === 'drafts') {
-      await runDraftSyncTask(task, (p) => {
+      await runDraftSyncTask(task, (p: Loose) => {
         self.postMessage({ ...p, taskId });
       });
     } else if (task.type === 'decryptMessage') {
       summary = await handleDecryptMessageTask(task);
     } else if (task.type === 'extractPgpBlock') {
       summary = await handleExtractPgpBlockTask(task);
+    } else if (task.type === 'describePgpKeys') {
+      summary = await handleDescribePgpKeysTask(task);
     } else if (task.type === 'parseDecrypted') {
       summary = await handleParseDecryptedTask(task);
     } else if (task.type === 'parseRaw') {
@@ -2767,7 +2860,7 @@ async function handleTask(taskId, task) {
       account: task.account,
       ...(summary || {}),
     });
-  } catch (err) {
+  } catch (err: Loose) {
     self.postMessage({
       type: 'taskError',
       taskId,
@@ -2778,7 +2871,7 @@ async function handleTask(taskId, task) {
   }
 }
 
-async function fetchFolders(account) {
+async function fetchFolders(account: string) {
   const list = await readsFor(account).listFolders();
 
   if (dbPort) {
@@ -2806,7 +2899,7 @@ async function fetchFolders(account) {
   return { folders: list };
 }
 
-async function fetchMessagePage(payload = {}) {
+async function fetchMessagePage(payload: Record<string, Loose> = {}) {
   const account = accountKey(payload.account);
   const folder = payload.folder;
   const limit = payload.limit || DEFAULT_LIMIT;
@@ -2873,7 +2966,7 @@ async function fetchMessagePage(payload = {}) {
     if (labelPresence.some((hasLabels) => !hasLabels)) {
       const keys = normalized.map((msg) => [account, msg.id]);
       const existingRecords = await db.messages.bulkGet(keys);
-      const fallbackKeys = [];
+      const fallbackKeys: Loose[] = [];
       const fallbackIndex = new Map();
       normalized.forEach((msg, idx) => {
         const uid = msg?.uid;
@@ -2907,9 +3000,9 @@ async function fetchMessagePage(payload = {}) {
     }
 
     if (toStore.length) {
-      const fromKeys = [];
-      const fromIndices = [];
-      const fallbackKeys = [];
+      const fromKeys: Loose[] = [];
+      const fromIndices: Loose[] = [];
+      const fallbackKeys: Loose[] = [];
       const fallbackIndex = new Map();
       toStore.forEach((msg, idx) => {
         if (hasFromValue(msg?.from)) return;
@@ -2926,7 +3019,7 @@ async function fetchMessagePage(payload = {}) {
         const existingFrom = await db.messages.bulkGet(fromKeys);
         const fallbackRecords = fallbackKeys.length ? await db.messages.bulkGet(fallbackKeys) : [];
         const next = toStore.slice();
-        existingFrom.forEach((record, i) => {
+        existingFrom.forEach((record: Loose, i: number) => {
           const idx = fromIndices[i];
           if (idx === undefined) return;
           if (hasFromValue(record?.from)) {
@@ -2991,20 +3084,24 @@ async function fetchMessagePage(payload = {}) {
  * the pending-delete ones left as the server sent them so the caller can still
  * see that the server reported them.
  */
-async function writeMessagePageRows(account, rows, payload: Record<string, unknown> = {}) {
+async function writeMessagePageRows(
+  account: string,
+  rows: Loose,
+  payload: Record<string, unknown> = {},
+) {
   const pendingDeletes = new Set(
     Array.isArray(payload.pendingDeleteIds) ? (payload.pendingDeleteIds as string[]) : [],
   );
   const pendingFlags = (payload.pendingFlagMutations as PendingFlagMap) || null;
   assertAccountScoped('sync.worker.messagePage', account, rows);
-  const existing = (await db.messages.bulkGet(rows.map((msg) => [account, msg.id]))) as Array<
-    Record<string, unknown> | undefined
-  >;
-  const merged = rows.map((msg, idx) => {
+  const existing = (await db.messages.bulkGet(
+    rows.map((msg: Loose) => [account, msg.id]),
+  )) as Array<Record<string, unknown> | undefined>;
+  const merged = rows.map((msg: Loose, idx: number) => {
     if (pendingDeletes.has(msg.id)) return msg;
     return mergeServerRow(existing[idx], applyPendingFlagChange(msg, pendingFlags?.[msg.id]));
   });
-  const toWrite = merged.filter((msg) => !pendingDeletes.has(msg.id));
+  const toWrite = merged.filter((msg: Loose) => !pendingDeletes.has(msg.id));
   if (toWrite.length) {
     await db.messages.bulkPut(toWrite);
     postToSearch('index', {
@@ -3016,7 +3113,7 @@ async function writeMessagePageRows(account, rows, payload: Record<string, unkno
   return merged;
 }
 
-async function fetchMessageDetail(payload = {}) {
+async function fetchMessageDetail(payload: Record<string, Loose> = {}) {
   const account = accountKey(payload.account);
   const message = payload.message || {};
   const folder = payload.folder || message.folder;
@@ -3026,14 +3123,14 @@ async function fetchMessageDetail(payload = {}) {
   return record || { id: message?.id, folder, missing: true };
 }
 
-async function runDraftSyncTask(task, postProgress) {
+async function runDraftSyncTask(task: Loose, postProgress: (progress: Loose) => void) {
   if (!dbPort) {
     throw new Error('Database worker not connected');
   }
   const account = accountKey(task?.account);
   const drafts = await db.drafts.where('account').equals(account).toArray();
-  const pending = drafts.filter((draft) => draft && draft.syncStatus !== 'synced');
-  const candidates = pending.filter((draft) => hasMeaningfulDraft(draft));
+  const pending = drafts.filter((draft: Loose) => draft && draft.syncStatus !== 'synced');
+  const candidates = pending.filter((draft: Loose) => hasMeaningfulDraft(draft));
   if (!candidates.length) {
     postProgress?.({ type: 'progress', stage: 'drafts', account, total: 0, synced: 0, failed: 0 });
     return;
@@ -3053,7 +3150,7 @@ async function runDraftSyncTask(task, postProgress) {
     try {
       await syncDraftRecord(draft, account);
       synced += 1;
-    } catch (err) {
+    } catch (err: Loose) {
       failed += 1;
       const failedDraft = {
         ...draft,
@@ -3074,7 +3171,7 @@ async function runDraftSyncTask(task, postProgress) {
   }
 }
 
-async function handleRequest(requestId, action, payload) {
+async function handleRequest(requestId: Loose, action: string, payload: Loose) {
   // Diagnostics: answered without an account or the network.
   if (action === 'dbHealth') {
     self.postMessage({ type: 'requestComplete', requestId, action, result: dbHealthSnapshot() });
@@ -3100,7 +3197,7 @@ async function handleRequest(requestId, action, payload) {
       throw new Error(`Unsupported request action: ${action}`);
     }
     self.postMessage({ type: 'requestComplete', requestId, action, result });
-  } catch (err) {
+  } catch (err: Loose) {
     self.postMessage({
       type: 'requestError',
       requestId,
@@ -3121,7 +3218,7 @@ async function handleRequest(requestId, action, payload) {
 let pgpKeysReady: Promise<void> = Promise.resolve();
 
 // Public keys the user has pinned for contacts (pgp-recipients.ts), parsed
-let contactPublicKeys = [];
+let contactPublicKeys: openpgp.PublicKey[] = [];
 
 /** Keys a signature can be checked against: pinned contacts and the user's own. */
 function signatureVerificationKeys() {
@@ -3136,7 +3233,7 @@ function signatureVerificationKeys() {
   return [...contactPublicKeys, ...own];
 }
 
-async function updateContactKeys(armoredKeys = []) {
+async function updateContactKeys(armoredKeys: string[] = []) {
   const parsed = [];
   for (const armored of Array.isArray(armoredKeys) ? armoredKeys : []) {
     if (typeof armored !== 'string' || !armored) continue;
@@ -3149,10 +3246,15 @@ async function updateContactKeys(armoredKeys = []) {
   contactPublicKeys = parsed;
 }
 
-async function updatePgpKeys(keys = [], passphrases = {}, contactKeys = []) {
+async function updatePgpKeys(
+  keys: Array<{ name?: Loose; value?: string }> = [],
+  passphrases: Record<string, string> = {},
+  contactKeys: string[] = [],
+  account?: string,
+) {
   await updateContactKeys(contactKeys);
   pgpPassphrases = passphrases || {};
-  const previous: Array<{ getFingerprint: () => string }> = unlockedPgpKeys;
+  const previous = unlockedPgpKeys;
   const unlocked = [];
   const own = new Set<string>();
   for (const key of keys) {
@@ -3161,7 +3263,7 @@ async function updatePgpKeys(keys = [], passphrases = {}, contactKeys = []) {
     let privateKey;
     try {
       privateKey = await openpgp.readPrivateKey({ armoredKey: key.value });
-    } catch (err) {
+    } catch (err: Loose) {
       console.warn('[sync.worker] Skipping invalid PGP private key', key?.name, err?.message);
       if (key?.name) {
         delete pgpPassphrases[key.name];
@@ -3179,7 +3281,7 @@ async function updatePgpKeys(keys = [], passphrases = {}, contactKeys = []) {
             passphrase,
           });
           unlocked.push(unlockedKey);
-        } catch (err) {
+        } catch (err: Loose) {
           console.warn('[sync.worker] Failed to auto-unlock PGP key', key.name, err?.message);
           delete pgpPassphrases[key.name];
         }
@@ -3197,6 +3299,12 @@ async function updatePgpKeys(keys = [], passphrases = {}, contactKeys = []) {
   }
   unlockedPgpKeys = unlocked;
   ownPgpFingerprints = own;
+  const owners = pgpKeyAccounts;
+  pgpKeyAccounts = new Map();
+  for (const fingerprint of own) {
+    pgpKeyAccounts.set(fingerprint, new Set(owners.get(fingerprint)));
+    givePgpKeyTo(fingerprint, account);
+  }
   pgpKeysVersion += 1;
 }
 
@@ -3217,6 +3325,14 @@ async function unlockPgpKeyWithPassphrase({
   keyValue,
   remember = false,
   checkOnly = false,
+  account,
+}: {
+  account?: string;
+  keyName?: string;
+  passphrase?: string;
+  keyValue?: string;
+  remember?: boolean;
+  checkOnly?: boolean;
 }) {
   if (!keyValue) {
     return {
@@ -3235,7 +3351,7 @@ async function unlockPgpKeyWithPassphrase({
   let privateKey;
   try {
     privateKey = await openpgp.readPrivateKey({ armoredKey: keyValue });
-  } catch (error) {
+  } catch (error: Loose) {
     return {
       success: false,
       needsPassphrase: false,
@@ -3252,10 +3368,9 @@ async function unlockPgpKeyWithPassphrase({
         const alreadyUnlocked = unlockedPgpKeys.find(
           (k) => k.getFingerprint() === privateKey.getFingerprint(),
         );
-        if (!alreadyUnlocked) {
-          unlockedPgpKeys.push(privateKey);
-          pgpKeysVersion += 1;
-        }
+        if (!alreadyUnlocked) unlockedPgpKeys.push(privateKey);
+        const given = givePgpKeyTo(privateKey.getFingerprint(), account);
+        if (given || !alreadyUnlocked) pgpKeysVersion += 1;
       }
       return { success: true, alreadyUnlocked: true, needsPassphrase: false };
     }
@@ -3272,6 +3387,7 @@ async function unlockPgpKeyWithPassphrase({
     const fingerprint = privateKey.getFingerprint();
     if (unlockedPgpKeys.some((k) => k.getFingerprint() === fingerprint)) {
       if (remember && keyName && passphrase) pgpPassphrases[keyName] = passphrase;
+      if (givePgpKeyTo(fingerprint, account)) pgpKeysVersion += 1;
       return {
         success: true,
         alreadyUnlocked: true,
@@ -3311,13 +3427,14 @@ async function unlockPgpKeyWithPassphrase({
       unlockedPgpKeys.push(unlockedKey);
       pgpKeysVersion += 1;
     }
+    givePgpKeyTo(fingerprint, account);
 
     return {
       success: true,
       keyCount: unlockedPgpKeys.length,
       needsPassphrase: false,
     };
-  } catch (error) {
+  } catch (error: Loose) {
     const errorMessage = error?.message || 'Failed to unlock key';
     const retryable = isRetryablePgpUnlockError(errorMessage);
     return {
@@ -3334,7 +3451,7 @@ async function unlockPgpKeyWithPassphrase({
 // Search Worker Communication
 // ============================================================================
 
-function postToSearch(action, payload) {
+function postToSearch(action: string, payload: Loose) {
   if (!searchPort) {
     return;
   }
@@ -3372,6 +3489,7 @@ self.onmessage = (event) => {
       memoryConstrained = data.config.memoryConstrained;
     }
     const account = accountKey(data.config?.account);
+    pgpAccount = account;
     const header = data.config?.authHeader || '';
     // Register (don't replace) so work still running for a previously active
     // account keeps authenticating as that account until it finishes. Switching
@@ -3409,6 +3527,7 @@ self.onmessage = (event) => {
       data.keys || [],
       data.passphrases || {},
       data.contactKeys || [],
+      data.account,
     ).catch((err) => {
       console.warn('[sync.worker] PGP key update failed', err?.message);
     });

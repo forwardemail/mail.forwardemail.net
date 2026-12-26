@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Se eliminan todas las claves PGP y frases de contraseña guardadas en este dispositivo para esta cuenta, junto con las copias descifradas de los mensajes cifrados. Conserva una copia de las claves que aún necesites. Tu sesión sigue iniciada.",
         "removeKeys": "Quitar claves",
         "keyRemoved": "Clave de cifrado eliminada.",
-        "removeConfirm": "La clave PGP \"{name}\" y su frase de contraseña se eliminan de este dispositivo, junto con las copias descifradas de los mensajes cifrados. Si no tienes una copia de la clave, los mensajes cifrados con ella no se podrán volver a leer nunca."
+        "removeConfirm": "La clave PGP \"{name}\" y su frase de contraseña se eliminan de este dispositivo, junto con las copias descifradas de los mensajes cifrados. Si no tienes una copia de la clave, los mensajes cifrados con ella no se podrán volver a leer nunca.",
+        "keyInAccount": "{name} · en {owner}",
+        "useHereToo": "Usar también aquí",
+        "keyAddedTo": "Clave añadida a {accounts}.",
+        "keyAlsoFor": "Clave guardada. También es para {accounts}.",
+        "useInOthers": "Usar en mis otras cuentas",
+        "removeConfirmKept": "La clave PGP \"{name}\" y su frase de contraseña se eliminan de esta cuenta, junto con las copias descifradas de sus mensajes cifrados. La clave se conserva en {accounts}."
       },
       "markRead": {
         "immediately": "Inmediatamente",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Actualizar todas las bandejas de entrada",
         "closeAndShow": "Cerrar Todas las bandejas de entrada y mostrar {account}",
         "refreshFailed": "No se pudo actualizar {accounts}. Se muestra el correo guardado en este dispositivo.",
+        "searchFailed": "No se pudo buscar en el servidor de {accounts}. Se muestran los resultados del correo guardado en este dispositivo.",
         "noAccounts": "Ninguna cuenta está incluida en Todas las bandejas de entrada.",
         "chooseAccounts": "Elegir cuentas",
         "loading": "Cargando…",
@@ -3673,7 +3680,10 @@
         "needKey": "Necesitas añadir una clave privada PGP para descifrar este mensaje.",
         "goToSettingsQuestion": "¿Ir a Configuración > Privacidad y seguridad para añadir una clave ahora?",
         "notNow": "Ahora no",
-        "goToSettings": "Ir a Configuración"
+        "goToSettings": "Ir a Configuración",
+        "reuseTitle": "¿Usar una clave que ya tienes?",
+        "reuseQuestion": "Tienes la clave de este mensaje en {owner}. ¿Usarla también para {account}?",
+        "useKey": "Usar clave"
       },
       "pgpKeygen": {
         "needsEmail": "Una clave necesita la dirección de correo a la que pertenece.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "Sin recordatorio",
           "min10": "10 minutos antes",
+          "min15": "15 minutos antes",
           "min30": "30 minutos antes",
           "hour1": "1 hora antes",
           "day1": "1 día antes",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Sin etiquetar: {count} en cuentas que no tienen la etiqueta «{label}»."
+    },
+    "accountLook": {
+      "color": "Color",
+      "colorNumber": "Color {n}",
+      "custom": "Color personalizado",
+      "colorOf": "Color de {email}",
+      "similar": "Se parece al de {email}. Elige otro para distinguirlos de un vistazo."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Omitir",
     "next": "Siguiente",
     "done": "Listo",
+    "extrasTitle": "Extras opcionales",
+    "extrasText": "Omite ambos o elige lo que quieras. Lo configurarás en Configuración después de esto.",
+    "aiHelp": "Desactivado hasta que lo actives. Usa un modelo en tu ordenador o el proveedor que elijas.",
+    "pgpHelp": "Crea o añade una clave para leer y firmar correo cifrado.",
+    "nextAi": "A continuación: configura el Asistente de IA.",
+    "setUp": "Configurar",
     "stops": {
       "compose": {
         "title": "Escribe un mensaje",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Abre y actúa",
         "text": "Toca un mensaje para leerlo. Deslízalo para actuar sobre él sin abrirlo."
+      },
+      "ai": {
+        "title": "Asistente de IA",
+        "text": "Opcional y desactivado hasta que lo actives en Configuración. Puede redactar respuestas, resumir una conversación y responder preguntas sobre tu correo, con un modelo en tu ordenador o el proveedor que elijas."
       }
     }
   }

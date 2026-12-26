@@ -14,6 +14,9 @@
  * tells this file what changed (fe:account-mail-changed) so the row follows
  * at once.
  *
+ * A search looks in every account of the list (listAccounts), and the list
+ * stays open under its results, so clearing it brings the list back.
+ *
  * The rows live in memory only. Nothing is written to any account's cache
  * here. They are kept while the list is closed, so coming back to it shows
  * them at once while each account is asked again, and dropped when an
@@ -54,7 +57,7 @@ import {
 } from './mailboxActions';
 import { sameFolderPath } from './mailbox-store-helpers';
 import { mailboxStore } from './mailboxStore';
-import { listOverride } from './messageStore';
+import { listAccounts, listOverride } from './messageStore';
 import { getEffectiveSettingValue, localSettingsVersion, setSettingValue } from './settingsStore';
 import { sortOrder } from './viewStore';
 
@@ -446,7 +449,11 @@ export function openUnified(): void {
   unifiedTree.set(true);
   // (picked again while an account switch finishes: it stays open after it)
   openedAt = performance.now();
-  if (get(unifiedOpen)) return;
+  if (get(unifiedOpen)) {
+    // Picked again with a search on: back to the whole list.
+    if (searchOn()) mailboxStore.actions.selectFolder(UNIFIED_FOLDER, { endSearch: true });
+    return;
+  }
   // The account on screen shows its inbox underneath, unfiltered, which is
   // where its rows in the list come from.
   if (!sameFolderPath(get(mailbox.selectedFolder), UNIFIED_FOLDER) || get(mailbox.searchActive)) {
@@ -466,6 +473,23 @@ export function closeUnified({ keepTree = false } = {}): void {
   if (!get(unifiedOpen)) return;
   unifiedOpen.set(false);
   sorted.set(null);
+  if (!searchOn()) return;
+  // The search stays, in the account on screen alone. (A folder picked runs
+  // it again itself.)
+  keepResultsOf([get(currentAccount)]);
+  if (!keepTree && !isVaultLocked()) {
+    void mailboxStore.actions.searchMessages(get(mailbox.query) || '');
+  }
+}
+
+const searchOn = () => get(mailbox.searchActive) || get(mailbox.searching);
+
+/** Drops the search results of every account but these. */
+function keepResultsOf(kept: string[]): void {
+  mailbox.searchResults.update((rows) => {
+    const own = rows.filter((row) => kept.some((account) => sameAccount(row.account, account)));
+    return own.length === rows.length ? rows : own;
+  });
 }
 
 /** A folder of `account` is about to be opened from the sidebar of every account. */
@@ -560,14 +584,14 @@ setAccountSnapshotSource((account) => {
 unifiedList.subscribe(({ rows }) => {
   listOverride.set(get(unifiedOpen) ? (rows as never) : null);
 });
+derived([unifiedOpen, unifiedAccounts], ([$open, $included]) =>
+  $open ? $included : null,
+).subscribe((included) => listAccounts.set(included));
 
-// Another folder or a search takes the list's place.
+// Another folder takes the list's place.
 // (The sidebar of every account stays: the folder may have been picked there.)
 mailbox.selectedFolder.subscribe((folder: string) => {
   if (folder && !sameFolderPath(folder, UNIFIED_FOLDER)) closeUnified({ keepTree: true });
-});
-mailbox.searchActive.subscribe((active: boolean) => {
-  if (active) closeUnified({ keepTree: true });
 });
 sortOrder.subscribe(() => {
   if (!get(unifiedOpen)) return;
@@ -616,6 +640,8 @@ derived([accounts, unifiedAccounts], (values) => values).subscribe(([$accounts, 
   if (!get(unifiedOpen)) return;
   const missing = $included.filter((account) => !stateOf(get(parts), account));
   if (missing.length && usable()) void load(missing);
+  // (an account left out, or signed out, leaves the results of a search too)
+  if (get(mailbox.searchActive)) keepResultsOf($included);
   if (get(sortOrder) !== 'newest') void loadSorted();
 });
 
@@ -638,6 +664,11 @@ if (typeof window !== 'undefined') {
   });
   // Locked: nothing of anyone's mail stays in memory here.
   globalThis.addEventListener('fe:vault-locked', () => {
+    if (get(unifiedOpen) && searchOn()) {
+      mailbox.query.set('');
+      mailbox.searchActive.set(false);
+      mailbox.searchResults.set([]);
+    }
     closeUnified();
     forget();
   });

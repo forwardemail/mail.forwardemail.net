@@ -8,7 +8,7 @@
  * 3. Cross-folder threading (Inbox + Sent + Archive)
  */
 import { extractEmail } from './address.js';
-import type { Message } from '$types';
+import type { Message } from '../types';
 
 type MessageLike = Partial<Message> & {
   nodemailer?: {
@@ -258,7 +258,7 @@ export function getConversationId(message: MessageLike): string {
   // Last resort: use message UID
   return simpleHash(
     (message.id as string) ||
-      (message.uid as string) ||
+      (message.uid as unknown as string) ||
       (message.Uid as string) ||
       String(Date.now()),
   );
@@ -393,7 +393,10 @@ export function groupIntoConversations(messages: MessageLike[]): ConversationRes
       convId = simpleHash(inReplyTo);
     } else {
       convId = simpleHash(
-        messageId || (message.id as string) || (message.uid as string) || String(Date.now()),
+        messageId ||
+          (message.id as string) ||
+          (message.uid as unknown as string) ||
+          String(Date.now()),
       );
     }
     track(convId);
@@ -440,7 +443,7 @@ export function groupIntoConversations(messages: MessageLike[]): ConversationRes
     conversation.messages.push(message);
     conversation.messageCount++;
 
-    const rawLabels =
+    const rawLabels: unknown =
       (message.labels as string[]) ||
       (message.label_ids as string[]) ||
       (message.labelIds as string[]) ||
@@ -470,8 +473,8 @@ export function groupIntoConversations(messages: MessageLike[]): ConversationRes
 
     if (
       message.has_attachment === true ||
-      message.has_attachment === 1 ||
-      message.has_attachment === '1' ||
+      (message.has_attachment as unknown) === 1 ||
+      (message.has_attachment as unknown) === '1' ||
       (Array.isArray(message.attachments) && message.attachments.length > 0)
     ) {
       conversation.hasAttachment = true;

@@ -430,7 +430,13 @@ export async function applyFilterToExisting(
         seen.add(String(apiId));
         added += 1;
         if (ruleMatches(message, conditions, rule.match, bodyMatches)) {
-          matched.push(normalizeMessageForCache(message as never, EXISTING_FOLDER, account));
+          matched.push(
+            normalizeMessageForCache(
+              message as never,
+              EXISTING_FOLDER,
+              account,
+            ) as unknown as ExistingMessage,
+          );
         }
       }
       progress.scanned = seen.size;

@@ -5,7 +5,7 @@
   import { Label } from '$lib/components/ui/label';
   import { validateFolderName } from '../../utils/folder-validation.ts';
   import { t } from '../../utils/i18n';
-  import type { Folder } from '$types';
+  import type { Folder } from '../../types';
 
   interface Props {
     action?: 'create' | 'rename';
@@ -43,11 +43,11 @@
 
     const result = validateFolderName(folderName);
     if (!result.ok) {
-      errorMessage = result.error;
+      errorMessage = result.error!;
       return;
     }
 
-    onConfirm(action, folder, result.value);
+    onConfirm(action, folder, result.value!);
   };
 
   const handleKeydown = (event: KeyboardEvent) => {

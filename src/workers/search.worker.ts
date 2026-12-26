@@ -12,8 +12,9 @@ import {
   setSearchMemoryProfile,
   SEARCH_INDEX_KEY,
 } from '../utils/search-service.js';
-import { mapMessageToDoc } from '../utils/search-mapping.js';
+import { mapMessageToDoc, rowsWithWords } from '../utils/search-mapping.js';
 import { dbClient, connectToDbWorker } from '../utils/db-worker-client.js';
+import type { Loose } from '../types/loose';
 
 // ============================================================================
 // Types
@@ -80,6 +81,8 @@ interface SearchPayload {
   limit?: number;
   candidateIds?: string[];
   includeBody?: boolean;
+  /** Look through the account's cached mail; load no index for it. */
+  withoutIndex?: boolean;
 }
 
 interface QueueEntry {
@@ -208,7 +211,7 @@ async function ensureService(
 
   const load = (async () => {
     const mode = typeof includeBody === 'boolean' ? includeBody : await persistedIncludeBody(key);
-    const service = new SearchService({ includeBody: mode, account: key });
+    const service = new SearchService({ includeBody: mode, account: key } as Loose);
     await service.loadFromCache();
     // Signed out while the saved index was loading.
     if (droppedAccounts.has(key)) {
@@ -388,7 +391,11 @@ async function runRebuild(
   const inPlace = service.lite;
   const target = inPlace
     ? service
-    : new SearchService({ includeBody: service.includeBody, account: key, lite: service.lite });
+    : new SearchService({
+        includeBody: service.includeBody,
+        account: key,
+        lite: service.lite,
+      } as Loose);
   const previousEntries = inPlace ? service.beginRebuild() : null;
   const touched = new Map<string, ReturnType<typeof mapMessageToDoc>>();
   rebuildTouched.set(key, touched);
@@ -623,9 +630,34 @@ async function hydrateMessages(account: string, hits: SearchHit[] = []): Promise
   }
 }
 
+// The cached messages with every word of `text`, read a chunk at a time. For an
+// account that is not on screen (All inboxes): its index is not kept up to date
+// while it is away, may not exist, and on a phone a second one in this worker
+// is more than the web process can hold.
+let scanQuery = '';
+async function scanCache(
+  key: string,
+  query: string,
+  text: string,
+  folder: string | null,
+  includeBody: boolean,
+): Promise<SearchHit[]> {
+  const found: Message[] = [];
+  await forEachMessageChunk(key, async (chunk) => {
+    // The words were changed: this scan's answer is not wanted any more.
+    if (query !== scanQuery) throw new Error('Search superseded');
+    const rows = folder
+      ? chunk.filter((msg) => (msg.folder || '').toLowerCase() === folder.toLowerCase())
+      : chunk;
+    const bodies = includeBody ? await loadBodyTexts(rows.map((msg) => [key, msg.id])) : null;
+    found.push(...rowsWithWords(rows, text, bodies));
+  });
+  return found as SearchHit[];
+}
+
 async function runSearch(
   payload: SearchPayload = {},
-): Promise<{ results: SearchHit[]; stats: SearchStats }> {
+): Promise<{ results: SearchHit[]; stats?: SearchStats }> {
   const {
     account = 'default',
     query = '',
@@ -634,10 +666,12 @@ async function runSearch(
     limit = 200,
     candidateIds = [],
     includeBody = false,
+    withoutIndex = false,
   } = payload;
 
-  const service = await ensureService(account, includeBody);
-  const stats = service.getStats();
+  if (withoutIndex) scanQuery = query;
+  const service = withoutIndex ? null : await ensureService(account, includeBody);
+  const stats = service?.getStats();
   const parsed = parseSearchQuery(query || '');
   const { text, filters, ast, branches } = parsed;
 
@@ -667,16 +701,18 @@ async function runSearch(
       crossFolder,
       candidateIds,
       limit,
+      query,
+      includeBody,
     });
     for (const hit of matches) found.set(String(hit.id), hit);
   }
 
-  return { results: newestMatches([...found.values()], limit), stats: service.getStats() };
+  return { results: newestMatches([...found.values()], limit), stats: service?.getStats() };
 }
 
 // Every match of one alternative of the query (see parseSearchQuery)
 async function searchBranch(
-  service: SearchService,
+  service: SearchService | null,
   { text, filters, wordsOnly }: ReturnType<typeof parseSearchQuery>['branches'][number],
   {
     account,
@@ -684,7 +720,14 @@ async function searchBranch(
     crossFolder,
     candidateIds,
     limit,
-  }: Required<Pick<SearchPayload, 'account' | 'crossFolder' | 'candidateIds' | 'limit'>> & {
+    query,
+    includeBody,
+  }: Required<
+    Pick<
+      SearchPayload,
+      'account' | 'crossFolder' | 'candidateIds' | 'limit' | 'query' | 'includeBody'
+    >
+  > & {
     folder: string | null;
   },
 ): Promise<SearchHit[]> {
@@ -706,6 +749,17 @@ async function searchBranch(
         .toArray();
     }
     return applySearchFilters(base || [], { ...filters, folder: effectiveFolder }) as SearchHit[];
+  }
+
+  if (!service) {
+    const rows = await scanCache(
+      accountKey(account),
+      query,
+      text,
+      useCrossFolder ? null : effectiveFolder,
+      includeBody,
+    );
+    return applySearchFilters(rows, { ...filters, folder: effectiveFolder }) as SearchHit[];
   }
 
   // Text search - use FlexSearch index. All of its hits: a limit here would be

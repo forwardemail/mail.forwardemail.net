@@ -103,9 +103,7 @@ describe('sync worker detail metadata contract', () => {
 
   it('persists and returns parsed metadata for network and cached body results', () => {
     expect({
-      acceptsMeta: workerSource.includes(
-        "const persistBody = async (body, textContent, attachments = [], meta = null, textPart = '') => {",
-      ),
+      acceptsMeta: /const persistBody = async \([^)]*\bmeta\b[^)]*\) => \{/.test(workerSource),
       // A phone caches and returns the lean copy (keptMeta, see slimBodyMeta)
       cachesMeta:
         /attachments: keptAttachments,\s+meta: keptMeta,\s+(\/\/[^\n]*\s+)*attachmentsResolved: true,\s+updatedAt: Date\.now\(\)/.test(

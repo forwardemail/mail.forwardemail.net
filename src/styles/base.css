@@ -219,6 +219,17 @@ body:not(.mailbox-mode) {
   }
 }
 
+/* On a tablet Send is at the foot of the message being written: the message
+ * takes the part of the screen the on-screen keyboard leaves free
+ * (viewport-guard.ts), not the part behind it. */
+@media (min-width: 768px) {
+  body [data-fe-compose='full'] {
+    top: var(--fe-vv-top, 0);
+    bottom: auto;
+    height: var(--fe-vv-height, 100%);
+  }
+}
+
 /* Visual Viewport API support for keyboard handling */
 @supports (height: 100dvh) {
   @media (max-width: 640px) {

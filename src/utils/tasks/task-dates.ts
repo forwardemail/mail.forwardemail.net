@@ -28,17 +28,24 @@ export const dateOfDay = (day: string) => {
   return new Date(y, m - 1, d);
 };
 
-/** The day a task is due on, on this device. */
-export const dueDay = (task: Pick<TaskItem, 'due' | 'dueHasTime'>) =>
-  !task.due ? null : task.dueHasTime ? dayOf(new Date(task.due)) : task.due.slice(0, 10);
+type Due = Pick<TaskItem, 'due' | 'dueHasTime' | 'nextDue'>;
 
-export function bucketOf(task: Pick<TaskItem, 'due' | 'dueHasTime'>, now = new Date()): TaskBucket {
+/** When a task is due: for a repeating one, the next time. */
+const dueOf = (task: Due) => task.nextDue || task.due;
+
+/** The day a task is due on, on this device. */
+export const dueDay = (task: Due) => {
+  const due = dueOf(task);
+  return !due ? null : task.dueHasTime ? dayOf(new Date(due)) : due.slice(0, 10);
+};
+
+export function bucketOf(task: Due, now = new Date()): TaskBucket {
   const day = dueDay(task);
   if (!day) return 'none';
   const today = dayOf(now);
   if (day < today) return 'overdue';
   // A time earlier today has passed.
-  if (day === today) return task.dueHasTime && new Date(task.due!) < now ? 'overdue' : 'today';
+  if (day === today) return task.dueHasTime && new Date(dueOf(task)!) < now ? 'overdue' : 'today';
   if (day === dayOf(addDays(now, 1))) return 'tomorrow';
   if (day <= dayOf(addDays(now, 7))) return 'week';
   return 'later';
@@ -57,7 +64,7 @@ const time = (date: Date) =>
   date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
 /** "Today", "Tomorrow, 3:00 PM", "Mon, Dec 21", "Dec 21, 2027". */
-export function dueLabel(task: Pick<TaskItem, 'due' | 'dueHasTime'>, now = new Date()): string {
+export function dueLabel(task: Due, now = new Date()): string {
   const day = dueDay(task);
   if (!day) return '';
   const date = dateOfDay(day);
@@ -74,15 +81,16 @@ export function dueLabel(task: Pick<TaskItem, 'due' | 'dueHasTime'>, now = new D
       month: 'short',
       day: 'numeric',
     });
-  return task.dueHasTime ? `${label}, ${time(new Date(task.due!))}` : label;
+  return task.dueHasTime ? `${label}, ${time(new Date(dueOf(task)!))}` : label;
 }
 
 /** Earliest due first, then higher priority, then the ones without a date. */
 export function compareTasks(a: TaskItem, b: TaskItem): number {
   const rank: Record<TaskPriority, number> = { high: 0, medium: 1, low: 2, none: 3 };
   const at = (t: TaskItem) => {
-    if (!t.due) return Number.POSITIVE_INFINITY;
-    return t.dueHasTime ? new Date(t.due).getTime() : dateOfDay(t.due).getTime() + 86_399_000;
+    const due = dueOf(t);
+    if (!due) return Number.POSITIVE_INFINITY;
+    return t.dueHasTime ? new Date(due).getTime() : dateOfDay(due).getTime() + 86_399_000;
   };
   return (
     at(a) - at(b) ||

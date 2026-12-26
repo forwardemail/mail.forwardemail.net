@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Alle PGP-nøkler og passfraser som er lagret på denne enheten for denne kontoen, fjernes sammen med de dekrypterte kopiene av krypterte meldinger. Ta vare på en kopi av nøkler du fortsatt trenger. Du forblir innlogget.",
         "removeKeys": "Fjern nøkler",
         "keyRemoved": "Krypteringsnøkkelen er fjernet.",
-        "removeConfirm": "PGP-nøkkelen \"{name}\" og passfrasen fjernes fra denne enheten sammen med de dekrypterte kopiene av krypterte meldinger. Hvis du ikke har en kopi av nøkkelen, kan meldinger som er kryptert til den, aldri leses igjen."
+        "removeConfirm": "PGP-nøkkelen \"{name}\" og passfrasen fjernes fra denne enheten sammen med de dekrypterte kopiene av krypterte meldinger. Hvis du ikke har en kopi av nøkkelen, kan meldinger som er kryptert til den, aldri leses igjen.",
+        "keyInAccount": "{name} · i {owner}",
+        "useHereToo": "Bruk her også",
+        "keyAddedTo": "Nøkkelen er lagt til i {accounts}.",
+        "keyAlsoFor": "Nøkkelen er lagret. Den er også for {accounts}.",
+        "useInOthers": "Bruk i de andre kontoene mine",
+        "removeConfirmKept": "PGP-nøkkelen \"{name}\" og passfrasen fjernes fra denne kontoen sammen med de dekrypterte kopiene av kontoens krypterte meldinger. Nøkkelen blir værende i {accounts}."
       },
       "markRead": {
         "immediately": "Umiddelbart",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Oppdater alle innbokser",
         "closeAndShow": "Lukk Alle innbokser og vis {account}",
         "refreshFailed": "Kunne ikke oppdatere {accounts}. Viser e-posten som er lagret på denne enheten.",
+        "searchFailed": "Kunne ikke søke på serveren for {accounts}. Viser treff fra e-posten som er lagret på denne enheten.",
         "noAccounts": "Ingen konto er med i Alle innbokser.",
         "chooseAccounts": "Velg kontoer",
         "loading": "Laster…",
@@ -3673,7 +3680,10 @@
         "needKey": "Du må legge til en privat PGP-nøkkel for å dekryptere denne meldingen.",
         "goToSettingsQuestion": "Gå til Innstillinger > Personvern og sikkerhet for å legge til en nøkkel nå?",
         "notNow": "Ikke nå",
-        "goToSettings": "Gå til innstillinger"
+        "goToSettings": "Gå til innstillinger",
+        "reuseTitle": "Vil du bruke en nøkkel du allerede har?",
+        "reuseQuestion": "Du har nøkkelen til denne meldingen i {owner}. Vil du bruke den for {account} også?",
+        "useKey": "Bruk nøkkel"
       },
       "pgpKeygen": {
         "needsEmail": "En nøkkel trenger e-postadressen den tilhører.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "Ingen påminnelse",
           "min10": "10 minutter før",
+          "min15": "15 minutter før",
           "min30": "30 minutter før",
           "hour1": "1 time før",
           "day1": "1 dag før",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Ikke merket: {count} i kontoer som ikke har etiketten «{label}»."
+    },
+    "accountLook": {
+      "color": "Farge",
+      "colorNumber": "Farge {n}",
+      "custom": "Egendefinert farge",
+      "colorOf": "Farge for {email}",
+      "similar": "Den ligner på {email}. Velg en annen, så du ser forskjell med et blikk."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Hopp over",
     "next": "Neste",
     "done": "Ferdig",
+    "extrasTitle": "Valgfrie tillegg",
+    "extrasText": "Hopp over begge, eller velg det du vil ha. Du setter det opp i Innstillinger etterpå.",
+    "aiHelp": "Av til du slår den på. Bruker en modell på datamaskinen din eller en leverandør du velger.",
+    "pgpHelp": "Opprett eller legg til en nøkkel for å lese og signere kryptert e-post.",
+    "nextAi": "Neste: sett opp AI-assistenten.",
+    "setUp": "Sett opp",
     "stops": {
       "compose": {
         "title": "Skriv en melding",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Åpne og behandle",
         "text": "Trykk på en melding for å lese den. Sveip på den for å gjøre noe med den uten å åpne den."
+      },
+      "ai": {
+        "title": "AI-assistent",
+        "text": "Valgfri, og av til du slår den på i Innstillinger. Den kan skrive utkast til svar, oppsummere en samtale og svare på spørsmål om e-posten din, med en modell på datamaskinen din eller en leverandør du velger."
       }
     }
   }

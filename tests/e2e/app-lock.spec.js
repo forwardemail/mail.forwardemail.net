@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { mockApi } from './mockApi.js';
 import { setupAuthenticatedMailbox, navigateToMailbox } from '../fixtures/mailbox-helpers.js';
 
 // App Lock end to end: set a PIN, lock, unlock with the keypad. Covers the
@@ -35,6 +36,22 @@ test.describe('App Lock', () => {
   test.beforeEach(async ({ page }) => {
     await setupAuthenticatedMailbox(page);
     await navigateToMailbox(page);
+  });
+
+  test('a tab opened on Tasks while locked shows them once unlocked', async ({ page }) => {
+    await enableAppLock(page);
+    await lockNow(page);
+    const tab = await page.context().newPage();
+    // (its sign-in is what this browser has stored, encrypted)
+    await mockApi(tab);
+    await tab.goto('/tasks');
+    await expect(tab.getByText('Enter your PIN to unlock')).toBeVisible({ timeout: 30_000 });
+    await typePin(tab, PIN);
+    await expect(tab.getByText('Enter your PIN to unlock')).toHaveCount(0, { timeout: 30_000 });
+    await expect(tab.locator('#tasks-root').getByTestId('tasks-quick-add').first()).toBeVisible();
+    await tab.waitForTimeout(1500);
+    await expect(tab.locator('#tasks-root')).not.toContainText('sign in again');
+    await tab.close();
   });
 
   test('locks, rejects a wrong PIN, and unlocks cleanly with the keypad', async ({ page }) => {

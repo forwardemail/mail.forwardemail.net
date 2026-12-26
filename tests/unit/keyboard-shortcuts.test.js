@@ -382,6 +382,16 @@ describe('account shortcuts', () => {
     expect(switched).not.toHaveBeenCalled();
   });
 
+  // It types & é " ( è _ ç without Shift, some of which are Shift+digit on a
+  // US keyboard.
+  it('go by the digit key on a French keyboard', () => {
+    const calls = [];
+    for (let n = 1; n <= 9; n += 1) manager.on(`account-${n}`, () => calls.push(n));
+    const typed = { 1: '&', 2: 'é', 3: '"', 5: '(', 7: 'è', 8: '_', 9: 'ç' };
+    for (const [digit, key] of Object.entries(typed)) send(key, 48 + Number(digit));
+    expect(calls).toEqual([1, 2, 3, 5, 7, 8, 9]);
+  });
+
   it('are listed together in the help', async () => {
     const { showKeyboardShortcutsHelp } = await import('../../src/utils/keyboard-shortcuts.js');
     const accounts = showKeyboardShortcutsHelp().Accounts.map((shortcut) => shortcut.action);

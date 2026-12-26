@@ -16,7 +16,7 @@ vi.mock('../../src/utils/db', () => ({
   },
 }));
 
-const { inboxUnreadFrom, cachedInboxUnread, accountInitials, accountColor } =
+const { inboxUnreadFrom, cachedInboxUnread, accountInitials } =
   await import('../../src/utils/account-unread');
 
 describe('inboxUnreadFrom', () => {
@@ -80,17 +80,5 @@ describe('accountInitials', () => {
   it('never returns an empty avatar', () => {
     expect(accountInitials('')).toBe('?');
     expect(accountInitials('x@example.com')).toBe('X');
-  });
-});
-
-describe('accountColor', () => {
-  it('gives an address the same colour every time, whatever its case', () => {
-    expect(accountColor('Team@Acme.test')).toBe(accountColor('team@acme.test'));
-  });
-
-  it('is always one of the palette colours', () => {
-    for (const email of ['a@b.c', 'test@example.com', 'team@acme.test', 'x'.repeat(200)]) {
-      expect(accountColor(email)).toMatch(/^#[0-9a-f]{6}$/);
-    }
   });
 });

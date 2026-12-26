@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Bu hesap için bu cihazda kayıtlı tüm PGP anahtarları ve parolalar, şifreli iletilerin çözülmüş kopyalarıyla birlikte kaldırılır. Hâlâ ihtiyacınız olan anahtarların bir kopyasını saklayın. Oturumunuz açık kalır.",
         "removeKeys": "Anahtarları kaldır",
         "keyRemoved": "Şifreleme anahtarı kaldırıldı.",
-        "removeConfirm": "\"{name}\" PGP anahtarı ve parolası, şifreli iletilerin çözülmüş kopyalarıyla birlikte bu cihazdan kaldırılır. Anahtarın bir kopyası sizde yoksa, onunla şifrelenmiş iletiler bir daha asla okunamaz."
+        "removeConfirm": "\"{name}\" PGP anahtarı ve parolası, şifreli iletilerin çözülmüş kopyalarıyla birlikte bu cihazdan kaldırılır. Anahtarın bir kopyası sizde yoksa, onunla şifrelenmiş iletiler bir daha asla okunamaz.",
+        "keyInAccount": "{name} · {owner} hesabında",
+        "useHereToo": "Burada da kullan",
+        "keyAddedTo": "Anahtar şuraya eklendi: {accounts}.",
+        "keyAlsoFor": "Anahtar kaydedildi. Şunun için de geçerli: {accounts}.",
+        "useInOthers": "Diğer hesaplarımda kullan",
+        "removeConfirmKept": "\"{name}\" PGP anahtarı ve parolası, şifreli iletilerin çözülmüş kopyalarıyla birlikte bu hesaptan kaldırılır. Anahtar şurada kalır: {accounts}."
       },
       "markRead": {
         "immediately": "Hemen",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Tüm gelen kutularını yenile",
         "closeAndShow": "Tüm gelen kutularını kapat ve {account} hesabını göster",
         "refreshFailed": "{accounts} yenilenemedi. Bu cihazda kayıtlı posta gösteriliyor.",
+        "searchFailed": "{accounts} için sunucuda arama yapılamadı. Bu cihazda kayıtlı e-postalardan sonuçlar gösteriliyor.",
         "noAccounts": "Tüm gelen kutularına hiçbir hesap dahil edilmedi.",
         "chooseAccounts": "Hesap seçin",
         "loading": "Yükleniyor…",
@@ -3673,7 +3680,10 @@
         "needKey": "Bu iletinin şifresini çözmek için bir PGP özel anahtarı eklemeniz gerekiyor.",
         "goToSettingsQuestion": "Şimdi anahtar eklemek için Ayarlar > Gizlilik ve Güvenlik bölümüne gidilsin mi?",
         "notNow": "Şimdi değil",
-        "goToSettings": "Ayarlara git"
+        "goToSettings": "Ayarlara git",
+        "reuseTitle": "Zaten sahip olduğunuz bir anahtar kullanılsın mı?",
+        "reuseQuestion": "Bu iletinin anahtarı {owner} hesabınızda var. {account} için de kullanılsın mı?",
+        "useKey": "Anahtarı kullan"
       },
       "pgpKeygen": {
         "needsEmail": "Bir anahtar için ait olduğu e-posta adresi gerekir.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "Hatırlatıcı yok",
           "min10": "10 dakika önce",
+          "min15": "15 dakika önce",
           "min30": "30 dakika önce",
           "hour1": "1 saat önce",
           "day1": "1 gün önce",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Etiketlenmedi: “{label}” etiketi olmayan hesaplarda {count}."
+    },
+    "accountLook": {
+      "color": "Renk",
+      "colorNumber": "Renk {n}",
+      "custom": "Özel renk",
+      "colorOf": "{email} rengi",
+      "similar": "{email} hesabının rengine benziyor. Bir bakışta ayırt etmek için başka bir renk seçin."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Atla",
     "next": "Sonraki",
     "done": "Bitti",
+    "extrasTitle": "İsteğe bağlı ekler",
+    "extrasText": "İkisini de atlayın veya istediğinizi seçin. Bundan sonra Ayarlar'da kurarsınız.",
+    "aiHelp": "Siz açana kadar kapalıdır. Bilgisayarınızdaki bir modeli veya seçtiğiniz bir sağlayıcıyı kullanır.",
+    "pgpHelp": "Şifreli postayı okumak ve imzalamak için bir anahtar oluşturun veya ekleyin.",
+    "nextAi": "Sırada: Yapay Zekâ Asistanı'nı kurun.",
+    "setUp": "Kur",
     "stops": {
       "compose": {
         "title": "İleti yazın",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Açın ve işlem yapın",
         "text": "Okumak için iletiye dokunun. Açmadan işlem yapmak için kaydırın."
+      },
+      "ai": {
+        "title": "Yapay Zekâ Asistanı",
+        "text": "İsteğe bağlıdır ve Ayarlar'da siz açana kadar kapalıdır. Bilgisayarınızdaki bir modelle veya seçtiğiniz bir sağlayıcıyla yanıt taslağı hazırlayabilir, bir yazışmayı özetleyebilir ve postanızla ilgili soruları yanıtlayabilir."
       }
     }
   }

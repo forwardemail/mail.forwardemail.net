@@ -7,7 +7,17 @@ export interface TourStop {
   id: string;
   /** The first of these that is on screen is pointed at. */
   targets: string[];
+  /** Shown without a spotlight when none of them is there. */
+  always?: boolean;
 }
+
+// Last: it is optional, and off until the user turns it on. Its button is on
+// screen only then; before that it is in Settings.
+const AI_STOP: TourStop = {
+  id: 'ai',
+  targets: ['.fe-ai-launcher', '.fe-app-switcher [data-section="settings"]'],
+  always: true,
+};
 
 const DESKTOP_STOPS: TourStop[] = [
   { id: 'compose', targets: ['[data-testid="compose-button"]'] },
@@ -17,12 +27,14 @@ const DESKTOP_STOPS: TourStop[] = [
   { id: 'open', targets: ['[data-conversation-row]'] },
   { id: 'apps', targets: ['.fe-app-switcher', '[data-testid="app-rail"]'] },
   { id: 'accounts', targets: ['[data-testid="account-rail"]'] },
+  AI_STOP,
 ];
 
 const PHONE_STOPS: TourStop[] = [
   { id: 'tabs', targets: ['.fe-mobile-tabbar'] },
   { id: 'menu', targets: ['[data-tour="menu"]'] },
   { id: 'openTouch', targets: ['[data-conversation-row]'] },
+  AI_STOP,
 ];
 
 /** On screen: drawn, with a size, and not scrolled or slid out of the window. */
@@ -51,7 +63,7 @@ export const findTarget = (stop: TourStop): Element | null => {
  * message, or else on the list.
  */
 export function tourStops(phone: boolean, shown: (stop: TourStop) => boolean): TourStop[] {
-  const stops = (phone ? PHONE_STOPS : DESKTOP_STOPS).filter(shown);
+  const stops = (phone ? PHONE_STOPS : DESKTOP_STOPS).filter((stop) => stop.always || shown(stop));
   return stops.some((stop) => stop.id === 'act')
     ? stops.filter((stop) => stop.id !== 'open')
     : stops;

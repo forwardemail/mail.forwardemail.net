@@ -2,11 +2,11 @@
  * Read changes and next-page prefetch in src/svelte/Mailbox.svelte.
  *
  * The component is not mounted in unit tests, so sendReadChange is lifted out
- * of the source and run with its collaborators stubbed. It has no type
- * annotations, so the text runs as plain JavaScript.
+ * of the source and run, without its types, with its collaborators stubbed.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The change goes out through the account's mail backend. The backend is the
@@ -85,7 +85,10 @@ const buildSendReadChange = () => {
     console: { warn: vi.fn() },
   };
   const names = Object.keys(scope);
-  const make = new Function(...names, `return (${arrowFunctionSource('sendReadChange')});`);
+  const make = new Function(
+    ...names,
+    `return ${ts.transpile(`(${arrowFunctionSource('sendReadChange')})`, { target: ts.ScriptTarget.ESNext })}`,
+  );
   return make(...names.map((n) => scope[n as keyof typeof scope]));
 };
 

@@ -809,7 +809,7 @@ export const getPortableSettingIds = (): string[] =>
 export const resolveLocalKey = (
   def: SettingDefinition | undefined,
   account?: string,
-): string | undefined => {
+): string | null | undefined => {
   if (!def?.localKey) {
     return null;
   }
@@ -824,7 +824,7 @@ export const resolveLocalKey = (
 export const resolveOverrideKey = (
   def: SettingDefinition | undefined,
   account?: string,
-): string | undefined => {
+): string | null | undefined => {
   if (def?.scope !== SETTING_SCOPES.HYBRID) {
     return null;
   }
@@ -865,7 +865,7 @@ export const parseLocalValue = (def: SettingDefinition | undefined, raw: unknown
 export const serializeLocalValue = (
   def: SettingDefinition | undefined,
   value: unknown,
-): string | undefined => {
+): string | null | undefined => {
   if (!def) {
     return value == null ? null : String(value);
   }

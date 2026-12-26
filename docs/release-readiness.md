@@ -177,7 +177,7 @@ Ordered so nothing goes to external review before the pipeline is trustworthy.
 - [ ] Re-verify SECRETS.md, store-submission.md, and distribution-publishing.md against what runs
 - [ ] Tag v1.0.0 with `pnpm release`; confirm every lane green in `release-summary`
 - [ ] Release both store listings to production on the same day; announce
-- [ ] Post-launch backlog: push notifications (1.1), Flathub decision, svelte-check ratchet, homebrew-cask core once notability is met
+- [ ] Post-launch backlog: push notifications (1.1), Flathub decision, homebrew-cask core once notability is met
 
 ## Verified sources
 

@@ -162,6 +162,10 @@ export const aiConfigVersion: Readable<number> = { subscribe: version.subscribe 
 // Locking and unlocking the app changes what is available.
 if (typeof globalThis.addEventListener === 'function') {
   globalThis.addEventListener('fe:lock-state-changed', () => version.update((n) => n + 1));
+  // So does turning the assistant on or off in another tab.
+  globalThis.addEventListener('storage', (event) => {
+    if (!event.key || event.key.includes(AI_CONFIG_KEY_PREFIX)) version.update((n) => n + 1);
+  });
 }
 
 const storedAiConfig = (account: string | null | undefined): AiConfig | null => {

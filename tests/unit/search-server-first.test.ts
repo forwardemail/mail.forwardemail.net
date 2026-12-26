@@ -45,7 +45,11 @@ vi.mock('../../src/utils/storage', () => ({
     }),
     set: vi.fn(),
   },
-  Accounts: { add: vi.fn(), list: vi.fn(() => []) },
+  Accounts: {
+    add: vi.fn(),
+    list: vi.fn(() => []),
+    getAll: () => [{ email: 'other@x.test', aliasAuth: 'other@x.test:its-own' }],
+  },
 }));
 vi.mock('../../src/utils/db', () => ({
   db: {
@@ -66,7 +70,6 @@ vi.mock('../../src/utils/search-service', () => ({
   }),
   setSearchDbClient: vi.fn(),
 }));
-vi.mock('../../src/utils/search-mapping', () => ({ mapMessageToDoc: (msg: unknown) => msg }));
 vi.mock('../../src/utils/search-worker-client', () => ({
   SearchWorkerClient: vi.fn().mockImplementation(function () {
     return {
@@ -283,5 +286,86 @@ describe('operators in a search', () => {
     h.request.mockResolvedValue([]);
     await store.actions.search('in:archive invoice', { folder: 'INBOX' });
     expect(h.request.mock.calls[0][1]).toMatchObject({ folder: 'Archive', search: 'invoice' });
+  });
+});
+
+describe('search of several accounts (All inboxes)', () => {
+  const OTHER = 'other@x.test';
+  type Shown = { account: string; ids: unknown[]; failed: boolean };
+  const searchBoth = async (query: string, rows: Row[] = []) => {
+    const store = await loadStore();
+    const shown: Shown[] = [];
+    const done = store.actions.searchAccounts(query, [h.email, OTHER], {
+      folder: 'INBOX',
+      rows: rows as never,
+      onResults: (account, found, failed) =>
+        shown.push({ account, ids: found.map((row) => row.id), failed }),
+    });
+    return { store, shown, done };
+  };
+  const loaded = {
+    id: 'here-1',
+    account: OTHER,
+    folder: 'INBOX',
+    subject: 'Invoice on the list',
+    is_unread: true,
+  };
+
+  it('shows one account while the other is still being asked, and caches only the first', async () => {
+    let answer!: (rows: Row[]) => void;
+    h.request
+      .mockResolvedValueOnce([apiMessage('same', 'Invoice A')])
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const { shown, done } = await searchBoth('invoice');
+    await vi.waitFor(() => expect(shown).toHaveLength(1));
+    expect(shown[0]).toEqual({ account: h.email, ids: ['same'], failed: false });
+    const headers = h.request.mock.calls.map((call) => atob(call[2].authHeader.split(' ')[1]));
+    expect(headers).toEqual([`${h.email}:app-password`, `${OTHER}:its-own`]);
+    answer([apiMessage('same', 'Invoice B')]);
+    await done;
+    expect(shown[1]).toEqual({ account: OTHER, ids: ['same'], failed: false });
+    // The search index is the first account's: the other's mail stays out.
+    await vi.waitFor(() => expect(h.bulkPut).toHaveBeenCalledTimes(1));
+    expect(h.bulkPut.mock.calls[0][0]).toMatchObject([{ id: 'same', account: h.email }]);
+    expect(h.workerSearch).toHaveBeenCalledWith(
+      expect.objectContaining({ account: OTHER, withoutIndex: true }),
+    );
+  });
+
+  it('an account whose server fails is told apart, with the rows of it already loaded', async () => {
+    h.request.mockResolvedValueOnce([]).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const { shown, done } = await searchBoth('invoice', [
+      loaded,
+      { ...loaded, id: 'not-its', account: 'third@x.test' },
+    ]);
+    await done;
+    expect(shown.find((s) => s.account === OTHER)).toEqual({
+      account: OTHER,
+      ids: ['here-1'],
+      failed: true,
+    });
+    expect(shown.find((s) => s.account === h.email)?.failed).toBe(false);
+  });
+
+  it('asks the server for a filter alone only where the mail may not be cached', async () => {
+    h.request.mockResolvedValue([apiMessage('un-1', 'New')]);
+    const { shown, done } = await searchBoth('is:unread');
+    await done;
+    expect(h.request).toHaveBeenCalledTimes(1);
+    expect(h.request.mock.calls[0][1]).toMatchObject({ is_unread: true, folder: 'INBOX' });
+    expect(shown.find((s) => s.account === OTHER)?.ids).toEqual(['un-1']);
+  });
+
+  it('gives nothing once a newer search has started', async () => {
+    let answer!: (rows: Row[]) => void;
+    h.request.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const { store, shown, done } = await searchBoth('invoice');
+    await vi.waitFor(() => expect(h.request).toHaveBeenCalledTimes(2));
+    h.request.mockReset().mockResolvedValue([]);
+    await store.actions.search('hello', { folder: 'INBOX' });
+    answer([apiMessage('late', 'Invoice')]);
+    void done;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(shown).toEqual([]);
   });
 });

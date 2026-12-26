@@ -46,6 +46,8 @@ export function isEdgeSwipeStart(startX: number): boolean {
 
 type BindEdgeSwipeBackOptions = {
   isEnabled?: () => boolean;
+  /** Also in a window wider than the drawer, where the page has a way back of its own. */
+  isWideEnabled?: () => boolean;
   onBack: () => void;
 };
 
@@ -77,6 +79,7 @@ function hasBlockingOverlay(): boolean {
 
 export function bindEdgeSwipeBack({
   isEnabled = () => true,
+  isWideEnabled = () => false,
   onBack,
 }: BindEdgeSwipeBackOptions): () => void {
   let state = initialState();
@@ -104,7 +107,7 @@ export function bindEdgeSwipeBack({
       !isEnabled() ||
       hasBlockingOverlay() ||
       // Wherever the reader covers the list, the same width as the drawer
-      getLayoutWidth() > DRAWER_MAX_WIDTH
+      (getLayoutWidth() > DRAWER_MAX_WIDTH && !isWideEnabled())
     ) {
       return;
     }

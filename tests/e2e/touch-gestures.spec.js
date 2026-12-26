@@ -19,7 +19,7 @@ const touchDevice = (width, height) => ({
 });
 
 // A real touch, through Chromium's input pipeline, from one point to another.
-async function drag(page, from, to, steps = 12) {
+async function drag(page, from, to, { steps = 12, rest = false } = {}) {
   const cdp = await page.context().newCDPSession(page);
   const send = (type, points) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
@@ -32,17 +32,23 @@ async function drag(page, from, to, steps = 12) {
       },
     ]);
   }
+  // A finger let go of in motion starts a fling, and a tap soon after only
+  // stops that fling, with no click. One that rests first starts none.
+  if (rest) {
+    await page.waitForTimeout(100);
+    await send('touchMove', [to]);
+  }
   await send('touchEnd', []);
   await cdp.detach();
 }
 
 /** A sideways swipe across the middle of an element. */
-async function swipeAcross(page, locator, direction) {
+async function swipeAcross(page, locator, direction, options) {
   const box = await locator.boundingBox();
   const y = box.y + box.height / 2;
   const start = box.x + box.width * (direction === 'right' ? 0.35 : 0.65);
   const end = start + (direction === 'right' ? 220 : -220);
-  await drag(page, { x: start, y }, { x: end, y });
+  await drag(page, { x: start, y }, { x: end, y }, options);
 }
 
 const rowFor = (page, subject) =>
@@ -88,10 +94,32 @@ for (const [name, width, height] of [
       await expect(row).toHaveCount(0);
     });
 
+    test('holding a row opens no menu meant for a mouse', async ({ page }) => {
+      const row = rowFor(page, 'Welcome to Webmail');
+      const { x, y, width, height } = await row.boundingBox();
+      const point = { x: x + width / 2, y: y + height / 2 };
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+      await page.waitForTimeout(1200);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await row.dispatchEvent('contextmenu', { pointerType: 'touch' });
+      await page.waitForTimeout(300);
+      await expect(page.getByRole('menu')).toHaveCount(0);
+
+      // A mouse beside the tablet still has it.
+      if (width > 640)
+        await row.evaluate((el) =>
+          el.dispatchEvent(
+            new PointerEvent('contextmenu', { bubbles: true, pointerType: 'mouse' }),
+          ),
+        );
+      if (width > 640) await expect(page.getByRole('menu')).toBeVisible();
+    });
+
     test('pulling the list down refreshes it', async ({ page }) => {
       const list = await page.locator('.fe-message-list-wrapper').boundingBox();
       const x = list.x + list.width / 2;
-      await drag(page, { x, y: list.y + 20 }, { x, y: list.y + 320 }, 20);
+      await drag(page, { x, y: list.y + 20 }, { x, y: list.y + 320 }, { steps: 20 });
 
       await expect(page.getByText('Inbox refreshed')).toBeVisible();
     });
@@ -149,7 +177,7 @@ test.describe('Phone inbox', () => {
     await expect(page.locator('.fe-reader.mobile-reader-active')).toHaveCount(0);
 
     const deleted = mutation(page, 'msg-2');
-    await swipeAcross(page, row, 'left');
+    await swipeAcross(page, row, 'left', { rest: true });
     await deleted;
     await expect(row).toHaveCount(0);
     await expect(page).toHaveURL(inbox);
@@ -245,5 +273,74 @@ test.describe('swiping where the action differs', () => {
     expect(server.changesFor('msg-3')).toEqual([]);
     await page.getByTestId('confirm-dialog-confirm').click();
     await expect.poll(() => server.changesFor('msg-3').map((e) => e.method)).toEqual(['DELETE']);
+  });
+});
+
+// The app itself runs on real devices (e2e-mobile/). What the keyboard leaves
+// free is set here as viewport-guard.ts sets it.
+const keyboardLeaves = (page, height) =>
+  page.evaluate(
+    (free) => document.documentElement.style.setProperty('--fe-vv-height', `${free}px`),
+    height,
+  );
+
+test.describe('a large tablet with the keyboard up', () => {
+  test.use(touchDevice(1024, 1366));
+
+  test('Send stays above the keyboard', async ({ page }) => {
+    await page.getByTestId('compose-button').tap();
+    const compose = page.getByTestId('compose-modal');
+    await expect(compose).toHaveAttribute('data-fe-compose', 'full');
+    await expect(compose.locator('[contenteditable="true"]').first()).toBeVisible();
+    const send = compose.getByRole('button', { name: 'Send', exact: true }).last();
+    await expect(send).toBeVisible();
+    const bottom = async () => {
+      const box = await send.boundingBox();
+      return box.y + box.height;
+    };
+    expect(await bottom()).toBeGreaterThan(1200);
+    await keyboardLeaves(page, 880);
+    await expect.poll(bottom).toBeLessThanOrEqual(880);
+  });
+
+  test('back closes an open message', async ({ page }) => {
+    await rowFor(page, 'Welcome to Webmail').tap();
+    await expect(page.getByTestId('reader-back')).toBeVisible();
+    await page.evaluate(() => history.back());
+    await expect(page.getByTestId('reader-back')).toBeHidden();
+    await expect(rowFor(page, 'Welcome to Webmail')).toBeVisible();
+  });
+});
+
+test.describe('a phone with the keyboard up', () => {
+  test.use(touchDevice(390, 844));
+
+  test('the list of templates stays above the keyboard', async ({ page }) => {
+    await page.evaluate(() =>
+      localStorage.setItem(
+        'webmail_mail_templates',
+        JSON.stringify([
+          { id: 't', name: 'Thanks', shortcut: 'ty', subject: '', html: '<p>Hi</p>', account: '' },
+        ]),
+      ),
+    );
+    await page.reload();
+    await page.getByTestId('mobile-tab-compose').tap();
+    const compose = page.getByTestId('compose-modal');
+    await compose.getByRole('button', { name: 'More options' }).tap();
+    await page.getByTestId('compose-templates-mobile').tap();
+    const menu = page.getByTestId('template-menu');
+    await expect(menu).toBeVisible();
+    const foot = async () => {
+      const box = await menu.boundingBox();
+      return { top: box.y, bottom: Math.round(box.y + box.height) };
+    };
+    await expect.poll(async () => (await foot()).bottom).toBe(844);
+    await keyboardLeaves(page, 460);
+    await expect.poll(async () => (await foot()).bottom).toBe(460);
+    expect((await foot()).top).toBeGreaterThanOrEqual(0);
+    await page.getByTestId('template-option').tap();
+    await expect(menu).toHaveCount(0);
+    await expect(compose).toContainText('Hi');
   });
 });

@@ -14,6 +14,14 @@ declare global {
     readonly VITE_E2E?: string;
   }
 
+  // The same globals, reached through globalThis (main.ts)
+  var __swRegistration: ServiceWorkerRegistration | undefined;
+  var __performAppUpdate: ((version?: string) => Promise<void>) | undefined;
+  var __checkForWebUpdates: Window['__checkForWebUpdates'];
+  var __markAppBootstrapped: (() => void) | undefined;
+  var __TAURI_INTERNALS__: unknown;
+  var gtag: ((...args: unknown[]) => void) | undefined;
+
   interface Window {
     __swRegistration?: ServiceWorkerRegistration;
     __performAppUpdate?: (version?: string) => Promise<void>;

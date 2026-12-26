@@ -172,8 +172,9 @@
 
 {#if phone && !typing}
   <Dialog.Root {open} onOpenChange={(value) => !value && onClose()}>
+    <!-- At the foot of what the on-screen keyboard leaves free (viewport-guard.ts) -->
     <Dialog.Content
-      class="bottom-0 top-auto flex max-h-[75dvh] max-w-full translate-y-0 flex-col gap-3 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+      class="top-[calc(var(--fe-vv-top,0px)+var(--fe-vv-height,100dvh))] flex max-h-[min(75dvh,calc(var(--fe-vv-height,100dvh)-1rem))] max-w-full translate-y-[-100%] flex-col gap-3 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
       onkeydown={onKeydown}
       data-testid="template-menu"
     >

@@ -95,7 +95,9 @@
 
   // ─── Local State (NOT shared stores) ────────────────────────────────
 
-  let message = $state<Message | null>(initialMessage || null);
+  let message = $state<
+    (Message & { nodemailer?: unknown; envelope_to?: unknown; created_at?: string | number }) | null
+  >(initialMessage || null);
   let body = $state('');
   let attachmentList = $state<Attachment[]>([]);
   let loading = $state(true);
@@ -245,7 +247,7 @@
             };
           }
         },
-        onMeta: (meta: Record<string, unknown>) => {
+        onMeta: (meta: any) => {
           messageMeta = meta;
           // Enrich message with parsed metadata
           if (meta?.nodemailer) {
@@ -261,8 +263,8 @@
             }
           }
         },
-        onError: (err: string) => {
-          error = err || i18n.t('ui.mail.messageTab.loadFailed');
+        onError: (err: unknown) => {
+          error = (err as Error)?.message || i18n.t('ui.mail.messageTab.loadFailed');
           loading = false;
         },
         signal: abortController.signal,
@@ -348,7 +350,7 @@
         subject: addForwardPrefix(message.subject),
         // Whichever of the user's own addresses the message came to, as a
         // forward from the mailbox picks it.
-        from: pickOwnAddress(message),
+        from: pickOwnAddress(message as unknown as Record<string, unknown>),
         html: quotedBody,
         attachments: forwardAttachments,
       },
@@ -605,7 +607,9 @@
                 >
                   <Download class="h-3.5 w-3.5 shrink-0" />
                   <span class="truncate max-w-[200px]">
-                    {att.filename || att.name || $t('ui.mail.messageTab.attachment')}
+                    {att.filename ||
+                      (att as { name?: string }).name ||
+                      $t('ui.mail.messageTab.attachment')}
                   </span>
                   {#if att.size}
                     <span class="text-xs text-muted-foreground">

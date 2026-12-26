@@ -6,6 +6,8 @@ import { imapSettingsFor } from './backends/imap-account';
 import { preconnectApi } from './utils/api-preconnect';
 import { keyboardShortcuts, TAB_SHORTCUTS } from './utils/keyboard-shortcuts';
 import { i18n } from './utils/i18n';
+import type { Loose } from './types/loose';
+import type { ToastHost } from './types/toast';
 import type { MailTemplate } from './utils/templates';
 import { saveTemplate } from './stores/templatesStore';
 import { noteBoot, noteSignIn } from './stores/firstRun';
@@ -348,9 +350,9 @@ const currentRoute = () => get(routeStore);
 let composeVisible = false;
 let composeMinimized = false;
 let composeCompact = false;
-let unsubscribeComposeVisibility = null;
-let unsubscribeComposeMinimized = null;
-let unsubscribeComposeCompact = null;
+let unsubscribeComposeVisibility: (() => void) | null = null;
+let unsubscribeComposeMinimized: (() => void) | null = null;
+let unsubscribeComposeCompact: (() => void) | null = null;
 
 const ACCOUNT_KEY_ROUTES = new Set([
   'mailbox',
@@ -361,7 +363,7 @@ const ACCOUNT_KEY_ROUTES = new Set([
   'profile',
 ]);
 
-const updateShortcutState = (route) => {
+const updateShortcutState = (route?: string) => {
   const activeRoute = route || currentRoute();
   const inMailbox = activeRoute === 'mailbox';
   const inSettings = activeRoute === 'settings';
@@ -393,7 +395,8 @@ const updateShortcutState = (route) => {
   }
 };
 
-const viewModel = {
+// Assembled in pieces over this file, so it is not modelled
+const viewModel: Loose = {
   // Keep a mailboxView-compatible object for backwards compatibility during migration
   mailboxView: {
     // State stores
@@ -440,24 +443,27 @@ const viewModel = {
     // Actions
     load: async () => mailboxActions.load(),
     loadMessages: async () => mailboxActions.loadMessages(),
-    toggleRead: async (message) => mailboxActions.toggleRead(message),
-    archiveMessage: async (message) => mailboxActions.archiveMessage(message),
-    deleteMessage: async (message, options) => mailboxActions.deleteMessage(message, options),
-    toggleStar: async (message) => mailboxActions.toggleStar(message),
-    replyTo: async (message) => mailboxActions.replyTo(message),
-    replyAll: async (message) => mailboxActions.replyAll(message),
-    forwardMessage: async (message) => mailboxActions.forwardMessage(message),
-    onSearch: async (term) => mailboxActions.onSearch(term),
+    toggleRead: async (message: Loose) => mailboxActions.toggleRead(message),
+    archiveMessage: async (message: Loose) => mailboxActions.archiveMessage(message),
+    deleteMessage: async (message: Loose, options: Loose) =>
+      mailboxActions.deleteMessage(message, options),
+    toggleStar: async (message: Loose) => mailboxActions.toggleStar(message),
+    replyTo: async (message: Loose) => mailboxActions.replyTo(message),
+    replyAll: async (message: Loose) => mailboxActions.replyAll(message),
+    forwardMessage: async (message: Loose) => mailboxActions.forwardMessage(message),
+    onSearch: async (term: string) => mailboxActions.onSearch(term),
     getSelectedConversations: () => mailboxActions.getSelectedConversations(),
     getSelectedMessagesFromConversations: () =>
       mailboxActions.getSelectedMessagesFromConversations(),
-    bulkMoveTo: async (target) => mailboxActions.bulkMoveTo(target),
-    contextMoveTo: async (message, target) => mailboxActions.contextMoveTo(message, target),
-    contextLabel: async (message, label, options) =>
+    bulkMoveTo: async (target: Loose) => mailboxActions.bulkMoveTo(target),
+    contextMoveTo: async (message: Loose, target: Loose) =>
+      mailboxActions.contextMoveTo(message, target),
+    contextLabel: async (message: Loose, label: Loose, options: Loose) =>
       mailboxActions.contextLabel(message, label, options),
-    createLabel: async (name, color) => mailboxActions.createLabel(name, color),
-    updateLabel: async (keyword, updates) => mailboxActions.updateLabel(keyword, updates),
-    deleteLabel: async (keyword) => mailboxActions.deleteLabel(keyword),
+    createLabel: async (name: Loose, color: Loose) => mailboxActions.createLabel(name, color),
+    updateLabel: async (keyword: Loose, updates: Loose) =>
+      mailboxActions.updateLabel(keyword, updates),
+    deleteLabel: async (keyword: Loose) => mailboxActions.deleteLabel(keyword),
     loadLabels: async () => mailboxActions.loadLabels(),
     rebuildFullSearchIndex: async () => mailboxActions.rebuildFullSearchIndex(),
     rebuildSearchFromCache: async () => mailboxActions.rebuildSearchFromCache(),
@@ -473,18 +479,18 @@ const viewModel = {
     addAccount() {
       mailboxActions.addAccount();
     },
-    switchAccount: async (acct) => mailboxActions.switchAccount(acct),
+    switchAccount: async (acct: Loose) => mailboxActions.switchAccount(acct),
     signOut: async () => mailboxActions.signOut(),
-    setLayoutMode: async (mode) => mailboxActions.setLayoutMode(mode),
+    setLayoutMode: async (mode: string) => mailboxActions.setLayoutMode(mode),
     moveTarget: selectedFolder, // Alias for compatibility
-    downloadOriginal: async (message) => mailboxActions.downloadOriginal(message),
-    viewOriginal: async (message) => mailboxActions.viewOriginal(message),
+    downloadOriginal: async (message: Loose) => mailboxActions.downloadOriginal(message),
+    viewOriginal: async (message: Loose) => mailboxActions.viewOriginal(message),
   },
   // Keep settingsModal for compatibility
   settingsModal: (() => {
     const visibleStore = writable(false);
     return {
-      visible(value) {
+      visible(value?: boolean) {
         if (value !== undefined) {
           visibleStore.set(value);
         }
@@ -516,13 +522,13 @@ const viewModel = {
 installTooltipLayer();
 
 const toastsRoot = document.querySelector('#toasts-root');
-const toasts = toastsRoot
+const toasts: ToastHost = toastsRoot
   ? createToastHost(toastsRoot)
   : {
       show() {},
       dismiss() {},
       items: {
-        subscribe: (run) => run([]) || (() => {}),
+        subscribe: (run: (value: unknown[]) => Loose) => run([]) || (() => {}),
       },
     };
 
@@ -593,7 +599,7 @@ globalThis.addEventListener('mutation-queue-failed', () => {
 // failed — roll back its local IDB/store change so this client converges
 // back to server truth instead of staying silently out of sync with it.
 globalThis.addEventListener('mailbox-mutation-permanently-failed', (event) => {
-  mailboxStore.actions.revertFailedMutation(event.detail);
+  mailboxStore.actions.revertFailedMutation((event as CustomEvent).detail);
 });
 
 // A queued move reached an IMAP server, which gave the message a new id.
@@ -744,7 +750,7 @@ const syncPushAfterSignIn = () => {
 };
 
 const loginRoot = document.querySelector('#login-root');
-const loginWrapper = document.querySelector('.fe-login-shell');
+const loginWrapper = document.querySelector<HTMLElement>('.fe-login-shell');
 if (loginRoot) {
   mount(Login, {
     target: loginRoot,
@@ -767,8 +773,8 @@ if (loginRoot) {
   });
 }
 
-const settingsRoot = document.querySelector('#settings-root');
-const profileRoot = document.querySelector('#profile-root');
+const settingsRoot = document.querySelector<HTMLElement>('#settings-root');
+const profileRoot = document.querySelector<HTMLElement>('#profile-root');
 // Settings is mounted once and only hidden between visits, so views inside it
 // that mirror server state (Filters) watch this to reload when shown again.
 const settingsActive = writable(currentRoute() === 'settings');
@@ -802,6 +808,8 @@ if (firstRunRoot) {
       route: pageRoute,
       navigate: (path: string) => viewModel.navigate?.(path),
       applyTheme,
+      notify: (message: string, action: { label: string; callback: () => void }) =>
+        toasts?.show?.(message, 'info', { duration: 0, action }),
     },
   });
 }
@@ -872,8 +880,8 @@ if (profileRoot) {
   });
 }
 
-const calendarRoot = document.querySelector('#calendar-root');
-let _calendarApp = null;
+const calendarRoot = document.querySelector<HTMLElement>('#calendar-root');
+let _calendarApp: unknown = null;
 let calendarApi: {
   reload?: () => void;
   prefillQuickEvent?: (email?: string) => void;
@@ -931,13 +939,13 @@ viewModel.calendarView = {
   load() {
     calendarApi.reload?.();
   },
-  prefillQuickEvent(email) {
+  prefillQuickEvent(email?: string) {
     calendarApi.prefillQuickEvent?.(email);
   },
 };
 
-const contactsRoot = document.querySelector('#contacts-root');
-let contactsApi = {
+const contactsRoot = document.querySelector<HTMLElement>('#contacts-root');
+let contactsApi: { reload?: () => void } = {
   reload() {},
 };
 
@@ -1040,8 +1048,8 @@ const _feMailServiceToast = (event: Event) => {
 // releaseWatcher) to the updater modules.  This follows the same pattern
 // used for CalDAV/CardDAV events above — websocket-updater dispatches,
 // main.ts routes to the appropriate consumer.
-let _handleNewReleaseTauri: ((e: Event) => void) | undefined = null;
-let _handleNewReleaseWeb: ((e: Event) => void) | undefined = null;
+let _handleNewReleaseTauri: ((e: Event) => void) | null = null;
+let _handleNewReleaseWeb: ((e: Event) => void) | null = null;
 
 globalThis.addEventListener('fe:calendar-changed', _feCalendarChanged);
 globalThis.addEventListener('fe:calendar-event-changed', _feCalendarEventChanged);
@@ -1066,7 +1074,7 @@ const composeRoot = document.querySelector('#compose-root');
 let _composeApp = null;
 // Set once Compose mounts; the diagnostics page sends through it when it can
 let composeMounted = false;
-let composeApi = {
+let composeApi: Loose = {
   open() {},
   close() {},
   forward() {},
@@ -1079,18 +1087,18 @@ let composeApi = {
 };
 
 const passphraseRoot = document.querySelector('#passphrase-root');
-let passphraseApi = {
+let passphraseApi: Loose = {
   async open() {
     throw new Error('Passphrase modal not available');
   },
   close() {},
 };
 
-const mailboxRoot = document.querySelector('#mailbox-root');
+const mailboxRoot = document.querySelector<HTMLElement>('#mailbox-root');
 let _mailboxApp = null;
-let mailboxApi = null;
+let mailboxApi: Loose = null;
 
-const composeMailboxView = writable(null);
+const composeMailboxView = writable<Loose>(null);
 
 // After a successful send, surface the message in the Sent folder promptly
 // instead of waiting for the periodic background sync (reported: "send an email,
@@ -1230,8 +1238,10 @@ function handleUndoSend(result: UndoSendResult) {
     try {
       // The outbox row decides. Removing it, under the lock a send claims it
       // with, is what stops the message; the queue record alone does not.
-      const held = cancelPendingSend(outboxId);
-      const { cancelled, item } = await cancelQueuedSend(outboxId, { account: outboxAccount });
+      const held: Loose = cancelPendingSend(outboxId);
+      const { cancelled, item }: Loose = await cancelQueuedSend(outboxId, {
+        account: outboxAccount,
+      });
       if (cancelled) {
         // Also when the queue had already started on it: with the row gone
         // that attempt sends nothing, and the record must not bring it back.
@@ -1325,6 +1335,8 @@ if (composeRoot) {
             queued?: boolean;
             sendNow?: boolean;
             sentCopy?: unknown;
+            account?: string | null;
+            sentFolder?: string | null;
           } & UndoSendResult;
           // Undo-send owns its own archive + eventual Sent refresh (deferred
           // until the window passes), so handle it before the normal paths.
@@ -1461,11 +1473,11 @@ if (mailboxRoot) {
       log(...args: unknown[]) {
         console.warn('[main]', ...args);
       },
-    });
+    } as Parameters<typeof bindExternalLinkInterceptor>[0]);
   }
 }
 
-const updateRouteVisibility = (route) => {
+const updateRouteVisibility = (route: string) => {
   if (loginWrapper) {
     loginWrapper.style.display = route === 'login' ? 'block' : 'none';
   }
@@ -1500,16 +1512,16 @@ const updateRouteVisibility = (route) => {
 };
 
 // Forward declaration for handleHashActions
-let handleHashActions;
+let handleHashActions: (() => void) | undefined;
 const autoSyncTimer = null;
-let starfieldDisposer = null;
-let themeUnsub = null;
-let systemThemeMediaQuery = null;
+let starfieldDisposer: ReturnType<typeof initStarfield> | null = null;
+let themeUnsub: (() => void) | null = null;
+let systemThemeMediaQuery: MediaQueryList | null = null;
 // Named handler so add/removeEventListener share the same reference.
 const onSystemThemeChange = () => applyTheme();
 
 // SPA-style navigation to avoid reload flicker
-viewModel.navigate = (path, options) => {
+viewModel.navigate = (path: string, options?: { replace?: boolean }) => {
   if (!path || typeof path !== 'string') {
     return;
   }
@@ -1639,6 +1651,11 @@ bindEdgeSwipeBack({
     if (route === 'mailbox') return history.length > 1;
     return isTauriMobile || history.length > 1;
   },
+  // A tablet app: an open message that covers the list has a back button, and
+  // no browser around it to swipe back.
+  isWideEnabled: () =>
+    isTauriMobile &&
+    Boolean(document.querySelector<HTMLElement>('[data-testid="reader-back"]')?.offsetParent),
   onBack: navigateMobileBack,
 });
 
@@ -1693,7 +1710,7 @@ globalThis.addEventListener('fe:compose-attachments-dropped', () => {
 // Compose: Tauri desktop uses separate native windows, web/mobile uses in-app modal
 if (isTauriDesktop) {
   viewModel.mailboxView.composeModal = {
-    async open(prefill) {
+    async open(prefill: Loose) {
       // The menu, the tray and mailto: links still reach a locked app, and the
       // compose window has no lock screen of its own: it opens once unlocked.
       lockAppIfDue();
@@ -1701,7 +1718,7 @@ if (isTauriDesktop) {
       openComposeWindow({ action: 'open', prefill });
     },
     close() {},
-    forward(prefill) {
+    forward(prefill: Loose) {
       openComposeWindow({
         action: 'forward',
         prefill: {
@@ -1714,7 +1731,7 @@ if (isTauriDesktop) {
         },
       });
     },
-    async reply(prefill) {
+    async reply(prefill: Loose) {
       // The compose window is a separate Tauri webview that updateReplyBody
       // can't reach, so it opens with the quoted message already in place.
       const html = await prefill?.quotedBody;
@@ -1941,13 +1958,13 @@ if (isTauriDesktop) {
   });
 } else {
   viewModel.mailboxView.composeModal = {
-    open(prefill) {
+    open(prefill: Loose) {
       composeApi.open(prefill);
     },
     close() {
       composeApi.close();
     },
-    forward(prefill) {
+    forward(prefill: Loose) {
       composeApi.forward({
         subject: prefill?.subject,
         from: prefill?.from,
@@ -1961,7 +1978,7 @@ if (isTauriDesktop) {
         attachments: prefill?.attachments,
       });
     },
-    reply(prefill) {
+    reply(prefill: Loose) {
       return composeApi.reply({
         subject: prefill?.subject,
         from: prefill?.from,
@@ -1983,11 +2000,11 @@ if (isTauriDesktop) {
         replyToMessageFolder: prefill?.replyToMessageFolder ?? null,
       });
     },
-    updateReplyBody: (body, options) => composeApi.updateReplyBody?.(body, options),
-    toList(list) {
+    updateReplyBody: (body: Loose, options: Loose) => composeApi.updateReplyBody?.(body, options),
+    toList(list: Loose) {
       composeApi.setToList(list);
     },
-    setContacts(list) {
+    setContacts(list: Loose) {
       composeApi.setContacts(list);
     },
     isVisible: () => composeApi.isVisible?.(),
@@ -2093,7 +2110,7 @@ let _keyboardShortcutsStarted = false;
 function initKeyboardShortcuts() {
   if (_keyboardShortcutsStarted) return;
   _keyboardShortcutsStarted = true;
-  const handleRouteChange = (route) => {
+  const handleRouteChange = (route: string) => {
     updateShortcutState(route);
   };
 
@@ -2190,7 +2207,9 @@ function initKeyboardShortcuts() {
   };
   keyboardShortcuts.on('go-inbox', () => goToFolder('INBOX'));
   keyboardShortcuts.on('go-sent', () => goToFolder(mailboxStore.actions.getSentFolderPath()));
-  keyboardShortcuts.on('go-drafts', () => goToFolder(mailboxStore.actions.getDraftsFolderPath()));
+  keyboardShortcuts.on('go-drafts', () =>
+    goToFolder(mailboxStore.actions.getDraftsFolderPath() as string),
+  );
   keyboardShortcuts.on('back-to-list', () => {
     if (currentRoute() === 'mailbox') mailboxApi?.backToList?.();
   });
@@ -2462,7 +2481,7 @@ if (isTauriMobile && nativePlatform === 'ios') {
   window.addEventListener('resize', syncShell, { passive: true });
 }
 
-function applyTheme(pref) {
+function applyTheme(pref?: string) {
   const theme = pref || getEffectiveSettingValue('theme') || 'system';
   const prefersDark =
     globalThis.matchMedia && globalThis.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -2487,7 +2506,7 @@ function applyTheme(pref) {
  * single-line, which needs the listDensity store as well as the attribute. Mobile is always comfortable, enforced in fe-tokens.css rather than
  * here so it holds on viewport resize without a JS round trip.
  */
-function applyDensity(pref) {
+function applyDensity(pref?: string) {
   const resolved = resolveListDensity(pref || getEffectiveSettingValue('list_density'));
   document.documentElement.dataset.density = resolved;
   listDensity.set(resolved);
@@ -2499,7 +2518,7 @@ function applyDensity(pref) {
  * setting off the classic layout is untouched. Subscribed to the setting's
  * store, which covers the toggle in Settings without a callback.
  */
-function applyLayoutPreview(on) {
+function applyLayoutPreview(on: boolean) {
   document.documentElement.toggleAttribute('data-layout-preview', on);
   void setOverlayTitleBar(on);
 }
@@ -2509,7 +2528,7 @@ function applyLayoutPreview(on) {
  * Updates CSS variables to change font throughout app
  * @param {string} fontFamily - CSS font-family value (e.g., '"Inter Variable", system-ui, sans-serif')
  */
-function applyFont(fontFamily) {
+function applyFont(fontFamily: string) {
   if (!fontFamily) {
     fontFamily = 'system-ui, -apple-system, sans-serif'; // Default
   }
@@ -2565,7 +2584,7 @@ function initStarfield() {
  * Guarded against concurrent calls — if a lock screen is already showing,
  * returns the existing promise instead of mounting a second component.
  */
-let _lockScreenPromise: Promise<void> | undefined = null;
+let _lockScreenPromise: Promise<void> | null = null;
 async function showLockScreen(): Promise<void> {
   if (_lockScreenPromise) {
     return _lockScreenPromise;
@@ -2761,8 +2780,8 @@ async function bootstrap() {
   // here, rather than after i18n and database init below, means the first
   // visible frame is not drawn in the light theme or at the wrong row height.
   try {
-    applyTheme(getEffectiveSettingValue('theme'));
-    applyDensity(getEffectiveSettingValue('list_density'));
+    applyTheme(getEffectiveSettingValue('theme') as string);
+    applyDensity(getEffectiveSettingValue('list_density') as string);
     threadingEnabled.set(getEffectiveSettingValue('conversation_view') !== false);
     layoutPreviewEnabled.subscribe(applyLayoutPreview);
   } catch (error) {
@@ -2859,7 +2878,7 @@ async function bootstrap() {
     });
 
     setRecoveryCallbacks({
-      onRecoveryStart(error) {
+      onRecoveryStart(error: Loose) {
         console.warn('[DB] Database recovery started due to:', error?.message);
         // Show a non-dismissible toast during recovery
         toasts?.show?.(i18n.t('ui.messages.main.updatingLocalDatabase'), 'info', 0);
@@ -2869,7 +2888,7 @@ async function bootstrap() {
         toasts?.dismiss?.();
         toasts?.show?.(i18n.t('ui.messages.main.localDatabaseUpdated'), 'success');
       },
-      onRecoveryFailed(error) {
+      onRecoveryFailed(error: Loose) {
         console.error('[DB] Database recovery failed:', error?.message);
         toasts?.dismiss?.();
         toasts?.show?.(i18n.t('ui.messages.main.localDatabaseStuck'), 'error', 0, {
@@ -3162,7 +3181,7 @@ async function bootstrap() {
     applyDensity();
     themeUnsub?.();
     themeUnsub = effectiveTheme.subscribe((value) => {
-      applyTheme(value || 'system');
+      applyTheme((value || 'system') as string);
     });
 
     // Listen for OS-level light/dark mode changes so the app reacts
@@ -3184,7 +3203,7 @@ async function bootstrap() {
       // Import and apply font loader
       import('./utils/font-loader.js')
         .then(({ loadFont }) => {
-          loadFont(savedFont)
+          loadFont(savedFont as string)
             .then(applyFont)
             .catch((error) => {
               console.warn('[bootstrap] Failed to load saved font:', error);
@@ -3212,7 +3231,9 @@ async function bootstrap() {
       contactsApi.reload?.();
     }
 
+    // (again: it was tried at load, when the app may still have been locked)
     if (route === 'tasks') {
+      setTasksPageActive(false);
       setTasksPageActive(true);
     }
 
@@ -3297,7 +3318,7 @@ async function bootstrap() {
     // re-authenticate.  A guard prevents double-firing within 5 seconds.
     let _authRecoveryInProgress = false;
 
-    const handleAuthRecovery = (reason) => {
+    const handleAuthRecovery = (reason: string) => {
       if (_authRecoveryInProgress) {
         return;
       }
@@ -3424,7 +3445,7 @@ async function bootstrap() {
       import('./utils/tauri-bridge.js').then(({ initTauriBridge, onShareReceived }) => {
         initTauriBridge();
         // Handle Android share intents → open Compose with shared content
-        onShareReceived((data: { subject: string; text: string }) => {
+        onShareReceived((data: Loose) => {
           if (!viewModel?.mailboxView?.composeModal?.open) return false;
           viewModel.mailboxView.composeModal.open(shareToPrefill(data));
           return true;
@@ -3447,7 +3468,7 @@ async function bootstrap() {
           onError: (err: { message?: string }) => {
             toasts.show(err?.message || i18n.t('ui.messages.main.updateFailedToInstall'), 'error');
           },
-        });
+        } as Parameters<typeof initAutoUpdater>[0]);
         // Route fe:new-release events from the releaseWatcher to the Tauri updater
         _handleNewReleaseTauri = (event: Event) => {
           handleWsNewRelease((event as CustomEvent)?.detail);
@@ -3645,7 +3666,7 @@ async function bootstrap() {
       import('./utils/web-updater.js').then(
         ({ start: startWebUpdater, handleWsNewRelease, checkNow }) => {
           startWebUpdater({
-            onUpdateAvailable(info) {
+            onUpdateAvailable(info: Loose) {
               performAppUpdate(info?.newVersion);
             },
           });
@@ -3695,11 +3716,11 @@ async function bootstrap() {
 
     // Deep-link and single-instance listeners are registered earlier
     // (before initTauriBridge) so they are ready for cold-start URLs.
-  } catch (error) {
+  } catch (error: Loose) {
     console.error('[main] bootstrap failed', error);
 
     // Show the fallback recovery UI so user can clear cache and reload
-    const fallback = document.querySelector('#fe-fallback-recovery');
+    const fallback = document.querySelector<HTMLElement>('#fe-fallback-recovery');
     if (fallback) {
       fallback.style.display = 'block';
     }
@@ -3717,7 +3738,7 @@ async function bootstrap() {
 // Handle database error messages from service worker or sync-shim
 function setupServiceWorkerDbErrorHandler() {
   // Shared handler for dbError messages from any sync back-end
-  const handleDbError = async (data) => {
+  const handleDbError = async (data: Loose) => {
     if (data?.type !== 'dbError') {
       return;
     }
@@ -3852,7 +3873,7 @@ async function registerServiceWorker() {
         );
       }
     }, 60 * 1000);
-  } catch (error) {
+  } catch (error: Loose) {
     // SW registration failed - app works fine without it
     console.warn('[SW] Service worker registration failed:', error.message);
   }
@@ -4053,6 +4074,6 @@ function startAutoMetadataSync() {
   // }, AUTO_SYNC_INTERVAL);
 
   if (currentRoute() === 'mailbox') {
-    runMetadataSync('startup');
+    (runMetadataSync as (reason?: string) => Promise<void>)('startup');
   }
 }

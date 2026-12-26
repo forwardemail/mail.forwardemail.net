@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Všechny klíče PGP a hesla uložené v tomto zařízení pro tento účet budou odebrány spolu s dešifrovanými kopiemi šifrovaných zpráv. Uschovejte si kopii každého klíče, který ještě potřebujete. Zůstanete přihlášeni.",
         "removeKeys": "Odebrat klíče",
         "keyRemoved": "Šifrovací klíč odebrán.",
-        "removeConfirm": "Klíč PGP „{name}“ a jeho heslo budou z tohoto zařízení odebrány spolu s dešifrovanými kopiemi šifrovaných zpráv. Pokud nemáte kopii klíče, zprávy pro něj zašifrované už nikdy nepůjde přečíst."
+        "removeConfirm": "Klíč PGP „{name}“ a jeho heslo budou z tohoto zařízení odebrány spolu s dešifrovanými kopiemi šifrovaných zpráv. Pokud nemáte kopii klíče, zprávy pro něj zašifrované už nikdy nepůjde přečíst.",
+        "keyInAccount": "{name} · v účtu {owner}",
+        "useHereToo": "Použít i zde",
+        "keyAddedTo": "Klíč byl přidán do {accounts}.",
+        "keyAlsoFor": "Klíč uložen. Patří také k {accounts}.",
+        "useInOthers": "Použít v mých dalších účtech",
+        "removeConfirmKept": "Klíč PGP „{name}“ a jeho heslo budou odebrány z tohoto účtu spolu s dešifrovanými kopiemi jeho šifrovaných zpráv. Klíč zůstane v {accounts}."
       },
       "markRead": {
         "immediately": "Okamžitě",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Obnovit všechny doručené",
         "closeAndShow": "Zavřít Všechny doručené a zobrazit {account}",
         "refreshFailed": "Nepodařilo se obnovit: {accounts}. Zobrazuje se pošta uložená v tomto zařízení.",
+        "searchFailed": "V účtech {accounts} se nepodařilo hledat na serveru. Zobrazují se výsledky z pošty uložené v tomto zařízení.",
         "noAccounts": "Ve Všech doručených není zahrnut žádný účet.",
         "chooseAccounts": "Vybrat účty",
         "loading": "Načítání…",
@@ -3673,7 +3680,10 @@
         "needKey": "Chcete-li tuto zprávu dešifrovat, musíte přidat soukromý klíč PGP.",
         "goToSettingsQuestion": "Přejít do Nastavení > Soukromí a zabezpečení a přidat klíč teď?",
         "notNow": "Teď ne",
-        "goToSettings": "Přejít do nastavení"
+        "goToSettings": "Přejít do nastavení",
+        "reuseTitle": "Použít klíč, který už máte?",
+        "reuseQuestion": "Klíč k této zprávě máte v účtu {owner}. Použít ho i pro {account}?",
+        "useKey": "Použít klíč"
       },
       "pgpKeygen": {
         "needsEmail": "Klíč potřebuje e-mailovou adresu, ke které patří.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "Bez připomenutí",
           "min10": "10 minut předem",
+          "min15": "15 minut předem",
           "min30": "30 minut předem",
           "hour1": "1 hodinu předem",
           "day1": "1 den předem",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Neoznačeno: {count} v účtech, které nemají štítek „{label}“."
+    },
+    "accountLook": {
+      "color": "Barva",
+      "colorNumber": "Barva {n}",
+      "custom": "Vlastní barva",
+      "colorOf": "Barva účtu {email}",
+      "similar": "Podobá se barvě účtu {email}. Vyberte jinou, abyste je rozeznali na první pohled."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Přeskočit",
     "next": "Další",
     "done": "Hotovo",
+    "extrasTitle": "Volitelné doplňky",
+    "extrasText": "Přeskočte obojí, nebo vyberte, co chcete. Nastavíte to potom v Nastavení.",
+    "aiHelp": "Vypnuto, dokud ho nezapnete. Používá model ve vašem počítači nebo poskytovatele, kterého zvolíte.",
+    "pgpHelp": "Vytvořte nebo přidejte klíč ke čtení a podepisování šifrované pošty.",
+    "nextAi": "Dále: nastavte Asistenta AI.",
+    "setUp": "Nastavit",
     "stops": {
       "compose": {
         "title": "Napište zprávu",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Otevření a akce",
         "text": "Klepnutím zprávu přečtete. Přejetím prstem s ní něco uděláte bez otevření."
+      },
+      "ai": {
+        "title": "Asistent AI",
+        "text": "Volitelný a vypnutý, dokud ho nezapnete v Nastavení. Umí navrhnout odpovědi, shrnout konverzaci a odpovídat na otázky o vaší poště, s modelem ve vašem počítači nebo s poskytovatelem, kterého zvolíte."
       }
     }
   }

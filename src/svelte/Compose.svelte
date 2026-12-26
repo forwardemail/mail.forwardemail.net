@@ -229,10 +229,10 @@
   }
 
   interface ComposeApi {
-    open?: (options?: unknown) => void;
+    open?: (options?: any) => void;
     close?: () => void;
-    reply?: (options?: unknown) => void;
-    forward?: (options?: unknown) => void;
+    reply?: (options?: any) => void;
+    forward?: (options?: any) => void;
     setContacts?: (list?: unknown[]) => void;
     setToList?: (list?: unknown[]) => void;
     isVisible?: () => boolean;
@@ -513,12 +513,12 @@
   // Bcc is left out on purpose: an encrypted send refuses it (see pgp-send),
   // so counting it here would show a green banner for a send that will fail.
   // Only full addresses count: a name still being typed is not a recipient yet.
-  const encryptRecipients = $derived(
+  const encryptRecipients = $derived.by(() =>
     [...withPendingRecipients(toList, toInput), ...withPendingRecipients(ccList, ccInput)].filter(
       (entry) => isValidEmail(entry),
     ),
   );
-  const encryptHasBcc = $derived(
+  const encryptHasBcc = $derived.by(() =>
     withPendingRecipients(bccList, bccInput).some((a) => String(a).trim()),
   );
   const encryptCoverage = $derived(recipientKeyCoverage(encryptRecipients));
@@ -578,7 +578,7 @@
   let showCc = $state(false);
   let showBcc = $state(false);
   let showReplyTo = $state(false);
-  let linkInputEl = $state<HTMLInputElement | undefined>();
+  let linkInputEl = $state<ReturnType<typeof Input> | undefined>();
   // null (not undefined) so bind:ref matches the Input/Textarea components'
   // `ref = $bindable(null)` fallback (Svelte rejects bind:ref to undefined).
   let subjectInputEl = $state<HTMLInputElement | null>(null);
@@ -3907,7 +3907,10 @@
             replyToMessageFolder: payload._replyToMessageFolder || null,
           }
         : null;
-      const optimisticSent = buildOptimisticSentSource(payload, sentCopyResponse);
+      const optimisticSent = buildOptimisticSentSource(
+        payload,
+        sentCopyResponse as Record<string, unknown>,
+      );
       reset();
       onSent?.({
         ...replyContextFor(payload),
@@ -4432,9 +4435,9 @@
       if (
         showEmoji &&
         emojiPickerRef &&
-        !emojiPickerRef.contains(event.target as Node) &&
+        !emojiPickerRef.contains(event.target as HTMLElement) &&
         emojiButtonRef &&
-        !emojiButtonRef.contains(event.target as Node)
+        !emojiButtonRef.contains(event.target as HTMLElement)
       ) {
         showEmoji = false;
       }

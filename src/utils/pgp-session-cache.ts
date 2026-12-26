@@ -6,9 +6,9 @@
  * again: another passphrase prompt, or another YubiKey PIN and touch. This
  * keeps the result for the life of the page instead.
  *
- * Keyed by a SHA-256 of the ciphertext, so the same message reached through
- * any path (a cached raw copy, a fresh download) is found, and the map holds
- * no copy of the ciphertext. An entry is only used with the keys it was
+ * Keyed by a SHA-256 of the ciphertext (with its account), so the same
+ * message reached through any path (a cached raw copy, a fresh download) is
+ * found, and the map holds no copy of the ciphertext. An entry is only used with the keys it was
  * decrypted with (getPgpKeysVersion()), so removing keys also stops their
  * plaintext being shown.
  *

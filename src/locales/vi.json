@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Mọi khóa PGP và cụm mật khẩu đã lưu trên thiết bị này cho tài khoản này sẽ bị gỡ, cùng với các bản đã giải mã của thư mã hóa. Hãy giữ một bản sao của khóa nào bạn còn cần. Bạn vẫn đăng nhập.",
         "removeKeys": "Gỡ khóa",
         "keyRemoved": "Đã gỡ khóa mã hóa.",
-        "removeConfirm": "Khóa PGP \"{name}\" và cụm mật khẩu của nó sẽ bị gỡ khỏi thiết bị này, cùng với các bản đã giải mã của thư mã hóa. Nếu bạn không có bản sao của khóa, thư được mã hóa cho khóa này sẽ không bao giờ đọc lại được."
+        "removeConfirm": "Khóa PGP \"{name}\" và cụm mật khẩu của nó sẽ bị gỡ khỏi thiết bị này, cùng với các bản đã giải mã của thư mã hóa. Nếu bạn không có bản sao của khóa, thư được mã hóa cho khóa này sẽ không bao giờ đọc lại được.",
+        "keyInAccount": "{name} · trong {owner}",
+        "useHereToo": "Dùng ở đây nữa",
+        "keyAddedTo": "Đã thêm khóa vào {accounts}.",
+        "keyAlsoFor": "Đã lưu khóa. Khóa này cũng dành cho {accounts}.",
+        "useInOthers": "Dùng trong các tài khoản khác của tôi",
+        "removeConfirmKept": "Khóa PGP \"{name}\" và cụm mật khẩu của nó sẽ bị gỡ khỏi tài khoản này, cùng với các bản đã giải mã của thư mã hóa trong tài khoản. Khóa vẫn còn trong {accounts}."
       },
       "markRead": {
         "immediately": "Ngay lập tức",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Làm mới tất cả hộp thư đến",
         "closeAndShow": "Đóng Tất cả hộp thư đến và hiển thị {account}",
         "refreshFailed": "Không làm mới được {accounts}. Đang hiển thị thư đã lưu trên thiết bị này.",
+        "searchFailed": "Không thể tìm kiếm {accounts} trên máy chủ. Đang hiển thị kết quả từ thư đã lưu trên thiết bị này.",
         "noAccounts": "Chưa có tài khoản nào được đưa vào Tất cả hộp thư đến.",
         "chooseAccounts": "Chọn tài khoản",
         "loading": "Đang tải…",
@@ -3673,7 +3680,10 @@
         "needKey": "Bạn cần thêm khóa riêng PGP để giải mã thư này.",
         "goToSettingsQuestion": "Đi tới Cài đặt > Quyền riêng tư và bảo mật để thêm khóa ngay bây giờ?",
         "notNow": "Để sau",
-        "goToSettings": "Đi tới cài đặt"
+        "goToSettings": "Đi tới cài đặt",
+        "reuseTitle": "Dùng khóa bạn đã có?",
+        "reuseQuestion": "Bạn có khóa của thư này trong {owner}. Dùng cho cả {account}?",
+        "useKey": "Dùng khóa"
       },
       "pgpKeygen": {
         "needsEmail": "Khóa cần có địa chỉ email mà nó thuộc về.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "Không nhắc",
           "min10": "Trước 10 phút",
+          "min15": "Trước 15 phút",
           "min30": "Trước 30 phút",
           "hour1": "Trước 1 giờ",
           "day1": "Trước 1 ngày",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Chưa gắn nhãn: {count} trong các tài khoản không có nhãn “{label}”."
+    },
+    "accountLook": {
+      "color": "Màu",
+      "colorNumber": "Màu {n}",
+      "custom": "Màu tùy chỉnh",
+      "colorOf": "Màu của {email}",
+      "similar": "Trông giống màu của {email}. Hãy chọn màu khác để phân biệt ngay khi nhìn."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Bỏ qua",
     "next": "Tiếp",
     "done": "Xong",
+    "extrasTitle": "Tùy chọn thêm",
+    "extrasText": "Bỏ qua cả hai hoặc chọn thứ bạn muốn. Bạn sẽ thiết lập trong Cài đặt sau bước này.",
+    "aiHelp": "Tắt cho đến khi bạn bật. Dùng mô hình trên máy tính của bạn hoặc nhà cung cấp bạn chọn.",
+    "pgpHelp": "Tạo hoặc thêm khóa để đọc và ký thư được mã hóa.",
+    "nextAi": "Tiếp theo: thiết lập Trợ lý AI.",
+    "setUp": "Thiết lập",
     "stops": {
       "compose": {
         "title": "Viết thư",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Mở và xử lý",
         "text": "Chạm vào thư để đọc. Vuốt thư để xử lý mà không cần mở."
+      },
+      "ai": {
+        "title": "Trợ lý AI",
+        "text": "Không bắt buộc và tắt cho đến khi bạn bật trong Cài đặt. Trợ lý có thể soạn nháp thư trả lời, tóm tắt cuộc trò chuyện và trả lời câu hỏi về thư của bạn, bằng mô hình trên máy tính của bạn hoặc nhà cung cấp bạn chọn."
       }
     }
   }

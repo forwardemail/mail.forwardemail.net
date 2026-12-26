@@ -579,7 +579,7 @@ export function honoredSinceModseq(
   if (asked) {
     return rows.every((row) => {
       const got = FOLDER_TOKEN.exec(typeof row?.modseq === 'string' ? row.modseq : '');
-      return Boolean(got) && got[1] === asked[1] && BigInt(got[2]) > BigInt(asked[2]);
+      return Boolean(got) && got![1] === asked[1] && BigInt(got![2]) > BigInt(asked[2]);
     });
   }
   const since = Number(sinceModSeq);

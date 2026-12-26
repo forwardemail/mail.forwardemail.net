@@ -25,10 +25,15 @@
   import { forceDeleteAllDatabases } from '../utils/db-recovery.js';
   import { closeDatabase, terminateDbWorker } from '../utils/db-worker-client.js';
   import { deactivateDemoMode, isDemoBlockedError } from '../utils/demo-mode.js';
-  import { refreshSyncWorkerPgpKeys, unlockPgpKey } from '../utils/sync-worker-client.js';
+  import {
+    describePgpKeys,
+    refreshSyncWorkerPgpKeys,
+    unlockPgpKey,
+  } from '../utils/sync-worker-client.js';
   import { initPerfObservers } from '../utils/perf-logger.ts';
   import {
     mailService,
+    addPgpKeyFromAccount,
     clearPgpKeyCache,
     forgetPgpPlaintext,
     invalidatePgpCachedBodies,
@@ -61,6 +66,8 @@
   import QrCodeIcon from '@lucide/svelte/icons/qr-code';
   import X from '@lucide/svelte/icons/x';
   import { readTrustedImageSenders, untrustImageSender } from '../utils/remote-image-trust';
+  import { sameAccount } from '../utils/account-scope';
+  import { otherAccountsPgpKeys, type AccountPgpKey } from '../utils/pgp-local';
   import { generatePgpKeyPair, MIN_PASSPHRASE_LENGTH } from '../utils/pgp-keygen';
   import { saveRecipientKey } from '../utils/pgp-recipients';
   import {
@@ -190,7 +197,7 @@
   const hidePurchaseLinks = shouldHidePurchaseLinks();
 
   interface ToastApi {
-    show?: (message: string, type?: string) => void;
+    show?: (message: string, type?: string, options?: unknown) => void;
   }
 
   interface Props {
@@ -926,7 +933,7 @@
             count: typeof f.totalCount === 'number' ? f.totalCount : (f.count ?? null),
           }));
       }),
-      effectiveTheme.subscribe((v: string) => {
+      (effectiveTheme as Readable<string>).subscribe((v: string) => {
         theme = v || 'system';
         applyTheme?.(theme);
       }),
@@ -995,9 +1002,11 @@
     if (generation !== loadGeneration) return;
     const currentAcct = getAccountId();
     apiKey = Local.get('api_key') || '';
-    theme = getEffectiveSettingValue('theme', { account: currentAcct }) || 'system';
-    layoutModeChoice = getEffectiveSettingValue('layout_mode', { account: currentAcct }) || 'full';
-    listDensity = getEffectiveSettingValue('list_density', { account: currentAcct }) || 'compact';
+    theme = (getEffectiveSettingValue('theme', { account: currentAcct }) as string) || 'system';
+    layoutModeChoice =
+      (getEffectiveSettingValue('layout_mode', { account: currentAcct }) as string) || 'full';
+    listDensity =
+      (getEffectiveSettingValue('list_density', { account: currentAcct }) as string) || 'compact';
     layoutPreviewEnabled = Boolean(
       getEffectiveSettingValue('layout_preview', { account: currentAcct }),
     );
@@ -1025,11 +1034,16 @@
     readerHeaderActions = normalizeReaderHeaderActions(
       getEffectiveSettingValue('reader_header_actions', { account: currentAcct }),
     );
-    archiveFolder = getEffectiveSettingValue('archive_folder', { account: currentAcct }) || '';
-    sentFolder = getEffectiveSettingValue('sent_folder', { account: currentAcct }) || '';
-    draftsFolder = getEffectiveSettingValue('drafts_folder', { account: currentAcct }) || '';
-    trashFolder = getEffectiveSettingValue('trash_folder', { account: currentAcct }) || '';
-    junkFolder = getEffectiveSettingValue('junk_folder', { account: currentAcct }) || '';
+    archiveFolder =
+      (getEffectiveSettingValue('archive_folder', { account: currentAcct }) as string) || '';
+    sentFolder =
+      (getEffectiveSettingValue('sent_folder', { account: currentAcct }) as string) || '';
+    draftsFolder =
+      (getEffectiveSettingValue('drafts_folder', { account: currentAcct }) as string) || '';
+    trashFolder =
+      (getEffectiveSettingValue('trash_folder', { account: currentAcct }) as string) || '';
+    junkFolder =
+      (getEffectiveSettingValue('junk_folder', { account: currentAcct }) as string) || '';
     bodyIndexingLocal = Boolean(
       getEffectiveSettingValue('search_body_indexing', { account: currentAcct }),
     );
@@ -1084,11 +1098,12 @@
       getEffectiveSettingValue('start_week_on_sunday', { account: currentAcct }),
     );
 
-    fontChoice = getEffectiveSettingValue('font', { account: currentAcct }) || 'system';
+    fontChoice = (getEffectiveSettingValue('font', { account: currentAcct }) as string) || 'system';
     currentFontFamily = getFontFamily(fontChoice);
     availableFonts = getFonts();
     externalBrowserOverride = (
-      getEffectiveSettingValue('external_browser_override', { account: currentAcct }) || ''
+      (getEffectiveSettingValue('external_browser_override', { account: currentAcct }) as string) ||
+      ''
     ).trim();
 
     if (fontChoice !== 'system') {
@@ -1316,7 +1331,7 @@
     const name = (labelModalName || '').trim();
     const validation = validateLabelName(name);
     if (!validation.ok) {
-      labelModalError = validation.error;
+      labelModalError = validation.error!;
       return;
     }
     labelModalSaving = true;
@@ -2071,11 +2086,98 @@
       genPassphrase = '';
       genPassphraseConfirm = '';
       setSuccess(i18n.t('ui.settings.pgp.keyCreated'));
+      void offerToOtherAccounts({ name, value: pair.privateKey }, email);
     } catch (err) {
       setError((err as Error)?.message || i18n.t('ui.settings.pgp.createFailed'));
     } finally {
       generatingKey = false;
     }
+  };
+
+  // The given keys and those of the other accounts signed in on this device,
+  // by fingerprint: the same key can be saved under two names.
+  const compareWithOtherAccounts = async (values: string[], account: string) => {
+    const others = otherAccountsPgpKeys(account);
+    if (!others.length) return { own: [], others: [] };
+    const { keys = [] } = await describePgpKeys([...values, ...others.map(({ key }) => key.value)]);
+    return {
+      own: keys.slice(0, values.length),
+      others: others.flatMap((other, i) => {
+        const fingerprint = keys[values.length + i]?.fingerprint;
+        return fingerprint ? [{ ...other, fingerprint }] : [];
+      }),
+    };
+  };
+
+  // The keys this account lacks, each once
+  let missingKeys = $state<Array<AccountPgpKey & { fingerprint: string }>>([]);
+  $effect(() => {
+    if (section !== 'privacy') return;
+    let stale = false;
+    missingKeys = [];
+    compareWithOtherAccounts(
+      pgpKeys.map((key) => key.value),
+      getAccountId(),
+    )
+      .then(({ own, others }) => {
+        if (stale) return;
+        const have = new Set(own.map((key) => key?.fingerprint));
+        missingKeys = others.filter(
+          ({ fingerprint }) => !have.has(fingerprint) && have.add(fingerprint),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  });
+
+  const useKeyHere = async (other: AccountPgpKey) => {
+    const account = getAccountId();
+    const added = await addPgpKeyFromAccount(other, account);
+    if (account === getAccountId()) pgpKeys = readStoredPgpKeys(account);
+    if (added) setSuccess(i18n.t('ui.settings.pgp.keyAddedTo', { accounts: account }));
+    else setError(keyStoreUnavailable());
+  };
+
+  // A key just saved here may also name the user's other addresses: offer it
+  // to those accounts, and only to those.
+  const offerToOtherAccounts = async (key: { name: string; value: string }, account: string) => {
+    const others = $accounts.map(({ email }) => email).filter((e) => e && !sameAccount(e, account));
+    if (!others.length || !toasts) return;
+    const { keys = [] } = await describePgpKeys([key.value]).catch(() => ({ keys: [] }));
+    const saved = keys[0];
+    if (!saved) return;
+    const theirs = (await compareWithOtherAccounts([], account).catch(() => null))?.others || [];
+    const lacking = others.filter(
+      (email) =>
+        saved.addresses.some((address) => sameAccount(address, email)) &&
+        !theirs.some((k) => k.account === email && k.fingerprint === saved.fingerprint),
+    );
+    if (!lacking.length) return;
+    toasts.show?.(
+      i18n.t('ui.settings.pgp.keyAlsoFor', { accounts: lacking.join(', ') }),
+      'success',
+      {
+        duration: 12_000,
+        action: {
+          label: i18n.t('ui.settings.pgp.useInOthers'),
+          callback: async () => {
+            const added = [];
+            for (const email of lacking) {
+              if (await addPgpKeyFromAccount({ account, key }, email)) added.push(email);
+            }
+            if (added.length) {
+              toasts?.show?.(
+                i18n.t('ui.settings.pgp.keyAddedTo', { accounts: added.join(', ') }),
+                'success',
+              );
+            }
+            if (added.length < lacking.length) toasts?.show?.(keyStoreUnavailable(), 'error');
+          },
+        },
+      },
+    );
   };
 
   const downloadKeyFile = async (content: string, filename: string) => {
@@ -2137,12 +2239,23 @@
 
   // The key saved here may be the only copy, so this is confirmed like
   // removing all of them.
-  const requestRemoveKey = (key: { name: string; value: string }) =>
-    confirmRemoval(
-      i18n.t('ui.settings.pgp.removeKey'),
-      i18n.t('ui.settings.pgp.removeConfirm', { name: key.name }),
-      () => void removeKey(key),
+  const requestRemoveKey = async (key: { name: string; value: string }) => {
+    const compared = await Promise.race([
+      compareWithOtherAccounts([key.value], getAccountId()).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+    ]);
+    const fingerprint = compared?.own[0]?.fingerprint;
+    const kept = new Set(
+      compared?.others.filter((k) => k.fingerprint === fingerprint).map((k) => k.account),
     );
+    const question = kept.size
+      ? i18n.t('ui.settings.pgp.removeConfirmKept', {
+          name: key.name,
+          accounts: [...kept].join(', '),
+        })
+      : i18n.t('ui.settings.pgp.removeConfirm', { name: key.name });
+    confirmRemoval(i18n.t('ui.settings.pgp.removeKey'), question, () => void removeKey(key));
+  };
 
   const removeKey = async (key: { name: string; value: string }) => {
     const currentAcct = activeEmail || getAliasEmail() || Local.get('email') || '';
@@ -2260,6 +2373,7 @@
           ? i18n.t('ui.settings.pgp.keySavedUnlocked')
           : i18n.t('ui.settings.pgp.keySavedLocked'),
       );
+      if (!previousKey) void offerToOtherAccounts({ name, value }, currentAcct);
     } catch (err) {
       setError((err as Error)?.message || i18n.t('ui.settings.pgp.validateFailed'));
     } finally {
@@ -3055,11 +3169,13 @@
               label={$t('settingsNav.layout')}
               bind:value={layoutModeChoice}
               onchange={saveLayoutMode}
-              options={[
-                ['full', Maximize],
-                ['classic', PanelRight],
-                ['horizontal', PanelBottom],
-              ].map(([mode, icon]) => ({
+              options={(
+                [
+                  ['full', Maximize],
+                  ['classic', PanelRight],
+                  ['horizontal', PanelBottom],
+                ] as [string, typeof Maximize][]
+              ).map(([mode, icon]) => ({
                 value: mode,
                 label: $t(`ui.settings.layout.${mode}`),
                 icon,
@@ -3542,6 +3658,28 @@
                       <X class="h-4 w-4" />
                     </Button>
                   </div>
+                </div>
+              {/each}
+              {#each missingKeys as other (other.fingerprint)}
+                <div
+                  class="flex items-center justify-between gap-2 border border-dashed border-border p-2"
+                  data-testid="pgp-other-account-key"
+                >
+                  <span class="min-w-0 break-words text-muted-foreground">
+                    {$t('ui.settings.pgp.keyInAccount', {
+                      name: other.key.name || $t('ui.settings.pgp.key'),
+                      owner: other.account,
+                    })}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="shrink-0"
+                    aria-label={`${$t('ui.settings.pgp.useHereToo')}: ${other.key.name || $t('ui.settings.pgp.key')}`}
+                    onclick={() => useKeyHere(other)}
+                  >
+                    {$t('ui.settings.pgp.useHereToo')}
+                  </Button>
                 </div>
               {/each}
             </div>

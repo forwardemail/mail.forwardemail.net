@@ -80,7 +80,7 @@ describe('friendly demo mailbox mutation contract', () => {
     expect(store).toContain("demoAction: 'Archive'");
     // Asked of the demo backend before anything on screen changes.
     expect(store).toContain('if (await demoRefuses((demo) => demo.deleteMessage())) {');
-    expect(store).toContain('demo.moveMessage(apiId, target, { label: demoAction })');
+    expect(store).toContain('demo.moveMessage(apiId!, target, { label: demoAction })');
     expect(store).toContain('return { success: false, blocked: true };');
     expect(store).toContain('return { success: 0, failed: validMessages.length, blocked: true };');
     expect(mailbox).toContain('if (!isDemoMode()) {');

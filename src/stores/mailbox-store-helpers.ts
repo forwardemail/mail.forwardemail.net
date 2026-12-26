@@ -6,17 +6,18 @@
 //
 // Params are intentionally left loosely typed to match the originals verbatim
 // (mailboxStore.ts is pervasively untyped) — this is a behavior-preserving
-// extraction, not a retype. eslint forbids explicit `any`, so the dynamic
-// response/record params below are left untyped (implicit any) like the rest.
+// extraction, not a retype. The dynamic response/record params below
+// are `any` like the rest.
 
 import { hasDeletedFlag, normalizeMessageForCache } from '../utils/sync-helpers';
 import { lightweightListSupported, pageProvesAddressesStripped } from '../utils/api-capabilities';
 import { normalizeSortDate } from '../utils/message-sort';
+import type { Loose } from '../types/loose';
 
 // Validate a value the way Dexie validates a primary key, used as a fallback
 // guard before writing to IndexedDB. Strings, finite numbers, Dates, and
 // arrays of those are valid keys; null/undefined/objects/NaN are not.
-export const isValidDexieKeyFallback = (key) => {
+export const isValidDexieKeyFallback = (key: unknown): boolean => {
   if (key == null) return false;
   if (Array.isArray(key)) return key.every(isValidDexieKeyFallback);
   if (key instanceof Date) return true;
@@ -28,8 +29,8 @@ export const isValidDexieKeyFallback = (key) => {
 
 // Normalize a labels value (array or comma-separated string) into a clean
 // string[] — trims entries, drops empties and the literal "[]" placeholder.
-export const coerceLabelList = (value) => {
-  const normalizeLabel = (label) => {
+export const coerceLabelList = (value: unknown) => {
+  const normalizeLabel = (label: string) => {
     const normalized = String(label ?? '').trim();
     if (!normalized || /^\[\s*\]$/.test(normalized)) return '';
     return normalized;
@@ -46,14 +47,14 @@ export const coerceLabelList = (value) => {
   return [];
 };
 
-export const hasFromValue = (value) =>
+export const hasFromValue = (value: unknown) =>
   (typeof value === 'string' && value.trim().length > 0) ||
   (Array.isArray(value) && value.length > 0);
 
 // Derive a stable, collision-safe identity for a message used to dedup list
 // pages. Prefer the server-assigned id/uid; fall back to the Message-ID header
 // scoped by folder so forwarded copies sharing a Message-ID aren't collapsed.
-export const getMessageKey = (msg) => {
+export const getMessageKey = (msg: Loose) => {
   // Prefer server-assigned id/uid which is unique per message per folder.
   // Fallback to Message-ID header scoped by folder to avoid collapsing
   // forwarded emails that share the same Message-ID as the original.
@@ -325,18 +326,18 @@ type MessageBulkGet = (keys: unknown[]) => Promise<Array<Record<string, unknown>
 // unchanged when there's nothing to look up or on any error.
 export const mergeMissingLabels = async (
   bulkGet: MessageBulkGet,
-  account,
-  list,
-  labelPresence = [],
+  account: string,
+  list: Loose[],
+  labelPresence: boolean[] = [],
 ) => {
   try {
-    const lookup = [];
-    const indices = [];
-    const fallbackKeys = [];
+    const lookup: unknown[][] = [];
+    const indices: number[] = [];
+    const fallbackKeys: unknown[][] = [];
     const fallbackIndex = new Map();
     // labelPresence says which messages came with their labels from the
     // server (an empty list included); only the others take them from the cache
-    list.forEach((msg, idx) => {
+    list.forEach((msg: Loose, idx: number) => {
       if (!labelPresence[idx]) {
         lookup.push([account, msg.id]);
         indices.push(idx);
@@ -400,11 +401,15 @@ const BACKFILLED_FIELDS = [...BACKFILLED_ADDRESS_FIELDS, 'in_reply_to', 'referen
 // is looked up when ANY of the address fields is absent, and each field is
 // filled independently, so a response that carries `from` but no `to` still
 // gets its recipients back.
-export const mergeMissingAddressFields = async (bulkGet: MessageBulkGet, account, list = []) => {
+export const mergeMissingAddressFields = async (
+  bulkGet: MessageBulkGet,
+  account: string,
+  list: Loose[] = [],
+) => {
   try {
-    const lookup = [];
-    const indices = [];
-    const fallbackKeys = [];
+    const lookup: unknown[][] = [];
+    const indices: number[] = [];
+    const fallbackKeys: unknown[][] = [];
     const fallbackIndex = new Map();
     list.forEach((msg, idx) => {
       if (BACKFILLED_FIELDS.some((field) => !hasFromValue(msg?.[field]))) {
@@ -433,7 +438,7 @@ export const mergeMissingAddressFields = async (bulkGet: MessageBulkGet, account
       const msg = list[idx] || {};
       // Alternate-identifier record, resolved lazily: only messages whose
       // primary-key lookup came up short need it.
-      let fallbackRecord;
+      let fallbackRecord: Loose;
       const readFallback = () => {
         if (fallbackRecord !== undefined) return fallbackRecord;
         fallbackRecord = null;
@@ -450,11 +455,11 @@ export const mergeMissingAddressFields = async (bulkGet: MessageBulkGet, account
         return fallbackRecord;
       };
 
-      const patch = {};
+      const patch: Record<string, unknown> = {};
       for (const field of BACKFILLED_FIELDS) {
         if (hasFromValue(next[idx]?.[field])) continue;
         if (hasFromValue(record?.[field])) {
-          patch[field] = record[field];
+          patch[field] = record![field];
           continue;
         }
         const fallback = readFallback();
@@ -476,7 +481,7 @@ export const mergeMissingAddressFields = async (bulkGet: MessageBulkGet, account
 
 // True when a response carries no page of messages: the worker sets a
 // `noContent` flag; the main-thread Remote call returns a null body.
-export const isNoContentResponse = (source: string, res): boolean =>
+export const isNoContentResponse = (source: string, res: Loose): boolean =>
   (source === 'worker' && Boolean(res?.noContent)) || (source === 'main' && res == null);
 
 // Pull the message array out of a response. The worker wraps it as
@@ -486,7 +491,7 @@ export const isNoContentResponse = (source: string, res): boolean =>
 // the main-path `for...of` can't throw on it. This removes an asymmetry — the
 // preview path already guarded with Array.isArray and the hasMore calc already
 // treats a non-array as length 0, but the main loop iterated `list` blind.
-export const extractMessageList = (source: string, res) => {
+export const extractMessageList = (source: string, res: Loose) => {
   const list =
     source === 'worker' ? res?.messages || [] : res?.Result?.List || res?.Result || res || [];
   return Array.isArray(list) ? list : [];
@@ -498,7 +503,7 @@ export const extractMessageList = (source: string, res) => {
 // a record with no id (the caller skips it). The subject normalizer is injected
 // so the store's shared memoized instance — and its cache — is reused.
 export const mapServerMessage = (
-  raw,
+  raw: Loose,
   folder: string,
   account: string,
   normalizeSubject: (subject: string) => string,

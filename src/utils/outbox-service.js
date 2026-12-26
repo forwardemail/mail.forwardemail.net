@@ -218,18 +218,22 @@ function calculateBackoff(retryCount) {
 /**
  * Queue an email for sending
  * @param {Object} emailData - Email payload (from, to, cc, bcc, subject, html/text, attachments)
- * @param {Object} options - Queue options
- * @param {boolean} options.skipProcess - Skip immediate processing
- * @param {number} options.sendAt - Timestamp for scheduled send (optional)
- * @param {number} options.holdUntil - Undo-send: keep the row until this time, then send it as a normal message (no future Date header)
- * @param {boolean} options.undoHold - This row is an undo-send hold
- * @param {string} options.id - Stable id, so the pending-send queue and this row match
- * @param {string} options.account - Account that owns the row (default: the active one)
- * @param {string} options.serverId - Server ID for scheduled emails already submitted to server
- * @param {boolean} options.serverScheduled - The server already holds this email and will send it
- * @param {boolean} options.unconfirmed - An earlier attempt got no answer; the server may have it
- * @param {boolean} options.timedOut - That attempt ran out of time: keep it for the user to retry
- * @returns {Promise<Object>} The queued outbox record
+ * @param {Object} [options] - Queue options
+ * @param {boolean} [options.skipProcess] - Skip immediate processing
+ * @param {number} [options.sendAt] - Timestamp for scheduled send (optional)
+ * @param {number} [options.holdUntil] - Undo-send: keep the row until this time, then send it as a normal message (no future Date header)
+ * @param {boolean} [options.undoHold] - This row is an undo-send hold
+ * @param {string} [options.id] - Stable id, so the pending-send queue and this row match
+ * @param {string} [options.account] - Account that owns the row (default: the active one)
+ * @param {string} [options.serverId] - Server ID for scheduled emails already submitted to server
+ * @param {boolean} [options.serverScheduled] - The server already holds this email and will send it
+ * @param {boolean} [options.unconfirmed] - An earlier attempt got no answer; the server may have it
+ * @param {boolean} [options.timedOut] - That attempt ran out of time: keep it for the user to retry
+ * @param {string|null} [options.sendAs] - Address whose login sends it
+ * @param {string|null} [options.draftId] - Draft kept for this message
+ * @param {string|null} [options.serverDraftId] - Its copy on the server
+ * @param {string|null} [options.sourceMessageId] - Message the draft was opened from
+ * @returns {Promise<any>} The queued outbox record
  */
 export async function queueEmail(emailData, options = {}) {
   // Block sending in demo mode

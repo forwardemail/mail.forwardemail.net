@@ -13,7 +13,6 @@ import { createSystemNotifier } from './notifications';
 import { getPageMarkup, injectStyles } from './page';
 import { seal, unseal } from './storage';
 import { checkForTerminalUpdate, isStandaloneBinary } from './update';
-// @ts-expect-error -- a plain JS module without type declarations
 import { writeStash } from '../utils/db-recovery.js';
 
 export interface StartOptions {

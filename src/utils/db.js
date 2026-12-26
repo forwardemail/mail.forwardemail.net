@@ -351,7 +351,7 @@ async function freeSpaceForQuota() {
  *   important first. Drafts and the outbox are never evicted.
  * - transient (aborted transaction, locked vault, blocked upgrade): nothing.
  *
- * @param {Error} error - The database error
+ * @param {unknown} error - The database error
  * @returns {Promise<{recovered: boolean, method: string | null}>}
  */
 export async function handleDatabaseError(error) {

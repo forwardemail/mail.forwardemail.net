@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Elke PGP-sleutel en wachtwoordzin die op dit apparaat voor dit account is opgeslagen, wordt verwijderd, samen met de ontsleutelde kopieën van versleutelde berichten. Bewaar een kopie van elke sleutel die je nog nodig hebt. Je blijft aangemeld.",
         "removeKeys": "Sleutels verwijderen",
         "keyRemoved": "Versleutelingssleutel verwijderd.",
-        "removeConfirm": "De PGP-sleutel \"{name}\" en de bijbehorende wachtwoordzin worden van dit apparaat verwijderd, samen met de ontsleutelde kopieën van versleutelde berichten. Als je geen kopie van de sleutel hebt, kunnen berichten die ervoor versleuteld zijn nooit meer worden gelezen."
+        "removeConfirm": "De PGP-sleutel \"{name}\" en de bijbehorende wachtwoordzin worden van dit apparaat verwijderd, samen met de ontsleutelde kopieën van versleutelde berichten. Als je geen kopie van de sleutel hebt, kunnen berichten die ervoor versleuteld zijn nooit meer worden gelezen.",
+        "keyInAccount": "{name} · in account {owner}",
+        "useHereToo": "Ook hier gebruiken",
+        "keyAddedTo": "Sleutel toegevoegd aan {accounts}.",
+        "keyAlsoFor": "Sleutel opgeslagen. Deze is ook voor {accounts}.",
+        "useInOthers": "Gebruiken in mijn andere accounts",
+        "removeConfirmKept": "De PGP-sleutel \"{name}\" en de bijbehorende wachtwoordzin worden uit dit account verwijderd, samen met de ontsleutelde kopieën van de versleutelde berichten ervan. De sleutel blijft in {accounts}."
       },
       "markRead": {
         "immediately": "Direct",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Alle postvakken IN vernieuwen",
         "closeAndShow": "Alle postvakken IN sluiten en {account} tonen",
         "refreshFailed": "Kon {accounts} niet vernieuwen. De e-mail die op dit apparaat is opgeslagen wordt getoond.",
+        "searchFailed": "Zoeken op de server voor {accounts} is mislukt. Resultaten uit de e-mail op dit apparaat worden getoond.",
         "noAccounts": "Er is geen account opgenomen in Alle postvakken IN.",
         "chooseAccounts": "Accounts kiezen",
         "loading": "Laden…",
@@ -3673,7 +3680,10 @@
         "needKey": "Je moet een privé-PGP-sleutel toevoegen om dit bericht te ontsleutelen.",
         "goToSettingsQuestion": "Naar Instellingen > Privacy en beveiliging gaan om nu een sleutel toe te voegen?",
         "notNow": "Niet nu",
-        "goToSettings": "Naar instellingen"
+        "goToSettings": "Naar instellingen",
+        "reuseTitle": "Een sleutel gebruiken die je al hebt?",
+        "reuseQuestion": "Je hebt de sleutel voor dit bericht in {owner}. Ook gebruiken voor {account}?",
+        "useKey": "Sleutel gebruiken"
       },
       "pgpKeygen": {
         "needsEmail": "Een sleutel heeft het e-mailadres nodig waartoe hij behoort.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "Geen herinnering",
           "min10": "10 minuten ervoor",
+          "min15": "15 minuten ervoor",
           "min30": "30 minuten ervoor",
           "hour1": "1 uur ervoor",
           "day1": "1 dag ervoor",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Niet gelabeld: {count} in accounts zonder het label ‘{label}’."
+    },
+    "accountLook": {
+      "color": "Kleur",
+      "colorNumber": "Kleur {n}",
+      "custom": "Eigen kleur",
+      "colorOf": "Kleur van {email}",
+      "similar": "Lijkt op die van {email}. Kies een andere om ze in één oogopslag te onderscheiden."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Overslaan",
     "next": "Volgende",
     "done": "Gereed",
+    "extrasTitle": "Optionele extra's",
+    "extrasText": "Sla beide over of kies wat je wilt. Je stelt het hierna in bij Instellingen.",
+    "aiHelp": "Uit totdat je hem inschakelt. Gebruikt een model op je computer of een aanbieder die je kiest.",
+    "pgpHelp": "Maak een sleutel of voeg er een toe om versleutelde e-mail te lezen en te ondertekenen.",
+    "nextAi": "Volgende stap: stel de AI-assistent in.",
+    "setUp": "Instellen",
     "stops": {
       "compose": {
         "title": "Schrijf een bericht",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Openen en verwerken",
         "text": "Tik op een bericht om het te lezen. Veeg erover om er iets mee te doen zonder het te openen."
+      },
+      "ai": {
+        "title": "AI-assistent",
+        "text": "Optioneel, en uit totdat je hem inschakelt bij Instellingen. Hij kan antwoorden opstellen, een gesprek samenvatten en vragen over je e-mail beantwoorden, met een model op je computer of een aanbieder die je kiest."
       }
     }
   }

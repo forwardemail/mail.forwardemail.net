@@ -158,6 +158,8 @@ const ACCOUNT_LOCAL_KEY_PREFIXES = [
   'signature_enabled_',
   'profile_name_',
   'profile_image_',
+  // Its avatar's colour (stores/accountLook.ts)
+  'account_color_',
   'archive_folder_',
   'sent_folder_',
   'drafts_folder_',
@@ -979,6 +981,38 @@ export const Accounts = {
       return true;
     } catch (error) {
       console.error('Failed to add account:', error);
+      return false;
+    }
+  },
+
+  /**
+   * Keep the accounts in another order. Any not named stay after the others.
+   * @param {string[]} emails
+   * @returns {boolean} False when the list cannot be read or written now
+   */
+  reorder(emails) {
+    const place = new Map(emails.map((email, index) => [normalizeEmail(email), index]));
+    const at = (account) => place.get(normalizeEmail(account.email)) ?? place.size;
+    try {
+      for (const [available, name, key] of [
+        [hasLocalStorage, 'localStorage', ACCOUNTS_KEY],
+        [hasSessionStorage, 'sessionStorage', SESSION_ACCOUNTS_KEY],
+      ]) {
+        if (!available) continue;
+        const storage = name === 'localStorage' ? localStorage : sessionStorage;
+        const accounts = readAccountsList(storage, key);
+        if (accounts === null) return false;
+        if (accounts.length > 1) {
+          writeAccountsList(
+            storage,
+            key,
+            [...accounts].sort((a, b) => at(a) - at(b)),
+          );
+        }
+      }
+      return true;
+    } catch (error) {
+      console.error('Failed to reorder accounts:', error);
       return false;
     }
   },

@@ -509,8 +509,31 @@ html[data-layout-preview] .fe-account-rail {
   width: 64px;
 }
 
+/* Its padding is the room the ring and the badges need at the ends. */
+html[data-layout-preview] .fe-account-rail-list {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  margin: -6px 0;
+  padding: 6px 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+html[data-layout-preview] .fe-account-rail-list::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-layout-preview] .fe-account-rail > :not(.fe-account-rail-list) {
+  flex: none;
+}
+
 html[data-layout-preview] .fe-account-rail-item {
   position: relative;
+  flex: none;
   display: flex;
   justify-content: center;
   width: 64px;
@@ -563,6 +586,30 @@ html[data-layout-preview] .fe-account-avatar[aria-current='true'] {
 html[data-layout-preview] .fe-account-avatar:focus-visible {
   outline: 2px solid var(--action-primary-bg);
   outline-offset: 3px;
+}
+
+/* Dragged to another place: a line where it goes. */
+html[data-layout-preview] .fe-account-rail-item.fe-account-dragging {
+  opacity: 0.4;
+}
+
+html[data-layout-preview] .fe-account-rail-item[data-drop]::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--action-primary-bg);
+  pointer-events: none;
+}
+
+html[data-layout-preview] .fe-account-rail-item[data-drop='before']::after {
+  top: -7px;
+}
+
+html[data-layout-preview] .fe-account-rail-item[data-drop='after']::after {
+  bottom: -7px;
 }
 
 /* All inboxes, above the accounts: an icon where they have initials. */

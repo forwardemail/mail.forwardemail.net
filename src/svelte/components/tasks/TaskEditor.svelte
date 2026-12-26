@@ -45,6 +45,7 @@
   const REMINDERS = $derived([
     { value: 0, label: $t('ui.tasksPage.editor.reminders.none') },
     { value: 10, label: $t('ui.tasksPage.editor.reminders.min10') },
+    { value: 15, label: $t('ui.tasksPage.editor.reminders.min15') },
     { value: 30, label: $t('ui.tasksPage.editor.reminders.min30') },
     { value: 60, label: $t('ui.tasksPage.editor.reminders.hour1') },
     { value: 1440, label: $t('ui.tasksPage.editor.reminders.day1') },

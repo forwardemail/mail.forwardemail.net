@@ -15,6 +15,7 @@ import {
   sortOrder,
 } from './viewStore';
 import type { Message, Attachment } from '../types';
+import type { Loose } from '../types/loose';
 
 // Use deferredWritable so that any .set() call that shrinks the array
 // (i.e. removes messages from the list) is automatically routed through
@@ -29,6 +30,9 @@ export const messages = deferredWritable<Message[]>([]);
  * row names its account. The folder's list stays as it is underneath.
  */
 export const listOverride: Writable<Message[] | null> = writable(null);
+
+/** The accounts of those rows, which a search then covers (null otherwise). */
+export const listAccounts: Writable<string[] | null> = writable(null);
 
 /**
  * Optimistically flag a message as replied-to in the in-memory list so the
@@ -82,6 +86,8 @@ export const selectedMessage: Writable<Message | null> = writable(null);
 export const searchResults: Writable<Message[]> = writable([]);
 export const searchActive: Writable<boolean> = writable(false);
 export const searching: Writable<boolean> = writable(false);
+/** All inboxes: the accounts whose server did not answer the search shown. */
+export const searchFailedAccounts: Writable<string[]> = writable([]);
 export const loading: Writable<boolean> = writable(true);
 export const page: Writable<number> = writable(1);
 export const hasNextPage: Writable<boolean> = writable(false);
@@ -157,7 +163,7 @@ export const filteredMessages: Readable<Message[]> = derived(
           m.snippet?.toLowerCase().includes(q),
       );
     }
-    const sorted = sortMessages(list, $sortOrder) as Message[];
+    const sorted = sortMessages(list as Loose, $sortOrder) as Message[];
 
     if (shallowArrayEqual(sorted, lastFilteredMessages)) {
       return lastFilteredMessages;

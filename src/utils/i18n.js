@@ -36,7 +36,10 @@ export const AVAILABLE_LOCALES = [
   'zh',
 ];
 
-/** Each language in its own name, as the language picker lists it. */
+/**
+ * Each language in its own name, as the language picker lists it.
+ * @type {Record<string, string>}
+ */
 export const LOCALE_NAMES = {
   ar: 'العربية',
   cs: 'Čeština',

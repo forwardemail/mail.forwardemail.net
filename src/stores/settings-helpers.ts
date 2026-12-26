@@ -161,7 +161,7 @@ export function mapLabelSettingsToArray(
       color: value.color,
       hidden: Boolean(value.hidden),
       source: value.source || 'custom',
-    })),
+    })) as unknown as Label[],
   );
 }
 
@@ -176,7 +176,7 @@ export function labelsArrayToMap(labels: Label[] = []): Record<string, LabelSett
       name: label.name || label.keyword,
       color: label.color,
       hidden: Boolean(label.hidden),
-      source: label.source || 'custom',
+      source: (label as { source?: string }).source || 'custom',
     };
   });
   return map;

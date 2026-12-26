@@ -584,7 +584,7 @@ async function tableUpdate(table: string, key: unknown, changes: unknown): Promi
     await tableObj.put(await sealRecord(table, merged));
     return 1;
   }
-  return tableObj.update(key, changes);
+  return tableObj.update(key, changes as Record<string, unknown>);
 }
 
 async function tableClear(table: string): Promise<void> {
@@ -639,7 +639,9 @@ async function queryEquals(
   options: QueryOptions = {},
 ): Promise<unknown[]> {
   await ensureReady();
-  let query = (db as unknown as Record<string, Table>)[table].where(index).equals(value);
+  let query = (db as unknown as Record<string, Table>)[table]
+    .where(index)
+    .equals(value as IndexableType);
 
   if (options.reverse) {
     query = query.reverse();
@@ -663,19 +665,25 @@ async function queryEqualsFirst(table: string, index: string, value: unknown): P
   await ensureReady();
   const record = await (db as unknown as Record<string, Table>)[table]
     .where(index)
-    .equals(value)
+    .equals(value as IndexableType)
     .first();
   return openRecord(table, record);
 }
 
 async function queryEqualsCount(table: string, index: string, value: unknown): Promise<number> {
   await ensureReady();
-  return (db as unknown as Record<string, Table>)[table].where(index).equals(value).count();
+  return (db as unknown as Record<string, Table>)[table]
+    .where(index)
+    .equals(value as IndexableType)
+    .count();
 }
 
 async function queryEqualsDelete(table: string, index: string, value: unknown): Promise<number> {
   await ensureReady();
-  return (db as unknown as Record<string, Table>)[table].where(index).equals(value).delete();
+  return (db as unknown as Record<string, Table>)[table]
+    .where(index)
+    .equals(value as IndexableType)
+    .delete();
 }
 
 async function queryEqualsModify(
@@ -702,7 +710,10 @@ async function queryEqualsModify(
     await tableObj.bulkPut(resealed);
     return stored.length;
   }
-  return tableObj.where(index).equals(value).modify(changes);
+  return tableObj
+    .where(index)
+    .equals(value as IndexableType)
+    .modify(changes as Record<string, unknown>);
 }
 
 async function queryBetween(

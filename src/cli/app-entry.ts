@@ -4,11 +4,8 @@
  */
 import '../main';
 import { getAttachedPendingSendQueue } from '../utils/pending-send';
-// @ts-expect-error -- a plain JS module without type declarations
 import { db } from '../utils/db';
-// @ts-expect-error -- a plain JS module without type declarations
 import { keyboardShortcuts } from '../utils/keyboard-shortcuts.js';
-// @ts-expect-error -- a plain JS module without type declarations
 import { i18n } from '../utils/i18n';
 
 // A terminal passes Ctrl to the app and keeps Cmd for itself, so shortcuts

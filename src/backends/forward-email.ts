@@ -33,6 +33,9 @@ const folderPath = (id: MessageId): string => `/v1/folders/${encodeURIComponent(
 // A large mailbox can take this long to list its folders.
 const FOLDER_LIST_TIMEOUT_MS = 120_000;
 
+// The longest a change to a message waits for the one before it.
+const CHANGE_WAIT_MS = 60_000;
+
 /**
  * The PUT body for a flag change. With the whole list the server gets both
  * the list and what changed. Without it only what changed is sent, so a
@@ -91,12 +94,39 @@ export class ForwardEmailBackend implements MailBackend {
     });
   }
 
+  // The last flag or label change of each message, while it is on its way.
+  private readonly changes = new Map<MessageId, Promise<unknown>>();
+
+  /**
+   * Flag and label changes of one message are sent one after another. Two at
+   * once (read and at once unread again) could reach the server in the other
+   * order, which then kept the state from before the last one.
+   */
+  private async changeInOrder(id: MessageId, body: object): Promise<void> {
+    this.requireAuth();
+    const send = () => this.updateMessage(id, body);
+    const before = this.changes.get(id);
+    // (one whose answer never ends does not hold back the next for good)
+    const change = before
+      ? Promise.race([
+          before.catch(() => {}),
+          new Promise((resolve) => setTimeout(resolve, CHANGE_WAIT_MS)),
+        ]).then(send)
+      : send();
+    this.changes.set(id, change);
+    try {
+      await change;
+    } finally {
+      if (this.changes.get(id) === change) this.changes.delete(id);
+    }
+  }
+
   changeFlags(id: MessageId, change: FlagChange): Promise<void> {
-    return this.updateMessage(id, flagChangeRequestBody(change));
+    return this.changeInOrder(id, flagChangeRequestBody(change));
   }
 
   changeLabels(id: MessageId, change: LabelChange): Promise<void> {
-    return this.updateMessage(id, labelChangeBody(change.labels, change.previous ?? undefined));
+    return this.changeInOrder(id, labelChangeBody(change.labels, change.previous ?? undefined));
   }
 
   async moveMessage(id: MessageId, destFolder: string): Promise<IdRemap> {

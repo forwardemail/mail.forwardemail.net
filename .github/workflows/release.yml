@@ -162,14 +162,12 @@ jobs:
     # No `secrets: inherit`: the E2E workflow references no secrets, so it
     # must not receive the signing and deployment set.
 
-  # ── 1c. CI gate (lint + format + unit + build) ─────────────────────────
+  # ── 1c. CI gate (lint + format + types + unit + build) ─────────────────────────
   # A release is triggered by a tag push, which does NOT re-run ci.yml's
   # lint/format/unit checks on the tagged commit (ci.yml skips
   # `chore(release):` commits to avoid duplicate runs). e2e-webview covers
   # the frontend e2e but not these, so without this job a tag could ship code
   # that fails lint or unit tests. Re-run them here and gate the builds on it.
-  # (svelte-check is intentionally omitted — it has a large pre-existing error
-  # backlog tracked separately; see ci.yml.)
   ci-gate:
     needs: create-release
     runs-on: ubuntu-latest
@@ -198,6 +196,8 @@ jobs:
         run: git diff --exit-code -- README.md
       - name: Format
         run: pnpm format
+      - name: Svelte check
+        run: pnpm check
       - name: Unit tests
         # test:unit, not test: the `test` script runs lint:fix and format:fix
         # first, which mutate the checkout. A gate must only check.

@@ -20,7 +20,7 @@ const MAX_MARKS = 50;
 
 // The search's own folding (FlexSearch: NFKD, combining marks dropped) and
 // lower case, so "resume" marks "Résumé".
-const fold = (text: string): string =>
+export const fold = (text: string): string =>
   text
     .normalize('NFKD')
     .toLowerCase()
@@ -64,7 +64,7 @@ export function highlightTerms(query: string | null | undefined): HighlightTerms
     } else if (clause.type === 'field') {
       if (clause.field === 'subject') addTerm(fields.subject, clause.value);
       else if (clause.field === 'from') addTerm(fields.from, clause.value);
-      else if (['to', 'cc', 'bcc'].includes(clause.field)) addTerm(fields.to, clause.value);
+      else if (['to', 'cc', 'bcc'].includes(clause.field!)) addTerm(fields.to, clause.value);
     }
   }
   if (!text.length && !fields.subject.length && !fields.from.length && !fields.to.length) {

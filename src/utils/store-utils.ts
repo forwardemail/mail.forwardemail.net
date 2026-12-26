@@ -21,7 +21,7 @@ export function debouncedDerived<S extends Readable<unknown>[], T>(
 ): Readable<T>;
 export function debouncedDerived<T>(
   stores: Readable<unknown> | Readable<unknown>[],
-  fn: (value: unknown) => T,
+  fn: (value: never) => T,
   initialValue: T,
   delay: number = 16,
 ): Readable<T> {
@@ -34,7 +34,7 @@ export function debouncedDerived<T>(
       // Run immediately on first invocation
       if (firstRun) {
         firstRun = false;
-        const result = fn($values);
+        const result = fn($values as never);
         set(result);
         return;
       }
@@ -43,7 +43,7 @@ export function debouncedDerived<T>(
       if (timer) clearTimeout(timer);
 
       timer = setTimeout(() => {
-        const result = fn($values);
+        const result = fn($values as never);
         set(result);
       }, delay);
 
@@ -131,7 +131,7 @@ export function idleDerived<S extends Readable<unknown>[], T>(
 ): Readable<T>;
 export function idleDerived<T>(
   stores: Readable<unknown> | Readable<unknown>[],
-  fn: (value: unknown) => T,
+  fn: (value: never) => T,
   initialValue: T,
   timeout: number = 100,
 ): Readable<T> {
@@ -152,7 +152,7 @@ export function idleDerived<T>(
       if (hasIdleCallback) {
         handle = requestIdleCallback(
           () => {
-            const result = fn($values);
+            const result = fn($values as never);
             set(result);
           },
           { timeout },
@@ -160,7 +160,7 @@ export function idleDerived<T>(
       } else {
         // Fallback to setTimeout if requestIdleCallback not available
         handle = setTimeout(() => {
-          const result = fn($values);
+          const result = fn($values as never);
           set(result);
         }, 16);
       }

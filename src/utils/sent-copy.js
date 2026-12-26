@@ -45,6 +45,13 @@ export const buildSentCopyPayload = (
   };
 };
 
+/**
+ * @param {any} emailPayload
+ * @param {string|null} [account]
+ * @param {any[]|null} [folderList]
+ * @param {string|null} [sentFolderOverride]
+ * @param {any} [requestOptions]
+ */
 export const saveSentCopy = async (
   emailPayload,
   account = null,

@@ -271,7 +271,9 @@
     }
 
     try {
-      stream = await navigator.mediaDevices.getUserMedia(QR_CAMERA_CONSTRAINTS);
+      stream = await navigator.mediaDevices.getUserMedia(
+        QR_CAMERA_CONSTRAINTS as MediaStreamConstraints,
+      );
     } catch (cause) {
       const name = (cause as Error)?.name;
       fail(

@@ -24,7 +24,7 @@ import { i18n } from './i18n';
 import { decodeMimeHeader } from './mime-utils.js';
 
 /** What a Blob is made of. */
-type Part = Blob | ArrayBuffer | ArrayBufferView | string;
+type Part = Blob | ArrayBuffer | ArrayBufferView<ArrayBuffer> | string;
 
 export interface ArchivedMessage {
   /** The message as sent, lines ending in CRLF. */

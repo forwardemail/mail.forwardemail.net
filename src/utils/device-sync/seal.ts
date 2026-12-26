@@ -57,7 +57,7 @@ const getCrypto = (): Crypto => {
   return value;
 };
 
-export const concatBytes = (parts: Uint8Array[]): Uint8Array => {
+export const concatBytes = (parts: Uint8Array[]): Uint8Array<ArrayBuffer> => {
   const total = parts.reduce((sum, part) => sum + part.length, 0);
   const out = new Uint8Array(total);
   let offset = 0;
@@ -68,7 +68,7 @@ export const concatBytes = (parts: Uint8Array[]): Uint8Array => {
   return out;
 };
 
-export const randomBytes = (length: number): Uint8Array => {
+export const randomBytes = (length: number): Uint8Array<ArrayBuffer> => {
   const out = new Uint8Array(length);
   getCrypto().getRandomValues(out);
   return out;
@@ -112,10 +112,13 @@ const importKey = (key: Uint8Array): Promise<CryptoKey> => {
       deviceSyncText('sealKeySize', 'Seal key must be {bytes} bytes', { bytes: SEAL_KEY_BYTES }),
     );
   }
-  return getCrypto().subtle.importKey('raw', key, { name: 'AES-GCM' }, false, [
-    'encrypt',
-    'decrypt',
-  ]);
+  return getCrypto().subtle.importKey(
+    'raw',
+    key as Uint8Array<ArrayBuffer>,
+    { name: 'AES-GCM' },
+    false,
+    ['encrypt', 'decrypt'],
+  );
 };
 
 /**
@@ -123,7 +126,7 @@ const importKey = (key: Uint8Array): Promise<CryptoKey> => {
  * Compression is skipped when it does not actually help, which is the common
  * case for a settings-only bundle small enough to fit one frame anyway.
  */
-async function packPlaintext(bundle: DeviceSyncBundle): Promise<Uint8Array> {
+async function packPlaintext(bundle: DeviceSyncBundle): Promise<Uint8Array<ArrayBuffer>> {
   const json = new TextEncoder().encode(JSON.stringify(bundle));
 
   if (hasCompressionStream()) {
@@ -252,8 +255,8 @@ export async function openSealedBundle(
   }
 
   const cryptoKey = await importKey(key);
-  const iv = sealed.subarray(0, IV_BYTES);
-  const ciphertext = sealed.subarray(IV_BYTES);
+  const iv = sealed.subarray(0, IV_BYTES) as Uint8Array<ArrayBuffer>;
+  const ciphertext = sealed.subarray(IV_BYTES) as Uint8Array<ArrayBuffer>;
 
   let plaintext: Uint8Array;
   try {

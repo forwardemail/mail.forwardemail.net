@@ -995,13 +995,13 @@ export async function createLabel(label: LabelCreateInput): Promise<LabelResult>
       };
     }
 
-    const newLabel: Label = {
+    const newLabel = {
       keyword: keywordCheck.value,
-      name: name || nameCheck.value,
+      name: name || nameCheck.value!,
       color: label.color,
       hidden: label.hidden || false,
       source: label.source || 'custom',
-    };
+    } as unknown as Label;
 
     const updatedLabels = [...previousLabels, newLabel];
 

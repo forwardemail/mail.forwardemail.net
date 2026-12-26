@@ -21,10 +21,12 @@ import './styles/main.css';
 import './styles/native-feel.css';
 import './styles/layout-preview.css';
 
-import { mount } from 'svelte';
+import { mount, type Component } from 'svelte';
 import Compose from './svelte/Compose.svelte';
 import { createToastHost } from './svelte/toastsHost';
 import { getEffectiveSettingValue } from './stores/settingsStore';
+import type { Loose } from './types/loose';
+import type { ToastHost } from './types/toast';
 import { installPasteNormalizer } from './utils/paste-normalizer';
 import { installNativeFeel } from './utils/native-feel';
 import { bindExternalLinkInterceptor } from './utils/external-links.js';
@@ -120,7 +122,9 @@ document.documentElement.toggleAttribute(
 
 // Toast host
 const toastsRoot = document.getElementById('toasts-root');
-const toasts = toastsRoot ? createToastHost(toastsRoot) : { show: () => {}, dismiss: () => {} };
+const toasts: ToastHost = toastsRoot
+  ? createToastHost(toastsRoot)
+  : { show: () => {}, dismiss: () => {} };
 
 // Compose API reference
 let composeApi: Record<string, unknown> = {};
@@ -128,7 +132,7 @@ let composeApi: Record<string, unknown> = {};
 // Mount Compose component
 const composeRoot = document.getElementById('compose-root');
 if (composeRoot) {
-  mount(Compose, {
+  mount(Compose as Component<Loose>, {
     target: composeRoot,
     props: {
       nativeWindow: true,

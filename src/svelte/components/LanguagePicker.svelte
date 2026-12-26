@@ -32,7 +32,7 @@
 
   // Read again when any setting is saved: the choice can also change in
   // Settings while the rail's menu is on screen.
-  const choice = $derived(($localSettingsVersion, i18n.getLanguage()));
+  const choice = $derived(($localSettingsVersion as unknown, i18n.getLanguage()));
 
   const choose = async (value: string) => {
     await setSettingValue('language', value);

@@ -70,15 +70,3 @@ export function accountInitials(email: string, profileName = ''): string {
       : letters.slice(0, 2).join('');
   return initials.toUpperCase() || '?';
 }
-
-// Saturated enough for white initials to pass 4.5:1 on each.
-const ACCOUNT_COLORS = ['#2563eb', '#0f766e', '#7c3aed', '#b45309', '#be185d', '#0369a1'];
-
-/** A colour that stays with an address across sessions and devices. */
-export function accountColor(email: string): string {
-  let hash = 0;
-  for (const char of (email || '').toLowerCase()) {
-    hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
-  }
-  return ACCOUNT_COLORS[hash % ACCOUNT_COLORS.length];
-}

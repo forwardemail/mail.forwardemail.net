@@ -204,10 +204,9 @@ have always resolved at Tailwind's default 768px rather than the intended 820px.
 Wiring it up would shift layout between 768px and 820px, so it needs its own
 change. Deleting the file is the safer option.
 
-### `svelte-check` baseline: open
+### `svelte-check` baseline: done
 
-Around 2058 pre-existing errors, so it cannot gate this work. Verification is
-vitest, eslint, prettier, a production build, and screenshot comparison.
+`pnpm check` reports no errors, and CI and the release gate run it.
 
 ---
 

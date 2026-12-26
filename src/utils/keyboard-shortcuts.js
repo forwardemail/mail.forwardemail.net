@@ -468,8 +468,9 @@ class KeyboardShortcutManager {
 
     this.sequenceListener = (event) => {
       // hotkeys-js goes by the key's place on a US keyboard. Where a symbol is
-      // on another key ("?" on a German one) the character decides.
-      if (SHIFTED_SYMBOL_TO_BASE[event.key] && !this.captureInProgress) {
+      // on another key ("?" on a German one) the character decides. (A French
+      // keyboard types & é " ( without Shift on its digit keys: those are digits.)
+      if (event.shiftKey && SHIFTED_SYMBOL_TO_BASE[event.key] && !this.captureInProgress) {
         this.boundHandlers.get(this.comboFromEvent(event))?.(event);
         if (handledPresses.has(event)) return;
       }

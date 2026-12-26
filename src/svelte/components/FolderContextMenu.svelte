@@ -5,7 +5,7 @@
   import CheckCheck from '@lucide/svelte/icons/check-check';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Eraser from '@lucide/svelte/icons/eraser';
-  import type { Folder } from '$types';
+  import type { Folder } from '../../types';
   import { t } from '../../utils/i18n';
 
   interface MenuState {

@@ -8,7 +8,7 @@ import {
 import { decodeMimeHeader } from './mime-utils.js';
 import { isHiddenLabel } from './label-filters';
 import { decodeLabelBuffer } from '../workers/sync-pure';
-import type { Message, MessageBody } from '$types';
+import type { Message, MessageBody } from '../types';
 
 type RawMessage = Record<string, unknown> & {
   nodemailer?: {
@@ -112,7 +112,8 @@ function deriveFromFallback(raw: RawMessage): string {
   }
 
   const envFrom =
-    raw.nodemailer?.envelope?.from || (raw.envelope as { from?: string } | undefined)?.from;
+    (raw.nodemailer as { envelope?: { from?: string } } | undefined)?.envelope?.from ||
+    (raw.envelope as { from?: string } | undefined)?.from;
   if (typeof envFrom === 'string' && envFrom.trim()) return envFrom.trim();
 
   const messageId =
@@ -361,7 +362,7 @@ export function normalizeMessageForCache(
   const replyToField = extractRecipientsField(raw, 'replyTo');
 
   return {
-    id: apiId || (uid != null ? String(uid) : null) || headerMessageId,
+    id: (apiId || (uid != null ? String(uid) : null) || headerMessageId) as string,
     account,
     folder:
       (raw.folder_path as string) || (raw.folder as string) || (raw.path as string) || folder || '',

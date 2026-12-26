@@ -12,14 +12,21 @@ import {
 } from '../utils/sanitize.js';
 import { isTrustedImageSender } from '../utils/remote-image-trust';
 import { formatFriendlyDate } from '../utils/date.ts';
-import { createPerfTracer } from '../utils/perf-logger.ts';
+import { createPerfTracer, type PerfTracer } from '../utils/perf-logger.ts';
 import { createPgpModal } from '../utils/pgp-key-prompt.ts';
+import {
+  copyPgpKey,
+  otherAccountsPgpKeys,
+  readPgpPassphrases,
+  type AccountPgpKey,
+} from '../utils/pgp-local';
 import { navigateInApp } from '../utils/app-navigate';
 import { abortIfNeeded, getMessageApiId } from '../utils/sync-helpers.ts';
 import {
   sendSyncRequest,
   refreshSyncWorkerPgpKeys,
   requestPgpDecryption,
+  describePgpKeys,
   unlockPgpKey,
   requestParsing,
 } from '../utils/sync-worker-client.js';
@@ -49,7 +56,8 @@ import {
   slimBodyMeta,
   slimCachedAttachments,
 } from '../workers/sync-pure';
-import type { Message, Attachment, PerfTracer, PgpKey, PgpSignatureCheck } from '../types';
+import type { Loose } from '../types/loose';
+import type { Message, Attachment, PgpKey, PgpSignatureCheck } from '../types';
 import { messages } from './messageStore';
 import { writable } from 'svelte/store';
 import { warn } from '../utils/logger.ts';
@@ -148,6 +156,20 @@ interface DecryptResult {
   signature?: PgpSignatureCheck | null;
 }
 
+type UnlockOptions = Parameters<typeof unlockPgpKey>[0];
+
+interface UnlockResult {
+  success?: boolean;
+  alreadyUnlocked?: boolean;
+  needsPassphrase?: boolean;
+  retryable?: boolean;
+  error?: string;
+}
+
+// Fields some lists and caches put on a row beside the declared ones
+type AttachmentRow = Attachment & { name?: string; href?: string };
+type MessageRow = Message & { folder_path?: string };
+
 interface PassphraseModalOptions {
   title?: string;
   description?: string;
@@ -228,7 +250,7 @@ function triggerDownloadBytes(bytes: Uint8Array, filename: string, _contentType:
     return;
   }
   try {
-    const blob = new Blob([bytes as ArrayBufferView], {
+    const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], {
       type: _contentType || 'application/octet-stream',
     });
     const url = URL.createObjectURL(blob);
@@ -725,7 +747,7 @@ export const forgetPgpPlaintext = async (account: string): Promise<Message[]> =>
     try {
       messages.update((list) =>
         (list || []).map((m) => {
-          const changes = restored.get(String(getMessageApiId(m)));
+          const changes = restored.get(String(getMessageApiId(m as Loose)));
           return changes ? { ...m, ...changes } : m;
         }),
       );
@@ -788,7 +810,7 @@ async function persistDecryptedEnvelope(
   // took what they decrypted with them, so this must not write it back
   keysVersion?: number,
 ): Promise<void> {
-  const messageId = getMessageApiId(message);
+  const messageId = getMessageApiId(message as Loose);
   if (!messageId) return;
   if (keysVersion !== undefined && keysVersion !== getPgpKeysVersion()) return;
 
@@ -847,7 +869,9 @@ async function persistDecryptedEnvelope(
 
   try {
     messages.update((list) =>
-      (list || []).map((m) => (getMessageApiId(m) === messageId ? { ...m, ...changes } : m)),
+      (list || []).map((m) =>
+        getMessageApiId(m as Loose) === messageId ? { ...m, ...changes } : m,
+      ),
     );
   } catch {
     // Store update is best-effort; the persisted record wins on next load.
@@ -890,7 +914,7 @@ async function handleCachedPgpRaw(
   // already decrypted. Not from the cache path itself, which read this row a
   // moment ago: a second read only cloned a multi-megabyte ciphertext across
   // from the db worker again.
-  const messageId = getMessageApiId(message);
+  const messageId = getMessageApiId(message as Loose);
   if (messageId && stage !== 'cache') {
     try {
       const freshCache = (await db.messageBodies
@@ -1009,11 +1033,11 @@ export const mailService = {
   },
 
   formatDate(value: unknown): string {
-    return formatFriendlyDate(value);
+    return formatFriendlyDate(value as Parameters<typeof formatFriendlyDate>[0]);
   },
 
   async loadMessageDetail(
-    message: Message | null,
+    message: MessageRow | null,
     callbacks: MessageDetailCallbacks = {},
   ): Promise<void> {
     const {
@@ -1036,7 +1060,7 @@ export const mailService = {
 
     const account = accountOfMessage(message);
     const folder = message.folder_path || message.folder;
-    const messageId = getMessageApiId(message);
+    const messageId = getMessageApiId(message as Loose);
     if (!messageId) {
       onError?.(new Error('Invalid message ID'));
       return;
@@ -1591,10 +1615,10 @@ export const mailService = {
           result?.raw && typeof result.raw === 'string' && !isPgp
             ? (result.raw as string)
             : (rawBody as string);
-        const parseResult = await requestParsing({
+        const parseResult = (await requestParsing({
           raw: rawMime,
           existingAttachments: attachments,
-        });
+        })) as DecryptResult;
         const parsed = parseResult.success ? parseResult : null;
         if (shouldMeasure) {
           tracer.stage('parse_end', {
@@ -1737,7 +1761,7 @@ export const mailService = {
     signal?: AbortSignal;
   }): Promise<void> {
     const account = accountOfMessage(message);
-    const messageId = getMessageApiId(message);
+    const messageId = getMessageApiId(message as Loose);
     if (!messageId) return;
     try {
       abortIfNeeded(signal);
@@ -1842,7 +1866,7 @@ export const mailService = {
     }
   },
 
-  async downloadAttachment(attachment: Attachment, message: Message): Promise<void> {
+  async downloadAttachment(attachment: AttachmentRow, message: MessageRow): Promise<void> {
     if (!attachment) return;
 
     const filename = attachment.filename || attachment.name || 'attachment';
@@ -1858,14 +1882,18 @@ export const mailService = {
     }
 
     const folder = message.folder_path || message.folder;
-    const messageId = getMessageApiId(message);
+    const messageId = getMessageApiId(message as Loose) as string;
     const account = accountOfMessage(message);
 
     // A message can carry two attachments with the same filename, so the blob
     // cache key also names the part: its part id or content id when it has
     // one, otherwise which of the same-named attachments it is.
     const knownPart = attachment.partId ?? attachment.contentId;
-    const blobKeyFor = (rank: number) => ({ filename, partId: knownPart ?? rank, account });
+    const blobKeyFor = (rank: number) => ({
+      filename,
+      partId: (knownPart ?? rank) as string,
+      account,
+    });
 
     let cachedHit: AttachmentMatch | null = null;
     try {
@@ -2090,7 +2118,7 @@ async function cacheMessageContent(
     textPart?: string;
   } = {},
 ): Promise<void> {
-  const messageId = getMessageApiId(message);
+  const messageId = getMessageApiId(message as Loose);
   if (!messageId || !renderedBody) return;
   // Decrypted plaintext goes to disk only while App Lock encrypts it there;
   // otherwise tryDecrypt's session cache holds it (pgp-plaintext-policy.ts).
@@ -2103,7 +2131,7 @@ async function cacheMessageContent(
     return;
   }
   const resolvedAccount = account || Local.get('email') || 'default';
-  let safeAttachments = (attachments || []).map((att) => ({
+  let safeAttachments = (attachments || []).map((att: AttachmentRow) => ({
     name: att.name,
     filename: att.filename,
     size: att.size,
@@ -2277,6 +2305,105 @@ async function showMissingKeyNotification(account?: string): Promise<void> {
 }
 
 /**
+ * Add a key saved in another account to `to` as well, which the user asked
+ * for: the copy, or null when it could not be made.
+ */
+export async function addPgpKeyFromAccount(
+  offered: AccountPgpKey,
+  to: string,
+): Promise<PgpKey | null> {
+  const key = copyPgpKey(offered, to);
+  if (!key) return null;
+  if (isActiveAccount(to)) refreshSyncWorkerPgpKeys();
+  clearPgpKeyCache();
+  await invalidatePgpCachedBodies(to);
+  return key;
+}
+
+// "Use key" / "Not now", for the key of another account that opens a message.
+// No answer within the time of the passphrase dialog leaves the message
+// locked, and the question may come again.
+function askToReuseKey(offered: AccountPgpKey, account: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const say = (key: string) =>
+      i18n.t(`ui.utils.pgpKeyPrompt.${key}`, { owner: offered.account, account });
+    const answer = (yes: boolean) => {
+      clearTimeout(timeoutId);
+      resolve(yes);
+    };
+    const close = createPgpModal({
+      title: say('reuseTitle'),
+      text: [say('reuseQuestion')],
+      confirmLabel: say('useKey'),
+      onConfirm: () => answer(true),
+      onClose: () => {
+        setDismissedPgpModal(true, `reuse_${account}`);
+        answer(false);
+      },
+    });
+    const timeoutId = setTimeout(() => {
+      close();
+      resolve(false);
+    }, PASSPHRASE_MODAL_TIMEOUT);
+  });
+}
+
+/**
+ * For a message that none of the keys of `account` is for (`known`): offers a
+ * key of another account on this device that opens it, and opens it once the
+ * user said yes and the key is copied. `asked` is true when there is such a
+ * key and the user does not want it here. Without asking, a sender could tell
+ * that two addresses are the same person's: by mail to one encrypted for the
+ * other, which would open.
+ */
+async function offerOtherAccountKey(
+  armored: string,
+  account: string,
+  known: PgpKey[],
+  options: DecryptOptions,
+): Promise<{ result?: DecryptResult; asked?: boolean }> {
+  const others = otherAccountsPgpKeys(account);
+  if (!others.length) return {};
+  const own = await getStoredKeys(account);
+  const described = await describePgpKeys(
+    [...own, ...others.map(({ key }) => key)].map((key) => key.value),
+    armored,
+  ).catch(() => null);
+  const opens = (described?.keys || []).map((key) => Boolean(key?.opens));
+  // (a hidden recipient may be this account's key, still locked)
+  if (own.length && described?.hiddenRecipients) return {};
+  const mine = own.find((_, i) => opens[i]);
+  if (mine) {
+    // Copied here a moment ago, for the message before this one
+    const added = !known.some((key) => key.value === mine.value);
+    return added ? { result: await decryptWithReusedKey(armored, mine, options) } : {};
+  }
+  const matching = others.filter((_, i) => opens[own.length + i]);
+  if (!matching.length) return {};
+  if (hasDismissedPgpModal(`reuse_${account}`)) return { asked: true };
+  // One whose passphrase is saved opens the message with no further question
+  const offered =
+    matching.find((other) => readPgpPassphrases(other.account)[other.key.name]) || matching[0];
+  if (!(await askToReuseKey(offered, account))) return { asked: true };
+  const key = copyPgpKey(offered, account);
+  return key ? { result: await decryptWithReusedKey(armored, key, options) } : { asked: true };
+}
+
+// One question at a time. Two copies of a message can load at once (the
+// reader and its thread): the second finds the answer of the first.
+let reuseQuestion: Promise<unknown> = Promise.resolve();
+const openWithOtherAccountKey = (
+  armored: string,
+  account: string,
+  known: PgpKey[],
+  options: DecryptOptions,
+) => {
+  const next = reuseQuestion.then(() => offerOtherAccountKey(armored, account, known, options));
+  reuseQuestion = next.catch(() => {});
+  return next;
+};
+
+/**
  * Asks for a YubiKey / smartcard PIN in the passphrase dialog, for when
  * gpg-agent's own pinentry cannot run (a terminal-only pinentry). The PIN is
  * passed to gpg for this one decryption and never stored.
@@ -2305,6 +2432,8 @@ function smartcardPinPrompt(allowPrompt: boolean): AskPin {
   };
 }
 
+type DecryptOptions = { allowPrompt?: boolean; messageId?: string; account?: string };
+
 // Cache to track which keys need passphrases (to avoid repeated checks)
 const keyNeedsPassphraseCache = new Map<string, boolean>();
 
@@ -2319,10 +2448,12 @@ async function tryDecrypt(
 ): Promise<DecryptResult> {
   if (!armored || typeof armored !== 'string') return decryptUncached(armored, options);
   const keysVersion = getPgpKeysVersion();
-  const cached = await getSessionDecrypt<DecryptResult>(armored, keysVersion);
+  // (by account: the same message may be in two, and only one have its key)
+  const cacheId = `${options.account || Local.get('email') || 'default'}\u0000${armored}`;
+  const cached = await getSessionDecrypt<DecryptResult>(cacheId, keysVersion);
   if (cached) return cached;
   const result = await decryptUncached(armored, options);
-  if (result.success) await setSessionDecrypt(armored, keysVersion, result);
+  if (result.success) await setSessionDecrypt(cacheId, keysVersion, result);
   return result;
 }
 
@@ -2391,16 +2522,21 @@ async function decryptUncached(
 
   const keys = await getStoredKeys(account);
   if (!keys.length) {
+    let viaGpg: DecryptResult | null = null;
     if (useSystemGpg) {
-      const viaGpg = await decryptWithSystemGpg(armored, {
+      viaGpg = await decryptWithSystemGpg(armored, {
         allowPrompt,
         askPin: smartcardPinPrompt(allowPrompt),
       });
       if (viaGpg.success) return viaGpg;
-      return { success: false, reason: viaGpg.reason, message: viaGpg.message };
     }
+    const offer = allowPrompt
+      ? await openWithOtherAccountKey(armored, account, keys, options)
+      : null;
+    if (offer?.result) return offer.result;
+    if (viaGpg) return { success: false, reason: viaGpg.reason, message: viaGpg.message };
     debugWarn('[PGP] No PGP keys configured in settings');
-    if (allowPrompt) {
+    if (allowPrompt && !offer?.asked) {
       await showMissingKeyNotification(options.account);
     }
     return { success: false };
@@ -2422,6 +2558,46 @@ async function decryptUncached(
     if (viaGpg.success) return viaGpg;
   }
 
+  const offer = allowPrompt ? await openWithOtherAccountKey(armored, account, keys, options) : null;
+  if (offer?.result) return offer.result;
+  // (asking for the passphrases of the account's own keys would not open it)
+  if (offer?.asked) return first;
+
+  return unlockAndDecrypt(armored, keys, options);
+}
+
+/**
+ * Open a message with a key just copied from another account. Everything else
+ * hears of the new key only then: the reader loads its message again, and
+ * would otherwise ask for the same passphrase a second time.
+ */
+async function decryptWithReusedKey(
+  armored: string,
+  key: PgpKey,
+  options: DecryptOptions,
+): Promise<DecryptResult> {
+  const account = options.account || Local.get('email') || 'default';
+  if (isActiveAccount(account)) refreshSyncWorkerPgpKeys();
+  try {
+    // Unlocked for the other account already: no passphrase needed
+    await unlockPgpKey({ keyName: key.name, keyValue: key.value, account } as UnlockOptions).catch(
+      () => {},
+    );
+    const opened = await decryptInWorker(armored, options);
+    return opened.success ? opened : await unlockAndDecrypt(armored, [key], options);
+  } finally {
+    clearPgpKeyCache();
+    void invalidatePgpCachedBodies(account);
+  }
+}
+
+async function unlockAndDecrypt(
+  armored: string,
+  keys: PgpKey[],
+  options: DecryptOptions,
+): Promise<DecryptResult> {
+  const allowPrompt = options.allowPrompt !== false;
+  const account = options.account || Local.get('email') || 'default';
   let lastUnlockError: string | undefined;
 
   for (const key of keys) {
@@ -2438,11 +2614,12 @@ async function decryptUncached(
     let needsPassphrase = keyNeedsPassphraseCache.get(cacheId);
     if (needsPassphrase === undefined) {
       try {
-        const checkResult = await unlockPgpKey({
+        const checkResult = (await unlockPgpKey({
           keyName: key.name,
           keyValue: key.value,
+          account,
           checkOnly: true,
-        });
+        } as UnlockOptions)) as UnlockResult;
 
         if (
           checkResult.success &&
@@ -2454,8 +2631,9 @@ async function decryptUncached(
           await unlockPgpKey({
             keyName: key.name,
             keyValue: key.value,
+            account,
             checkOnly: false,
-          });
+          } as UnlockOptions);
           continue;
         }
 
@@ -2485,8 +2663,9 @@ async function decryptUncached(
         await unlockPgpKey({
           keyName: key.name,
           keyValue: key.value,
+          account,
           checkOnly: false,
-        });
+        } as UnlockOptions);
       } catch {
         // Ignore and allow the final decrypt attempt to surface the worker error.
       }
@@ -2530,12 +2709,13 @@ async function decryptUncached(
       let unlockError = '';
 
       try {
-        const result = await unlockPgpKey({
+        const result = (await unlockPgpKey({
           keyName: key.name,
           passphrase,
           keyValue: key.value,
+          account,
           remember: false,
-        });
+        } as UnlockOptions)) as UnlockResult;
 
         if (result.success) {
           debugLog(`[PGP] [WORKER] Successfully unlocked key "${key.name}" in worker`);
@@ -2587,11 +2767,11 @@ async function decryptInWorker(
 ): Promise<DecryptResult> {
   try {
     debugLog('[PGP] [WORKER] Requesting decryption from worker...');
-    const result = await requestPgpDecryption({
+    const result = (await requestPgpDecryption({
       raw: armored,
-      messageId: options.messageId,
+      messageId: options.messageId as string,
       account: options.account || Local.get('email') || 'default',
-    });
+    })) as DecryptResult;
 
     if (result.success) {
       debugLog('[PGP] [WORKER] Successfully decrypted message in worker');

@@ -47,7 +47,7 @@ function groupByAccount(rows: Message[], order: string): Conversation[] {
     }
     all.push(...(grouper(list, order, noReplies, noReplyIndex) as Conversation[]));
   }
-  return byAccount.size > 1 ? (sortConversations(all, order) as Conversation[]) : all;
+  return byAccount.size > 1 ? (sortConversations(all as never[], order) as Conversation[]) : all;
 }
 
 export const filteredConversations: Readable<Conversation[]> = throttledDerived(

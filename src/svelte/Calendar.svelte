@@ -164,7 +164,8 @@
       if (acct !== lastAccount) {
         lastAccount = acct || '';
         resetCalendarState();
-        if (hasMounted && isActive) {
+        // (the Tasks page needs it too: task reminders are scheduled from here)
+        if (hasMounted && (isActive || window.location.pathname === '/tasks')) {
           load(true);
         }
       }
@@ -207,9 +208,9 @@
 
   const MOBILE_BREAKPOINT = 768;
   const getCalendarId = (cal: unknown) =>
-    (cal as Record<string, unknown>)?.id ||
-    (cal as Record<string, unknown>)?.calendar_id ||
-    (cal as Record<string, unknown>)?.uid ||
+    (cal as Record<string, string>)?.id ||
+    (cal as Record<string, string>)?.calendar_id ||
+    (cal as Record<string, string>)?.uid ||
     '';
   const isMobile = $derived(viewportWidth <= MOBILE_BREAKPOINT);
   // The left sidebar (new event, month grid, calendars) needs the width of a
@@ -357,13 +358,15 @@
 
   const ensureSafeMutationObserver = () => {
     if (typeof window === 'undefined' || typeof MutationObserver === 'undefined') return;
-    if ((MutationObserver.prototype as Record<string, unknown>).__sxSafeObservePatched) return;
+    if ((MutationObserver.prototype as unknown as Record<string, unknown>).__sxSafeObservePatched)
+      return;
     const originalObserve = MutationObserver.prototype.observe;
     MutationObserver.prototype.observe = function (target, options) {
       if (typeof Node === 'undefined' || !(target instanceof Node)) return;
       return originalObserve.call(this, target, options);
     };
-    (MutationObserver.prototype as Record<string, unknown>).__sxSafeObservePatched = true;
+    (MutationObserver.prototype as unknown as Record<string, unknown>).__sxSafeObservePatched =
+      true;
   };
 
   let newEventModal = $state(false);
@@ -382,7 +385,7 @@
   let deleteCalendarConfirmName = $state('');
   let modalDirty = $state(false);
   let savingEvent = $state(false);
-  let descriptionRef = $state<HTMLTextAreaElement | null>(null);
+  let descriptionRef = $state<ReturnType<typeof Textarea> | null>(null);
   let newEventModalRef = $state<HTMLDivElement | null>(null);
   let titleError = $state('');
   let lastDurationMinutes = 60;
@@ -1902,7 +1905,7 @@
     const wanted = activeCalendarId || selectedCalendarIds[0] || getCalendarId(calendars[0]) || '';
     if (!cannotTake(getCalendarById(wanted), componentType)) return wanted;
     const writable = calendars.find((cal) => !cannotTake(cal, componentType));
-    return (writable && getCalendarId(writable)) || wanted;
+    return ((writable && getCalendarId(writable)) as string) || wanted;
   };
 
   const activeCalendar = () => getCalendarById(resolveActiveCalendarId());
@@ -2025,7 +2028,7 @@
       : isDesktopViewport()
         ? viewMonthGrid
         : viewWeek;
-    return (view as { name?: string })?.name || view;
+    return (view as { name?: string })?.name || (view as unknown as string);
   };
 
   const toDate = (input: unknown): Date | null => {
@@ -2728,7 +2731,7 @@
   };
 
   const buildScheduleCalendars = (list: unknown[]) => {
-    const entries: Record<string, unknown> = {};
+    const entries: Record<string, ReturnType<typeof buildCalendarColorEntry>> = {};
     (list || []).forEach((cal, index) => {
       const id = getCalendarId(cal);
       if (!id) return;
@@ -2791,11 +2794,11 @@
           const range = formatRangeForScheduleX(e);
           const title = e.title || e.summary || e.name || i18n.t('ui.calendar.defaultEventTitle');
           return {
-            id: e.id || e.uid,
+            id: (e.id || e.uid) as string,
             title,
             start: range.start,
             end: range.end,
-            calendarId: e.calendarId || e.calendar_id || 'default',
+            calendarId: (e.calendarId || e.calendar_id || 'default') as string,
             // Schedule-X 1.x renders its own HTML time stamp as text in the
             // month-agenda view. Hand it ready-made markup instead.
             _customContent: {
@@ -2864,7 +2867,7 @@
               onEventClick: (ev: unknown) => openEditEvent(ev),
               onRangeUpdate: handleRangeUpdate,
             },
-          });
+          } as Parameters<typeof createCalendar>[0]);
           useOwnCalendarWords(calendarInstance);
           calendarCreated = true;
           scheduleView = resolveDefaultView() as string;

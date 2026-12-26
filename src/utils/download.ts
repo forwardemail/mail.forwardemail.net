@@ -64,7 +64,9 @@ export async function downloadFile(
   }
 
   try {
-    const blob = new Blob([content], { type: mime });
+    const blob = new Blob([content as string | ArrayBuffer | Uint8Array<ArrayBuffer>], {
+      type: mime,
+    });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;

@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Tutte le chiavi PGP e le passphrase salvate su questo dispositivo per questo account vengono rimosse, insieme alle copie decrittografate dei messaggi crittografati. Conserva una copia di ogni chiave che ti serve ancora. Resti connesso.",
         "removeKeys": "Rimuovi chiavi",
         "keyRemoved": "Chiave di crittografia rimossa.",
-        "removeConfirm": "La chiave PGP \"{name}\" e la sua passphrase vengono rimosse da questo dispositivo, insieme alle copie decrittografate dei messaggi crittografati. Se non hai una copia della chiave, i messaggi crittografati con essa non potranno mai più essere letti."
+        "removeConfirm": "La chiave PGP \"{name}\" e la sua passphrase vengono rimosse da questo dispositivo, insieme alle copie decrittografate dei messaggi crittografati. Se non hai una copia della chiave, i messaggi crittografati con essa non potranno mai più essere letti.",
+        "keyInAccount": "{name} · nell’account {owner}",
+        "useHereToo": "Usa anche qui",
+        "keyAddedTo": "Chiave aggiunta a {accounts}.",
+        "keyAlsoFor": "Chiave salvata. È valida anche per {accounts}.",
+        "useInOthers": "Usa negli altri miei account",
+        "removeConfirmKept": "La chiave PGP \"{name}\" e la sua passphrase vengono rimosse da questo account, insieme alle copie decrittografate dei suoi messaggi crittografati. La chiave resta in {accounts}."
       },
       "markRead": {
         "immediately": "Subito",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Aggiorna tutte le caselle in arrivo",
         "closeAndShow": "Chiudi Tutte le caselle in arrivo e mostra {account}",
         "refreshFailed": "Impossibile aggiornare {accounts}. Viene mostrata la posta salvata su questo dispositivo.",
+        "searchFailed": "Impossibile cercare sul server per {accounts}. Vengono mostrati i risultati dalle email salvate su questo dispositivo.",
         "noAccounts": "Nessun account è incluso in Tutte le caselle in arrivo.",
         "chooseAccounts": "Scegli gli account",
         "loading": "Caricamento…",
@@ -3673,7 +3680,10 @@
         "needKey": "Devi aggiungere una chiave privata PGP per decifrare questo messaggio.",
         "goToSettingsQuestion": "Vuoi andare in Impostazioni > Privacy e sicurezza per aggiungere una chiave ora?",
         "notNow": "Non ora",
-        "goToSettings": "Vai alle impostazioni"
+        "goToSettings": "Vai alle impostazioni",
+        "reuseTitle": "Usare una chiave che hai già?",
+        "reuseQuestion": "Hai la chiave di questo messaggio in {owner}. Usarla anche per {account}?",
+        "useKey": "Usa chiave"
       },
       "pgpKeygen": {
         "needsEmail": "Una chiave richiede l'indirizzo email a cui appartiene.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "Nessun promemoria",
           "min10": "10 minuti prima",
+          "min15": "15 minuti prima",
           "min30": "30 minuti prima",
           "hour1": "1 ora prima",
           "day1": "1 giorno prima",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Senza etichetta: {count} negli account che non hanno l’etichetta «{label}»."
+    },
+    "accountLook": {
+      "color": "Colore",
+      "colorNumber": "Colore {n}",
+      "custom": "Colore personalizzato",
+      "colorOf": "Colore di {email}",
+      "similar": "Somiglia a quello di {email}. Scegline un altro per distinguerli a colpo d'occhio."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Salta",
     "next": "Avanti",
     "done": "Fine",
+    "extrasTitle": "Extra facoltativi",
+    "extrasText": "Salta entrambi o scegli ciò che vuoi. Li configurerai nelle Impostazioni subito dopo.",
+    "aiHelp": "Disattivato finché non lo attivi. Usa un modello sul tuo computer o un fornitore a tua scelta.",
+    "pgpHelp": "Crea o aggiungi una chiave per leggere e firmare la posta cifrata.",
+    "nextAi": "Ora configura l'Assistente IA.",
+    "setUp": "Configura",
     "stops": {
       "compose": {
         "title": "Scrivi un messaggio",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Apri e agisci",
         "text": "Tocca un messaggio per leggerlo. Scorri su di esso per agire senza aprirlo."
+      },
+      "ai": {
+        "title": "Assistente IA",
+        "text": "Facoltativo e disattivato finché non lo attivi nelle Impostazioni. Può preparare risposte, riassumere una conversazione e rispondere a domande sulla tua posta, con un modello sul tuo computer o un fornitore a tua scelta."
       }
     }
   }

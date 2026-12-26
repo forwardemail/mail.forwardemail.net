@@ -7,6 +7,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import type { Readable } from 'svelte/store';
   import { Button } from '$lib/components/ui/button';
+  import { aiDock } from '../../stores/aiDock';
   import { t } from '../../utils/i18n';
   import { isTauri } from '../../utils/platform.js';
   import { isVaultLocked } from '../../utils/crypto-store.js';
@@ -17,9 +18,11 @@
     route: Readable<string>;
     navigate: (path: string) => void;
     onEnd: () => void;
+    /** Leave the tour, turn the AI Assistant on and open its settings. */
+    onTurnOnAi: () => void;
   }
 
-  let { route, navigate, onEnd }: Props = $props();
+  let { route, navigate, onEnd, onTurnOnAi }: Props = $props();
 
   const PHONE = '(max-width: 820px)';
   let stops = $state<TourStop[]>([]);
@@ -32,6 +35,7 @@
   const before = document.activeElement as HTMLElement | null;
 
   const stop = $derived(stops[at]);
+  const { enabled: aiOn } = aiDock.state;
 
   // Browsers keep Ctrl+N for a new window, so there it is the other key.
   const composeKey = () => {
@@ -84,7 +88,7 @@
       phone = window.matchMedia(PHONE).matches;
       const found = tourStops(phone, (item) => findTarget(item) !== null);
       const listed = found.some((item) => ['act', 'open', 'openTouch'].includes(item.id));
-      if (found.length && (listed || tries >= 15)) {
+      if (found.some((item) => !item.always) && (listed || tries >= 15)) {
         stops = found;
         await show(0);
         return;
@@ -164,6 +168,10 @@
         {#if at + 1 < stops.length}
           <Button variant="ghost" size="sm" onclick={onEnd} data-testid="tour-skip">
             {$t('firstRun.skip')}
+          </Button>
+        {:else if stop.id === 'ai' && !$aiOn}
+          <Button variant="outline" size="sm" onclick={onTurnOnAi} data-testid="tour-turn-on-ai">
+            {$t('firstRun.turnOn')}
           </Button>
         {:else}
           <span></span>

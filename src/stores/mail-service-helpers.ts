@@ -240,7 +240,7 @@ export function sanitizeAttachments(list: unknown[]): Attachment[] {
         ...(a.partId ? { partId: a.partId, partEncoding: a.partEncoding } : {}),
       } as Attachment;
     })
-    .filter((a) => a.name);
+    .filter((a) => (a as { name?: string }).name);
 }
 
 /**

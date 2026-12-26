@@ -137,6 +137,22 @@ describe('db-worker-client with the real engine', () => {
     expect(await dbClient.messageBodies.count()).toBe(0);
   });
 
+  it('finds the email a task was made from where it is now', async () => {
+    const { mailboxPathFor } = await import('../../src/utils/tasks/task-email');
+    await dbClient.messages.bulkPut([
+      { ...message(A, '9', 'Archive'), message_id: '<Plan@Example.com>' },
+      { ...message(B, '7', 'INBOX'), message_id: '<plan@example.com>' },
+      message(A, '8'),
+    ]);
+    // Archived since, which gave it another id.
+    const link = { messageId: 'plan@example.com', folder: 'INBOX', id: '4', subject: '', from: '' };
+    expect(await mailboxPathFor(A, link)).toBe('/mailbox#Archive/9');
+    // Not on this device: where it was.
+    expect(await mailboxPathFor(A, { ...link, messageId: 'gone@example.com' })).toBe(
+      '/mailbox#INBOX/4',
+    );
+  });
+
   it('anyOf toArray and count match Dexie semantics', async () => {
     await dbClient.messages.bulkPut([message(A, 'm1'), message(A, 'm2'), message(A, 'm3')]);
     const rows = (await dbClient.messages

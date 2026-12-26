@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Alle PGP-nøgler og adgangssætninger, der er gemt på denne enhed til denne konto, fjernes sammen med de dekrypterede kopier af krypterede meddelelser. Behold en kopi af de nøgler, du stadig har brug for. Du forbliver logget ind.",
         "removeKeys": "Fjern nøgler",
         "keyRemoved": "Krypteringsnøglen er fjernet.",
-        "removeConfirm": "PGP-nøglen \"{name}\" og dens adgangssætning fjernes fra denne enhed sammen med de dekrypterede kopier af krypterede meddelelser. Hvis du ikke har en kopi af nøglen, kan meddelelser, der er krypteret til den, aldrig læses igen."
+        "removeConfirm": "PGP-nøglen \"{name}\" og dens adgangssætning fjernes fra denne enhed sammen med de dekrypterede kopier af krypterede meddelelser. Hvis du ikke har en kopi af nøglen, kan meddelelser, der er krypteret til den, aldrig læses igen.",
+        "keyInAccount": "{name} · i {owner}",
+        "useHereToo": "Brug også her",
+        "keyAddedTo": "Nøglen er føjet til {accounts}.",
+        "keyAlsoFor": "Nøglen er gemt. Den er også til {accounts}.",
+        "useInOthers": "Brug i mine andre konti",
+        "removeConfirmKept": "PGP-nøglen \"{name}\" og dens adgangssætning fjernes fra denne konto sammen med de dekrypterede kopier af kontoens krypterede meddelelser. Nøglen bliver i {accounts}."
       },
       "markRead": {
         "immediately": "Med det samme",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Opdater alle indbakker",
         "closeAndShow": "Luk Alle indbakker, og vis {account}",
         "refreshFailed": "{accounts} kunne ikke opdateres. Viser den post, der er gemt på denne enhed.",
+        "searchFailed": "Kunne ikke søge på serveren for {accounts}. Viser resultater fra de mails, der er gemt på denne enhed.",
         "noAccounts": "Ingen konto er med i Alle indbakker.",
         "chooseAccounts": "Vælg konti",
         "loading": "Indlæser…",
@@ -3673,7 +3680,10 @@
         "needKey": "Du skal tilføje en privat PGP-nøgle for at dekryptere denne meddelelse.",
         "goToSettingsQuestion": "Gå til Indstillinger > Privatliv og sikkerhed for at tilføje en nøgle nu?",
         "notNow": "Ikke nu",
-        "goToSettings": "Gå til indstillinger"
+        "goToSettings": "Gå til indstillinger",
+        "reuseTitle": "Vil du bruge en nøgle, du allerede har?",
+        "reuseQuestion": "Du har nøglen til denne meddelelse i {owner}. Vil du også bruge den til {account}?",
+        "useKey": "Brug nøgle"
       },
       "pgpKeygen": {
         "needsEmail": "En nøgle skal bruge den e-mailadresse, den tilhører.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "Ingen påmindelse",
           "min10": "10 minutter før",
+          "min15": "15 minutter før",
           "min30": "30 minutter før",
           "hour1": "1 time før",
           "day1": "1 dag før",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Ikke mærket: {count} i konti, der ikke har mærkatet “{label}”."
+    },
+    "accountLook": {
+      "color": "Farve",
+      "colorNumber": "Farve {n}",
+      "custom": "Egen farve",
+      "colorOf": "Farve for {email}",
+      "similar": "Den ligner {email}. Vælg en anden, så du kan kende dem fra hinanden med det samme."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Spring over",
     "next": "Næste",
     "done": "Færdig",
+    "extrasTitle": "Valgfrit ekstra",
+    "extrasText": "Spring begge over, eller vælg det, du vil have. Du sætter det op i Indstillinger bagefter.",
+    "aiHelp": "Slået fra, indtil du slår den til. Bruger en model på din computer eller en udbyder, du vælger.",
+    "pgpHelp": "Opret eller tilføj en nøgle for at læse og signere krypteret post.",
+    "nextAi": "Næste: sæt AI-assistenten op.",
+    "setUp": "Sæt op",
     "stops": {
       "compose": {
         "title": "Skriv en meddelelse",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Åbn og handl",
         "text": "Tryk på en meddelelse for at læse den. Stryg på den for at gøre noget ved den uden at åbne den."
+      },
+      "ai": {
+        "title": "AI-assistent",
+        "text": "Valgfri og slået fra, indtil du slår den til i Indstillinger. Den kan skrive udkast til svar, opsummere en samtale og svare på spørgsmål om din post med en model på din computer eller en udbyder, du vælger."
       }
     }
   }

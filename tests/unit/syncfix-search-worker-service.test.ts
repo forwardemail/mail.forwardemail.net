@@ -632,3 +632,51 @@ describe('search worker matches past the limit', () => {
     expect(await search(account, 'invoice NOT receipt')).toEqual(['b1']);
   });
 });
+
+describe('searching an account that is not on screen (All inboxes)', () => {
+  const AWAY = 'away@x.test';
+  const away = (id: string, fields: Row) => ({ ...msg(id, 'Note'), account: AWAY, ...fields });
+  const put = (rows: Row[]) =>
+    rows.forEach((row) => store.messages.set(JSON.stringify([AWAY, row.id]), row));
+  const find = async (query: string, more: Row = {}) => {
+    const res = await call('search', {
+      account: AWAY,
+      query,
+      folder: 'INBOX',
+      withoutIndex: true,
+      ...more,
+    });
+    return ((res.result?.results as Row[]) || []).map((hit) => hit.id).sort();
+  };
+
+  it('finds words in its cached mail, accents and bodies included, without an index', async () => {
+    put([
+      away('w1', { subject: 'Résumé for March', from: 'Ada <ada@x.test>' }),
+      away('w2', { subject: 'Résumé', folder: 'Archive' }),
+      away('w3', { subject: 'Logistics', is_unread: true }),
+    ]);
+    store.messageBodies.set(JSON.stringify([AWAY, 'w3']), {
+      id: 'w3',
+      account: AWAY,
+      textContent: 'The kumquat shipment lands on Tuesday',
+    });
+    expect(await find('resume ada')).toEqual(['w1']);
+    expect(await find('resume tuesday')).toEqual([]);
+    expect(await find('resume in:all')).toEqual(['w1', 'w2']);
+    expect(await find('kumquat is:unread', { includeBody: true })).toEqual(['w3']);
+    expect(await find('kumquat')).toEqual([]);
+    // Nothing of it was indexed or saved.
+    expect(store.searchIndex.size).toBe(0);
+  });
+
+  it('stops looking once the words are changed', async () => {
+    put(Array.from({ length: 4100 }, (_, i) => away(`s${String(i).padStart(4, '0')}`, {})));
+    let next: Promise<unknown> | null = null;
+    store.afterMessageRead = (read) => {
+      if (read === 1) next = find('other');
+    };
+    const res = await call('search', { account: AWAY, query: 'note', withoutIndex: true });
+    expect(res.ok).toBe(false);
+    await next;
+  });
+});

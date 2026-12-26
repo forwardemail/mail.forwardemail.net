@@ -60,6 +60,7 @@
       {@const Icon = section.icon}
       <button
         type="button"
+        data-section={section.id}
         aria-label={$t(section.label)}
         aria-current={section.id === current ? 'page' : undefined}
         data-tooltip={$t(section.label)}

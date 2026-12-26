@@ -888,6 +888,11 @@ class TableProxy {
 
   // One page of an index match in a sort order with no index (subject,
   // sender), sorted in the worker (see sortedPage in db-engine).
+  /**
+   * @param {string} index
+   * @param {any} value
+   * @param {{ order?: string, offset?: number, limit?: number }} [options]
+   */
   sortedPage(index, value, { order, offset = 0, limit = 50 } = {}) {
     return send('sortedPage', this._table, { index, value, order, offset, limit });
   }

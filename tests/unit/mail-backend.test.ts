@@ -260,6 +260,49 @@ describe('ForwardEmailBackend', () => {
   });
 });
 
+describe('several changes to one message', () => {
+  it('are sent one after another, so the server ends with the last one', async () => {
+    const backend = new ForwardEmailBackend(ALICE);
+    const sent: string[] = [];
+    const answer: Array<(error?: Error) => void> = [];
+    requestMock.mockImplementation((_name, body, options) => {
+      sent.push(`${options?.pathOverride} ${JSON.stringify(body)}`);
+      return new Promise((resolve, reject) => {
+        answer.push((error) => (error ? reject(error) : resolve({})));
+      });
+    });
+
+    const read = backend.changeFlags('m1', { add: ['\\Seen'] });
+    const unread = backend.changeFlags('m1', { remove: ['\\Seen'] });
+    const other = backend.changeFlags('m2', { add: ['\\Seen'] });
+    const moved = backend.moveMessage('m1', 'Archive');
+    await Promise.resolve();
+    // The second change of the first message waits; another message does not,
+    // nor does a move (the app may be closed right after it).
+    expect(sent).toEqual([
+      '/v1/messages/m1 {"flags_add":["\\\\Seen"]}',
+      '/v1/messages/m2 {"flags_add":["\\\\Seen"]}',
+      '/v1/messages/m1 {"folder":"Archive"}',
+    ]);
+
+    // One that failed does not hold back the next.
+    answer[0](new Error('offline'));
+    await expect(read).rejects.toThrow('offline');
+    await vi.waitFor(() => expect(sent).toHaveLength(4));
+    expect(sent[3]).toBe('/v1/messages/m1 {"flags_remove":["\\\\Seen"]}');
+    answer[1]();
+    answer[2]();
+    answer[3]();
+    await Promise.all([unread, other, moved]);
+
+    // And nothing is left waiting for a change that is done.
+    const again = backend.changeFlags('m1', { add: ['\\Seen'] });
+    expect(sent).toHaveLength(5);
+    answer[4]();
+    await again;
+  });
+});
+
 describe('getMailBackend', () => {
   it('treats an account record with no kind as a Forward Email account', () => {
     expect(backendKindForAccount(ALICE)).toBe('forwardemail');

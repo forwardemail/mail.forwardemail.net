@@ -180,9 +180,15 @@ describe.runIf(fullWebview)(`${platform} screens`, () => {
       await new Promise((resolve) => setTimeout(resolve, 700));
     }
     await app.gone('[data-testid="tour"]');
+    // A tablet as wide as a desktop window has the desktop tour, which ends the same
+    if (width > 820) {
+      expect(stops[0]).toBe('compose');
+      expect(stops.at(-1)).toBe('ai');
+      return;
+    }
     // The stops on a touch screen (Tour.svelte): the tabs, which only a phone
-    // has, the menu, and a message
-    expect(stops).toEqual(tabs ? ['tabs', 'menu', 'openTouch'] : ['menu', 'openTouch']);
+    // has, the menu, a message, and the assistant, which is off until asked for
+    expect(stops).toEqual([...(tabs ? ['tabs'] : []), 'menu', 'openTouch', 'ai']);
   });
 
   it('turns dark, and is still dark when the app loads again', async () => {

@@ -29,3 +29,4 @@ export function triggerHaptic(style?: string): void;
 export function onShareReceived(handler: (data: unknown) => boolean | void): () => void;
 export function getPendingDeepLinks(): Promise<string[]>;
 export function initTauriBridge(): Promise<void>;
+export function pauseRendererWatchdog(): Promise<void>;

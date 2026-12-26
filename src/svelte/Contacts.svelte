@@ -193,10 +193,12 @@
         : $t('ui.contacts.showingOfMany', { shown: filteredContacts, count: totalContacts })
       : totalContactsLabel,
   );
+  // Below Tailwind's md, where the list and a contact take turns (the grid below).
+  const ONE_PANE = '(max-width: 767px)';
   const isMobileViewport = () =>
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
-    window.matchMedia('(max-width: 720px)').matches;
+    window.matchMedia(ONE_PANE).matches;
 
   const maxImageSize = 256;
 
@@ -809,17 +811,17 @@
                 phone:
                   (updated?.phone_numbers as { value: string }[])?.[0]?.value ||
                   (updated?.phone as string) ||
-                  draft.phone ||
+                  draft!.phone ||
                   '',
-                notes: vcardData.notes || draft.notes || '',
-                company: vcardData.company || draft.company || '',
-                jobTitle: vcardData.jobTitle || draft.jobTitle || '',
-                timezone: vcardData.timezone || draft.timezone || '',
-                website: vcardData.website || draft.website || '',
-                birthday: vcardData.birthday || draft.birthday || '',
-                photo: vcardData.photo || draft.photo || '',
-                address: vcardData.address || draft.address || '',
-                _originalContent: (updated?.content as string) || draft._originalContent || '',
+                notes: vcardData.notes || draft!.notes || '',
+                company: vcardData.company || draft!.company || '',
+                jobTitle: vcardData.jobTitle || draft!.jobTitle || '',
+                timezone: vcardData.timezone || draft!.timezone || '',
+                website: vcardData.website || draft!.website || '',
+                birthday: vcardData.birthday || draft!.birthday || '',
+                photo: vcardData.photo || draft!.photo || '',
+                address: vcardData.address || draft!.address || '',
+                _originalContent: (updated?.content as string) || draft!._originalContent || '',
               }
             : c,
         );
@@ -1069,7 +1071,7 @@
   };
 
   onMount(() => {
-    const mediaQuery = window.matchMedia ? window.matchMedia('(max-width: 720px)') : null;
+    const mediaQuery = window.matchMedia ? window.matchMedia(ONE_PANE) : null;
     const handleHashChange = () => {
       applyContactHashSelection();
     };

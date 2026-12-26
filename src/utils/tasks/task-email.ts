@@ -60,11 +60,8 @@ export async function mailboxPathFor(account: string, link: TaskEmailLink): Prom
   }
   if (wanted) {
     try {
-      const found = (await db.messages
-        .where('account')
-        .equals(account)
-        .filter((row: Row) => messageIdOf(row).toLowerCase() === wanted)
-        .first()) as Row | undefined;
+      const rows = (await db.messages.where('account').equals(account).toArray()) as Row[];
+      const found = rows.find((row) => messageIdOf(row).toLowerCase() === wanted);
       if (found?.id != null) return pathFor(String(found.folder || 'INBOX'), String(found.id));
     } catch {
       // No copy on this device.

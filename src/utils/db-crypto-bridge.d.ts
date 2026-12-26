@@ -6,3 +6,7 @@ export function encryptAllIdbData(): Promise<Record<string, number> | null>;
 export function decryptAllIdbData(): Promise<Record<string, number> | null>;
 export function abandonEncryptedCache(): Promise<void>;
 export function setExternalIdbKey(rawKey: Uint8Array | null): Promise<void>;
+export function applyExternalLockChange(change: {
+  state: 'locked' | 'unlocked' | 'disabling' | 'off';
+  rawKey?: Uint8Array | null;
+}): Promise<void>;

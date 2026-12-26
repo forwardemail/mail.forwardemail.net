@@ -4,6 +4,15 @@
 
 import { Extension } from '@tiptap/core';
 
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    fontSize: {
+      setFontSize: (fontSize: string) => ReturnType;
+      unsetFontSize: () => ReturnType;
+    };
+  }
+}
+
 /**
  * Each paragraph of the editor takes its direction from its own text, so a
  * line in Arabic or Hebrew is written right to left next to one in English,

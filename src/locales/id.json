@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Setiap kunci dan frasa sandi PGP yang tersimpan di perangkat ini untuk akun ini akan dihapus, beserta salinan pesan terenkripsi yang sudah didekripsi. Simpan salinan kunci apa pun yang masih Anda perlukan. Anda tetap masuk.",
         "removeKeys": "Hapus kunci",
         "keyRemoved": "Kunci enkripsi dihapus.",
-        "removeConfirm": "Kunci PGP \"{name}\" dan frasa sandinya dihapus dari perangkat ini, beserta salinan pesan terenkripsi yang sudah didekripsi. Jika Anda tidak punya salinan kunci ini, pesan yang dienkripsi untuknya tidak akan pernah bisa dibaca lagi."
+        "removeConfirm": "Kunci PGP \"{name}\" dan frasa sandinya dihapus dari perangkat ini, beserta salinan pesan terenkripsi yang sudah didekripsi. Jika Anda tidak punya salinan kunci ini, pesan yang dienkripsi untuknya tidak akan pernah bisa dibaca lagi.",
+        "keyInAccount": "{name} · di {owner}",
+        "useHereToo": "Gunakan juga di sini",
+        "keyAddedTo": "Kunci ditambahkan ke {accounts}.",
+        "keyAlsoFor": "Kunci disimpan. Kunci ini juga untuk {accounts}.",
+        "useInOthers": "Gunakan di akun saya yang lain",
+        "removeConfirmKept": "Kunci PGP \"{name}\" dan frasa sandinya dihapus dari akun ini, beserta salinan pesan terenkripsinya yang sudah didekripsi. Kunci tetap ada di {accounts}."
       },
       "markRead": {
         "immediately": "Segera",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Segarkan semua kotak masuk",
         "closeAndShow": "Tutup Semua kotak masuk dan tampilkan {account}",
         "refreshFailed": "Tidak dapat menyegarkan {accounts}. Menampilkan email yang tersimpan di perangkat ini.",
+        "searchFailed": "Tidak dapat mencari {accounts} di server. Menampilkan hasil dari email yang tersimpan di perangkat ini.",
         "noAccounts": "Tidak ada akun yang disertakan di Semua kotak masuk.",
         "chooseAccounts": "Pilih akun",
         "loading": "Memuat…",
@@ -3673,7 +3680,10 @@
         "needKey": "Anda perlu menambahkan kunci privat PGP untuk mendekripsi pesan ini.",
         "goToSettingsQuestion": "Buka Pengaturan > Privasi & Keamanan untuk menambahkan kunci sekarang?",
         "notNow": "Nanti saja",
-        "goToSettings": "Buka pengaturan"
+        "goToSettings": "Buka pengaturan",
+        "reuseTitle": "Gunakan kunci yang sudah Anda miliki?",
+        "reuseQuestion": "Anda memiliki kunci untuk pesan ini di {owner}. Gunakan juga untuk {account}?",
+        "useKey": "Gunakan kunci"
       },
       "pgpKeygen": {
         "needsEmail": "Kunci memerlukan alamat email pemiliknya.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "Tanpa pengingat",
           "min10": "10 menit sebelumnya",
+          "min15": "15 menit sebelumnya",
           "min30": "30 menit sebelumnya",
           "hour1": "1 jam sebelumnya",
           "day1": "1 hari sebelumnya",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Tidak diberi label: {count} di akun yang tidak punya label “{label}”."
+    },
+    "accountLook": {
+      "color": "Warna",
+      "colorNumber": "Warna {n}",
+      "custom": "Warna khusus",
+      "colorOf": "Warna {email}",
+      "similar": "Mirip dengan {email}. Pilih yang lain agar mudah dibedakan sekilas."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Lewati",
     "next": "Berikutnya",
     "done": "Selesai",
+    "extrasTitle": "Tambahan opsional",
+    "extrasText": "Lewati keduanya, atau pilih yang Anda inginkan. Anda mengaturnya di Pengaturan setelah ini.",
+    "aiHelp": "Nonaktif sampai Anda mengaktifkannya. Menggunakan model di komputer Anda atau penyedia pilihan Anda.",
+    "pgpHelp": "Buat atau tambahkan kunci untuk membaca dan menandatangani email terenkripsi.",
+    "nextAi": "Berikutnya: siapkan Asisten AI.",
+    "setUp": "Siapkan",
     "stops": {
       "compose": {
         "title": "Tulis pesan",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Buka dan tindak lanjuti",
         "text": "Ketuk pesan untuk membacanya. Geser untuk menindaklanjutinya tanpa membukanya."
+      },
+      "ai": {
+        "title": "Asisten AI",
+        "text": "Opsional, dan nonaktif sampai Anda mengaktifkannya di Pengaturan. Asisten ini dapat menyusun balasan, merangkum percakapan, dan menjawab pertanyaan tentang email Anda, dengan model di komputer Anda atau penyedia pilihan Anda."
       }
     }
   }

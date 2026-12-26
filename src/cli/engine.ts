@@ -246,7 +246,7 @@ export class MailEngine {
     });
     this.#child = child;
     const join = joiner();
-    let pending = Buffer.alloc(0);
+    let pending: Buffer = Buffer.alloc(0);
     const settle = (reply: Reply) => {
       if ('event' in reply) {
         for (const listener of this.#listeners) listener(reply.event, reply.payload);

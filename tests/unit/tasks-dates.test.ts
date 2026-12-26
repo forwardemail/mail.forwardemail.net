@@ -2,7 +2,7 @@
  * Dates on the Tasks page: grouping, the quick-add words, and a deadline
  * read from an email. "Now" is Friday 18 December 2026, 10:00 on this device.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   bucketOf,
   dueLabel,
@@ -10,6 +10,7 @@ import {
   suggestDueFromText,
   titleFromSubject,
 } from '../../src/utils/tasks/task-dates';
+import { taskFromRecord } from '../../src/utils/tasks/task-model';
 
 const NOW = new Date(2026, 11, 18, 10, 0, 0);
 const at = (y: number, m: number, d: number, h: number, min = 0) =>
@@ -102,5 +103,62 @@ describe('a title from a subject', () => {
     expect(titleFromSubject('Re: Fwd: RE: Venue for the offsite')).toBe('Venue for the offsite');
     expect(titleFromSubject('AW: Re[2]: Angebot')).toBe('Angebot');
     expect(titleFromSubject('Retrospective notes')).toBe('Retrospective notes');
+  });
+});
+
+describe('a repeating task', () => {
+  beforeEach(() => void vi.useFakeTimers({ now: NOW, toFake: ['Date'] }));
+  afterEach(() => void vi.useRealTimers());
+
+  const repeating = (...lines: string[]) =>
+    taskFromRecord({
+      id: 'r-1',
+      calendar_id: 'cal-1',
+      component_type: 'VTODO',
+      ical: ['BEGIN:VCALENDAR', 'BEGIN:VTODO', 'UID:r-1', 'SUMMARY:Bins', ...lines]
+        .concat('END:VTODO', 'END:VCALENDAR')
+        .join('\r\n'),
+    })!;
+
+  it('is shown on its next day, and keeps its own date for an edit', () => {
+    // Every Tuesday since October; the 22nd is the next.
+    const task = repeating(
+      'DTSTART;VALUE=DATE:20261006',
+      'DUE;VALUE=DATE:20261006',
+      'RRULE:FREQ=WEEKLY',
+    );
+    expect(bucketOf(task, NOW)).toBe('week');
+    expect(dueLabel(task, NOW)).toMatch(/22/);
+    expect(task.due).toBe('2026-10-06');
+  });
+
+  it('is due today on its day, also when it starts before it is due', () => {
+    // Starts on Wednesdays, due on Fridays.
+    const task = repeating(
+      'DTSTART;VALUE=DATE:20261007',
+      'DUE;VALUE=DATE:20261009',
+      'RRULE:FREQ=WEEKLY',
+    );
+    expect(bucketOf(task, NOW)).toBe('today');
+  });
+
+  it('with a time', () => {
+    const task = repeating('DTSTART:20261201T150000', 'DUE:20261201T150000', 'RRULE:FREQ=DAILY');
+    expect(dueLabel(task, NOW)).toMatch(/^Today, 3:00/);
+  });
+
+  it('is overdue once the series is over, since its last day', () => {
+    const task = repeating(
+      'DTSTART;VALUE=DATE:20261214',
+      'DUE;VALUE=DATE:20261214',
+      'RRULE:FREQ=DAILY;COUNT=4',
+    );
+    expect(bucketOf(task, NOW)).toBe('overdue');
+    expect(dueLabel(task, NOW)).toBe('Yesterday');
+  });
+
+  it('that cannot be worked out keeps its own date', () => {
+    const task = repeating('DUE;VALUE=DATE:20261214', 'RRULE:FREQ=DAILY');
+    expect(bucketOf(task, NOW)).toBe('overdue');
   });
 });

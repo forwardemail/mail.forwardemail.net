@@ -858,7 +858,7 @@ describe('Large mailbox bootstrap timeout regressions', () => {
     const storeSrc = readText(path.resolve(__dirname, '../../src/stores/mailboxStore.ts'), 'utf8');
     // The next message is picked from the list before the removal (see the
     // moveMessage behaviour tests in mailbox-mutations.test.ts).
-    expect(storeSrc).toContain('list: originalList,');
+    expect(storeSrc).toContain('list: originalList');
     expect(storeSrc).toContain('selectedConversationIds.set([])');
     expect(storeSrc).toContain('selectedMessage.set(nextSelected)');
   });
@@ -1501,7 +1501,7 @@ describe('round-2 fix regression guards', () => {
 
     it('handleDragStart bails on mobile via the reactive isMobile derived', () => {
       expect(mailboxSrcR2).toMatch(
-        /const handleDragStart = \(e, item\) => \{[\s\S]{0,400}if \(isMobile\) \{[\s\S]{0,80}e\.preventDefault\(\);[\s\S]{0,40}return;/,
+        /const handleDragStart = \(e\b[^)]*\) => \{[\s\S]{0,400}if \(isMobile\) \{[\s\S]{0,80}e\.preventDefault\(\);[\s\S]{0,40}return;/,
       );
     });
 

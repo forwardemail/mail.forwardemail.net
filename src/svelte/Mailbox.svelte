@@ -1,8 +1,9 @@
 <script lang="ts">
   import { formatStorage } from '../utils/format-storage';
   import { derived, readable, get, writable } from 'svelte/store';
-  import type { Readable, Unsubscriber } from 'svelte/store';
+  import type { Readable, Unsubscriber, Writable } from 'svelte/store';
   import type { Message } from '../types/message';
+  import type { Folder } from '../types/folder';
   import { tick, onMount, onDestroy, untrack } from 'svelte';
 
   // Store subscriptions managed in onMount/onDestroy to avoid $effect loops
@@ -249,7 +250,9 @@
   import { unifiedRowKey, unifiedUnread } from '../utils/unified-inbox';
   import AppRail from './components/AppRail.svelte';
   import LanguagePicker from './components/LanguagePicker.svelte';
-  import { accountColor, accountInitials, cachedInboxUnread } from '../utils/account-unread';
+  import { accountColor, accountsText } from '../stores/accountLook';
+  import { inkOn } from '../utils/account-colors';
+  import { accountInitials, cachedInboxUnread } from '../utils/account-unread';
   import PanelLeft from '@lucide/svelte/icons/panel-left';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Search from '@lucide/svelte/icons/search';
@@ -294,6 +297,7 @@
   import CalendarIcon from '@lucide/svelte/icons/calendar';
   import ListTodo from '@lucide/svelte/icons/list-todo';
   import SettingsIcon from '@lucide/svelte/icons/settings';
+  import MessageSquareReply from '@lucide/svelte/icons/message-square-reply';
   import MailSearch from '@lucide/svelte/icons/mail-search';
   import ListFilter from '@lucide/svelte/icons/list-filter';
   import Filter from '@lucide/svelte/icons/filter';
@@ -381,15 +385,23 @@
   interface MailboxApi {
     open?: () => void;
     refresh?: () => void;
+    [action: string]: ((...args: any[]) => unknown) | undefined;
   }
 
+  // Messages, conversations, labels and outbox items as the stores hold them.
+  type Row = any;
+  type FolderRow = Folder & { level?: number };
+  // Both are read defensively: main.ts builds them and not every member exists.
+  type MailboxView = any;
+  type MailboxStore = any;
+
   interface Props {
-    mailboxView?: unknown;
-    mailboxStore?: unknown;
+    mailboxView?: MailboxView;
+    mailboxStore?: MailboxStore;
     navigate?: (path: string) => void;
     active?: boolean | Readable<boolean>;
     applyTheme?: (theme: string) => void;
-    registerApi?: (api: MailboxApi) => void;
+    registerApi?: (api: MailboxApi | null) => void;
   }
 
   let {
@@ -453,9 +465,9 @@
   // instead of as side flyouts, which would overflow the viewport.
   let actionMenuMobile = $state(false);
   let showEmailDetails = $state(false);
-  let showAllRecipients = $state(false);
-  let showAllCc = $state(false);
-  let showAllOutboxRecipients = $state(false);
+  let showAllRecipients = $state(false) as boolean;
+  let showAllCc = $state(false) as boolean;
+  let showAllOutboxRecipients = $state(false) as boolean;
   let attachmentStripExpanded = $state(true);
 
   // Observables → stores
@@ -490,8 +502,8 @@
     folderOperationInProgress: folderOperationInProgressStore,
   };
   const source = mailboxStore || { state: fallbackState };
-  let folders = storeToStore(source.state?.folders, []);
-  let selectedFolder = storeToWritableStore(source.state?.selectedFolder, '');
+  let folders = storeToStore(source.state?.folders, []) as Readable<FolderRow[]>;
+  let selectedFolder = storeToWritableStore(source.state?.selectedFolder, '') as Writable<string>;
   let skipFolderUrlUpdate = false; // Flag to prevent URL update during popstate handling
   let skipFilterUrlUpdate = true; // Start true to prevent URL updates during initialization
   let urlStateInitialized = false; // Track if URL state system is ready
@@ -594,7 +606,7 @@
     if (skipFilterUrlUpdate || skipFolderUrlUpdate || !urlStateInitialized || !isActive) return;
     const folder = get(selectedFolder);
     if (!folder) return;
-    const currentMessage = get(source.state?.selectedMessage);
+    const currentMessage = get(source.state?.selectedMessage as Writable<Row>);
     const hash = buildHashUrl(folder, currentMessage?.id);
     history.replaceState(hashState({ folder, messageId: currentMessage?.id }), '', hash);
   };
@@ -636,27 +648,35 @@
       }, 150);
     }
   };
-  let storageUsed = storeToStore(mailboxView?.storageUsed, 0);
-  let storageTotal = storeToStore(mailboxView?.storageTotal, 0);
-  let query = chooseWritableStore(source.state?.query, mailboxView?.query, '');
-  let unreadOnly = chooseWritableStore(source.state?.unreadOnly, mailboxView?.unreadOnly, false);
+  let storageUsed = storeToStore(mailboxView?.storageUsed, 0) as Readable<number>;
+  let storageTotal = storeToStore(mailboxView?.storageTotal, 0) as Readable<number>;
+  let query = chooseWritableStore(source.state?.query, mailboxView?.query, '') as Writable<string>;
+  let unreadOnly = chooseWritableStore(
+    source.state?.unreadOnly,
+    mailboxView?.unreadOnly,
+    false,
+  ) as Writable<boolean>;
   let hasAttachmentsOnly = chooseWritableStore(
     source.state?.hasAttachmentsOnly,
     mailboxView?.hasAttachmentsOnly,
     false,
-  );
+  ) as Writable<boolean>;
   let filterByLabel = chooseWritableStore(
     source.state?.filterByLabel,
     mailboxView?.filterByLabel,
     [],
-  );
-  let starredOnly = chooseWritableStore(source.state?.starredOnly, mailboxView?.starredOnly, false);
+  ) as Writable<string[]>;
+  let starredOnly = chooseWritableStore(
+    source.state?.starredOnly,
+    mailboxView?.starredOnly,
+    false,
+  ) as Writable<boolean>;
   let threadingEnabled = chooseWritableStore(
     source.state?.threadingEnabled,
     mailboxView?.threadingEnabled,
     true,
-  );
-  let messagesStore = storeToWritableStore(source.state?.messages, []);
+  ) as Writable<boolean>;
+  let messagesStore = storeToWritableStore(source.state?.messages, []) as Writable<Row[]>;
 
   // ── Sidebar resize state ──────────────────────────────────────────
   const SIDEBAR_MIN = 160;
@@ -725,14 +745,14 @@
   // Power density is one line per message, so card rows render as classic
   // rows while it is on. The stored card-view choice is left alone and comes
   // back when the density changes.
-  const powerDensity = $derived($listDensityStore === 'power' && !isMobile);
+  const powerDensity = $derived.by(() => $listDensityStore === 'power' && !isMobile);
   // Table view (desktop): one line per message in columns the user picks,
   // orders, resizes and sorts by, as in Thunderbird. Phones keep the cards.
   let tableViewOn = $state(localStorage.getItem(LIST_VIEW_KEY) === 'table');
-  const tableView = $derived(tableViewOn && !isMobile);
+  const tableView = $derived.by(() => tableViewOn && !isMobile);
   // One span whose text changes, so a count that moves between unread and
   // total does not swap nodes in the list header.
-  const listTitleCount = $derived(
+  const listTitleCount = $derived.by(() =>
     $unifiedOpen
       ? $unifiedAccounts.length === 1
         ? $t('ui.mail.unified.oneAccount')
@@ -749,10 +769,11 @@
     message === UNCONFIRMED_SEND_MESSAGE ? $t('ui.mail.outbox.unconfirmed') : message;
   // The bulk-action bar: the reader toolbar's size on desktop, a full touch
   // target on phones.
-  const bulkButton = $derived(
-    `inline-flex items-center justify-center hover:bg-accent hover:text-accent-foreground active:bg-accent ${isMobile ? 'h-11 w-11' : 'h-9 w-9'}`,
+  const bulkButton = $derived.by(
+    () =>
+      `inline-flex items-center justify-center hover:bg-accent hover:text-accent-foreground active:bg-accent ${isMobile ? 'h-11 w-11' : 'h-9 w-9'}`,
   );
-  const bulkIcon = $derived(isMobile ? 'h-5 w-5' : 'h-4 w-4');
+  const bulkIcon = $derived.by(() => (isMobile ? 'h-5 w-5' : 'h-4 w-4'));
   function toggleTableView() {
     tableViewOn = !tableViewOn;
     localStorage.setItem(LIST_VIEW_KEY, tableViewOn ? 'table' : 'list');
@@ -825,41 +846,45 @@
   // "Wide" layout); "off" opens a message in place of the list.
   // It is the layout setting (Settings > Appearance > Layout), so the choice
   // here and the one there are the same one.
-  const readerBelow = $derived(layoutModeValue === 'horizontal');
-  const readerPane = $derived(layoutModeValue === 'full' ? 'off' : readerBelow ? 'below' : 'right');
+  const readerBelow = $derived.by(() => layoutModeValue === 'horizontal');
+  const readerPane = $derived.by(() =>
+    layoutModeValue === 'full' ? 'off' : readerBelow ? 'below' : 'right',
+  );
   function setReaderPane(place: 'right' | 'below' | 'off') {
     const mode = place === 'off' ? 'full' : place === 'below' ? 'horizontal' : 'classic';
     if (layoutModeValue !== mode) {
       Promise.resolve(setLayoutModeAction(mode)).catch(() => {});
     }
   }
-  let searchActiveStore = storeToStore(source.state?.searchActive, false);
+  let searchActiveStore = storeToStore(source.state?.searchActive, false) as Readable<boolean>;
   // Set when a load gives up with nothing to show (e.g. folders timed out on a
   // slow link). Without surfacing it the list just read as empty.
-  let listError = storeToStore(source.state?.error, '');
+  let listError = storeToStore(source.state?.error, '') as Readable<string>;
   const retryListLoad = () => {
     source.state?.error?.set?.('');
     source.state?.loading?.set?.(true);
     mailboxView?.load?.();
   };
-  let searchingStore = storeToStore(source.state?.searching, false);
-  let filteredConversations = storeToStore(source.state?.filteredConversations, []);
-  let filteredMessages = storeToStore(source.state?.filteredMessages, []);
+  let searchingStore = storeToStore(source.state?.searching, false) as Readable<boolean>;
+  let filteredConversations = storeToStore(source.state?.filteredConversations, []) as Readable<
+    Row[]
+  >;
+  let filteredMessages = storeToStore(source.state?.filteredMessages, []) as Readable<Row[]>;
   let selectedConversationIds = chooseStore(
     source.state?.selectedConversationIds,
     mailboxView?.selectedConversationIds,
     [],
-  );
+  ) as Writable<string[]>;
   let selectedConversation = chooseWritableStore(
     source.state?.selectedConversation,
     mailboxView?.selectedConversation,
     null,
-  );
+  ) as Writable<Row>;
   let selectedMessage = chooseStore(
     source.state?.selectedMessage,
     mailboxView?.selectedMessage,
     null,
-  );
+  ) as Writable<Row>;
   // Derived IDs for active-message highlighting — using $derived ensures
   // Svelte 5 re-evaluates {#each} item classes when the selection changes.
   const activeMsgId = $derived($selectedMessage?.id ?? null);
@@ -873,7 +898,7 @@
   const listKeyOf = (msg: { id?: unknown; account?: string | null }) =>
     $unifiedOpen ? unifiedRowKey(msg as never) : msg.id;
   // What a checked row is remembered by. (A conversation's id names its account.)
-  const selectionIdOf = (item) =>
+  const selectionIdOf = (item: Row) =>
     item?.id === undefined || item?.id === null || $threadingEnabled ? item?.id : listKeyOf(item);
   // An account's two letters, read once per account and not once per row.
   const accountLettersCache = new Map<string, string>();
@@ -903,7 +928,11 @@
   // before, every row scanned the whole selection several times per change.
   const selectedIdSet = $derived(new Set(($selectedConversationIds || []) as string[]));
 
-  let messageBody = chooseStore(source.state?.messageBody, mailboxView?.messageBody, '');
+  let messageBody = chooseStore(
+    source.state?.messageBody,
+    mailboxView?.messageBody,
+    '',
+  ) as Writable<string>;
   // Settings > Appearance > Layout preview. The new desktop look, off by
   // default. Styles live in styles/layout-preview.css under the
   // data-layout-preview attribute main.ts sets; this flag covers the markup
@@ -939,7 +968,11 @@
   const showReaderPlainText = () => {
     formatOverride = { id: String($selectedMessage?.id ?? ''), format: 'text' };
   };
-  let attachments = chooseStore(source.state?.attachments, mailboxView?.attachments, []);
+  let attachments = chooseStore(
+    source.state?.attachments,
+    mailboxView?.attachments,
+    [],
+  ) as Writable<Row[]>;
   // Listed under the open message (inline images too when it shows as text).
   const readerAttachments = $derived(
     filterDownloadableAttachments($attachments, { plainText: readerView.plainText }),
@@ -991,20 +1024,35 @@
   let blockedImageCount = writable(0);
   let pgpLocked = writable(false);
   let pgpHasKeys = writable(false);
-  const folderLoading = chooseStore(source.state?.loading, mailboxView?.loading, false);
+  const folderLoading = chooseStore(
+    source.state?.loading,
+    mailboxView?.loading,
+    false,
+  ) as Readable<boolean>;
   // (All inboxes: the list is loading while its accounts are first read. A
   // refresh behind rows already shown is not "loading": it would hold back
   // the older mail asked for by scrolling to the end.)
+  // (a search there is loading until an account has found something)
   let loading = derived(
-    [folderLoading, unifiedOpen, unifiedLoading, unifiedList],
-    ([$folder, $unified, $unifiedBusy, $list]) =>
-      $unified ? $unifiedBusy && !$list.rows.length : Boolean($folder),
+    [
+      folderLoading,
+      unifiedOpen,
+      unifiedLoading,
+      unifiedList,
+      searchActiveStore,
+      searchingStore,
+      searchResultsStore,
+    ],
+    ([$folder, $unified, $unifiedBusy, $list, $searched, $searching, $results]) => {
+      if (!$unified) return Boolean($folder);
+      return $searched ? $searching && !$results.length : $unifiedBusy && !$list.rows.length;
+    },
   );
   let messageLoading = chooseStore(
     source.state?.messageLoading,
     mailboxView?.messageLoading,
     false,
-  );
+  ) as Writable<boolean>;
   // Delayed skeleton: only show after SKELETON_DELAY_MS to reduce flicker on fast loads
   const SKELETON_DELAY_MS = 200;
   let showSkeleton = $state(false);
@@ -1031,14 +1079,19 @@
       }
     };
   });
-  let page = chooseWritableStore(source.state?.page, mailboxView?.page, 1);
-  const folderHasNextPage = chooseStore(source.state?.hasNextPage, mailboxView?.hasNextPage, false);
+  let page = chooseWritableStore(source.state?.page, mailboxView?.page, 1) as Writable<number>;
+  const folderHasNextPage = chooseStore(
+    source.state?.hasNextPage,
+    mailboxView?.hasNextPage,
+    false,
+  ) as Readable<boolean>;
   let hasNextPage = derived(
-    [folderHasNextPage, unifiedOpen, unifiedList],
-    ([$folder, $unified, $list]) => ($unified ? $list.hasMore : Boolean($folder)),
+    [folderHasNextPage, unifiedOpen, unifiedList, searchActiveStore],
+    ([$folder, $unified, $list, $searched]) =>
+      $unified ? $list.hasMore && !$searched : Boolean($folder),
   );
-  let accounts = storeToStore(mailboxView?.accounts, []);
-  let currentAccount = storeToStore(mailboxView?.currentAccount, '');
+  let accounts = storeToStore(mailboxView?.accounts, []) as Readable<Row[]>;
+  let currentAccount = storeToStore(mailboxView?.currentAccount, '') as Readable<string>;
   // What this account's server offers. An account on a custom IMAP server has
   // mail only, so the links to Contacts, Calendar and Tasks are left out.
   // Read again when a server is saved for the account (capabilitiesVersion).
@@ -1049,56 +1102,69 @@
   // The storage meter links to Forward Email billing, except in store builds
   // and for an account whose storage is on its own mail server.
   const noBillingLink = $derived(hidePurchaseLinks || !accountCapabilities.storagePlan);
-  let accountMenuOpen = storeToStore(mailboxView?.accountMenuOpen, false);
-  let sidebarOpen = chooseWritableStore(source.state?.sidebarOpen, mailboxView?.sidebarOpen, true);
-  let mobileReader = storeToStore(mailboxView?.mobileReader, false);
+  let accountMenuOpen = storeToStore(mailboxView?.accountMenuOpen, false) as Writable<boolean>;
+  let sidebarOpen = chooseWritableStore(
+    source.state?.sidebarOpen,
+    mailboxView?.sidebarOpen,
+    true,
+  ) as Writable<boolean>;
+  let mobileReader = storeToStore(mailboxView?.mobileReader, false) as Writable<boolean>;
   let readerClosing = $state(false);
-  let layoutModeStore = storeToStore(mailboxView?.layoutMode, 'full');
+  let layoutModeStore = storeToStore(mailboxView?.layoutMode, 'full') as Readable<string>;
   let showFiltersStore = chooseWritableStore(
     source.state?.showFilters,
     mailboxView?.showFilters,
     false,
-  );
-  let sortOrder = chooseWritableStore(source.state?.sortOrder, mailboxView?.sortOrder, 'newest');
+  ) as Writable<boolean>;
+  let sortOrder = chooseWritableStore(
+    source.state?.sortOrder,
+    mailboxView?.sortOrder,
+    'newest',
+  ) as Writable<string>;
   let selectedConversationCount = chooseStore(
     source.state?.selectedConversationCount,
     mailboxView?.selectedConversationCount,
     0,
-  );
+  ) as Readable<number>;
   let bulkMoveOpen = chooseWritableStore(
     source.state?.bulkMoveOpen,
     mailboxView?.bulkMoveOpen,
     false,
-  );
+  ) as Writable<boolean>;
   let bulkLabelOpen = $state(false);
   let bulkMoreOpen = $state(false);
   let availableMoveTargets = chooseStore(
     source.state?.availableMoveTargets,
     mailboxView?.availableMoveTargets,
     [],
-  );
+  ) as Readable<Folder[]>;
   let availableLabels = chooseStore(
     source.state?.availableLabels,
     mailboxView?.availableLabels,
     [],
-  );
-  let profileNameStore = storeToStore(profileName, '');
-  let profileImageStore = storeToStore(profileImage, '');
+  ) as Readable<Row[]>;
+  let profileNameStore = storeToStore(profileName, '') as Readable<string>;
+  let profileImageStore = storeToStore(profileImage, '') as Readable<string>;
 
   // Folder management state
-  let expandedFolders = storeToStore(source.state?.expandedFolders, new Set());
-  let folderContextMenu = storeToStore(source.state?.folderContextMenu, null);
-  let folderOperationInProgress = storeToStore(source.state?.folderOperationInProgress, false);
+  let expandedFolders = storeToStore(source.state?.expandedFolders, new Set()) as Readable<
+    Set<string>
+  >;
+  let folderContextMenu = storeToStore(source.state?.folderContextMenu, null) as Writable<Row>;
+  let folderOperationInProgress = storeToStore(
+    source.state?.folderOperationInProgress,
+    false,
+  ) as Readable<boolean>;
 
   // Performance: Track last selected message to prevent unnecessary reloads
   // (by accountMessageKey, as is the one being loaded)
-  let lastSelectedMessageId = null;
+  let lastSelectedMessageId: string | null = null;
   let messageLoadInProgress = false;
   let messageLoadSequence = 0;
-  let messageLoadAbort = null;
+  let messageLoadAbort: AbortController | null = null;
   let activeMessageLoad = 0;
-  let activeMessageId = null;
-  let savedSearchesStore = storeToStore(searchStore?.state?.savedSearches, []);
+  let activeMessageId: string | null = null;
+  let savedSearchesStore = storeToStore(searchStore?.state?.savedSearches, []) as Readable<Row[]>;
   const availableMoveTargetsFromStore = $derived(
     $folders ? $folders.filter((f: { path?: string }) => f.path && f.path !== $selectedFolder) : [],
   );
@@ -1162,7 +1228,7 @@
   let selectionCursorId: string | null = $state(null);
 
   // Classic layout mode (vertical split) on desktop - switches to fullscreen at 900px
-  const isVerticalDesktop = $derived(!isProductivityLayout && !isClassicMobileViewport());
+  const isVerticalDesktop = $derived.by(() => !isProductivityLayout && !isClassicMobileViewport());
   // The reader under the list (View > Reading pane > Below): the same split,
   // across the window, with its own saved height.
   const splitBelow = $derived(isVerticalDesktop && readerBelow);
@@ -1195,7 +1261,7 @@
     return styles.join('; ');
   });
 
-  const startVerticalResize = (event) => {
+  const startVerticalResize = (event: MouseEvent) => {
     if (!isVerticalDesktop) return;
     resizingVertical = true;
     window.addEventListener('mousemove', onVerticalResize);
@@ -1204,7 +1270,7 @@
     event.preventDefault();
   };
 
-  const onVerticalResize = (event) => {
+  const onVerticalResize = (event: MouseEvent) => {
     if (!resizingVertical || !messagesPaneEl || !readerPaneEl || !isVerticalDesktop) return;
     const messagesRect = messagesPaneEl.getBoundingClientRect();
     const readerRect = readerPaneEl.getBoundingClientRect();
@@ -1238,8 +1304,8 @@
   let contextMenuVisible = $state(false);
   let contextMenuX = $state(0);
   let contextMenuY = $state(0);
-  let contextMenuMessage = $state<unknown>(null);
-  let contextMenuConversation = $state<unknown>(null);
+  let contextMenuMessage = $state<Row>(null);
+  let contextMenuConversation = $state<Row>(null);
   let contextMenuFlipX = $state(false);
   let contextMenuFlipY = $state(false);
   let contextMenuEl: HTMLElement | null = $state(null);
@@ -1266,9 +1332,9 @@
 
   // Outbox state
   let outboxSelected = $state(false);
-  let outboxItems = $state<unknown[]>([]);
+  let outboxItems = $state<Row[]>([]);
   let outboxStats = $state({ pending: 0, sending: 0, failed: 0, sent: 0 });
-  let selectedOutboxItem = $state<{ id?: string; emailData?: { to?: string[] } } | null>(null);
+  let selectedOutboxItem = $state<Row>(null);
   let previousFolder: string | null = null;
 
   // Swipes on rows, pull to refresh and swipes in the reader. Gated on the
@@ -1323,12 +1389,12 @@
   let iframeEdgeBackGesture = false;
 
   // Drag and drop state
-  let draggedItem = $state.raw<unknown>(null);
+  let draggedItem = $state.raw<Row>(null);
   // Set to the full multi-select group when the user drags a row that's
   // part of an active multi-selection. Single-row drags hold a one-item
   // array. The drop handler iterates this list so shift-click + drag
   // moves the entire set in one gesture.
-  let draggedItems = $state.raw<unknown[]>([]);
+  let draggedItems = $state.raw<Row[]>([]);
   let dragOverFolder = $state<string | null>(null);
   let dragEnterCounter = 0;
   let dragScrollInterval: ReturnType<typeof setInterval> | null = null;
@@ -1343,7 +1409,7 @@
     } catch {}
   }
 
-  async function handleDeleteOutbox(item) {
+  async function handleDeleteOutbox(item: Row) {
     const isScheduled = item.status === 'scheduled';
     const title = isScheduled
       ? i18n.t('ui.mail.mailbox.outbox.cancelTitle')
@@ -1382,7 +1448,7 @@
     );
   }
 
-  function formatScheduledTime(timestamp) {
+  function formatScheduledTime(timestamp: number | string | Date) {
     if (!timestamp) return $t('outbox.scheduled');
     const date = new Date(timestamp);
     const now = new Date();
@@ -1425,7 +1491,7 @@
     }
   }
 
-  function selectOutboxItem(item) {
+  function selectOutboxItem(item: Row) {
     selectedOutboxItem = item;
     // Open mobile reader if on mobile, in productivity layout, or classic at narrow width
     if (isProductivityLayout || isClassicMobileViewport()) {
@@ -1551,7 +1617,7 @@
     const leavingBody = get(messageBody);
     if (
       !leavingId ||
-      leavingId === accountMessageKey(next) ||
+      leavingId === accountMessageKey(next as Message) ||
       !leavingBody ||
       !get(expandedThreadMessages).has(leavingId) ||
       get(threadMessageBodies).get(leavingId)?.body
@@ -1571,7 +1637,7 @@
   };
 
   // Load and cache a thread message body
-  const loadThreadMessageBody = async (msg) => {
+  const loadThreadMessageBody = async (msg: Row) => {
     if (!msg?.id) return;
     const key = accountMessageKey(msg);
 
@@ -1604,7 +1670,7 @@
           );
           // Initialize quote toggles after next tick
           tick().then(() => {
-            const container = document.querySelector(`[data-message-id="${msg.id}"]`);
+            const container = document.querySelector<HTMLElement>(`[data-message-id="${msg.id}"]`);
             if (container) initQuoteToggles(container);
           });
         },
@@ -1663,7 +1729,7 @@
   // scroll $effect re-binds the observer when the element (re)mounts.
   let messageListWrapper = $state<HTMLElement | undefined>();
   // Note: messageBodyContainer removed - email body now rendered in EmailIframe
-  let outboxMessageBodyContainer;
+  let outboxMessageBodyContainer: HTMLElement | undefined;
   let infiniteScrollSentinel = $state<HTMLElement | undefined>();
   let menuUnlisten: (() => void) | null = null;
   let checkMailUnlisten: (() => void) | null = null;
@@ -1708,7 +1774,7 @@
   // no filter or search on (a search that finds nothing kept moving the
   // search field under the caret). The preview needs the same answer in a
   // second place, to decide which row carries the sidebar toggle.
-  const listToolbarVisible = $derived(
+  const listToolbarVisible = $derived.by(() =>
     Boolean(
       $searchActiveStore ||
       $filteredConversations.length ||
@@ -1723,15 +1789,15 @@
   // Layout preview with the list filling the window: the search sits in the
   // middle of the title row instead of in a full-width band of its own.
   const searchInTitleRow = $derived(nativeShell && isProductivityLayout && listToolbarVisible);
-  const selectedFolderUnread = $derived(
-    Number((visibleFolders || []).find((f) => f.path === $selectedFolder)?.count) || 0,
+  const selectedFolderUnread = $derived.by(
+    () => Number((visibleFolders || []).find((f) => f.path === $selectedFolder)?.count) || 0,
   );
   // The list title in the preview reads as the sidebar does ("Inbox"), not as
   // the IMAP path ("INBOX").
   // A system folder (Inbox, Drafts, Sent...) is named in the chosen language.
   // English keeps the name the server gives it, as every other folder does in
   // any language. A folder's icon says which system folder it is.
-  const SYSTEM_FOLDER_KEYS = {
+  const SYSTEM_FOLDER_KEYS: Record<string, string> = {
     inbox: 'folders.inbox',
     drafts: 'folders.drafts',
     sent: 'folders.sent',
@@ -1744,15 +1810,16 @@
     deleted: 'folders.trash',
     flagged: 'folders.starred',
   };
-  const folderDisplayName = (folder, language) => {
+  const folderDisplayName = (folder: Row, language: string) => {
     const key = language !== 'en' && SYSTEM_FOLDER_KEYS[String(folder?.icon || '').toLowerCase()];
     return key ? i18n.t(key) : folder?.name || folder?.path;
   };
-  const selectedFolderLabel = $derived(
-    folderDisplayName(
-      (visibleFolders || []).find((f) => f.path === $selectedFolder),
-      $locale,
-    ) || $selectedFolder,
+  const selectedFolderLabel = $derived.by(
+    () =>
+      folderDisplayName(
+        (visibleFolders || []).find((f) => f.path === $selectedFolder),
+        $locale,
+      ) || $selectedFolder,
   );
   const closeDrawer = () => {
     if (isDrawerViewport() && get(sidebarOpen)) sidebarOpen.set(false);
@@ -1823,12 +1890,12 @@
     }
   });
 
-  const isMessageStarred = (item) => {
+  const isMessageStarred = (item: Row) => {
     if (!item) return false;
     if (item.is_starred) return true;
     if (Array.isArray(item.flags) && item.flags.includes('\\Flagged')) return true;
     if (Array.isArray(item.messages)) {
-      return item.messages.some((m) => isMessageStarred(m));
+      return item.messages.some((m: Row) => isMessageStarred(m));
     }
     return false;
   };
@@ -1855,7 +1922,7 @@
     'avif',
   ]);
 
-  const isPreviewableImage = (att) => {
+  const isPreviewableImage = (att: Row) => {
     const type = (att?.contentType || att?.mimeType || att?.type || '').toLowerCase();
     if (PREVIEWABLE_IMAGE_TYPES.has(type)) return true;
     const name = (att?.name || att?.filename || '').toLowerCase();
@@ -1965,7 +2032,7 @@
     });
   };
 
-  const formatAttachmentSize = (bytes) => {
+  const formatAttachmentSize = (bytes: number) => {
     if (!bytes) return '';
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
@@ -2084,23 +2151,33 @@
   // one account on screen. The account on screen shows its live folders; the
   // others what their cache last held. A folder opens in its own account.
   const UNIFIED_COLLAPSED_KEY = 'fe:unified-sidebar-collapsed';
-  let unifiedCollapsed = $state<string[]>(
+  let unifiedCollapsedSaved = $state<string[] | null>(
     (() => {
       try {
-        const list = JSON.parse(localStorage.getItem(UNIFIED_COLLAPSED_KEY) || '[]');
-        return Array.isArray(list) ? list : [];
+        const list = JSON.parse(localStorage.getItem(UNIFIED_COLLAPSED_KEY) || 'null');
+        return Array.isArray(list) ? list : null;
       } catch {
-        return [];
+        return null;
       }
     })(),
   );
+  // Until the user opens or closes one, many accounts start closed, all but
+  // the current one: thirty with ten folders each are no list to look through.
+  const unifiedCollapsed = $derived(
+    unifiedCollapsedSaved ??
+      ($unifiedAccounts.length > 5
+        ? $unifiedAccounts
+            .filter((a) => !sameAccount(a, $currentAccount))
+            .map((a) => a.toLowerCase())
+        : []),
+  );
   const toggleUnifiedAccount = (account: string) => {
     const key = account.toLowerCase();
-    unifiedCollapsed = unifiedCollapsed.includes(key)
+    unifiedCollapsedSaved = unifiedCollapsed.includes(key)
       ? unifiedCollapsed.filter((a) => a !== key)
       : [...unifiedCollapsed, key];
     try {
-      localStorage.setItem(UNIFIED_COLLAPSED_KEY, JSON.stringify(unifiedCollapsed));
+      localStorage.setItem(UNIFIED_COLLAPSED_KEY, JSON.stringify(unifiedCollapsedSaved));
     } catch {
       // private mode: kept for this visit only
     }
@@ -2123,7 +2200,7 @@
   // All inboxes: where the messages given can be moved. Those of one account
   // go to any of its folders. Messages of several go to a kind of folder
   // every account has, each to its own account's.
-  const moveFoldersIn = (targets: Array<{ account?: string | null }>) => {
+  const moveFoldersIn = (targets: Array<{ account?: string | null }>): Row[] => {
     const owners = new Set(targets.map((m) => accountOfMessage(m).toLowerCase()));
     if (owners.size > 1) {
       return [
@@ -2155,6 +2232,7 @@
     handleSelectFolder(path);
   };
   const showUnified = () => {
+    clearTimeout(searchDebounceTimer!);
     openUnified();
     // (on a phone: out of the drawer, and of the reader it was opened over)
     collapseSidebarForMobile();
@@ -2213,7 +2291,7 @@
           keyword?: string;
           color?: string;
         }) => ({
-          label: l.name || l.label || l.value,
+          label: (l.name || l.label || l.value)!,
           value: `label:${l.id || l.keyword || l.value || l.name}`,
           color: l.color,
           type: 'label',
@@ -2234,7 +2312,7 @@
   ]);
   const filteredSuggestions = $derived(
     ($query || '').trim()
-      ? searchSuggestionItems.filter((item: { label: string }) =>
+      ? searchSuggestionItems.filter((item: Row) =>
           item.label.toLowerCase().includes(($query || '').toLowerCase()),
         )
       : searchSuggestionItems,
@@ -2267,7 +2345,7 @@
   });
 
   // Helper to split comma-separated email strings
-  const splitEmailString = (list) =>
+  const splitEmailString = (list: unknown) =>
     Array.isArray(list) ? list.flatMap((item) => recipientsToList(item)) : [];
 
   // Compute recipients list for condensed display
@@ -2343,10 +2421,10 @@
     const base = $selectedConversation.previewMessages || $selectedConversation.messages || [];
     if (wholeThread?.id !== $selectedConversation.id) return base;
     // The list's own rows stay (they carry the latest read and star state)
-    const shown = new Set(base.map((m) => String(m.id)));
-    const more = wholeThread.messages.filter((m) => !shown.has(String(m.id)));
+    const shown = new Set(base.map((m: Row) => String(m.id)));
+    const more = wholeThread!.messages.filter((m) => !shown.has(String(m.id)));
     if (!more.length) return base;
-    const when = (m) => Number(m?.dateMs ?? Date.parse(String(m?.date)) ?? 0);
+    const when = (m: Row) => Number(m?.dateMs ?? Date.parse(String(m?.date))) || 0;
     return [...base, ...more].sort((a, b) => when(a) - when(b));
   });
   // An encrypted message's real subject is known only to the open message
@@ -2393,17 +2471,17 @@
     account: 'columns.account',
     count: 'columns.count',
   };
-  const getSortLabel = (value) => {
+  const getSortLabel = (value: string) => {
     const spec = parseSortOrder(value) || { field: 'date' as SortField, desc: true };
     const arrow = spec.desc ? '↓' : '↑';
     return `${$t(SORT_FIELD_LABELS[spec.field] || 'columns.date')} ${arrow}`;
   };
   const sortByField = (field: SortField) => setSortOrder(nextSortOrder($sortOrder, field));
   const buildFilterLabel = (
-    unreadOnly,
-    attachmentsOnly,
-    labelFilters,
-    labelMapData,
+    unreadOnly: boolean,
+    attachmentsOnly: boolean,
+    labelFilters: string[],
+    labelMapData: Row,
     starred = false,
   ) => {
     const parts = [];
@@ -2411,7 +2489,7 @@
     if (starred) parts.push($t('folders.starred'));
     if (attachmentsOnly) parts.push($t('ui.mail.mailbox.filters.attachments'));
     if (labelFilters && labelFilters.length > 0) {
-      labelFilters.forEach((labelId) => {
+      labelFilters.forEach((labelId: string) => {
         const label = labelMapData?.get?.(labelId);
         const labelName = label?.name || label?.label || label?.value || labelId;
         parts.push(labelName);
@@ -2446,8 +2524,8 @@
       : undefined,
   );
 
-  let searchDebounceTimer = null;
-  const onSearch = (val) => {
+  let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  const onSearch = (val: string) => {
     // Update query immediately for UI feedback, but debounce actual search
     if (query && typeof query.set === 'function') {
       query.set(val || '');
@@ -2456,12 +2534,12 @@
     if (val && val.trim()) {
       closeReaderFullscreen({ updateUrl: false });
     }
-    clearTimeout(searchDebounceTimer);
+    clearTimeout(searchDebounceTimer!);
     searchDebounceTimer = setTimeout(() => {
       mailboxView?.onSearch?.(val);
     }, 200);
   };
-  const applySuggestion = (value) => {
+  const applySuggestion = (value: string) => {
     const base = ($query || '').trim();
     const next = base ? `${base} ${value}` : value;
     onSearch(next);
@@ -2469,7 +2547,7 @@
       searchInputEl?.focus?.();
     }, 0);
   };
-  let suggestionHideTimer = null;
+  let suggestionHideTimer: ReturnType<typeof setTimeout> | null = null;
   const showSuggestions = () => {
     if (suggestionHideTimer) {
       clearTimeout(suggestionHideTimer);
@@ -2487,7 +2565,7 @@
   const STARRED_SEARCH = 'is:starred in:all';
   const showingStarred = $derived(String($query || '').trim() === STARRED_SEARCH);
   const hasStarredFolder = $derived(
-    ($folders || []).some((f: { specialUse?: string }) => f.specialUse === '\\Flagged'),
+    ($folders || []).some((f: { specialUse?: string | null }) => f.specialUse === '\\Flagged'),
   );
   const showStarred = () => {
     closeUnified();
@@ -2501,10 +2579,10 @@
   // screen there); with a search field on screen the search carries over.
   const leavesSearch = () => {
     const ends = isMobile && Boolean(activeSearchQuery);
-    if (ends) clearTimeout(searchDebounceTimer);
+    if (ends) clearTimeout(searchDebounceTimer!);
     return ends;
   };
-  const handleSelectFolder = (path) => {
+  const handleSelectFolder = (path: string) => {
     closeUnified({ keepTree: true });
     outboxSelected = false;
     selectedOutboxItem = null;
@@ -2527,7 +2605,7 @@
     if (isTauriDesktop) updateMailboxTabFolder(path);
     // URL will be updated by the selectedFolder subscription
   };
-  const updateSelectedConversation = (conv) => {
+  const updateSelectedConversation = (conv: Row) => {
     if (selectedConversation && typeof selectedConversation.set === 'function') {
       selectedConversation.set(conv);
     } else if (mailboxView?.selectedConversation?.set) {
@@ -2536,7 +2614,7 @@
   };
 
   // Prefetch adjacent messages for faster navigation
-  const prefetchAdjacentMessages = (currentItem) => {
+  const prefetchAdjacentMessages = (currentItem: Row) => {
     if (!isBodyPrefetchEnabled()) return;
     if (!currentItem?.id) return;
 
@@ -2560,7 +2638,7 @@
     }
 
     // Extract messages from conversations if in threading mode
-    const messagesToPrefetch = [];
+    const messagesToPrefetch: Row[] = [];
     adjacentItems.forEach((item) => {
       if ($threadingEnabled && item.messages) {
         // Prefetch the last message of each conversation (most recent)
@@ -2674,7 +2752,7 @@
       messageHistoryPushed = true;
     }
   };
-  const selectConversation = (conv, { updateUrl = true } = {}) => {
+  const selectConversation = (conv: Row, { updateUrl = true } = {}) => {
     // Close action menu when selecting a new conversation
     actionMenuOpen = false;
 
@@ -2762,7 +2840,7 @@
   // Auto-select conversation removed (was causing loops) - user must click to select
   // `inPlace`: the reader moves by itself (past a deleted message, or within a
   // conversation), which stays in the reader on desktop too.
-  const selectMessage = (msg, { updateUrl = true, inPlace = false } = {}) => {
+  const selectMessage = (msg: Row, { updateUrl = true, inPlace = false } = {}) => {
     // Desktop: open message in its own tab (Thunderbird-style)
     if (isTauriDesktop && msg?.id && !inPlace) {
       openMessageTab(msg);
@@ -2837,7 +2915,7 @@
       );
     }
   };
-  const toggleThreadMessage = (msg) => {
+  const toggleThreadMessage = (msg: Row) => {
     if (!msg?.id) return;
     const key = accountMessageKey(msg);
 
@@ -2881,7 +2959,7 @@
   };
 
   // Thread auto-expand removed (was causing loops) - user must click to expand
-  const expandConversation = (id) => {
+  const expandConversation = (id: string) => {
     if (!id) return;
     expandedConversations.update((set) => {
       if (set.has(id)) return set;
@@ -2890,7 +2968,7 @@
       return next;
     });
   };
-  const collapseConversation = (id) => {
+  const collapseConversation = (id: string) => {
     if (!id) return;
     expandedConversations.update((set) => {
       if (!set.has(id)) return set;
@@ -2899,7 +2977,7 @@
       return next;
     });
   };
-  const hasUserReplied = (conv) => Boolean(conv?.hasReply);
+  const hasUserReplied = (conv: Row) => Boolean(conv?.hasReply);
   const refresh = () => {
     if (outboxSelected) void loadOutboxItems();
     // All inboxes: every account is asked again, each through its own server.
@@ -2925,31 +3003,31 @@
     }
   });
   const toggleFilters = () =>
-    source.state?.showFilters?.update?.((v) => !v) || mailboxView?.toggleFilters?.();
+    source.state?.showFilters?.update?.((v: boolean) => !v) || mailboxView?.toggleFilters?.();
   const toggleSidebar = () => {
     const current = get(sidebarOpen);
     sidebarOpen.set(!current);
   };
   const toggleUnread = () =>
-    source.state?.unreadOnly?.update?.((v) => !v) || mailboxView?.toggleUnreadFilter?.();
+    source.state?.unreadOnly?.update?.((v: boolean) => !v) || mailboxView?.toggleUnreadFilter?.();
   const toggleHasAttachments = () =>
-    source.state?.hasAttachmentsOnly?.update?.((v) => !v) ||
+    source.state?.hasAttachmentsOnly?.update?.((v: boolean) => !v) ||
     mailboxView?.toggleAttachmentFilter?.();
-  const setUnreadOnly = (next) => {
+  const setUnreadOnly = (next: boolean) => {
     if (source.state?.unreadOnly?.set) {
       mailboxStore.state.unreadOnly.set(next);
     } else if (mailboxView?.unreadOnly?.set) {
       mailboxView.unreadOnly.set(next);
     }
   };
-  const setHasAttachmentsOnly = (next) => {
+  const setHasAttachmentsOnly = (next: boolean) => {
     if (source.state?.hasAttachmentsOnly?.set) {
       mailboxStore.state.hasAttachmentsOnly.set(next);
     } else if (mailboxView?.hasAttachmentsOnly?.set) {
       mailboxView.hasAttachmentsOnly.set(next);
     }
   };
-  const toggleFilterByLabel = (labelId) => {
+  const toggleFilterByLabel = (labelId: string) => {
     const current = $filterByLabel || [];
     const next = current.includes(labelId)
       ? current.filter((id) => id !== labelId)
@@ -2960,7 +3038,7 @@
       mailboxView.filterByLabel.set(next);
     }
   };
-  const setSortOrder = (order) => {
+  const setSortOrder = (order: string) => {
     if (mailboxStore?.actions?.setSortOrder) {
       mailboxStore.actions.setSortOrder(order);
     } else if (source.state?.sortOrder?.set) {
@@ -2975,16 +3053,16 @@
   };
   // The conversation the reader shows, or null when the selected one is a
   // different, older thread (see openConversation).
-  const readerConversation = () =>
+  const readerConversation = (): Row =>
     $threadingEnabled ? openConversation($selectedConversation, $selectedMessage) : null;
-  const getActiveMessage = () =>
+  const getActiveMessage = (): Row =>
     readerActionTarget({
       conversation: readerConversation(),
       selectedMessage: $selectedMessage,
       listFolder: $listFolder,
-      isInSent: (m) => isSentFolder(m.folder),
+      isInSent: (m: Row) => isSentFolder(m.folder),
     });
-  const selectByOffset = (offset) => {
+  const selectByOffset = (offset: number) => {
     const list = ($threadingEnabled ? $filteredConversations : $filteredMessages) || [];
     if (!list.length) return;
     let idx = $threadingEnabled
@@ -3013,7 +3091,7 @@
   const nextCandidate = () => {
     const list = ($threadingEnabled ? $filteredConversations : $filteredMessages) || [];
     return nextCandidateHelper({
-      list,
+      list: list as never[],
       threadingEnabled: $threadingEnabled,
       selectedConversation: $selectedConversation,
       selectedMessage: $selectedMessage,
@@ -3043,7 +3121,7 @@
     if (!removed?.length) return;
     // (All inboxes: the same id in another account is another message)
     const removedKeys = new Set(removed.map(accountMessageKey));
-    const isRemoved = (m) => removedKeys.has(accountMessageKey(m));
+    const isRemoved = (m: Row) => removedKeys.has(accountMessageKey(m));
     const openId = $selectedMessage?.id;
     const openConv = $selectedConversation;
     const isOpenRemoved =
@@ -3058,12 +3136,12 @@
       return;
     }
     const list = ($threadingEnabled ? $filteredConversations : $filteredMessages) || [];
-    const stays = (item) =>
-      item?.messages?.length ? item.messages.some((m) => !isRemoved(m)) : !isRemoved(item);
+    const stays = (item: Row) =>
+      item?.messages?.length ? item.messages.some((m: Row) => !isRemoved(m)) : !isRemoved(item);
     const currentId = selectionIdOf($threadingEnabled ? openConv : $selectedMessage);
     const idx = list.findIndex((item) => selectionIdOf(item) === currentId);
     const advance = readerAdvance();
-    let next = null;
+    let next: Row = null;
     const below = () => {
       for (let i = idx + 1; i < list.length && !next; i++) if (stays(list[i])) next = list[i];
     };
@@ -3100,7 +3178,7 @@
     if (!isExpanded || !conv.messages || conv.messages.length <= 1) return false;
 
     const currentMsgId = $selectedMessage?.id;
-    const currentIdx = conv.messages.findIndex((m) => m.id === currentMsgId);
+    const currentIdx = conv.messages.findIndex((m: Row) => m.id === currentMsgId);
 
     // If we can move to next message in conversation
     if (currentIdx >= 0 && currentIdx < conv.messages.length - 1) {
@@ -3121,7 +3199,7 @@
     if (!isExpanded || !conv.messages || conv.messages.length <= 1) return false;
 
     const currentMsgId = $selectedMessage?.id;
-    const currentIdx = conv.messages.findIndex((m) => m.id === currentMsgId);
+    const currentIdx = conv.messages.findIndex((m: Row) => m.id === currentMsgId);
 
     // If we can move to previous message in conversation
     if (currentIdx > 0) {
@@ -3253,7 +3331,7 @@
 
   // With no report address (a custom mail server, unless one is set) the
   // message is only moved or deleted, and the toast must not claim more.
-  const spamReportedText = (address, deleted) => {
+  const spamReportedText = (address: string | null, deleted: boolean) => {
     const key = `${address ? 'reported' : 'plain'}One${deleted ? 'Deleted' : 'Moved'}`;
     return i18n.t(`ui.mail.mailbox.spam.${key}`, { address, folder: spamFolderName });
   };
@@ -3291,7 +3369,7 @@
   // date (a search hit, a message opened from a link) is dated from the other
   // fields the server sends, or from the Date header of the message once it
   // has loaded, so the details never show an empty date.
-  const messageDate = (message) =>
+  const messageDate = (message: Row) =>
     message?.date ||
     message?.dateMs ||
     messageDateMs(message || {}) ||
@@ -3391,7 +3469,7 @@
     }
 
     const themeUnsub = effectiveTheme.subscribe((value) => {
-      applyTheme(value || 'system');
+      applyTheme((value as string) || 'system');
       updateThemeState();
     });
 
@@ -3439,7 +3517,7 @@
     const openListedMessage = (msg: { id?: unknown }) => {
       if (get(threadingEnabled)) {
         const conv = get(filteredConversations).find((c) =>
-          c.messages?.some((m) => String(m.id) === String(msg.id)),
+          c.messages?.some((m: Row) => String(m.id) === String(msg.id)),
         );
         if (conv) {
           selectConversation(conv, { updateUrl: false });
@@ -3684,9 +3762,9 @@
       }, 100);
     }
 
-    let currentTooltipTarget = null;
+    let currentTooltipTarget: HTMLElement | null = null;
     const tooltipSelector = '[data-tooltip]';
-    const updateTooltipPosition = (target) => {
+    const updateTooltipPosition = (target: HTMLElement) => {
       if (!target) return;
       const tooltipText = target.getAttribute('data-tooltip');
       if (!tooltipText) return;
@@ -3712,27 +3790,27 @@
     // events WebKit fakes for a tap opened one, and it then repositioned
     // itself (forcing layout) on every scroll of the list until the next tap.
     const canHover = typeof matchMedia === 'function' ? matchMedia('(hover: hover)').matches : true;
-    const showTooltip = (target) => {
+    const showTooltip = (target: HTMLElement) => {
       if (!target || !canHover) return;
       currentTooltipTarget = target;
       updateTooltipPosition(target);
     };
 
-    const hideTooltip = (target) => {
+    const hideTooltip = (target: HTMLElement) => {
       if (!target) return;
       if (currentTooltipTarget === target) {
         currentTooltipTarget = null;
       }
     };
 
-    const handleTooltipEnter = (e) => {
+    const handleTooltipEnter = (e: any) => {
       if (!e.target || typeof e.target.closest !== 'function') return;
       const target = e.target.closest(tooltipSelector);
       if (!target) return;
       showTooltip(target);
     };
 
-    const handleTooltipLeave = (e) => {
+    const handleTooltipLeave = (e: any) => {
       if (!e.target || typeof e.target.closest !== 'function') return;
       const target = e.target.closest(tooltipSelector);
       if (!target) return;
@@ -3741,14 +3819,14 @@
       hideTooltip(target);
     };
 
-    const handleTooltipFocusIn = (e) => {
+    const handleTooltipFocusIn = (e: any) => {
       if (!e.target || typeof e.target.closest !== 'function') return;
       const target = e.target.closest(tooltipSelector);
       if (!target) return;
       showTooltip(target);
     };
 
-    const handleTooltipFocusOut = (e) => {
+    const handleTooltipFocusOut = (e: any) => {
       if (!e.target || typeof e.target.closest !== 'function') return;
       const target = e.target.closest(tooltipSelector);
       if (!target) return;
@@ -3791,7 +3869,7 @@
       }
       wasSmall = small;
     };
-    const handleClickOutside = (e) => {
+    const handleClickOutside = (e: any) => {
       if ($bulkMoveOpen && !e.target?.closest?.('[data-bulk-move]')) {
         if (bulkMoveOpen?.set) {
           bulkMoveOpen.set(false);
@@ -3849,7 +3927,7 @@
           )));
     const inCompose = (el: Element) => Boolean(el.closest('[data-testid="compose-modal"]'));
 
-    const handleFocusIn = (e) => {
+    const handleFocusIn = (e: FocusEvent) => {
       if (window.innerWidth > 640) return;
 
       const target = e.target;
@@ -3875,13 +3953,13 @@
     };
 
     // Visual Viewport API for better keyboard handling on mobile
-    let visualViewportHandler;
+    let visualViewportHandler: (() => void) | undefined;
     if (typeof window !== 'undefined' && window.visualViewport) {
       visualViewportHandler = () => {
         if (window.innerWidth > 640) return;
 
         const viewport = window.visualViewport;
-        const offsetTop = viewport.offsetTop;
+        const offsetTop = viewport!.offsetTop;
 
         // Adjust scroll when keyboard appears
         const activeElement = document.activeElement;
@@ -3966,7 +4044,7 @@
           if (get(threadingEnabled)) {
             const convs = get(filteredConversations);
             const conv = convs.find((c) =>
-              c.messages?.some((m) => String(m.id) === String(messageId)),
+              c.messages?.some((m: Row) => String(m.id) === String(messageId)),
             );
             if (conv) {
               selectConversation(conv, { updateUrl: false });
@@ -4013,7 +4091,7 @@
   // The list's Select all button. One click selects every row in the list,
   // and with anything selected one click clears it. It used to take a first
   // click only to show the checkboxes, and nothing but Escape put them away.
-  const selectAllVisible = (list = []) => {
+  const selectAllVisible = (list: Row[] = []) => {
     if ((get(selectedConversationIds) || []).length) {
       clearSelection();
       return;
@@ -4024,11 +4102,11 @@
     mailboxStore?.actions?.setSelectedIds?.(ids);
   };
 
-  const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
+  const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
-  function positionDropdown(toggleSelector, panelSelector) {
+  function positionDropdown(toggleSelector: string, panelSelector: string) {
     const toggle = document.querySelector(toggleSelector);
-    const panel = document.querySelector(panelSelector);
+    const panel = document.querySelector<HTMLElement>(panelSelector);
     if (!toggle || !panel) return;
 
     panel.classList.add('fe-dropdown-fixed');
@@ -4065,7 +4143,7 @@
     panel.style.top = `${top}px`;
   }
 
-  const toggleSelection = (item, event) => {
+  const toggleSelection = (item: Row, event: Event | null) => {
     if (event) event.stopPropagation?.();
     // Don't force checkbox ("selection") mode here: cmd/ctrl- and shift-click
     // highlight rows and enable the bulk-action bar without showing checkboxes.
@@ -4084,7 +4162,7 @@
   // - shift+click → select range from anchor to clicked row in visible order
   // The `open` callback is the plain-click action — passed by each row so
   // we don't lose the existing draft / conversation-vs-message branching.
-  const handleRowClick = (item, event, list, open) => {
+  const handleRowClick = (item: Row, event: MouseEvent, list: Row[], open: () => void) => {
     if (Date.now() < ignoreRowClickUntil) {
       ignoreRowClickUntil = 0;
       return;
@@ -4121,12 +4199,14 @@
   // A checkbox (or the avatar on a phone layout): a plain click checks or
   // unchecks its row, and Shift+click does the same to every row between the
   // last one clicked and this one, keeping the rest, as Gmail does.
-  const handleCheckboxClick = (item, event, list) => {
+  const handleCheckboxClick = (item: Row, event: MouseEvent, list: Row[]) => {
     event?.stopPropagation?.();
     const id = selectionIdOf(item) ?? null;
     if (id === null) return;
     if (event?.shiftKey && lastSelectionAnchorId !== null && lastSelectionAnchorId !== id) {
-      const ids = (list || []).map(selectionIdOf).filter((it) => it !== undefined && it !== null);
+      const ids = (list || [])
+        .map(selectionIdOf)
+        .filter((it: Row) => it !== undefined && it !== null);
       const anchorIdx = ids.indexOf(lastSelectionAnchorId);
       const targetIdx = ids.indexOf(id);
       if (anchorIdx >= 0 && targetIdx >= 0) {
@@ -4135,7 +4215,10 @@
         const check = !current.includes(id);
         const range = new Set(ids.slice(lo, hi + 1));
         const next = check
-          ? [...current, ...ids.slice(lo, hi + 1).filter((rowId) => !current.includes(rowId))]
+          ? [
+              ...current,
+              ...ids.slice(lo, hi + 1).filter((rowId: string) => !current.includes(rowId)),
+            ]
           : current.filter((rowId) => !range.has(rowId));
         mailboxStore?.actions?.setSelectedIds?.(next);
         lastSelectionAnchorId = id;
@@ -4152,7 +4235,7 @@
   };
 
   // (Shift+click would otherwise also select the text between the rows)
-  const preventShiftTextSelection = (event) => {
+  const preventShiftTextSelection = (event: MouseEvent) => {
     if (event?.shiftKey) event.preventDefault?.();
   };
 
@@ -4174,7 +4257,7 @@
     return focused ? selectionIdOf(focused) : null;
   };
 
-  const scrollRowIntoView = (id) => {
+  const scrollRowIntoView = (id: string | null) => {
     if (id === null || id === undefined) return;
     const row = document.querySelector(
       `[data-conversation-row][data-row-key="${CSS.escape(String(id))}"]`,
@@ -4206,7 +4289,7 @@
   };
 
   // Shift+Down / Shift+Up: select from the anchor to one row further.
-  const extendSelection = (offset) => {
+  const extendSelection = (offset: number) => {
     const ids = visibleRows()
       .map(selectionIdOf)
       .filter((it) => it !== undefined && it !== null);
@@ -4280,7 +4363,7 @@
     pullToRefreshActive = false;
     settlePull();
   };
-  const handlePullStart = (e) => {
+  const handlePullStart = (e: TouchEvent) => {
     pullToRefreshActive = false;
     if (!swipesEnabled()) return;
 
@@ -4300,7 +4383,7 @@
     }
   };
 
-  const handlePullMove = (e) => {
+  const handlePullMove = (e: TouchEvent) => {
     if (!pullToRefreshActive || isRefreshing) return;
     if (messageListWrapper && messageListWrapper.scrollTop > 0) {
       pullToRefreshActive = false;
@@ -4355,7 +4438,7 @@
   const MAX_SWIPE = 120; // Max visual distance before resistance
   const RESISTANCE_FACTOR = 0.3; // Rubber-band resistance
 
-  const applyResistance = (distance) => {
+  const applyResistance = (distance: number) => {
     const absDistance = Math.abs(distance);
     if (absDistance <= MAX_SWIPE) return distance;
     // Apply rubber-band resistance beyond max
@@ -4365,13 +4448,13 @@
   };
 
   // Mail already in Archive has nowhere to go, and sent mail stays in Sent.
-  const canArchiveRow = (item) =>
-    (item?.messages?.length ? item.messages : [item]).some((m) => {
+  const canArchiveRow = (item: Row) =>
+    (item?.messages?.length ? item.messages : [item]).some((m: Row) => {
       const folder = m?.folder || $selectedFolder;
       return folder !== folderFor(m, ARCHIVE) && normalizeFolderKey(folder) !== sentFolderKey;
     });
 
-  const handleSwipeStart = (e, item) => {
+  const handleSwipeStart = (e: TouchEvent, item: Row) => {
     swipeCandidateId = null;
     swipeMoved = false;
     ignoreRowClickUntil = 0;
@@ -4379,7 +4462,8 @@
     if (swipeAnimating) return;
     // A touch on a control in the row (the avatar that checks the message)
     // is a tap on that control, never the start of a swipe.
-    if (e.target?.closest?.('button, a, input, label, [role="checkbox"]')) return;
+    if ((e.target as Element | null)?.closest?.('button, a, input, label, [role="checkbox"]'))
+      return;
     // Do not archive a row when the user intended the app-level back gesture.
     if (isEdgeSwipeStart(e.touches[0].clientX)) return;
 
@@ -4391,7 +4475,7 @@
     swiping = false;
   };
 
-  const handleSwipeMove = (e, item) => {
+  const handleSwipeMove = (e: TouchEvent, item: Row) => {
     if (!swipeCandidateId || swipeCandidateId !== item.id) return;
     if (!swipesEnabled()) return;
     if (swipeAnimating) return;
@@ -4436,7 +4520,7 @@
     }
   };
 
-  const handleSwipeEnd = async (item) => {
+  const handleSwipeEnd = async (item: Row) => {
     if (swipeMoved) {
       swipeMoved = false;
       ignoreRowClickUntil = Date.now() + 400;
@@ -4517,7 +4601,7 @@
   };
 
   // Drag and drop handlers
-  const handleDragStart = (e, item) => {
+  const handleDragStart = (e: DragEvent, item: Row) => {
     // Desktop-only. This is a belt-and-suspenders bail: the draggable
     // attribute below already reacts to isMobile and should keep native
     // drag from ever initiating on mobile, but this stops it cold if a
@@ -4545,16 +4629,16 @@
       draggedItem = item;
     }
 
-    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer!.effectAllowed = 'move';
 
     // Create a ghost image
-    if (e.target.closest('[data-conversation-row]')) {
-      const row = e.target.closest('[data-conversation-row]');
-      e.dataTransfer.setDragImage(row, 0, 0);
+    if ((e.target as Element).closest('[data-conversation-row]')) {
+      const row = (e.target as Element).closest('[data-conversation-row]');
+      e.dataTransfer!.setDragImage(row!, 0, 0);
     }
 
     // Set data for the drag operation — comma-separated ids for multi.
-    e.dataTransfer.setData('text/plain', draggedItems.map((i) => i.id).join(','));
+    e.dataTransfer!.setData('text/plain', draggedItems.map((i) => i.id).join(','));
 
     // Add dragging class for styling
     setTimeout(() => {
@@ -4562,7 +4646,7 @@
     }, 0);
   };
 
-  const handleDragEnd = (e) => {
+  const handleDragEnd = (e: DragEvent) => {
     draggedItem = null;
     draggedItems = [];
     dragOverFolder = null;
@@ -4574,7 +4658,7 @@
     document.body.classList.remove('dragging');
   };
 
-  const handleFolderDragEnter = (e, folder) => {
+  const handleFolderDragEnter = (e: DragEvent, folder: Row) => {
     if (!draggedItem) return;
     e.preventDefault();
 
@@ -4595,17 +4679,17 @@
     // from under the cursor. Users expand folders manually before dragging.
   };
 
-  const handleFolderDragOver = (e, folder) => {
+  const handleFolderDragOver = (e: DragEvent, folder: Row) => {
     if (!draggedItem) return;
     e.preventDefault();
 
     // Don't allow drop if dragging to the same folder
     if (draggedItem.folder === folder.path) {
-      e.dataTransfer.dropEffect = 'none';
+      e.dataTransfer!.dropEffect = 'none';
       return;
     }
 
-    e.dataTransfer.dropEffect = 'move';
+    e.dataTransfer!.dropEffect = 'move';
 
     // Re-assert dragOverFolder on every dragover tick.
     // In WKWebView (macOS Tauri), relatedTarget on dragleave is often
@@ -4640,7 +4724,7 @@
     }
   };
 
-  const handleFolderDragLeave = (e, folder) => {
+  const handleFolderDragLeave = (e: DragEvent, folder: Row) => {
     if (!draggedItem) return;
 
     // Decrement the enter/leave counter to handle child-element bubbling.
@@ -4650,7 +4734,8 @@
     // Also check relatedTarget as a secondary signal
     const relatedTarget = e.relatedTarget;
     const trulyLeft =
-      dragEnterCounter <= 0 || (relatedTarget && !e.currentTarget.contains(relatedTarget));
+      dragEnterCounter <= 0 ||
+      (relatedTarget && !(e.currentTarget as Node).contains(relatedTarget as Node));
 
     if (trulyLeft) {
       dragEnterCounter = 0;
@@ -4660,7 +4745,7 @@
     }
   };
 
-  const handleFolderDrop = async (e, folder) => {
+  const handleFolderDrop = async (e: DragEvent, folder: Row) => {
     e.preventDefault();
     if (!draggedItem && (!draggedItems || draggedItems.length === 0)) return;
 
@@ -4687,7 +4772,7 @@
       (it) =>
         it?.id === $selectedMessage?.id ||
         it?.id === $selectedConversation?.id ||
-        (it?.messages || []).some((m) => m?.id === $selectedMessage?.id),
+        (it?.messages || []).some((m: Row) => m?.id === $selectedMessage?.id),
     );
     const fallback = wasSelected ? nextCandidate() : null;
     const fallbackIsMoved = fallback && movedIds.has(fallback.id);
@@ -4758,7 +4843,7 @@
   };
 
   // Reader swipe navigation handlers
-  const handleReaderSwipeStart = (e) => {
+  const handleReaderSwipeStart = (e: TouchEvent) => {
     if (!swipesEnabled()) return;
     if (!$mobileReader) return;
 
@@ -4788,7 +4873,7 @@
     readerSwipeDirection = null;
   };
 
-  const handleReaderSwipeMove = (e) => {
+  const handleReaderSwipeMove = (e: TouchEvent) => {
     if (!swipesEnabled()) return;
     if (!$mobileReader) return;
     if (readerSwipeStartX === 0) return;
@@ -4853,7 +4938,7 @@
    * inside the iframe don't bubble to the parent, so the iframe srcdoc posts
    * swipe phase events to us and we reuse the same reader swipe logic.
    */
-  const handleIframeSwipe = (phase, detail) => {
+  const handleIframeSwipe = (phase: string, detail: Row) => {
     if (!swipesEnabled()) return;
     if (!$mobileReader) return;
     if (phase === 'start') {
@@ -4918,14 +5003,14 @@
     }
   };
 
-  const archiveMessage = async (msg) => {
+  const archiveMessage = async (msg: Row) => {
     if (!msg) return;
     const targets = msg?.messages?.length ? msg.messages : [msg];
     return archiveMessages(targets);
   };
 
   // `success` is false when nothing was moved, as for mail already in Archive.
-  const archiveMessages = async (messages, { reload = true } = {}) => {
+  const archiveMessages = async (messages: Row[], { reload = true } = {}) => {
     const targets = dedupeMessagesHelper(messages);
     if (!targets.length) return { success: false };
     let success = false;
@@ -4974,7 +5059,7 @@
     }
     const convs = get(filteredConversations) || [];
     const byId = new Map(convs.map((c) => [c.id, c]));
-    const selected = [];
+    const selected: Row[] = [];
     ids.forEach((id) => {
       const conv = byId.get(id);
       if (conv?.messages?.length) selected.push(...conv.messages);
@@ -4982,7 +5067,7 @@
     return dedupeMessagesHelper(selected);
   };
 
-  const showToast = (msg, type = 'info', options?: Record<string, unknown>) =>
+  const showToast = (msg: string, type = 'info', options?: Record<string, unknown>) =>
     mailboxView?.toasts?.show?.(msg, type, options);
   // A confirmation of a move, archive or delete. Only one toast shows at a
   // time, so it carries the Undo button the move's own toast offered.
@@ -5020,14 +5105,14 @@
     if (!isDemoBlockedError(error)) showToast(message, 'error');
   };
   let missingMessageIdToastShown = false;
-  const formatAddressList = (list = []) => displayAddresses(list).join(', ');
-  const resolveAddressValue = (list, fallback) => {
+  const formatAddressList = (list: Row[] = []) => displayAddresses(list).join(', ');
+  const resolveAddressValue = (list: Row[], fallback: string | null) => {
     const formatted = formatAddressList(list);
     if (formatted) return formatted;
     const fallbackValue = String(fallback || '').trim();
     return fallbackValue || '';
   };
-  const copyToClipboard = async (value) => {
+  const copyToClipboard = async (value: string) => {
     if (!value) return false;
     if (typeof window === 'undefined') return false;
     try {
@@ -5050,8 +5135,8 @@
       return false;
     }
   };
-  const copyAddressValue = async (list, fallback, event) => {
-    if (event?.target?.closest?.('button')) return;
+  const copyAddressValue = async (list: Row[], fallback: string | null, event: Event) => {
+    if ((event?.target as Element | null)?.closest?.('button')) return;
     const value = resolveAddressValue(list, fallback);
     if (!value) return;
     const ok = await copyToClipboard(value);
@@ -5061,25 +5146,25 @@
       showToast(i18n.t('common.copyFailed'), 'error');
     }
   };
-  const handleAddressCopyKey = (list, fallback, event) => {
+  const handleAddressCopyKey = (list: Row[], fallback: string | null, event: KeyboardEvent) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       copyAddressValue(list, fallback, event);
     }
   };
-  const showMissingMessageIdToast = (action) => {
+  const showMissingMessageIdToast = (action: string) => {
     if (missingMessageIdToastShown) return;
     showToast(i18n.t('ui.mail.mailbox.toasts.missingId', { action }), 'error');
     missingMessageIdToastShown = true;
   };
-  const getLabelId = (label) => label?.id || label?.keyword || label?.value || label?.name;
+  const getLabelId = (label: Row) => label?.id || label?.keyword || label?.value || label?.name;
   const getLabelTargets = () => {
     const selected = getSelectedMessagesFromConversations();
     if (selected.length) return selected;
     const activeMsg = getActiveMessage();
     return activeMsg ? [activeMsg] : [];
   };
-  const labelStateForTargets = (label, targets = []) => {
+  const labelStateForTargets = (label: Row, targets: Row[] = []) => {
     const id = canonicalizeLabelKeyword(getLabelId(label));
     if (!id) return 'none';
     if (!targets.length) return 'none';
@@ -5087,19 +5172,19 @@
     let withLabel = 0;
     targets.forEach((msg) => {
       const labels = msg.labels || msg.label_ids || msg.labelIds || [];
-      const normalized = (labels || []).map((l) => canonicalizeLabelKeyword(l));
+      const normalized = (labels || []).map((l: string) => canonicalizeLabelKeyword(l));
       if (normalized.includes(id)) withLabel += 1;
     });
     if (withLabel === 0) return 'none';
     if (withLabel === total) return 'all';
     return 'partial';
   };
-  const labelState = (label) => labelStateForTargets(label, getLabelTargets());
+  const labelState = (label: Row) => labelStateForTargets(label, getLabelTargets());
   const getContextLabelTargets = () => {
     if (contextMenuMessage) return [contextMenuMessage];
     return [];
   };
-  const contextLabelState = (label) => labelStateForTargets(label, getContextLabelTargets());
+  const contextLabelState = (label: Row) => labelStateForTargets(label, getContextLabelTargets());
   // Whether an account has a label (by its keyword). The account on screen's
   // labels are loaded; another account's are what its cache holds, or what
   // its own server lists when it was never opened here.
@@ -5124,7 +5209,7 @@
       return false;
     }
   };
-  const applyLabelToTargets = async (label) => {
+  const applyLabelToTargets = async (label: Row) => {
     const id = getLabelId(label);
     if (!id) return;
     const all = getLabelTargets();
@@ -5178,7 +5263,7 @@
     labelMenuOpen = false;
   };
 
-  const searchByLabel = (label) => {
+  const searchByLabel = (label: Row) => {
     const id = getLabelId(label);
     if (!id) return;
     const term = `label:${id}`;
@@ -5188,7 +5273,7 @@
     }
   };
 
-  const folderIconClass = (folder) => {
+  const folderIconClass = (folder: Row) => {
     const icon = folder?.icon || 'folder';
     // Normalize to safe class; unknown icons still use the base mask
     const safe = String(icon)
@@ -5197,7 +5282,7 @@
     return `fe-folder-icon fe-icon-${safe}`;
   };
 
-  const getFolderIcon = (folder) => {
+  const getFolderIcon = (folder: Row) => {
     // Always use Send icon for the resolved sent folder
     const folderPath = (folder?.path || '').toUpperCase();
     const resolvedSent = (sentFolderPath || '').toUpperCase();
@@ -5224,20 +5309,22 @@
       spam: ShieldAlert,
       folder: FolderIcon,
     };
-    return iconMap[iconType] || FolderIcon;
+    return iconMap[iconType as keyof typeof iconMap] || FolderIcon;
   };
 
   // Folder management helpers
-  let folderActionModal = $state(null);
+  let folderActionModal = $state<{ action: 'create' | 'rename'; folder: Row } | null>(null);
 
-  const visibleFolders = $derived.by(() => getVisibleFolders($folders || [], $expandedFolders));
+  const visibleFolders = $derived.by(
+    () => getVisibleFolders($folders || [], $expandedFolders) as FolderRow[],
+  );
 
-  const hasChildren = (folder) => {
+  const hasChildren = (folder: Row) => {
     if (!folder || !$folders) return false;
     return mailboxStore?.actions?.hasChildren?.(folder, $folders) || false;
   };
 
-  const getFolderMessageCount = async (folderPath) => {
+  const getFolderMessageCount = async (folderPath: string) => {
     try {
       // Scoped to the active account: folder paths are not unique across
       // accounts, so an unscoped count told the delete-folder confirmation how
@@ -5254,7 +5341,7 @@
     }
   };
 
-  const handleFolderContextMenu = async (event, folder) => {
+  const handleFolderContextMenu = async (event: MouseEvent, folder: Row) => {
     event.preventDefault();
     event.stopPropagation();
     const x = event.clientX;
@@ -5282,7 +5369,7 @@
     folderContextMenu.set(null);
   };
 
-  const toggleFolderExpansion = (folderPath) => {
+  const toggleFolderExpansion = (folderPath: string) => {
     mailboxStore?.actions?.toggleFolderExpansion?.(folderPath);
   };
 
@@ -5290,15 +5377,15 @@
     folderActionModal = { action: 'create', folder: null };
   };
 
-  const handleCreateSubfolder = (folder) => {
+  const handleCreateSubfolder = (folder: Row) => {
     folderActionModal = { action: 'create', folder };
   };
 
-  const handleRenameFolder = (folder) => {
+  const handleRenameFolder = (folder: Row) => {
     folderActionModal = { action: 'rename', folder };
   };
 
-  const handleDeleteFolder = async (folder) => {
+  const handleDeleteFolder = async (folder: Row) => {
     const count = await getFolderMessageCount(folder.path);
     const name = folder.name || folder.path;
     const message =
@@ -5321,7 +5408,7 @@
         } catch (err) {
           showMutationError(
             err,
-            i18n.t('ui.mail.mailbox.folders.deleteFailed', { error: err.message }),
+            i18n.t('ui.mail.mailbox.folders.deleteFailed', { error: (err as Error).message }),
           );
         }
       },
@@ -5329,7 +5416,7 @@
     );
   };
 
-  const handleMarkFolderAsRead = async (folder) => {
+  const handleMarkFolderAsRead = async (folder: Row) => {
     try {
       await mailboxStore?.actions?.markFolderAsRead?.(folder.path);
       showToast(
@@ -5337,20 +5424,23 @@
         'success',
       );
     } catch (err) {
-      showToast(i18n.t('ui.mail.mailbox.folders.markReadFailed', { error: err.message }), 'error');
+      showToast(
+        i18n.t('ui.mail.mailbox.folders.markReadFailed', { error: (err as Error).message }),
+        'error',
+      );
     }
   };
 
   // Trash and Junk are the only folders the server purges on a retention
   // window, and the only ones where "empty" means anything beyond deleting
   // each message by hand.
-  const isPurgeableFolder = (folder) =>
+  const isPurgeableFolder = (folder: Row) =>
     matchesFolderKey(folder?.path, ['TRASH', 'DELETED', 'DELETED ITEMS', 'SPAM', 'JUNK']);
 
-  let emptyFolderTarget = $state(null);
+  let emptyFolderTarget = $state<Row>(null);
   let emptyingFolder = $state(false);
 
-  const promptEmptyFolder = (folder) => {
+  const promptEmptyFolder = (folder: Row) => {
     emptyFolderTarget = folder;
   };
 
@@ -5386,7 +5476,7 @@
     } catch (err) {
       showMutationError(
         err,
-        i18n.t('ui.mail.mailbox.folders.emptyFailedDetail', { error: err.message }),
+        i18n.t('ui.mail.mailbox.folders.emptyFailedDetail', { error: (err as Error).message }),
       );
     } finally {
       emptyingFolder = false;
@@ -5394,7 +5484,7 @@
     }
   };
 
-  const handleFolderActionConfirm = async (action, folder, value) => {
+  const handleFolderActionConfirm = async (action: string, folder: Row, value: string) => {
     try {
       if (action === 'create') {
         const parentPath = folder?.path || '';
@@ -5411,7 +5501,7 @@
           action === 'rename'
             ? 'ui.mail.mailbox.folders.renameFailed'
             : 'ui.mail.mailbox.folders.createFailed',
-          { error: err.message },
+          { error: (err as Error).message },
         ),
       );
     } finally {
@@ -5423,7 +5513,7 @@
     folderActionModal = null;
   };
 
-  const isSystemFolder = (folderPath) => {
+  const isSystemFolder = (folderPath: string) => {
     return mailboxStore?.actions?.isSystemFolder?.(folderPath) || false;
   };
 
@@ -5485,11 +5575,11 @@
 
   // Send a message the outbox gave up on. One whose answer never came may
   // already have gone out, so that one is asked about first.
-  const retryFailedOutboxItem = (item) => {
+  const retryFailedOutboxItem = (item: Row) => {
     if (!item?.id) return;
     const send = async () => {
       try {
-        const result = await retryOutboxItem(item.id);
+        const result: Row = await retryOutboxItem(item.id);
         await loadOutboxItems();
         if (result?.success === false && result.error) showToast(result.error, 'error');
       } catch (err) {
@@ -5508,7 +5598,12 @@
     void send();
   };
 
-  const showConfirmDialog = (title, message, action, danger = false) => {
+  const showConfirmDialog = (
+    title: string,
+    message: string,
+    action: () => void,
+    danger = false,
+  ) => {
     confirmDialogTitle = title;
     confirmDialogMessage = message;
     confirmDialogAction = action;
@@ -5528,7 +5623,7 @@
     if (action) await action();
   };
 
-  const deleteMessages = async (messagesToDelete, { permanent = false } = {}) => {
+  const deleteMessages = async (messagesToDelete: Row[], { permanent = false } = {}) => {
     const targets = resolveDeleteTargetsHelper(messagesToDelete);
     if (!targets.length) return;
 
@@ -5583,16 +5678,16 @@
   // One message of the open conversation goes to Trash and the others stay
   // open: a forwarded copy of mail already received, say. Delete in the
   // reader's own bar still takes the whole conversation.
-  const deleteThreadMessage = async (message) => {
+  const deleteThreadMessage = async (message: Row) => {
     const conv = $selectedConversation;
-    const rest = threadMessages.filter((m) => m.id !== message?.id);
+    const rest = threadMessages.filter((m: Row) => m.id !== message?.id);
     if (!conv || !rest.length) return deleteMessages([message]);
     if (!isDemoMode()) {
       // (the reader moves on to another conversation when its open message goes)
       if ($selectedMessage?.id === message.id) {
         selectMessage(rest[rest.length - 1], { inPlace: true });
       }
-      const without = (list) => (list || []).filter((m) => m.id !== message.id);
+      const without = (list: Row[]) => (list || []).filter((m: Row) => m.id !== message.id);
       updateSelectedConversation({
         ...conv,
         messages: without(conv.messages),
@@ -5603,15 +5698,15 @@
   };
 
   // Deleting what is already in Trash erases it, so it is asked about first.
-  const isInTrash = (m) => {
+  const isInTrash = (m: Row) => {
     const folder = m.folder || $selectedFolder;
     return (
       normalizeFolderKey(folder) === normalizeFolderKey(folderFor(m, { role: 'trash' })) ||
       matchesFolderKey(folder, ['TRASH', 'DELETED', 'DELETED ITEMS'])
     );
   };
-  const anyInTrash = (items) => resolveDeleteTargetsHelper(items).some(isInTrash);
-  const confirmDeleteFromTrash = (items, action: () => unknown) => {
+  const anyInTrash = (items: Row[]) => resolveDeleteTargetsHelper(items).some(isInTrash);
+  const confirmDeleteFromTrash = (items: Row[], action: () => unknown) => {
     const count = resolveDeleteTargetsHelper(items).length;
     showConfirmDialog(
       conversationsText('deleteTitle', count),
@@ -5782,7 +5877,7 @@
   const rowsOnScreen = (): Message[] =>
     (get(listOverride) as Message[] | null) ||
     (source.state?.messages ? get(messagesStore) || [] : []);
-  const recoverReadChange = async ({ err, account, previous, updated, apiId }) => {
+  const recoverReadChange = async ({ err, account, previous, updated, apiId }: Row) => {
     const payload = {
       messageId: apiId,
       internalId: previous.id,
@@ -5822,7 +5917,7 @@
 
   // Sends a read or unread change made here, as the account it was made in.
   // Shared by the single and bulk read actions below.
-  const sendReadChange = async ({ previous, updated, account, label }) => {
+  const sendReadChange = async ({ previous, updated, account, label }: Row) => {
     const apiId = getMessageApiId(updated);
     if (!apiId) {
       console.warn(`${label} failed: missing message id`);
@@ -5840,7 +5935,8 @@
       });
     } catch (err) {
       // A message the server no longer has needs no count kept for it
-      const gone = err?.status === 404 || /not (found|exist)/i.test(err?.message || '');
+      const gone =
+        (err as Row)?.status === 404 || /not (found|exist)/i.test((err as Row)?.message || '');
       if (gone) mailboxStore?.actions?.settleUnreadChange?.(updated.id, account);
       console.warn(`${label} failed`, err);
       await recoverReadChange({ err, account, previous, updated, apiId });
@@ -5867,7 +5963,7 @@
   };
 
   const markMessageUnread = async (
-    msg,
+    msg: Row,
     { schedule = null }: { schedule?: Schedule | null } = {},
   ) => {
     if (!msg) return;
@@ -5877,7 +5973,7 @@
     const current = list.find((m) => sameMessage(m, msg)) || msg;
     if (current.is_unread) return; // already unread
     const currentFlags = Array.isArray(current.flags) ? current.flags : [];
-    const newFlags = currentFlags.filter((f) => f !== '\\Seen');
+    const newFlags = currentFlags.filter((f: string) => f !== '\\Seen');
     const updated = {
       ...current,
       is_unread: true,
@@ -5989,13 +6085,15 @@
     await bulkMoveTo(path);
   };
 
-  const openContextMenu = async (event, item) => {
+  const openContextMenu = async (event: MouseEvent, item: Row) => {
     event?.preventDefault?.();
     // Touch-and-hold on mobile synthesizes a `contextmenu` DOM event, the
     // same one a desktop right-click fires. Mobile has its own tap-to-open
     // action menu (the ellipsis button in the reader) and swipe actions, so
-    // don't let a long-press double as a row context menu here.
+    // don't let a long-press double as a row context menu here. Nor on a
+    // tablet, where the rows are swiped too; a mouse still gets the menu.
     if (isMobileViewport()) return;
+    if (isTouchPrimary() && (event as PointerEvent).pointerType !== 'mouse') return;
     const isConversation = Array.isArray(item?.messages);
     const msg = isConversation ? item?.messages?.slice?.(-1)?.[0] : item;
     if (!msg) return;
@@ -6092,7 +6190,7 @@
     contextSubmenuShiftY = 0;
   };
 
-  const updateContextSubmenuPosition = async (getSubmenuEl) => {
+  const updateContextSubmenuPosition = async (getSubmenuEl: () => HTMLElement | null) => {
     if (typeof window === 'undefined') return;
     await tick();
     const submenuEl = typeof getSubmenuEl === 'function' ? getSubmenuEl() : getSubmenuEl;
@@ -6218,7 +6316,7 @@
   // How many messages a move took out of the list. One the server did not get
   // is queued, and its row has gone too. None when the move was refused (a
   // demo, or mail in Sent, which the store says), so it is not confirmed.
-  const movedCount = (result) =>
+  const movedCount = (result: Row) =>
     result?.blocked ? 0 : Number(result?.success || 0) + Number(result?.failed || 0);
 
   // Move a set of messages in one optimistic step, advancing the reader first
@@ -6324,7 +6422,7 @@
 
   const bulkReportSpam = () => reportSpamTargets(getSelectedMessagesFromConversations());
 
-  const contextMoveTo = async (path) => {
+  const contextMoveTo = async (path: MoveTarget) => {
     const targets = contextTargets();
     if (!path || !targets.length) return;
     let count = targets.length;
@@ -6346,18 +6444,18 @@
     }
   };
 
-  const contextLabel = async (id) => {
+  const contextLabel = async (id: string) => {
     if (!id || !mailboxView?.contextLabel) return;
     const messageToLabel = contextMenuMessage;
     closeContextMenu();
     await mailboxView.contextLabel(messageToLabel, id);
   };
 
-  const normalizeFolderKey = (value) =>
+  const normalizeFolderKey = (value: string | null | undefined) =>
     String(value || '')
       .trim()
       .toUpperCase();
-  const matchesFolderKey = (value, candidates = []) => {
+  const matchesFolderKey = (value: string | null | undefined, candidates: string[] = []) => {
     const key = normalizeFolderKey(value);
     if (!key) return false;
     return (candidates || []).some((candidate) => {
@@ -6366,7 +6464,11 @@
       return key === match || key.endsWith(`/${match}`) || key.endsWith(`.${match}`);
     });
   };
-  const resolveFolderPath = (actionName, candidates = [], folderList = []) => {
+  const resolveFolderPath = (
+    actionName: string | null,
+    candidates: string[] = [],
+    folderList: Folder[] = [],
+  ) => {
     const action = actionName && mailboxStore?.actions?.[actionName];
     if (typeof action === 'function') {
       return action();
@@ -6375,9 +6477,9 @@
     return match?.path || candidates[0] || '';
   };
 
-  const resolveDraftsFolderPath = (account, folderList = []) => {
+  const resolveDraftsFolderPath = (account: string, folderList: Folder[] = []) => {
     const customFolder = getEffectiveSettingValue('drafts_folder', { account });
-    if (customFolder) return customFolder;
+    if (customFolder) return customFolder as string;
     const match = (folderList || []).find((f) => {
       const pathKey = normalizeFolderKey(f?.path);
       const nameKey = normalizeFolderKey(f?.name);
@@ -6452,7 +6554,8 @@
         const fromName = isConv ? getConversationFromName(item) : getMessageFromName(item);
         const toName = isConv ? getConversationToName(item) : getMessageToName(item);
         return {
-          id: String(item.id),
+          id: String(selectionIdOf(item)),
+          account: ($unifiedOpen && item.account) || '',
           from: listIsSentFolder
             ? $t('ui.mail.mailbox.toName', { name: toName || fromName })
             : fromName,
@@ -6472,7 +6575,7 @@
     const isConv = Boolean($threadingEnabled);
     const items: Array<Record<string, any>> =
       (isConv ? $filteredConversations : $filteredMessages) || [];
-    const item = items.find((it) => String(it?.id) === result?.id);
+    const item = items.find((it) => String(selectionIdOf(it)) === result?.id);
     mobileSearchOpen = false;
     if (!item) return;
     const message = isConv ? item?.messages?.[item.messages.length - 1] || item : item;
@@ -6496,7 +6599,7 @@
     navigate('/mailbox/settings');
   };
 
-  let selectedFolderTotalCount = $state(null);
+  let selectedFolderTotalCount = $state<number | null>(null);
   $effect(() => {
     const foldersVal = $folders;
     const selected = $selectedFolder;
@@ -6541,7 +6644,7 @@
     );
   });
 
-  const isDraftFolder = (folder) => {
+  const isDraftFolder = (folder: string) => {
     const folderKey = normalizeFolderKey(folder);
     const draftsKey = normalizeFolderKey(draftsFolderPath);
     if (!folderKey) return false;
@@ -6551,7 +6654,7 @@
 
   // By the message's own folder: a search lists mail of every folder whichever
   // one is open, and received mail must never open as a draft.
-  const isDraftMessage = (msg) =>
+  const isDraftMessage = (msg: Row) =>
     msg && isDraftFolder(msg.folder || msg.folder_path || $listFolder);
 
   const readerFolderPath = $derived(
@@ -6566,16 +6669,17 @@
   const sentFolderKey = $derived(normalizeFolderKey(sentFolderPath));
   const trashFolderKey = $derived(normalizeFolderKey(trashFolderPath));
   const archiveFolderKey = $derived(normalizeFolderKey(archiveFolderPath));
-  const isSentFolder = (folder) =>
+  const isSentFolder = (folder: string) =>
     sentFolderKey
       ? normalizeFolderKey(folder) === sentFolderKey
       : matchesFolderKey(folder, ['SENT', 'SENT MAIL', 'SENT ITEMS']);
-  const isTrashFolder = (folder) => matchesFolderKey(folder, ['TRASH', 'DELETED', 'DELETED ITEMS']);
-  const isAccountTrash = (folder) =>
+  const isTrashFolder = (folder: string) =>
+    matchesFolderKey(folder, ['TRASH', 'DELETED', 'DELETED ITEMS']);
+  const isAccountTrash = (folder: string) =>
     trashFolderKey ? normalizeFolderKey(folder) === trashFolderKey : isTrashFolder(folder);
-  const isSpamFolder = (folder) => matchesFolderKey(folder, ['SPAM', 'JUNK']);
+  const isSpamFolder = (folder: string) => matchesFolderKey(folder, ['SPAM', 'JUNK']);
   // The folder a row of the list is in, for its menu.
-  const rowFolder = (msg) => $listFolder || msg?.folder || '';
+  const rowFolder = (msg: Row) => $listFolder || msg?.folder || '';
   const listIsSentFolder = $derived(isSentFolder($listFolder));
   const readerIsSentFolder = $derived(isSentFolder(readerFolderPath));
   const readerIsTrashFolder = $derived(isAccountTrash(readerFolderPath));
@@ -6622,15 +6726,15 @@
       },
     );
   });
-  // Layout preview, three-pane: the reader's band sits level with the list's
-  // own row of actions. It shows as many actions as fit on one line at the
-  // pane's width: the chosen ones first, then, while the choice is the
-  // default, the others the folder allows (Reply all, Forward...), never
-  // Report spam unless chosen. The rest are in
-  // the "…" menu, which always lists every action. The widths are the band's
-  // own (layout-preview.css): the folder badge is measured, as its name varies.
+  // The reader's row of actions holds as many as fit on one line, in every
+  // layout and at every width: the chosen ones first, then, while the choice
+  // is the default, the others the folder allows (Reply all, Forward), then
+  // what is otherwise only in the "…" menu (Label, Print, Block sender...).
+  // The "…" menu always lists every action. The widths are the row's own
+  // (layout-preview.css): the folder badge is measured, as its name varies.
   let readerHeadWidth = $state(0);
   let readerFolderWidth = $state(0);
+  let readerToolbarWidth = $state(0);
   // Only while the choice is the default one: a list the user picked in
   // Settings is shown as picked, an action left out stays out.
   const readerHeaderActionsAreDefault = $derived.by(() => {
@@ -6659,36 +6763,104 @@
     );
     return [...chosenReaderHeaderActions, ...extras];
   });
-  const readerBandFit = $derived.by(() => {
-    // The band is the header's width and its 20px margins, less its 16px
-    // padding at each end; beside the actions are the folder badge and the
-    // "…" button (and Summarize, with the assistant on), and a little room is
-    // kept between them.
-    let room =
-      (readerHeadWidth || 0) +
-      40 -
-      (readerFolderWidth || 60) -
-      38 -
-      24 -
-      (readerSummaryOn ? 38 : 0);
-    let fit = 0;
+  // What the menu has beside those, in the order the row takes them up. Each
+  // is named by its word in the menu.
+  const readerExtraActions = $derived.by(() => {
+    if (!readerHeaderActionsAreDefault || !$selectedMessage) return [];
+    const list: {
+      id: string;
+      label: string;
+      icon: typeof Tag;
+      run?: (event: MouseEvent) => void;
+    }[] = [];
+    const add = (
+      when: unknown,
+      id: string,
+      label: string,
+      icon: typeof Tag,
+      run?: (event: MouseEvent) => void,
+    ) => {
+      if (when) list.push({ id, label, icon, run });
+    };
+    const message = $selectedMessage;
+    add(canEditDraft, 'editDraft', $t('reader.editDraft'), FileEdit, () =>
+      openDraftFromMessage(message),
+    );
+    // (the bar above the message has a button of its own for it)
+    add(canNotSpam && !readerTopBar, 'notSpam', $t('list.notSpam'), Inbox, () => markNotSpam());
+    add(true, 'label', $t('actions.labelAs'), Tag);
+    add(canReportSpam, 'reportSpam', $t('list.reportSpam'), ShieldAlert, reportSpamFromReader);
+    add(true, 'print', $t('common.print'), Printer, () => void printOpenMessage());
+    add(tasksInReader, 'addTask', $t('ui.mail.tasks.add'), ListTodo, () => {
+      addTaskText = '';
+      addTaskOpen = true;
+    });
+    add(
+      canReply && aiAutoDraftOn,
+      'aiReply',
+      $t('ui.mail.mailbox.ai.draftReply'),
+      MessageSquareReply,
+      () => aiDraftReply(message),
+    );
+    add(
+      canReply && aiAutoDraftOn,
+      'aiReview',
+      $t('ui.mail.mailbox.ai.review.action'),
+      FileEdit,
+      () => aiDraftForReview([message]),
+    );
+    add(
+      canReportSpam && normalizeEmail(getActiveMessage()?.from || ''),
+      'blockSender',
+      $t('reader.blockSender'),
+      UserX,
+      () => (blockSenderTarget = getActiveMessage()),
+    );
+    add(canViewOriginal, 'viewOriginal', $t('reader.viewOriginal'), MailSearch, () =>
+      mailboxView?.viewOriginal?.(message),
+    );
+    add(canDownloadOriginal, 'downloadOriginal', $t('reader.downloadOriginal'), Download, () =>
+      mailboxView?.downloadOriginal?.(message),
+    );
+    return list;
+  });
+  const readerFit = $derived.by(() => {
+    const band = layoutPreview && !readerTopBar;
+    // One button and the gap after it (Reply is drawn with its word in the band)
+    const step = readerTopBar ? (isMobile ? 43 : 48) : band ? 38 : 44;
+    let room: number;
+    if (readerTopBar) {
+      // The bar, less its padding, Back and, in Spam, Not spam.
+      room = readerToolbarWidth - 16 - 52 - (canNotSpam ? step : 0);
+    } else {
+      // The folder badge, the "…" button and, with the assistant on, Summarize
+      const beside = (readerFolderWidth || 60) + step + (readerSummaryOn ? step : 0);
+      // The band is the header's width and its 20px margins, less its 16px
+      // padding at each end, and a little room is kept between them.
+      if (band) room = readerHeadWidth + 40 - beside - 8;
+      // Classic: beside the subject, which keeps its room, or on a row of its own.
+      else room = readerHeadWidth - beside - (readerHeadWidth > 768 ? 480 : 8);
+    }
+    let main = 0;
     for (const id of readerBandCandidates) {
-      // (Reply is drawn with its word, the others as icons, 2px apart)
-      const width = id === 'reply' ? 90 : 38;
+      const width = band && id === 'reply' ? 90 : step;
       if (room < width) break;
       room -= width;
-      fit += 1;
+      main += 1;
     }
-    return Math.max(1, fit);
+    // Outside the band the chosen ones all show, as they always did.
+    main = Math.max(band ? 1 : chosenReaderHeaderActions.length, main);
+    const extra = main < readerBandCandidates.length ? 0 : Math.max(0, Math.floor(room / step));
+    return { main, extra };
   });
+  // (shown in the usual order: Reply, Reply all, Forward, Archive...)
   const readerHeaderActions = $derived(
-    layoutPreview && !readerTopBar
-      ? // (shown in the usual order: Reply, Reply all, Forward, Archive...)
-        READER_HEADER_ACTIONS.map((a) => a.id).filter((id) =>
-          readerBandCandidates.slice(0, readerBandFit).includes(id),
-        )
-      : chosenReaderHeaderActions,
+    READER_HEADER_ACTIONS.map((a) => a.id).filter((id) =>
+      readerBandCandidates.slice(0, readerFit.main).includes(id),
+    ),
   );
+  const readerExtraShown = $derived(readerExtraActions.slice(0, readerFit.extra));
+  let readerHeaderLabelOpen = $state(false);
 
   // ── Bulk-action bar folder awareness ─────────────────────────────────────
   const listIsSpamOrJunk = $derived(isSpamFolder($listFolder));
@@ -6702,7 +6874,7 @@
     ($folders || []).find((f) => f.path === $selectedFolder) || null,
   );
   const selectedFolderRetention = $derived(
-    describeFolderRetention(selectedFolderObject, {
+    describeFolderRetention(selectedFolderObject as Row, {
       used: $storageUsed,
       total: $storageTotal,
     }),
@@ -6899,7 +7071,7 @@
 
   let aiDraftRequest: AbortController | null = null;
 
-  const aiDraftReply = async (msg) => {
+  const aiDraftReply = async (msg: Row) => {
     if (!msg) return;
     aiDraftRequest?.abort();
     const request = new AbortController();
@@ -6931,10 +7103,10 @@
   };
 
   // ── "Draft for review with AI": replies written in the background ──
-  const messageAccount = (msg) =>
+  const messageAccount = (msg: Row) =>
     msg?.account || $currentAccount || Local.get('email') || 'default';
   // The message of a conversation that is answered: the latest one received.
-  const reviewTarget = (item) => {
+  const reviewTarget = (item: Row) => {
     const list = Array.isArray(item?.messages) ? item.messages : [item];
     return [...list].reverse().find((msg) => {
       const key = normalizeFolderKey(msg?.folder || '');
@@ -6946,7 +7118,7 @@
       );
     });
   };
-  const canDraftForReview = (msg) => {
+  const canDraftForReview = (msg: Row) => {
     void $aiConfigVersion;
     return (
       Boolean(msg) &&
@@ -6957,17 +7129,28 @@
     );
   };
   const selectedForReview = () => {
-    const ids = get(selectedConversationIds) || [];
-    const items = $threadingEnabled ? get(filteredConversations) : get(filteredMessages);
+    const items = $threadingEnabled ? $filteredConversations : $filteredMessages;
     return (items || [])
-      .filter((item) => ids.includes(item.id))
+      .filter((item) => selectedIdSet.has(selectionIdOf(item)))
       .map(reviewTarget)
       .filter(canDraftForReview);
   };
 
+  // The rows are looked through only where drafting is on for some account:
+  // there can be a hundred thousand of them.
+  const canReviewSelected = $derived.by(() => {
+    void $aiConfigVersion;
+    if (!selectedIdSet.size) return false;
+    const accounts = $unifiedOpen ? $unifiedAccounts : [$currentAccount];
+    return (
+      accounts.some((account) => aiFeatureOn(account, 'autoDraft')) &&
+      selectedForReview().length > 0
+    );
+  });
+
   let aiReviewRequest: AbortController | null = null;
 
-  const aiDraftForReview = async (targets) => {
+  const aiDraftForReview = async (targets: Row[]) => {
     if (!targets.length || aiReviewRequest) return;
     if (targets.length > REVIEW_LIMIT) {
       showToast(i18n.t('ui.mail.mailbox.ai.review.limit', { count: REVIEW_LIMIT }), 'info');
@@ -6975,7 +7158,7 @@
     }
     const request = new AbortController();
     aiReviewRequest = request;
-    let progressToast = null;
+    let progressToast: Row = null;
     try {
       const { drafted, existing, encrypted, failed, cancelled } = await draftForReview(targets, {
         lockedId: $pgpLocked ? $selectedMessage?.id : null,
@@ -7016,7 +7199,7 @@
         reason instanceof AiError ? reason.message : '',
       ];
       // The Drafts folder on screen is the one of the current account.
-      const here = targets.every((msg) => messageAccount(msg) === $currentAccount);
+      const here = targets.every((msg: Row) => messageAccount(msg) === $currentAccount);
       let action;
       if (failed.length) {
         action = {
@@ -7051,7 +7234,7 @@
     void aiDraftForReview(targets);
   };
 
-  const showReviewDraft = async (msg) => {
+  const showReviewDraft = async (msg: Row) => {
     let found = false;
     try {
       found = await openReviewDraft(msg);
@@ -7061,14 +7244,14 @@
     if (!found) showToast(i18n.t('ui.mail.mailbox.ai.review.notFound'), 'info');
   };
 
-  const openDraftFromMessage = async (msg) => {
+  const openDraftFromMessage = async (msg: Row) => {
     if (!msg || !mailboxView?.composeModal?.open) return;
     const account = accountOfMessage(msg);
     const candidates = [msg.id, msg.message_id, msg.header_message_id, msg.uid].filter(Boolean);
     let draft = null;
     try {
       const drafts = await db.drafts.where('account').equals(account).toArray();
-      draft = drafts.find((d) => candidates.includes(d.serverId) || candidates.includes(d.id));
+      draft = drafts.find((d: Row) => candidates.includes(d.serverId) || candidates.includes(d.id));
     } catch {
       // ignore lookup errors
     }
@@ -7092,7 +7275,7 @@
   // delete. Empty means the modal is creating a label.
   let labelEditKeyword = $state('');
   let labelEditFilterId = '';
-  const openEditLabelModal = (label) => {
+  const openEditLabelModal = (label: Row) => {
     const keyword = label?.keyword || getLabelId(label);
     if (!keyword) return;
     labelEditKeyword = keyword;
@@ -7140,7 +7323,7 @@
   const saveLabelModal = async () => {
     const validation = validateLabelName(labelFormName);
     if (!validation.ok) {
-      labelModalError = validation.error;
+      labelModalError = validation.error!;
       return;
     }
     const name = validation.value;
@@ -7159,14 +7342,14 @@
       }
       closeLabelModal();
     } catch (err) {
-      labelModalError = err?.message || i18n.t('ui.mail.mailbox.labels.createFailed');
+      labelModalError = (err as Error)?.message || i18n.t('ui.mail.mailbox.labels.createFailed');
     } finally {
       labelModalSaving = false;
     }
   };
   const promptCreateLabel = () => openLabelModal();
 
-  const toggleReadMessage = async (msg) => {
+  const toggleReadMessage = async (msg: Row) => {
     if (!msg) return;
     // Marked by hand: a delayed read must not undo a Mark unread
     if (sameMessage(get(selectedMessageStore), msg)) cancelMarkRead();
@@ -7179,7 +7362,7 @@
     if (!newIsUnread && $threadingEnabled) {
       const conv =
         get(selectedConversation) ||
-        get(filteredConversations).find((c) => c.messages?.some((m) => m.id === msg.id));
+        get(filteredConversations).find((c) => c.messages?.some((m: Row) => m.id === msg.id));
       if (conv?.messages?.length > 1) {
         await markConversationRead(conv);
         actionMenuOpen = false;
@@ -7220,7 +7403,7 @@
     if (typeof mailboxView?.messages === 'function') {
       try {
         const existing = mailboxView.messages?.() || [];
-        mailboxView.messages(existing.map((m) => (sameMessage(m, updated) ? updated : m)));
+        mailboxView.messages(existing.map((m: Row) => (sameMessage(m, updated) ? updated : m)));
       } catch {
         // ignore
       }
@@ -7243,7 +7426,10 @@
 
   // `schedule` lets a bulk caller apply every change on screen at once while
   // it limits how many requests go out together.
-  const markMessageRead = async (msg, { schedule = null }: { schedule?: Schedule | null } = {}) => {
+  const markMessageRead = async (
+    msg: Row,
+    { schedule = null }: { schedule?: Schedule | null } = {},
+  ) => {
     if (!msg?.is_unread) return;
     const account = accountOfMessage(msg);
     const list = rowsOnScreen();
@@ -7280,7 +7466,7 @@
     if (typeof mailboxView?.messages === 'function') {
       try {
         const existing = mailboxView.messages?.() || [];
-        mailboxView.messages(existing.map((m) => (sameMessage(m, updated) ? updated : m)));
+        mailboxView.messages(existing.map((m: Row) => (sameMessage(m, updated) ? updated : m)));
       } catch {
         // ignore
       }
@@ -7301,7 +7487,7 @@
     }
   };
 
-  const markConversationRead = async (conv) => {
+  const markConversationRead = async (conv: Row) => {
     if (!conv) return;
     const msgs = Array.isArray(conv.messages) ? conv.messages : [];
     // Get the latest message list from the store for fresh is_unread state
@@ -7351,11 +7537,11 @@
   };
   onDestroy(cancelMarkRead);
 
-  const toggleStarMessage = (msg) => toggleStar(msg);
+  const toggleStarMessage = (msg: Row) => toggleStar(msg);
 
-  const toggleStarConversation = async (conv) => {
+  const toggleStarConversation = async (conv: Row) => {
     if (!conv?.messages?.length) return;
-    const shouldStar = !conv.messages.some((m) => isMessageStarred(m));
+    const shouldStar = !conv.messages.some((m: Row) => isMessageStarred(m));
     for (const m of conv.messages) {
       if (isMessageStarred(m) !== shouldStar) await toggleStar(m);
     }
@@ -7364,7 +7550,7 @@
   // Maximum time to wait for message loading before forcing reset (prevents frozen UI)
   const MESSAGE_LOAD_TIMEOUT = 60000; // 60 seconds
 
-  const loadMessage = async (msg) => {
+  const loadMessage = async (msg: Row) => {
     if (!msg) {
       return;
     }
@@ -7531,11 +7717,11 @@
             }
           }
         },
-        onMeta: (meta) => {
+        onMeta: (meta: Row) => {
           if (!isActiveLoad()) return;
           if (!meta) return;
           const nodemailerHeaders = meta.nodemailer?.headers || {};
-          const pickValueArray = (field) =>
+          const pickValueArray = (field: string) =>
             meta.nodemailer?.[field]?.value ||
             nodemailerHeaders?.[field]?.value ||
             meta[field]?.value ||
@@ -7734,7 +7920,7 @@
     if (onScreen && typeof mailboxView?.messages === 'function') {
       try {
         const existing = mailboxView.messages?.() || [];
-        mailboxView.messages(existing.filter((m) => !ids.includes(m.id)));
+        mailboxView.messages(existing.filter((m: Row) => !ids.includes(m.id)));
       } catch {
         // ignore
       }
@@ -7859,7 +8045,7 @@
   const linkHandlers = new WeakMap();
 
   // Helper function to make all links open in new tabs
-  const setupLinkHandlers = (container) => {
+  const setupLinkHandlers = (container: HTMLElement) => {
     if (!container) return;
 
     // Remove old listener if exists
@@ -7868,8 +8054,8 @@
       container.removeEventListener('click', oldHandler);
     }
 
-    const handleLinkClick = (e) => {
-      const link = e.target.closest('a');
+    const handleLinkClick = (e: MouseEvent) => {
+      const link = (e.target as Element).closest('a');
       const href = link?.getAttribute?.('href') || link?.href;
       if (href && href.toLowerCase().startsWith('mailto:')) {
         e.preventDefault();
@@ -7891,7 +8077,7 @@
 
     // Also add target="_blank" to all links for accessibility
     const links = container.querySelectorAll('a');
-    links.forEach((link) => {
+    links.forEach((link: HTMLAnchorElement) => {
       link.setAttribute('target', '_blank');
       link.setAttribute('rel', 'noopener noreferrer');
     });
@@ -8053,7 +8239,7 @@
         });
       });
     }
-    const closeHandler = (e) => {
+    const closeHandler = (e: any) => {
       // macOS Ctrl+Click fires both contextmenu and click — ignore the click
       if (e?.ctrlKey) return;
       if (e?.target?.closest?.('[data-context-menu]')) return;
@@ -8217,6 +8403,10 @@
         updateUrlWithFilters();
       }, 100);
     };
+    // (once the mailbox is closed, the address is another view's)
+    mailboxSubscriptions.push(() => {
+      if (filterUrlUpdateTimer) clearTimeout(filterUrlUpdateTimer);
+    });
 
     mailboxSubscriptions.push(query.subscribe(() => debouncedUrlUpdate()));
     mailboxSubscriptions.push(sortOrder.subscribe(() => debouncedUrlUpdate()));
@@ -8233,7 +8423,7 @@
       // selectMessage() sets lastSelectedMessageId before calling loadMessage(),
       // so if the id doesn't match, this was an external store update.
       mailboxSubscriptions.push(
-        source.state.selectedMessage.subscribe((msg) => {
+        source.state.selectedMessage.subscribe((msg: Row) => {
           if (msg && msg.id && accountMessageKey(msg) !== lastSelectedMessageId) {
             lastSelectedMessageId = accountMessageKey(msg);
             loadMessage(msg);
@@ -8566,7 +8756,7 @@
   {/if}
 {/snippet}
 
-{#snippet tableCells(item, isConv: boolean)}
+{#snippet tableCells(item: Row, isConv: boolean)}
   <!-- A row of the table view: one cell per column, in the header's grid. -->
   {@const last = isConv && item.messages?.length ? item.messages[item.messages.length - 1] : item}
   {@const unread = isConv ? Boolean(item.hasUnread || item.is_unread) : Boolean(item.is_unread)}
@@ -8708,7 +8898,7 @@
   {/if}
 {/snippet}
 
-{#snippet blockedImagesBar({ pixels, images, hidden = false, onLoad, onAlways, onLoadAll })}
+{#snippet blockedImagesBar({ pixels, images, hidden = false, onLoad, onAlways, onLoadAll }: Row)}
   <div
     class="flex items-center gap-3 p-3 mb-4 bg-state-caution/10 border border-state-caution/20 text-sm"
     class:invisible={hidden}
@@ -8901,8 +9091,8 @@
                   onclick={() => openUnifiedFolder(account, String(folder.path))}
                 >
                   <span
-                    class={`flex items-center gap-1.5 min-w-0 flex-1 ${(Number(folder.level) || 0) > 0 ? 'border-l border-border pl-1.5' : ''}`}
-                    style={`${(Number(folder.level) || 0) > 0 ? `margin-left: ${Number(folder.level) * 6}px` : ''}`}
+                    class={`flex items-center gap-1.5 min-w-0 flex-1 ${(Number((folder as FolderRow).level) || 0) > 0 ? 'border-l border-border pl-1.5' : ''}`}
+                    style={`${(Number((folder as FolderRow).level) || 0) > 0 ? `margin-left: ${Number((folder as FolderRow).level) * 6}px` : ''}`}
                   >
                     <svelte:component
                       this={getFolderIcon(folder)}
@@ -8952,13 +9142,13 @@
   </svg>
 {/snippet}
 
-{#snippet accountMark(msg)}
+{#snippet accountMark(msg: Row)}
   <!-- All inboxes: whose message a row is, as the account rail marks the
        account (its colour and letters). -->
   {#if $unifiedOpen && msg?.account}
     <span
       class="fe-row-account"
-      style={`background:${accountColor(msg.account)}`}
+      style={`background:${$accountColor(msg.account)};color:${inkOn($accountColor(msg.account))}`}
       data-tooltip={msg.account}
       data-tooltip-position="left"
       data-testid="row-account"
@@ -9365,7 +9555,8 @@
               onUnified={() =>
                 // (open, but about to give way to an account just picked:
                 // picking it again keeps it)
-                unifiedOutlivesSwitch() ? closeUnified() : showUnified()}
+                // (with a search on, it goes back to the whole list)
+                unifiedOutlivesSwitch() && !$searchActiveStore ? closeUnified() : showUnified()}
               onSwitch={(email) => {
                 const account = ($accounts || []).find(
                   (a: { email?: string }) => a?.email === email,
@@ -9408,7 +9599,9 @@
                 {#if $unifiedTree}
                   <!-- All inboxes is of every account, not the one on screen. -->
                   <span class="truncate">{$t('unified.title')}</span>
-                  <small>{$unifiedAccounts.join(', ')}</small>
+                  <small data-testid="sidebar-account-list">
+                    {$accountsText($unifiedAccounts)}
+                  </small>
                 {:else}
                   <span class="truncate">{$currentAccount}</span>
                   <small>
@@ -9441,7 +9634,7 @@
                   tabindex="-1"
                 ></div>
                 <div
-                  class="fe-account-menu absolute z-50 mt-1 min-w-[160px] border border-border bg-popover p-1 shadow-md"
+                  class="fe-account-menu absolute z-50 mt-1 min-w-[160px] max-h-[70vh] overflow-y-auto border border-border bg-popover p-1 shadow-md"
                   style="min-width: 100%; width: 100%; left: 0; right: auto"
                 >
                   {#if $unifiedAvailable}
@@ -9622,7 +9815,7 @@
                       >
                         <span
                           class={`flex items-center gap-1.5 min-w-0 flex-1 ${(folder.level || 0) > 0 ? 'border-l border-border pl-1.5' : ''}`}
-                          style={`${(folder.level || 0) > 0 ? `margin-left: ${folder.level * 6}px` : ''}`}
+                          style={`${(folder.level || 0) > 0 ? `margin-left: ${folder.level! * 6}px` : ''}`}
                         >
                           <!-- Chevron for expand/collapse -->
                           {#if hasChildren(folder)}
@@ -10391,7 +10584,7 @@
               </div>
             {/if}
 
-            {#if isMobile && activeSearchQuery && !mobileSearchOpen && !outboxSelected && !$unifiedOpen}
+            {#if isMobile && activeSearchQuery && !mobileSearchOpen && !outboxSelected}
               <!-- Phone: the search the list is showing. A tap on it opens
                    the search screen again with the query, to change it. -->
               <div
@@ -10502,7 +10695,7 @@
                     <MailIcon class={bulkIcon} />
                   </button>
                 {/if}
-                {#if aiAutoDraftOn && !listIsSpamOrJunk && !listIsDraftFolder && !listIsSentFolder}
+                {#if canReviewSelected}
                   <button
                     class={bulkButton}
                     type="button"
@@ -12113,6 +12306,42 @@
                     <span>{$t('common.print')}</span>
                   </button>
                 {/snippet}
+                {#snippet labelChoices(close: () => void)}
+                  {#each availableLabelsFromStore as label}
+                    <button
+                      type="button"
+                      class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer"
+                      onclick={() => {
+                        mailboxView?.contextLabel?.(
+                          $selectedMessage,
+                          label.id || label.keyword || label.value || label.name,
+                        );
+                        close();
+                      }}
+                    >
+                      <span
+                        class="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={`background:${label.color || 'var(--fg-muted)'}`}
+                      ></span>
+                      <span>{label.name || label.label || label.value}</span>
+                    </button>
+                  {/each}
+                  <div class="my-1 h-px bg-border"></div>
+                  <button
+                    type="button"
+                    class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer"
+                    onclick={() => {
+                      openLabelModal();
+                      close();
+                    }}
+                  >
+                    <span
+                      class="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={`background:${labelFormColor || labelPalette[0]}`}
+                    ></span>
+                    <span>{$t('sidebar.newLabel')}</span>
+                  </button>
+                {/snippet}
                 {#snippet quickActions(big: boolean)}
                   {@const btn = big
                     ? 'fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent'
@@ -12313,6 +12542,51 @@
                       </button>
                     {/if}
                   {/each}
+                  {#each readerExtraShown as extra (extra.id)}
+                    {@const Icon = extra.icon}
+                    <div class="relative flex">
+                      <button
+                        class={btn}
+                        type="button"
+                        aria-label={extra.label}
+                        data-tooltip={extra.label}
+                        data-tooltip-position="bottom"
+                        data-testid={`reader-header-${extra.id}`}
+                        aria-haspopup={extra.id === 'label' ? 'menu' : undefined}
+                        aria-expanded={extra.id === 'label' ? readerHeaderLabelOpen : undefined}
+                        onclick={(event) =>
+                          extra.run
+                            ? extra.run(event)
+                            : (readerHeaderLabelOpen = !readerHeaderLabelOpen)}
+                      >
+                        <Icon class={icon} />
+                      </button>
+                      {#if extra.id === 'label' && readerHeaderLabelOpen}
+                        <div
+                          class="fixed inset-0 z-[99]"
+                          onpointerdown={() => (readerHeaderLabelOpen = false)}
+                          role="presentation"
+                          tabindex="-1"
+                        ></div>
+                        <div class="contents">
+                          <!-- (wrapped as the Move menu above is) -->
+                          <div
+                            class="absolute right-0 z-[100] mt-1 min-w-[160px] max-h-[300px] overflow-y-auto border border-border bg-popover p-1 shadow-md touch-manipulation"
+                            use:floatingMenu={{ close: () => (readerHeaderLabelOpen = false) }}
+                            role="menu"
+                            tabindex="-1"
+                            onpointerdown={(e) => e.stopPropagation()}
+                            onclick={(e) => e.stopPropagation()}
+                            onkeydown={(e) => {
+                              if (e.key === 'Escape') readerHeaderLabelOpen = false;
+                            }}
+                          >
+                            {@render labelChoices(() => (readerHeaderLabelOpen = false))}
+                          </div>
+                        </div>
+                      {/if}
+                    </div>
+                  {/each}
                 {/snippet}
                 {#if readerTopBar}
                   <div
@@ -12322,6 +12596,7 @@
                     ]}
                     style="padding-top: max(0.5rem, env(safe-area-inset-top, 0px))"
                     data-testid="reader-toolbar"
+                    bind:clientWidth={readerToolbarWidth}
                   >
                     <button
                       class="fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
@@ -12457,8 +12732,6 @@
                           <Sparkles class="h-4 w-4" />
                         </button>
                       {/if}
-                      <!-- Print and Add to tasks are only in the "…" menu (Print
-                           also on Ctrl+P): the row is kept for daily actions. -->
                       <div class="relative" data-action-menu>
                         <button
                           class="fe-reader-action inline-flex items-center justify-center h-9 w-9 hover:bg-accent hover:text-accent-foreground"
@@ -12799,42 +13072,10 @@
                                       : `absolute z-[101] min-w-[160px] border border-border bg-popover p-1 shadow-lg overflow-y-auto max-h-[300px] ${readerLabelMenuFlip ? 'right-full mr-1' : 'left-full ml-1'}`}
                                     style={actionMenuMobile ? '' : 'top: 0;'}
                                   >
-                                    {#each availableLabelsFromStore as label}
-                                      <button
-                                        type="button"
-                                        class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer"
-                                        onclick={() => {
-                                          mailboxView?.contextLabel?.(
-                                            $selectedMessage,
-                                            label.id || label.keyword || label.value || label.name,
-                                          );
-                                          readerLabelMenuOpen = false;
-                                          actionMenuOpen = false;
-                                        }}
-                                      >
-                                        <span
-                                          class="w-2.5 h-2.5 rounded-full shrink-0"
-                                          style={`background:${label.color || 'var(--fg-muted)'}`}
-                                        ></span>
-                                        <span>{label.name || label.label || label.value}</span>
-                                      </button>
-                                    {/each}
-                                    <div class="my-1 h-px bg-border"></div>
-                                    <button
-                                      type="button"
-                                      class="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground cursor-pointer"
-                                      onclick={() => {
-                                        openLabelModal();
-                                        readerLabelMenuOpen = false;
-                                        actionMenuOpen = false;
-                                      }}
-                                    >
-                                      <span
-                                        class="w-2.5 h-2.5 rounded-full shrink-0"
-                                        style={`background:${labelFormColor || labelPalette[0]}`}
-                                      ></span>
-                                      <span>{$t('sidebar.newLabel')}</span>
-                                    </button>
+                                    {@render labelChoices(() => {
+                                      readerLabelMenuOpen = false;
+                                      actionMenuOpen = false;
+                                    })}
                                   </div>
                                 {/if}
                               </div>
@@ -13536,7 +13777,7 @@
                   </div>
                   <!-- Aggregated attachment strip for the entire thread -->
                   {@const seenThreadAttachments = new Set()}
-                  {@const allThreadAttachments = threadMessages.reduce((acc, msg) => {
+                  {@const allThreadAttachments = threadMessages.reduce((acc: Row[], msg: Row) => {
                     const atts = (
                       msg.id === $selectedMessage?.id
                         ? readerAttachments
@@ -13562,7 +13803,7 @@
                     return acc;
                   }, [])}
                   {@const totalThreadAttachmentCount = allThreadAttachments.reduce(
-                    (n, g) => n + g.attachments.length,
+                    (n: number, g: Row) => n + g.attachments.length,
                     0,
                   )}
                   {#if allThreadAttachments.length}

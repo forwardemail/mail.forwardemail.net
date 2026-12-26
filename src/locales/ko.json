@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "이 계정에 대해 이 기기에 저장된 모든 PGP 키와 암호가 암호화된 메일의 복호화된 사본과 함께 삭제됩니다. 아직 필요한 키는 사본을 보관하세요. 로그인 상태는 유지됩니다.",
         "removeKeys": "키 삭제",
         "keyRemoved": "암호화 키를 삭제했습니다.",
-        "removeConfirm": "PGP 키 \"{name}\"과(와) 해당 암호가 암호화된 메일의 복호화된 사본과 함께 이 기기에서 삭제됩니다. 키 사본이 없으면 이 키로 암호화된 메일을 다시는 읽을 수 없습니다."
+        "removeConfirm": "PGP 키 \"{name}\"과(와) 해당 암호가 암호화된 메일의 복호화된 사본과 함께 이 기기에서 삭제됩니다. 키 사본이 없으면 이 키로 암호화된 메일을 다시는 읽을 수 없습니다.",
+        "keyInAccount": "{name} · {owner}에 있음",
+        "useHereToo": "여기서도 사용",
+        "keyAddedTo": "키를 추가했습니다: {accounts}",
+        "keyAlsoFor": "키를 저장했습니다. 이 키는 다음 주소에도 해당합니다: {accounts}",
+        "useInOthers": "내 다른 계정에서도 사용",
+        "removeConfirmKept": "PGP 키 \"{name}\"과(와) 해당 암호가 암호화된 메일의 복호화된 사본과 함께 이 계정에서 삭제됩니다. 다음 계정에는 키가 남아 있습니다: {accounts}"
       },
       "markRead": {
         "immediately": "즉시",
@@ -2701,6 +2707,7 @@
         "refreshAll": "모든 받은편지함 새로고침",
         "closeAndShow": "‘모든 받은편지함’을 닫고 {account} 표시",
         "refreshFailed": "{accounts}을(를) 새로고침하지 못했습니다. 이 기기에 저장된 메일을 표시합니다.",
+        "searchFailed": "서버에서 {accounts}을(를) 검색할 수 없습니다. 이 기기에 저장된 메일의 검색 결과를 표시합니다.",
         "noAccounts": "‘모든 받은편지함’에 포함된 계정이 없습니다.",
         "chooseAccounts": "계정 선택",
         "loading": "불러오는 중…",
@@ -3673,7 +3680,10 @@
         "needKey": "이 메일을 복호화하려면 PGP 개인 키를 추가해야 합니다.",
         "goToSettingsQuestion": "설정 > 개인정보 보호 및 보안으로 이동하여 지금 키를 추가하시겠습니까?",
         "notNow": "나중에",
-        "goToSettings": "설정으로 이동"
+        "goToSettings": "설정으로 이동",
+        "reuseTitle": "이미 가지고 있는 키를 사용할까요?",
+        "reuseQuestion": "이 메일의 키가 {owner} 계정에 있습니다. {account} 계정에서도 사용할까요?",
+        "useKey": "키 사용"
       },
       "pgpKeygen": {
         "needsEmail": "키에는 해당 이메일 주소가 필요합니다.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "알림 없음",
           "min10": "10분 전",
+          "min15": "15분 전",
           "min30": "30분 전",
           "hour1": "1시간 전",
           "day1": "1일 전",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "라벨 없음: “{label}” 라벨이 없는 계정의 {count}개."
+    },
+    "accountLook": {
+      "color": "색상",
+      "colorNumber": "색상 {n}",
+      "custom": "사용자 지정 색상",
+      "colorOf": "{email} 색상",
+      "similar": "{email} 계정과 비슷해 보입니다. 한눈에 구분되도록 다른 색을 고르세요."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "건너뛰기",
     "next": "다음",
     "done": "완료",
+    "extrasTitle": "선택 기능",
+    "extrasText": "둘 다 건너뛰거나 원하는 것을 고르세요. 이후 설정에서 구성합니다.",
+    "aiHelp": "직접 켜기 전까지 꺼져 있습니다. 내 컴퓨터의 모델이나 직접 고른 제공업체를 사용합니다.",
+    "pgpHelp": "암호화된 메일을 읽고 서명할 키를 만들거나 추가하세요.",
+    "nextAi": "다음: AI 어시스턴트를 설정하세요.",
+    "setUp": "설정하기",
     "stops": {
       "compose": {
         "title": "메일 쓰기",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "열고 처리하기",
         "text": "메일을 탭하면 읽을 수 있습니다. 밀면 열지 않고 처리할 수 있습니다."
+      },
+      "ai": {
+        "title": "AI 어시스턴트",
+        "text": "선택 기능이며 설정에서 켜기 전까지 꺼져 있습니다. 내 컴퓨터의 모델이나 직접 고른 제공업체로 답장 초안을 쓰고, 대화를 요약하고, 메일에 관한 질문에 답할 수 있습니다."
       }
     }
   }

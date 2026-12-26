@@ -306,25 +306,26 @@ test.describe('Layout preview — on', () => {
         return Math.max(...middles) - Math.min(...middles);
       });
 
-    // A wide window has room for every action but Report spam (it used to
-    // stop at three, then at the six chosen by default, in Sent at two).
+    // A wide window has room for every action, those of the menu too (it used
+    // to stop at three, then at the six chosen by default, in Sent at two).
     await page.setViewportSize({ width: 1900, height: 900 });
     await open();
-    await expect(actions).toHaveCount(8);
+    await expect.poll(() => actions.count()).toBeGreaterThanOrEqual(13);
+    const wide = await actions.count();
     await expect(reader.getByTestId('reader-header-move')).toBeVisible();
     await expect(reader.getByTestId('reader-header-forward')).toBeVisible();
-    await expect(reader.getByTestId('reader-header-reportSpam')).toHaveCount(0);
+    await expect(reader.getByTestId('reader-header-reportSpam')).toBeVisible();
     expect(await spread()).toBeLessThan(10);
 
     // A narrow one shows fewer, still on one line.
     await page.setViewportSize({ width: 1000, height: 900 });
     await open();
-    await expect.poll(() => actions.count()).toBeLessThan(8);
+    await expect.poll(() => actions.count()).toBeLessThan(wide);
     expect(await actions.count()).toBeGreaterThanOrEqual(1);
     await expect(reader.getByTestId('reader-header-reply')).toBeVisible();
     expect(await spread()).toBeLessThan(10);
 
-    // Nothing is lost: the menu has what left the band, and Report spam.
+    // Nothing is lost: the menu has what left the band.
     // (the menu is drawn over the page, outside the reader, so nothing clips it)
     const more = reader.getByRole('button', { name: 'Message actions' });
     const menu = page.locator('[role="menu"][data-action-menu]');
@@ -547,13 +548,14 @@ test.describe('Layout preview — account rail', () => {
     await expect(page).toHaveURL(/\/mailbox\/profile/);
   });
 
-  test('another account offers only to switch, since sign out acts on the current one', async ({
+  test('another account offers to switch, move and colour, but no sign out: that acts on the current one', async ({
     page,
   }) => {
     await page.getByTestId('account-rail-avatar').nth(1).click({ button: 'right' });
     const menu = page.getByTestId('account-rail-menu');
     await expect(menu).toContainText('team@acme.test');
-    await expect(menu.getByRole('menuitem')).toHaveCount(1);
+    await expect(menu.getByRole('menuitem').first()).toHaveText('Switch to this account');
+    await expect(menu.getByTestId('account-colors')).toBeVisible();
     await expect(menu.getByTestId('account-rail-sign-out')).toHaveCount(0);
   });
 

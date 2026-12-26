@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Toutes les clés PGP et phrases secrètes enregistrées sur cet appareil pour ce compte sont supprimées, ainsi que les copies déchiffrées des messages chiffrés. Gardez une copie de toute clé dont vous avez encore besoin. Vous restez connecté.",
         "removeKeys": "Retirer les clés",
         "keyRemoved": "Clé de chiffrement retirée.",
-        "removeConfirm": "La clé PGP « {name} » et sa phrase secrète sont retirées de cet appareil, ainsi que les copies déchiffrées des messages chiffrés. Si vous n’avez pas de copie de la clé, les messages chiffrés avec elle ne pourront plus jamais être lus."
+        "removeConfirm": "La clé PGP « {name} » et sa phrase secrète sont retirées de cet appareil, ainsi que les copies déchiffrées des messages chiffrés. Si vous n’avez pas de copie de la clé, les messages chiffrés avec elle ne pourront plus jamais être lus.",
+        "keyInAccount": "{name} · dans {owner}",
+        "useHereToo": "Utiliser ici aussi",
+        "keyAddedTo": "Clé ajoutée à {accounts}.",
+        "keyAlsoFor": "Clé enregistrée. Elle correspond aussi à {accounts}.",
+        "useInOthers": "Utiliser dans mes autres comptes",
+        "removeConfirmKept": "La clé PGP « {name} » et sa phrase secrète sont retirées de ce compte, ainsi que les copies déchiffrées de ses messages chiffrés. La clé reste dans {accounts}."
       },
       "markRead": {
         "immediately": "Immédiatement",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Actualiser toutes les boîtes de réception",
         "closeAndShow": "Fermer Toutes les boîtes de réception et afficher {account}",
         "refreshFailed": "Impossible d'actualiser {accounts}. Affichage des e-mails enregistrés sur cet appareil.",
+        "searchFailed": "Impossible de rechercher sur le serveur pour {accounts}. Affichage des résultats issus des e-mails enregistrés sur cet appareil.",
         "noAccounts": "Aucun compte n'est inclus dans Toutes les boîtes de réception.",
         "chooseAccounts": "Choisir des comptes",
         "loading": "Chargement…",
@@ -3673,7 +3680,10 @@
         "needKey": "Vous devez ajouter une clé privée PGP pour déchiffrer ce message.",
         "goToSettingsQuestion": "Aller dans Paramètres > Confidentialité et sécurité pour ajouter une clé maintenant ?",
         "notNow": "Pas maintenant",
-        "goToSettings": "Aller aux paramètres"
+        "goToSettings": "Aller aux paramètres",
+        "reuseTitle": "Utiliser une clé que vous avez déjà ?",
+        "reuseQuestion": "Vous avez la clé de ce message dans {owner}. L’utiliser aussi pour {account} ?",
+        "useKey": "Utiliser la clé"
       },
       "pgpKeygen": {
         "needsEmail": "Une clé a besoin de l'adresse e-mail à laquelle elle appartient.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "Aucun rappel",
           "min10": "10 minutes avant",
+          "min15": "15 minutes avant",
           "min30": "30 minutes avant",
           "hour1": "1 heure avant",
           "day1": "1 jour avant",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Non étiquetés : {count} dans des comptes sans l’étiquette « {label} »."
+    },
+    "accountLook": {
+      "color": "Couleur",
+      "colorNumber": "Couleur {n}",
+      "custom": "Couleur personnalisée",
+      "colorOf": "Couleur de {email}",
+      "similar": "Elle ressemble à celle de {email}. Choisissez-en une autre pour les distinguer d'un coup d'œil."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Ignorer",
     "next": "Suivant",
     "done": "Terminé",
+    "extrasTitle": "Options facultatives",
+    "extrasText": "Ignorez les deux ou choisissez ce que vous voulez. Vous les configurerez ensuite dans les Paramètres.",
+    "aiHelp": "Désactivé tant que vous ne l'activez pas. Utilise un modèle sur votre ordinateur ou le fournisseur de votre choix.",
+    "pgpHelp": "Créez ou ajoutez une clé pour lire et signer des e-mails chiffrés.",
+    "nextAi": "Ensuite : configurez l'Assistant IA.",
+    "setUp": "Configurer",
     "stops": {
       "compose": {
         "title": "Écrire un message",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Ouvrir et agir",
         "text": "Touchez un message pour le lire. Balayez-le pour agir sans l'ouvrir."
+      },
+      "ai": {
+        "title": "Assistant IA",
+        "text": "Facultatif et désactivé tant que vous ne l'activez pas dans les Paramètres. Il peut rédiger des réponses, résumer une conversation et répondre à des questions sur vos e-mails, avec un modèle sur votre ordinateur ou le fournisseur de votre choix."
       }
     }
   }

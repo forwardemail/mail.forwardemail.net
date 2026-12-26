@@ -1,6 +1,8 @@
 import { isRealQuota } from '../utils/format-storage';
-import { writable, derived, get } from 'svelte/store';
+import { writable, derived, get, type Writable } from 'svelte/store';
 import Dexie from 'dexie';
+import type { Loose } from '../types/loose';
+import type { ToastHost } from '../types/toast';
 import type { Message, PgpSignatureCheck } from '../types';
 import { Local, Session, Accounts } from '../utils/storage';
 import { imapSettingsFor } from '../backends/imap-account';
@@ -77,6 +79,7 @@ import { isHiddenLabel } from '../utils/label-filters';
 import {
   processMutationQueue,
   queueMutation,
+  queueOrRevertFailedChange,
   supersedeQueuedMutations,
 } from '../utils/mutation-queue';
 import { getCatchallCredentialFor, listCatchallAddresses } from '../utils/catchall-credentials';
@@ -110,6 +113,7 @@ import { warn } from '../utils/logger.ts';
 import { sanitizeHtml } from '../utils/sanitize.js';
 import { resetTabs } from './tabStore';
 import { parseReferences } from '../utils/threading';
+import { loadAccountColors } from './accountLook';
 import { isOnline } from '../utils/network-status';
 import { DRAWER_MAX_WIDTH, getLayoutWidth } from '../utils/viewport-guard';
 import { sidebarOpen, filterByLabel } from './viewStore';
@@ -156,20 +160,21 @@ export const indexProgress = writable({
 });
 
 export const bodyIndexingEnabled = writable(resolveSearchBodyIndexing());
-export const accounts = writable([]);
+// Accounts, labels and conversations are loosely shaped records
+export const accounts: Writable<Loose[]> = writable([]);
 export const currentAccount = writable(Local.get('email') || '');
 export const accountMenuOpen = writable(false);
 export const mobileReader = writable(false);
 export const bulkMoveOpen = writable(false);
-export const availableMoveTargets = writable([]);
-export const availableLabels = writable([]);
-export const selectedConversation = writable(null);
+export const availableMoveTargets: Writable<Loose[]> = writable([]);
+export const availableLabels: Writable<Loose[]> = writable([]);
+export const selectedConversation: Writable<Loose> = writable(null);
 export const starredOnly = mailboxStore.state.starredOnly;
 export const layoutMode = derived(effectiveLayoutMode, ($mode) => normalizeLayoutMode($mode));
 
 // Navigation reference (set by main.js)
 let navigateRef: ((path: string, options?: { replace?: boolean }) => void) | null = null;
-export const setNavigate = (fn) => {
+export const setNavigate = (fn: NonNullable<typeof navigateRef>) => {
   navigateRef = fn;
   setAppNavigate(fn);
 };
@@ -190,26 +195,26 @@ const resetMailboxChromeForAccountChange = () => {
 };
 
 // Toast reference (set by main.js)
-let toastsRef = null;
-export const setToasts = (toasts) => {
+let toastsRef: ToastHost | null = null;
+export const setToasts = (toasts: ToastHost | null) => {
   toastsRef = toasts;
 };
 let missingMessageIdToastShown = false;
 // messageKey: the full text, one per action, under ui.messages.mailboxActions
-const showMissingMessageIdToast = (messageKey) => {
+const showMissingMessageIdToast = (messageKey: string) => {
   if (missingMessageIdToastShown) return;
   toastsRef?.show?.(i18n.t(`ui.messages.mailboxActions.${messageKey}`), 'error');
   missingMessageIdToastShown = true;
 };
 
-let loadPromise = null;
-let loadAccount = null;
+let loadPromise: Promise<void> | null = null;
+let loadAccount: string | null = null;
 let loadGeneration = 0;
-let inboxUpdater = null;
+let inboxUpdater: ReturnType<typeof createInboxUpdater> | null = null;
 
 // Compose modal reference (set by main.js)
-let composeModalRef = null;
-export const setComposeModal = (modal) => {
+let composeModalRef: Loose = null;
+export const setComposeModal = (modal: Loose) => {
   composeModalRef = modal;
 };
 
@@ -282,8 +287,10 @@ export const pickOwnAddress = (msg: Record<string, unknown>): string => {
 const ownAccountOf = (msg: Record<string, unknown> | null | undefined): string | undefined =>
   typeof msg?.account === 'string' && msg.account ? msg.account : undefined;
 
+type AddressRow = ReturnType<typeof extractAddressList>[number];
+
 export const computeReplyTargets = (
-  msg = {},
+  msg: Loose = {},
   options: { replyAll?: boolean; fromAddress?: string } = {},
 ) => {
   const { replyAll = false, fromAddress = '' } = options;
@@ -291,7 +298,7 @@ export const computeReplyTargets = (
   // The address being replied from counts as the user's own too, so an
   // alias a reply is sent from is not copied on it.
   if (fromAddress) selfEmails.add(normalizeEmail(fromAddress));
-  const isSelf = (addr) => selfEmails.has(normalizeEmail(addr));
+  const isSelf = (addr: AddressRow) => selfEmails.has(normalizeEmail(addr));
 
   const replyToList = extractAddressList(msg, 'replyTo').length
     ? extractAddressList(msg, 'replyTo')
@@ -338,7 +345,7 @@ export const computeReplyTargets = (
     );
   };
 
-  let toRecipients = [];
+  let toRecipients: AddressRow[] = [];
   if (replyAll) {
     if (isOwnMessage) {
       // Replying to own message: TO recipients are the primary targets
@@ -370,7 +377,7 @@ export const computeReplyTargets = (
   };
 };
 
-export const setLayoutMode = (mode) => {
+export const setLayoutMode = (mode: string) => {
   return setSettingValue('layout_mode', mode, { account: Local.get('email') || 'default' });
 };
 
@@ -415,7 +422,7 @@ export const load = async () => {
     earlyMessages?.catch?.(() => {});
 
     const foldersResult = await mailboxStore.actions.loadFolders().then(
-      () => ({ status: 'fulfilled' }),
+      (): { status: string; reason?: unknown } => ({ status: 'fulfilled' }),
       (err) => ({ status: 'rejected', reason: err }),
     );
     if (thisGeneration !== loadGeneration) return;
@@ -551,7 +558,7 @@ export const load = async () => {
  * Runs after the active account finishes loading so the SW can
  * cache the first page of metadata for instant account switching.
  */
-function prefetchAdjacentAccounts(activeAccount) {
+function prefetchAdjacentAccounts(activeAccount: string) {
   if (!isOnline() || !('serviceWorker' in navigator)) return;
   const allAccounts = Accounts.getAll();
   if (allAccounts.length <= 1) return;
@@ -586,7 +593,8 @@ function prefetchAdjacentAccounts(activeAccount) {
 }
 
 // A message no longer on the server. There is nothing left to change.
-const isMessageGone = (err) => err?.status === 404 || /not (found|exist)/i.test(err?.message || '');
+const isMessageGone = (err: Loose) =>
+  err?.status === 404 || /not (found|exist)/i.test(err?.message || '');
 
 // Sends a flag or label change to one message as the account it was made in,
 // even when the user has switched accounts since. A change to the same
@@ -594,7 +602,7 @@ const isMessageGone = (err) => err?.status === 404 || /not (found|exist)/i.test(
 // undo it, so that entry is dropped first. When the account has no usable
 // credentials right now the change is queued instead and this returns false.
 // `send` makes the change on the account's mail backend.
-const sendMessageUpdate = async ({ account, apiId, type, send, payload }) => {
+const sendMessageUpdate = async ({ account, apiId, type, send, payload }: Loose) => {
   await supersedeQueuedMutations({ account, messageIds: [apiId], type }).catch(() => []);
   const backend = getMailBackend(account);
   if (!backend || !backend.isReady()) {
@@ -608,7 +616,7 @@ const sendMessageUpdate = async ({ account, apiId, type, send, payload }) => {
 /**
  * Toggle read/unread status for a message
  */
-export const toggleRead = async (msg) => {
+export const toggleRead = async (msg: Loose) => {
   if (!msg?.id) return;
   // The account this change belongs to (a row of All inboxes names its own),
   // kept for the whole call so a switch while it is in flight cannot send or
@@ -618,7 +626,7 @@ export const toggleRead = async (msg) => {
   const isUnread = msg.is_unread;
   const newFlags = isUnread
     ? [...(msg.flags || []), '\\Seen']
-    : (msg.flags || []).filter((f) => f !== '\\Seen');
+    : (msg.flags || []).filter((f: Loose) => f !== '\\Seen');
 
   // Optimistic update
   const messages = get(mailboxStore.state.messages);
@@ -704,7 +712,7 @@ export const toggleRead = async (msg) => {
 /**
  * Toggle star/flag on a message
  */
-export const toggleStar = async (msg) => {
+export const toggleStar = async (msg: Loose) => {
   if (!msg?.id) return;
   const account = accountOfMessage(msg);
 
@@ -738,7 +746,7 @@ export const toggleStar = async (msg) => {
   const currentSelected = get(mailboxStore.state.selectedMessage);
   if (sameMessage(currentSelected, msg)) {
     mailboxStore.state.selectedMessage.set({
-      ...currentSelected,
+      ...currentSelected!,
       is_starred: !isStarred,
       flags: newFlagsArr,
     });
@@ -800,14 +808,14 @@ export const toggleStar = async (msg) => {
 /**
  * Archive a message
  */
-export const archiveMessage = async (msg) => {
+export const archiveMessage = async (msg: Loose) => {
   return mailboxStore.actions.archiveMessage(msg);
 };
 
 /**
  * Delete a message
  */
-export const deleteMessage = async (msg, options = {}) => {
+export const deleteMessage = async (msg: Loose, options = {}) => {
   return mailboxStore.actions.deleteMessage(msg, options);
 };
 
@@ -815,7 +823,7 @@ export const deleteMessage = async (msg, options = {}) => {
  * Validate and sanitize cached body content
  * Returns sanitized content or empty string if content is corrupted
  */
-const validateCachedBody = (content) => {
+const validateCachedBody = (content: Loose) => {
   if (!content || typeof content !== 'string') return '';
 
   // Only "repair" content that is genuinely double-encoded — i.e. the HTML tags
@@ -868,12 +876,12 @@ export const stripQuoteCollapseMarkup = (html: string) => {
     doc.querySelectorAll('.fe-quote-toggle').forEach((el) => el.remove());
     // Unwrap fe-quote-content divs (move children up)
     doc.querySelectorAll('.fe-quote-content').forEach((el) => {
-      while (el.firstChild) el.parentNode.insertBefore(el.firstChild, el);
+      while (el.firstChild) el.parentNode!.insertBefore(el.firstChild, el);
       el.remove();
     });
     // Unwrap fe-quote-wrapper divs (move children up)
     doc.querySelectorAll('.fe-quote-wrapper').forEach((el) => {
-      while (el.firstChild) el.parentNode.insertBefore(el.firstChild, el);
+      while (el.firstChild) el.parentNode!.insertBefore(el.firstChild, el);
       el.remove();
     });
     return doc.body.innerHTML;
@@ -885,13 +893,13 @@ export const stripQuoteCollapseMarkup = (html: string) => {
 /**
  * Get the body for a message - checks store first, then fetches from cache
  */
-export const getMessageBodyForReply = async (msg) => {
+export const getMessageBodyForReply = async (msg: Loose) => {
   const msgId = getMessageApiId(msg);
   if (!msgId) return '';
 
   // Check if this is the currently selected message - use store value if so
   const selectedMessage = get(mailboxStore.state.selectedMessage);
-  const selectedId = getMessageApiId(selectedMessage);
+  const selectedId = getMessageApiId(selectedMessage as Loose);
   const storeBody = get(mailboxStore.state.messageBody);
 
   if (
@@ -933,7 +941,7 @@ export const getMessageBodyForReply = async (msg) => {
 /**
  * Format a date for reply/forward attribution
  */
-const formatAttributionDate = (date) => {
+const formatAttributionDate = (date: Loose) => {
   if (!date) return '';
   const d = new Date(typeof date === 'number' ? date : date);
   if (isNaN(d.getTime())) return '';
@@ -979,7 +987,7 @@ const encodeRawHtml = (value: string) => {
  * this device has decrypted, so the parts are looked at too. When the files cannot be had, the
  * user is told: the forward opens without them.
  */
-export const getForwardAttachments = async (msg) => {
+export const getForwardAttachments = async (msg: Loose) => {
   const msgId = getMessageApiId(msg);
   if (!msgId) return [];
 
@@ -1038,8 +1046,8 @@ export const getForwardAttachments = async (msg) => {
  * every time, but a slow one must not leave the click looking ignored.
  * Returns the function that cancels or dismisses it.
  */
-const showDelayedNotice = (message, delayMs = 600) => {
-  let noticeId = null;
+const showDelayedNotice = (message: Loose, delayMs = 600) => {
+  let noticeId: Loose = null;
   const noticeTimer = setTimeout(() => {
     noticeId = toastsRef?.show?.(message, 'info', 0);
   }, delayMs);
@@ -1053,7 +1061,12 @@ const showDelayedNotice = (message, delayMs = 600) => {
  * Fetch the full parsed message from the server. Same call the reader makes;
  * the caller decides what to keep out of it.
  */
-const fetchMessageDetail = async (msg: { account?: string | null }, msgId, folder, raw = false) => {
+const fetchMessageDetail = async (
+  msg: { account?: string | null },
+  msgId: Loose,
+  folder: Loose,
+  raw = false,
+) => {
   const detailRes = await requireMailBackend(accountOfMessage(msg)).requestMessage(msgId, {
     folder: folder || '',
     raw,
@@ -1061,10 +1074,10 @@ const fetchMessageDetail = async (msg: { account?: string | null }, msgId, folde
   return detailRes?.Result || detailRes;
 };
 
-const isPgpVersionPart = (att) =>
+const isPgpVersionPart = (att: Loose) =>
   /^application\/pgp-encrypted\b/i.test(att?.contentType || att?.mimeType || att?.type || '');
 
-const detailAttachmentList = (result) => {
+const detailAttachmentList = (result: Loose) => {
   const list = result?.nodemailer?.attachments || result?.attachments || [];
   return Array.isArray(list) ? list : [];
 };
@@ -1079,9 +1092,9 @@ const detailAttachmentList = (result) => {
  * user was trying to forward. The id is preserved instead, so parts the
  * quoted body references by cid: still resolve.
  */
-const mapDetailAttachments = (list) =>
+const mapDetailAttachments = (list: Loose) =>
   list
-    .map((att) => {
+    .map((att: Loose) => {
       const content = attachmentToBase64(att);
       if (!content) return null;
       const filename = att.filename || att.name || generateAttachmentName(att);
@@ -1097,18 +1110,18 @@ const mapDetailAttachments = (list) =>
     })
     .filter(Boolean);
 
-const messageReportsAttachments = (msg) =>
+const messageReportsAttachments = (msg: Loose) =>
   Boolean(msg?.has_attachment || msg?.has_attachments || msg?.hasAttachments) ||
   (Array.isArray(msg?.attachments) && msg.attachments.length > 0);
 
-const detailHtml = (result) =>
+const detailHtml = (result: Loose) =>
   result?.html ||
   result?.textAsHtml ||
   result?.nodemailer?.html ||
   result?.nodemailer?.textAsHtml ||
   '';
 
-const detailText = (result) => result?.text || result?.nodemailer?.text || '';
+const detailText = (result: Loose) => result?.text || result?.nodemailer?.text || '';
 
 /**
  * Open a Drafts folder message in compose when there is no local draft record
@@ -1124,7 +1137,7 @@ const detailText = (result) => result?.text || result?.nodemailer?.text || '';
  * A failed fetch still opens compose with what the row had; the user can see
  * the gap and re-attach, which beats a click that does nothing.
  */
-export const openServerDraft = async (msg) => {
+export const openServerDraft = async (msg: Loose) => {
   if (!msg || !composeModalRef?.open) return;
   const apiId = getMessageApiId(msg);
   if (!apiId) return;
@@ -1167,7 +1180,7 @@ export const openServerDraft = async (msg) => {
   }
 
   composeModalRef.open({
-    ...buildServerDraftPrefill({ msg, apiId, detail, html, text, attachments }),
+    ...buildServerDraftPrefill({ msg, apiId: apiId as string, detail, html, text, attachments }),
     account,
   });
 };
@@ -1180,13 +1193,13 @@ export const openServerDraft = async (msg) => {
  * {name, address} objects or a {value: [...]} wrapper. Joining that directly
  * printed "To: [object Object]" in every forwarded email.
  */
-const formatQuoteAddresses = (msg, field) =>
+const formatQuoteAddresses = (msg: Loose, field: Loose) =>
   displayAddresses(extractAddressList(msg, field)).join(', ');
 
 // The quote header goes into the editor as HTML. Left raw, "Jane <jane@x.com>"
 // lost everything in angle brackets to the parser, and a sender's display name
 // could carry markup into the user's compose.
-const escapeQuoteText = (value) =>
+const escapeQuoteText = (value: unknown) =>
   String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -1196,7 +1209,7 @@ const escapeQuoteText = (value) =>
 /**
  * Build quoted body HTML for reply
  */
-export const buildReplyQuotedBody = (msg, originalBody) => {
+export const buildReplyQuotedBody = (msg: Loose, originalBody: Loose) => {
   const fromName = formatQuoteAddresses(msg, 'from') || 'Unknown';
   const dateStr = formatAttributionDate(msg?.date || msg?.dateMs);
   const attribution = escapeQuoteText(
@@ -1210,7 +1223,7 @@ export const buildReplyQuotedBody = (msg, originalBody) => {
 /**
  * Build quoted body HTML for forward
  */
-export const buildForwardQuotedBody = (msg, originalBody) => {
+export const buildForwardQuotedBody = (msg: Loose, originalBody: Loose) => {
   const from = formatQuoteAddresses(msg, 'from');
   const to = formatQuoteAddresses(msg, 'to');
   const cc = formatQuoteAddresses(msg, 'cc');
@@ -1237,7 +1250,7 @@ export const buildForwardQuotedBody = (msg, originalBody) => {
 /**
  * Add RE: prefix if not already present
  */
-export const addReplyPrefix = (subject) => {
+export const addReplyPrefix = (subject: Loose) => {
   if (!subject) return 'Re: ';
   const trimmed = subject.trim();
   if (/^re:\s*/i.test(trimmed)) return trimmed;
@@ -1247,7 +1260,7 @@ export const addReplyPrefix = (subject) => {
 /**
  * Add Fwd: prefix if not already present
  */
-export const addForwardPrefix = (subject) => {
+export const addForwardPrefix = (subject: Loose) => {
   if (!subject) return 'Fwd: ';
   const trimmed = subject.trim();
   if (/^fwd?:\s*/i.test(trimmed)) return trimmed;
@@ -1260,7 +1273,7 @@ export const addForwardPrefix = (subject) => {
  * thread. Shared by the mailbox and the desktop message tab, so a reply is
  * addressed and threaded the same wherever it is started.
  */
-export const buildReplyPrefill = (msg, options: { replyAll?: boolean } = {}) => {
+export const buildReplyPrefill = (msg: Loose, options: { replyAll?: boolean } = {}) => {
   // Reply from the address the message was sent to (see pickOwnAddress).
   // Using the sender's address would make the API reject the send with
   // "From header must be equal to ...".
@@ -1327,7 +1340,7 @@ export const buildReplyPrefill = (msg, options: { replyAll?: boolean } = {}) => 
  * Reply to a message
  * Opens compose immediately and loads body asynchronously
  */
-export const replyTo = async (msg, options = {}) => {
+export const replyTo = async (msg: Loose, options = {}) => {
   if (!composeModalRef) return;
   const prefill = buildReplyPrefill(msg, options);
   const inReplyTo = prefill.inReplyTo;
@@ -1354,10 +1367,10 @@ export const replyTo = async (msg, options = {}) => {
   composeModalRef.updateReplyBody?.(await quotedBody, { inReplyTo, focusTop: true });
 };
 
-export const replyAll = (msg) => replyTo(msg, { replyAll: true });
+export const replyAll = (msg: Loose) => replyTo(msg, { replyAll: true });
 
 const replyDraftDeps: ReplyDraftDeps = {
-  prefill: buildReplyPrefill,
+  prefill: buildReplyPrefill as ReplyDraftDeps['prefill'],
   body: getMessageBodyForReply,
   quote: buildReplyQuotedBody,
   signature: (acct) => LocalSettings.getSignature(acct),
@@ -1375,7 +1388,7 @@ const replyDraftDeps: ReplyDraftDeps = {
  * rejects with an AiError that says what went wrong.
  */
 export const draftReplyWithAssistant = async (
-  msg,
+  msg: Loose,
   { locked = false, signal }: { locked?: boolean; signal?: AbortSignal } = {},
 ) => {
   if (!msg || !composeModalRef?.open) return null;
@@ -1394,7 +1407,7 @@ export const draftReplyWithAssistant = async (
  * The row with the Reply-To of the message's own headers, where the row has
  * none. The reader adds it when a message is opened; a row may lack it.
  */
-const withReplyTo = async (msg) => {
+const withReplyTo = async (msg: Loose) => {
   if (getReplyToList(msg).length) return msg;
   const cached = await db.messageBodies.get([accountOfMessage(msg), getMessageApiId(msg)]);
   const meta = cached?.meta;
@@ -1418,7 +1431,7 @@ const withReplyTo = async (msg) => {
  * without asking for a passphrase. Without App Lock its text is not kept on
  * disk, so even one that was just read is decrypted again.
  */
-const readForReview = async (msg) => {
+const readForReview = async (msg: Loose) => {
   const cached = await getMessageBodyForReply(msg);
   const readable = isPgpEncrypted(cached) ? '' : cached;
   if (readable && buildReplyPrefill(msg).to.length) {
@@ -1433,8 +1446,8 @@ const readForReview = async (msg) => {
       throw new AiError('empty', aiText('errors.messageNotLoaded'));
     }
   };
-  const contentOf = (detail) => detailHtml(detail) || detailText(detail);
-  const isEncrypted = (detail) =>
+  const contentOf = (detail: Loose) => detailHtml(detail) || detailText(detail);
+  const isEncrypted = (detail: Loose) =>
     isPgpEncrypted(contentOf(detail)) ||
     isPgpEncrypted(detail?.raw) ||
     detailAttachmentList(detail).some((att) => /pgp-encrypted/i.test(att?.contentType || ''));
@@ -1462,7 +1475,7 @@ const readForReview = async (msg) => {
 };
 
 /** Why no reply is written for a message, from what this device knows of it. */
-const reviewSkipReason = async (msg, lockedId: string | null) => {
+const reviewSkipReason = async (msg: Loose, lockedId: string | null) => {
   const account = accountOfMessage(msg);
   // Drafted before, perhaps on another device: the label travels, the
   // record of the draft does not.
@@ -1471,7 +1484,7 @@ const reviewSkipReason = async (msg, lockedId: string | null) => {
   const answers = {
     id: replyDraftId(account, inReplyTo || String(replyToMessageId || '')),
     inReplyTo,
-    messageId: replyToMessageId,
+    messageId: replyToMessageId as string | null,
   };
   if (findReplyDraft(await replyDraftDeps.listDrafts(account), answers)) {
     return 'existing' as const;
@@ -1486,7 +1499,7 @@ const reviewSkipReason = async (msg, lockedId: string | null) => {
  * account's review label, once its draft is saved. Never sends.
  */
 export const draftForReview = (
-  msgs,
+  msgs: Loose,
   {
     lockedId = null,
     signal,
@@ -1508,7 +1521,7 @@ export const draftForReview = (
       );
       if (!result.existing) {
         const label = reviewLabelOf(account);
-        await contextLabel(msg, label, { action: 'add', silent: true });
+        await contextLabel(msg, label, { action: 'add', silent: true, optional: true });
         await mergeNewLabels([{ labels: [label] }], account);
       }
       return result;
@@ -1517,29 +1530,29 @@ export const draftForReview = (
   );
 
 /** Open the draft that waits for review for this message. False when there is none to find. */
-export const openReviewDraft = async (msg): Promise<boolean> => {
+export const openReviewDraft = async (msg: Loose): Promise<boolean> => {
   if (!msg || !composeModalRef?.open) return false;
   const account = accountOfMessage(msg);
   const { inReplyTo } = buildReplyPrefill(msg);
-  const answers = { id: '', inReplyTo, messageId: getMessageApiId(msg) };
+  const answers = { id: '', inReplyTo, messageId: getMessageApiId(msg) as string | null };
   const draft = findReplyDraft(await replyDraftDeps.listDrafts(account), answers);
   if (draft) {
     composeModalRef.open({ draftId: draft.id, account });
     return true;
   }
   // Written on another device: the copy on the server, if the list has it.
-  const bareId = (value) => String(value || '').replace(/[<>\s]/g, '');
+  const bareId = (value: unknown) => String(value || '').replace(/[<>\s]/g, '');
   const folder = getEffectiveSettingValue('drafts_folder', { account }) || 'Drafts';
   const rows = await db.messages.where('[account+folder]').equals([account, folder]).toArray();
   const row = rows.find(
-    (entry) => bareId(inReplyTo) && bareId(entry.in_reply_to) === bareId(inReplyTo),
+    (entry: Loose) => bareId(inReplyTo) && bareId(entry.in_reply_to) === bareId(inReplyTo),
   );
   if (!row) return false;
   await openServerDraft({ ...row, account });
   return true;
 };
 
-export const forwardMessage = async (msg) => {
+export const forwardMessage = async (msg: Loose) => {
   if (!composeModalRef) return;
 
   // Try to get cached body first
@@ -1578,7 +1591,7 @@ export const forwardMessage = async (msg) => {
 /**
  * Search handler
  */
-export const onSearch = async (term) => {
+export const onSearch = async (term: Loose) => {
   try {
     await mailboxStore.actions.searchMessages(term);
   } catch (err) {
@@ -1614,7 +1627,7 @@ export const getSelectedMessagesFromConversations = () => {
 /**
  * Bulk move selected conversations
  */
-export const bulkMoveTo = async (target) => {
+export const bulkMoveTo = async (target: Loose) => {
   const messages = getSelectedMessagesFromConversations();
   if (!messages.length || !target) return;
 
@@ -1641,7 +1654,7 @@ export const bulkMoveTo = async (target) => {
 /**
  * Context menu: move message
  */
-export const contextMoveTo = async (msg, target) => {
+export const contextMoveTo = async (msg: Loose, target: Loose) => {
   if (!msg || !target) return;
   const result = await mailboxStore.actions.moveMessage(msg, target, { stayInFolder: true });
   if (result.success) {
@@ -1653,7 +1666,7 @@ export const contextMoveTo = async (msg, target) => {
 };
 
 // verb is 'Applied' or 'Removed'; queued says it waits to sync when online.
-const labelChangeToast = (verb, label, queued) =>
+const labelChangeToast = (verb: string, label: string, queued: boolean) =>
   verb === 'Removed'
     ? queued
       ? i18n.t('ui.messages.mailboxActions.removedLabelQueued', { label })
@@ -1665,14 +1678,15 @@ const labelChangeToast = (verb, label, queued) =>
 /**
  * Context menu: label message (placeholder)
  */
-export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
+export const contextLabel = async (msgOrLabel: Loose, labelMaybe: Loose, options: Loose = {}) => {
   const msg = labelMaybe
     ? msgOrLabel
     : msgOrLabel && msgOrLabel.id
       ? msgOrLabel
       : get(mailboxStore.state.selectedMessage);
   const label = labelMaybe || msgOrLabel;
-  const { action = 'toggle', silent = false } = options || {};
+  // (optional: the app sets this label itself, and can do without it)
+  const { action = 'toggle', silent = false, optional = false } = options || {};
   if (!msg || !label) return;
   const msgId = msg?.id;
   const messageList = get(mailboxStore.state.messages) || [];
@@ -1696,10 +1710,10 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
     nextLabels = currentLabels.concat(labelId);
   } else if (action === 'remove') {
     if (!hasLabel) return;
-    nextLabels = currentLabels.filter((l) => l !== labelId);
+    nextLabels = currentLabels.filter((l: Loose) => l !== labelId);
   } else {
     nextLabels = hasLabel
-      ? currentLabels.filter((l) => l !== labelId)
+      ? currentLabels.filter((l: Loose) => l !== labelId)
       : currentLabels.concat(labelId);
   }
 
@@ -1710,7 +1724,7 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
   );
   const selectedMsg = get(mailboxStore.state.selectedMessage);
   if (sameMessage(selectedMsg, targetMsg)) {
-    mailboxStore.state.selectedMessage.set({ ...selectedMsg, labels: nextLabels });
+    mailboxStore.state.selectedMessage.set({ ...selectedMsg!, labels: nextLabels });
   }
 
   const apiId = getMessageApiId(targetMsg);
@@ -1735,7 +1749,7 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
 
   // Update IDB cache immediately (optimistic)
   const candidateIds = new Set();
-  const addCandidate = (value) => {
+  const addCandidate = (value: unknown) => {
     if (value === undefined || value === null || value === '') return;
     candidateIds.add(value);
     if (typeof value === 'string' && /^\d+$/.test(value)) {
@@ -1769,7 +1783,7 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
     toIndex = stored ? { ...stored, labels: nextLabels } : null;
   }
   if (toIndex && isActiveAccount(account)) {
-    await searchStore.actions.indexMessages([toIndex]).catch(() => {});
+    await searchStore.actions.indexMessages([toIndex as Loose]).catch(() => {});
   }
 
   const labelList = get(availableLabels);
@@ -1826,7 +1840,9 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
     }
   } catch (err) {
     warn('contextLabel failed, queuing for retry', err);
-    await queueMutation('label', mutationPayload, { account });
+    // A server that keeps no labels goes without this one: nothing to report.
+    if (optional) await queueOrRevertFailedChange('label', mutationPayload, err, { account });
+    else await queueMutation('label', mutationPayload, { account });
     if (!silent) {
       const verb =
         action === 'add'
@@ -1841,7 +1857,9 @@ export const contextLabel = async (msgOrLabel, labelMaybe, options = {}) => {
   }
 };
 
-setReviewLabelRemover((msg, label) => contextLabel(msg, label, { action: 'remove', silent: true }));
+setReviewLabelRemover((msg, label) =>
+  contextLabel(msg, label, { action: 'remove', silent: true, optional: true }),
+);
 
 // Max concurrent /v1/folders/:id detail requests when discovering label flags.
 // Bounds the fan-out so label load doesn't serialize one round-trip per folder,
@@ -1860,7 +1878,7 @@ const LABEL_SCAN_PAGE = 2000;
 // prefetch (see isRecoveryBoot); later loads (an account switch) do not.
 let recoveryPrefetchSkipped = false;
 
-export const loadLabels = async (options = {}) => {
+export const loadLabels = async (options: { includeFolderFlags?: boolean } = {}) => {
   const { includeFolderFlags = false } = options;
   const account = Local.get('email') || 'default';
   const initialAccount = account;
@@ -1910,7 +1928,7 @@ export const loadLabels = async (options = {}) => {
       .catch(() => []);
     // Ids are lowercase keywords, the same form the server stores on
     // messages. Older caches may still hold `Work` next to `work`.
-    (cached || []).forEach((l) => {
+    (cached || []).forEach((l: Loose) => {
       const id = canonicalizeLabelKeyword(l?.id);
       if (!id || isHiddenLabel(id)) return;
       const existing = labelMap.get(id);
@@ -2107,7 +2125,7 @@ export const loadLabels = async (options = {}) => {
  * into the availableLabels store and db.labels table.
  * Called after messages are loaded/synced to avoid a full table scan.
  */
-export const mergeNewLabels = async (messages, account) => {
+export const mergeNewLabels = async (messages: Loose, account: Loose) => {
   if (!messages?.length) return;
   const existing = get(availableLabels) || [];
   const existingIds = new Set(existing.map((l) => canonicalizeLabelKeyword(l.id)));
@@ -2157,10 +2175,10 @@ export const mergeNewLabels = async (messages, account) => {
 /**
  * Create a label and refresh available labels
  */
-export const createLabel = async (name, color = '') => {
+export const createLabel = async (name: Loose, color = '') => {
   const validation = validateLabelName(name);
   if (!validation.ok) {
-    toastsRef?.show?.(validation.error, 'error');
+    toastsRef?.show?.(validation.error!, 'error');
     return { success: false, error: validation.error };
   }
   const trimmed = validation.value;
@@ -2182,7 +2200,7 @@ export const createLabel = async (name, color = '') => {
       'success',
     );
     return { success: true, label: res.label };
-  } catch (err) {
+  } catch (err: Loose) {
     warn('createLabel failed', err);
     if (isDemoBlockedError(err)) return { success: false, blocked: true };
     const msg = err?.message || i18n.t('ui.messages.mailboxActions.failedToCreateLabel');
@@ -2194,12 +2212,12 @@ export const createLabel = async (name, color = '') => {
 /**
  * Update a label and refresh available labels
  */
-export const updateLabel = async (keyword, updates = {}) => {
+export const updateLabel = async (keyword: Loose, updates: Loose = {}) => {
   const name = updates?.name;
   if (name) {
     const validation = validateLabelName(name);
     if (!validation.ok) {
-      toastsRef?.show?.(validation.error, 'error');
+      toastsRef?.show?.(validation.error!, 'error');
       return { success: false, error: validation.error };
     }
   }
@@ -2214,7 +2232,7 @@ export const updateLabel = async (keyword, updates = {}) => {
     await loadLabels();
     toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.labelUpdated'), 'success');
     return { success: true };
-  } catch (err) {
+  } catch (err: Loose) {
     warn('updateLabel failed', err);
     if (isDemoBlockedError(err)) return { success: false, blocked: true };
     const msg = err?.message || i18n.t('ui.messages.mailboxActions.failedToUpdateLabel');
@@ -2226,7 +2244,7 @@ export const updateLabel = async (keyword, updates = {}) => {
 /**
  * Delete a label and refresh available labels
  */
-export const deleteLabel = async (keyword) => {
+export const deleteLabel = async (keyword: Loose) => {
   try {
     const res = await deleteSettingsLabel(keyword);
     if (!res?.success) {
@@ -2238,7 +2256,7 @@ export const deleteLabel = async (keyword) => {
     await loadLabels();
     toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.labelDeleted'), 'success');
     return { success: true };
-  } catch (err) {
+  } catch (err: Loose) {
     warn('deleteLabel failed', err);
     if (isDemoBlockedError(err)) return { success: false, blocked: true };
     const msg = err?.message || i18n.t('ui.messages.mailboxActions.failedToDeleteLabel');
@@ -2260,12 +2278,12 @@ export const adoptDiscoveredLabel = async (
   const { name, color = '', reload = true } = options || {};
   const keywordCheck = validateLabelName(keyword);
   if (!keywordCheck.ok) {
-    toastsRef?.show?.(keywordCheck.error, 'error');
+    toastsRef?.show?.(keywordCheck.error!, 'error');
     return { success: false, error: keywordCheck.error };
   }
   const nameCheck = validateLabelName(name || keywordCheck.value);
   if (!nameCheck.ok) {
-    toastsRef?.show?.(nameCheck.error, 'error');
+    toastsRef?.show?.(nameCheck.error!, 'error');
     return { success: false, error: nameCheck.error };
   }
   try {
@@ -2436,7 +2454,7 @@ const customServerStorage = async (account: string) => {
   return backend?.isReady() && typeof backend.storage === 'function' ? backend.storage() : null;
 };
 
-export const updateStorageStats = async (requestedAccount, { force = false } = {}) => {
+export const updateStorageStats = async (requestedAccount?: string, { force = false } = {}) => {
   const account = requestedAccount || Local.get('email') || 'default';
   try {
     // An account on a custom mail server asks that server (the IMAP QUOTA
@@ -2444,7 +2462,7 @@ export const updateStorageStats = async (requestedAccount, { force = false } = {
     const onCustomServer = Boolean(imapSettingsFor(account));
     const custom = onCustomServer ? await customServerStorage(account) : null;
     // Get storage from Account endpoint (same as old MailboxView)
-    const res = onCustomServer ? null : await fetchAccountData({ force });
+    const res = onCustomServer ? null : ((await fetchAccountData({ force })) as Loose);
     // Verify account hasn't switched while the request was in-flight
     const activeNow = Local.get('email') || 'default';
     if (activeNow !== account) return;
@@ -2504,7 +2522,8 @@ export const updateStorageStats = async (requestedAccount, { force = false } = {
       .catch(() => []);
     if (allMessages?.length) {
       const avgSize =
-        allMessages.reduce((sum, m) => sum + JSON.stringify(m).length, 0) / allMessages.length;
+        allMessages.reduce((sum: Loose, m: Loose) => sum + JSON.stringify(m).length, 0) /
+        allMessages.length;
       indexSize.set(Math.round(((messageCount || 0) * avgSize) / 1024)); // KB
     }
   } catch (err) {
@@ -2553,6 +2572,13 @@ export const rebuildSearchFromCache = async () => {
   return rebuildFullSearchIndex();
 };
 
+/** Put the accounts in the order given, here and wherever they are listed. */
+export const reorderAccounts = (emails: string[]): void => {
+  if (!Accounts.reorder(emails)) return;
+  const at = (email: string) => emails.indexOf(email);
+  accounts.update((list) => [...list].sort((a, b) => at(a.email) - at(b.email)));
+};
+
 /**
  * Load accounts list
  */
@@ -2572,6 +2598,7 @@ export const loadAccounts = async () => {
     }));
 
     accounts.set(formattedAccounts);
+    loadAccountColors(formattedAccounts.map((acct) => acct.email));
 
     // Set current account
     const activeEmail = Accounts.getActive() || Local.get('email');
@@ -2823,9 +2850,9 @@ export const signOut = async () => {
  * Executes immediately on first call (no delay), then suppresses rapid
  * follow-up calls within 300ms. Only the last call in a burst wins.
  */
-let switchCooldownTimer = null;
-let switchPendingEmail = null;
-let switchPendingResolve = null;
+let switchCooldownTimer: ReturnType<typeof setTimeout> | null = null;
+let switchPendingEmail: string | null = null;
+let switchPendingResolve: ((value?: Loose) => void) | null = null;
 let switchPendingStay = false;
 
 // The stored spelling of an account address. Links and notifications may
@@ -2852,7 +2879,7 @@ const isSameAccount = (a: string, b: string): boolean =>
  */
 export let switchRequestedAt = 0;
 
-export const switchAccount = (accountObj, { stay = false }: { stay?: boolean } = {}) => {
+export const switchAccount = (accountObj: Loose, { stay = false }: { stay?: boolean } = {}) => {
   const requested = accountObj?.email || accountObj;
   if (!requested) return Promise.resolve();
   switchRequestedAt = performance.now();
@@ -2906,7 +2933,7 @@ export const switchAccount = (accountObj, { stay = false }: { stay?: boolean } =
  * Pre-read Account B's cached data from IndexedDB before resetting stores.
  * Returns { folders, messages, settings, labels } ready for atomic swap.
  */
-const preloadAccountCache = async (account) => {
+const preloadAccountCache = async (account: string) => {
   const [cachedFolders, cachedSettings, cachedLabels] = await Promise.all([
     db.folders
       .where('account')
@@ -3029,7 +3056,7 @@ if (typeof window !== 'undefined') {
   globalThis.addEventListener('fe:vault-locked', () => accountSnapshots.clear());
 }
 
-const performAccountSwitch = async (requestedEmail, { stay = false } = {}) => {
+const performAccountSwitch = async (requestedEmail: string, { stay = false } = {}) => {
   // Per-account push: NO teardown on switch. All accounts keep their
   // registrations alive so push notifications arrive for every account.
   const email = resolveAccountEmail(requestedEmail);
@@ -3136,7 +3163,7 @@ const performAccountSwitch = async (requestedEmail, { stay = false } = {}) => {
 
   // Swap in cached data (or empty if no cache — first time for this account)
   if (cached.folders.length) {
-    mailboxStore.state.folders.set(cached.folders);
+    mailboxStore.state.folders.set(cached.folders as Loose[]);
     mailboxStore.state.selectedFolder.set(cached.defaultFolder);
     // Cached folders do not mean cached messages. Clearing loading with an
     // empty list showed "No messages" for as long as the network took, which on
@@ -3253,7 +3280,7 @@ const performAccountSwitch = async (requestedEmail, { stay = false } = {}) => {
 /**
  * Fetch cached message content for downloads/views
  */
-async function getMessageContent(msg) {
+async function getMessageContent(msg: Loose) {
   if (!msg?.id) {
     return null;
   }
@@ -3269,7 +3296,7 @@ async function getMessageContent(msg) {
   return null;
 }
 
-function openInNewTab(content, mime = 'text/html') {
+function openInNewTab(content: string | ArrayBuffer, mime = 'text/html') {
   if (isTauri) {
     openInNewTabTauri(content, mime).catch((err) => {
       console.warn('[openInNewTab] Tauri open failed:', err);
@@ -3290,7 +3317,7 @@ function openInNewTab(content, mime = 'text/html') {
   }
 }
 
-async function openInNewTabTauri(content, mime) {
+async function openInNewTabTauri(content: string | ArrayBuffer, mime: string) {
   const { writeFile } = await import('@tauri-apps/plugin-fs');
   const { tempDir, join } = await import('@tauri-apps/api/path');
   const { openPath } = await import('@tauri-apps/plugin-opener');
@@ -3362,7 +3389,7 @@ const resetMailboxStateForAccount = () => {
   mailboxStore.state.starredOnly.set(false);
 };
 
-const fetchRawOriginal = async (msg) => {
+const fetchRawOriginal = async (msg: Loose) => {
   const apiId = getMessageApiId(msg);
   if (!apiId) return null;
   const folder = msg?.folder_path || msg?.folder || msg?.path || '';
@@ -3446,7 +3473,7 @@ export const verifySignedMessage = async (
     if (!signature && result?.reason !== 'not_signed') return undefined;
   }
   if ((Local.get('email') || 'default') !== onScreen) return undefined;
-  const apiId = getMessageApiId(msg);
+  const apiId = getMessageApiId(msg as Loose);
   if (apiId) {
     db.messages
       .where('[account+id]')
@@ -3484,7 +3511,7 @@ export const checkOpenSignature = async (msg: Message): Promise<void> => {
  * the cached copy when it has one, else the server's. `fetched` says the
  * server was asked; `content` is the cached body.
  */
-const loadOriginal = async (target, { decrypt = true } = {}) => {
+const loadOriginal = async (target: Loose, { decrypt = true } = {}) => {
   const content = await getMessageContent(target);
   const meta = content?.meta || {};
   // (a phone's cache keeps no raw message, see slimBodyMeta; a locked PGP
@@ -3546,7 +3573,7 @@ const loadOriginal = async (target, { decrypt = true } = {}) => {
   return { raw, headers, decryptedRaw, content, fetched };
 };
 
-export const downloadOriginal = async (msg) => {
+export const downloadOriginal = async (msg: Loose) => {
   const target = msg || get(mailboxStore.state.selectedMessage);
   if (!target) {
     toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.originalNotAvailableToDownload'), 'error');
@@ -3607,7 +3634,7 @@ export const shouldDeleteReportedSpam = (account: string) =>
  *
  * Returns { address } on success, throws when the report cannot be built.
  */
-export const reportSpamMessage = async (msg) => {
+export const reportSpamMessage = async (msg: Loose) => {
   const target = msg || get(mailboxStore.state.selectedMessage);
   if (!target) return null;
 
@@ -3653,11 +3680,11 @@ export const reportSpamMessage = async (msg) => {
   await queueEmail(payload, {
     quiet: true,
     sendAs: isActiveAccount(owner) ? null : owner,
-  });
+  } as Loose);
   return { address };
 };
 
-export const viewOriginal = async (msg) => {
+export const viewOriginal = async (msg: Loose) => {
   const target = msg || get(mailboxStore.state.selectedMessage);
   if (!target) {
     toastsRef?.show?.(i18n.t('ui.messages.mailboxActions.originalNotAvailable'), 'error');

@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Every PGP key and passphrase saved on this device for this account is removed, with the decrypted copies of encrypted messages. Keep a copy of any key you still need. You stay signed in.",
         "removeKeys": "Remove keys",
         "keyRemoved": "Encryption key removed.",
-        "removeConfirm": "The PGP key \"{name}\" and its passphrase are removed from this device, with the decrypted copies of encrypted messages. If you have no copy of the key, messages encrypted to it can never be read again."
+        "removeConfirm": "The PGP key \"{name}\" and its passphrase are removed from this device, with the decrypted copies of encrypted messages. If you have no copy of the key, messages encrypted to it can never be read again.",
+        "keyInAccount": "{name} · in {owner}",
+        "useHereToo": "Use here too",
+        "keyAddedTo": "Key added to {accounts}.",
+        "keyAlsoFor": "Key saved. It is also for {accounts}.",
+        "useInOthers": "Use in my other accounts",
+        "removeConfirmKept": "The PGP key \"{name}\" and its passphrase are removed from this account, with the decrypted copies of its encrypted messages. The key stays in {accounts}."
       },
       "markRead": {
         "immediately": "Immediately",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Refresh all inboxes",
         "closeAndShow": "Close All inboxes and show {account}",
         "refreshFailed": "Could not refresh {accounts}. Showing the mail saved on this device.",
+        "searchFailed": "Could not search {accounts} on the server. Showing matches from the mail saved on this device.",
         "noAccounts": "No account is included in All inboxes.",
         "chooseAccounts": "Choose accounts",
         "loading": "Loading…",
@@ -3673,7 +3680,10 @@
         "needKey": "You need to add a PGP private key to decrypt this message.",
         "goToSettingsQuestion": "Go to Settings > Privacy & Security to add a key now?",
         "notNow": "Not now",
-        "goToSettings": "Go to settings"
+        "goToSettings": "Go to settings",
+        "reuseTitle": "Use a key you already have?",
+        "reuseQuestion": "You have the key for this message in {owner}. Use it for {account} too?",
+        "useKey": "Use key"
       },
       "pgpKeygen": {
         "needsEmail": "A key needs the email address it belongs to.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "No reminder",
           "min10": "10 minutes before",
+          "min15": "15 minutes before",
           "min30": "30 minutes before",
           "hour1": "1 hour before",
           "day1": "1 day before",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Not labelled: {count} in accounts that have no “{label}” label."
+    },
+    "accountLook": {
+      "color": "Color",
+      "colorNumber": "Color {n}",
+      "custom": "Custom color",
+      "colorOf": "Color of {email}",
+      "similar": "This looks like {email}. Pick another to tell them apart at a glance."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Skip",
     "next": "Next",
     "done": "Done",
+    "extrasTitle": "Optional extras",
+    "extrasText": "Skip both, or pick what you want. You set it up in Settings after this.",
+    "aiHelp": "Off until you turn it on. Uses a model on your computer or a provider you choose.",
+    "pgpHelp": "Create or add a key to read and sign encrypted mail.",
+    "nextAi": "Next: set up the AI Assistant.",
+    "setUp": "Set it up",
     "stops": {
       "compose": {
         "title": "Write a message",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Open and act",
         "text": "Tap a message to read it. Swipe it to act on it without opening it."
+      },
+      "ai": {
+        "title": "AI Assistant",
+        "text": "Optional, and off until you turn it on in Settings. It can draft replies, sum up a conversation and answer questions about your mail, with a model on your computer or a provider you choose."
       }
     }
   }

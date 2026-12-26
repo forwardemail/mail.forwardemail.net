@@ -19,6 +19,7 @@
  */
 import ICAL from '../ical';
 import { mergeEditedIcal } from '../ical-merge';
+import { expandRecurringMaster } from '../recurrence';
 import {
   buildVTimezone,
   detectDeviceTimezone,
@@ -49,6 +50,11 @@ export interface TaskItem {
   /** 'YYYY-MM-DD' for a day, an ISO instant for a time, null for none. */
   due: string | null;
   dueHasTime: boolean;
+  /**
+   * When a repeating task is next due, or was last once the series is over.
+   * For the lists only: an edit is of the series, whose own date is `due`.
+   */
+  nextDue?: string | null;
   done: boolean;
   completedAt: string | null;
   priority: TaskPriority;
@@ -156,6 +162,29 @@ export function isTaskRecord(record: unknown): boolean {
 export const taskKey = (task: { id: string; calendarId: string }): string =>
   `${task.calendarId}:${task.id}`;
 
+const DAY = 86_400_000;
+const YEARS = 2 * 366 * DAY;
+
+/** The first date of a series from today on, or else its last one. */
+function nextDueOf(ical: string, due: string, hasTime: boolean, now = new Date()): string | null {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  // A day is midnight UTC in the series, and a task may start before it is due.
+  const firstDue = Date.parse(due);
+  const text = (date: Date) => (hasTime ? date.toISOString() : date.toISOString().slice(0, 10));
+  const from = hasTime
+    ? today.getTime()
+    : Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  if (!(firstDue < from)) return null;
+  const between = (start: number, end: number) =>
+    (expandRecurringMaster(ical, new Date(start), new Date(end)) || []).map((one) =>
+      one.end.getTime(),
+    );
+  const ahead = between(from - 31 * DAY, from + YEARS).filter((time) => time >= from);
+  if (ahead.length) return text(new Date(Math.min(...ahead)));
+  const past = between(Math.max(firstDue - 31 * DAY, from - YEARS), from);
+  return past.length ? text(new Date(Math.max(...past))) : null;
+}
+
 /** A task from what the calendar backend returns, or null when it is not one. */
 export function taskFromRecord(record: unknown, calendarId = ''): TaskItem | null {
   if (!isTaskRecord(record)) return null;
@@ -217,6 +246,7 @@ export function taskFromRecord(record: unknown, calendarId = ''): TaskItem | nul
   const xText = (name: string) =>
     text(name).replace(/\\([nN]|[\\,;])/g, (_, c: string) => (c === 'n' || c === 'N' ? '\n' : c));
   const status = text('status').toUpperCase();
+  const recurring = todo.hasProperty('rrule');
   const url = text('url');
   // (a link with a bare percent sign is not encoded: it is read as it is)
   const link = url.slice(4);
@@ -241,11 +271,14 @@ export function taskFromRecord(record: unknown, calendarId = ''): TaskItem | nul
     notes: text('description'),
     due,
     dueHasTime: hasTime,
+    ...(recurring && due && status !== 'COMPLETED'
+      ? { nextDue: attempt(() => nextDueOf(ical, due, hasTime), null) }
+      : {}),
     done: status === 'COMPLETED',
     completedAt: instant('completed'),
     priority: priorityFromIcal(text('priority')),
     reminder: attempt(() => reminderOf(main), 0),
-    recurring: todo.hasProperty('rrule'),
+    recurring,
     email,
     url: mid ? '' : url,
     created: instant('created'),

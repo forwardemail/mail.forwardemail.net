@@ -63,6 +63,22 @@ describe('tauri-bridge deep links', () => {
     expect(opened).toEqual(['mailto:alice@example.com']);
   });
 
+  it('opens a link once when asked to look for it, as the event for it is late', async () => {
+    await loadPage();
+    const link = 'mailto:alice@example.com';
+    native.queue.push(link);
+    window.dispatchEvent(new Event('app:check-links'));
+    await settle();
+    expect(opened).toEqual([link]);
+
+    for (const { event, handler } of native.listeners) {
+      if (event === 'deep-link-received') handler({ payload: { urls: [link] } });
+    }
+    window.dispatchEvent(new Event('app:check-links'));
+    await settle();
+    expect(opened).toEqual([link]);
+  });
+
   it('keeps a long mailto link whole', async () => {
     await loadPage();
     const link = `mailto:alice@example.com?body=${'%C3%A9'.repeat(1000)}`;

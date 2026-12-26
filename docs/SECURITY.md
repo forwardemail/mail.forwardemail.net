@@ -229,6 +229,8 @@ All OpenPGP work runs in the sync worker with openpgp.js v6.
 - Users can create a key pair (v4, Curve25519) or import a private key. Both are stored per account.
 - The creation flow requires a passphrase of at least 8 characters, offers the public key and a revocation certificate for download, and pins the public key for the user's own address.
 - Passphrases can be remembered. They are stored like the other sensitive values above.
+- An account only ever uses its own keys. The worker keeps track of which account each unlocked key belongs to, so in All inboxes a message is not opened with the key of the account on screen. Otherwise mail to one address, encrypted for another, would tell its sender that both belong to one person.
+- A key saved in another account on the device can be copied, but only when the user says so: when opening a message it is for (asked once per session), with **Use here too** in Settings > Privacy, or from the notice after adding a key that also names the other address. Each account keeps its own copy, so removing one leaves the others.
 
 **Contacts' keys.** Users pin public keys per correspondent (`pgp-recipients.ts`). The client does no WKD, keyserver or Autocrypt lookup. The server encrypts opportunistically when it finds a WKD key, but the client cannot see or force that.
 

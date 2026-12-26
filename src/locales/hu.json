@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Az ezen az eszközön ehhez a fiókhoz mentett összes PGP-kulcs és jelszó eltávolításra kerül, a titkosított üzenetek visszafejtett másolataival együtt. Őrizzen meg másolatot minden kulcsról, amelyre még szüksége van. Bejelentkezve marad.",
         "removeKeys": "Kulcsok eltávolítása",
         "keyRemoved": "A titkosítási kulcs eltávolítva.",
-        "removeConfirm": "A(z) „{name}” PGP-kulcs és a jelszava eltávolításra kerül erről az eszközről, a titkosított üzenetek visszafejtett másolataival együtt. Ha nincs másolata a kulcsról, a hozzá titkosított üzenetek soha többé nem lesznek olvashatók."
+        "removeConfirm": "A(z) „{name}” PGP-kulcs és a jelszava eltávolításra kerül erről az eszközről, a titkosított üzenetek visszafejtett másolataival együtt. Ha nincs másolata a kulcsról, a hozzá titkosított üzenetek soha többé nem lesznek olvashatók.",
+        "keyInAccount": "{name} · itt: {owner}",
+        "useHereToo": "Használat itt is",
+        "keyAddedTo": "Kulcs hozzáadva ide: {accounts}.",
+        "keyAlsoFor": "Kulcs mentve. Ehhez is tartozik: {accounts}.",
+        "useInOthers": "Használat a többi fiókomban",
+        "removeConfirmKept": "A(z) „{name}” PGP-kulcs és a jelszava eltávolításra kerül ebből a fiókból, a titkosított üzenetei visszafejtett másolataival együtt. A kulcs itt megmarad: {accounts}."
       },
       "markRead": {
         "immediately": "Azonnal",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Az összes beérkezett üzenet frissítése",
         "closeAndShow": "Összes beérkezett üzenet bezárása és {account} megjelenítése",
         "refreshFailed": "A(z) {accounts} nem frissíthető. Az eszközön mentett levelek láthatók.",
+        "searchFailed": "Nem sikerült keresni a kiszolgálón: {accounts}. Az ezen az eszközön mentett levelek találatai láthatók.",
         "noAccounts": "Egyetlen fiók sincs belefoglalva az Összes beérkezett üzenet nézetbe.",
         "chooseAccounts": "Fiókok kiválasztása",
         "loading": "Betöltés…",
@@ -3673,7 +3680,10 @@
         "needKey": "Az üzenet visszafejtéséhez hozzá kell adnia egy PGP titkos kulcsot.",
         "goToSettingsQuestion": "Megnyitja a Beállítások > Adatvédelem és biztonság részt, hogy most hozzáadjon egy kulcsot?",
         "notNow": "Most nem",
-        "goToSettings": "Ugrás a beállításokhoz"
+        "goToSettings": "Ugrás a beállításokhoz",
+        "reuseTitle": "Használja egy már meglévő kulcsát?",
+        "reuseQuestion": "Az üzenet kulcsa megvan itt: {owner}. Használja ehhez is: {account}?",
+        "useKey": "Kulcs használata"
       },
       "pgpKeygen": {
         "needsEmail": "A kulcshoz meg kell adni az e-mail-címet, amelyhez tartozik.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "Nincs emlékeztető",
           "min10": "10 perccel előtte",
+          "min15": "15 perccel előtte",
           "min30": "30 perccel előtte",
           "hour1": "1 órával előtte",
           "day1": "1 nappal előtte",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Nincs címkézve: {count} olyan fiókban, amelyben nincs „{label}” címke."
+    },
+    "accountLook": {
+      "color": "Szín",
+      "colorNumber": "{n}. szín",
+      "custom": "Egyéni szín",
+      "colorOf": "{email} színe",
+      "similar": "Hasonlít {email} színére. Válasszon másikat, hogy egy pillantással meg tudja különböztetni őket."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Kihagyás",
     "next": "Következő",
     "done": "Kész",
+    "extrasTitle": "Választható kiegészítők",
+    "extrasText": "Hagyja ki mindkettőt, vagy válassza ki, amit szeretne. Ezután a Beállításokban állíthatja be.",
+    "aiHelp": "Kikapcsolva marad, amíg be nem kapcsolja. A számítógépén futó modellt vagy az Ön által választott szolgáltatót használja.",
+    "pgpHelp": "Hozzon létre vagy adjon hozzá kulcsot a titkosított levelek olvasásához és aláírásához.",
+    "nextAi": "Következő: az MI-asszisztens beállítása.",
+    "setUp": "Beállítás",
     "stops": {
       "compose": {
         "title": "Üzenet írása",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Megnyitás és műveletek",
         "text": "Koppintson egy üzenetre az olvasáshoz. Húzza el oldalra, ha megnyitás nélkül szeretne műveletet végezni."
+      },
+      "ai": {
+        "title": "MI-asszisztens",
+        "text": "Választható, és kikapcsolva marad, amíg a Beállításokban be nem kapcsolja. Válaszokat fogalmazhat, összefoglalhat egy beszélgetést, és válaszolhat a leveleivel kapcsolatos kérdésekre, a számítógépén futó modellel vagy az Ön által választott szolgáltatóval."
       }
     }
   }

@@ -181,7 +181,7 @@ function getDraftsFolder(account = getAccount()) {
 /**
  * Save or update a draft in the database
  * @param {Object} draftData - Draft data to save
- * @returns {Promise<Object>} The saved draft record
+ * @returns {Promise<any>} The saved draft record
  */
 export async function saveDraft(draftData, options = {}) {
   // The account the message was started in (draftData.account), which an
@@ -278,7 +278,7 @@ async function saveDraftNow(account, id, draftData, options) {
  * Get a draft by ID
  * @param {string} id - Draft ID
  * @param {string} [forAccount] - whose draft (default: the active account)
- * @returns {Promise<Object|undefined>} The draft or undefined
+ * @returns {Promise<any>} The draft or undefined
  */
 export async function getDraft(id, forAccount) {
   const account = forAccount || getAccount();
@@ -536,7 +536,7 @@ export async function syncPendingDrafts() {
  * Create an autosave timer that saves drafts periodically
  * @param {Function} getDraftData - Function that returns current draft data
  * @param {Object} handlers - Callbacks for autosave lifecycle
- * @returns {Object} Timer controller with start(), stop(), saveNow()
+ * @returns Timer controller with start(), stop(), saveNow()
  */
 export function createAutosaveTimer(getDraftData, handlers = {}) {
   let timer = null;

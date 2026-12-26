@@ -509,7 +509,7 @@ function toAttributeValue(value) {
  * @param {object} options - Sanitization options
  * @param {boolean} options.blockRemoteImages - Block external images (default: reads from user preference)
  * @param {boolean} options.blockTrackingPixels - Block tracking pixels (default: reads from user preference)
- * @returns {object} { html: sanitized HTML, hasBlockedImages: boolean, trackingPixelCount: number, blockedRemoteImageCount: number }
+ * @returns {{ html: string, hasBlockedImages: boolean, trackingPixelCount: number, blockedRemoteImageCount: number }}
  */
 export function sanitizeHtml(html, { blockRemoteImages, blockTrackingPixels } = {}) {
   if (!html)

@@ -8,6 +8,9 @@
    * way to ask it again; its saved mail and the other accounts still show.
    */
   import { refreshUnified, unifiedAccounts, unifiedFailed } from '../../stores/unifiedInbox';
+  import { mailboxStore } from '../../stores/mailboxStore';
+  import { searchActive, searchFailedAccounts } from '../../stores/messageStore';
+  import { accountsText } from '../../stores/accountLook';
   import { t } from '../../utils/i18n';
 
   interface Props {
@@ -17,10 +20,10 @@
   let { onSettings }: Props = $props();
 
   let retrying = $state('');
-  const retry = async (account: string) => {
-    retrying = account;
+  const retry = async (accounts: string[]) => {
+    retrying = accounts.join();
     try {
-      await refreshUnified(account);
+      await Promise.all(accounts.map((account) => refreshUnified(account)));
     } finally {
       retrying = '';
     }
@@ -35,20 +38,41 @@
     </button>
   </div>
 {/if}
-{#each $unifiedFailed as account (account)}
-  <div class="fe-unified-note" data-testid="unified-failed" data-account={account} role="status">
-    <span>{$t('ui.mail.unified.refreshFailed', { accounts: account })}</span>
+<!-- (a line each for one or two, one line for more: offline that is all of them) -->
+{#each $unifiedFailed.length > 2 ? [$unifiedFailed] : $unifiedFailed.map( (a) => [a] ) as failed (failed.join())}
+  <div
+    class="fe-unified-note"
+    data-testid="unified-failed"
+    data-account={failed.join(' ')}
+    role="status"
+  >
+    <span>{$t('ui.mail.unified.refreshFailed', { accounts: $accountsText(failed) })}</span>
     <button
       type="button"
       class="fe-unified-link"
       data-testid="unified-retry"
-      disabled={retrying === account}
-      onclick={() => void retry(account)}
+      disabled={retrying === failed.join()}
+      onclick={() => void retry(failed)}
     >
-      {retrying === account ? $t('ui.mail.unified.loading') : $t('common.retry')}
+      {retrying === failed.join() ? $t('ui.mail.unified.loading') : $t('common.retry')}
     </button>
   </div>
 {/each}
+{#if $searchActive && $searchFailedAccounts.length}
+  <div class="fe-unified-note" data-testid="unified-search-failed" role="status">
+    <span>
+      {$t('ui.mail.unified.searchFailed', { accounts: $accountsText($searchFailedAccounts) })}
+    </span>
+    <button
+      type="button"
+      class="fe-unified-link"
+      data-testid="unified-search-retry"
+      onclick={() => void mailboxStore.actions.refreshSearch()}
+    >
+      {$t('common.retry')}
+    </button>
+  </div>
+{/if}
 
 <style>
   .fe-unified-note {

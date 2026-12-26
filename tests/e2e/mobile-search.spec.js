@@ -7,6 +7,15 @@ import {
   row,
 } from '../fixtures/state-helpers.js';
 import { setupAuthenticatedMailbox } from '../fixtures/mailbox-helpers.js';
+import {
+  account,
+  accountOnScreen,
+  basic,
+  panel,
+  reader,
+  rowKeys,
+  signIn,
+} from '../fixtures/unified-helpers.js';
 
 // The app's service worker fetches API requests itself once it controls the
 // page, and WebKit's routes do not see those, so a search could reach the real
@@ -117,5 +126,67 @@ test.describe('Phone search', () => {
     // The Inbox tab ends the search
     await tabBar(page).getByLabel('Inbox').click();
     await expect(row(page, 'Weekend plans')).toBeVisible();
+  });
+});
+
+// More in unified-inbox-search.spec.js (desktop).
+test.describe('Phone search in All inboxes', () => {
+  test.skip(({ isMobile }) => !isMobile, 'The search screen is the phone layout');
+  test.setTimeout(90_000);
+
+  test('lists what every account has, says whose each is, and opens the one tapped', async ({
+    page,
+  }) => {
+    const owners = ['alex@example.com', 'support@example.org', 'sales@example.net'].map(account);
+    const [ALEX, , SALES] = owners;
+    // (the invoice has one id, in all three accounts)
+    const { servers } = await signIn(
+      page,
+      owners.map((owner, index) => ({
+        account: owner,
+        messages: [
+          buildMessage(index + 1, { id: `hello-${index}`, subject: `${owner.email} hello` }),
+          buildMessage(index + 4, { id: 'same-id', subject: 'Invoice for March' }),
+        ],
+      })),
+    );
+    await openMailbox(page, 'alex@example.com hello');
+    await page.getByLabel('Toggle sidebar').click();
+    await page.getByTestId('mailbox-sidebar').locator('[data-fe-account] > button').first().click();
+    await page.getByTestId('account-menu-unified').click();
+    const rows = panel(page).getByTestId('message-row');
+    await expect(rows).toHaveCount(6, { timeout: 15_000 });
+
+    for (const conversations of [true, false]) {
+      if (!conversations) {
+        await page.getByRole('button', { name: 'Filters', exact: true }).click();
+        await page.getByTestId('toggle-conversations').click();
+        await page.getByRole('button', { name: 'Filters', exact: true }).click();
+        await expect(rows).toHaveCount(6);
+      }
+      await openSearch(page);
+      await searchInput(page).pressSequentially('invoice', { delay: 40 });
+      await expect(results(page)).toHaveCount(3);
+      await results(page).filter({ hasText: SALES.email }).tap();
+      await expect(reader(page).getByText('Invoice for March').first()).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect
+        .poll(() =>
+          servers[SALES.email].log.some(
+            (e) => e.path === '/v1/messages/same-id' && e.auth === basic(SALES),
+          ),
+        )
+        .toBe(true);
+
+      await page.getByRole('button', { name: 'Back to list' }).click();
+      await expect
+        .poll(() => rowKeys(page))
+        .toEqual(owners.map((owner) => `${owner.email}|same-id`));
+      await expect(page.getByTestId('mobile-search-bar')).toContainText('invoice');
+      await page.getByTestId('mobile-search-bar-clear').tap();
+      await expect(rows).toHaveCount(6);
+      expect(await accountOnScreen(page)).toBe(ALEX.email);
+    }
   });
 });

@@ -32,6 +32,17 @@ test.describe('Contacts Page Navigation', () => {
     await expect(page.getByText('4 contacts', { exact: true }).first()).toBeVisible();
   });
 
+  for (const width of [600, 744, 767, 768, 1000]) {
+    test(`the list can be reached at ${width} pixels`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 1100 });
+      await navigateToContacts(page);
+      const first = page.getByTestId('contact-item').first();
+      await expect(first).toBeVisible();
+      await first.click();
+      await expect(page.getByText('Email', { exact: true }).first()).toBeVisible();
+    });
+  }
+
   test('should display contacts list', async ({ page }) => {
     await navigateToContacts(page);
     const contactRows = page.locator('ul li button');

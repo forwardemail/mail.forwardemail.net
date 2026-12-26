@@ -41,13 +41,16 @@ interface ServerSearchParams {
 /**
  * Build API query parameters from parsed search filters.
  * Returns null if there is nothing meaningful to send to the server
- * (e.g. filter-only queries that the server cannot evaluate).
+ * (e.g. filter-only queries that the server cannot evaluate). `filtersAlone`
+ * asks for those too: an account that is not on screen may have none of its
+ * mail cached here to filter.
  */
 export const buildServerSearchParams = (
   text: string,
   filters: SearchFilters,
   folder: string | null,
   limit: number,
+  { filtersAlone = false }: { filtersAlone?: boolean } = {},
 ): ServerSearchParams | null => {
   const params: ServerSearchParams = {
     limit,
@@ -99,7 +102,7 @@ export const buildServerSearchParams = (
 
   // Only send to server if there is at least one meaningful search param
   const hasServerParam = params.search || params.from || params.to || params.subject;
-  if (!hasServerParam) return null;
+  if (!hasServerParam && !filtersAlone) return null;
 
   return params;
 };

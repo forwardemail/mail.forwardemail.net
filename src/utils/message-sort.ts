@@ -1,5 +1,5 @@
 import { toDate } from './date.js';
-import type { Message, Conversation } from '$types';
+import type { Message, Conversation } from '../types';
 import { compareBy } from './sort-order';
 
 type MessageLike = Partial<Message> & Record<string, unknown>;

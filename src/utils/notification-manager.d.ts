@@ -40,3 +40,7 @@ export function newMailWording(
   level?: 'full' | 'sender_subject' | 'sender' | 'none',
 ): { showSender: boolean; title: string; body: string; from: string; about: string };
 export function shareNotificationPreview(): void;
+export function announceNewMail(
+  data: Record<string, unknown>,
+  options?: { otherAccount?: boolean },
+): Promise<void>;

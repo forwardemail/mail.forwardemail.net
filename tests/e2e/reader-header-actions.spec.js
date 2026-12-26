@@ -79,10 +79,64 @@ test.describe('Message view quick actions', () => {
     await openMailbox(page, 'Message 0001');
     await openRow(page, 'Quarterly report');
     for (const id of DEFAULTS) await expect(headerButton(page, id)).toBeVisible();
-    for (const id of ['replyAll', 'forward', 'reportSpam']) {
-      await expect(headerButton(page, id)).toHaveCount(0);
-    }
   });
+
+  for (const layout of ['classic', 'full', 'split']) {
+    test(`the row takes up what is in the menu as far as there is room (${layout})`, async ({
+      page,
+    }) => {
+      // (split: the message under the list, as wide as the window)
+      if (layout !== 'split') await turnOffLayoutPreview(page);
+      if (layout !== 'classic')
+        await page.addInitScript((mode) => {
+          try {
+            localStorage.setItem('webmail_layout_mode', mode === 'full' ? 'full' : 'horizontal');
+          } catch {
+            // sandboxed frame
+          }
+        }, layout);
+      await page.setViewportSize({ width: 1700, height: 900 });
+      await openMailbox(page, 'Message 0001');
+      await openRow(page, 'Quarterly report');
+
+      const measure = () =>
+        page.evaluate(() => {
+          const shown = [...document.querySelectorAll('[data-testid^="reader-header-"]')].filter(
+            (el) => el.tagName === 'BUTTON' && el.getBoundingClientRect().width > 0,
+          );
+          const boxes = shown.map((el) => el.getBoundingClientRect());
+          const pane = document.querySelector('.fe-reader').getBoundingClientRect();
+          return {
+            ids: shown.map((el) => el.dataset.testid.replace('reader-header-', '')),
+            // One line, inside the pane, none over another
+            oneLine: new Set(boxes.map((b) => Math.round(b.top + b.height / 2))).size === 1,
+            inside: boxes.every((b) => b.left >= pane.left - 1 && b.right <= pane.right + 1),
+            apart: boxes.every((b, i) => !i || b.left >= boxes[i - 1].right - 1),
+          };
+        });
+      const counts = [];
+      for (const width of [1700, 1440, 1280, 1100, 960]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(250);
+        const { ids, ...rest } = await measure();
+        expect(rest, `${width}: ${ids}`).toEqual({ oneLine: true, inside: true, apart: true });
+        counts.push(ids.length);
+      }
+      // More room, more buttons.
+      expect(counts).toEqual([...counts].sort((a, b) => b - a));
+      if (layout !== 'classic') expect(counts[0]).toBeGreaterThanOrEqual(13);
+
+      // They do what the menu does.
+      await page.setViewportSize({ width: 1700, height: 900 });
+      if (layout !== 'classic') {
+        await headerButton(page, 'label').click();
+        await expect(page.getByRole('menu')).toContainText('New label');
+        await page.keyboard.press('Escape');
+        await headerButton(page, 'blockSender').click();
+        await expect(page.getByRole('dialog')).toContainText(/block/i);
+      }
+    });
+  }
 
   test('chosen in Settings, Archive and Report spam appear and Archive archives the message', async ({
     page,

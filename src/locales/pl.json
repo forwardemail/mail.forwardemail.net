@@ -1046,7 +1046,13 @@
         "clearConfirmDescription": "Każdy klucz PGP i hasło zapisane na tym urządzeniu dla tego konta zostaną usunięte wraz z odszyfrowanymi kopiami zaszyfrowanych wiadomości. Zachowaj kopię każdego klucza, którego jeszcze potrzebujesz. Pozostajesz zalogowany.",
         "removeKeys": "Usuń klucze",
         "keyRemoved": "Klucz szyfrowania usunięty.",
-        "removeConfirm": "Klucz PGP „{name}” i jego hasło zostaną usunięte z tego urządzenia wraz z odszyfrowanymi kopiami zaszyfrowanych wiadomości. Jeśli nie masz kopii klucza, zaszyfrowanych nim wiadomości nigdy już nie da się odczytać."
+        "removeConfirm": "Klucz PGP „{name}” i jego hasło zostaną usunięte z tego urządzenia wraz z odszyfrowanymi kopiami zaszyfrowanych wiadomości. Jeśli nie masz kopii klucza, zaszyfrowanych nim wiadomości nigdy już nie da się odczytać.",
+        "keyInAccount": "{name} · na koncie {owner}",
+        "useHereToo": "Użyj także tutaj",
+        "keyAddedTo": "Dodano klucz do {accounts}.",
+        "keyAlsoFor": "Klucz zapisany. Jest też przeznaczony dla {accounts}.",
+        "useInOthers": "Użyj na moich pozostałych kontach",
+        "removeConfirmKept": "Klucz PGP „{name}” i jego hasło zostaną usunięte z tego konta wraz z odszyfrowanymi kopiami jego zaszyfrowanych wiadomości. Klucz pozostanie na {accounts}."
       },
       "markRead": {
         "immediately": "Natychmiast",
@@ -2701,6 +2707,7 @@
         "refreshAll": "Odśwież wszystkie skrzynki odbiorcze",
         "closeAndShow": "Zamknij „Wszystkie skrzynki odbiorcze” i pokaż {account}",
         "refreshFailed": "Nie udało się odświeżyć: {accounts}. Wyświetlana jest poczta zapisana na tym urządzeniu.",
+        "searchFailed": "Nie udało się wyszukać na serwerze: {accounts}. Wyświetlane są wyniki z poczty zapisanej na tym urządzeniu.",
         "noAccounts": "Żadne konto nie jest uwzględnione we wszystkich skrzynkach odbiorczych.",
         "chooseAccounts": "Wybierz konta",
         "loading": "Wczytywanie…",
@@ -3673,7 +3680,10 @@
         "needKey": "Aby odszyfrować tę wiadomość, musisz dodać klucz prywatny PGP.",
         "goToSettingsQuestion": "Przejść do Ustawienia > Prywatność i bezpieczeństwo, aby teraz dodać klucz?",
         "notNow": "Nie teraz",
-        "goToSettings": "Przejdź do ustawień"
+        "goToSettings": "Przejdź do ustawień",
+        "reuseTitle": "Użyć klucza, który już masz?",
+        "reuseQuestion": "Klucz do tej wiadomości masz na koncie {owner}. Użyć go także dla {account}?",
+        "useKey": "Użyj klucza"
       },
       "pgpKeygen": {
         "needsEmail": "Klucz wymaga adresu e-mail, do którego należy.",
@@ -4062,6 +4072,7 @@
         "reminders": {
           "none": "Bez przypomnienia",
           "min10": "10 minut wcześniej",
+          "min15": "15 minut wcześniej",
           "min30": "30 minut wcześniej",
           "hour1": "1 godzinę wcześniej",
           "day1": "1 dzień wcześniej",
@@ -4239,6 +4250,13 @@
     },
     "unified2": {
       "labelNotInAccount": "Bez etykiety: {count} na kontach bez etykiety „{label}”."
+    },
+    "accountLook": {
+      "color": "Kolor",
+      "colorNumber": "Kolor {n}",
+      "custom": "Własny kolor",
+      "colorOf": "Kolor konta {email}",
+      "similar": "Przypomina kolor konta {email}. Wybierz inny, aby odróżniać je na pierwszy rzut oka."
     }
   },
   "templates": {
@@ -4351,6 +4369,12 @@
     "skip": "Pomiń",
     "next": "Dalej",
     "done": "Gotowe",
+    "extrasTitle": "Opcjonalne dodatki",
+    "extrasText": "Pomiń oba lub wybierz to, czego chcesz. Skonfigurujesz to potem w Ustawieniach.",
+    "aiHelp": "Wyłączony, dopóki go nie włączysz. Używa modelu na Twoim komputerze lub wybranego dostawcy.",
+    "pgpHelp": "Utwórz lub dodaj klucz, aby czytać i podpisywać zaszyfrowaną pocztę.",
+    "nextAi": "Następny krok: skonfiguruj Asystenta AI.",
+    "setUp": "Skonfiguruj",
     "stops": {
       "compose": {
         "title": "Napisz wiadomość",
@@ -4391,6 +4415,10 @@
       "openTouch": {
         "title": "Otwieranie i działania",
         "text": "Stuknij wiadomość, aby ją przeczytać. Przesuń ją palcem, aby wykonać działanie bez otwierania."
+      },
+      "ai": {
+        "title": "Asystent AI",
+        "text": "Opcjonalny i wyłączony, dopóki nie włączysz go w Ustawieniach. Potrafi przygotować odpowiedzi, streścić rozmowę i odpowiadać na pytania o Twoją pocztę, korzystając z modelu na Twoim komputerze lub wybranego dostawcy."
       }
     }
   }
