@@ -400,7 +400,8 @@ export function useApp(name: string, { demo = true } = {}): App {
     await app.start(name);
     if (fullWebview && demo) await app.openDemo();
     failed = false;
-  }, 660_000);
+    // Room for two 5 minute tries at a session (phone.ts) and opening the demo
+  }, 900_000);
 
   beforeEach(async () => {
     // Errors belong to the test they happen in.

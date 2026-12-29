@@ -6,7 +6,7 @@ import {
   waitForFrontendReady,
   waitForTauriWebviewContext,
 } from './app.js';
-import { appiumConnection } from './remote.js';
+import { appiumConnection, onRealDevice } from './remote.js';
 
 /** A point on the page, in CSS pixels, as getBoundingClientRect gives it. */
 export interface Point {
@@ -65,8 +65,10 @@ export class AppiumPhone implements Phone {
       // on the first iOS run (~4-5 min cold). The default 120s client timeout,
       // and even 300s, aborts mid-build, so give the HTTP request room to
       // outlast the whole WDA xcodebuild (must exceed appium:wdaLaunchTimeout).
-      // On BrowserStack it also covers waiting in the device queue.
-      connectionRetryTimeout: 600_000,
+      // BrowserStack builds nothing, and now and then never answers the first
+      // request while a second one starts at once (run 52353126507). So it is
+      // asked again after 5 minutes, within the limit of useApp's beforeAll.
+      connectionRetryTimeout: onRealDevice() ? 300_000 : 600_000,
       capabilities: mobileCapabilities(name),
     });
     return new AppiumPhone(browser);
