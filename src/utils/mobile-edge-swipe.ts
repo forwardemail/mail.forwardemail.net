@@ -69,12 +69,14 @@ const initialState = (): GestureState => ({
   tracking: false,
 });
 
+// Only what is on screen: the folder drawer's backdrop is in the page whenever
+// the folder list is open, and on a tablet CSS hides it.
 function hasBlockingOverlay(): boolean {
-  return Boolean(
-    document.querySelector(
+  return [
+    ...document.querySelectorAll(
       '[role="dialog"][data-state="open"], .fe-modal-backdrop, .fe-bottom-sheet-backdrop, [data-edge-swipe-block="true"]',
     ),
-  );
+  ].some((overlay) => getComputedStyle(overlay).display !== 'none');
 }
 
 export function bindEdgeSwipeBack({

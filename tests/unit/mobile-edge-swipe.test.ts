@@ -208,4 +208,23 @@ describe('a window wider than the drawer', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
     unbind();
   });
+
+  // The folder drawer's backdrop stays in the page while the folder list is
+  // open, and at this width only CSS hides it. It blocked every swipe back on
+  // an iPad.
+  it('is not blocked by a drawer backdrop that is hidden at this width', () => {
+    setViewportWidth(1024);
+    const onBack = vi.fn();
+    const unbind = bindEdgeSwipeBack({ isWideEnabled: () => true, onBack });
+    document.body.innerHTML = '<div data-edge-swipe-block="true" style="display: none"></div>';
+    swipe();
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    // One that shows still blocks, also when a hidden one comes before it
+    document.body.innerHTML += '<div data-edge-swipe-block="true"></div>';
+    swipe();
+    expect(onBack).toHaveBeenCalledTimes(1);
+    unbind();
+    document.body.innerHTML = '';
+  });
 });
