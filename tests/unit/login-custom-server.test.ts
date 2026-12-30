@@ -433,6 +433,79 @@ describe('an address elsewhere', () => {
   });
 });
 
+describe('the password of a provider that wants another one', () => {
+  const help = () => byTestId('provider-password-help');
+  const link = () => help()?.querySelector('a') as HTMLAnchorElement | null;
+  const hostedAt = (host: string) => {
+    engine = (cmd, args) =>
+      cmd === 'mail_autoconfig'
+        ? {
+            source: 'provider',
+            imap: { host, port: 993, security: 'tls', username: '' },
+            smtp: null,
+          }
+        : world(cmd, args);
+  };
+
+  it('says under the password field what to enter and where to get it, before any attempt', async () => {
+    hostedAt('imap.mail.me.com');
+    await continueAs('ada@icloud.com');
+    expect(help()?.textContent).toMatch(/iCloud Mail needs an app password here/);
+    expect(link()?.textContent?.trim()).toBe('Create an app password');
+    expect(link()?.href).toBe('https://support.apple.com/102654');
+    // (a page outside the app: in the browser, and told nothing about here)
+    expect(link()?.target).toBe('_blank');
+    expect(link()?.rel).toBe('noopener noreferrer');
+  });
+
+  it('keeps the link after a refused password, with what to enter said once', async () => {
+    hostedAt('imap.mail.me.com');
+    engine = ((before) => (cmd: string, args: Record<string, unknown>) => {
+      if (cmd === 'mail_test') throw new MailEngineError('auth', 'AUTHENTICATIONFAILED');
+      return before(cmd, args);
+    })(engine);
+    await continueAs('ada@icloud.com');
+    type(passwordField()!, 'apple-account-password');
+    await submit();
+    expect(document.getElementById('login-error')?.textContent).toMatch(
+      /iCloud Mail needs an app password here/,
+    );
+    expect(help()?.textContent).not.toMatch(/needs an app password/);
+    expect(link()?.href).toBe('https://support.apple.com/102654');
+  });
+
+  it('links Gmail and Googlemail to the page that makes app passwords', async () => {
+    for (const address of ['kim@gmail.com', 'kim@googlemail.com']) {
+      hostedAt('imap.gmail.com');
+      await continueAs(address);
+      expect(byTestId('imap-lookup-hint')?.textContent).toMatch(/app password/);
+      expect(link()?.href).toBe('https://myaccount.google.com/apppasswords');
+      unmount(form!);
+      form = null;
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('knows a company address by the provider that hosts its mail', async () => {
+    hostedAt('imap.gmail.com');
+    await continueAs(KIM);
+    expect(link()?.href).toBe('https://myaccount.google.com/apppasswords');
+  });
+
+  it('says of Outlook.com that no password works, not where to make one', async () => {
+    hostedAt('outlook.office365.com');
+    await continueAs('kim@outlook.com');
+    expect(link()?.textContent?.trim()).toBe('Why passwords are not accepted');
+    expect(new URL(link()!.href).hostname).toBe('support.microsoft.com');
+  });
+
+  it('says nothing for a server that is no known provider', async () => {
+    await continueAs(KIM);
+    expect(passwordField()).not.toBeNull();
+    expect(help()).toBeNull();
+  });
+});
+
 describe('a server typed the way help pages write it', () => {
   const field = (id: string) => document.getElementById(id) as HTMLInputElement;
   const security = () => (document.getElementById('imap-security') as HTMLSelectElement).value;

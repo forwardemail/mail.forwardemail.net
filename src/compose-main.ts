@@ -25,6 +25,7 @@ import { mount, type Component } from 'svelte';
 import Compose from './svelte/Compose.svelte';
 import { createToastHost } from './svelte/toastsHost';
 import { getEffectiveSettingValue } from './stores/settingsStore';
+import { setChosenTextScale } from './utils/os-text-scale';
 import type { Loose } from './types/loose';
 import type { ToastHost } from './types/toast';
 import { installPasteNormalizer } from './utils/paste-normalizer';
@@ -111,6 +112,8 @@ function applyTheme() {
 }
 
 applyTheme();
+// (and the text size chosen there)
+setChosenTextScale(Number(getEffectiveSettingValue('text_size')));
 
 // The compose window follows the main window's layout preview so the two do
 // not sit side by side with different corners. Read once: the window is

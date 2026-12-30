@@ -30,7 +30,7 @@
   class="fe-label-chip inline-flex min-w-0 items-center rounded-full whitespace-nowrap {size ===
   'md'
     ? 'max-w-[160px] px-2.5 py-0.5 text-xs leading-4'
-    : 'max-w-[120px] px-2 py-px text-[10px] leading-[14px]'} {def?.color
+    : 'max-w-[120px] px-2 py-px text-[length:calc(10px*var(--fe-text-scale,1))] leading-[14px]'} {def?.color
     ? ''
     : 'bg-secondary text-secondary-foreground'}"
   {style}

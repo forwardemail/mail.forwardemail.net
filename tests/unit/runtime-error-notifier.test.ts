@@ -77,6 +77,16 @@ describe('installRuntimeErrorNotifier', () => {
     expect(toasts.show).not.toHaveBeenCalled();
   });
 
+  it('stays silent for the notice a size observer raises while a window is resized', () => {
+    const { toasts, target } = setup();
+    target.fire('error', {
+      message: 'ResizeObserver loop completed with undelivered notifications.',
+      lineno: 0,
+    });
+    target.fire('error', { message: 'ResizeObserver loop limit exceeded', lineno: 0 });
+    expect(toasts.show).not.toHaveBeenCalled();
+  });
+
   it('notifies on unhandled rejections', () => {
     const { toasts, target } = setup();
     target.fire('unhandledrejection', { reason: new Error('db failed') });

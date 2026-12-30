@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
   isMobileProject,
   setupAuthenticatedMailbox,
+  signOutCurrentAccount,
   turnOffLayoutPreview,
 } from '../fixtures/mailbox-helpers.js';
 import {
@@ -153,6 +154,42 @@ test.describe('After archive, delete or move', () => {
     await expect(select).toContainText('Go back to the message list');
 
     await page.reload();
+    await expect(page.getByTestId('reader-advance-select')).toContainText(
+      'Go back to the message list',
+    );
+  });
+
+  // Signing out cleared every setting of the device with the account, so a
+  // choice made in Settings was back at its default at the next sign in.
+  test('the choice is still there after signing out and in again', async ({ page }) => {
+    const stored = (key) => page.evaluate((k) => localStorage.getItem(`webmail_${k}`), key);
+    await page.goto('/');
+    await page.goto('/mailbox/settings#appearance');
+    const select = page.getByTestId('reader-advance-select');
+    await select.click();
+    await page.getByRole('option', { name: 'Go back to the message list' }).click();
+    await expect(select).toContainText('Go back to the message list');
+    // (a look of the app too, and a template, which is the account's own text)
+    await page.evaluate(() => {
+      localStorage.setItem('webmail_theme', 'dark');
+      localStorage.setItem(
+        'webmail_mail_templates',
+        JSON.stringify([{ id: 't1', name: 'Thanks', body: 'Thank you' }]),
+      );
+    });
+
+    await page.goto('/mailbox#INBOX');
+    await expect(row(page, 'Quarterly report')).toBeVisible();
+    await signOutCurrentAccount(page, 'test@example.com');
+    await expect(page).toHaveURL(/\/(login)?$/, { timeout: 15_000 });
+
+    // What is the account's own is gone, what was chosen for the app is not
+    expect(await stored('mail_templates')).toBeNull();
+    expect(await stored('reader_advance')).toBe('list');
+    expect(await stored('theme')).toBe('dark');
+
+    // In again (the test's sign in is put back as the page loads)
+    await page.goto('/mailbox/settings#appearance');
     await expect(page.getByTestId('reader-advance-select')).toContainText(
       'Go back to the message list',
     );

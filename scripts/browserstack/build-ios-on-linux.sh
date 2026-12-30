@@ -47,9 +47,11 @@ if [ ! -d "$WORK/swift-rs" ]; then
   git -C "$WORK/swift-rs" fetch -q --depth 1 origin "$SWIFT_RS_COMMIT"
   git -C "$WORK/swift-rs" checkout -q FETCH_HEAD
 fi
+# GitHub at times answers a CI runner with an error (too many requests from
+# its address), so this is tried again, and an error that stays is printed.
 for notes in Dispatch.apinotes os.apinotes; do
   [ -s "$WORK/res/apinotes/$notes" ] ||
-    curl -sfL -o "$WORK/res/apinotes/$notes" "https://raw.githubusercontent.com/swiftlang/swift/$SWIFT_COMMIT/apinotes/$notes"
+    curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o "$WORK/res/apinotes/$notes" "https://raw.githubusercontent.com/swiftlang/swift/$SWIFT_COMMIT/apinotes/$notes"
 done
 
 # Build scripts ask xcrun where the SDK is.

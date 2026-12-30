@@ -14,6 +14,7 @@
     "starred": "Stjärnmärkt"
   },
   "actions": {
+    "openInNewTab": "Öppna i ny flik",
     "compose": "Skriv",
     "reply": "Svara",
     "replyAll": "Svara alla",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} kräver ett applösenord här, inte lösenordet till ditt konto.",
       "needsImap": "Kontrollera att IMAP är aktiverat i dina {provider}-inställningar. Med tvåstegsverifiering aktiverad kräver {provider} ett applösenord här.",
       "needsBridge": "Använd lösenordet som Proton Mail Bridge visar, inte ditt Proton-lösenord.",
-      "needsOAuth": "{provider} godtar inte lösenord från e-postappar. Inloggningen sker via leverantörens egen sida."
+      "needsOAuth": "{provider} godtar inte lösenord från e-postappar. Inloggningen sker via leverantörens egen sida.",
+      "linkApp": "Skapa ett applösenord",
+      "linkImap": "Så slår du på IMAP",
+      "linkBridge": "Här hittar du Bridge-lösenordet",
+      "linkOAuth": "Därför godtas inte lösenord"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "När layoutförhandsvisningen är på visar trepanelsvyn de tre första och behåller resten i meddelandets ”…”-meny.",
         "quickActions": "Snabbåtgärder"
       },
+      "listCounts": {
+        "title": "Antal meddelanden",
+        "unread": "Olästa",
+        "read": "Lästa",
+        "total": "Totalt",
+        "shown": "Visas",
+        "selected": "Markerade",
+        "help": "Visas under meddelandelistan, som i Thunderbirds statusfält. Visas räknar det som en sökning eller ett filter lämnar kvar i listan, och Markerade de förbockade meddelandena.",
+        "updated": "Antal meddelanden uppdaterat",
+        "saveFailed": "Det gick inte att spara antal meddelanden"
+      },
+      "sync": {
+        "title": "Synkronisera inställningar",
+        "description": "Dina inställningar följer med dig till varje enhet du loggar in på.",
+        "all": "Alla mina enheter",
+        "device": "Endast den här enheten",
+        "pending": "Inte sparat i ditt konto än. Det skickas igen när servern kan nås.",
+        "unavailable": "Det här kontots server sparar inga inställningar, så de stannar på den här enheten.",
+        "help": "Sparas i ditt konto: tema, språk, signatur, visningsnamn och hur e-post läses och skrivs. PGP-nycklar, lösenord, mallar, layout och textstorlek stannar på varje enhet.",
+        "turnedOn": "Inställningarna synkroniseras med ditt konto",
+        "turnedOff": "Inställningarna stannar på den här enheten",
+        "saveFailed": "Det gick inte att spara synkroniseringsinställningen",
+        "applied": "Inställningarna från ditt konto har tillämpats"
+      },
+      "textSize": {
+        "title": "Textstorlek",
+        "app": "App",
+        "appHelp": "Menyer, listor, knappar och meddelanderedigeraren på den här enheten.",
+        "messages": "Meddelanden",
+        "messagesHelp": "Meddelandet som läses, inklusive bilder. I skrivbordsappen ändrar även Ctrl (eller ⌘) med + eller - den.",
+        "updated": "Textstorleken uppdaterad",
+        "saveFailed": "Det gick inte att spara textstorleken"
+      },
       "density": {
+        "labels": "Visa etiketter i meddelandelistan",
+        "labelsUpdated": "Meddelandelistan uppdaterad",
+        "labelsSaveFailed": "Det gick inte att spara inställningen för meddelandelistan",
         "title": "Täthet",
         "compact": "Kompakt (rekommenderas)",
         "comfortable": "Bekväm",
@@ -1734,7 +1775,10 @@
         "to": "till",
         "quietEnd": "Tysta timmar slutar",
         "quietNote": "Under tysta timmar kommer ny e-post utan avisering medan appen är öppen. När appen är stängd visar din webbläsare aviseringen utan ljud, och mobiler och Mac-datorer avisar som vanligt.",
-        "notifyFor": "Avisera för"
+        "notifyFor": "Avisera för",
+        "banners": "Visa ny e-post i en banderoll i appen medan den är öppen",
+        "mute": "Stäng av aviseringar",
+        "unmute": "Slå på aviseringar"
       },
       "backgroundMail": {
         "periodicLabel": "Kontrollera med timer",

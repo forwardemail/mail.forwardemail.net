@@ -150,14 +150,14 @@
      * wrapped in hsl(). */
     background: var(--destructive);
     color: var(--destructive-foreground);
-    font-size: 11px;
+    font-size: calc(11px * var(--fe-text-scale, 1));
     font-weight: 600;
     line-height: 18px;
     text-align: center;
   }
 
   .fe-mobile-tab-label {
-    font-size: 11px;
+    font-size: calc(11px * var(--fe-text-scale, 1));
     font-weight: 500;
     line-height: 1;
   }

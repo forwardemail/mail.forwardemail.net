@@ -14,6 +14,7 @@
     "starred": "Csillagozott"
   },
   "actions": {
+    "openInNewTab": "Megnyitás új lapon",
     "compose": "Levélírás",
     "reply": "Válasz",
     "replyAll": "Válasz mindenkinek",
@@ -324,7 +325,11 @@
       "needsApp": "A(z) {provider} itt alkalmazásjelszót kér, nem a fiókja jelszavát.",
       "needsImap": "Ellenőrizze, hogy az IMAP be van-e kapcsolva a(z) {provider} beállításaiban. Bekapcsolt kétlépcsős azonosítás mellett a(z) {provider} itt alkalmazásjelszót kér.",
       "needsBridge": "A Proton Mail Bridge által megjelenített jelszót használja, ne a Proton-jelszavát.",
-      "needsOAuth": "A(z) {provider} nem fogad el jelszavakat levelezőalkalmazásoktól. A bejelentkezés a saját oldalán keresztül történik."
+      "needsOAuth": "A(z) {provider} nem fogad el jelszavakat levelezőalkalmazásoktól. A bejelentkezés a saját oldalán keresztül történik.",
+      "linkApp": "Alkalmazásjelszó létrehozása",
+      "linkImap": "Az IMAP bekapcsolása",
+      "linkBridge": "Hol található a Bridge jelszava",
+      "linkOAuth": "Miért nem fogad el jelszavakat"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "Bekapcsolt elrendezés-előnézetnél a hárompaneles nézet az első hármat mutatja, a többit pedig az üzenet „…” menüjében tartja.",
         "quickActions": "Gyorsműveletek"
       },
+      "listCounts": {
+        "title": "Üzenetszámlálók",
+        "unread": "Olvasatlan",
+        "read": "Olvasott",
+        "total": "Összes",
+        "shown": "Megjelenítve",
+        "selected": "Kijelölve",
+        "help": "Az üzenetlista alatt jelennek meg, mint a Thunderbird állapotsorában. A Megjelenítve azt számolja, amit egy keresés vagy szűrő a listában hagy, a Kijelölve a bejelölt üzeneteket.",
+        "updated": "Üzenetszámlálók frissítve",
+        "saveFailed": "Az üzenetszámlálók mentése nem sikerült"
+      },
+      "sync": {
+        "title": "Beállítások szinkronizálása",
+        "description": "A beállításai minden eszközre követik, amelyen bejelentkezik.",
+        "all": "Minden eszközöm",
+        "device": "Csak ez az eszköz",
+        "pending": "Még nincs mentve a fiókjába. Újra elküldjük, amint a kiszolgáló elérhető.",
+        "unavailable": "Ennek a fióknak a kiszolgálója nem tárol beállításokat, ezért ezen az eszközön maradnak.",
+        "help": "A fiókjában tárolva: téma, nyelv, aláírás, megjelenített név, valamint a levelek olvasásának és írásának módja. A PGP-kulcsok, jelszavak, sablonok, az elrendezés és a szövegméret az egyes eszközökön maradnak.",
+        "turnedOn": "A beállítások szinkronizálva vannak a fiókjával",
+        "turnedOff": "A beállítások ezen az eszközön maradnak",
+        "saveFailed": "A szinkronizálási beállítás mentése nem sikerült",
+        "applied": "A fiókja beállításai alkalmazva"
+      },
+      "textSize": {
+        "title": "Szövegméret",
+        "app": "Alkalmazás",
+        "appHelp": "Menük, listák, gombok és az üzenetszerkesztő ezen az eszközön.",
+        "messages": "Üzenetek",
+        "messagesHelp": "Az olvasott üzenet a képekkel együtt. Az asztali alkalmazásban a Ctrl (vagy ⌘) és a + vagy - is módosítja.",
+        "updated": "Szövegméret frissítve",
+        "saveFailed": "A szövegméret mentése nem sikerült"
+      },
       "density": {
+        "labels": "Címkék megjelenítése az üzenetlistában",
+        "labelsUpdated": "Üzenetlista frissítve",
+        "labelsSaveFailed": "Az üzenetlista beállításának mentése nem sikerült",
         "title": "Sűrűség",
         "compact": "Kompakt (ajánlott)",
         "comfortable": "Kényelmes",
@@ -1734,7 +1775,10 @@
         "to": "–",
         "quietEnd": "A csendes órák vége",
         "quietNote": "A csendes órákban az új levelek értesítés nélkül érkeznek, amíg az alkalmazás nyitva van. Ha be van zárva, a böngésző hang nélkül jeleníti meg az értesítést, a telefonok és a Macek pedig a szokásos módon értesítenek.",
-        "notifyFor": "Értesítés ezekhez"
+        "notifyFor": "Értesítés ezekhez",
+        "banners": "Új levelek megjelenítése sávban az alkalmazáson belül, amíg nyitva van",
+        "mute": "Értesítések némítása",
+        "unmute": "Értesítések némításának feloldása"
       },
       "backgroundMail": {
         "periodicLabel": "Ellenőrzés időzítővel",

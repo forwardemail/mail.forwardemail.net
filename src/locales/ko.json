@@ -14,6 +14,7 @@
     "starred": "별표편지함"
   },
   "actions": {
+    "openInNewTab": "새 탭에서 열기",
     "compose": "편지쓰기",
     "reply": "답장",
     "replyAll": "전체답장",
@@ -324,7 +325,11 @@
       "needsApp": "{provider}에서는 계정 비밀번호가 아니라 앱 비밀번호가 필요합니다.",
       "needsImap": "{provider} 설정에서 IMAP이 켜져 있는지 확인하세요. 2단계 인증이 켜져 있으면 {provider}에서는 앱 비밀번호가 필요합니다.",
       "needsBridge": "Proton 비밀번호가 아니라 Proton Mail Bridge에 표시되는 비밀번호를 사용하세요.",
-      "needsOAuth": "{provider}은(는) 메일 앱의 비밀번호를 받지 않습니다. 자체 페이지를 통해 로그인합니다."
+      "needsOAuth": "{provider}은(는) 메일 앱의 비밀번호를 받지 않습니다. 자체 페이지를 통해 로그인합니다.",
+      "linkApp": "앱 비밀번호 만들기",
+      "linkImap": "IMAP 사용 설정 방법",
+      "linkBridge": "Bridge 비밀번호를 찾는 곳",
+      "linkOAuth": "비밀번호가 허용되지 않는 이유"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "레이아웃 미리보기를 켜면 3단 보기에는 처음 세 개만 표시되고 나머지는 메일의 ‘…’ 메뉴에 들어갑니다.",
         "quickActions": "빠른 작업"
       },
+      "listCounts": {
+        "title": "메시지 수",
+        "unread": "읽지 않음",
+        "read": "읽음",
+        "total": "전체",
+        "shown": "표시됨",
+        "selected": "선택됨",
+        "help": "Thunderbird의 상태 표시줄처럼 메시지 목록 아래에 표시됩니다. 표시됨은 검색이나 필터로 목록에 남은 수이고, 선택됨은 체크한 메시지 수입니다.",
+        "updated": "메시지 수 표시를 업데이트했습니다",
+        "saveFailed": "메시지 수 표시를 저장하지 못했습니다"
+      },
+      "sync": {
+        "title": "설정 동기화",
+        "description": "로그인하는 모든 기기에서 같은 설정을 사용할 수 있습니다.",
+        "all": "내 모든 기기",
+        "device": "이 기기만",
+        "pending": "아직 계정에 저장되지 않았습니다. 서버에 연결되면 다시 전송됩니다.",
+        "unavailable": "이 계정의 서버는 설정을 보관하지 않으므로 설정은 이 기기에 남습니다.",
+        "help": "계정에 보관되는 항목: 테마, 언어, 서명, 표시 이름, 메일을 읽고 쓰는 방식. PGP 키, 비밀번호, 템플릿, 레이아웃, 글자 크기는 각 기기에 남습니다.",
+        "turnedOn": "설정이 계정과 동기화됩니다",
+        "turnedOff": "설정이 이 기기에 남습니다",
+        "saveFailed": "동기화 설정을 저장하지 못했습니다",
+        "applied": "계정의 설정을 적용했습니다"
+      },
+      "textSize": {
+        "title": "글자 크기",
+        "app": "앱",
+        "appHelp": "이 기기의 메뉴, 목록, 버튼, 메시지 편집기.",
+        "messages": "메시지",
+        "messagesHelp": "읽고 있는 메시지(이미지 포함). 데스크톱 앱에서는 Ctrl(또는 ⌘)과 + 또는 -로도 바꿀 수 있습니다.",
+        "updated": "글자 크기를 업데이트했습니다",
+        "saveFailed": "글자 크기를 저장하지 못했습니다"
+      },
       "density": {
+        "labels": "메시지 목록에 라벨 표시",
+        "labelsUpdated": "메시지 목록을 업데이트했습니다",
+        "labelsSaveFailed": "메시지 목록 설정을 저장하지 못했습니다",
         "title": "밀도",
         "compact": "간단히(권장)",
         "comfortable": "보통",
@@ -1734,7 +1775,10 @@
         "to": "~",
         "quietEnd": "방해 금지 종료",
         "quietNote": "방해 금지 시간에는 앱이 열려 있을 때 새 메일이 알림 없이 도착합니다. 앱이 닫혀 있으면 브라우저가 소리 없이 알림을 표시하며, 휴대전화와 Mac은 평소처럼 알립니다.",
-        "notifyFor": "알림 대상"
+        "notifyFor": "알림 대상",
+        "banners": "앱이 열려 있는 동안 새 메일을 앱 안의 배너로 표시",
+        "mute": "알림 끄기",
+        "unmute": "알림 켜기"
       },
       "backgroundMail": {
         "periodicLabel": "타이머로 확인",

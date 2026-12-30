@@ -92,6 +92,9 @@ async function open(page, subject, testInfo) {
 
 test.beforeEach(async ({ page }) => {
   await setupAuthenticatedMailbox(page);
+  // The offer to become the default email app lies over the last row of this
+  // list, and a click on that row then never lands. It is not what is tested.
+  await page.addInitScript(() => localStorage.setItem('fe:mailto-registered', 'registered'));
   await installMockSocket(page);
   await installMailServer(page, {
     messages: MESSAGES.map((message, i) =>

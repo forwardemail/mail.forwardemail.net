@@ -169,7 +169,7 @@
 
   .mini-month-grid th {
     padding-bottom: 2px;
-    font-size: 11px;
+    font-size: calc(11px * var(--fe-text-scale, 1));
     font-weight: 500;
     color: var(--fg-muted, currentColor);
     text-align: center;
@@ -184,7 +184,7 @@
     width: 28px;
     height: 28px;
     border-radius: 50%;
-    font-size: 12px;
+    font-size: calc(12px * var(--fe-text-scale, 1));
     font-variant-numeric: tabular-nums;
     color: var(--fg-primary, currentColor);
   }

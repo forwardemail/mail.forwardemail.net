@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { imapSignInErrorText } from '../../src/backends/imap-errors';
 import {
   authFailureHint,
+  helpLinkText,
   PROVIDERS,
   providerForAddress,
   serverLabel,
@@ -33,6 +34,33 @@ describe('after a refused password', () => {
     expect(authFailureHint(providerForAddress('a@zoho.com')!)).toMatch(/IMAP is turned on/);
     expect(authFailureHint(providerForAddress('a@proton.me')!)).toMatch(/Bridge/);
     expect(authFailureHint(providerForAddress('a@hotmail.com')!)).toMatch(/its own page/);
+  });
+
+  it('links to the page of that provider where it is set up', () => {
+    for (const provider of PROVIDERS) {
+      expect(new URL(provider.help).protocol).toBe('https:');
+      expect(helpLinkText(provider)).not.toMatch(/^mail\./);
+    }
+    const linkFor = (address: string) => {
+      const provider = providerForAddress(address)!;
+      return [helpLinkText(provider), new URL(provider.help).hostname];
+    };
+    expect(linkFor('a@gmail.com')).toEqual(['Create an app password', 'myaccount.google.com']);
+    expect(linkFor('a@googlemail.com')).toEqual(linkFor('a@gmail.com'));
+    expect(linkFor('a@icloud.com')).toEqual(['Create an app password', 'support.apple.com']);
+    expect(linkFor('a@yahoo.com')).toEqual(['Create an app password', 'help.yahoo.com']);
+    expect(linkFor('a@aol.com')).toEqual(['Create an app password', 'help.aol.com']);
+    expect(linkFor('a@fastmail.com')).toEqual(['Create an app password', 'www.fastmail.help']);
+    expect(linkFor('a@zoho.com')).toEqual(['How to turn on IMAP', 'www.zoho.com']);
+    expect(linkFor('a@gmx.de')).toEqual(['How to turn on IMAP', 'support.gmx.com']);
+    expect(linkFor('a@gmx.com')).toEqual(linkFor('a@gmx.de'));
+    expect(linkFor('a@proton.me')).toEqual(['Where to find the Bridge password', 'proton.me']);
+    // Outlook.com takes no password at all from a mail app, so there is no
+    // app password to send anyone to: the link is to its notice of that.
+    expect(linkFor('a@outlook.com')).toEqual([
+      'Why passwords are not accepted',
+      'support.microsoft.com',
+    ]);
   });
 
   it('tells a blocked work account apart from a wrong password', () => {

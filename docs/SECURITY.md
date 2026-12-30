@@ -169,6 +169,14 @@ No capability sets `remote`, so pages from other origins cannot call IPC.
 - Several accounts can be signed in. Requests carry the auth of the account they were made for, not whichever account is active when they complete.
 - Mail is cached in one IndexedDB database, `webmail-cache-v1`, with an `account` column on each record. Accounts share the database. They are not separate databases.
 
+**Settings kept in the account.** A Forward Email account keeps the settings of the mail apps for every device signed in to it (`getSyncedPreferences` in `settingsRegistry.ts`, saved with `PUT /v1/account` as `settings.preferences`), unless the device is set to keep its own under Settings > General > Sync settings.
+
+- What is kept: the settings marked `portable` (theme, language, how mail is read and written), the signature and the display name. Each is the string this device stores for it.
+- What never is: PGP keys and their passphrases, credentials, templates, saved searches, and the settings of one device (layout, density, text size, cache and sync tuning). A test pins the list.
+- The server stores them as they are, not encrypted with the mailbox, and refuses a name that reads like a key or a password. It gives them only to whoever signs in to the alias.
+- A value read from the account is cleaned by the setting's own parser before it is stored on the device.
+- An account on another IMAP server has nowhere to keep them, so they stay on the device.
+
 **Sensitive values.** These `localStorage` keys are treated as sensitive (`isSensitiveLocalKey` in `crypto-store.js`):
 
 - credentials and the multi-account list

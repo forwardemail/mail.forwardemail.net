@@ -14,6 +14,7 @@
     "starred": "S hvězdičkou"
   },
   "actions": {
+    "openInNewTab": "Otevřít na nové kartě",
     "compose": "Nová zpráva",
     "reply": "Odpovědět",
     "replyAll": "Odpovědět všem",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} zde vyžaduje heslo aplikace, nikoli heslo k účtu.",
       "needsImap": "Zkontrolujte, zda je v nastavení {provider} zapnutý protokol IMAP. Při zapnutém dvoufázovém ověření vyžaduje {provider} zde heslo aplikace.",
       "needsBridge": "Použijte heslo, které zobrazuje Proton Mail Bridge, nikoli heslo k účtu Proton.",
-      "needsOAuth": "{provider} nepřijímá hesla z poštovních aplikací. Přihlášení probíhá přes jeho vlastní stránku."
+      "needsOAuth": "{provider} nepřijímá hesla z poštovních aplikací. Přihlášení probíhá přes jeho vlastní stránku.",
+      "linkApp": "Vytvořit heslo aplikace",
+      "linkImap": "Jak zapnout IMAP",
+      "linkBridge": "Kde najít heslo Bridge",
+      "linkOAuth": "Proč nejsou hesla přijímána"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "Když je zapnutý náhled rozvržení, třípanelové zobrazení ukazuje první tři a ostatní ponechává v nabídce „…“ zprávy.",
         "quickActions": "Rychlé akce"
       },
+      "listCounts": {
+        "title": "Počty zpráv",
+        "unread": "Nepřečtené",
+        "read": "Přečtené",
+        "total": "Celkem",
+        "shown": "Zobrazené",
+        "selected": "Vybrané",
+        "help": "Zobrazují se pod seznamem zpráv, jako ve stavovém řádku Thunderbirdu. Zobrazené počítá, co v seznamu ponechá hledání nebo filtr, a Vybrané zaškrtnuté zprávy.",
+        "updated": "Počty zpráv aktualizovány",
+        "saveFailed": "Počty zpráv se nepodařilo uložit"
+      },
+      "sync": {
+        "title": "Synchronizace nastavení",
+        "description": "Vaše nastavení vás následuje na každé zařízení, na kterém se přihlásíte.",
+        "all": "Všechna má zařízení",
+        "device": "Pouze toto zařízení",
+        "pending": "Zatím neuloženo do vašeho účtu. Odešle se znovu, až bude server dostupný.",
+        "unavailable": "Server tohoto účtu nastavení neuchovává, proto zůstávají na tomto zařízení.",
+        "help": "V účtu se uchovává: motiv, jazyk, podpis, zobrazované jméno a způsob čtení a psaní pošty. Klíče PGP, hesla, šablony, rozvržení a velikost textu zůstávají na každém zařízení.",
+        "turnedOn": "Nastavení se synchronizuje s vaším účtem",
+        "turnedOff": "Nastavení zůstává na tomto zařízení",
+        "saveFailed": "Nastavení synchronizace se nepodařilo uložit",
+        "applied": "Bylo použito nastavení z vašeho účtu"
+      },
+      "textSize": {
+        "title": "Velikost textu",
+        "app": "Aplikace",
+        "appHelp": "Nabídky, seznamy, tlačítka a editor zpráv na tomto zařízení.",
+        "messages": "Zprávy",
+        "messagesHelp": "Čtená zpráva včetně obrázků. V desktopové aplikaci ji mění také Ctrl (nebo ⌘) s + nebo -.",
+        "updated": "Velikost textu aktualizována",
+        "saveFailed": "Velikost textu se nepodařilo uložit"
+      },
       "density": {
+        "labels": "Zobrazovat štítky v seznamu zpráv",
+        "labelsUpdated": "Seznam zpráv aktualizován",
+        "labelsSaveFailed": "Nastavení seznamu zpráv se nepodařilo uložit",
         "title": "Hustota",
         "compact": "Kompaktní (doporučeno)",
         "comfortable": "Pohodlná",
@@ -1734,7 +1775,10 @@
         "to": "do",
         "quietEnd": "Konec tichých hodin",
         "quietNote": "Během tichých hodin nová pošta přichází bez oznámení, když je aplikace otevřená. Když je zavřená, prohlížeč zobrazí upozornění bez zvuku a telefony a Macy upozorňují jako obvykle.",
-        "notifyFor": "Upozorňovat na"
+        "notifyFor": "Upozorňovat na",
+        "banners": "Zobrazovat novou poštu v pruhu uvnitř aplikace, když je otevřená",
+        "mute": "Ztlumit oznámení",
+        "unmute": "Zrušit ztlumení oznámení"
       },
       "backgroundMail": {
         "periodicLabel": "Kontrolovat podle časovače",

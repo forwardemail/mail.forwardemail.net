@@ -276,6 +276,7 @@
   import ReplyAll from '@lucide/svelte/icons/reply-all';
   import Forward from '@lucide/svelte/icons/forward';
   import Eye from '@lucide/svelte/icons/eye';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
   import Download from '@lucide/svelte/icons/download';
   import Star from '@lucide/svelte/icons/star';
   import Bookmark from '@lucide/svelte/icons/bookmark';
@@ -367,9 +368,11 @@
     openMessageTab,
   } from '../stores/tabStore';
   import { isTauriDesktop } from '../utils/platform.js';
+  import { normalizeListCounts } from '../stores/settingsRegistry';
   import { capabilitiesFor, capabilitiesVersion } from '../backends/capabilities';
   import {
     messageMatchesHint,
+    openTargetInNewTab,
     takeNotificationMessageHint,
     type NotificationMessageHint,
   } from '../utils/notification-open';
@@ -4262,7 +4265,15 @@
     const row = document.querySelector(
       `[data-conversation-row][data-row-key="${CSS.escape(String(id))}"]`,
     );
-    row?.scrollIntoView?.({ block: 'nearest' });
+    if (row) {
+      row.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
+    // A row outside the ones drawn (see rowWindow): go to where it is
+    const root = messageListWrapper;
+    const index = visibleRows().findIndex((item) => selectionIdOf(item) === id);
+    if (!root || index < 0 || !rowSize) return;
+    root.scrollTop = rowListTop(root) + index * rowSize - (root.clientHeight - rowSize) / 2;
   };
 
   // X: check or uncheck the current row.
@@ -6106,6 +6117,7 @@
       const shown = await showNativeContextMenu({
         message: msg,
         actions: {
+          onOpenInNewTab: isDraftMessage(msg) ? undefined : contextOpenInNewTab,
           onToggleRead: contextToggleRead,
           onReply: contextReply,
           onForward: contextForward,
@@ -6264,6 +6276,39 @@
     } else {
       toggleStarMessage(contextMenuMessage);
     }
+    closeContextMenu();
+  };
+
+  // A message, a folder or an account in a tab of its own: a browser tab on
+  // the web, and for a message in the desktop app one of its own tabs. Also
+  // what a click with the middle button does.
+  const canOpenTabs = !isTauri;
+  const openRowInNewTab = (item: Row) => {
+    const msg = Array.isArray(item?.messages) ? item.messages.slice(-1)[0] : item;
+    // (a draft opens in the composer)
+    if (!msg?.id || isDraftMessage(msg)) return;
+    if (isTauriDesktop) openMessageTab(msg);
+    else if (canOpenTabs)
+      openTargetInNewTab({
+        account: msg.account || $currentAccount || Local.get('email'),
+        folder: rowFolder(msg),
+        messageId: msg.id,
+      });
+  };
+  const openFolderInNewTab = (folder: Row) =>
+    openTargetInNewTab({ account: $currentAccount || Local.get('email'), folder: folder.path });
+  // (the middle button otherwise starts scrolling the list by itself)
+  const middleDown = (event: MouseEvent) => {
+    if (event.button === 1 && (canOpenTabs || isTauriDesktop)) event.preventDefault();
+  };
+  const middleClick = (event: MouseEvent, open: () => void) => {
+    if (event.button !== 1 || !(canOpenTabs || isTauriDesktop)) return;
+    event.preventDefault();
+    open();
+  };
+
+  const contextOpenInNewTab = () => {
+    if (contextMenuMessage) openRowInNewTab(contextMenuMessage);
     closeContextMenu();
   };
 
@@ -6735,6 +6780,27 @@
   let readerHeadWidth = $state(0);
   let readerFolderWidth = $state(0);
   let readerToolbarWidth = $state(0);
+  // They are taken in the frame after the one that changed them. Set from
+  // inside the observer's own callback (as bind:clientWidth does), a width
+  // changes the row while its size is still being reported, and the browser
+  // raises "ResizeObserver loop completed with undelivered notifications" as
+  // an error on the window, once for every step of a window being resized.
+  const measured = (node: HTMLElement, take: (node: HTMLElement) => void) => {
+    take(node);
+    if (typeof ResizeObserver === 'undefined') return {};
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => take(node));
+    });
+    observer.observe(node);
+    return {
+      destroy() {
+        observer.disconnect();
+        cancelAnimationFrame(frame);
+      },
+    };
+  };
   // Only while the choice is the default one: a list the user picked in
   // Settings is shown as picked, an action left out stays out.
   const readerHeaderActionsAreDefault = $derived.by(() => {
@@ -7939,15 +8005,25 @@
         .catch(() => {});
     }
   };
+  // One page at a time: the page number went up again while the page before
+  // it was still being read (the list is not marked as loading until its
+  // cached copy has been looked up), and that page was then never shown,
+  // which left a gap of fifty messages in the list.
+  let pageTurning = '';
   const nextPage = () => {
     if ($unifiedOpen) {
       if ($hasNextPage) void loadMoreUnified();
       return;
     }
-    if ($hasNextPage) {
+    const turning = `${$currentAccount}|${$selectedFolder}`;
+    if ($hasNextPage && pageTurning !== turning) {
       page.update((p) => p + 1);
       if (mailboxStore?.actions?.loadMessages) {
-        mailboxStore.actions.loadMessages({ preferCache: true });
+        pageTurning = turning;
+        const done = () => {
+          if (pageTurning === turning) pageTurning = '';
+        };
+        Promise.resolve(mailboxStore.actions.loadMessages({ preferCache: true })).then(done, done);
       } else {
         mailboxView.loadMessages?.();
       }
@@ -8446,24 +8522,170 @@
     };
   });
 
-  // A long list is drawn in steps: the rows that fill the window at once and
-  // the rest over the next frames. Going to a folder, an account or All
-  // inboxes that already has hundreds of rows in memory is then not held up
-  // by rows nobody sees yet. The steps start over only when another list
-  // takes the place (not when a message is opened and closed).
+  // A long list draws the rows around the ones on screen and leaves room for
+  // the rest (padding of the list, by the height of a row), so a folder of
+  // thousands of rows costs what a few screens of them do: on Windows and
+  // phones too, where every row that is drawn is laid out. Those rows are
+  // drawn in steps: the ones that fill the window at once and the rest over
+  // the next frames, so going to a folder, an account or All inboxes is not
+  // held up by rows nobody sees yet. The steps start over only when another
+  // list takes the place (not when a message is opened and closed).
   const FIRST_ROWS = 24;
   const MORE_ROWS = 48;
+  // How far before the end of a folder its next page is asked for: a few
+  // screens, so the page is there before the scrolling gets to it
+  const LOAD_AHEAD_PX = 3000;
+  // Rows kept drawn above and below the ones on screen, and the step the
+  // window moves by (so a short scroll draws nothing)
+  const ROWS_AROUND = 60;
+  const ROW_STEP = 20;
   const drawnListKey = $derived(
     `${$unifiedOpen ? 'all' : $currentAccount}|${$selectedFolder}|${$threadingEnabled}`,
   );
   const drawnListLength = $derived(
     (($threadingEnabled ? $filteredConversations : $filteredMessages) || []).length,
   );
+  // Under the list, as in Thunderbird's status bar: the unread, read and total
+  // of the folder, what a search or a filter leaves in the list, and the
+  // ticked messages (Settings > Appearance > Message counts). All inboxes has
+  // no total of its own: each account's inbox has one.
+  const listCounts = $derived.by(() => {
+    void $localSettingsVersion;
+    if (isMobile || outboxSelected) return [];
+    const unread = $unifiedOpen ? unifiedUnreadCount : selectedFolderUnread;
+    const total = $unifiedOpen ? null : selectedFolderTotalCount;
+    const narrowed =
+      $searchActiveStore ||
+      $unreadOnly ||
+      $hasAttachmentsOnly ||
+      $starredOnly ||
+      ($filterByLabel && $filterByLabel.length);
+    const values: Record<string, number | null> = {
+      unread,
+      read: total == null ? null : Math.max(0, total - unread),
+      total,
+      shown: narrowed ? drawnListLength : null,
+      selected: selectedIdSet.size || null,
+    };
+    return normalizeListCounts(getEffectiveSettingValue('list_counts'))
+      .filter((id) => values[id] != null)
+      .map((id) => ({
+        id,
+        label: $t(`ui.settings.listCounts.${id}`),
+        // (more of a search or a filter is still to be loaded)
+        count: `${values[id]!.toLocaleString()}${id === 'shown' && $hasNextPage ? '+' : ''}`,
+      }));
+  });
+  // The labels of a row as chips under its subject (Settings > Appearance)
+  const listLabels = $derived.by(() => {
+    void $localSettingsVersion;
+    return Boolean(getEffectiveSettingValue('list_labels'));
+  });
   let rowsDrawn = $state({ key: '', count: FIRST_ROWS });
   const rowLimit = $derived(rowsDrawn.key === drawnListKey ? rowsDrawn.count : FIRST_ROWS);
+  // The height of a row (measured), the rows a window holds, and its first row
+  let rowListEl = $state<HTMLElement | undefined>();
+  let rowSize = $state(0);
+  let rowInnerSize = $state(0);
+  let rowsInView = $state(FIRST_ROWS);
+  let rowWindow = $state({ key: '', start: 0 });
+  const windowRows = $derived(rowsInView + 2 * ROWS_AROUND);
+  const rowStart = $derived(
+    rowWindow.key === drawnListKey
+      ? Math.max(0, Math.min(rowWindow.start, drawnListLength - windowRows))
+      : 0,
+  );
+  const rowEnd = $derived(Math.min(drawnListLength, rowStart + Math.min(rowLimit, windowRows)));
+  // Where the list begins inside its scroller (the pull to refresh row and
+  // the table header sit above it)
+  const rowListTop = (root: HTMLElement) =>
+    rowListEl
+      ? rowListEl.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop
+      : 0;
+  const placeRowWindow = () => {
+    const root = messageListWrapper;
+    if (!root || !rowListEl) return;
+    // The height of a row, from the rows on screen: from the top of the first
+    // to the top of the one after the last, so borders and gaps count, and
+    // rows of other heights (a card with labels) even out. A row never yet on
+    // screen has the estimated height of content-visibility, which is given
+    // this height below; a hidden list measures 0, and keeps what it had.
+    const row = listRowAt(root)?.closest<HTMLElement>('.fe-msg-row');
+    if (row) {
+      const box = row.getBoundingClientRect();
+      const bottom = root.getBoundingClientRect().bottom;
+      let last: Element = row;
+      let count = 1;
+      while (last.nextElementSibling && last.getBoundingClientRect().bottom < bottom) {
+        last = last.nextElementSibling;
+        count += 1;
+      }
+      const size =
+        count > 1 ? (last.getBoundingClientRect().top - box.top) / (count - 1) : box.height;
+      if (size > 0 && Math.abs(size - rowSize) > 0.5) {
+        const style = getComputedStyle(row);
+        const frame =
+          parseFloat(style.paddingTop) +
+          parseFloat(style.paddingBottom) +
+          parseFloat(style.borderTopWidth) +
+          parseFloat(style.borderBottomWidth);
+        // (the space between two cards is not part of a row)
+        const next = row.nextElementSibling?.getBoundingClientRect();
+        const gap = next ? Math.max(0, next.top - box.bottom) : 0;
+        rowSize = size;
+        rowInnerSize = Math.max(0, size - gap - (frame || 0));
+      }
+    }
+    if (!rowSize) return;
+    const inView = Math.ceil(root.clientHeight / rowSize) + 1;
+    if (inView !== rowsInView) rowsInView = inView;
+    const first = Math.floor((root.scrollTop - rowListTop(root)) / rowSize);
+    const start = Math.max(0, Math.floor((first - ROWS_AROUND) / ROW_STEP) * ROW_STEP);
+    if (rowWindow.key !== drawnListKey || rowWindow.start !== start) {
+      rowWindow = { key: drawnListKey, start };
+    }
+  };
+  $effect(() => {
+    const root = messageListWrapper;
+    if (!root) return;
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        placeRowWindow();
+        loadAhead();
+      });
+    };
+    // (a wheel or a finger at the end of the list scrolls nothing)
+    const events = ['scroll', 'wheel', 'touchmove'];
+    for (const type of events) root.addEventListener(type, onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      for (const type of events) root.removeEventListener(type, onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  });
+  // (a list that changed, or was drawn further, is measured again)
+  $effect(() => {
+    void drawnListKey;
+    void drawnListLength;
+    void rowLimit;
+    void rowListEl;
+    const frame = requestAnimationFrame(placeRowWindow);
+    return () => cancelAnimationFrame(frame);
+  });
+  const rowListStyle = $derived(
+    rowSize
+      ? `--fe-row-size: ${rowInnerSize}px; padding-top: ${Math.round(
+          rowStart * rowSize,
+        )}px; padding-bottom: ${Math.round((drawnListLength - rowEnd) * rowSize)}px`
+      : undefined,
+  );
   $effect(() => {
     const key = drawnListKey;
-    const total = drawnListLength;
+    const total = Math.min(drawnListLength, windowRows);
     const limit = rowLimit;
     if (limit >= total) {
       // (kept in step, so a list that grows by a page draws the page)
@@ -8505,7 +8727,8 @@
       }
     };
   });
-  const drawn = <T,>(list: T[]): T[] => (list.length > rowLimit ? list.slice(0, rowLimit) : list);
+  const drawn = <T,>(list: T[]): T[] =>
+    rowStart > 0 || list.length > rowEnd ? list.slice(rowStart, rowEnd) : list;
 
   // Scroll anchoring for the message list. WebKit (iOS, Safari) does not do
   // it: rows added or removed above the ones on screen (new mail at the top
@@ -8540,6 +8763,7 @@
   let anchoredList = '';
   $effect.pre(() => {
     void ($threadingEnabled ? $filteredConversations : $filteredMessages);
+    void rowStart;
     listAnchor = null;
     const list = drawnListKey;
     if (list !== anchoredList) {
@@ -8558,6 +8782,7 @@
   });
   $effect(() => {
     void ($threadingEnabled ? $filteredConversations : $filteredMessages);
+    void rowStart;
     const anchor = listAnchor;
     listAnchor = null;
     const root = messageListWrapper;
@@ -8584,8 +8809,42 @@
     if (!root || !sentinel) return;
     const frame = requestAnimationFrame(() => {
       const near = sentinel.getBoundingClientRect().top - root.getBoundingClientRect().bottom < 400;
-      if (near && rowLimit >= drawnListLength && !get(loading) && get(hasNextPage)) nextPage();
+      if (near && rowEnd >= drawnListLength && !get(loading) && get(hasNextPage)) nextPage();
     });
+    return () => cancelAnimationFrame(frame);
+  });
+
+  // A folder being scrolled asks for its next page a few screens before the
+  // end, and again as each page comes in, so the page is there before the
+  // scrolling gets to it: the list no longer stops at the end of every page
+  // to wait. (The observer below asks at the end itself, scrolled or not.)
+  // One request for each length of the list, so a page that fails or brings
+  // nothing is not asked for over and over: it is asked for again after a few
+  // seconds, when the list is scrolled (or a wheel or finger tries to, at its
+  // end).
+  const PAGE_RETRY_MS = 5000;
+  let pageAsked = { key: '', length: -1, at: 0 };
+  const loadAhead = () => {
+    const root = messageListWrapper;
+    const sentinel = infiniteScrollSentinel;
+    if (!root || !sentinel || get(unifiedOpen) || root.scrollTop <= 0) return;
+    if (get(loading) || !get(hasNextPage)) return;
+    if (
+      pageAsked.key === drawnListKey &&
+      pageAsked.length === drawnListLength &&
+      performance.now() - pageAsked.at < PAGE_RETRY_MS
+    ) {
+      return;
+    }
+    const ahead = sentinel.getBoundingClientRect().top - root.getBoundingClientRect().bottom;
+    if (ahead >= LOAD_AHEAD_PX) return;
+    pageAsked = { key: drawnListKey, length: drawnListLength, at: performance.now() };
+    nextPage();
+  };
+  $effect(() => {
+    if ($loading || !$hasNextPage) return;
+    void drawnListLength;
+    const frame = requestAnimationFrame(loadAhead);
     return () => cancelAnimationFrame(frame);
   });
 
@@ -8761,7 +9020,7 @@
   {@const last = isConv && item.messages?.length ? item.messages[item.messages.length - 1] : item}
   {@const unread = isConv ? Boolean(item.hasUnread || item.is_unread) : Boolean(item.is_unread)}
   <div
-    class={`fe-row-table grid flex-1 min-w-0 items-center text-[13px] ${unread ? 'font-semibold' : ''}`}
+    class={`fe-row-table grid flex-1 min-w-0 items-center text-[length:calc(13px*var(--fe-text-scale,1))] ${unread ? 'font-semibold' : ''}`}
     style:grid-template-columns={tableGrid}
     data-table-row
   >
@@ -8816,7 +9075,9 @@
             )}
           </span>
           {#if isConv && item.messageCount > 1 && !tableShows.has('count')}
-            <span class="shrink-0 text-[11px] font-normal text-muted-foreground">
+            <span
+              class="shrink-0 text-[length:calc(11px*var(--fe-text-scale,1))] font-normal text-muted-foreground"
+            >
               ({item.messageCount})
             </span>
           {/if}
@@ -9667,7 +9928,7 @@
                     <div
                       style="
                   padding: 8px 12px;
-                  font-size: 11px;
+                  font-size: calc(11px * var(--fe-text-scale, 1));
                   font-weight: 600;
                   text-transform: uppercase;
                   color: var(--color-text-secondary);
@@ -9682,6 +9943,12 @@
                         class={`flex items-center w-full px-3 py-2 text-sm transition-colors ${acct.email === $currentAccount ? 'bg-accent text-accent-foreground cursor-default' : 'hover:bg-accent'}`}
                         disabled={acct.email === $currentAccount}
                         onclick={() => mailboxView?.switchAccount?.(acct)}
+                        onmousedown={middleDown}
+                        onauxclick={(e) =>
+                          canOpenTabs &&
+                          middleClick(e, () =>
+                            openTargetInNewTab({ account: acct.email, folder: 'INBOX' }),
+                          )}
                       >
                         <span class="truncate">{acct.email}</span>
                         {#if acct.email === $currentAccount}
@@ -9796,6 +10063,9 @@
                       data-testid="folder-item"
                       data-folder-path={folder.path}
                       oncontextmenu={(e) => handleFolderContextMenu(e, folder)}
+                      onmousedown={middleDown}
+                      onauxclick={(e) =>
+                        canOpenTabs && middleClick(e, () => openFolderInNewTab(folder))}
                       ondragenter={(e) => handleFolderDragEnter(e, folder)}
                       ondragover={(e) => handleFolderDragOver(e, folder)}
                       ondragleave={(e) => handleFolderDragLeave(e, folder)}
@@ -10948,6 +11218,8 @@
                       role="listbox"
                       aria-label={$t('list.conversations')}
                       aria-multiselectable="true"
+                      bind:this={rowListEl}
+                      style={rowListStyle}
                     >
                       {#each drawn(convList) as conv (conv.id)}
                         <!-- Per-row state, so a tap, a swipe or a checked
@@ -10970,6 +11242,8 @@
                           role="presentation"
                           class={`fe-msg-row relative cursor-pointer hover:bg-accent/50 transition-colors ${isSwiped ? 'overflow-hidden' : ''} ${isOpen || isChecked ? 'msg-active' : ''}`}
                           oncontextmenu={(e) => openContextMenu(e, conv)}
+                          onmousedown={middleDown}
+                          onauxclick={(e) => middleClick(e, () => openRowInNewTab(conv))}
                           ondblclick={(e) => {
                             const message = conv?.messages?.[conv.messages.length - 1];
                             if (isDraftMessage(message || conv)) {
@@ -11197,6 +11471,32 @@
                                     iconClass="h-4 w-4"
                                   />
                                 </div>
+                                {#if listLabels && Array.isArray(conv.labels) && conv.labels.length > 0}
+                                  <!-- Line 3: Labels, as the rows of a wider
+                                       window have them. A phone showed none,
+                                       so a message had to be opened to see
+                                       what a filter had labelled it. -->
+                                  <div
+                                    class="flex min-w-0 items-center gap-1"
+                                    data-testid="row-labels"
+                                  >
+                                    {#each conv.labels.slice(0, 3) as lbl}
+                                      {#if typeof lbl === 'string' && lbl && lbl !== '[]'}
+                                        <LabelChip
+                                          keyword={lbl}
+                                          def={labelMap.get(canonicalizeLabelKeyword(lbl))}
+                                        />
+                                      {/if}
+                                    {/each}
+                                    {#if conv.labels.length > 3}
+                                      <span
+                                        class="text-[length:calc(10px*var(--fe-text-scale,1))] text-muted-foreground"
+                                      >
+                                        +{conv.labels.length - 3}
+                                      </span>
+                                    {/if}
+                                  </div>
+                                {/if}
                               </div>
                             {:else}
                               <!-- Desktop: checkbox shown only in classic view or
@@ -11242,7 +11542,7 @@
                                         ></span>
                                       {/if}
                                       <span
-                                        class={`fe-row-sender truncate text-[14px] ${conv.hasUnread || conv.is_unread ? 'font-bold' : 'font-semibold'}`}
+                                        class={`fe-row-sender truncate text-[length:calc(14px*var(--fe-text-scale,1))] ${conv.hasUnread || conv.is_unread ? 'font-bold' : 'font-semibold'}`}
                                       >
                                         {@render marked(
                                           listIsSentFolder
@@ -11257,7 +11557,7 @@
                                       </span>
                                       {#if conv.messageCount > 1}
                                         <span
-                                          class="text-[11px] text-muted-foreground shrink-0"
+                                          class="text-[length:calc(11px*var(--fe-text-scale,1))] text-muted-foreground shrink-0"
                                           data-tooltip={$t('messages.conversationCount', {
                                             count: conv.messageCount,
                                           })}
@@ -11281,7 +11581,9 @@
                                         onToggleStar={() => toggleStarConversation(conv)}
                                         plainOff={layoutPreview}
                                       />
-                                      <span class="text-[11px] whitespace-nowrap">
+                                      <span
+                                        class="text-[length:calc(11px*var(--fe-text-scale,1))] whitespace-nowrap"
+                                      >
                                         {#if conv.latestDate}
                                           {formatCompactDate(conv.latestDate)}
                                         {:else}
@@ -11292,7 +11594,8 @@
                                   </div>
                                   <!-- Line 2: Subject -->
                                   <div
-                                    class="truncate text-[13px] {conv.hasUnread || conv.is_unread
+                                    class="truncate text-[length:calc(13px*var(--fe-text-scale,1))] {conv.hasUnread ||
+                                    conv.is_unread
                                       ? 'font-medium text-foreground'
                                       : 'text-foreground'}"
                                   >
@@ -11305,7 +11608,9 @@
                                   </div>
                                   <!-- Line 3: Preview (muted, smaller) -->
                                   {#if truncatePreview(mailboxView?.getConversationPreview?.(conv) || conv.snippet || '', 120)}
-                                    <div class="truncate text-[12px] text-muted-foreground">
+                                    <div
+                                      class="truncate text-[length:calc(12px*var(--fe-text-scale,1))] text-muted-foreground"
+                                    >
                                       {@render marked(
                                         truncatePreview(
                                           mailboxView?.getConversationPreview?.(conv) ||
@@ -11317,7 +11622,7 @@
                                       )}
                                     </div>
                                   {/if}
-                                  {#if Array.isArray(conv.labels) && conv.labels.length > 0}
+                                  {#if listLabels && Array.isArray(conv.labels) && conv.labels.length > 0}
                                     <!-- Labels row -->
                                     <div class="flex items-center gap-1 mt-0.5">
                                       {#each conv.labels.slice(0, 3) as lbl}
@@ -11330,7 +11635,9 @@
                                         {/if}
                                       {/each}
                                       {#if conv.labels.length > 3}
-                                        <span class="text-[10px] text-muted-foreground">
+                                        <span
+                                          class="text-[length:calc(10px*var(--fe-text-scale,1))] text-muted-foreground"
+                                        >
                                           +{conv.labels.length - 3}
                                         </span>
                                       {/if}
@@ -11340,7 +11647,7 @@
                               {:else}
                                 <!-- Classic single-row layout -->
                                 <div
-                                  class="fe-row-classic flex-1 min-w-0 flex flex-col gap-0.5 text-[13px]"
+                                  class="fe-row-classic flex-1 min-w-0 flex flex-col gap-0.5 text-[length:calc(13px*var(--fe-text-scale,1))]"
                                 >
                                   <!-- Row 1: From | Subject | Date -->
                                   <div class="fe-row-line flex items-center gap-3">
@@ -11372,7 +11679,7 @@
                                       </span>
                                       {#if conv.messageCount > 1}
                                         <span
-                                          class="text-[11px] text-muted-foreground shrink-0"
+                                          class="text-[length:calc(11px*var(--fe-text-scale,1))] text-muted-foreground shrink-0"
                                           data-tooltip={$t('messages.conversationCount', {
                                             count: conv.messageCount,
                                           })}
@@ -11424,7 +11731,9 @@
                                         onToggleStar={() => toggleStarConversation(conv)}
                                         plainOff={layoutPreview}
                                       />
-                                      <span class="text-[11px] whitespace-nowrap">
+                                      <span
+                                        class="text-[length:calc(11px*var(--fe-text-scale,1))] whitespace-nowrap"
+                                      >
                                         {#if conv.latestDate}
                                           {formatCompactDate(conv.latestDate)}
                                         {:else}
@@ -11433,7 +11742,7 @@
                                       </span>
                                     </div>
                                   </div>
-                                  {#if Array.isArray(conv.labels) && conv.labels.length > 0}
+                                  {#if listLabels && Array.isArray(conv.labels) && conv.labels.length > 0}
                                     <!-- Labels row -->
                                     <div class="fe-row-labels flex items-center gap-1">
                                       {#each conv.labels.slice(0, 3) as lbl}
@@ -11446,7 +11755,9 @@
                                         {/if}
                                       {/each}
                                       {#if conv.labels.length > 3}
-                                        <span class="text-[10px] text-muted-foreground">
+                                        <span
+                                          class="text-[length:calc(10px*var(--fe-text-scale,1))] text-muted-foreground"
+                                        >
                                           +{conv.labels.length - 3}
                                         </span>
                                       {/if}
@@ -11470,6 +11781,8 @@
                       role="listbox"
                       aria-label={$t('list.messages')}
                       aria-multiselectable="true"
+                      bind:this={rowListEl}
+                      style={rowListStyle}
                     >
                       {#each drawn(msgList) as msg (listKeyOf(msg))}
                         <!-- Per-row state, as in the conversation list. -->
@@ -11479,6 +11792,8 @@
                           role="presentation"
                           class={`fe-msg-row relative cursor-pointer hover:bg-accent/50 transition-colors ${isOpen || isChecked ? 'msg-active' : ''}`}
                           oncontextmenu={(e) => openContextMenu(e, msg)}
+                          onmousedown={middleDown}
+                          onauxclick={(e) => middleClick(e, () => openRowInNewTab(msg))}
                           ondblclick={(e) => {
                             if (isDraftMessage(msg)) {
                               e.preventDefault();
@@ -11556,7 +11871,7 @@
                                       ></span>
                                     {/if}
                                     <span
-                                      class={`fe-row-sender truncate text-[14px] ${msg.is_unread ? 'font-bold' : 'font-semibold'}`}
+                                      class={`fe-row-sender truncate text-[length:calc(14px*var(--fe-text-scale,1))] ${msg.is_unread ? 'font-bold' : 'font-semibold'}`}
                                     >
                                       {@render marked(
                                         listIsSentFolder
@@ -11581,14 +11896,16 @@
                                       onToggleStar={() => toggleStarMessage(msg)}
                                       plainOff={layoutPreview}
                                     />
-                                    <span class="text-[11px] whitespace-nowrap">
+                                    <span
+                                      class="text-[length:calc(11px*var(--fe-text-scale,1))] whitespace-nowrap"
+                                    >
                                       {formatCompactDate(msg.date)}
                                     </span>
                                   </div>
                                 </div>
                                 <!-- Line 2: Subject -->
                                 <div
-                                  class="truncate text-[13px] {msg.is_unread
+                                  class="truncate text-[length:calc(13px*var(--fe-text-scale,1))] {msg.is_unread
                                     ? 'font-medium text-foreground'
                                     : 'text-foreground'}"
                                 >
@@ -11599,14 +11916,16 @@
                                 </div>
                                 <!-- Line 3: Preview (muted, smaller) -->
                                 {#if truncatePreview(msg.snippet || '', 120)}
-                                  <div class="truncate text-[12px] text-muted-foreground">
+                                  <div
+                                    class="truncate text-[length:calc(12px*var(--fe-text-scale,1))] text-muted-foreground"
+                                  >
                                     {@render marked(
                                       truncatePreview(msg.snippet || '', 120),
                                       'snippet',
                                     )}
                                   </div>
                                 {/if}
-                                {#if Array.isArray(msg.labels) && msg.labels.length}
+                                {#if listLabels && Array.isArray(msg.labels) && msg.labels.length}
                                   <!-- Labels row -->
                                   <div class="flex items-center gap-1 mt-0.5">
                                     {#each msg.labels.slice(0, 4) as lbl}
@@ -11623,7 +11942,7 @@
                             {:else}
                               <!-- Classic single-row layout -->
                               <div
-                                class="fe-row-classic flex-1 min-w-0 flex flex-col gap-0.5 text-[13px]"
+                                class="fe-row-classic flex-1 min-w-0 flex flex-col gap-0.5 text-[length:calc(13px*var(--fe-text-scale,1))]"
                               >
                                 <!-- Row 1: From | Subject - Preview | Date -->
                                 <div class="fe-row-line flex items-center gap-3">
@@ -11685,12 +12004,14 @@
                                       onToggleStar={() => toggleStarMessage(msg)}
                                       plainOff={layoutPreview}
                                     />
-                                    <span class="text-[11px] whitespace-nowrap">
+                                    <span
+                                      class="text-[length:calc(11px*var(--fe-text-scale,1))] whitespace-nowrap"
+                                    >
                                       {formatCompactDate(msg.date)}
                                     </span>
                                   </div>
                                 </div>
-                                {#if Array.isArray(msg.labels) && msg.labels.length}
+                                {#if listLabels && Array.isArray(msg.labels) && msg.labels.length}
                                   <!-- Row 2: Labels -->
                                   <div class="fe-row-labels flex items-center gap-1">
                                     {#each msg.labels.slice(0, 4) as lbl}
@@ -11859,6 +12180,19 @@
                 </div>
               {/if}
             </div>
+            {#if listCounts.length}
+              <div
+                class="flex shrink-0 flex-wrap justify-end gap-x-4 border-t border-border px-3 py-1 text-xs text-muted-foreground"
+                role="status"
+                data-testid="list-counts"
+              >
+                {#each listCounts as item (item.id)}
+                  <span data-count={item.id}>
+                    {item.label}: <span class="tabular-nums text-foreground">{item.count}</span>
+                  </span>
+                {/each}
+              </div>
+            {/if}
           </section>
 
           {#if contextMenuVisible && contextMenuMessage}
@@ -11884,6 +12218,18 @@
                 }
               }}
             >
+              {#if canOpenTabs && !isDraftMessage(contextMenuMessage)}
+                <button
+                  type="button"
+                  class="flex items-center w-full px-2 py-1.5 text-sm hover:bg-accent cursor-pointer"
+                  onclick={contextOpenInNewTab}
+                  data-testid="context-open-in-new-tab"
+                >
+                  <ExternalLink class="h-4.5 w-4.5 mr-2" />
+                  <span>{$t('actions.openInNewTab')}</span>
+                </button>
+                <div class="my-1 h-px bg-border"></div>
+              {/if}
               <button
                 type="button"
                 class="flex items-center w-full px-2 py-1.5 text-sm hover:bg-accent cursor-pointer"
@@ -12596,7 +12942,7 @@
                     ]}
                     style="padding-top: max(0.5rem, env(safe-area-inset-top, 0px))"
                     data-testid="reader-toolbar"
-                    bind:clientWidth={readerToolbarWidth}
+                    use:measured={(node) => (readerToolbarWidth = node.clientWidth)}
                   >
                     <button
                       class="fe-reader-action inline-flex items-center justify-center h-11 w-11 hover:bg-accent hover:text-accent-foreground active:bg-accent"
@@ -12658,7 +13004,7 @@
                         '@max-3xl:flex-col-reverse @max-3xl:items-stretch @max-3xl:gap-2',
                     ]}
                     data-fe-reader-band={layoutPreview && !readerTopBar ? '' : undefined}
-                    bind:clientWidth={readerHeadWidth}
+                    use:measured={(node) => (readerHeadWidth = node.clientWidth)}
                   >
                     <div class="flex-1 min-w-0">
                       <strong
@@ -12708,7 +13054,7 @@
                           'fe-reader-folder inline-flex items-center px-2.5 py-1 text-xs font-medium bg-muted text-muted-foreground',
                           !readerTopBar && '@max-3xl:mr-auto',
                         ]}
-                        bind:offsetWidth={readerFolderWidth}
+                        use:measured={(node) => (readerFolderWidth = node.offsetWidth)}
                       >
                         {$threadingEnabled && $selectedConversation
                           ? $listFolder || $selectedMessage.folder
@@ -14211,6 +14557,7 @@
         {#if $folderContextMenu}
           <FolderContextMenu
             menu={$folderContextMenu}
+            onOpenInNewTab={canOpenTabs ? openFolderInNewTab : undefined}
             onCreateSubfolder={handleCreateSubfolder}
             onRename={handleRenameFolder}
             onDelete={handleDeleteFolder}
@@ -14370,12 +14717,9 @@
 
   /*
    * Off-screen message rows skip rendering and layout via content-visibility.
-   * The list can hold up to ~1000 rows (MAX_LIVE_MESSAGES); this keeps the
-   * browser from laying out and painting the ones you can't see, without
-   * removing them from the DOM. That means selection, swipe, keyboard nav,
-   * the infinite-scroll sentinel, find-in-page, and the e2e row selectors all
-   * keep working exactly as before (unlike true windowing, which detaches
-   * off-screen rows). contain-intrinsic-size gives an unrendered row an
+   * The list draws the rows around the ones on screen (rowWindow, a few
+   * screens of them); this keeps the browser from laying out and painting
+   * the ones of those you can't see. contain-intrinsic-size gives an unrendered row an
    * estimated height so the scrollbar stays stable; the `auto` keyword makes
    * the browser remember each row's real height after it renders once, so the
    * estimate only matters for rows that have never been on screen.
@@ -14386,7 +14730,8 @@
    */
   .fe-msg-row {
     content-visibility: auto;
-    contain-intrinsic-size: auto 48px;
+    /* (the height the list measured of a row on screen, once it has) */
+    contain-intrinsic-size: auto var(--fe-row-size, 48px);
     /* Even if inner nowrap/ellipsis truncation fails, never let row content
        bleed outside the card. */
     overflow: hidden;
@@ -14395,7 +14740,7 @@
   /* A power density row is 22px plus the 1px divider, so the 48px estimate
      would make the scrollbar overshoot for rows never yet on screen. */
   :global([data-density='power']) .fe-msg-row {
-    contain-intrinsic-size: auto 23px;
+    contain-intrinsic-size: auto var(--fe-row-size, 23px);
   }
 
   /* WebView2 mis-renders nowrap/ellipsis truncation inside content-visibility
@@ -14430,20 +14775,20 @@
   :global(:root) {
     --fe-row-padding: 10px 5px;
     --fe-row-gap: 10px;
-    --fe-row-font-size: 13px;
-    --fe-row-from-font-size: 12px;
-    --fe-row-date-font-size: 11px;
-    --fe-row-preview-font-size: 12px;
+    --fe-row-font-size: calc(13px * var(--fe-text-scale, 1));
+    --fe-row-from-font-size: calc(12px * var(--fe-text-scale, 1));
+    --fe-row-date-font-size: calc(11px * var(--fe-text-scale, 1));
+    --fe-row-preview-font-size: calc(12px * var(--fe-text-scale, 1));
     --fe-row-column-gap: 10px;
   }
 
   :global(.fe-layout-productivity) {
     --fe-row-padding: 8px 12px;
     --fe-row-gap: 8px;
-    --fe-row-font-size: 11px;
-    --fe-row-from-font-size: 11px;
-    --fe-row-date-font-size: 11px;
-    --fe-row-preview-font-size: 11px;
+    --fe-row-font-size: calc(11px * var(--fe-text-scale, 1));
+    --fe-row-from-font-size: calc(11px * var(--fe-text-scale, 1));
+    --fe-row-date-font-size: calc(11px * var(--fe-text-scale, 1));
+    --fe-row-preview-font-size: calc(11px * var(--fe-text-scale, 1));
     --fe-row-column-gap: 12px;
   }
 
@@ -14932,7 +15277,7 @@
     inset-inline-end: 12px;
     top: 50%;
     transform: translateY(-50%);
-    font-size: 11px;
+    font-size: calc(11px * var(--fe-text-scale, 1));
     color: var(--fg-link);
     font-weight: 500;
     pointer-events: none;

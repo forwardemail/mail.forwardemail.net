@@ -192,7 +192,16 @@ test.describe('All inboxes with five accounts of 20,000 messages', () => {
     // back, a page at a time, and the page stays responsive throughout.
     await longest();
     const scroller = page.locator('.fe-message-list-wrapper');
-    let rows = await page.locator(ROW).count();
+    // How many rows the list holds: it draws the ones around the screen, and
+    // is as high as all of them.
+    const held = () =>
+      scroller.evaluate((el) => {
+        const [first, second] = el.querySelectorAll('.fe-msg-row');
+        if (!first || !second) return 0;
+        const each = second.getBoundingClientRect().top - first.getBoundingClientRect().top;
+        return each > 0 ? Math.round(el.scrollHeight / each) : 0;
+      });
+    let rows = await held();
     for (let pass = 0; pass < 8; pass += 1) {
       await scroller.evaluate(async (el) => {
         // Down to the end of the list, a screen at a time, as a person scrolls.
@@ -202,9 +211,7 @@ test.describe('All inboxes with five accounts of 20,000 messages', () => {
         }
       });
       try {
-        await expect
-          .poll(() => page.locator(ROW).count(), { timeout: 20_000 })
-          .toBeGreaterThan(rows);
+        await expect.poll(held, { timeout: 20_000 }).toBeGreaterThan(rows);
       } catch (error) {
         // Which pages each account was asked for, and where the list's end is.
         console.log(
@@ -229,7 +236,7 @@ test.describe('All inboxes with five accounts of 20,000 messages', () => {
         );
         throw error;
       }
-      rows = await page.locator(ROW).count();
+      rows = await held();
     }
     const scrollTask = await longest();
     report('scroll-longest-task', scrollTask);
@@ -243,10 +250,13 @@ test.describe('All inboxes with five accounts of 20,000 messages', () => {
     expect([...after].sort((a, b) => a - b)).toEqual(after);
 
     // With that many rows loaded: a row checked, and the switch both ways.
-    const firstDeep = await checkRow(page, rows - 5);
+    // (the last rows drawn are the last of the list, which is at its end)
+    const drawn = await page.locator(ROW).count();
+    expect(drawn).toBeLessThan(300);
+    const firstDeep = await checkRow(page, drawn - 5);
     report('select-first-row-many-loaded', firstDeep);
     expect(firstDeep).toBeLessThan(within('switch'));
-    const selectedDeep = await checkRow(page, rows - 3);
+    const selectedDeep = await checkRow(page, drawn - 3);
     report('select-row-many-loaded', selectedDeep);
     expect(selectedDeep).toBeLessThan(within('select'));
     await page.getByTestId('bulk-actions').getByRole('button', { name: 'Clear selection' }).click();
@@ -256,11 +266,9 @@ test.describe('All inboxes with five accounts of 20,000 messages', () => {
     report('reopen-many-loaded', reopenedDeep);
     expect(closedDeep).toBeLessThan(within('switch'));
     expect(reopenedDeep).toBeLessThan(within('switch'));
-    // The rows scrolled to are still there (drawn over the next frames; the
-    // end of the list is in view, so more may follow).
-    await expect
-      .poll(() => page.locator(ROW).count(), { timeout: 5_000 })
-      .toBeGreaterThanOrEqual(rows);
+    // The rows scrolled to are still there (the end of the list is in view,
+    // so more may follow).
+    await expect.poll(held, { timeout: 5_000 }).toBeGreaterThanOrEqual(rows);
 
     // To another account from the rail: drawn at once from what is in memory,
     // with none of the previous list's rows, while its cache and server are

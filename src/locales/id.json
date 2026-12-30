@@ -14,6 +14,7 @@
     "starred": "Berbintang"
   },
   "actions": {
+    "openInNewTab": "Buka di tab baru",
     "compose": "Tulis",
     "reply": "Balas",
     "replyAll": "Balas Semua",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} memerlukan kata sandi aplikasi di sini, bukan kata sandi akun Anda.",
       "needsImap": "Periksa apakah IMAP sudah diaktifkan di pengaturan {provider} Anda. Jika verifikasi dua langkah aktif, {provider} memerlukan kata sandi aplikasi di sini.",
       "needsBridge": "Gunakan kata sandi yang ditampilkan Proton Mail Bridge, bukan kata sandi Proton Anda.",
-      "needsOAuth": "{provider} tidak menerima kata sandi dari aplikasi email. Proses masuk dilakukan melalui halamannya sendiri."
+      "needsOAuth": "{provider} tidak menerima kata sandi dari aplikasi email. Proses masuk dilakukan melalui halamannya sendiri.",
+      "linkApp": "Buat sandi aplikasi",
+      "linkImap": "Cara mengaktifkan IMAP",
+      "linkBridge": "Tempat menemukan sandi Bridge",
+      "linkOAuth": "Mengapa sandi tidak diterima"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "Saat pratinjau tata letak aktif, tampilan tiga panel menampilkan tiga yang pertama dan menyimpan sisanya di menu \"…\" pesan.",
         "quickActions": "Tindakan cepat"
       },
+      "listCounts": {
+        "title": "Jumlah pesan",
+        "unread": "Belum dibaca",
+        "read": "Dibaca",
+        "total": "Total",
+        "shown": "Ditampilkan",
+        "selected": "Dipilih",
+        "help": "Ditampilkan di bawah daftar pesan, seperti di bilah status Thunderbird. Ditampilkan menghitung pesan yang tersisa di daftar setelah pencarian atau filter, dan Dipilih menghitung pesan yang dicentang.",
+        "updated": "Jumlah pesan diperbarui",
+        "saveFailed": "Gagal menyimpan jumlah pesan"
+      },
+      "sync": {
+        "title": "Sinkronkan pengaturan",
+        "description": "Pengaturan Anda mengikuti Anda ke setiap perangkat tempat Anda masuk.",
+        "all": "Semua perangkat saya",
+        "device": "Hanya perangkat ini",
+        "pending": "Belum disimpan ke akun Anda. Akan dikirim lagi saat server dapat dijangkau.",
+        "unavailable": "Server akun ini tidak menyimpan pengaturan, jadi pengaturan tetap di perangkat ini.",
+        "help": "Disimpan di akun Anda: tema, bahasa, tanda tangan, nama tampilan, serta cara membaca dan menulis email. Kunci PGP, kata sandi, templat, tata letak, dan ukuran teks tetap di tiap perangkat.",
+        "turnedOn": "Pengaturan disinkronkan dengan akun Anda",
+        "turnedOff": "Pengaturan tetap di perangkat ini",
+        "saveFailed": "Gagal menyimpan pengaturan sinkronisasi",
+        "applied": "Pengaturan dari akun Anda telah diterapkan"
+      },
+      "textSize": {
+        "title": "Ukuran teks",
+        "app": "Aplikasi",
+        "appHelp": "Menu, daftar, tombol, dan editor pesan di perangkat ini.",
+        "messages": "Pesan",
+        "messagesHelp": "Pesan yang sedang dibaca, termasuk gambar. Di aplikasi desktop, Ctrl (atau ⌘) dengan + atau - juga mengubahnya.",
+        "updated": "Ukuran teks diperbarui",
+        "saveFailed": "Gagal menyimpan ukuran teks"
+      },
       "density": {
+        "labels": "Tampilkan label di daftar pesan",
+        "labelsUpdated": "Daftar pesan diperbarui",
+        "labelsSaveFailed": "Gagal menyimpan pengaturan daftar pesan",
         "title": "Kepadatan",
         "compact": "Ringkas (Disarankan)",
         "comfortable": "Nyaman",
@@ -1734,7 +1775,10 @@
         "to": "sampai",
         "quietEnd": "Jam tenang berakhir",
         "quietNote": "Selama jam tenang, email baru masuk tanpa notifikasi saat aplikasi terbuka. Saat aplikasi ditutup, browser Anda menampilkan peringatan tanpa suara, sedangkan ponsel dan Mac tetap memberi peringatan seperti biasa.",
-        "notifyFor": "Beri tahu untuk"
+        "notifyFor": "Beri tahu untuk",
+        "banners": "Tampilkan email baru dalam banner di dalam aplikasi saat aplikasi terbuka",
+        "mute": "Bisukan notifikasi",
+        "unmute": "Bunyikan notifikasi"
       },
       "backgroundMail": {
         "periodicLabel": "Periksa berdasarkan timer",

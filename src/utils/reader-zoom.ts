@@ -34,6 +34,9 @@ export function stepReaderZoom(direction: 1 | -1): number {
   return set(ZOOM_STEPS[next]);
 }
 
+/** The size chosen in Settings > Appearance: the nearest step to it. */
+export const setReaderZoom = (zoom: number): number => set(zoom);
+
 export const resetReaderZoom = (): number => set(1);
 
 export const zoomLabel = (zoom: number): string => `${Math.round(zoom * 100)}%`;

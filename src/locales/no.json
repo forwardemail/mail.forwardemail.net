@@ -14,6 +14,7 @@
     "starred": "Stjernemerket"
   },
   "actions": {
+    "openInNewTab": "Åpne i ny fane",
     "compose": "Skriv",
     "reply": "Svar",
     "replyAll": "Svar alle",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} krever et app-passord her, ikke passordet til kontoen din.",
       "needsImap": "Kontroller at IMAP er slått på i {provider}-innstillingene dine. Med totrinnsbekreftelse slått på krever {provider} et app-passord her.",
       "needsBridge": "Bruk passordet som Proton Mail Bridge viser, ikke Proton-passordet ditt.",
-      "needsOAuth": "{provider} godtar ikke passord fra e-postapper. Pålogging skjer via leverandørens egen side."
+      "needsOAuth": "{provider} godtar ikke passord fra e-postapper. Pålogging skjer via leverandørens egen side.",
+      "linkApp": "Opprett et app-passord",
+      "linkImap": "Slik slår du på IMAP",
+      "linkBridge": "Her finner du Bridge-passordet",
+      "linkOAuth": "Derfor godtas ikke passord"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "Når oppsettsforhåndsvisning er på, viser trepanelvisningen de tre første og beholder resten i meldingens «…»-meny.",
         "quickActions": "Hurtighandlinger"
       },
+      "listCounts": {
+        "title": "Antall meldinger",
+        "unread": "Uleste",
+        "read": "Leste",
+        "total": "Totalt",
+        "shown": "Vist",
+        "selected": "Valgt",
+        "help": "Vises under meldingslisten, som i statuslinjen i Thunderbird. Vist teller det et søk eller et filter lar stå igjen i listen, og Valgt de avkryssede meldingene.",
+        "updated": "Antall meldinger oppdatert",
+        "saveFailed": "Kunne ikke lagre antall meldinger"
+      },
+      "sync": {
+        "title": "Synkroniser innstillinger",
+        "description": "Innstillingene dine følger deg til alle enheter du logger inn på.",
+        "all": "Alle enhetene mine",
+        "device": "Bare denne enheten",
+        "pending": "Ikke lagret i kontoen din ennå. Det sendes på nytt når serveren kan nås.",
+        "unavailable": "Serveren til denne kontoen lagrer ingen innstillinger, så de blir på denne enheten.",
+        "help": "Lagres i kontoen din: tema, språk, signatur, visningsnavn og hvordan e-post leses og skrives. PGP-nøkler, passord, maler, oppsett og tekststørrelse blir på hver enhet.",
+        "turnedOn": "Innstillinger synkroniseres med kontoen din",
+        "turnedOff": "Innstillinger blir på denne enheten",
+        "saveFailed": "Kunne ikke lagre synkroniseringsinnstillingen",
+        "applied": "Innstillinger fra kontoen din ble tatt i bruk"
+      },
+      "textSize": {
+        "title": "Tekststørrelse",
+        "app": "App",
+        "appHelp": "Menyer, lister, knapper og meldingsredigereren på denne enheten.",
+        "messages": "Meldinger",
+        "messagesHelp": "Meldingen som leses, inkludert bilder. I skrivebordsappen endrer også Ctrl (eller ⌘) med + eller - den.",
+        "updated": "Tekststørrelse oppdatert",
+        "saveFailed": "Kunne ikke lagre tekststørrelsen"
+      },
       "density": {
+        "labels": "Vis etiketter i meldingslisten",
+        "labelsUpdated": "Meldingslisten er oppdatert",
+        "labelsSaveFailed": "Kunne ikke lagre innstillingen for meldingslisten",
         "title": "Tetthet",
         "compact": "Kompakt (anbefalt)",
         "comfortable": "Komfortabel",
@@ -1734,7 +1775,10 @@
         "to": "til",
         "quietEnd": "Stille timer slutter",
         "quietNote": "I stille timer kommer ny e-post uten varsel mens appen er åpen. Når den er lukket, viser nettleseren varselet uten lyd, og telefoner og Mac-er varsler som vanlig.",
-        "notifyFor": "Varsle for"
+        "notifyFor": "Varsle for",
+        "banners": "Vis ny e-post i et banner i appen mens den er åpen",
+        "mute": "Demp varsler",
+        "unmute": "Slå på varsler igjen"
       },
       "backgroundMail": {
         "periodicLabel": "Sjekk med tidsintervall",

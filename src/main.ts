@@ -29,7 +29,11 @@ import Compose from './svelte/Compose.svelte';
 import { mailService } from './stores/mailService';
 import { setTasksPageActive } from './stores/tasksStore';
 import { mailboxStore } from './stores/mailboxStore';
-import { effectiveTheme, getEffectiveSettingValue } from './stores/settingsStore';
+import {
+  effectiveTextSize,
+  effectiveTheme,
+  getEffectiveSettingValue,
+} from './stores/settingsStore';
 import { layoutPreviewEnabled } from './stores/layoutPreview';
 import {
   closeTab,
@@ -73,7 +77,7 @@ import {
   isTauriMobile,
   nativePlatform,
 } from './utils/platform.js';
-import { initOsTextScale } from './utils/os-text-scale';
+import { initOsTextScale, setChosenTextScale } from './utils/os-text-scale';
 import { checkClearManifest } from './utils/clear-manifest';
 import { installKeyboardViewport, installViewportGuard } from './utils/viewport-guard';
 import { openComposeWindow, initComposeWindowListener } from './utils/compose-window';
@@ -2679,6 +2683,9 @@ function settleBootLockCover(): void {
 // True when the cold-start path below will end up showing the lock screen.
 // Used to mount it at the very top of bootstrap so the PIN pad is on screen
 // while the rest of boot (clear-manifest fetch, DB init) runs behind it.
+// Settings > Appearance > Text size, now and whenever it is changed
+effectiveTextSize.subscribe(setChosenTextScale);
+
 function lockScreenDueAtBoot(): boolean {
   return isLockEnabled() && isVaultConfigured() && !isUnlocked() && !wasUnlockedThisSession();
 }

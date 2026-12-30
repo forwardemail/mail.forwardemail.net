@@ -34,6 +34,12 @@ export interface MailProvider {
    */
   password: 'app' | 'imap' | 'bridge' | 'oauth';
   /**
+   * The provider's own page for that: where an app password is made, how
+   * IMAP is switched on, where the bridge shows its password, or its notice
+   * that mail apps sign in through its page. Linked under the password field.
+   */
+  help: string;
+  /**
    * Its calendar (CalDAV) and contacts (CardDAV) servers, which take the
    * same username and password as its mail ({email} stands for the address).
    * null: it offers none to mail apps with a password (Microsoft has no such
@@ -60,6 +66,7 @@ const starttls = (host: string, port: number): ServerPreset => ({
 export const PROVIDERS: MailProvider[] = [
   {
     id: 'icloud',
+    help: 'https://support.apple.com/102654',
     label: 'iCloud Mail',
     domains: ['icloud.com', 'me.com', 'mac.com'],
     password: 'app',
@@ -69,6 +76,7 @@ export const PROVIDERS: MailProvider[] = [
   },
   {
     id: 'yahoo',
+    help: 'https://help.yahoo.com/kb/SLN15241.html',
     label: 'Yahoo Mail',
     domains: [
       'yahoo.com',
@@ -92,9 +100,16 @@ export const PROVIDERS: MailProvider[] = [
     // help.yahoo.com/kb/SLN4075.html
     servers: { imap: tls('imap.mail.yahoo.com', 993), smtp: tls('smtp.mail.yahoo.com', 465) },
   },
-  { id: 'aol', label: 'AOL Mail', domains: ['aol.com', 'aim.com'], password: 'app' },
+  {
+    id: 'aol',
+    help: 'https://help.aol.com/articles/Create-and-manage-app-password',
+    label: 'AOL Mail',
+    domains: ['aol.com', 'aim.com'],
+    password: 'app',
+  },
   {
     id: 'fastmail',
+    help: 'https://www.fastmail.help/hc/en-us/articles/360058752854-App-passwords',
     label: 'Fastmail',
     domains: ['fastmail.com', 'fastmail.fm'],
     password: 'app',
@@ -104,6 +119,7 @@ export const PROVIDERS: MailProvider[] = [
   },
   {
     id: 'zoho',
+    help: 'https://www.zoho.com/mail/help/imap-access.html',
     label: 'Zoho Mail',
     domains: ['zoho.com', 'zohomail.com'],
     hosts: ['zoho.eu', 'zoho.in', 'zoho.com.au'],
@@ -115,6 +131,7 @@ export const PROVIDERS: MailProvider[] = [
   // Austria and Switzerland, gmx.com for everywhere else.
   {
     id: 'gmx',
+    help: 'https://support.gmx.com/pop-imap/toggle.html',
     label: 'GMX',
     domains: ['gmx.net', 'gmx.de', 'gmx.at', 'gmx.ch'],
     password: 'imap',
@@ -123,6 +140,7 @@ export const PROVIDERS: MailProvider[] = [
   },
   {
     id: 'gmx-com',
+    help: 'https://support.gmx.com/pop-imap/toggle.html',
     label: 'GMX',
     domains: ['gmx.com', 'gmx.us'],
     password: 'imap',
@@ -131,6 +149,7 @@ export const PROVIDERS: MailProvider[] = [
   },
   {
     id: 'proton',
+    help: 'https://proton.me/support/invalid-password-error-setting-email-client',
     label: 'Proton Mail',
     domains: ['proton.me', 'protonmail.com', 'protonmail.ch', 'pm.me'],
     password: 'bridge',
@@ -144,6 +163,7 @@ export const PROVIDERS: MailProvider[] = [
   },
   {
     id: 'google',
+    help: 'https://myaccount.google.com/apppasswords',
     label: 'Gmail',
     domains: ['gmail.com', 'googlemail.com'],
     password: 'app',
@@ -157,6 +177,7 @@ export const PROVIDERS: MailProvider[] = [
   },
   {
     id: 'microsoft',
+    help: 'https://support.microsoft.com/office/c5d65390-9676-4763-b41f-d7986499a90d',
     label: 'Outlook.com',
     domains: [
       'outlook.com',
@@ -238,6 +259,17 @@ export function authFailureHint(provider: MailProvider): string {
     imap: 'needsImap',
     bridge: 'needsBridge',
     oauth: 'needsOAuth',
+  }[provider.password];
+  return mailText(`providers.${key}`, { provider: provider.label });
+}
+
+/** What the link to the provider's page (provider.help) says. */
+export function helpLinkText(provider: MailProvider): string {
+  const key = {
+    app: 'linkApp',
+    imap: 'linkImap',
+    bridge: 'linkBridge',
+    oauth: 'linkOAuth',
   }[provider.password];
   return mailText(`providers.${key}`, { provider: provider.label });
 }

@@ -127,7 +127,7 @@
   };
 
   const itemClass =
-    'inline-flex h-8 items-center whitespace-nowrap px-2.5 text-[13px] font-medium text-[var(--fg-inverse)] hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60';
+    'inline-flex h-8 items-center whitespace-nowrap px-2.5 text-[length:calc(13px*var(--fe-text-scale,1))] font-medium text-[var(--fg-inverse)] hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60';
 </script>
 
 {#if visible}

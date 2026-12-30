@@ -195,11 +195,14 @@ test.describe('Search in All inboxes', () => {
       return failing ? route.fulfill({ status: 500, body: '{}' }) : route.fallback();
     });
     await openAll(page);
-    slow = 6000;
+    slow = 30_000;
     await search(page, 'invoice');
-    // Alex answered; Support's rows are the ones already on this device.
+    // Alex answered; Support's rows are the ones already on this device, once
+    // its request has been tried again and given up (about 5 seconds). Sales
+    // would take 30 seconds, and is not waited for: its rows on this device
+    // show after 10.
     const quick = INVOICES.filter((key) => !key.startsWith(SALES.email));
-    await shows(page, quick, { timeout: 5000 });
+    await shows(page, quick, { timeout: 9000 });
     await expect(page.getByTestId('unified-search-failed')).toContainText(SUPPORT.email);
     await shows(page, INVOICES);
 

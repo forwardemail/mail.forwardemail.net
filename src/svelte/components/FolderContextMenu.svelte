@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Separator } from '$lib/components/ui/separator';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
   import Plus from '@lucide/svelte/icons/plus';
   import Pencil from '@lucide/svelte/icons/pencil';
   import CheckCheck from '@lucide/svelte/icons/check-check';
@@ -16,6 +17,8 @@
 
   interface Props {
     menu?: MenuState | null;
+    /** Left out where there are no browser tabs (the desktop and phone apps). */
+    onOpenInNewTab?: (folder: Folder) => void;
     onCreateSubfolder?: (folder: Folder) => void;
     onRename?: (folder: Folder) => void;
     onDelete?: (folder: Folder) => void;
@@ -29,6 +32,7 @@
 
   let {
     menu = null,
+    onOpenInNewTab = undefined,
     onCreateSubfolder = () => {},
     onRename = () => {},
     onDelete = () => {},
@@ -139,6 +143,20 @@
     aria-label={$t('sidebar.folderActions')}
     data-testid="folder-context-menu"
   >
+    {#if onOpenInNewTab}
+      <button
+        type="button"
+        class="flex w-full items-center gap-2.5 px-3 py-2 text-sm outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground"
+        onclick={() => handleAction(onOpenInNewTab)}
+        role="menuitem"
+        data-testid="folder-open-in-new-tab"
+      >
+        <ExternalLink class="h-4 w-4 text-muted-foreground" />
+        <span>{$t('actions.openInNewTab')}</span>
+      </button>
+      <Separator class="my-1.5" />
+    {/if}
+
     <button
       type="button"
       class="flex w-full items-center gap-2.5 px-3 py-2 text-sm outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground"

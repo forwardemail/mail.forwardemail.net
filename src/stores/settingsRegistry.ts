@@ -7,6 +7,28 @@ import {
   normalizeReaderHeaderActions,
 } from '../utils/reader-header-actions';
 import { normalizeTemplates } from '../utils/templates';
+import { Local } from '../utils/storage';
+// The counts under the message list, as Thunderbird's status bar has them
+// (Settings > Appearance > Message counts). "shown" is what a search or a
+// filter leaves in the list, "selected" the ticked messages; both show only
+// while there is something to count. "read" is off until chosen: it is the
+// total less the unread.
+export const LIST_COUNTS = ['unread', 'read', 'total', 'shown', 'selected'] as const;
+export type ListCount = (typeof LIST_COUNTS)[number];
+export const DEFAULT_LIST_COUNTS: ListCount[] = ['unread', 'total', 'shown', 'selected'];
+export const normalizeListCounts = (value: unknown): ListCount[] => {
+  let list = value;
+  if (typeof list === 'string') {
+    try {
+      list = JSON.parse(list);
+    } catch {
+      list = null;
+    }
+  }
+  if (!Array.isArray(list)) return [...DEFAULT_LIST_COUNTS];
+  return LIST_COUNTS.filter((id) => (list as unknown[]).includes(id));
+};
+
 export const SETTING_SCOPES = {
   ACCOUNT: 'account',
   DEVICE: 'device',
@@ -76,6 +98,12 @@ export type SettingDefinition = {
   localFallbackOnDefault?: boolean;
   sensitive?: boolean;
   /**
+   * A device setting that holds something of the accounts signed in (their
+   * addresses, text they wrote), so it is cleared when the last one signs
+   * out. The other device settings are kept (see Local.keepOnSignOut).
+   */
+  accountData?: boolean;
+  /**
    * Whether this setting travels to another device over QR pairing.
    * Opt-in on purpose: a new DEVICE-scope setting stays put until someone
    * decides it makes sense on a different form factor. Layout, density and
@@ -94,6 +122,16 @@ export type SettingDefinition = {
 };
 
 const toLower = (value: unknown): string => (value == null ? '' : String(value).toLowerCase());
+
+/** Sizes of the app's text, as a multiple of the usual one. */
+export const TEXT_SIZES = [0.9, 1, 1.1, 1.25, 1.4, 1.6] as const;
+export const normalizeTextSize = (value: unknown): number => {
+  const wanted = Number(value);
+  if (!Number.isFinite(wanted) || wanted <= 0) return 1;
+  return TEXT_SIZES.reduce((best, size) =>
+    Math.abs(size - wanted) < Math.abs(best - wanted) ? size : best,
+  );
+};
 
 export const normalizeLayoutMode = (value: unknown): string => {
   const mode = toLower(value);
@@ -214,6 +252,30 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
     valueType: 'string',
     defaultValue: 'system',
   },
+  // The size of the text of the app itself (lists, buttons, the editor), on
+  // this device: a phone and a large screen want different ones.
+  text_size: {
+    id: 'text_size',
+    label: 'Text Size',
+    scope: SETTING_SCOPES.DEVICE,
+    localKey: 'text_size',
+    valueType: 'number',
+    defaultValue: 1,
+    localParse: (raw) => normalizeTextSize(raw),
+    localSerialize: (value) => String(normalizeTextSize(value)),
+  },
+  // Whether the settings of this device are also kept in the account, for
+  // the other devices signed in to it (see getSyncedPreferences).
+  settings_sync: {
+    id: 'settings_sync',
+    label: 'Sync Settings',
+    scope: SETTING_SCOPES.DEVICE,
+    localKey: 'settings_sync',
+    valueType: 'boolean',
+    defaultValue: true,
+    localParse: (raw) => parseBoolean(raw, true),
+    localSerialize: (value) => serializeBoolean(Boolean(value)),
+  },
   layout_mode: {
     id: 'layout_mode',
     label: 'Layout',
@@ -300,6 +362,7 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
   // templates instead of replacing one list with the other (device-sync/bundle.ts).
   mail_templates: {
     id: 'mail_templates',
+    accountData: true,
     portable: true,
     label: 'Templates',
     scope: SETTING_SCOPES.DEVICE,
@@ -311,6 +374,20 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
   },
   // Settings > Keyboard shortcuts: name the key in a button's tooltip,
   // "Archive (A)". On by default, so every button that has a key says which.
+  // The labels of a message as coloured chips in the message list, under its
+  // subject. They are the message's IMAP keywords, so a filter that sets one
+  // shows there too.
+  list_labels: {
+    id: 'list_labels',
+    portable: true,
+    label: 'Show Labels in the Message List',
+    scope: SETTING_SCOPES.DEVICE,
+    localKey: 'list_labels',
+    valueType: 'boolean',
+    defaultValue: true,
+    localParse: (raw) => parseBoolean(raw, true),
+    localSerialize: (value) => serializeBoolean(Boolean(value)),
+  },
   tooltip_shortcuts: {
     id: 'tooltip_shortcuts',
     portable: true,
@@ -346,6 +423,7 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
   // stays on this one.
   unified_inbox_excluded: {
     id: 'unified_inbox_excluded',
+    accountData: true,
     label: 'All Inboxes Excluded Accounts',
     scope: SETTING_SCOPES.DEVICE,
     localKey: 'unified_inbox_excluded',
@@ -429,6 +507,17 @@ export const SETTINGS_REGISTRY: Record<string, SettingDefinition> = {
     defaultValue: DEFAULT_READER_HEADER_ACTIONS,
     localParse: (raw) => normalizeReaderHeaderActions(raw),
     localSerialize: (value) => JSON.stringify(normalizeReaderHeaderActions(value)),
+  },
+  list_counts: {
+    id: 'list_counts',
+    portable: true,
+    label: 'Message Counts',
+    scope: SETTING_SCOPES.DEVICE,
+    localKey: 'list_counts',
+    valueType: 'json',
+    defaultValue: DEFAULT_LIST_COUNTS,
+    localParse: (raw) => normalizeListCounts(raw),
+    localSerialize: (value) => JSON.stringify(normalizeListCounts(value)),
   },
   archive_folder: {
     id: 'archive_folder',
@@ -797,6 +886,16 @@ export function settingLabel(
   return text === key ? definition.label : text;
 }
 
+// The settings of this device stay when the last account signs out, apart
+// from those that hold something of an account. One kept under a key of its
+// own account (a function) goes with that account.
+Local.keepOnSignOut?.(
+  Object.values(SETTINGS_REGISTRY)
+    .filter((def) => def.scope === SETTING_SCOPES.DEVICE && !def.accountData)
+    .map((def) => def.localKey)
+    .filter((key): key is string => typeof key === 'string'),
+);
+
 /**
  * Ids of every setting that may be carried to another device.
  * See SettingDefinition.portable for why this is an allowlist.
@@ -805,6 +904,69 @@ export const getPortableSettingIds = (): string[] =>
   Object.values(SETTINGS_REGISTRY)
     .filter((def) => def.portable)
     .map((def) => def.id);
+
+/**
+ * Portable device-local values that predate the settings registry.
+ *
+ * `profile_image_{email}` is deliberately absent: it is stored as a data URL
+ * and routinely runs to tens of kilobytes, which would turn a two-frame
+ * pairing code into a sixty-frame one for an avatar.
+ */
+export const PORTABLE_EXTRA_KEYS: { id: string; localKey: (account: string) => string }[] = [
+  { id: 'signature', localKey: (account) => `signature_${account}` },
+  { id: 'signature_html', localKey: (account) => `signature_html_${account}` },
+  { id: 'signature_enabled', localKey: (account) => `signature_enabled_${account}` },
+  // settingsStore lowercases the account for profile keys; match it exactly or
+  // the value lands under a key nothing reads.
+  { id: 'profile_name', localKey: (account) => `profile_name_${account.toLowerCase()}` },
+];
+
+/**
+ * The longest value the account keeps for one setting (the server's limit).
+ * A longer one, such as a signature with a picture in it, stays on its device.
+ */
+export const MAX_SYNCED_PREFERENCE_LENGTH = 32_768;
+
+export type SyncedPreference = {
+  id: string;
+  localKey: string;
+  /** What this version of the app would store for a value: null for none. */
+  clean: (raw: unknown) => string | null;
+};
+
+/**
+ * The settings kept in the account for every device signed in to it
+ * (Settings > Sync): those that may be carried to another device, with the
+ * signature and the display name.
+ *
+ * Never the PGP keys or their passphrases, which stay on the devices they
+ * were put on. Templates and saved searches stay too: they are text of the
+ * user, and move with a pairing code or a file.
+ */
+export const getSyncedPreferences = (account: string): SyncedPreference[] => {
+  const out: SyncedPreference[] = [];
+  for (const def of Object.values(SETTINGS_REGISTRY)) {
+    if (!def.portable || def.sensitive || def.accountData) continue;
+    const localKey = resolveLocalKey(def, account);
+    if (!localKey) continue;
+    out.push({
+      id: def.id,
+      localKey,
+      clean: (raw) =>
+        raw === null || raw === undefined
+          ? null
+          : (serializeLocalValue(def, parseLocalValue(def, raw)) ?? null),
+    });
+  }
+  for (const extra of PORTABLE_EXTRA_KEYS) {
+    out.push({
+      id: extra.id,
+      localKey: extra.localKey(account),
+      clean: (raw) => (typeof raw === 'string' && raw !== '' ? raw : null),
+    });
+  }
+  return out;
+};
 
 export const resolveLocalKey = (
   def: SettingDefinition | undefined,

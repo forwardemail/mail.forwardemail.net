@@ -20,8 +20,17 @@ export interface RemoteSettings {
   aliases: {
     defaults: Record<string, unknown>;
   };
+  /**
+   * The settings of the mail apps the account keeps for every device (see
+   * getSyncedPreferences), each as the string this device stores for it.
+   */
+  preferences?: Preferences;
   [key: string]: unknown;
 }
+
+export type Preferences = Record<string, string>;
+/** Preferences to save: a string to keep, null to remove. */
+export type PreferenceChanges = Record<string, string | null>;
 
 export interface LabelSettingValue {
   name?: string;
@@ -44,6 +53,7 @@ export interface AccountResponse {
     };
     labels?: Label[];
     label_settings?: Record<string, LabelSettingValue>;
+    preferences?: Record<string, unknown>;
   };
   label_settings?: Record<string, LabelSettingValue>;
   mail_archive_folder?: string | null;
@@ -65,6 +75,7 @@ export interface SettingsChanges {
   aliases?: {
     defaults?: Record<string, unknown>;
   };
+  preferences?: PreferenceChanges;
   [key: string]: unknown;
 }
 
@@ -207,7 +218,67 @@ export function extractSettingsFromAccount(response: AccountResponse = {}): Remo
     aliases: {
       defaults: aliases.defaults ?? DEFAULT_REMOTE_SETTINGS.aliases.defaults,
     },
+    // (absent from a server that keeps none: an older API, or another one)
+    ...(isPreferenceMap(settings.preferences)
+      ? { preferences: cleanPreferences(settings.preferences) }
+      : {}),
   };
+}
+
+const isPreferenceMap = (value: unknown): boolean =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+/** The preferences of an answer of the server: its strings, and nothing else. */
+export function cleanPreferences(value: unknown): Preferences {
+  const out: Preferences = {};
+  if (!isPreferenceMap(value)) return out;
+  for (const [id, item] of Object.entries(value as object)) {
+    if (typeof item === 'string') out[id] = item;
+  }
+  return out;
+}
+
+export type PreferenceState = {
+  id: string;
+  /** What this device has: null when the setting was never chosen here. */
+  local: string | null;
+  /** What this version of the app would store for a value. */
+  clean: (raw: unknown) => string | null;
+};
+
+/**
+ * What a device and its account owe each other, one setting at a time.
+ *
+ * `base` is what the account held when this device last compared (nothing
+ * the first time), which tells a change made here from one made elsewhere:
+ * - the account changed since then: its value is taken (`apply`), also over
+ *   a change made here meanwhile, so that two devices never trade values
+ * - only this device changed: its value is saved to the account (`push`)
+ * - the first time, the account's values are taken and the settings it does
+ *   not hold yet are saved to it
+ *
+ * A value another version of the app saved that this one does not know is
+ * left in the account as it is, until the setting is changed here.
+ */
+export function mergePreferences(
+  states: PreferenceState[],
+  remote: Preferences,
+  base: Preferences | undefined,
+): { apply: PreferenceChanges; push: PreferenceChanges } {
+  const apply: PreferenceChanges = {};
+  const push: PreferenceChanges = {};
+  const own = (map: Preferences | undefined, id: string): string | null =>
+    map && Object.prototype.hasOwnProperty.call(map, id) ? map[id] : null;
+  for (const { id, local, clean } of states) {
+    const theirs = own(remote, id);
+    const known = clean(theirs);
+    if (theirs !== own(base, id)) {
+      if (known !== local) apply[id] = known;
+    } else if (local !== theirs && local !== known) {
+      push[id] = local;
+    }
+  }
+  return { apply, push };
 }
 
 /**
@@ -248,6 +319,10 @@ export function buildAccountUpdatePayload(changes: SettingsChanges = {}): {
     payload.settings.aliases = {
       defaults: changes.aliases.defaults,
     };
+  }
+
+  if (changes.preferences && Object.keys(changes.preferences).length) {
+    payload.settings.preferences = changes.preferences;
   }
 
   return Object.keys(payload.settings).length ? payload : {};

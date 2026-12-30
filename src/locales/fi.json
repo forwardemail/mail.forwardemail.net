@@ -14,6 +14,7 @@
     "starred": "Tähdelliset"
   },
   "actions": {
+    "openInNewTab": "Avaa uudessa välilehdessä",
     "compose": "Kirjoita",
     "reply": "Vastaa",
     "replyAll": "Vastaa kaikille",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} vaatii tässä sovellussalasanan, ei tilisi salasanaa.",
       "needsImap": "Tarkista, että IMAP on käytössä {provider}-asetuksissasi. Kun kaksivaiheinen kirjautuminen on käytössä, {provider} vaatii tässä sovellussalasanan.",
       "needsBridge": "Käytä Proton Mail Bridgen näyttämää salasanaa, älä Proton-salasanaasi.",
-      "needsOAuth": "{provider} ei hyväksy salasanoja sähköpostisovelluksista. Kirjautuminen tapahtuu sen omalla sivulla."
+      "needsOAuth": "{provider} ei hyväksy salasanoja sähköpostisovelluksista. Kirjautuminen tapahtuu sen omalla sivulla.",
+      "linkApp": "Luo sovellussalasana",
+      "linkImap": "Näin IMAP otetaan käyttöön",
+      "linkBridge": "Mistä Bridgen salasana löytyy",
+      "linkOAuth": "Miksi salasanoja ei hyväksytä"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "Kun asettelun esikatselu on käytössä, kolmen ruudun näkymä näyttää kolme ensimmäistä ja pitää loput viestin ”…”-valikossa.",
         "quickActions": "Pikatoiminnot"
       },
+      "listCounts": {
+        "title": "Viestimäärät",
+        "unread": "Lukemattomia",
+        "read": "Luettuja",
+        "total": "Yhteensä",
+        "shown": "Näkyvissä",
+        "selected": "Valittuja",
+        "help": "Näkyvät viestiluettelon alla kuten Thunderbirdin tilarivillä. Näkyvissä laskee viestit, jotka haku tai suodatin jättää luetteloon, ja Valittuja valitut viestit.",
+        "updated": "Viestimäärät päivitetty",
+        "saveFailed": "Viestimäärien tallennus epäonnistui"
+      },
+      "sync": {
+        "title": "Synkronoi asetukset",
+        "description": "Asetuksesi seuraavat sinua jokaiseen laitteeseen, jolla kirjaudut sisään.",
+        "all": "Kaikki laitteeni",
+        "device": "Vain tämä laite",
+        "pending": "Ei vielä tallennettu tilillesi. Se lähetetään uudelleen, kun palvelimeen saadaan yhteys.",
+        "unavailable": "Tämän tilin palvelin ei säilytä asetuksia, joten ne pysyvät tällä laitteella.",
+        "help": "Tilillesi tallennetaan: teema, kieli, allekirjoitus, näyttönimi sekä se, miten postia luetaan ja kirjoitetaan. PGP-avaimet, salasanat, mallit, asettelu ja tekstin koko pysyvät kullakin laitteella.",
+        "turnedOn": "Asetukset synkronoidaan tilisi kanssa",
+        "turnedOff": "Asetukset pysyvät tällä laitteella",
+        "saveFailed": "Synkronointiasetuksen tallennus epäonnistui",
+        "applied": "Tilisi asetukset otettiin käyttöön"
+      },
+      "textSize": {
+        "title": "Tekstin koko",
+        "app": "Sovellus",
+        "appHelp": "Valikot, luettelot, painikkeet ja viestieditori tällä laitteella.",
+        "messages": "Viestit",
+        "messagesHelp": "Luettava viesti kuvineen. Työpöytäsovelluksessa myös Ctrl (tai ⌘) ja + tai - muuttaa sitä.",
+        "updated": "Tekstin koko päivitetty",
+        "saveFailed": "Tekstin koon tallennus epäonnistui"
+      },
       "density": {
+        "labels": "Näytä tunnisteet viestiluettelossa",
+        "labelsUpdated": "Viestiluettelo päivitetty",
+        "labelsSaveFailed": "Viestiluettelon asetuksen tallennus epäonnistui",
         "title": "Tiheys",
         "compact": "Tiivis (suositus)",
         "comfortable": "Väljä",
@@ -1734,7 +1775,10 @@
         "to": "–",
         "quietEnd": "Hiljaiset tunnit päättyvät",
         "quietNote": "Hiljaisina tunteina uusi posti saapuu ilman ilmoitusta, kun sovellus on auki. Kun sovellus on suljettu, selain näyttää ilmoituksen ilman ääntä, ja puhelimet ja Macit ilmoittavat kuten tavallisesti.",
-        "notifyFor": "Ilmoita kohteesta"
+        "notifyFor": "Ilmoita kohteesta",
+        "banners": "Näytä uusi posti ilmoituspalkissa sovelluksessa, kun se on auki",
+        "mute": "Mykistä ilmoitukset",
+        "unmute": "Poista ilmoitusten mykistys"
       },
       "backgroundMail": {
         "periodicLabel": "Tarkista ajastimella",

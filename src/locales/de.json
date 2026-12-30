@@ -14,6 +14,7 @@
     "starred": "Markiert"
   },
   "actions": {
+    "openInNewTab": "In neuem Tab öffnen",
     "compose": "Verfassen",
     "reply": "Antworten",
     "replyAll": "Allen antworten",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} verlangt hier ein App-Passwort, nicht Ihr Kontopasswort.",
       "needsImap": "Prüfen Sie, ob IMAP in Ihren {provider}-Einstellungen aktiviert ist. Bei aktivierter zweistufiger Anmeldung verlangt {provider} hier ein App-Passwort.",
       "needsBridge": "Verwenden Sie das Passwort, das Proton Mail Bridge anzeigt, nicht Ihr Proton-Passwort.",
-      "needsOAuth": "{provider} akzeptiert keine Passwörter von E-Mail-Apps. Die Anmeldung erfolgt über die eigene Seite des Anbieters."
+      "needsOAuth": "{provider} akzeptiert keine Passwörter von E-Mail-Apps. Die Anmeldung erfolgt über die eigene Seite des Anbieters.",
+      "linkApp": "App-Passwort erstellen",
+      "linkImap": "So wird IMAP eingeschaltet",
+      "linkBridge": "Wo das Bridge-Passwort steht",
+      "linkOAuth": "Warum Passwörter nicht angenommen werden"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "Bei aktivierter Layoutvorschau zeigt die Dreispaltenansicht die ersten drei an und lässt den Rest im „…“-Menü der Nachricht.",
         "quickActions": "Schnellaktionen"
       },
+      "listCounts": {
+        "title": "Nachrichtenzähler",
+        "unread": "Ungelesen",
+        "read": "Gelesen",
+        "total": "Gesamt",
+        "shown": "Angezeigt",
+        "selected": "Ausgewählt",
+        "help": "Stehen unter der Nachrichtenliste, wie in der Statusleiste von Thunderbird. Angezeigt zählt, was eine Suche oder ein Filter in der Liste lässt, Ausgewählt die angehakten Nachrichten.",
+        "updated": "Nachrichtenzähler aktualisiert",
+        "saveFailed": "Nachrichtenzähler konnten nicht gespeichert werden"
+      },
+      "sync": {
+        "title": "Einstellungen synchronisieren",
+        "description": "Ihre Einstellungen begleiten Sie auf jedes Gerät, auf dem Sie sich anmelden.",
+        "all": "Alle meine Geräte",
+        "device": "Nur dieses Gerät",
+        "pending": "Noch nicht in Ihrem Konto gespeichert. Es wird erneut gesendet, sobald der Server erreichbar ist.",
+        "unavailable": "Der Server dieses Kontos speichert keine Einstellungen, daher bleiben sie auf diesem Gerät.",
+        "help": "In Ihrem Konto gespeichert: Design, Sprache, Signatur, Anzeigename und wie E-Mails gelesen und geschrieben werden. PGP-Schlüssel, Passwörter, Vorlagen, Layout und Textgröße bleiben auf jedem Gerät.",
+        "turnedOn": "Einstellungen werden mit Ihrem Konto synchronisiert",
+        "turnedOff": "Einstellungen bleiben auf diesem Gerät",
+        "saveFailed": "Synchronisierungseinstellung konnte nicht gespeichert werden",
+        "applied": "Einstellungen aus Ihrem Konto wurden übernommen"
+      },
+      "textSize": {
+        "title": "Textgröße",
+        "app": "App",
+        "appHelp": "Menüs, Listen, Schaltflächen und der Nachrichteneditor auf diesem Gerät.",
+        "messages": "Nachrichten",
+        "messagesHelp": "Die gelesene Nachricht samt Bildern. In der Desktop-App ändert auch Strg (oder ⌘) mit + oder - sie.",
+        "updated": "Textgröße aktualisiert",
+        "saveFailed": "Textgröße konnte nicht gespeichert werden"
+      },
       "density": {
+        "labels": "Labels in der Nachrichtenliste anzeigen",
+        "labelsUpdated": "Nachrichtenliste aktualisiert",
+        "labelsSaveFailed": "Einstellung der Nachrichtenliste konnte nicht gespeichert werden",
         "title": "Dichte",
         "compact": "Kompakt (empfohlen)",
         "comfortable": "Komfortabel",
@@ -1734,7 +1775,10 @@
         "to": "bis",
         "quietEnd": "Ende der Ruhezeiten",
         "quietNote": "Während der Ruhezeiten kommen neue E-Mails ohne Benachrichtigung an, solange die App geöffnet ist. Bei geschlossener App zeigt Ihr Browser die Benachrichtigung ohne Ton an, und Smartphones und Macs benachrichtigen weiterhin wie gewohnt.",
-        "notifyFor": "Benachrichtigen bei"
+        "notifyFor": "Benachrichtigen bei",
+        "banners": "Neue E-Mails in einem Banner in der App anzeigen, solange sie geöffnet ist",
+        "mute": "Benachrichtigungen stummschalten",
+        "unmute": "Stummschaltung aufheben"
       },
       "backgroundMail": {
         "periodicLabel": "Per Zeitplan prüfen",

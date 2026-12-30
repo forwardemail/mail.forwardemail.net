@@ -6,7 +6,9 @@
    *
    * A click on another account switches to it. A click on the current one,
    * or a right-click on any, opens its menu: Profile, Settings and Sign out
-   * for the current account, Switch for the others. Sign out only ever acts
+   * for the current account, Switch for the others, and on the web Open in
+   * new tab for each (also a click with the middle button). Sign out only
+   * ever acts
    * on the current account (mailboxActions.signOut), so the others offer no
    * sign out of their own.
    *
@@ -20,6 +22,7 @@
    * With more than one account signed in, All inboxes comes first, above the
    * accounts (stores/unifiedInbox.ts).
    */
+  import ExternalLink from '@lucide/svelte/icons/external-link';
   import Inbox from '@lucide/svelte/icons/inbox';
   import LogOut from '@lucide/svelte/icons/log-out';
   import Mails from '@lucide/svelte/icons/mails';
@@ -29,6 +32,8 @@
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
+  import Bell from '@lucide/svelte/icons/bell';
+  import BellOff from '@lucide/svelte/icons/bell-off';
   import { accountColor, moveBy, placeBefore } from '../../stores/accountLook';
   import { reorderAccounts } from '../../stores/mailboxActions';
   import { inkOn } from '../../utils/account-colors';
@@ -36,6 +41,10 @@
   import AccountColorPicker from './AccountColorPicker.svelte';
   import { accountServiceLabel, imapSettingsFor } from '../../backends/imap-account';
   import { Local } from '../../utils/storage';
+  import { isTauri } from '../../utils/platform.js';
+  import { openTargetInNewTab } from '../../utils/notification-open';
+  import { loadNotificationRules, setAccountMuted } from '../../utils/notification-rules';
+  import { shareNotificationPreview } from '../../utils/notification-manager.js';
   import { withShortcut } from '../../stores/shortcutTooltips';
   import { t } from '../../utils/i18n';
 
@@ -124,7 +133,18 @@
     return parts.join(' · ');
   }
 
+  // New mail of a muted account neither notifies nor shows a banner (the
+  // same list as Settings, Notifications). Read when a menu opens.
+  let muted = $state<string[]>([]);
+  const toggleMuted = (email: string) => {
+    const rules = setAccountMuted(email, !muted.includes(email.toLowerCase()));
+    muted = rules.mutedAccounts;
+    // (what draws push alerts with no page open is told too)
+    shareNotificationPreview();
+  };
+
   function openMenu(email: string, anchor: HTMLElement) {
+    muted = loadNotificationRules().mutedAccounts;
     const rect = anchor.getBoundingClientRect();
     menu = { email, top: rect.top, left: rect.right + 8 };
   }
@@ -137,6 +157,10 @@
     closeMenu();
     action();
   }
+
+  // The account's inbox in a browser tab of its own. The apps have no tabs.
+  const canOpenTabs = !isTauri;
+  const openInNewTab = (email: string) => openTargetInNewTab({ account: email, folder: 'INBOX' });
 
   function handleClick(email: string, event: MouseEvent) {
     // macOS sends Control-click as contextmenu and then a click.
@@ -272,6 +296,11 @@
           data-testid="account-rail-avatar"
           data-account={account.email}
           onclick={(e) => handleClick(account.email, e)}
+          onauxclick={(e) => {
+            if (e.button !== 1 || !canOpenTabs) return;
+            e.preventDefault();
+            openInNewTab(account.email);
+          }}
           oncontextmenu={(e) => handleContextMenu(account.email, e)}
         >
           {#if profile.photo}
@@ -388,6 +417,36 @@
         <span>{$t('nav.switchToAccount')}</span>
       </button>
     {/if}
+    {#if canOpenTabs}
+      <button
+        type="button"
+        role="menuitem"
+        data-testid="account-rail-new-tab"
+        onclick={() => {
+          // (read before the menu, which it depends on, is gone)
+          const email = chosen;
+          choose(() => openInNewTab(email));
+        }}
+      >
+        <ExternalLink class="h-4 w-4" />
+        <span>{$t('actions.openInNewTab')}</span>
+      </button>
+    {/if}
+    <button
+      type="button"
+      role="menuitem"
+      data-testid="account-rail-mute"
+      aria-pressed={muted.includes(chosen.toLowerCase())}
+      onclick={() => toggleMuted(chosen)}
+    >
+      {#if muted.includes(chosen.toLowerCase())}
+        <Bell class="h-4 w-4" />
+        <span>{$t('ui.cards.newMail.unmute')}</span>
+      {:else}
+        <BellOff class="h-4 w-4" />
+        <span>{$t('ui.cards.newMail.mute')}</span>
+      {/if}
+    </button>
     {#if accounts.length > 1}
       {#each [-1, 1] as const as by (by)}
         {@const next = moveBy(emails, chosen, by)}

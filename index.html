@@ -405,6 +405,9 @@
               return;
             }
             if (window.__fePageLeaving) return;
+            // The browser's notice that a size observer reports the rest in
+            // the next frame (isResizeObserverNotice): nothing failed.
+            if (!event.error && /^ResizeObserver loop /.test(String(event.message || ''))) return;
             var err = event.error;
             if (!err) {
               err = {

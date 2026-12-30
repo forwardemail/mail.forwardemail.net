@@ -14,6 +14,7 @@
     "starred": "Suivis"
   },
   "actions": {
+    "openInNewTab": "Ouvrir dans un nouvel onglet",
     "compose": "Nouveau message",
     "reply": "Répondre",
     "replyAll": "Répondre à tous",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} exige ici un mot de passe d'application, pas le mot de passe de votre compte.",
       "needsImap": "Vérifiez que l'IMAP est activé dans vos paramètres {provider}. Si la validation en deux étapes est activée, {provider} exige ici un mot de passe d'application.",
       "needsBridge": "Utilisez le mot de passe affiché par Proton Mail Bridge, pas votre mot de passe Proton.",
-      "needsOAuth": "{provider} n'accepte pas les mots de passe provenant d'applications de messagerie. La connexion se fait par sa propre page."
+      "needsOAuth": "{provider} n'accepte pas les mots de passe provenant d'applications de messagerie. La connexion se fait par sa propre page.",
+      "linkApp": "Créer un mot de passe d’application",
+      "linkImap": "Comment activer IMAP",
+      "linkBridge": "Où trouver le mot de passe de Bridge",
+      "linkOAuth": "Pourquoi les mots de passe ne sont pas acceptés"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "Lorsque l'aperçu de la disposition est activé, la vue à trois volets affiche les trois premières et conserve les autres dans le menu « … » du message.",
         "quickActions": "Actions rapides"
       },
+      "listCounts": {
+        "title": "Compteurs de messages",
+        "unread": "Non lus",
+        "read": "Lus",
+        "total": "Total",
+        "shown": "Affichés",
+        "selected": "Sélectionnés",
+        "help": "Affichés sous la liste des messages, comme dans la barre d’état de Thunderbird. Affichés compte ce qu’une recherche ou un filtre laisse dans la liste, et Sélectionnés les messages cochés.",
+        "updated": "Compteurs de messages mis à jour",
+        "saveFailed": "Impossible d’enregistrer les compteurs de messages"
+      },
+      "sync": {
+        "title": "Synchroniser les réglages",
+        "description": "Vos réglages vous suivent sur chaque appareil où vous vous connectez.",
+        "all": "Tous mes appareils",
+        "device": "Cet appareil uniquement",
+        "pending": "Pas encore enregistré dans votre compte. L’envoi sera refait dès que le serveur sera joignable.",
+        "unavailable": "Le serveur de ce compte ne conserve aucun réglage : ils restent sur cet appareil.",
+        "help": "Conservé dans votre compte : thème, langue, signature, nom affiché et façon de lire et d’écrire le courrier. Les clés PGP, les mots de passe, les modèles, la disposition et la taille du texte restent sur chaque appareil.",
+        "turnedOn": "Les réglages sont synchronisés avec votre compte",
+        "turnedOff": "Les réglages restent sur cet appareil",
+        "saveFailed": "Impossible d’enregistrer le réglage de synchronisation",
+        "applied": "Les réglages de votre compte ont été appliqués"
+      },
+      "textSize": {
+        "title": "Taille du texte",
+        "app": "Application",
+        "appHelp": "Menus, listes, boutons et éditeur de messages, sur cet appareil.",
+        "messages": "Messages",
+        "messagesHelp": "Le message en cours de lecture, images comprises. Dans l’application de bureau, Ctrl (ou ⌘) avec + ou - la modifie aussi.",
+        "updated": "Taille du texte mise à jour",
+        "saveFailed": "Impossible d’enregistrer la taille du texte"
+      },
       "density": {
+        "labels": "Afficher les libellés dans la liste des messages",
+        "labelsUpdated": "Liste des messages mise à jour",
+        "labelsSaveFailed": "Impossible d’enregistrer le réglage de la liste des messages",
         "title": "Densité",
         "compact": "Compacte (recommandé)",
         "comfortable": "Confortable",
@@ -1734,7 +1775,10 @@
         "to": "à",
         "quietEnd": "Fin des heures calmes",
         "quietNote": "Pendant les heures calmes, les nouveaux e-mails arrivent sans notification tant que l'app est ouverte. Si elle est fermée, votre navigateur affiche l'alerte sans son, et les téléphones et les Mac alertent toujours comme d'habitude.",
-        "notifyFor": "Notifier pour"
+        "notifyFor": "Notifier pour",
+        "banners": "Afficher les nouveaux e-mails dans une bannière dans l’application lorsqu’elle est ouverte",
+        "mute": "Désactiver les notifications",
+        "unmute": "Réactiver les notifications"
       },
       "backgroundMail": {
         "periodicLabel": "Vérifier à intervalle régulier",

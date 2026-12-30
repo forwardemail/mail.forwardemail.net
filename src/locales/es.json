@@ -14,6 +14,7 @@
     "starred": "Destacados"
   },
   "actions": {
+    "openInNewTab": "Abrir en una pestaña nueva",
     "compose": "Redactar",
     "reply": "Responder",
     "replyAll": "Responder a todos",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} necesita aquí una contraseña de aplicación, no la contraseña de tu cuenta.",
       "needsImap": "Comprueba que IMAP esté activado en la configuración de {provider}. Con la verificación en dos pasos activada, {provider} necesita aquí una contraseña de aplicación.",
       "needsBridge": "Usa la contraseña que muestra Proton Mail Bridge, no tu contraseña de Proton.",
-      "needsOAuth": "{provider} no acepta contraseñas de aplicaciones de correo. Se inicia sesión a través de su propia página."
+      "needsOAuth": "{provider} no acepta contraseñas de aplicaciones de correo. Se inicia sesión a través de su propia página.",
+      "linkApp": "Crear una contraseña de aplicación",
+      "linkImap": "Cómo activar IMAP",
+      "linkBridge": "Dónde encontrar la contraseña de Bridge",
+      "linkOAuth": "Por qué no se aceptan contraseñas"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "Con la vista previa del diseño activada, la vista de tres paneles muestra los tres primeros y deja el resto en el menú «…» del mensaje.",
         "quickActions": "Acciones rápidas"
       },
+      "listCounts": {
+        "title": "Recuentos de mensajes",
+        "unread": "No leídos",
+        "read": "Leídos",
+        "total": "Total",
+        "shown": "Mostrados",
+        "selected": "Seleccionados",
+        "help": "Se muestran bajo la lista de mensajes, como en la barra de estado de Thunderbird. Mostrados cuenta lo que una búsqueda o un filtro deja en la lista, y Seleccionados los mensajes marcados.",
+        "updated": "Recuentos de mensajes actualizados",
+        "saveFailed": "No se pudieron guardar los recuentos de mensajes"
+      },
+      "sync": {
+        "title": "Sincronizar ajustes",
+        "description": "Tus ajustes te acompañan a cada dispositivo en el que inicias sesión.",
+        "all": "Todos mis dispositivos",
+        "device": "Solo este dispositivo",
+        "pending": "Aún no se ha guardado en tu cuenta. Se enviará de nuevo cuando se pueda contactar con el servidor.",
+        "unavailable": "El servidor de esta cuenta no guarda ajustes, así que se quedan en este dispositivo.",
+        "help": "Se guarda en tu cuenta: tema, idioma, firma, nombre visible y cómo se lee y se escribe el correo. Las claves PGP, las contraseñas, las plantillas, el diseño y el tamaño del texto se quedan en cada dispositivo.",
+        "turnedOn": "Los ajustes se sincronizan con tu cuenta",
+        "turnedOff": "Los ajustes se quedan en este dispositivo",
+        "saveFailed": "No se pudo guardar el ajuste de sincronización",
+        "applied": "Se aplicaron los ajustes de tu cuenta"
+      },
+      "textSize": {
+        "title": "Tamaño del texto",
+        "app": "Aplicación",
+        "appHelp": "Menús, listas, botones y el editor de mensajes, en este dispositivo.",
+        "messages": "Mensajes",
+        "messagesHelp": "El mensaje que se lee, con sus imágenes. En la aplicación de escritorio, Ctrl (o ⌘) con + o - también lo cambia.",
+        "updated": "Tamaño del texto actualizado",
+        "saveFailed": "No se pudo guardar el tamaño del texto"
+      },
       "density": {
+        "labels": "Mostrar etiquetas en la lista de mensajes",
+        "labelsUpdated": "Lista de mensajes actualizada",
+        "labelsSaveFailed": "No se pudo guardar el ajuste de la lista de mensajes",
         "title": "Densidad",
         "compact": "Compacta (recomendado)",
         "comfortable": "Cómoda",
@@ -1734,7 +1775,10 @@
         "to": "hasta",
         "quietEnd": "Fin de las horas de silencio",
         "quietNote": "Durante las horas de silencio, el correo nuevo llega sin notificación mientras la app está abierta. Con la app cerrada, tu navegador muestra el aviso sin sonido, y los teléfonos y los Mac siguen avisando como siempre.",
-        "notifyFor": "Notificar sobre"
+        "notifyFor": "Notificar sobre",
+        "banners": "Mostrar el correo nuevo en un aviso dentro de la aplicación mientras está abierta",
+        "mute": "Silenciar notificaciones",
+        "unmute": "Reactivar notificaciones"
       },
       "backgroundMail": {
         "periodicLabel": "Comprobar con un temporizador",

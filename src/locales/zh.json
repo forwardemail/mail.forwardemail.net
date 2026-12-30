@@ -14,6 +14,7 @@
     "starred": "星标邮件"
   },
   "actions": {
+    "openInNewTab": "在新标签页中打开",
     "compose": "写邮件",
     "reply": "回复",
     "replyAll": "全部回复",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} 在此需要应用专用密码，而不是您的账户密码。",
       "needsImap": "请检查 {provider} 设置中是否已开启 IMAP。如果开启了两步验证，{provider} 在此需要应用专用密码。",
       "needsBridge": "请使用 Proton Mail Bridge 显示的密码，而不是您的 Proton 密码。",
-      "needsOAuth": "{provider} 不接受来自邮件应用的密码，需通过它自己的页面登录。"
+      "needsOAuth": "{provider} 不接受来自邮件应用的密码，需通过它自己的页面登录。",
+      "linkApp": "创建应用专用密码",
+      "linkImap": "如何开启 IMAP",
+      "linkBridge": "在哪里查看 Bridge 密码",
+      "linkOAuth": "为什么不接受密码"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "开启布局预览后，三栏视图显示前三个按钮，其余收在邮件的“…”菜单中。",
         "quickActions": "快捷操作"
       },
+      "listCounts": {
+        "title": "邮件计数",
+        "unread": "未读",
+        "read": "已读",
+        "total": "总计",
+        "shown": "显示",
+        "selected": "已选",
+        "help": "显示在邮件列表下方，类似 Thunderbird 的状态栏。“显示”统计搜索或筛选后留在列表中的邮件，“已选”统计已勾选的邮件。",
+        "updated": "邮件计数已更新",
+        "saveFailed": "无法保存邮件计数"
+      },
+      "sync": {
+        "title": "同步设置",
+        "description": "您的设置会跟随您到登录的每台设备。",
+        "all": "我的所有设备",
+        "device": "仅此设备",
+        "pending": "尚未保存到您的账户。服务器可访问时会再次发送。",
+        "unavailable": "此账户的服务器不保存设置，因此设置保留在此设备上。",
+        "help": "保存在您的账户中：主题、语言、签名、显示名称以及阅读和撰写邮件的方式。PGP 密钥、密码、模板、布局和文字大小保留在各设备上。",
+        "turnedOn": "设置已与您的账户同步",
+        "turnedOff": "设置保留在此设备上",
+        "saveFailed": "无法保存同步设置",
+        "applied": "已应用您账户中的设置"
+      },
+      "textSize": {
+        "title": "文字大小",
+        "app": "应用",
+        "appHelp": "此设备上的菜单、列表、按钮和邮件编辑器。",
+        "messages": "邮件",
+        "messagesHelp": "正在阅读的邮件，包括图片。在桌面应用中，Ctrl（或 ⌘）加 + 或 - 也可更改。",
+        "updated": "文字大小已更新",
+        "saveFailed": "无法保存文字大小"
+      },
       "density": {
+        "labels": "在邮件列表中显示标签",
+        "labelsUpdated": "邮件列表已更新",
+        "labelsSaveFailed": "无法保存邮件列表设置",
         "title": "密度",
         "compact": "紧凑（推荐）",
         "comfortable": "舒适",
@@ -1734,7 +1775,10 @@
         "to": "至",
         "quietEnd": "免打扰结束时间",
         "quietNote": "免打扰时段内，应用打开时新邮件到达不会有通知。应用关闭时，浏览器会静音显示提醒，手机和 Mac 仍会照常提醒。",
-        "notifyFor": "通知对象"
+        "notifyFor": "通知对象",
+        "banners": "应用打开时，在应用内以横幅显示新邮件",
+        "mute": "静音通知",
+        "unmute": "取消静音通知"
       },
       "backgroundMail": {
         "periodicLabel": "定时检查",

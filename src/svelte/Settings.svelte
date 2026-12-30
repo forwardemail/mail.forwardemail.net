@@ -158,10 +158,19 @@
     SETTING_SCOPES,
     settingsActions,
     settingsError,
+    preferencesSaved,
   } from '../stores/settingsStore';
+  import { TEXT_SIZES, normalizeTextSize } from '../stores/settingsRegistry';
+  import { ZOOM_STEPS, readerZoom, setReaderZoom, zoomLabel } from '../utils/reader-zoom';
   import { i18n, t } from '../utils/i18n';
   import LanguagePicker from './components/LanguagePicker.svelte';
   import type { MessageFormat, NotificationPreview } from '../stores/settingsRegistry';
+  import {
+    DEFAULT_LIST_COUNTS,
+    LIST_COUNTS,
+    normalizeListCounts,
+    type ListCount,
+  } from '../stores/settingsRegistry';
   import { shareNotificationPreview } from '../utils/notification-manager.js';
   import { isLockEnabled } from '../utils/crypto-store.js';
   import { mailboxStore } from '../stores/mailboxStore';
@@ -270,6 +279,9 @@
   let attachmentReminderEnabled = $state(false);
   let layoutPreviewEnabled = $state(false);
   let tooltipShortcutsEnabled = $state(true);
+  let listLabelsEnabled = $state(true);
+  let textSize = $state('1');
+  let settingsSyncOn = $state(true);
   let defaultReplyAll = $state(false);
   let sendAndArchiveDefault = $state(false);
   let signatureEnabled = $state(false);
@@ -282,6 +294,7 @@
   let markReadDelay = $state('0');
   let readerAdvance = $state<string>(DEFAULT_READER_ADVANCE);
   let readerHeaderActions = $state<ReaderHeaderAction[]>([...DEFAULT_READER_HEADER_ACTIONS]);
+  let listCounts = $state<ListCount[]>([...DEFAULT_LIST_COUNTS]);
   let messageViewCustomizeOpen = $state(false);
   let archiveFolder = $state('');
   let sentFolder = $state('');
@@ -1000,7 +1013,22 @@
     signatureHtmlValue = sig.html;
     await fetchSettings();
     if (generation !== loadGeneration) return;
+    // A signature saved from another device arrives with the settings: show
+    // it, unless this one was edited meanwhile.
+    if (
+      signatureAccount === getAccountId() &&
+      signatureEnabled === sig.enabled &&
+      signatureText === sig.text &&
+      signatureHtmlValue === sig.html
+    ) {
+      const kept = LocalSettings.getSignature(signatureAccount);
+      signatureEnabled = kept.enabled;
+      signatureText = kept.text;
+      signatureHtmlValue = kept.html;
+    }
     const currentAcct = getAccountId();
+    textSize = String(normalizeTextSize(getEffectiveSettingValue('text_size')));
+    settingsSyncOn = getEffectiveSettingValue('settings_sync') === true;
     apiKey = Local.get('api_key') || '';
     theme = (getEffectiveSettingValue('theme', { account: currentAcct }) as string) || 'system';
     layoutModeChoice =
@@ -1010,6 +1038,7 @@
     layoutPreviewEnabled = Boolean(
       getEffectiveSettingValue('layout_preview', { account: currentAcct }),
     );
+    listLabelsEnabled = Boolean(getEffectiveSettingValue('list_labels', { account: currentAcct }));
     tooltipShortcutsEnabled = Boolean(
       getEffectiveSettingValue('tooltip_shortcuts', { account: currentAcct }),
     );
@@ -1033,6 +1062,9 @@
     );
     readerHeaderActions = normalizeReaderHeaderActions(
       getEffectiveSettingValue('reader_header_actions', { account: currentAcct }),
+    );
+    listCounts = normalizeListCounts(
+      getEffectiveSettingValue('list_counts', { account: currentAcct }),
     );
     archiveFolder =
       (getEffectiveSettingValue('archive_folder', { account: currentAcct }) as string) || '';
@@ -1539,6 +1571,42 @@
     }
   };
 
+  const saveTextSize = async () => {
+    try {
+      await setSettingValue('text_size', Number(textSize), { account: getAccountId() });
+      toasts?.show?.(i18n.t('ui.settings.textSize.updated'), 'success');
+    } catch (err) {
+      showMutationError(err, i18n.t('ui.settings.textSize.saveFailed'));
+    }
+  };
+
+  // All my devices, or this one only. Turned on, this device is compared with
+  // the account at once (fetchSettings), which takes what the account holds
+  // and saves the rest to it.
+  const saveSettingsSync = async (on: boolean) => {
+    settingsSyncOn = on;
+    try {
+      await setSettingValue('settings_sync', on, { account: getAccountId() });
+      if (on) await loadFromStorage();
+      toasts?.show?.(
+        i18n.t(on ? 'ui.settings.sync.turnedOn' : 'ui.settings.sync.turnedOff'),
+        'success',
+      );
+    } catch (err) {
+      showMutationError(err, i18n.t('ui.settings.sync.saveFailed'));
+    }
+  };
+
+  const saveListLabels = async (on: boolean) => {
+    listLabelsEnabled = on;
+    try {
+      await setSettingValue('list_labels', on, { account: getAccountId() });
+      toasts?.show?.(i18n.t('ui.settings.density.labelsUpdated'), 'success');
+    } catch (err) {
+      showMutationError(err, i18n.t('ui.settings.density.labelsSaveFailed'));
+    }
+  };
+
   const saveTooltipShortcuts = async () => {
     try {
       await setSettingValue('tooltip_shortcuts', tooltipShortcutsEnabled, {
@@ -1566,6 +1634,18 @@
       );
     } catch (err) {
       showMutationError(err, i18n.t('ui.settings.appearance.layoutPreviewSaveFailed'));
+    }
+  };
+
+  const toggleListCount = async (id: ListCount, on: boolean) => {
+    listCounts = normalizeListCounts(
+      on ? [...listCounts, id] : listCounts.filter((count) => count !== id),
+    );
+    try {
+      await setSettingValue('list_counts', listCounts, { account: getAccountId() });
+      toasts?.show?.(i18n.t('ui.settings.listCounts.updated'), 'success');
+    } catch (err) {
+      showMutationError(err, i18n.t('ui.settings.listCounts.saveFailed'));
     }
   };
 
@@ -2991,6 +3071,39 @@
         </Card.Root>
 
         <!--
+          The settings of the mail apps are kept in the account, for every
+          device signed in to it, unless this device is to keep its own.
+        -->
+        <Card.Root data-testid="settings-sync">
+          <Card.Header>
+            <Card.Title>{$t('ui.settings.sync.title')}</Card.Title>
+            <Card.Description>{$t('ui.settings.sync.description')}</Card.Description>
+          </Card.Header>
+          <Card.Content class="space-y-3">
+            {#if accountCapabilities.settingsSync}
+              <ChoiceChips
+                name="settings-sync"
+                label={$t('ui.settings.sync.title')}
+                value={settingsSyncOn ? 'all' : 'device'}
+                onchange={(value) => saveSettingsSync(value === 'all')}
+                options={[
+                  { value: 'all', label: $t('ui.settings.sync.all') },
+                  { value: 'device', label: $t('ui.settings.sync.device') },
+                ]}
+              />
+              {#if settingsSyncOn && !$preferencesSaved}
+                <p class="text-sm text-muted-foreground" data-testid="settings-sync-pending">
+                  {$t('ui.settings.sync.pending')}
+                </p>
+              {/if}
+            {:else}
+              <p class="text-sm text-muted-foreground">{$t('ui.settings.sync.unavailable')}</p>
+            {/if}
+            <p class="text-sm text-muted-foreground">{$t('ui.settings.sync.help')}</p>
+          </Card.Content>
+        </Card.Root>
+
+        <!--
           QR device pairing, right under the accounts it moves. Desktop and
           webmail send; the phone apps receive, so each side gets only the
           half it can actually perform. Every signed-in account can go, on
@@ -3159,6 +3272,46 @@
           </Card.Content>
         </Card.Root>
 
+        <!--
+          The text of the app itself, and of the messages read in it (which
+          Ctrl and + or - also change in the desktop app). Both are for this
+          device: a phone and a large screen want different sizes. Not in the
+          terminal client, where the terminal sets the size of every cell.
+        -->
+        {#if !isTerminalClient()}
+          <Card.Root data-testid="text-size">
+            <Card.Header>
+              <Card.Title>{$t('ui.settings.textSize.title')}</Card.Title>
+            </Card.Header>
+            <Card.Content class="space-y-3">
+              <p class="text-sm font-medium">{$t('ui.settings.textSize.app')}</p>
+              <ChoiceChips
+                name="text-size"
+                label={$t('ui.settings.textSize.app')}
+                bind:value={textSize}
+                onchange={saveTextSize}
+                options={TEXT_SIZES.map((size) => ({
+                  value: String(size),
+                  label: zoomLabel(size),
+                }))}
+              />
+              <p class="text-sm text-muted-foreground">{$t('ui.settings.textSize.appHelp')}</p>
+              <p class="pt-2 text-sm font-medium">{$t('ui.settings.textSize.messages')}</p>
+              <ChoiceChips
+                name="message-size"
+                label={$t('ui.settings.textSize.messages')}
+                value={String($readerZoom)}
+                onchange={(value) => setReaderZoom(Number(value))}
+                options={ZOOM_STEPS.map((size) => ({
+                  value: String(size),
+                  label: zoomLabel(size),
+                }))}
+              />
+              <p class="text-sm text-muted-foreground">{$t('ui.settings.textSize.messagesHelp')}</p>
+            </Card.Content>
+          </Card.Root>
+        {/if}
+
         <Card.Root>
           <Card.Header>
             <Card.Title>{$t('settingsNav.layout')}</Card.Title>
@@ -3255,8 +3408,43 @@
             <p class="text-sm text-muted-foreground">
               {$t('ui.settings.density.help')}
             </p>
+            <label class="flex items-center gap-2">
+              <Checkbox
+                checked={listLabelsEnabled}
+                onCheckedChange={(checked) => saveListLabels(checked === true)}
+                data-testid="list-labels-toggle"
+              />
+              <span>{$t('ui.settings.density.labels')}</span>
+            </label>
           </Card.Content>
         </Card.Root>
+
+        <!-- Under the message list of a desktop: a phone has no room for it. -->
+        {#if !isTauriMobile}
+          <Card.Root>
+            <Card.Header>
+              <Card.Title>{$t('ui.settings.listCounts.title')}</Card.Title>
+            </Card.Header>
+            <Card.Content class="space-y-3">
+              <div class="flex flex-wrap gap-x-5 gap-y-2" data-testid="list-counts-options">
+                {#each LIST_COUNTS as id (id)}
+                  <label class="flex items-center gap-2">
+                    <Checkbox
+                      checked={listCounts.includes(id)}
+                      onCheckedChange={(checked) => toggleListCount(id, checked === true)}
+                      aria-label={$t(`ui.settings.listCounts.${id}`)}
+                      data-testid={`list-count-${id}`}
+                    />
+                    <span>{$t(`ui.settings.listCounts.${id}`)}</span>
+                  </label>
+                {/each}
+              </div>
+              <p class="text-sm text-muted-foreground">
+                {$t('ui.settings.listCounts.help')}
+              </p>
+            </Card.Content>
+          </Card.Root>
+        {/if}
 
         <!-- A desktop look: the phone apps have their own layout. -->
         {#if !isTauriMobile}

@@ -64,6 +64,18 @@ describe('index.html fatal overlay', () => {
   expect(marker).toBeGreaterThan(-1);
   expect(end).toBeGreaterThan(start);
 
+  it('a size observer notice while starting neither covers the app nor is logged', () => {
+    const window = boot();
+    const logged = [];
+    window.console.error = (...args) => logged.push(args);
+    fireError(window, {
+      message: 'ResizeObserver loop completed with undelivered notifications.',
+      filename: 'https://mail.forwardemail.net/mailbox',
+    });
+    expect(overlay(window)).toBeNull();
+    expect(logged).toEqual([]);
+  });
+
   it('shows the overlay for a real boot-time error with its details', () => {
     const window = boot();
     fireError(window, {

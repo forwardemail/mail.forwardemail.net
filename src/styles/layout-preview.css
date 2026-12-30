@@ -652,7 +652,7 @@ html[data-layout-preview] .fe-account-badge {
   box-sizing: border-box;
   background: var(--fe-danger-deep);
   color: #fff;
-  font-size: 11px;
+  font-size: calc(11px * var(--fe-text-scale, 1));
   font-weight: 600;
   line-height: 14px;
   text-align: center;

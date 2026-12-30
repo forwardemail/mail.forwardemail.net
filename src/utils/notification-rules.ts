@@ -23,6 +23,12 @@ export interface NotificationRules {
   /** Accounts whose new mail does not alert, lower case. */
   mutedAccounts: string[];
   quietHours: QuietHours;
+  /**
+   * Whether new mail shows as a banner inside the app while it is on screen.
+   * Off keeps the notifications the system shows while the app is not.
+   * Only stored when off.
+   */
+  banners?: false;
 }
 
 const KEY = 'notification_rules';
@@ -51,6 +57,7 @@ const clean = (value: unknown): NotificationRules => {
       from: typeof quiet.from === 'string' && TIME.test(quiet.from) ? quiet.from : '22:00',
       to: typeof quiet.to === 'string' && TIME.test(quiet.to) ? quiet.to : '07:00',
     },
+    ...(raw.banners === false ? { banners: false as const } : {}),
   };
 };
 
@@ -86,6 +93,19 @@ export function inQuietHours(quiet: QuietHours, at: Date = new Date()): boolean 
   if (from === to) return false;
   const now = at.getHours() * 60 + at.getMinutes();
   return from < to ? now >= from && now < to : now >= from || now < to;
+}
+
+/**
+ * Mute or unmute one account (Settings, Notifications, and the account's own
+ * menu at the left of the mailbox).
+ */
+export function setAccountMuted(account: string, muted: boolean): NotificationRules {
+  const who = String(account || '')
+    .trim()
+    .toLowerCase();
+  const rules = loadNotificationRules();
+  const others = rules.mutedAccounts.filter((a) => a !== who);
+  return saveNotificationRules({ ...rules, mutedAccounts: muted ? [...others, who] : others });
 }
 
 /** Whether new mail for `account` may alert right now. */

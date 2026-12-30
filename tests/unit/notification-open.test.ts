@@ -250,4 +250,48 @@ describe('notification-open', () => {
     expect(window.location.hash).toBe('#INBOX');
     await vi.waitFor(() => expect(navigated).toEqual(['/mailbox#INBOX/m3']));
   });
+
+  it('opens a target in a new tab, which reads it as a tab the app opened', async () => {
+    const opened: unknown[][] = [];
+    const windowOpen = vi.spyOn(window, 'open').mockImplementation((...args) => {
+      opened.push(args);
+      return window;
+    });
+    try {
+      expect(
+        open.openTargetInNewTab({
+          account: 'alice@example.com',
+          folder: 'Work/Projects',
+          messageId: 'm4',
+          subject: 'not for the address bar',
+        }),
+      ).toBe(true);
+      expect(open.openTargetInNewTab({})).toBe(false);
+      expect(opened).toHaveLength(1);
+      // In a new tab, and with no "noopener": it starts with this tab's session.
+      expect(opened[0].slice(1)).toEqual(['_blank']);
+      const url = new URL(String(opened[0][0]));
+      expect(url.origin + url.pathname).toBe(`${window.location.origin}/mailbox`);
+      expect(JSON.parse(url.searchParams.get('fe_notify') || '')).toEqual({
+        account: 'alice@example.com',
+        folder: 'Work/Projects',
+        messageId: 'm4',
+      });
+
+      // The new tab: the page that opened it is the app itself.
+      const referrer = vi
+        .spyOn(document, 'referrer', 'get')
+        .mockReturnValue(`${window.location.origin}/mailbox#INBOX`);
+      try {
+        history.replaceState(null, '', `${url.pathname}${url.search}`);
+        expect(open.consumeNotificationTargetFromUrl()).toBe(true);
+        expect(window.location.search).toBe('');
+        await vi.waitFor(() => expect(navigated).toEqual(['/mailbox#Work%2FProjects/m4']));
+      } finally {
+        referrer.mockRestore();
+      }
+    } finally {
+      windowOpen.mockRestore();
+    }
+  });
 });

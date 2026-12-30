@@ -14,6 +14,7 @@
     "starred": "Đã gắn sao"
   },
   "actions": {
+    "openInNewTab": "Mở trong thẻ mới",
     "compose": "Soạn thư",
     "reply": "Trả lời",
     "replyAll": "Trả lời tất cả",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} yêu cầu mật khẩu ứng dụng ở đây, không phải mật khẩu tài khoản của bạn.",
       "needsImap": "Hãy kiểm tra xem IMAP đã được bật trong cài đặt {provider} của bạn chưa. Khi bật xác minh hai bước, {provider} yêu cầu mật khẩu ứng dụng ở đây.",
       "needsBridge": "Hãy dùng mật khẩu mà Proton Mail Bridge hiển thị, không phải mật khẩu Proton của bạn.",
-      "needsOAuth": "{provider} không chấp nhận mật khẩu từ ứng dụng thư. Việc đăng nhập được thực hiện qua trang riêng của nhà cung cấp."
+      "needsOAuth": "{provider} không chấp nhận mật khẩu từ ứng dụng thư. Việc đăng nhập được thực hiện qua trang riêng của nhà cung cấp.",
+      "linkApp": "Tạo mật khẩu ứng dụng",
+      "linkImap": "Cách bật IMAP",
+      "linkBridge": "Nơi tìm mật khẩu Bridge",
+      "linkOAuth": "Vì sao mật khẩu không được chấp nhận"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "Khi bật xem trước bố cục, chế độ ba khung hiển thị ba nút đầu và giữ phần còn lại trong menu \"…\" của thư.",
         "quickActions": "Thao tác nhanh"
       },
+      "listCounts": {
+        "title": "Số lượng thư",
+        "unread": "Chưa đọc",
+        "read": "Đã đọc",
+        "total": "Tổng",
+        "shown": "Đang hiển thị",
+        "selected": "Đã chọn",
+        "help": "Hiển thị bên dưới danh sách thư, như thanh trạng thái của Thunderbird. Đang hiển thị đếm số thư còn lại trong danh sách sau khi tìm kiếm hoặc lọc, và Đã chọn đếm các thư được đánh dấu.",
+        "updated": "Đã cập nhật số lượng thư",
+        "saveFailed": "Không lưu được số lượng thư"
+      },
+      "sync": {
+        "title": "Đồng bộ cài đặt",
+        "description": "Cài đặt của bạn theo bạn đến mọi thiết bị mà bạn đăng nhập.",
+        "all": "Tất cả thiết bị của tôi",
+        "device": "Chỉ thiết bị này",
+        "pending": "Chưa được lưu vào tài khoản của bạn. Sẽ gửi lại khi kết nối được với máy chủ.",
+        "unavailable": "Máy chủ của tài khoản này không lưu cài đặt, nên chúng ở lại trên thiết bị này.",
+        "help": "Được lưu trong tài khoản: giao diện, ngôn ngữ, chữ ký, tên hiển thị và cách đọc, viết thư. Khóa PGP, mật khẩu, mẫu thư, bố cục và cỡ chữ ở lại trên từng thiết bị.",
+        "turnedOn": "Cài đặt được đồng bộ với tài khoản của bạn",
+        "turnedOff": "Cài đặt ở lại trên thiết bị này",
+        "saveFailed": "Không lưu được cài đặt đồng bộ",
+        "applied": "Đã áp dụng cài đặt từ tài khoản của bạn"
+      },
+      "textSize": {
+        "title": "Cỡ chữ",
+        "app": "Ứng dụng",
+        "appHelp": "Trình đơn, danh sách, nút và trình soạn thư trên thiết bị này.",
+        "messages": "Thư",
+        "messagesHelp": "Thư đang đọc, gồm cả hình ảnh. Trong ứng dụng máy tính, Ctrl (hoặc ⌘) với + hoặc - cũng thay đổi cỡ này.",
+        "updated": "Đã cập nhật cỡ chữ",
+        "saveFailed": "Không lưu được cỡ chữ"
+      },
       "density": {
+        "labels": "Hiển thị nhãn trong danh sách thư",
+        "labelsUpdated": "Đã cập nhật danh sách thư",
+        "labelsSaveFailed": "Không lưu được cài đặt danh sách thư",
         "title": "Mật độ",
         "compact": "Gọn (Khuyến nghị)",
         "comfortable": "Thoải mái",
@@ -1734,7 +1775,10 @@
         "to": "đến",
         "quietEnd": "Kết thúc giờ yên tĩnh",
         "quietNote": "Trong giờ yên tĩnh, thư mới đến sẽ không có thông báo khi ứng dụng đang mở. Khi ứng dụng đóng, trình duyệt hiển thị cảnh báo không có âm thanh, còn điện thoại và Mac vẫn cảnh báo như bình thường.",
-        "notifyFor": "Thông báo cho"
+        "notifyFor": "Thông báo cho",
+        "banners": "Hiển thị thư mới trong biểu ngữ bên trong ứng dụng khi ứng dụng đang mở",
+        "mute": "Tắt thông báo",
+        "unmute": "Bật lại thông báo"
       },
       "backgroundMail": {
         "periodicLabel": "Kiểm tra theo chu kỳ",

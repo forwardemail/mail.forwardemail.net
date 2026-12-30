@@ -32,7 +32,12 @@
   import { mailText } from '../backends/mail-text';
   import { i18n, t } from '../utils/i18n';
   import LanguagePicker from './components/LanguagePicker.svelte';
-  import { authFailureHint, providerForAddress } from '../backends/providers';
+  import {
+    authFailureHint,
+    helpLinkText,
+    providerForAddress,
+    providerForHost,
+  } from '../backends/providers';
   import { onDestroy, tick, untrack } from 'svelte';
   import {
     APP_DOWNLOAD_URL,
@@ -127,9 +132,14 @@
   let routeBusy = $state(false);
   let emailInput = $state<HTMLInputElement | null>(null);
 
-  // A provider known from the address alone to refuse the normal password,
-  // for a word after a refused sign-in (providers.ts). Nothing is looked up.
-  const provider = $derived(customServer ? providerForAddress((email || '').trim()) : null);
+  // A provider known to refuse the normal password, from the address alone
+  // or (a company address hosted there) from its mail server, for a word on
+  // what it wants instead and a link to its page for that, under the
+  // password field and after a refused sign-in (providers.ts).
+  const provider = $derived(
+    customServer ? (providerForAddress((email || '').trim()) ?? providerForHost(imapHost)) : null,
+  );
+  const providerHint = $derived(provider ? authFailureHint(provider) : '');
 
   // Sign-in through a provider's own page (Gmail, Microsoft 365). Offered
   // under the same rule as a custom server, and only for the providers this
@@ -846,7 +856,7 @@
         if (customServer) {
           const kind = (error as { kind?: string })?.kind;
           submitError = imapSignInErrorText(error);
-          if (kind === 'auth' && provider) submitError += ` ${authFailureHint(provider)}`;
+          if (kind === 'auth' && provider) submitError += ` ${providerHint}`;
           const fingerprint = (error as { fingerprint?: string })?.fingerprint;
           certProblem =
             kind === 'cert' && fingerprint
@@ -1156,6 +1166,21 @@
               </p>
               {#if lookupHint}
                 <p class="text-xs text-foreground" data-testid="imap-lookup-hint">{lookupHint}</p>
+              {/if}
+              {#if provider}
+                <!-- (what it wants is said once: not again under a hint from
+                     the lookup, or under an error that ends with it) -->
+                <p class="text-xs text-foreground" data-testid="provider-password-help">
+                  {#if !lookupHint && !submitError.includes(providerHint)}{providerHint}{/if}
+                  <a
+                    class="text-fg-link underline underline-offset-4"
+                    href={provider.help}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {helpLinkText(provider)}
+                  </a>
+                </p>
               {/if}
             </div>
             {#if serverFields}

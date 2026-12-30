@@ -16,7 +16,7 @@
   let { session }: Props = $props();
 
   const chip =
-    'inline-flex h-8 items-center border border-border bg-background px-3 text-[13px] font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
+    'inline-flex h-8 items-center border border-border bg-background px-3 text-[length:calc(13px*var(--fe-text-scale,1))] font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
 </script>
 
 <div class="flex flex-col gap-1.5 px-4 pb-2" data-testid="compose-ai-reply-chips">

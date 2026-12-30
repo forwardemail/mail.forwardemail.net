@@ -14,6 +14,7 @@
     "starred": "Starred"
   },
   "actions": {
+    "openInNewTab": "Open in new tab",
     "compose": "Compose",
     "reply": "Reply",
     "replyAll": "Reply All",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} needs an app password here, not your account password.",
       "needsImap": "Check that IMAP is turned on in your {provider} settings. With two-step sign-in on, {provider} needs an app password here.",
       "needsBridge": "Use the password Proton Mail Bridge shows, not your Proton password.",
-      "needsOAuth": "{provider} does not accept passwords from mail apps. It signs in through its own page."
+      "needsOAuth": "{provider} does not accept passwords from mail apps. It signs in through its own page.",
+      "linkApp": "Create an app password",
+      "linkImap": "How to turn on IMAP",
+      "linkBridge": "Where to find the Bridge password",
+      "linkOAuth": "Why passwords are not accepted"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "With the layout preview on, the three-pane view shows the first three and keeps the rest in the message's \"…\" menu.",
         "quickActions": "Quick actions"
       },
+      "listCounts": {
+        "title": "Message counts",
+        "unread": "Unread",
+        "read": "Read",
+        "total": "Total",
+        "shown": "Shown",
+        "selected": "Selected",
+        "help": "Shown under the message list, as in Thunderbird's status bar. Shown counts what a search or a filter leaves in the list, and Selected the ticked messages.",
+        "updated": "Message counts updated",
+        "saveFailed": "Failed to save message counts"
+      },
+      "sync": {
+        "title": "Sync settings",
+        "description": "Your settings follow you to every device you sign in on.",
+        "all": "All my devices",
+        "device": "This device only",
+        "pending": "Not saved to your account yet. It is sent again when the server can be reached.",
+        "unavailable": "This account's server keeps no settings, so they stay on this device.",
+        "help": "Kept in your account: theme, language, signature, display name, and how mail is read and written. PGP keys, passwords, templates, layout and text size stay on each device.",
+        "turnedOn": "Settings are synced with your account",
+        "turnedOff": "Settings stay on this device",
+        "saveFailed": "Failed to save the sync setting",
+        "applied": "Settings from your account were applied"
+      },
+      "textSize": {
+        "title": "Text size",
+        "app": "App",
+        "appHelp": "Menus, lists, buttons and the message editor, on this device.",
+        "messages": "Messages",
+        "messagesHelp": "The message being read, pictures included. In the desktop app, Ctrl (or ⌘) with + or - changes it too.",
+        "updated": "Text size updated",
+        "saveFailed": "Failed to save the text size"
+      },
       "density": {
+        "labels": "Show labels in the message list",
+        "labelsUpdated": "Message list updated",
+        "labelsSaveFailed": "Failed to save the message list setting",
         "title": "Density",
         "compact": "Compact (Recommended)",
         "comfortable": "Comfortable",
@@ -1734,7 +1775,10 @@
         "to": "to",
         "quietEnd": "Quiet hours end",
         "quietNote": "During quiet hours new mail arrives without a notification while the app is open. With it closed, your browser shows the alert without sound, and phones and Macs still alert as usual.",
-        "notifyFor": "Notify for"
+        "notifyFor": "Notify for",
+        "banners": "Show new mail in a banner inside the app while it is open",
+        "mute": "Mute notifications",
+        "unmute": "Unmute notifications"
       },
       "backgroundMail": {
         "periodicLabel": "Check on a timer",

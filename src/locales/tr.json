@@ -14,6 +14,7 @@
     "starred": "Yıldızlı"
   },
   "actions": {
+    "openInNewTab": "Yeni sekmede aç",
     "compose": "Oluştur",
     "reply": "Yanıtla",
     "replyAll": "Tümünü Yanıtla",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} burada hesap parolanızı değil, bir uygulama parolası ister.",
       "needsImap": "{provider} ayarlarınızda IMAP'in açık olduğunu kontrol edin. İki adımlı doğrulama açıkken {provider} burada bir uygulama parolası ister.",
       "needsBridge": "Proton parolanızı değil, Proton Mail Bridge'in gösterdiği parolayı kullanın.",
-      "needsOAuth": "{provider}, posta uygulamalarından gelen parolaları kabul etmez. Oturum kendi sayfası üzerinden açılır."
+      "needsOAuth": "{provider}, posta uygulamalarından gelen parolaları kabul etmez. Oturum kendi sayfası üzerinden açılır.",
+      "linkApp": "Uygulama şifresi oluştur",
+      "linkImap": "IMAP nasıl açılır",
+      "linkBridge": "Bridge şifresi nerede bulunur",
+      "linkOAuth": "Şifreler neden kabul edilmiyor"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "Düzen önizlemesi açıkken üç bölmeli görünüm ilk üçünü gösterir, geri kalanını iletinin \"…\" menüsünde tutar.",
         "quickActions": "Hızlı eylemler"
       },
+      "listCounts": {
+        "title": "İleti sayıları",
+        "unread": "Okunmamış",
+        "read": "Okunmuş",
+        "total": "Toplam",
+        "shown": "Gösterilen",
+        "selected": "Seçili",
+        "help": "Thunderbird'ün durum çubuğundaki gibi ileti listesinin altında gösterilir. Gösterilen, bir aramanın veya filtrenin listede bıraktıklarını; Seçili ise işaretlenen iletileri sayar.",
+        "updated": "İleti sayıları güncellendi",
+        "saveFailed": "İleti sayıları kaydedilemedi"
+      },
+      "sync": {
+        "title": "Ayarları eşitle",
+        "description": "Ayarlarınız, oturum açtığınız her cihazda sizinle gelir.",
+        "all": "Tüm cihazlarım",
+        "device": "Yalnızca bu cihaz",
+        "pending": "Henüz hesabınıza kaydedilmedi. Sunucuya ulaşılabildiğinde yeniden gönderilir.",
+        "unavailable": "Bu hesabın sunucusu ayar saklamaz, bu yüzden ayarlar bu cihazda kalır.",
+        "help": "Hesabınızda saklanır: tema, dil, imza, görünen ad ve e-postanın nasıl okunup yazıldığı. PGP anahtarları, parolalar, şablonlar, düzen ve metin boyutu her cihazda kalır.",
+        "turnedOn": "Ayarlar hesabınızla eşitleniyor",
+        "turnedOff": "Ayarlar bu cihazda kalıyor",
+        "saveFailed": "Eşitleme ayarı kaydedilemedi",
+        "applied": "Hesabınızdaki ayarlar uygulandı"
+      },
+      "textSize": {
+        "title": "Metin boyutu",
+        "app": "Uygulama",
+        "appHelp": "Bu cihazdaki menüler, listeler, düğmeler ve ileti düzenleyicisi.",
+        "messages": "İletiler",
+        "messagesHelp": "Okunan ileti, resimleriyle birlikte. Masaüstü uygulamasında Ctrl (veya ⌘) ile + veya - de değiştirir.",
+        "updated": "Metin boyutu güncellendi",
+        "saveFailed": "Metin boyutu kaydedilemedi"
+      },
       "density": {
+        "labels": "İleti listesinde etiketleri göster",
+        "labelsUpdated": "İleti listesi güncellendi",
+        "labelsSaveFailed": "İleti listesi ayarı kaydedilemedi",
         "title": "Yoğunluk",
         "compact": "Kompakt (Önerilen)",
         "comfortable": "Rahat",
@@ -1734,7 +1775,10 @@
         "to": "–",
         "quietEnd": "Sessiz saatlerin bitişi",
         "quietNote": "Sessiz saatlerde uygulama açıkken yeni posta bildirimsiz gelir. Uygulama kapalıyken tarayıcınız uyarıyı sessiz gösterir; telefonlar ve Mac'ler her zamanki gibi uyarır.",
-        "notifyFor": "Bildirim alınacaklar"
+        "notifyFor": "Bildirim alınacaklar",
+        "banners": "Uygulama açıkken yeni postayı uygulama içinde bir başlıkta göster",
+        "mute": "Bildirimleri sessize al",
+        "unmute": "Bildirimlerin sesini aç"
       },
       "backgroundMail": {
         "periodicLabel": "Zamanlayıcıyla denetle",

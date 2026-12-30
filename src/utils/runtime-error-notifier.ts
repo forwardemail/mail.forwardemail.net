@@ -52,6 +52,18 @@ export function isChunkLoadMessage(message: unknown): boolean {
   );
 }
 
+/**
+ * The browser's notice that a size observer could not report every change in
+ * one frame. It is raised as an error on the window, with no error object,
+ * and what it says did not fit is reported in the next frame: nothing failed.
+ * Components of a library, and browser extensions, raise it too.
+ */
+export function isResizeObserverNotice(message: unknown): boolean {
+  return /^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/i.test(
+    String(message ?? ''),
+  );
+}
+
 /** WebDriverIO errors bubble into the page only during e2e runs. */
 export function isTestHarnessNoise(message: unknown): boolean {
   const msg = String(message ?? '');
@@ -122,6 +134,7 @@ export function installRuntimeErrorNotifier(
     const message =
       (e.error as { message?: unknown } | undefined)?.message ?? e.message ?? 'unknown error';
     if (isChunkLoadMessage(message) || isTestHarnessNoise(message)) return;
+    if (isResizeObserverNotice(message)) return;
     if (isLockedDatabaseError(e.error ?? message)) return;
     notify();
   };

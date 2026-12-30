@@ -196,3 +196,90 @@ test('an account that is unticked stays quiet until it is ticked again', async (
   deliver(server, socket, 112, 'Once it may alert again');
   await expect.poll(() => shown(page)).toEqual(['Alice Sender']);
 });
+
+test('with banners turned off, new mail shows no toast in the app and still notifies behind it', async ({
+  page,
+}) => {
+  await openNotificationSettings(page);
+  const banners = page.getByTestId('notify-banners');
+  await expect(banners).toHaveAttribute('aria-checked', 'true');
+
+  // On, as it comes: mail that arrives with the app in front is a toast
+  await openInbox(page);
+  deliver(server, socket, 121, 'With banners on');
+  await expect(page.getByTestId('toast-message').filter({ hasText: 'Alice Sender' })).toBeVisible({
+    timeout: 15_000,
+  });
+
+  await openNotificationSettings(page);
+  await banners.click();
+  await expect(banners).toHaveAttribute('aria-checked', 'false');
+  expect((await rulesIn(page)).banners).toBe(false);
+
+  await openInbox(page);
+  deliver(server, socket, 122, 'With banners off');
+  await expect(row(page, 'With banners off')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('toast-message').filter({ hasText: 'Alice Sender' })).toHaveCount(
+    0,
+  );
+
+  // Behind another window it is the system's notification, as before
+  await focus(page, false);
+  deliver(server, socket, 123, 'Behind another window');
+  await expect.poll(() => shown(page)).toEqual(['Alice Sender']);
+});
+
+test('an account is muted and unmuted from its own menu', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'The accounts at the left are in the desktop look');
+  await openInbox(page);
+  const avatar = page.locator(`.fe-account-avatar[data-account="${ACCOUNT}"]`);
+  const mute = page.getByTestId('account-rail-mute');
+  await avatar.click({ button: 'right' });
+  await expect(mute).toHaveText('Mute notifications');
+  await mute.click();
+  await expect(mute).toHaveText('Unmute notifications');
+  expect((await rulesIn(page)).mutedAccounts).toEqual([ACCOUNT]);
+  await page.keyboard.press('Escape');
+
+  await focus(page, false);
+  deliver(server, socket, 131, 'While it is muted');
+  await expect(row(page, 'While it is muted')).toBeVisible({ timeout: 15_000 });
+  expect(await shown(page)).toEqual([]);
+
+  await avatar.click({ button: 'right' });
+  await mute.click();
+  await expect(mute).toHaveText('Mute notifications');
+  expect((await rulesIn(page)).mutedAccounts).toEqual([]);
+  await page.keyboard.press('Escape');
+  deliver(server, socket, 132, 'Once it is unmuted');
+  await expect.poll(() => shown(page)).toEqual(['Alice Sender']);
+});
+
+for (const [name, width] of [
+  ['a very wide window', 2400],
+  ['a phone', 360],
+]) {
+  test(`a toast with a long subject stays readable and on screen in ${name}`, async ({ page }) => {
+    await openInbox(page);
+    const subject = `Code Bug: Error - An internal server error has occurred, please try again later. ${'(6b320a4eaf802f030fb9bacc) '.repeat(4)}`;
+    deliver(server, socket, 141, subject);
+    const toast = page.getByTestId('toast').filter({ hasText: 'Alice Sender' });
+    await expect(toast).toBeVisible({ timeout: 15_000 });
+    // (the window takes that width with the toast up, as a window being
+    // resized or a phone being turned does)
+    await page.setViewportSize({ width, height: 720 });
+    const box = await toast.boundingBox();
+    // No wider than a column of text, and inside the window with a margin
+    expect(box.width).toBeLessThanOrEqual(Math.min(448, width - 32) + 1);
+    expect(box.x).toBeGreaterThanOrEqual(15);
+    expect(box.x + box.width).toBeLessThanOrEqual(width - 15);
+    // Wrapped, not one line cut off, and its buttons are all in it
+    expect(box.height).toBeGreaterThan(60);
+    for (const button of await toast.getByRole('button').all()) {
+      const inner = await button.boundingBox();
+      expect(inner.x).toBeGreaterThanOrEqual(box.x);
+      expect(inner.x + inner.width).toBeLessThanOrEqual(box.x + box.width + 1);
+    }
+    await expect(toast.getByRole('button', { name: 'View' })).toBeVisible();
+  });
+}

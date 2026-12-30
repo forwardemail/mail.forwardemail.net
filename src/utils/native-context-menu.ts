@@ -22,6 +22,8 @@ function htmlMenusOnly(): boolean {
 }
 
 interface ContextMenuActions {
+  /** Left out for a draft, which opens in the composer. */
+  onOpenInNewTab?: () => void;
   onToggleRead: () => void;
   onReply: () => void;
   onForward: () => void;
@@ -75,6 +77,16 @@ export async function showNativeContextMenu(options: ContextMenuOptions): Promis
       (Array.isArray(message.flags) && message.flags.includes('\\Flagged'));
 
     const items = [];
+
+    if (actions.onOpenInNewTab) {
+      items.push(
+        await MenuItem.new({
+          text: i18n.t('actions.openInNewTab'),
+          action: actions.onOpenInNewTab,
+        }),
+      );
+      items.push(await PredefinedMenuItem.new({ item: 'Separator' }));
+    }
 
     // Reply / Forward
     items.push(await MenuItem.new({ text: i18n.t('actions.reply'), action: actions.onReply }));

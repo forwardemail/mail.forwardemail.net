@@ -473,7 +473,7 @@ body.light-mode .fe-reader {
   [data-density='power'] .fe-table-header {
     gap: var(--fe-space-2);
     padding-inline: var(--fe-space-2);
-    font-size: 11px;
+    font-size: calc(11px * var(--fe-text-scale, 1));
   }
 
   [data-density='power'] .fe-table-header > :first-child,
@@ -488,7 +488,7 @@ body.light-mode .fe-reader {
   }
 
   [data-density='power'] .fe-row-table {
-    font-size: 12px;
+    font-size: calc(12px * var(--fe-text-scale, 1));
   }
 }
 
@@ -502,17 +502,17 @@ body.light-mode .fe-reader {
   [data-density='power'] [data-conversation-row] {
     gap: var(--fe-space-2);
     padding-inline: var(--fe-space-2);
-    font-size: 12px;
+    font-size: calc(12px * var(--fe-text-scale, 1));
     line-height: 16px;
   }
 
   [data-density='power'] .fe-row-classic {
-    font-size: 12px;
+    font-size: calc(12px * var(--fe-text-scale, 1));
   }
 
   [data-density='power'] [data-conversation-row] .text-\[11px\],
   [data-density='power'] [data-conversation-row] .text-xs {
-    font-size: 11px;
+    font-size: calc(11px * var(--fe-text-scale, 1));
     line-height: 16px;
   }
 
@@ -562,12 +562,12 @@ body.light-mode .fe-reader {
     min-height: 22px;
     padding-block: 2px;
     padding-inline: var(--fe-space-2);
-    font-size: 12px;
+    font-size: calc(12px * var(--fe-text-scale, 1));
     line-height: 16px;
   }
 
   [data-density='power'] [data-testid='folder-list'] > li > button .text-sm {
-    font-size: 12px;
+    font-size: calc(12px * var(--fe-text-scale, 1));
     line-height: 16px;
   }
 
@@ -583,7 +583,7 @@ body.light-mode .fe-reader {
     > span:last-child:not(:first-child) {
     padding-block: 0;
     padding-inline: 6px;
-    font-size: 11px;
+    font-size: calc(11px * var(--fe-text-scale, 1));
     line-height: 16px;
   }
 }
@@ -623,7 +623,7 @@ body.light-mode .fe-reader {
   padding: 0 4px;
   border-radius: 4px;
   color: #fff;
-  font-size: 10px;
+  font-size: calc(10px * var(--fe-text-scale, 1));
   font-weight: 600;
   letter-spacing: 0.02em;
   line-height: 1;

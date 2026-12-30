@@ -239,14 +239,15 @@ const findMessageFolder = (id: string): string | null => {
 };
 
 // Sliding-window cap for the live in-memory message list. Infinite scroll
-// appends a page on every scroll-to-bottom (shouldAppend, below), so without a
-// bound both the `messages` array and the rendered DOM rows grow for the entire
-// life of a folder session — a real footprint creep on long-lived desktop
-// sessions. 1000 rows (~50 default pages of 20) is far past any normal scroll
-// while still bounding pathological sessions. Only the append path is capped;
-// page-1 replace-loads (folder reselect, refresh, filter change) restore the
-// full newest head.
-const MAX_LIVE_MESSAGES = 1000;
+// appends a page as the end comes near (shouldAppend, below), so without a
+// bound the `messages` array grows for the entire life of a folder session.
+// The rows past the cap are dropped from the head, and scrolling back up then
+// ends where they were, so the cap is far past a large mailbox: the list
+// draws only the rows around the ones on screen (rowWindow in
+// Mailbox.svelte), and a row in memory costs little. Only the append path is
+// capped; page-1 replace-loads (folder reselect, refresh, filter change)
+// restore the full newest head.
+const MAX_LIVE_MESSAGES = 10_000;
 
 // Realtime changes (see removeRemoteMessages): how long a removal stays
 // noted against stale writes, and the shape of a server mailbox id.
@@ -2011,8 +2012,10 @@ const createMailboxStore = () => {
       loading.set(true);
     }
 
+    // (the first rows of a folder sooner; a page that scrolling adds is below
+    //  the screen, and a preview of it was a second request for each page)
     const previewLimit = Math.min(20, limit);
-    if (!hasVisibleList && limit > previewLimit) {
+    if (!hasVisibleList && !shouldAppend && limit > previewLimit) {
       fetchAddressSafePage({ ...requestParams, limit: previewLimit }, 'preview_start')
         .then(({ source, res }) => {
           if (inFlightMessageListRequest?.key !== requestKey) return;
@@ -2438,24 +2441,26 @@ const createMailboxStore = () => {
 
       if (source !== 'worker' && !isDemoMode()) {
         // Update local search index with retry logic (fallback path).
-        // Skipped in demo mode: indexing ephemeral demo messages is pointless,
-        // and awaiting the search worker can stall on Linux/WebKitGTK, which
-        // would strand loadMessages here before its finally (loading never
-        // clears, dedup deferred never resolves) even though the store and the
-        // visible message list are already updated above.
-        try {
-          await searchStore.actions.indexMessages(merged);
-        } catch (err) {
-          warn('[mailboxStore] Search index update failed, retrying...', err);
-          // Retry once after delay
-          setTimeout(async () => {
-            try {
-              await searchStore.actions.indexMessages(merged);
-            } catch (retryErr) {
-              console.error('[mailboxStore] Search index retry failed:', retryErr);
-            }
-          }, 1000);
-        }
+        // Skipped in demo mode: indexing ephemeral demo messages is pointless.
+        // Not waited for: the list is on screen already, and a search worker
+        // that stalls or has crashed (seen on Linux/WebKitGTK, and wherever
+        // the workers cannot start) never answers, which left the list marked
+        // as loading for good: no later page was asked for, so scrolling
+        // stopped at the rows it had.
+        const index = () => searchStore.actions.indexMessages(merged);
+        Promise.resolve()
+          .then(index)
+          .catch((err) => {
+            warn('[mailboxStore] Search index update failed, retrying...', err);
+            // Retry once after delay
+            setTimeout(() => {
+              Promise.resolve()
+                .then(index)
+                .catch((retryErr) => {
+                  console.error('[mailboxStore] Search index retry failed:', retryErr);
+                });
+            }, 1000);
+          });
       }
       if (!isStaleRequest) {
         loading.set(false);
@@ -2484,6 +2489,10 @@ const createMailboxStore = () => {
       }
       error.set(err?.message || i18n.t('errors.loadMessages'));
       loading.set(false);
+      // A page that scrolling asked for and that failed is the next one to
+      // ask for again. The page number stayed on it, so the next request was
+      // for the page after it, and the list had a gap of a page for good.
+      if (shouldAppend && !headRefresh && get(page) === viewPage) page.set(viewPage - 1);
       // Resolve (not reject) the dedup promise to avoid unhandled rejections
       // from concurrent callers — the error is already set in the store.
       resolveInflight(undefined);

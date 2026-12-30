@@ -12,6 +12,8 @@ import {
   normalizeLayoutMode,
   resolveLocalKey,
   resolveOverrideKey,
+  getSyncedPreferences,
+  MAX_SYNCED_PREFERENCE_LENGTH,
   parseLocalValue,
   serializeLocalValue,
   normalizeRemoteValue,
@@ -37,8 +39,15 @@ import {
   buildAccountUpdatePayload,
   parseOverrideValue,
   buildRemoteSettingChange,
+  mergePreferences,
 } from './settings-helpers';
-import type { RemoteSettings, SettingsChanges, AccountResponse } from './settings-helpers';
+import type {
+  RemoteSettings,
+  SettingsChanges,
+  AccountResponse,
+  Preferences,
+  PreferenceChanges,
+} from './settings-helpers';
 // Re-export the public setting types that moved into settings-helpers so
 // existing importers keep working.
 export type { RemoteSettings } from './settings-helpers';
@@ -174,6 +183,7 @@ export const settingsLabels: Writable<Label[]> = writable([]);
 export const localSettingsVersion: Writable<number> = writable(0);
 const bumpLocalSettingsVersion = (): void => {
   localSettingsVersion.update((n) => n + 1);
+  schedulePreferencesSave();
 };
 const getRememberPassphraseLocal = (): boolean => Local.get('remember_passphrase_local') === 'true';
 
@@ -389,6 +399,9 @@ export const effectiveTheme: Readable<unknown> = derived(
   [remoteSettings, localSettingsVersion],
   ([$remote]) => getEffectiveSettingValue('theme', { remote: $remote }),
 );
+export const effectiveTextSize: Readable<number> = derived(localSettingsVersion, () =>
+  Number(getEffectiveSettingValue('text_size')),
+);
 export const effectiveLayoutMode: Readable<unknown> = derived(
   [remoteSettings, localSettingsVersion],
   ([$remote]) => getEffectiveSettingValue('layout_mode', { remote: $remote }),
@@ -470,6 +483,7 @@ export const LocalSettings = {
     if (next.enabled !== undefined) {
       Local.set(`signature_enabled_${currentAcct}`, next.enabled ? 'true' : 'false');
     }
+    schedulePreferencesSave();
   },
 
   // Device-specific remember passphrase
@@ -522,6 +536,7 @@ export const setProfileName = (value: string | null, account?: string): void => 
   const next = value == null ? '' : String(value);
   Local.set(profileNameKey(account), next);
   profileName.set(next);
+  schedulePreferencesSave();
 };
 
 export const loadProfileImage = (account?: string): void => {
@@ -637,7 +652,144 @@ const mergeWithDefaults = (response: RemoteSettings): RemoteSettings => ({
   mail: { ...DEFAULT_REMOTE_SETTINGS.mail, ...response.mail },
   labels: response.labels || DEFAULT_REMOTE_SETTINGS.labels,
   aliases: { ...DEFAULT_REMOTE_SETTINGS.aliases, ...response.aliases },
+  ...(response.preferences ? { preferences: response.preferences } : {}),
 });
+
+/* ------------------------------------------- settings kept in the account */
+
+// The settings of this device (theme, signature, how mail is read and
+// written: see getSyncedPreferences) are also kept in the account, so that
+// every device signed in to it has them. Settings > Sync turns that off for
+// one device, which then keeps its own.
+//
+// `preferences` of the cached settings of an account is what the account
+// held when this device last compared with it. mergePreferences tells from
+// it which side changed.
+
+/** Whether the settings were last saved to the account: false while a save is owed. */
+export const preferencesSaved: Writable<boolean> = writable(true);
+
+export const isSettingsSyncOn = (): boolean => getEffectiveSettingValue('settings_sync') === true;
+
+const preferenceStates = (account: string) =>
+  getSyncedPreferences(account).flatMap(({ id, localKey, clean }) => {
+    const raw = Local.get(localKey);
+    // Too long for the account to keep: this one stays on the device
+    if (typeof raw === 'string' && raw.length > MAX_SYNCED_PREFERENCE_LENGTH) return [];
+    return [{ id, localKey, clean, local: clean(raw) }];
+  });
+
+const withPreferenceChanges = (base: Preferences, changes: PreferenceChanges): Preferences => {
+  const next = { ...base };
+  for (const [id, value] of Object.entries(changes)) {
+    if (value === null) delete next[id];
+    else next[id] = value;
+  }
+  return next;
+};
+
+async function savePreferences(
+  account: string,
+  changes: PreferenceChanges,
+  base: Preferences,
+): Promise<Preferences> {
+  if (!Object.keys(changes).length) return base;
+  const authHeader = account === 'default' ? '' : getAuthHeaderForAccount(account);
+  try {
+    const response = await Remote.request(
+      'AccountUpdate',
+      buildAccountUpdatePayload({ preferences: changes }),
+      authHeader ? { method: 'PUT', authHeader } : { method: 'PUT' },
+    );
+    // Only what the answer shows the account now holds counts as saved. A
+    // server that keeps no preferences (an older one) answers without them:
+    // taken as saved, its next answer would read as "removed elsewhere" and
+    // clear the settings of this device.
+    const held = extractSettingsFromAccount(response as AccountResponse).preferences;
+    if (!held) return base;
+    const kept: PreferenceChanges = {};
+    for (const [id, value] of Object.entries(changes)) {
+      if ((held[id] ?? null) === value) kept[id] = value;
+    }
+    preferencesSaved.set(Object.keys(kept).length === Object.keys(changes).length);
+    return Object.keys(kept).length ? withPreferenceChanges(base, kept) : base;
+  } catch (err) {
+    // Kept on this device, and owed to the account: the next comparison
+    // finds the same difference and saves it then.
+    if (!isDemoBlockedError(err)) {
+      warn('[settingsStore] Failed to save preferences:', err);
+      preferencesSaved.set(false);
+    }
+    return base;
+  }
+}
+
+/**
+ * Compare this device with what the account now holds (`remote`): take what
+ * changed there, save what changed here. Returns what the account holds
+ * afterwards, to compare with the next time.
+ */
+async function reconcilePreferences(
+  account: string,
+  remote: Preferences | undefined,
+  base: Preferences | undefined,
+): Promise<Preferences | undefined> {
+  // (a server that keeps none says nothing about them: nothing to compare)
+  if (!remote || !isSettingsSyncOn()) return base;
+  const states = preferenceStates(account);
+  const { apply, push } = mergePreferences(states, remote, base);
+  const applied = Object.entries(apply);
+  if (applied.length) {
+    for (const [id, value] of applied) {
+      const { localKey } = states.find((state) => state.id === id)!;
+      if (value === null) Local.remove(localKey);
+      else Local.set(localKey, value);
+    }
+    if ('language' in apply) void i18n.init();
+    if ('profile_name' in apply && isStillActive(account)) loadProfileName(account);
+    localSettingsVersion.update((n) => n + 1);
+    // (a device that had no settings of its own just has them now)
+    if (states.some((state) => state.local !== null)) {
+      dispatchLabelToast(i18n.t('ui.settings.sync.applied'), 'success');
+    }
+  }
+  return savePreferences(account, push, remote);
+}
+
+// A change of a setting on this device is saved to the account a moment
+// later, with any others made meanwhile.
+let preferencesSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let preferencesSaving: Promise<void> = Promise.resolve();
+const PREFERENCES_SAVE_DELAY = 800;
+
+function schedulePreferencesSave(): void {
+  if (preferencesSaveTimer) clearTimeout(preferencesSaveTimer);
+  preferencesSaveTimer = setTimeout(() => {
+    preferencesSaveTimer = null;
+    const account = activeSettingsAccount();
+    preferencesSaving = preferencesSaving.then(() => saveChangedPreferences(account));
+  }, PREFERENCES_SAVE_DELAY);
+}
+
+async function saveChangedPreferences(account: string): Promise<void> {
+  try {
+    if (!isSettingsSyncOn() || !capabilitiesFor(account).settingsSync) return;
+    const cached = await loadCachedSettings(account);
+    // Not compared with the account yet: the first read of its settings does
+    // that, and what the account holds comes first then.
+    const base = cached?.preferences;
+    if (!cached || !base) return;
+    const { push } = mergePreferences(preferenceStates(account), base, base);
+    const next = await savePreferences(account, push, base);
+    if (next === base) return;
+    await cacheSettings(account, { ...cached, preferences: next });
+    if (isStillActive(account)) {
+      remoteSettings.update((current) => ({ ...current, preferences: next }));
+    }
+  } catch (err) {
+    warn('[settingsStore] Failed to save preferences:', err);
+  }
+}
 
 /**
  * Apply API response to settings store
@@ -707,6 +859,13 @@ export async function fetchSettings(): Promise<RemoteSettings> {
       if (isStillActive(account)) settingsSynced.set(true);
       return get(remoteSettings);
     }
+    const preferences = await reconcilePreferences(
+      account,
+      settingsData.preferences,
+      cached?.preferences,
+    );
+    if (preferences) merged.preferences = preferences;
+    else delete merged.preferences;
     await cacheSettings(account, merged);
     if (Array.isArray(merged.labels)) {
       await cacheLabels(account, merged.labels);

@@ -14,6 +14,7 @@
     "starred": "Met ster"
   },
   "actions": {
+    "openInNewTab": "Openen in nieuw tabblad",
     "compose": "Opstellen",
     "reply": "Beantwoorden",
     "replyAll": "Allen beantwoorden",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} vraagt hier een app-wachtwoord, niet het wachtwoord van je account.",
       "needsImap": "Controleer of IMAP is ingeschakeld in je {provider}-instellingen. Als tweestapsverificatie aanstaat, vraagt {provider} hier een app-wachtwoord.",
       "needsBridge": "Gebruik het wachtwoord dat Proton Mail Bridge toont, niet je Proton-wachtwoord.",
-      "needsOAuth": "{provider} accepteert geen wachtwoorden van mailapps. Aanmelden gaat via de eigen pagina."
+      "needsOAuth": "{provider} accepteert geen wachtwoorden van mailapps. Aanmelden gaat via de eigen pagina.",
+      "linkApp": "Een app-wachtwoord maken",
+      "linkImap": "Zo zet je IMAP aan",
+      "linkBridge": "Waar je het Bridge-wachtwoord vindt",
+      "linkOAuth": "Waarom wachtwoorden niet worden geaccepteerd"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "Met het indelingsvoorbeeld aan toont de weergave met drie vensters de eerste drie en blijft de rest in het \"…\"-menu van het bericht.",
         "quickActions": "Snelle acties"
       },
+      "listCounts": {
+        "title": "Berichtentellers",
+        "unread": "Ongelezen",
+        "read": "Gelezen",
+        "total": "Totaal",
+        "shown": "Getoond",
+        "selected": "Geselecteerd",
+        "help": "Staan onder de berichtenlijst, zoals in de statusbalk van Thunderbird. Getoond telt wat een zoekopdracht of filter in de lijst laat staan, Geselecteerd de aangevinkte berichten.",
+        "updated": "Berichtentellers bijgewerkt",
+        "saveFailed": "Berichtentellers konden niet worden opgeslagen"
+      },
+      "sync": {
+        "title": "Instellingen synchroniseren",
+        "description": "Je instellingen volgen je naar elk apparaat waarop je inlogt.",
+        "all": "Al mijn apparaten",
+        "device": "Alleen dit apparaat",
+        "pending": "Nog niet opgeslagen in je account. Het wordt opnieuw verzonden zodra de server bereikbaar is.",
+        "unavailable": "De server van dit account bewaart geen instellingen, dus ze blijven op dit apparaat.",
+        "help": "Bewaard in je account: thema, taal, handtekening, weergavenaam en hoe mail wordt gelezen en geschreven. PGP-sleutels, wachtwoorden, sjablonen, indeling en tekstgrootte blijven op elk apparaat.",
+        "turnedOn": "Instellingen worden gesynchroniseerd met je account",
+        "turnedOff": "Instellingen blijven op dit apparaat",
+        "saveFailed": "Synchronisatie-instelling kon niet worden opgeslagen",
+        "applied": "Instellingen van je account zijn toegepast"
+      },
+      "textSize": {
+        "title": "Tekstgrootte",
+        "app": "App",
+        "appHelp": "Menu’s, lijsten, knoppen en de berichteditor op dit apparaat.",
+        "messages": "Berichten",
+        "messagesHelp": "Het bericht dat wordt gelezen, inclusief afbeeldingen. In de desktop-app wijzigt Ctrl (of ⌘) met + of - dit ook.",
+        "updated": "Tekstgrootte bijgewerkt",
+        "saveFailed": "Tekstgrootte kon niet worden opgeslagen"
+      },
       "density": {
+        "labels": "Labels tonen in de berichtenlijst",
+        "labelsUpdated": "Berichtenlijst bijgewerkt",
+        "labelsSaveFailed": "Instelling van de berichtenlijst kon niet worden opgeslagen",
         "title": "Dichtheid",
         "compact": "Compact (aanbevolen)",
         "comfortable": "Ruim",
@@ -1734,7 +1775,10 @@
         "to": "tot",
         "quietEnd": "Einde van stille uren",
         "quietNote": "Tijdens stille uren komt nieuwe e-mail zonder melding binnen terwijl de app open is. Als de app gesloten is, toont je browser de melding zonder geluid, en telefoons en Macs waarschuwen nog steeds zoals gewoonlijk.",
-        "notifyFor": "Melden voor"
+        "notifyFor": "Melden voor",
+        "banners": "Nieuwe mail in een banner in de app tonen terwijl die open is",
+        "mute": "Meldingen dempen",
+        "unmute": "Meldingen niet meer dempen"
       },
       "backgroundMail": {
         "periodicLabel": "Met een timer controleren",

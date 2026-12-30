@@ -127,6 +127,10 @@
     save({ ...rules, mutedAccounts: on ? muted : [...muted, account] });
   };
 
+  const setBanners = (on: boolean) => {
+    save({ ...rules, banners: on ? undefined : false });
+  };
+
   const description = $derived.by(() => {
     switch (permission) {
       case 'granted':
@@ -208,6 +212,15 @@
     <p class="text-sm text-muted-foreground" data-testid="quiet-hours-note">
       {$t('ui.cards.newMail.quietNote')}
     </p>
+
+    <label class="flex items-center gap-3">
+      <Checkbox
+        checked={rules.banners !== false}
+        onCheckedChange={(value) => setBanners(value === true)}
+        data-testid="notify-banners"
+      />
+      <span>{$t('ui.cards.newMail.banners')}</span>
+    </label>
 
     {#if accounts.length > 1}
       <div class="space-y-2">

@@ -14,6 +14,7 @@
     "starred": "Stjernemarkeret"
   },
   "actions": {
+    "openInNewTab": "Åbn i ny fane",
     "compose": "Skriv",
     "reply": "Svar",
     "replyAll": "Svar alle",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} kræver en appadgangskode her, ikke adgangskoden til din konto.",
       "needsImap": "Kontrollér, at IMAP er slået til i dine {provider}-indstillinger. Når totrinsbekræftelse er slået til, kræver {provider} en appadgangskode her.",
       "needsBridge": "Brug den adgangskode, som Proton Mail Bridge viser, ikke din Proton-adgangskode.",
-      "needsOAuth": "{provider} accepterer ikke adgangskoder fra mailapps. Der logges ind via udbyderens egen side."
+      "needsOAuth": "{provider} accepterer ikke adgangskoder fra mailapps. Der logges ind via udbyderens egen side.",
+      "linkApp": "Opret en appadgangskode",
+      "linkImap": "Sådan slår du IMAP til",
+      "linkBridge": "Her finder du Bridge-adgangskoden",
+      "linkOAuth": "Derfor accepteres adgangskoder ikke"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "Når layoutforhåndsvisning er slået til, viser visningen med tre ruder de første tre og beholder resten i meddelelsens \"…\"-menu.",
         "quickActions": "Hurtige handlinger"
       },
+      "listCounts": {
+        "title": "Antal meddelelser",
+        "unread": "Ulæste",
+        "read": "Læste",
+        "total": "I alt",
+        "shown": "Vist",
+        "selected": "Valgt",
+        "help": "Vises under meddelelseslisten som i Thunderbirds statuslinje. Vist tæller det, en søgning eller et filter efterlader på listen, og Valgt de afkrydsede meddelelser.",
+        "updated": "Antal meddelelser opdateret",
+        "saveFailed": "Antal meddelelser kunne ikke gemmes"
+      },
+      "sync": {
+        "title": "Synkroniser indstillinger",
+        "description": "Dine indstillinger følger dig til alle enheder, du logger ind på.",
+        "all": "Alle mine enheder",
+        "device": "Kun denne enhed",
+        "pending": "Endnu ikke gemt på din konto. Det sendes igen, når serveren kan nås.",
+        "unavailable": "Denne kontos server gemmer ingen indstillinger, så de bliver på denne enhed.",
+        "help": "Gemmes på din konto: tema, sprog, signatur, visningsnavn og hvordan post læses og skrives. PGP-nøgler, adgangskoder, skabeloner, layout og tekststørrelse bliver på hver enhed.",
+        "turnedOn": "Indstillinger synkroniseres med din konto",
+        "turnedOff": "Indstillinger bliver på denne enhed",
+        "saveFailed": "Synkroniseringsindstillingen kunne ikke gemmes",
+        "applied": "Indstillinger fra din konto blev anvendt"
+      },
+      "textSize": {
+        "title": "Tekststørrelse",
+        "app": "App",
+        "appHelp": "Menuer, lister, knapper og meddelelseseditoren på denne enhed.",
+        "messages": "Meddelelser",
+        "messagesHelp": "Den meddelelse, der læses, inklusive billeder. I skrivebordsappen ændrer Ctrl (eller ⌘) med + eller - den også.",
+        "updated": "Tekststørrelse opdateret",
+        "saveFailed": "Tekststørrelsen kunne ikke gemmes"
+      },
       "density": {
+        "labels": "Vis etiketter i meddelelseslisten",
+        "labelsUpdated": "Meddelelseslisten er opdateret",
+        "labelsSaveFailed": "Indstillingen for meddelelseslisten kunne ikke gemmes",
         "title": "Tæthed",
         "compact": "Kompakt (anbefales)",
         "comfortable": "Behagelig",
@@ -1734,7 +1775,10 @@
         "to": "til",
         "quietEnd": "Stille timer slutter",
         "quietNote": "I stille timer kommer ny post uden notifikation, mens appen er åben. Når den er lukket, viser din browser notifikationen uden lyd, og telefoner og Mac'er giver stadig besked som normalt.",
-        "notifyFor": "Giv besked om"
+        "notifyFor": "Giv besked om",
+        "banners": "Vis ny post i et banner i appen, mens den er åben",
+        "mute": "Slå notifikationer fra",
+        "unmute": "Slå notifikationer til"
       },
       "backgroundMail": {
         "periodicLabel": "Tjek med en timer",

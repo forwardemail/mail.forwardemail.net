@@ -862,7 +862,7 @@
     border-top-right-radius: 6px;
     background: var(--surface-raised);
     color: var(--text-primary);
-    font-size: 12px;
+    font-size: calc(12px * var(--fe-text-scale, 1));
     line-height: 1.5;
     font-family: ui-monospace, Menlo, Consolas, monospace;
     white-space: nowrap;

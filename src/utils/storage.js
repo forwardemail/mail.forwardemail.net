@@ -177,7 +177,13 @@ const ACCOUNT_LOCAL_KEY_PREFIXES = [
   'ai_chat_',
 ];
 
-/** Kept when the last account signs out. */
+/**
+ * Kept when the last account signs out: the interface language, having seen
+ * the first-run setup, and the settings chosen for the app on this device
+ * (how it looks and behaves), which the settings registry adds. Signing out
+ * cleared those too, so every choice in Settings was back at its default at
+ * the next sign in.
+ */
 const DEVICE_KEYS = new Set(['language', 'first_run']);
 
 const clearAccountLocalData = (email) => {
@@ -484,6 +490,10 @@ export const Local = {
       console.error('localStorage.removeItem failed:', error);
       return false;
     }
+  },
+
+  keepOnSignOut(keys) {
+    for (const key of keys) DEVICE_KEYS.add(key);
   },
 
   clear() {

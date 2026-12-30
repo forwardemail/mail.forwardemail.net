@@ -1269,6 +1269,8 @@ async function _handleNewMessageInner(
     // OS already showed this notification via push (FCM/APNs) — skip all visuals.
   } else if (appVisible) {
     // Foreground: in-app toast only — no OS notification interruption.
+    // (and no toast either where banners are turned off in Settings)
+    if (loadNotificationRules().banners === false) return;
     // Mail for another signed-in account says which account it is for, since
     // the list on screen will not show it.
     const wording = newMailWording(displayName, safeSubject, '');

@@ -14,6 +14,7 @@
     "starred": "Oznaczone gwiazdką"
   },
   "actions": {
+    "openInNewTab": "Otwórz w nowej karcie",
     "compose": "Utwórz",
     "reply": "Odpowiedz",
     "replyAll": "Odpowiedz wszystkim",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} wymaga tutaj hasła aplikacji, a nie hasła do konta.",
       "needsImap": "Sprawdź, czy w ustawieniach {provider} jest włączony protokół IMAP. Przy włączonej weryfikacji dwuetapowej {provider} wymaga tutaj hasła aplikacji.",
       "needsBridge": "Użyj hasła wyświetlanego przez Proton Mail Bridge, a nie hasła do Proton.",
-      "needsOAuth": "{provider} nie przyjmuje haseł z aplikacji pocztowych. Logowanie odbywa się na jego własnej stronie."
+      "needsOAuth": "{provider} nie przyjmuje haseł z aplikacji pocztowych. Logowanie odbywa się na jego własnej stronie.",
+      "linkApp": "Utwórz hasło aplikacji",
+      "linkImap": "Jak włączyć IMAP",
+      "linkBridge": "Gdzie znaleźć hasło Bridge",
+      "linkOAuth": "Dlaczego hasła nie są przyjmowane"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "Gdy podgląd układu jest włączony, widok trzech paneli pokazuje pierwsze trzy, a resztę zachowuje w menu „…” wiadomości.",
         "quickActions": "Szybkie akcje"
       },
+      "listCounts": {
+        "title": "Liczniki wiadomości",
+        "unread": "Nieprzeczytane",
+        "read": "Przeczytane",
+        "total": "Razem",
+        "shown": "Wyświetlane",
+        "selected": "Zaznaczone",
+        "help": "Widoczne pod listą wiadomości, jak na pasku stanu Thunderbirda. Wyświetlane liczy to, co wyszukiwanie lub filtr zostawia na liście, a Zaznaczone zaznaczone wiadomości.",
+        "updated": "Zaktualizowano liczniki wiadomości",
+        "saveFailed": "Nie udało się zapisać liczników wiadomości"
+      },
+      "sync": {
+        "title": "Synchronizuj ustawienia",
+        "description": "Twoje ustawienia towarzyszą Ci na każdym urządzeniu, na którym się logujesz.",
+        "all": "Wszystkie moje urządzenia",
+        "device": "Tylko to urządzenie",
+        "pending": "Jeszcze nie zapisano na koncie. Zostanie wysłane ponownie, gdy serwer będzie dostępny.",
+        "unavailable": "Serwer tego konta nie przechowuje ustawień, więc pozostają na tym urządzeniu.",
+        "help": "Przechowywane na koncie: motyw, język, podpis, nazwa wyświetlana oraz sposób czytania i pisania poczty. Klucze PGP, hasła, szablony, układ i rozmiar tekstu pozostają na każdym urządzeniu.",
+        "turnedOn": "Ustawienia są synchronizowane z kontem",
+        "turnedOff": "Ustawienia pozostają na tym urządzeniu",
+        "saveFailed": "Nie udało się zapisać ustawienia synchronizacji",
+        "applied": "Zastosowano ustawienia z Twojego konta"
+      },
+      "textSize": {
+        "title": "Rozmiar tekstu",
+        "app": "Aplikacja",
+        "appHelp": "Menu, listy, przyciski i edytor wiadomości na tym urządzeniu.",
+        "messages": "Wiadomości",
+        "messagesHelp": "Czytana wiadomość wraz z obrazami. W aplikacji komputerowej zmienia go też Ctrl (lub ⌘) z + lub -.",
+        "updated": "Zaktualizowano rozmiar tekstu",
+        "saveFailed": "Nie udało się zapisać rozmiaru tekstu"
+      },
       "density": {
+        "labels": "Pokazuj etykiety na liście wiadomości",
+        "labelsUpdated": "Zaktualizowano listę wiadomości",
+        "labelsSaveFailed": "Nie udało się zapisać ustawienia listy wiadomości",
         "title": "Gęstość",
         "compact": "Kompaktowa (zalecane)",
         "comfortable": "Wygodna",
@@ -1734,7 +1775,10 @@
         "to": "do",
         "quietEnd": "Koniec godzin ciszy",
         "quietNote": "W godzinach ciszy nowa poczta przychodzi bez powiadomienia, gdy aplikacja jest otwarta. Gdy jest zamknięta, przeglądarka wyświetla alert bez dźwięku, a telefony i komputery Mac nadal powiadamiają jak zwykle.",
-        "notifyFor": "Powiadamiaj o"
+        "notifyFor": "Powiadamiaj o",
+        "banners": "Pokazuj nową pocztę na banerze w aplikacji, gdy jest otwarta",
+        "mute": "Wycisz powiadomienia",
+        "unmute": "Wyłącz wyciszenie powiadomień"
       },
       "backgroundMail": {
         "periodicLabel": "Sprawdzaj według czasu",

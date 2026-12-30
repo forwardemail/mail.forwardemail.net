@@ -37,6 +37,28 @@ const EPSILON = 0.01;
 let applied = 1;
 let probe: HTMLSpanElement | null = null;
 
+// The size chosen in Settings > Appearance > Text size, on every platform.
+// It multiplies the one of the operating system, which is 1 where there is
+// none to follow.
+let system = 1;
+let chosen = 1;
+
+const publish = (): number => {
+  const scale = system * chosen;
+  if (Math.abs(scale - applied) < EPSILON) return applied;
+  applied = scale;
+  if (typeof document !== 'undefined') {
+    document.documentElement.style.setProperty('--fe-text-scale', String(scale));
+  }
+  return applied;
+};
+
+/** Set the text size chosen in Settings (1 is the usual size). */
+export function setChosenTextScale(scale: number): number {
+  chosen = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  return publish();
+}
+
 /**
  * Measure the OS body text size, in px, or null when the platform does not
  * report one (every non-iOS target, or a webview that resolved the shorthand
@@ -76,12 +98,8 @@ export function refreshOsTextScale(): number {
   const measured = measureSystemBodyPx();
   if (measured === null) return applied;
 
-  const scale = clamp(measured / IOS_DEFAULT_BODY_PX);
-  if (Math.abs(scale - applied) < EPSILON) return applied;
-
-  applied = scale;
-  document.documentElement.style.setProperty('--fe-text-scale', String(scale));
-  return applied;
+  system = clamp(measured / IOS_DEFAULT_BODY_PX);
+  return publish();
 }
 
 /**

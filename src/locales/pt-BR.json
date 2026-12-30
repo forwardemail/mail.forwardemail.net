@@ -14,6 +14,7 @@
     "starred": "Com estrela"
   },
   "actions": {
+    "openInNewTab": "Abrir em uma nova aba",
     "compose": "Escrever",
     "reply": "Responder",
     "replyAll": "Responder a todos",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} precisa de uma senha de app aqui, não da senha da sua conta.",
       "needsImap": "Verifique se o IMAP está ativado nas configurações do {provider}. Com a verificação em duas etapas ativada, o {provider} precisa de uma senha de app aqui.",
       "needsBridge": "Use a senha que o Proton Mail Bridge mostra, não a sua senha do Proton.",
-      "needsOAuth": "O {provider} não aceita senhas de apps de e-mail. A entrada é feita pela página dele."
+      "needsOAuth": "O {provider} não aceita senhas de apps de e-mail. A entrada é feita pela página dele.",
+      "linkApp": "Criar uma senha de app",
+      "linkImap": "Como ativar o IMAP",
+      "linkBridge": "Onde encontrar a senha do Bridge",
+      "linkOAuth": "Por que senhas não são aceitas"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "Com a prévia do layout ativada, a visualização em três painéis mostra as três primeiras e mantém as demais no menu \"…\" da mensagem.",
         "quickActions": "Ações rápidas"
       },
+      "listCounts": {
+        "title": "Contadores de mensagens",
+        "unread": "Não lidas",
+        "read": "Lidas",
+        "total": "Total",
+        "shown": "Exibidas",
+        "selected": "Selecionadas",
+        "help": "Aparecem abaixo da lista de mensagens, como na barra de status do Thunderbird. Exibidas conta o que uma busca ou um filtro deixa na lista, e Selecionadas as mensagens marcadas.",
+        "updated": "Contadores de mensagens atualizados",
+        "saveFailed": "Não foi possível salvar os contadores de mensagens"
+      },
+      "sync": {
+        "title": "Sincronizar configurações",
+        "description": "Suas configurações acompanham você em cada dispositivo em que você entra.",
+        "all": "Todos os meus dispositivos",
+        "device": "Somente este dispositivo",
+        "pending": "Ainda não foi salvo na sua conta. Será enviado novamente quando o servidor estiver acessível.",
+        "unavailable": "O servidor desta conta não guarda configurações, então elas ficam neste dispositivo.",
+        "help": "Guardado na sua conta: tema, idioma, assinatura, nome de exibição e como o e-mail é lido e escrito. Chaves PGP, senhas, modelos, layout e tamanho do texto ficam em cada dispositivo.",
+        "turnedOn": "As configurações são sincronizadas com a sua conta",
+        "turnedOff": "As configurações ficam neste dispositivo",
+        "saveFailed": "Não foi possível salvar a configuração de sincronização",
+        "applied": "As configurações da sua conta foram aplicadas"
+      },
+      "textSize": {
+        "title": "Tamanho do texto",
+        "app": "Aplicativo",
+        "appHelp": "Menus, listas, botões e o editor de mensagens, neste dispositivo.",
+        "messages": "Mensagens",
+        "messagesHelp": "A mensagem que está sendo lida, com as imagens. No aplicativo para computador, Ctrl (ou ⌘) com + ou - também muda.",
+        "updated": "Tamanho do texto atualizado",
+        "saveFailed": "Não foi possível salvar o tamanho do texto"
+      },
       "density": {
+        "labels": "Mostrar marcadores na lista de mensagens",
+        "labelsUpdated": "Lista de mensagens atualizada",
+        "labelsSaveFailed": "Não foi possível salvar a configuração da lista de mensagens",
         "title": "Densidade",
         "compact": "Compacta (recomendado)",
         "comfortable": "Confortável",
@@ -1734,7 +1775,10 @@
         "to": "até",
         "quietEnd": "Fim do horário de silêncio",
         "quietNote": "Durante o horário de silêncio, os novos e-mails chegam sem notificação enquanto o app está aberto. Com o app fechado, o navegador mostra o alerta sem som, e celulares e Macs continuam alertando normalmente.",
-        "notifyFor": "Notificar sobre"
+        "notifyFor": "Notificar sobre",
+        "banners": "Mostrar novos e-mails em um banner dentro do app enquanto ele estiver aberto",
+        "mute": "Silenciar notificações",
+        "unmute": "Reativar notificações"
       },
       "backgroundMail": {
         "periodicLabel": "Verificar em intervalos",

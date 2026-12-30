@@ -471,14 +471,31 @@ export function consumeNotificationTargetFromUrl(): boolean {
     if (!raw) return false;
     url.searchParams.delete('fe_notify');
     history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
-    // The service worker opens this window itself, so it has no referrer. A
-    // link followed from a page (which could switch the viewer's account) has
-    // one and is ignored.
-    if (typeof document !== 'undefined' && document.referrer) return false;
+    // The service worker opens this window itself, so it has no referrer, and
+    // a tab the app opened (openTargetInNewTab) has the app as its referrer. A
+    // link followed from another page (which could switch the viewer's
+    // account) has that page and is ignored.
+    const referrer = typeof document === 'undefined' ? '' : document.referrer;
+    if (referrer && new URL(referrer).origin !== url.origin) return false;
     return openNotificationTarget(JSON.parse(raw));
   } catch {
     return false;
   }
+}
+
+/**
+ * Open a message, a folder or an account in a new browser tab. The tab reads
+ * the target from its URL as a notification's window does. It is opened
+ * without "noopener", so it starts with a copy of this tab's session storage:
+ * unlocked, and with the accounts that are signed in for this tab only.
+ */
+export function openTargetInNewTab(input: unknown): boolean {
+  const target = normalizeNotificationTarget(input);
+  if (!target || typeof window === 'undefined') return false;
+  const { account, folder, messageId, appPath } = target;
+  const url = new URL('/mailbox', window.location.origin);
+  url.searchParams.set('fe_notify', JSON.stringify({ account, folder, messageId, appPath }));
+  return Boolean(window.open(url.href, '_blank'));
 }
 
 /** Test helper. */

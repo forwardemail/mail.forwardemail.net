@@ -418,7 +418,7 @@
   }
 
   .fe-search-section-title {
-    font-size: 12px;
+    font-size: calc(12px * var(--fe-text-scale, 1));
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.05em;
@@ -435,7 +435,7 @@
     border: none;
     background: transparent;
     color: var(--foreground);
-    font-size: 14px;
+    font-size: calc(14px * var(--fe-text-scale, 1));
     text-align: left;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
@@ -490,7 +490,7 @@
   .fe-search-result-from {
     flex: 1;
     min-width: 0;
-    font-size: 14px;
+    font-size: calc(14px * var(--fe-text-scale, 1));
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -498,7 +498,7 @@
 
   .fe-search-result-date {
     flex-shrink: 0;
-    font-size: 12px;
+    font-size: calc(12px * var(--fe-text-scale, 1));
     color: var(--muted-foreground);
   }
 
@@ -510,12 +510,12 @@
   }
 
   .fe-search-result-subject {
-    font-size: 14px;
+    font-size: calc(14px * var(--fe-text-scale, 1));
     color: var(--muted-foreground);
   }
 
   .fe-search-result-snippet {
-    font-size: 12px;
+    font-size: calc(12px * var(--fe-text-scale, 1));
     color: var(--muted-foreground);
   }
 
@@ -530,14 +530,14 @@
   }
 
   .fe-search-empty-title {
-    font-size: 15px;
+    font-size: calc(15px * var(--fe-text-scale, 1));
     font-weight: 600;
     color: var(--foreground);
   }
 
   .fe-search-empty-hint {
     margin-top: 4px;
-    font-size: 13px;
+    font-size: calc(13px * var(--fe-text-scale, 1));
     color: var(--muted-foreground);
   }
 
@@ -553,7 +553,7 @@
     border-radius: 16px;
     background: transparent;
     color: var(--foreground);
-    font-size: 13px;
+    font-size: calc(13px * var(--fe-text-scale, 1));
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
   }

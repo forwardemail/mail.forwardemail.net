@@ -17,6 +17,7 @@ import { serverLabel } from '../../backends/providers';
 import {
   getPortableSettingIds,
   getSettingDefinition,
+  PORTABLE_EXTRA_KEYS as EXTRA_KEYS,
   parseLocalValue,
   resolveLocalKey,
   serializeLocalValue,
@@ -38,22 +39,6 @@ import type {
  * also be folded into the generic `settings` map.
  */
 const DEDICATED_BUCKET_IDS = new Set(['pgp_keys', 'pgp_passphrases', 'saved_searches']);
-
-/**
- * Portable device-local values that predate the settings registry.
- *
- * `profile_image_{email}` is deliberately absent: it is stored as a data URL
- * and routinely runs to tens of kilobytes, which would turn a two-frame
- * pairing code into a sixty-frame one for an avatar.
- */
-const EXTRA_KEYS: { id: string; localKey: (account: string) => string }[] = [
-  { id: 'signature', localKey: (account) => `signature_${account}` },
-  { id: 'signature_html', localKey: (account) => `signature_html_${account}` },
-  { id: 'signature_enabled', localKey: (account) => `signature_enabled_${account}` },
-  // settingsStore lowercases the account for profile keys; match it exactly or
-  // the value lands under a key nothing reads.
-  { id: 'profile_name', localKey: (account) => `profile_name_${account.toLowerCase()}` },
-];
 
 /**
  * A pairing code is a series of pictures, and every kilobyte is another one to

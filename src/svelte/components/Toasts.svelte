@@ -55,7 +55,7 @@
     // a flat gradient, since background-image paints over background-color in
     // the same element.
     const base =
-      'flex items-center justify-between gap-3 border p-4 shadow-lg bg-popover bg-gradient-to-b';
+      'flex items-center justify-between gap-3 border p-3 shadow-lg bg-popover bg-gradient-to-b sm:p-4';
     switch (type) {
       case 'success':
         return `${base} from-state-success/10 to-state-success/10 border-state-success/30 text-state-success`;
@@ -70,20 +70,30 @@
 </script>
 
 <div
-  class="fe-bottom-overlay fe-toasts fixed bottom-4 right-4 flex max-w-[calc(100vw-2rem)] flex-col gap-2"
+  class="fe-bottom-overlay fe-toasts fixed bottom-4 right-4 flex w-max max-w-[min(28rem,calc(100vw-2rem))] flex-col items-end gap-2"
   style="z-index: 10010;"
   aria-live="polite"
   data-testid="toast-list"
 >
   {#each toastList as toast (toast.id)}
     <div
-      class={getToastClasses(toast.type)}
+      class={[getToastClasses(toast.type), 'max-w-full']}
       transition:fade={{ duration: 200 }}
       data-testid="toast"
       data-toast-type={toast.type || 'info'}
     >
-      <span class="text-sm" data-testid="toast-message">{toast.message}</span>
-      <div class="flex items-center gap-1">
+      <!-- A long message (a subject line) wraps inside a toast of a readable
+           width, up to four lines, and never pushes its buttons off: one line
+           the width of the window was unreadable on a wide screen, and wider
+           than the screen on a phone. The whole of it is in the title. -->
+      <span
+        class="line-clamp-4 min-w-0 text-sm [overflow-wrap:anywhere]"
+        title={toast.message}
+        data-testid="toast-message"
+      >
+        {toast.message}
+      </span>
+      <div class="flex shrink-0 items-center gap-1">
         {#if toast.action}
           <Button
             variant="ghost"

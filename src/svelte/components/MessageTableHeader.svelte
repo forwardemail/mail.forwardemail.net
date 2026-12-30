@@ -218,7 +218,7 @@
 </script>
 
 <div
-  class="fe-table-header flex items-stretch gap-3 px-3 border-b border-border bg-muted/30 text-[12px] text-muted-foreground select-none"
+  class="fe-table-header flex items-stretch gap-3 px-3 border-b border-border bg-muted/30 text-[length:calc(12px*var(--fe-text-scale,1))] text-muted-foreground select-none"
   role="row"
   data-testid="message-table-header"
   bind:this={headerEl}

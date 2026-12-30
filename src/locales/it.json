@@ -14,6 +14,7 @@
     "starred": "Speciali"
   },
   "actions": {
+    "openInNewTab": "Apri in una nuova scheda",
     "compose": "Scrivi",
     "reply": "Rispondi",
     "replyAll": "Rispondi a tutti",
@@ -324,7 +325,11 @@
       "needsApp": "{provider} richiede qui una password per le app, non la password del tuo account.",
       "needsImap": "Controlla che IMAP sia attivo nelle impostazioni di {provider}. Con la verifica in due passaggi attiva, {provider} richiede qui una password per le app.",
       "needsBridge": "Usa la password mostrata da Proton Mail Bridge, non la tua password Proton.",
-      "needsOAuth": "{provider} non accetta password dalle app di posta. L'accesso avviene tramite la sua pagina."
+      "needsOAuth": "{provider} non accetta password dalle app di posta. L'accesso avviene tramite la sua pagina.",
+      "linkApp": "Crea una password per le app",
+      "linkImap": "Come attivare IMAP",
+      "linkBridge": "Dove trovare la password di Bridge",
+      "linkOAuth": "Perché le password non sono accettate"
     },
     "servers": {
       "status": {
@@ -1261,7 +1266,43 @@
         "customizePreviewNote": "Con l'anteprima del layout attiva, la vista a tre pannelli mostra i primi tre e lascia gli altri nel menu «…» del messaggio.",
         "quickActions": "Azioni rapide"
       },
+      "listCounts": {
+        "title": "Contatori dei messaggi",
+        "unread": "Non letti",
+        "read": "Letti",
+        "total": "Totale",
+        "shown": "Mostrati",
+        "selected": "Selezionati",
+        "help": "Compaiono sotto l’elenco dei messaggi, come nella barra di stato di Thunderbird. Mostrati conta ciò che una ricerca o un filtro lascia nell’elenco, Selezionati i messaggi spuntati.",
+        "updated": "Contatori dei messaggi aggiornati",
+        "saveFailed": "Impossibile salvare i contatori dei messaggi"
+      },
+      "sync": {
+        "title": "Sincronizza impostazioni",
+        "description": "Le tue impostazioni ti seguono su ogni dispositivo a cui accedi.",
+        "all": "Tutti i miei dispositivi",
+        "device": "Solo questo dispositivo",
+        "pending": "Non ancora salvato nel tuo account. Verrà inviato di nuovo quando il server sarà raggiungibile.",
+        "unavailable": "Il server di questo account non conserva impostazioni, quindi restano su questo dispositivo.",
+        "help": "Conservato nel tuo account: tema, lingua, firma, nome visualizzato e come si legge e si scrive la posta. Chiavi PGP, password, modelli, layout e dimensione del testo restano su ogni dispositivo.",
+        "turnedOn": "Le impostazioni sono sincronizzate con il tuo account",
+        "turnedOff": "Le impostazioni restano su questo dispositivo",
+        "saveFailed": "Impossibile salvare l’impostazione di sincronizzazione",
+        "applied": "Sono state applicate le impostazioni del tuo account"
+      },
+      "textSize": {
+        "title": "Dimensione del testo",
+        "app": "App",
+        "appHelp": "Menu, elenchi, pulsanti e l’editor dei messaggi, su questo dispositivo.",
+        "messages": "Messaggi",
+        "messagesHelp": "Il messaggio in lettura, immagini comprese. Nell’app desktop anche Ctrl (o ⌘) con + o - la cambia.",
+        "updated": "Dimensione del testo aggiornata",
+        "saveFailed": "Impossibile salvare la dimensione del testo"
+      },
       "density": {
+        "labels": "Mostra le etichette nell’elenco dei messaggi",
+        "labelsUpdated": "Elenco dei messaggi aggiornato",
+        "labelsSaveFailed": "Impossibile salvare l’impostazione dell’elenco dei messaggi",
         "title": "Densità",
         "compact": "Compatta (consigliato)",
         "comfortable": "Comoda",
@@ -1734,7 +1775,10 @@
         "to": "alle",
         "quietEnd": "Fine delle ore di silenzio",
         "quietNote": "Durante le ore di silenzio la nuova posta arriva senza notifica mentre l'app è aperta. Con l'app chiusa, il browser mostra l'avviso senza suono, mentre telefoni e Mac avvisano come al solito.",
-        "notifyFor": "Notifica per"
+        "notifyFor": "Notifica per",
+        "banners": "Mostra la nuova posta in un banner nell’app mentre è aperta",
+        "mute": "Disattiva le notifiche",
+        "unmute": "Riattiva le notifiche"
       },
       "backgroundMail": {
         "periodicLabel": "Controlla con un timer",
