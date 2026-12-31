@@ -14,4 +14,12 @@ ignore = [
   # rkyv 0.7 is in Cargo.lock through an optional feature that is off: no
   # platform's build compiles it (cargo tree --target all -i rkyv).
   "RUSTSEC-2026-0235",
+  # zbus 4 and zvariant 4, which keyring 3 uses on Linux to reach the Secret
+  # Service: a program on the user's own session bus can end that connection
+  # or make it panic, so a key is not read or saved that time. It has to run
+  # as the user already. Fixed in zbus 5.19.2 only (the app's other uses of
+  # zbus are on it), and no keyring 3 uses zbus 5.
+  "RUSTSEC-2026-0724",
+  "RUSTSEC-2026-0740",
+  "RUSTSEC-2026-0741",
 ]

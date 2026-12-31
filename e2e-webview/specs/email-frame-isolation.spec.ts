@@ -94,7 +94,8 @@ describe('email frame isolation', () => {
           return `isolation=${f.getAttribute('data-frame-isolation')} ready=${f.getAttribute('data-frame-ready')} rebuilds=${f.getAttribute('data-frame-rebuilds')} token=${token} height=${Math.round(f.getBoundingClientRect().height)}`;
         });
         const log = (window as unknown as { __feFrameLog?: string[] }).__feFrameLog || [];
-        return `frames: ${shown.join(' | ') || 'none'}\nheard: ${log.join('\n  ') || 'nothing'}`;
+        // The engine and its version: a runner whose WebView2 was updated shows here
+        return `engine: ${navigator.userAgent}\nframes: ${shown.join(' | ') || 'none'}\nheard: ${log.join('\n  ') || 'nothing'}`;
       })
       .catch((error: Error) => `the page did not answer: ${error.message}`);
   }
@@ -175,11 +176,14 @@ describe('email frame isolation', () => {
         isolation: f.getAttribute('data-frame-isolation') || '',
         documentReachable,
         height: f.getBoundingClientRect().height,
+        engine: navigator.userAgent,
         rebuilds: Number(f.getAttribute('data-frame-rebuilds') || 0),
       };
     });
 
-    console.log(`[email-frame-isolation] this engine runs the email frame as: ${frame.isolation}`);
+    console.log(
+      `[email-frame-isolation] this engine runs the email frame as: ${frame.isolation} (${frame.engine})`,
+    );
     // The app builds a stalled frame again (EmailIframe, Windows). The test
     // passes then, as the user does see the email, but slowly: say so.
     if (frame.rebuilds > 0) {
