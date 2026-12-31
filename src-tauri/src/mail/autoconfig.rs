@@ -41,11 +41,11 @@ use std::time::Duration;
 use quick_xml::events::Event;
 use quick_xml::Reader;
 use serde::Serialize;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 
 use super::error::MailError;
 use super::net;
-use super::oauth::read_answer;
+use super::oauth::{read_answer, read_http};
 
 const DIRECTORY_HOST: &str = "autoconfig.thunderbird.net";
 const STEP_TIMEOUT: Duration = Duration::from_secs(6);
@@ -624,11 +624,9 @@ async fn get<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     );
     stream.write_all(request.as_bytes()).await?;
     stream.flush().await?;
-    let mut raw = Vec::new();
-    (&mut stream)
-        .take(MAX_FILE as u64)
-        .read_to_end(&mut raw)
-        .await?;
+    // (until the answer is whole: a server that closes without the TLS
+    // closing message is not an error, see read_http)
+    let raw = read_http(&mut stream, MAX_FILE).await?;
     let (status, body) = read_answer(&raw)?;
     if status != 200 {
         return Ok(None);
@@ -923,6 +921,7 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::sync::Mutex;
+    use tokio::io::AsyncReadExt;
 
     // A field's text arrives in pieces around each `&…;` reference; all of
     // it is the value, not only the piece before the first reference.

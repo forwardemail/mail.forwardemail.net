@@ -465,6 +465,59 @@ pub(super) fn read_answer(raw: &[u8]) -> Result<(u16, Vec<u8>), MailError> {
     }
 }
 
+/// Whether `raw` holds the whole of an HTTP answer: all of the bytes its
+/// Content-Length names, or the last chunk. None when it cannot be told yet
+/// (the head is not all there) or at all (a body that ends when the
+/// connection does).
+fn answer_is_whole(raw: &[u8]) -> Option<bool> {
+    let split = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let head = String::from_utf8_lossy(&raw[..split]).to_ascii_lowercase();
+    let body = &raw[split + 4..];
+    let field = |name: &str| {
+        head.lines()
+            .find_map(|line| line.strip_prefix(name).map(str::trim))
+    };
+    if field("transfer-encoding:").is_some_and(|value| value.contains("chunked")) {
+        return Some(read_answer(raw).is_ok());
+    }
+    let length = field("content-length:")?.parse::<usize>().ok()?;
+    Some(body.len() >= length)
+}
+
+/// Reads one HTTP answer, up to `limit` bytes.
+///
+/// It stops when the answer is whole, not when the server closes the
+/// connection: Google's servers close it without the TLS closing message
+/// (close_notify), which rustls reports as an error (UnexpectedEof) after
+/// the last byte. Read to the end of the connection, a complete answer from
+/// Google was thrown away for that error, and the sign-in failed with "The
+/// server could not be reached" after the browser said it had worked. Such
+/// a close is still an error when it cuts short an answer that says how long
+/// it is.
+pub(super) async fn read_http<S: AsyncRead + Unpin>(
+    stream: &mut S,
+    limit: usize,
+) -> Result<Vec<u8>, MailError> {
+    let mut raw = Vec::new();
+    let mut buffer = [0u8; 8192];
+    while raw.len() < limit && answer_is_whole(&raw) != Some(true) {
+        let room = buffer.len().min(limit - raw.len());
+        match stream.read(&mut buffer[..room]).await {
+            Ok(0) => break,
+            Ok(read) => raw.extend_from_slice(&buffer[..read]),
+            Err(err)
+                if err.kind() == std::io::ErrorKind::UnexpectedEof
+                    && !raw.is_empty()
+                    && answer_is_whole(&raw) != Some(false) =>
+            {
+                break
+            }
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Ok(raw)
+}
+
 async fn post<S: AsyncRead + AsyncWrite + Unpin>(
     mut stream: S,
     host: &str,
@@ -477,13 +530,9 @@ async fn post<S: AsyncRead + AsyncWrite + Unpin>(
     );
     stream.write_all(request.as_bytes()).await?;
     stream.flush().await?;
-    let mut raw = Vec::new();
-    // A server that never closes the connection is cut off by the timeout
-    // around this, and one that sends too much by the limit.
-    (&mut stream)
-        .take(MAX_ANSWER as u64)
-        .read_to_end(&mut raw)
-        .await?;
+    // A server that never answers is cut off by the timeout around this,
+    // and one that sends too much by the limit.
+    let raw = read_http(&mut stream, MAX_ANSWER).await?;
     read_answer(&raw)
 }
 
@@ -720,6 +769,118 @@ mod tests {
                 .unwrap_err()
                 .kind,
             "server"
+        );
+    }
+
+    /// A connection that gives `answer` and then ends the way rustls ends
+    /// one whose server closed it without close_notify, as Google's do.
+    struct ClosedWithoutNotice {
+        answer: std::io::Cursor<Vec<u8>>,
+    }
+
+    impl ClosedWithoutNotice {
+        fn after(answer: &[u8]) -> Self {
+            Self {
+                answer: std::io::Cursor::new(answer.to_vec()),
+            }
+        }
+    }
+
+    impl AsyncRead for ClosedWithoutNotice {
+        fn poll_read(
+            mut self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            let read = std::io::Read::read(&mut self.answer, buf.initialize_unfilled())?;
+            if read == 0 {
+                return std::task::Poll::Ready(Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "peer closed connection without sending TLS close_notify",
+                )));
+            }
+            buf.advance(read);
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    impl AsyncWrite for ClosedWithoutNotice {
+        fn poll_write(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+            buf: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
+            std::task::Poll::Ready(Ok(buf.len()))
+        }
+        fn poll_flush(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn tokens_are_read_from_a_server_that_closes_without_the_tls_closing_message() {
+        let tokens = br#"{"access_token":"at","refresh_token":"rt","expires_in":3599}"#;
+        // As Google answers: the length of the body, and no close_notify
+        let mut whole = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            tokens.len()
+        )
+        .into_bytes();
+        whole.extend_from_slice(tokens);
+        let (status, body) = post(ClosedWithoutNotice::after(&whole), "host", "/token", "a=b")
+            .await
+            .unwrap();
+        let read = tokens_from(status, &body).unwrap();
+        assert_eq!(read.access_token, "at");
+        assert_eq!(read.refresh_token.as_deref(), Some("rt"));
+
+        // In chunks
+        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n14\r\n{\"access_token\":\"at\"\r\n1\r\n}\r\n0\r\n\r\n";
+        let (status, body) = post(ClosedWithoutNotice::after(chunked), "host", "/token", "a=b")
+            .await
+            .unwrap();
+        assert_eq!(tokens_from(status, &body).unwrap().access_token, "at");
+
+        // A body that ends with the connection, as HTTP/1.0 sends it
+        let to_the_end = b"HTTP/1.1 200 OK\r\n\r\n{\"access_token\":\"at\"}";
+        let (status, body) = post(
+            ClosedWithoutNotice::after(to_the_end),
+            "host",
+            "/token",
+            "a=b",
+        )
+        .await
+        .unwrap();
+        assert_eq!(tokens_from(status, &body).unwrap().access_token, "at");
+    }
+
+    #[tokio::test]
+    async fn an_answer_cut_short_by_such_a_close_is_still_an_error() {
+        let cut = &b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{\"access_token\":\"at\"}"[..];
+        let err = post(ClosedWithoutNotice::after(cut), "host", "/token", "a=b")
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind, "network");
+        let cut = &b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\nshort"[..];
+        assert!(
+            post(ClosedWithoutNotice::after(cut), "host", "/token", "a=b")
+                .await
+                .is_err()
+        );
+        // Nothing at all
+        assert!(
+            post(ClosedWithoutNotice::after(b""), "host", "/token", "a=b")
+                .await
+                .is_err()
         );
     }
 
