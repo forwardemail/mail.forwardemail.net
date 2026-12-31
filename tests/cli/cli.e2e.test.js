@@ -499,10 +499,15 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
     session.click('Contacts');
     await session.waitFor('alice@example.com');
     session.click('alice@example.com');
-    await session.waitFor('…');
-    session.click('…');
-    await session.waitFor('Export vCard');
-    session.click('Export vCard');
+    // The actions of a contact are buttons while there is room for them:
+    // Export vCard is the one drawn as ⤓ (its label shows on the bottom row)
+    await session.waitFor('⤓');
+    const button = session.locate('⤓');
+    session.hover(button.col, button.row);
+    await session.waitFor((text) => text.split('\n').at(-1).trim().startsWith('Export vCard'), {
+      label: 'the label of the button on the bottom row',
+    });
+    session.click('⤓');
     await session.waitFor(`Saved to ${downloads}`);
 
     const files = fs.readdirSync(downloads);
