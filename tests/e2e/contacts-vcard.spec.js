@@ -20,13 +20,12 @@ test.describe('vCard Import', () => {
     await navigateToContacts(page);
   });
 
-  test('should open import menu', async ({ page }) => {
-    // Click Import button
-    await page.getByRole('button', { name: /Import/i }).click();
-
-    // Verify file input is available (import triggers file picker)
-    const fileInput = page.locator('input[type="file"][accept*="vcf"]');
-    await expect(fileInput).toBeAttached();
+  test('should open the file picker from the Import button', async ({ page }) => {
+    // One action, so it is its own button and not a menu of one item
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Import vCard' }).click();
+    expect((await chooser).element()).toBeTruthy();
+    await expect(page.getByRole('menu')).toHaveCount(0);
   });
 
   test('should import single vCard file', async ({ page }) => {

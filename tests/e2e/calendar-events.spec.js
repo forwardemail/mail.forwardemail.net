@@ -10,7 +10,7 @@ test.describe('Event Creation', () => {
     await page.waitForSelector('.sx-svelte-calendar-wrapper', { timeout: 10000 });
   });
 
-  test('should open new event modal from the Calendar menu', async ({ page }) => {
+  test('should open new event modal from the Calendar header', async ({ page }) => {
     const modal = await openNewEventModal(page);
     await expect(modal).toBeVisible();
     await expect(modal.getByRole('heading', { name: 'New event' })).toBeVisible();

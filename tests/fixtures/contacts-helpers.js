@@ -55,7 +55,7 @@ export async function fillContactForm(scope, contactData) {
   }
 
   if (email !== undefined) {
-    await scope.getByLabel('Email', { exact: true }).first().fill(email);
+    await scope.getByRole('textbox', { name: 'Email', exact: true }).first().fill(email);
   }
 
   if (phone !== undefined) {
@@ -139,31 +139,32 @@ export async function selectContact(page, contactName) {
 }
 
 /**
- * Open the actions dropdown menu in the detail panel (the "..." button).
+ * The actions of the open contact are a row in the detail panel: buttons
+ * while there is room, and the rest in its "More actions" menu. This opens
+ * that menu when the row has one (on a wide window they all fit, and it has
+ * none).
  */
 export async function openActionsMenu(page) {
-  const actionsBtn = page
-    .locator('button:has(svg.lucide-ellipsis), button:has(svg.lucide-more-horizontal)')
-    .first();
-  if (await actionsBtn.isVisible()) {
-    await actionsBtn.click();
-  } else {
-    const moreBtn = page
-      .locator('button:has(svg)')
-      .filter({ hasNotText: /\w{2,}/ })
-      .last();
-    await moreBtn.click();
-  }
+  const more = page.locator('[data-fe-action-row]').getByRole('button', { name: 'More actions' });
+  await page.locator('[data-fe-action-row] [data-action]').first().waitFor({ timeout: 5000 });
+  if (!(await more.isVisible())) return;
+  if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
   await page.getByRole('menu').waitFor({ state: 'visible', timeout: 3000 });
 }
 
 /**
- * Click a menu item in the currently open actions dropdown
+ * Click an action of the open contact: its button in the row, or its item in
+ * the "More actions" menu (see openActionsMenu)
  */
 export async function clickMenuItem(page, itemName) {
   const options =
     typeof itemName === 'string' ? { name: itemName, exact: true } : { name: itemName };
-  await page.getByRole('menuitem', options).click();
+  const button = page.locator('[data-fe-action-row]').getByRole('button', options);
+  if (await button.isVisible()) await button.click();
+  else {
+    await openActionsMenu(page);
+    await page.getByRole('menuitem', options).click();
+  }
   // The menu closes as part of the click; wait for it to go away.
   await page
     .getByRole('menu')
@@ -253,7 +254,6 @@ export async function searchContacts(page, query) {
  * Import vCard file
  */
 export async function importVCard(page, filePath) {
-  await page.getByRole('button', { name: /Import/i }).click();
   const fileInput = page.locator('input[type="file"][accept*="vcf"]');
   await fileInput.waitFor({ state: 'attached', timeout: 2000 });
   await fileInput.setInputFiles(filePath);

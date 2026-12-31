@@ -28,7 +28,6 @@
   import * as Card from '$lib/components/ui/card';
   import * as Avatar from '$lib/components/ui/avatar';
   import * as Dialog from '$lib/components/ui/dialog';
-  import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
   import * as Alert from '$lib/components/ui/alert';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -36,7 +35,7 @@
   import Upload from '@lucide/svelte/icons/upload';
   import Camera from '@lucide/svelte/icons/camera';
   import Plus from '@lucide/svelte/icons/plus';
-  import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
+  import ActionRow, { type RowAction } from './components/ActionRow.svelte';
   import Mail from '@lucide/svelte/icons/mail';
   import CalendarPlus from '@lucide/svelte/icons/calendar-plus';
   import Search from '@lucide/svelte/icons/search';
@@ -157,7 +156,6 @@
   let confirmVisible = $state(false);
   let confirmTarget = $state<Contact | null>(null);
   let optionalFieldsExpanded = $state(false);
-  let importMenuOpen = $state(false);
   // Root-level (always-mounted) ref for the vCard file input. The input MUST
   // live outside the dropdown menu: bits-ui unmounts the menu item on click, so
   // an input nested inside it loses its onchange listener before the user
@@ -492,7 +490,6 @@
       );
     } finally {
       if (target) target.value = '';
-      importMenuOpen = false;
     }
   };
 
@@ -743,7 +740,6 @@
     confirmVisible = false;
     confirmTarget = null;
     optionalFieldsExpanded = false;
-    importMenuOpen = false;
   };
 
   // A contact needs a name or an address, and an address must be one. The
@@ -1201,6 +1197,59 @@
   onDestroy(() => {
     accountUnsub?.();
   });
+
+  const importVCardFile = async () => {
+    if (!isTauriDesktop) {
+      vcardImportInput?.click();
+      return;
+    }
+    const files = await pickFiles({ accept: '.vcf,text/vcard' }).catch((err) => {
+      // The native macOS picker can return nil (see file-picker.ts);
+      // surface a clean message instead of an unhandled rejection.
+      error = i18n.t('ui.contacts.filePickerFailed');
+      console.error('[contacts] vCard picker failed', err);
+      return null;
+    });
+    if (files) importVCard(files);
+  };
+
+  // The actions on the open contact: buttons while there is room, the rest in "⋮"
+  const contactActions = $derived<RowAction[]>([
+    {
+      id: 'email',
+      label: $t('ui.contacts.menu.email'),
+      icon: Mail,
+      run: () => startMail(selectedContact),
+      disabled: !selectedContact?.email,
+    },
+    {
+      id: 'add-event',
+      label: $t('ui.contacts.menu.addEvent'),
+      icon: CalendarPlus,
+      run: () => addEvent(selectedContact),
+    },
+    {
+      id: 'view-emails',
+      label: $t('ui.contacts.menu.viewEmails'),
+      icon: Search,
+      run: () => viewEmails(selectedContact),
+      disabled: !selectedContact?.email,
+    },
+    {
+      id: 'export-vcard',
+      label: $t('ui.contacts.menu.exportVcard'),
+      icon: Download,
+      run: () => exportVCard(selectedContact),
+    },
+    {
+      id: 'delete',
+      label: $t('actions.delete'),
+      icon: Trash2,
+      run: () => openDeleteConfirm(selectedContact),
+      disabled: selectedContact?.readOnly,
+      destructive: true,
+    },
+  ]);
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />
@@ -1231,48 +1280,18 @@
       </div>
     </div>
     <div class="flex items-center gap-2">
-      <DropdownMenu.Root bind:open={importMenuOpen}>
-        <DropdownMenu.Trigger>
-          {#snippet child({ props })}
-            <Button
-              variant="ghost"
-              size="icon"
-              {...props}
-              aria-label={$t('ui.contacts.importVcard')}
-              data-tooltip={$t('ui.contacts.importVcard')}
-              data-tooltip-position="bottom"
-            >
-              <Upload class="h-4 w-4" />
-            </Button>
-          {/snippet}
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end">
-          <DropdownMenu.Item
-            class="cursor-pointer gap-2 px-2 py-1.5"
-            onclick={async (e) => {
-              e.preventDefault();
-              if (isTauriDesktop) {
-                const files = await pickFiles({ accept: '.vcf,text/vcard' }).catch((err) => {
-                  // The native macOS picker can return nil (see file-picker.ts);
-                  // surface a clean message instead of an unhandled rejection.
-                  error = i18n.t('ui.contacts.filePickerFailed');
-                  console.error('[contacts] vCard picker failed', err);
-                  return null;
-                });
-                if (files) importVCard(files);
-              } else {
-                // Web: open the stable root-level input (see vcardImportInput).
-                vcardImportInput?.click();
-              }
-            }}
-          >
-            <span>{$t('ui.contacts.importVcard')}</span>
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
-      <!-- Stable, always-mounted vCard input. Lives OUTSIDE the dropdown so its
-           onchange survives the menu closing; opened via vcardImportInput.click()
-           on web, while desktop uses the native pickFiles() path above. -->
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={$t('ui.contacts.importVcard')}
+        data-tooltip={$t('ui.contacts.importVcard')}
+        data-tooltip-position="bottom"
+        onclick={() => void importVCardFile()}
+      >
+        <Upload class="h-4 w-4" />
+      </Button>
+      <!-- The vCard input of the web: opened via vcardImportInput.click(), while
+           desktop uses the native pickFiles() path (importVCardFile). -->
       <input
         bind:this={vcardImportInput}
         type="file"
@@ -1541,55 +1560,11 @@
               {/if}
             </div>
 
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger>
-                {#snippet child({ props })}
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    {...props}
-                    aria-label={$t('ui.contacts.moreActions')}
-                    data-tooltip={$t('ui.contacts.moreActions')}
-                    data-tooltip-position="bottom"
-                  >
-                    <MoreHorizontal class="h-4 w-4" />
-                  </Button>
-                {/snippet}
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Content align="end" class="w-48">
-                <DropdownMenu.Item
-                  onclick={() => startMail(selectedContact)}
-                  disabled={!selectedContact?.email}
-                >
-                  <Mail class="mr-2 h-4 w-4" />
-                  {$t('ui.contacts.menu.email')}
-                </DropdownMenu.Item>
-                <DropdownMenu.Item onclick={() => addEvent(selectedContact)}>
-                  <CalendarPlus class="mr-2 h-4 w-4" />
-                  {$t('ui.contacts.menu.addEvent')}
-                </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  onclick={() => viewEmails(selectedContact)}
-                  disabled={!selectedContact?.email}
-                >
-                  <Search class="mr-2 h-4 w-4" />
-                  {$t('ui.contacts.menu.viewEmails')}
-                </DropdownMenu.Item>
-                <DropdownMenu.Item onclick={() => exportVCard(selectedContact)}>
-                  <Download class="mr-2 h-4 w-4" />
-                  {$t('ui.contacts.menu.exportVcard')}
-                </DropdownMenu.Item>
-                <DropdownMenu.Separator />
-                <DropdownMenu.Item
-                  class="text-destructive"
-                  disabled={selectedContact?.readOnly}
-                  onclick={() => openDeleteConfirm(selectedContact)}
-                >
-                  <Trash2 class="mr-2 h-4 w-4" />
-                  {$t('actions.delete')}
-                </DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu.Root>
+            <ActionRow
+              actions={contactActions}
+              moreLabel={$t('ui.contacts.moreActions')}
+              variant="outline"
+            />
           </div>
 
           <!-- Contact Form -->

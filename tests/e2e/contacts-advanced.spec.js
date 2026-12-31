@@ -244,15 +244,11 @@ test.describe('Integration Actions', () => {
   test('should show all action buttons', async ({ page }) => {
     await selectContact(page, 'Alice Johnson');
 
-    // Open actions menu
+    // Buttons while there is room, the rest in the "More actions" menu
     await openActionsMenu(page);
-
-    // Verify all actions are visible (these are menuitems, not buttons)
-    await expect(page.getByRole('menuitem', { name: 'Email', exact: true })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Add event' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'View emails' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: /Export/ })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
+    for (const id of ['email', 'add-event', 'view-emails', 'export-vcard', 'delete']) {
+      await expect(page.locator(`[data-action="${id}"]`)).toBeVisible();
+    }
   });
 
   test('should close actions menu after action', async ({ page }) => {

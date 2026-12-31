@@ -107,7 +107,8 @@
   import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
   import CalendarIcon from '@lucide/svelte/icons/calendar';
   import Plus from '@lucide/svelte/icons/plus';
-  import MoreVertical from '@lucide/svelte/icons/more-vertical';
+  import CalendarPlus from '@lucide/svelte/icons/calendar-plus';
+  import ActionRow, { type RowAction } from './components/ActionRow.svelte';
   import Check from '@lucide/svelte/icons/check';
   import X from '@lucide/svelte/icons/x';
   import User from '@lucide/svelte/icons/user';
@@ -5067,6 +5068,58 @@
     }
   });
 
+  const importCalendarFile = async () => {
+    const files = await pickFiles({ accept: '.ics,text/calendar' }).catch((err) => {
+      // The native macOS picker can return nil (see file-picker.ts).
+      // Surface a toast and do NOT fall through to the HTML <input>
+      // below — on Tauri that can SIGABRT the WKWebView the same way.
+      toasts?.show?.(i18n.t('ui.calendar.filePickerFailed'), 'error');
+      console.error('[calendar] ICS picker failed', err);
+      return 'picker-error' as const;
+    });
+    if (files === 'picker-error') return;
+    if (files) {
+      importICS(files);
+      return;
+    }
+    document.getElementById('import-ics-input')?.click();
+  };
+  // The actions of the header: buttons while there is room, the rest in "⋮"
+  const headerActions = $derived<RowAction[]>([
+    {
+      id: 'new-event',
+      label: $t('ui.calendar.menu.newEvent'),
+      icon: Plus,
+      run: () => openNewEvent(new Date()),
+      disabled: !activeCalendar(),
+    },
+    ...(isMobile && calendars.length > 0
+      ? [
+          {
+            id: 'calendars',
+            label: $t('ui.calendar.calendars'),
+            icon: CalendarIcon,
+            run: () => (calendarsModalOpen = true),
+          },
+        ]
+      : []),
+    {
+      id: 'create-calendar',
+      label: $t('ui.calendar.createCalendar'),
+      icon: CalendarPlus,
+      run: () => {
+        filterMenuOpen = false;
+        newCalendarModal = true;
+      },
+    },
+    {
+      id: 'import-calendar',
+      label: $t('ui.calendar.menu.importCalendar'),
+      icon: Import,
+      run: () => void importCalendarFile(),
+    },
+  ]);
+
   let initialLoadTriggered = false;
   $effect(() => {
     if (hasMounted && isActive && !loading && !calendarsLoaded && !initialLoadTriggered) {
@@ -5084,7 +5137,7 @@
       data-tauri-drag-region={$titlebarOverlay ? '' : undefined}
       style="padding-top: env(safe-area-inset-top, 0px); box-sizing: content-box;"
     >
-      <div class="flex items-center gap-3 min-w-0">
+      <div class="flex items-center gap-3 min-w-0 shrink">
         <Button
           variant="ghost"
           size="icon"
@@ -5106,7 +5159,7 @@
           </span>
         </div>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex min-w-0 flex-1 basis-0 items-center justify-end gap-2">
         {#if !isMobile && !showSidebar && calendars.length > 0}
           <DropdownMenu.Root bind:open={filterMenuOpen}>
             <DropdownMenu.Trigger>
@@ -5153,67 +5206,7 @@
             </DropdownMenu.Content>
           </DropdownMenu.Root>
         {/if}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props })}
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={$t('ui.calendar.menu.label')}
-                {...props}
-                data-tooltip={$t('ui.calendar.menu.label')}
-                data-tooltip-position="bottom"
-              >
-                <MoreVertical class="h-5 w-5" />
-              </Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" class="min-w-[200px]">
-            <DropdownMenu.Item
-              disabled={!activeCalendar()}
-              onclick={() => openNewEvent(new Date())}
-            >
-              <Plus class="mr-2 h-4 w-4" />
-              <span>{$t('ui.calendar.menu.newEvent')}</span>
-            </DropdownMenu.Item>
-            {#if isMobile && calendars.length > 0}
-              <DropdownMenu.Item onclick={() => (calendarsModalOpen = true)}>
-                <CalendarIcon class="mr-2 h-4 w-4" />
-                <span>{$t('ui.calendar.calendars')}</span>
-              </DropdownMenu.Item>
-            {/if}
-            <DropdownMenu.Item
-              onclick={() => {
-                filterMenuOpen = false;
-                newCalendarModal = true;
-              }}
-            >
-              <CalendarIcon class="mr-2 h-4 w-4" />
-              <span>{$t('ui.calendar.createCalendar')}</span>
-            </DropdownMenu.Item>
-            <DropdownMenu.Item
-              onclick={async () => {
-                const files = await pickFiles({ accept: '.ics,text/calendar' }).catch((err) => {
-                  // The native macOS picker can return nil (see file-picker.ts).
-                  // Surface a toast and do NOT fall through to the HTML <input>
-                  // below — on Tauri that can SIGABRT the WKWebView the same way.
-                  toasts?.show?.(i18n.t('ui.calendar.filePickerFailed'), 'error');
-                  console.error('[calendar] ICS picker failed', err);
-                  return 'picker-error' as const;
-                });
-                if (files === 'picker-error') return;
-                if (files) {
-                  importICS(files);
-                  return;
-                }
-                document.getElementById('import-ics-input')?.click();
-              }}
-            >
-              <Import class="mr-2 h-4 w-4" />
-              <span>{$t('ui.calendar.menu.importCalendar')}</span>
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+        <ActionRow actions={headerActions} moreLabel={$t('ui.calendar.menu.label')} />
         <input
           id="import-ics-input"
           type="file"

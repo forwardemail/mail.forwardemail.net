@@ -337,6 +337,7 @@
     type ColumnState,
   } from '../utils/message-columns';
   import { headerValueOf, headerValuesVersion, loadHeaderValues } from '../utils/header-values';
+  import { measured } from '../utils/measured';
   import { decodeMimeHeader as decodeHeaderText } from '../utils/mime-utils';
   import {
     addressNames,
@@ -6780,27 +6781,6 @@
   let readerHeadWidth = $state(0);
   let readerFolderWidth = $state(0);
   let readerToolbarWidth = $state(0);
-  // They are taken in the frame after the one that changed them. Set from
-  // inside the observer's own callback (as bind:clientWidth does), a width
-  // changes the row while its size is still being reported, and the browser
-  // raises "ResizeObserver loop completed with undelivered notifications" as
-  // an error on the window, once for every step of a window being resized.
-  const measured = (node: HTMLElement, take: (node: HTMLElement) => void) => {
-    take(node);
-    if (typeof ResizeObserver === 'undefined') return {};
-    let frame = 0;
-    const observer = new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => take(node));
-    });
-    observer.observe(node);
-    return {
-      destroy() {
-        observer.disconnect();
-        cancelAnimationFrame(frame);
-      },
-    };
-  };
   // Only while the choice is the default one: a list the user picked in
   // Settings is shown as picked, an action left out stays out.
   const readerHeaderActionsAreDefault = $derived.by(() => {

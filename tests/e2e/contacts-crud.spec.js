@@ -250,23 +250,17 @@ test.describe('Contact Update - Inline Editing', () => {
   test('should allow clearing the email address on update', async ({ page }) => {
     await selectContact(page, 'Alice Johnson');
 
-    const emailInput = page.getByLabel('Email', { exact: true }).first();
+    const emailInput = page.getByRole('textbox', { name: 'Email', exact: true }).first();
     await emailInput.fill('');
 
     await saveContactInline(page);
 
     await selectContact(page, 'Alice Johnson');
-    await expect(page.getByLabel('Email', { exact: true }).first()).toHaveValue('');
+    await expect(page.getByRole('textbox', { name: 'Email', exact: true }).first()).toHaveValue('');
 
     await openActionsMenu(page);
-    await expect(page.getByRole('menuitem', { name: 'Email', exact: true })).toHaveAttribute(
-      'data-disabled',
-      '',
-    );
-    await expect(page.getByRole('menuitem', { name: 'View emails', exact: true })).toHaveAttribute(
-      'data-disabled',
-      '',
-    );
+    await expect(page.locator('[data-action="email"]')).toBeDisabled();
+    await expect(page.locator('[data-action="view-emails"]')).toBeDisabled();
   });
 });
 

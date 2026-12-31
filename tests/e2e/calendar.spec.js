@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { mockApi } from './mockApi.js';
-import { setupAuthenticatedSession } from '../fixtures/calendar-helpers.js';
+import { calendarHeaderAction, setupAuthenticatedSession } from '../fixtures/calendar-helpers.js';
 
 const buildCalendars = (count) =>
   Array.from({ length: count }, (_, index) => ({
@@ -42,10 +42,10 @@ test.describe('Calendar Navigation', () => {
   test('should show calendar header with actions', async ({ page }) => {
     await page.goto('/calendar');
     await expect(page.getByTestId('calendar-header')).toBeVisible();
-    // Header actions live under the "Calendar menu" kebab as of d1e7449.
-    await page.getByRole('button', { name: 'Calendar menu' }).click();
-    await expect(page.getByRole('menuitem', { name: 'New Event' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Import Calendar' })).toBeVisible();
+    // Buttons while the header has room, the rest in the "Calendar menu"
+    for (const id of ['new-event', 'create-calendar', 'import-calendar']) {
+      await expect(await calendarHeaderAction(page, id)).toBeVisible();
+    }
   });
 
   test('should display Schedule-X calendar component', async ({ page }) => {

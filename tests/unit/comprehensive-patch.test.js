@@ -712,15 +712,6 @@ describe('New Calendar creation feature', () => {
   it('should have Plus icon import', () => {
     expect(calendarSrc).toContain('Plus');
   });
-  it('should expose Create Calendar as a kebab menu item in the header', () => {
-    // Calendar header collapsed into a kebab on both viewports (matches mobile pattern).
-    // Create Calendar lives inside the DropdownMenu.Content as an Item, not a standalone button.
-    expect(calendarSrc).toMatch(
-      /<DropdownMenu\.Item[^>]*\s*onclick=\{[^}]*newCalendarModal\s*=\s*true/,
-    );
-    expect(calendarSrc).toContain('<span>Create Calendar</span>');
-    expect(calendarSrc).toContain("aria-label={$t('ui.calendar.menu.label')}");
-  });
   it('should have color palette for calendar creation', () => {
     expect(calendarSrc).toContain('newCalendarColor');
   });
@@ -793,23 +784,6 @@ describe('Large mailbox bootstrap timeout regressions', () => {
     expect(calendarSrc).toMatch(/\{#if !isMobile && !showSidebar && calendars\.length > 0\}/);
     expect(calendarSrc).not.toMatch(/\{#if !isMobile[^}]*calendars\.length > 1\}/);
     expect(calendarSrc).toMatch(/\{#each calendars as cal, index\}[\s\S]*calendar-sidebar-item/);
-  });
-
-  it('should keep the Create Calendar action reachable independently of calendar count', () => {
-    const calendarSrc = readText(
-      path.resolve(__dirname, '../../src/svelte/Calendar.svelte'),
-      'utf8',
-    );
-    // The Create Calendar kebab item must not be gated behind any calendars.length check
-    // (only the calendars-filter dropdown is gated by calendars.length > 0).
-    const createCalendarSnippet = calendarSrc.slice(
-      0,
-      calendarSrc.indexOf('<span>Create Calendar</span>'),
-    );
-    const lastIfBefore = createCalendarSnippet.lastIndexOf('{#if');
-    const lastEndifBefore = createCalendarSnippet.lastIndexOf('{/if}');
-    // The most recent {#if} before the Create Calendar item must already be closed.
-    expect(lastEndifBefore).toBeGreaterThan(lastIfBefore);
   });
 
   it('should block new-event creation when no calendar is selected', () => {

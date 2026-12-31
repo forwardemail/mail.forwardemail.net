@@ -38,13 +38,25 @@ export async function navigateToCalendar(page) {
 }
 
 /**
- * Open new event modal. The header actions collapsed into a kebab menu in
- * commit d1e7449 — "New Event" is now a DropdownMenu.Item under the
- * "Calendar menu" trigger, not a top-level button.
+ * An action of the Calendar header: its button while the header has room for
+ * it, otherwise its item in the "Calendar menu", which this opens.
+ */
+export async function calendarHeaderAction(page, id) {
+  const action = page.locator(`[data-action="${id}"]`);
+  await page
+    .locator('[data-fe-page-header] [data-fe-action-row] button')
+    .first()
+    .waitFor({ timeout: 10000 });
+  if (!(await action.isVisible()))
+    await page.getByRole('button', { name: 'Calendar menu' }).click();
+  return action;
+}
+
+/**
+ * Open new event modal from the header's "New Event" action.
  */
 export async function openNewEventModal(page) {
-  await page.getByRole('button', { name: 'Calendar menu' }).click();
-  await page.getByRole('menuitem', { name: 'New Event' }).click();
+  await (await calendarHeaderAction(page, 'new-event')).click();
   const modal = page.getByRole('dialog');
   await expect(modal).toBeVisible();
   return modal;
