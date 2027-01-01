@@ -215,9 +215,13 @@ test.describe('Layout preview — on', () => {
     await page.keyboard.press('e');
     const notice = page.getByTestId('toast').last();
     await expect(notice).toBeVisible();
-    const box = await notice.boundingBox();
     const rail = await page.getByTestId('app-rail').boundingBox();
-    expect(box.x + box.width).toBeLessThanOrEqual(rail.x);
+    // (a notice can be replaced by the next one between two looks at it)
+    await expect(async () => {
+      const box = await notice.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box.x + box.width).toBeLessThanOrEqual(rail.x);
+    }).toPass({ timeout: 5000 });
   });
 
   test('the theme switch sits at the foot of the app rail', async ({ page }) => {

@@ -79,7 +79,8 @@ const measure = (page) =>
         ...style(textEl('Alex 1')),
       },
       dateRight: (() => {
-        const el = textEl('Oct 1');
+        // (with its year from 2027 on)
+        const el = textEl('Oct 1') || textEl('Oct 1, 2026');
         return el ? box(el).x + box(el).width : null;
       })(),
       toolbar: box(pane.querySelector('.fe-list-toolbar')),

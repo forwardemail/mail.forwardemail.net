@@ -17,9 +17,12 @@ ignore = [
   # zbus 4 and zvariant 4, which keyring 3 uses on Linux to reach the Secret
   # Service: a program on the user's own session bus can end that connection
   # or make it panic, so a key is not read or saved that time. It has to run
-  # as the user already. Fixed in zbus 5.19.2 only (the app's other uses of
-  # zbus are on it), and no keyring 3 uses zbus 5.
+  # as the user already. Fixed in zbus 5 only (the app's other uses of zbus
+  # are on it), and no keyring 3 uses zbus 5.
   "RUSTSEC-2026-0724",
   "RUSTSEC-2026-0740",
   "RUSTSEC-2026-0741",
+  # zbus 4 again (keyring 3): a deadlock in a D-Bus service. The app is a
+  # client of the Secret Service and serves nothing through zbus 4.
+  "RUSTSEC-2026-0752",
 ]
