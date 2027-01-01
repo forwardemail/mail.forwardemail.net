@@ -346,8 +346,8 @@ fn is_remote(notification: &UNNotification) -> bool {
 
 /// A delegate that was installed before ours. Anything that is not a remote
 /// push is forwarded to it, as the Swift side does on iOS. Nothing in the app
-/// sets one on macOS today (tauri-plugin-notification posts through
-/// NSUserNotificationCenter there), so this is normally empty.
+/// sets one before this plugin (tauri-plugin-notification is set up later
+/// and keeps a delegate it finds), so this is normally empty.
 static PREVIOUS_DELEGATE: Mutex<Option<usize>> = Mutex::new(None);
 
 fn previous_delegate() -> Option<&'static AnyObject> {
@@ -784,8 +784,9 @@ fn bundle_identifiers() -> (String, String) {
 /// Undo mac-notification-sys's replacement of -[NSBundle bundleIdentifier]
 /// when it misreports this app.
 ///
-/// tauri-plugin-notification shows local notifications on macOS through
-/// mac-notification-sys, which on the first one exchanges
+/// tauri-plugin-notification showed local notifications on macOS through
+/// mac-notification-sys (it still does for a binary run outside an app
+/// bundle), which on the first one exchanges
 /// -[NSBundle bundleIdentifier] with its own -__bundleIdentifier for the rest
 /// of the process. That answers the identifier it was given only if Launch
 /// Services knows an app with it (it may not for a copy run from the disk

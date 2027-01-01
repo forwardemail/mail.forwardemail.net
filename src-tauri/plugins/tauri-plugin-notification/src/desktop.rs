@@ -14,6 +14,8 @@ pub fn init<R: Runtime, C: DeserializeOwned>(
     app: &AppHandle<R>,
     _api: PluginApi<R, C>,
 ) -> crate::Result<Notification<R>> {
+    #[cfg(target_os = "macos")]
+    crate::macos::init();
     Ok(Notification(app.clone()))
 }
 
@@ -24,13 +26,19 @@ pub struct Notification<R: Runtime>(AppHandle<R>);
 
 impl<R: Runtime> crate::NotificationBuilder<R> {
     pub fn show(self) -> crate::Result<()> {
-        let mut notification = imp::Notification::new(self.app.config().identifier.clone());
-
-        if let Some(title) = self
+        let title = self
             .data
             .title
-            .or_else(|| self.app.config().product_name.clone())
-        {
+            .or_else(|| self.app.config().product_name.clone());
+
+        #[cfg(target_os = "macos")]
+        if crate::macos::is_bundled() {
+            return crate::macos::show(self.data.id, title, self.data.body);
+        }
+
+        let mut notification = imp::Notification::new(self.app.config().identifier.clone());
+
+        if let Some(title) = title {
             notification = notification.title(title);
         }
         if let Some(body) = self.data.body {
@@ -59,10 +67,18 @@ impl<R: Runtime> Notification<R> {
     }
 
     pub fn request_permission(&self) -> crate::Result<PermissionState> {
+        #[cfg(target_os = "macos")]
+        if crate::macos::is_bundled() {
+            return crate::macos::request_permission(&self.0);
+        }
         Ok(PermissionState::Granted)
     }
 
     pub fn permission_state(&self) -> crate::Result<PermissionState> {
+        #[cfg(target_os = "macos")]
+        if crate::macos::is_bundled() {
+            return crate::macos::permission_state();
+        }
         Ok(PermissionState::Granted)
     }
 }
@@ -214,7 +230,9 @@ mod imp {
             }
 
             tauri::async_runtime::spawn(async move {
-                let _ = notification.show();
+                if let Err(error) = notification.show() {
+                    log::warn!("[notification] could not be shown: {error}");
+                }
             });
 
             Ok(())

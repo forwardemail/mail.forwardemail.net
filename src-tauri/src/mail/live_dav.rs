@@ -157,6 +157,29 @@ fn an_account_name_with_a_space_in_it_can_be_opened() {
 
 #[test]
 #[ignore = "needs the test server: pnpm test:mail-engine"]
+fn a_principal_is_asked_for_its_homes_as_the_server_named_it() {
+    run(async {
+        // Google names ".../ada%40example.com/user" and has nothing at
+        // ".../ada@example.com/user/": asked only there, a calendar that
+        // had just signed in was told it has no calendars.
+        let start = format!("https://{}/named/", host());
+        let account = dav::discover(
+            &settings(&start, PASSWORD),
+            test_connect(),
+            Some(Kind::Calendar),
+        )
+        .await
+        .expect("discovery");
+        assert_eq!(
+            account.found().calendar_home.as_deref(),
+            Some("/spaced/cal/Ada Lovelace/")
+        );
+        assert_eq!(account.collections(Kind::Calendar).await.unwrap().len(), 1);
+    });
+}
+
+#[test]
+#[ignore = "needs the test server: pnpm test:mail-engine"]
 fn a_home_that_could_not_be_asked_for_is_not_taken_for_none() {
     run(async {
         for only in [Some(Kind::Calendar), Some(Kind::Contacts), None] {

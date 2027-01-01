@@ -499,7 +499,10 @@ pub(super) async fn read_http<S: AsyncRead + Unpin>(
     limit: usize,
 ) -> Result<Vec<u8>, MailError> {
     let mut raw = Vec::new();
-    let mut buffer = [0u8; 8192];
+    // On the heap: an array here is part of every caller's future, and the
+    // server lookup runs many of these at once inside one future, which
+    // overflowed the worker thread's stack.
+    let mut buffer = vec![0u8; 8192];
     while raw.len() < limit && answer_is_whole(&raw) != Some(true) {
         let room = buffer.len().min(limit - raw.len());
         match stream.read(&mut buffer[..room]).await {

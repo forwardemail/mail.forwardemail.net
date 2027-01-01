@@ -5,8 +5,10 @@
    *
    * It shows what finishAccountSetup (src/backends/account-setup.ts) found or
    * did after sign-in: the outgoing server, and the calendar and contacts
-   * servers. An address found in DNS waits for "Turn on". Anything else
-   * points to the Servers part of Settings.
+   * servers. An address found in DNS waits for "Turn on". A calendar that
+   * takes only its provider's sign-in page (Google's) gets that sign-in, where
+   * this build can open the page. Anything else points to the Servers part of
+   * Settings.
    *
    * Shown while something is not set up, or when the run after sign-in did
    * something this session, until the user closes it. Closing is remembered
@@ -17,7 +19,17 @@
   import Loader from '@lucide/svelte/icons/loader-circle';
   import { imapSettingsFor } from '../../backends/imap-account';
   import { capabilitiesVersion } from '../../backends/capabilities';
+  import { providerForHost } from '../../backends/providers';
   import {
+    DAV_OVER_OAUTH,
+    OAUTH_SERVERS,
+    isOAuthProvider,
+    listOAuthProviders,
+    type OAuthProvider,
+  } from '../../backends/oauth';
+  import { davErrorText } from '../../backends/dav-errors';
+  import {
+    connectDavOverOAuth,
     dismissSetup,
     isSetupDismissed,
     ranThisSession,
@@ -49,12 +61,33 @@
   });
   const KINDS: SetupKind[] = ['smtp', 'calendar', 'contacts'];
 
+  // The provider's own sign-in page, for what takes nothing else (as on the
+  // Servers card in Settings): offered where this build can open the page.
+  let oauthAvailable = $state<OAuthProvider[]>([]);
+  listOAuthProviders()
+    .then((names) => {
+      oauthAvailable = names;
+    })
+    .catch(() => {});
+  const oauthProvider = $derived.by((): OAuthProvider | null => {
+    void $capabilitiesVersion;
+    const id = providerForHost(imapSettingsFor(account)?.host)?.id;
+    return isOAuthProvider(id) && oauthAvailable.includes(id) ? id : null;
+  });
+  const offersOAuth = (kind: SetupKind) =>
+    kind !== 'smtp' && oauthProvider !== null && Boolean(DAV_OVER_OAUTH[oauthProvider][kind]);
+
   const view = $derived.by(() => {
     void $capabilitiesVersion;
     const progress = $setupProgress;
     if (!account || !imapSettingsFor(account) || isSetupDismissed(account)) return null;
-    const setup = setupFor(account, progress);
-    // (what the provider does not offer is nothing to set up, and is not listed)
+    const found = setupFor(account, progress);
+    // What the provider does not offer is nothing to set up, and is not
+    // listed, unless its sign-in page gives it.
+    const setup = { ...found };
+    for (const kind of KINDS) {
+      if (found[kind].state === 'none' && offersOAuth(kind)) setup[kind] = { state: 'missing' };
+    }
     const allDone = KINDS.every((k) => setup[k].state === 'done' || setup[k].state === 'none');
     if (allDone && !ranThisSession(account, progress)) return null;
     return { setup, allDone };
@@ -82,6 +115,35 @@
       await turnOnDavServer(account, kind, item.url);
     } finally {
       turningOn = null;
+    }
+  };
+
+  // Nothing tells the app that the provider's page was closed. Cancel stops
+  // waiting for it, and whatever it answers afterwards is not saved.
+  let signingIn = $state<SetupKind | null>(null);
+  let signInAbort = $state.raw<AbortController | null>(null);
+  let signInError = $state('');
+  const cancelSignIn = () => {
+    signInAbort?.abort();
+    signInAbort = null;
+    signingIn = null;
+  };
+
+  const signIn = async (kind: SetupKind) => {
+    if (!oauthProvider || kind === 'smtp' || signingIn) return;
+    signingIn = kind;
+    signInError = '';
+    const abort = new AbortController();
+    signInAbort = abort;
+    try {
+      await connectDavOverOAuth(account, oauthProvider, { signal: abort.signal });
+    } catch (error) {
+      if (!abort.signal.aborted) signInError = davErrorText(error, kind);
+    } finally {
+      if (signInAbort === abort) {
+        signInAbort = null;
+        signingIn = null;
+      }
     }
   };
 
@@ -143,18 +205,46 @@
           {:else}
             <span>{$t('ui.account.setup.labelColon', { label: LABELS[kind] })}</span>
             <span class="text-muted-foreground">
-              {item.state === 'failed'
-                ? $t('ui.account.setup.failed', { host: item.host, message: item.message })
-                : $t('ui.account.setup.notSetUp')}
+              {signingIn !== kind && signInError && offersOAuth(kind)
+                ? signInError
+                : item.state === 'failed'
+                  ? $t('ui.account.setup.failed', { host: item.host, message: item.message })
+                  : $t('ui.account.setup.notSetUp')}
             </span>
-            <button
-              type="button"
-              class="font-medium underline underline-offset-2 hover:no-underline"
-              aria-label={$t('ui.account.setup.setUpAria', { service: IN_SENTENCE[kind] })}
-              onclick={onOpenSettings}
-            >
-              {$t('ui.account.setup.setUp')}
-            </button>
+            {#if offersOAuth(kind)}
+              <button
+                type="button"
+                class="font-medium underline underline-offset-2 hover:no-underline disabled:no-underline disabled:opacity-60"
+                data-testid={`account-setup-${kind}-oauth`}
+                disabled={signingIn !== null}
+                onclick={() => signIn(kind)}
+              >
+                {signingIn === kind
+                  ? $t('ui.mail.servers.waitingBrowser')
+                  : $t('login.signInWith', {
+                      provider: OAUTH_SERVERS[oauthProvider as OAuthProvider].label,
+                    })}
+              </button>
+              {#if signingIn === kind && signInAbort}
+                <button
+                  type="button"
+                  class="font-medium underline underline-offset-2 hover:no-underline"
+                  data-testid={`account-setup-${kind}-oauth-cancel`}
+                  onclick={cancelSignIn}
+                >
+                  {$t('common.cancel')}
+                </button>
+              {/if}
+            {:else}
+              <button
+                type="button"
+                class="font-medium underline underline-offset-2 hover:no-underline"
+                aria-label={$t('ui.account.setup.setUpAria', { service: IN_SENTENCE[kind] })}
+                onclick={onOpenSettings}
+              >
+                {$t('ui.account.setup.setUp')}
+              </button>
+            {/if}
           {/if}
         </span>
       {/if}

@@ -326,7 +326,8 @@ describe('notification-bridge body markup', () => {
 
     for (const [platform, expected] of [
       ['linux', '&lt;a href="https://phish.example"&gt;Invoice&lt;/a&gt; &amp; more'],
-      ['macos', body],
+      // (macOS: tests/unit/notification-bridge-macos.test.js)
+      ['windows', body],
     ]) {
       window.__TAURI_OS_PLUGIN_INTERNALS__ = { platform };
       sendNotification.mockClear();

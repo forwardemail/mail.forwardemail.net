@@ -82,8 +82,8 @@ if (typeof window !== 'undefined') {
   });
 }
 
-// Desktop has no click callback (the plugin shows notifications through
-// notify-rust), so the focus fallback below is a guess: the window gaining
+// Desktop has no click callback (the plugin reports none there), so the
+// focus fallback below is a guess: the window gaining
 // focus soon after a notification is taken to mean it was clicked. Bringing
 // the app forward by hand in that window looks exactly the same. Waking a Mac
 // is the common case: the socket reconnects, catch-up mail notifies, and the
@@ -224,7 +224,9 @@ export async function getPermissionState() {
     const mod = await ensureTauriNotification();
     if (!mod) return 'unsupported';
     try {
-      return (await mod.isPermissionGranted()) ? 'granted' : 'default';
+      const granted = await tauriPermission(mod);
+      if (granted === false) return 'denied';
+      return granted ? 'granted' : 'default';
     } catch {
       return 'default';
     }
@@ -426,8 +428,7 @@ async function _requestTauriPermission() {
   const mod = await ensureTauriNotification();
   if (!mod) return 'denied';
   try {
-    const granted = await mod.isPermissionGranted();
-    if (granted) return 'granted';
+    if ((await tauriPermission(mod)) === true) return 'granted';
     const result = await mod.requestPermission();
     return result === 'granted' ? 'granted' : 'denied';
   } catch {
@@ -477,12 +478,34 @@ function isLinuxDesktop() {
   );
 }
 
+function isMacDesktop() {
+  return (
+    typeof window !== 'undefined' && window.__TAURI_OS_PLUGIN_INTERNALS__?.platform === 'macos'
+  );
+}
+
+// The macOS app asks the plugin itself. The plugin's page script
+// (window.Notification, which isPermissionGranted and sendNotification use)
+// keeps the first permission answer until the app restarts and drops a
+// refused notification. On macOS the permission is the person's choice in
+// System Settings, and the system can refuse a notification.
+async function invokeNotificationPlugin(command, args) {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke(`plugin:notification|${command}`, args);
+}
+
+// true: allowed. false: turned off in the system's settings (only macOS says
+// so). null: not asked yet.
+async function tauriPermission(mod) {
+  if (isMacDesktop()) return invokeNotificationPlugin('is_permission_granted');
+  return (await mod.isPermissionGranted()) ? true : null;
+}
+
 async function _notifyTauri({ title, body, channelId, data, number, tag }) {
   const mod = await ensureTauriNotification();
   if (!mod) return false;
   try {
-    const granted = await mod.isPermissionGranted();
-    if (!granted) return false;
+    if ((await tauriPermission(mod)) !== true) return false;
     const payload = {
       title,
       body: isLinuxDesktop() ? escapeNotificationMarkup(body || '') : body || '',
@@ -505,7 +528,12 @@ async function _notifyTauri({ title, body, channelId, data, number, tag }) {
         rememberTapTarget(payload.id, extra);
       }
     }
-    mod.sendNotification(payload);
+    if (isMacDesktop()) {
+      // Rejects when macOS did not take it, so the caller hears about it.
+      await invokeNotificationPlugin('notify', { options: payload });
+    } else {
+      mod.sendNotification(payload);
+    }
     if (data) trackNotification(data);
     return true;
   } catch (err) {

@@ -5909,8 +5909,12 @@ dependencies = [
 name = "tauri-plugin-notification"
 version = "2.3.3"
 dependencies = [
+ "block2",
  "log",
  "notify-rust",
+ "objc2",
+ "objc2-foundation",
+ "objc2-user-notifications",
  "rand 0.9.4",
  "serde",
  "serde_json",

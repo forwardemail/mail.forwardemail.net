@@ -302,7 +302,8 @@ describe.runIf(canRunInteractive)('in a terminal', () => {
       (text) => /Forward Email Team\s+[☆★]/.test(text) && /Privacy Tips\s+[☆★]/.test(text),
       { label: 'the stars of the rows' },
     );
-    expect(screen).toMatch(/Privacy Tips\s+[☆★]\s+\d/);
+    // (then its date: a time today, a month's name on an earlier day)
+    expect(screen).toMatch(/Privacy Tips\s+[☆★]\s+\S/);
   });
 
   // Shift+click is most terminals' own text selection, so messages are

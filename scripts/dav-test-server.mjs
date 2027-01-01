@@ -19,6 +19,10 @@
  *   /cut/                   a principal whose homes cannot be asked for: the
  *                           connection is closed without an answer
  *   /away/                  a principal on the other host name
+ *   /named/                 a principal that is not a collection and answers
+ *                           only as it was named (".../ada%40example.com/user",
+ *                           nothing at ".../ada@example.com/user/"), as
+ *                           Google's does
  *
  * On a second, plain HTTP port that serves nothing else (like ImapKit's
  * control port):
@@ -331,6 +335,9 @@ const PROPERTIES = {
     '<D:current-user-privilege-set><D:privilege><D:read/></D:privilege></D:current-user-privilege-set>' +
     '<C:supported-calendar-component-set><C:comp name="VEVENT"/></C:supported-calendar-component-set>',
   '/cut/': '<D:current-user-principal><D:href>/cut/p/</D:href></D:current-user-principal>',
+  '/named/':
+    '<D:current-user-principal><D:href>/named/ada%40example.com/user</D:href></D:current-user-principal>',
+  '/named/ada%40example.com/user': `<C:calendar-home-set><D:href>${SPACED_HOME}</D:href></C:calendar-home-set>`,
 };
 
 /** Answers the paths above that are not caldav-adapter's. False for any other. */

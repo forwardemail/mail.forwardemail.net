@@ -174,7 +174,7 @@ A token that arrives after the page stopped waiting is not lost. The plugin keep
 Reading the reason:
 
 - `delegate … (does not handle the token)` or `delegate none`: AppKit has nowhere to deliver the token. The plugin adds the callbacks to the app delegate at setup and again before every registration.
-- `bundle com.apple.Terminal (Info.plist: net.forwardemail.mail)`: `-[NSBundle bundleIdentifier]` has been replaced, so APNs was asked for another app's topic. tauri-plugin-notification's macOS backend (mac-notification-sys) does this on the first local notification when Launch Services does not know the app; the plugin restores the real identifier before registering and logs `restored bundle identifier`.
+- `bundle com.apple.Terminal (Info.plist: net.forwardemail.mail)`: `-[NSBundle bundleIdentifier]` has been replaced, so APNs was asked for another app's topic. mac-notification-sys does this on the first local notification when Launch Services does not know the app (tauri-plugin-notification used it for the bundled app before it moved to UNUserNotificationCenter); the plugin restores the real identifier before registering and logs `restored bundle identifier`.
 - Everything as expected: the Mac is not reaching APNs, or `apsd` is refusing the app. Run `log stream --info --debug --predicate 'process == "apsd"'` in Terminal, click **Register this device**, and look for lines naming `net.forwardemail.mail`: `not connected` means no connection to APNs (check that outbound TCP 5223, or 443, to `*.push.apple.com` is not blocked by a VPN, proxy or firewall); a rejected topic or entitlement means the signing does not match the profile.
 
 A second registration started while one is waiting shares its answer rather than queueing behind it.

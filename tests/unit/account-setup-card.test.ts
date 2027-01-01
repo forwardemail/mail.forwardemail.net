@@ -161,3 +161,122 @@ describe('the set-up card', () => {
     expect(document.querySelector('[data-testid="account-setup"]')).toBeNull();
   });
 });
+
+// A Gmail account signs in to mail with an app password. Its calendar takes
+// only Google's own sign-in page, so the run after sign-in finds nothing to
+// turn on, and the bar used to say "All set up" without the calendar.
+describe("the set-up card for an account whose calendar needs its provider's sign-in", () => {
+  const GMAIL = {
+    host: 'imap.gmail.com',
+    port: 993,
+    security: 'tls',
+    username: KIM,
+    password: 'app-password',
+  };
+  let providers: string[] = [];
+  let signIns: Array<Record<string, unknown>> = [];
+  let signInAnswer: () => Promise<unknown>;
+  const oauthButton = () =>
+    document.querySelector('[data-testid="account-setup-calendar-oauth"]') as HTMLButtonElement;
+
+  beforeEach(() => {
+    h.accounts = [
+      {
+        email: KIM,
+        kind: 'imap',
+        imap: { ...GMAIL },
+        smtp: {
+          host: 'smtp.gmail.com',
+          port: 465,
+          security: 'tls',
+          username: KIM,
+          password: 'app-password',
+        },
+        carddav: { url: 'https://www.googleapis.com/carddav/v1/', username: KIM },
+      },
+    ];
+    providers = ['google'];
+    signIns = [];
+    signInAnswer = async () => ({
+      accessToken: 'at',
+      refreshToken: 'rt',
+      expiresIn: 3600,
+      email: KIM,
+    });
+    setMailEngineForTests(async (cmd, args = {}) => {
+      if (cmd === 'oauth_providers') return providers;
+      if (cmd === 'oauth_sign_in') {
+        signIns.push(args);
+        return signInAnswer();
+      }
+      if (cmd === 'dav_test') {
+        davTests.push(args);
+        return { calendars: true, contacts: false, calendarHome: '/', contactsHome: null };
+      }
+      return null;
+    });
+    // What the run after sign-in leaves for a calendar no password opens.
+    setupProgress.set({ [KIM]: { calendar: { state: 'none' } } } as never);
+  });
+
+  it('offers the sign-in in the bar and turns the calendar on', async () => {
+    await show();
+    expect(document.querySelector('[data-testid="account-setup"]')?.textContent).toMatch(
+      /Finish setting up/,
+    );
+    expect(item('calendar')?.textContent).toMatch(/not set up/);
+    expect(oauthButton().textContent?.trim()).toBe('Sign in with Google');
+
+    oauthButton().click();
+    await settle();
+    await settle();
+    expect(signIns).toEqual([{ provider: 'google', access: ['calendar'] }]);
+    expect(davTests).toHaveLength(1);
+    expect((davTests[0].dav as { url: string; auth: string }).auth).toBe('bearer');
+    expect(h.accounts[0].caldav).toMatchObject({ auth: 'bearer', username: KIM });
+    expect(h.accounts[0].davOAuth).toEqual({ provider: 'google', refreshToken: 'rt' });
+    expect(item('calendar')?.textContent).toMatch(/Calendar\s*apidata\.googleusercontent\.com/);
+    expect(oauthButton()).toBeNull();
+    expect(document.querySelector('[data-testid="account-setup"]')?.textContent).toMatch(
+      /All set up/,
+    );
+  });
+
+  it('says why in the bar when the sign-in did not finish, and can be tried again', async () => {
+    signInAnswer = async () => {
+      throw Object.assign(new Error('denied'), { kind: 'auth' });
+    };
+    await show();
+    oauthButton().click();
+    await settle();
+    await settle();
+    expect(h.accounts[0].caldav).toBeUndefined();
+    expect(item('calendar')?.textContent).not.toMatch(/not set up/);
+    expect(oauthButton().disabled).toBe(false);
+    expect(oauthButton().textContent?.trim()).toBe('Sign in with Google');
+  });
+
+  it('can be cancelled while the page of Google is open', async () => {
+    signInAnswer = () => new Promise(() => {});
+    await show();
+    oauthButton().click();
+    await settle();
+    expect(oauthButton().disabled).toBe(true);
+    expect(oauthButton().textContent?.trim()).toBe('Waiting for the browser…');
+    (
+      document.querySelector(
+        '[data-testid="account-setup-calendar-oauth-cancel"]',
+      ) as HTMLButtonElement
+    ).click();
+    await settle();
+    expect(oauthButton().disabled).toBe(false);
+    expect(h.accounts[0].caldav).toBeUndefined();
+  });
+
+  it('lists no calendar in a build that cannot open the sign-in page', async () => {
+    providers = [];
+    await show();
+    expect(item('calendar')).toBeNull();
+    expect(oauthButton()).toBeNull();
+  });
+});

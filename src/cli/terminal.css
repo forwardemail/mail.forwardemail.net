@@ -307,6 +307,23 @@ input.opacity-0 {
 .sx__month-grid-event {
   overflow: hidden;
 }
+/*
+ * The first week of the month grid also holds the names of the days. The
+ * weeks shared the height evenly, which is two rows each on a 36-row
+ * screen, so an event in the first week had no row left and was not drawn.
+ * Each week keeps a row for the date and one for an event (and its border),
+ * the first week one more for the names, and the calendar is a row taller
+ * to hold them. Rows left over are still shared.
+ */
+.sx__month-grid-week {
+  flex: 1 0 3px !important;
+}
+.sx__month-grid-week:first-child {
+  flex-basis: 4px !important;
+}
+.sx-wrapper {
+  height: calc(100vh - 10px) !important;
+}
 .sx__calendar-header,
 .sx__calendar-header-content {
   flex-wrap: wrap !important;

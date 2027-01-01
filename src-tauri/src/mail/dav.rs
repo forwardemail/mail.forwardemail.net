@@ -1630,8 +1630,21 @@ pub async fn discover(
         }
     })?;
     let principal_home = home_from(&principal, &answered)?;
-    let principal_uri = make_relative_url(principal_home.origin.base(), &principal_home.path)
-        .map_err(|_| MailError::new("server", "The server named a principal that is not valid"))?;
+    let not_valid = || MailError::new("server", "The server named a principal that is not valid");
+    // The principal is asked for its homes as the server spelled it, then
+    // the way a collection is spelled (decoded, with a closing slash). A
+    // principal need not be a collection: Google names ".../user%40host/user"
+    // and has nothing at ".../user@host/user/", so only the second way found
+    // no calendars there.
+    let mut principal_parts = principal_home.origin.base().into_parts();
+    principal_parts.path_and_query = Some(principal.path().parse().map_err(|_| not_valid())?);
+    let as_named = Uri::from_parts(principal_parts).map_err(|_| not_valid())?;
+    let as_collection = make_relative_url(principal_home.origin.base(), &principal_home.path)
+        .map_err(|_| not_valid())?;
+    let mut principal_uris = vec![as_named];
+    if principal_uris[0] != as_collection {
+        principal_uris.push(as_collection);
+    }
 
     let mut account = DavAccount {
         authorization,
@@ -1644,46 +1657,42 @@ pub async fn discover(
     };
     // Why a home could not be asked for. Not the same as there being none.
     let mut failed = None;
-    if only != Some(Kind::Contacts) {
-        match find_hrefs(
-            &account.connect,
-            &account.pool,
-            &account.authorization,
-            &account.challenged,
-            allow_local,
-            &principal_uri,
-            &names::CALENDAR_HOME_SET,
-        )
-        .await
-        {
-            Ok((hrefs, origin)) => {
-                if let Some(href) = hrefs.first() {
-                    account.calendars = Some(home_from(href, &origin)?);
-                }
-            }
-            Err(err) if err.kind != "missing" => failed = Some(err),
-            Err(_) => {}
+    for (kind, property) in [
+        (Kind::Calendar, &names::CALENDAR_HOME_SET),
+        (Kind::Contacts, &names::ADDRESSBOOK_HOME_SET),
+    ] {
+        if only.is_some_and(|only| only != kind) {
+            continue;
         }
-    }
-    if only != Some(Kind::Calendar) {
-        match find_hrefs(
-            &account.connect,
-            &account.pool,
-            &account.authorization,
-            &account.challenged,
-            allow_local,
-            &principal_uri,
-            &names::ADDRESSBOOK_HOME_SET,
-        )
-        .await
-        {
-            Ok((hrefs, origin)) => {
-                if let Some(href) = hrefs.first() {
-                    account.contacts = Some(home_from(href, &origin)?);
+        for principal_uri in &principal_uris {
+            match find_hrefs(
+                &account.connect,
+                &account.pool,
+                &account.authorization,
+                &account.challenged,
+                allow_local,
+                principal_uri,
+                property,
+            )
+            .await
+            {
+                Ok((hrefs, origin)) => {
+                    if let Some(href) = hrefs.first() {
+                        let home = Some(home_from(href, &origin)?);
+                        match kind {
+                            Kind::Calendar => account.calendars = home,
+                            Kind::Contacts => account.contacts = home,
+                        }
+                    }
+                    break;
+                }
+                // Nothing at this spelling: the other one is asked.
+                Err(err) if err.kind == "missing" => {}
+                Err(err) => {
+                    failed = Some(err);
+                    break;
                 }
             }
-            Err(err) if err.kind != "missing" => failed = Some(err),
-            Err(_) => {}
         }
     }
     if account.calendars.is_none() && account.contacts.is_none() {

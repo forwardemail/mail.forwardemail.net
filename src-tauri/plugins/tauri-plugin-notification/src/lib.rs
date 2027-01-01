@@ -24,6 +24,8 @@ pub use tauri::plugin::PermissionState;
 
 #[cfg(desktop)]
 mod desktop;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(mobile)]
 mod mobile;
 
