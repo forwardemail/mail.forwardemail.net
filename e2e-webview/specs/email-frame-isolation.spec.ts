@@ -100,6 +100,67 @@ describe('email frame isolation', () => {
       .catch((error: Error) => `the page did not answer: ${error.message}`);
   }
 
+  // What the stalled frame itself says, asked from inside it: did its script
+  // arrive (and with what status), can it fetch the script now, what does the
+  // content policy refuse there, and does a message it posts reach the app?
+  async function insideFrame(): Promise<string> {
+    try {
+      await browser.execute(() => {
+        const w = window as unknown as { __feProbe?: string };
+        w.__feProbe = 'not heard';
+        window.addEventListener('message', (event) => {
+          if (event.data === 'fe-frame-probe') w.__feProbe = `heard, origin=${event.origin}`;
+        });
+      });
+      await browser.switchFrame(await browser.$('iframe.fe-email-iframe'));
+      const inside = await browser.executeAsync((done: (result: string) => void) => {
+        const out: string[] = [];
+        const say = (line: string) => out.push(line);
+        say(`origin=${self.origin} readyState=${document.readyState} href=${location.href}`);
+        const script = document.querySelector('script[src]') as HTMLScriptElement | null;
+        const url = script?.src || '';
+        say(`script tag: ${url || 'none'}`);
+        const entries = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+        say(
+          `resources: ${
+            entries
+              .map(
+                (e) =>
+                  `${e.name} status=${(e as unknown as { responseStatus?: number }).responseStatus ?? '?'} size=${e.transferSize} ${Math.round(e.duration)}ms`,
+              )
+              .join(' ; ') || 'none'
+          }`,
+        );
+        document.addEventListener('securitypolicyviolation', (event) =>
+          say(`policy refused ${event.blockedURI} by ${event.effectiveDirective}`),
+        );
+        try {
+          parent.postMessage('fe-frame-probe', '*');
+          say('posted a message to the app');
+        } catch (error) {
+          say(`postMessage threw: ${(error as Error).message}`);
+        }
+        const again = document.createElement('script');
+        again.src = `${url}${url.includes('?') ? '&' : '?'}probe=1`;
+        again.addEventListener('load', () => say('script added now: loaded'));
+        again.addEventListener('error', () => say('script added now: failed to load'));
+        document.head.appendChild(again);
+        fetch(url, { mode: 'no-cors' })
+          .then((r) => say(`fetch now: type=${r.type} status=${r.status}`))
+          .catch((e: Error) => say(`fetch now failed: ${e.message}`))
+          .finally(() => setTimeout(() => done(out.join('\n  ')), 2500));
+      });
+      await browser.switchFrame(null);
+      const heard = await browser.execute(
+        () => (window as unknown as { __feProbe?: string }).__feProbe || 'no probe',
+      );
+      return `${inside}\n  the app: ${heard}`;
+    } catch (error) {
+      await browser.switchFrame(null).catch(() => {});
+      return `could not look inside the frame: ${(error as Error).message}`;
+    }
+  }
+
   // After a frame failed to report in: can the app still fetch the frame
   // script, and does a new opaque frame in the same page start? Tells a stuck
   // request handler from a page that cannot start such frames at all.
@@ -157,7 +218,7 @@ describe('email frame isolation', () => {
     } catch {
       const report = await frameReport();
       throw new Error(
-        `the email frame runtime never posted ready to the app\n${report}\nthen:\n  ${await afterFailureChecks()}`,
+        `the email frame runtime never posted ready to the app\n${report}\ninside the frame:\n  ${await insideFrame()}\nthen:\n  ${await afterFailureChecks()}`,
       );
     }
 
