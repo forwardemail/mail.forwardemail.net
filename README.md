@@ -168,7 +168,7 @@ If you are building your own custom Linux binary instead of installing a publish
 
 <!-- readme-screenshots:start -->
 
-**Screenshots as of December 10, 2026.**
+**Screenshots as of January 1, 2027.**
 
 These screenshots are captured automatically from the production Demo Account after each successful release. Expand a theme and device group to browse its views.
 
