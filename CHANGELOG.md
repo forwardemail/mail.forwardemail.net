@@ -6,6 +6,115 @@ release notes are taken from here. To change what a commit says, add a
 `Release-note: <text>` line to its message (or `Release-note: none` to leave
 it out).
 
+## 2.0.0 (2027-01-01)
+
+### New
+
+- The new desktop look now lists your accounts down the left edge, with unread counts, and puts Mail, Calendar, Tasks, Contacts and Settings down the right edge
+- Any mail provider in webmail through a browser extension, and a faster, safer mail engine
+- The new desktop look is now the default. Turn it off in Settings > Appearance > Layout preview
+- Ctrl+Alt+1-9 (Option+Command on a Mac) open the account in that place in the list, Ctrl+Alt+Down/Up the next and previous one. Ctrl/Cmd+1-9 already switch tabs. Left to text fields, where Ctrl+Alt is AltGr on some keyboards. The account rail's tooltips name each key
+- Ctrl+S (Cmd+S on a Mac) saves your draft while writing
+- J now reports spam, the same as the Report spam button
+- The account shortcuts work from Settings, Calendar and Contacts
+- Storage usage is in the account menu in the new look
+- Extension setup at sign-in, account keys as in Slack, visible resize handles, dependency and CI fixes
+- AI assistant, interface languages, All inboxes, QR pairing for any account, and fixes
+- The AI Assistant now shows its edits inside your message for you to accept or discard, links chat answers to the emails they come from, and adds Summarize, Catch me up and plain-language search
+- New Tasks page, with a simpler tasks view in Calendar on phones, and "Add to tasks" in the email reader with the email's deadline offered as the due date
+- Table view, import and export, every screen translated, and fixes
+- Confirm links, search words and highlights on phones, an AI Assistant that docks beside compose, horizontal layout, and fixes
+- Write like a person: no em dashes, emoji or stock assistant phrases
+- Calendar has a sidebar on wide screens with New Event, a clickable month and your calendars, and a Day/Week/Month switch. Theme, layout and density in Settings use the same switch
+- All inboxes stays put, any provider in the terminal, AI answers that fit a local model, and fixes from a full QA pass
+- Message templates, and a setup and tour after the first sign-in
+- Draft replies for review from the message list
+- Remove search with AI from the search box
+- One Tasks page on every screen, without the tab in Calendar
+- Account colours and order, search in All inboxes, shared PGP keys, a fuller toolbar, zero type errors, and fixes
+- Use Thunderbird's keys for reply all, forward and archive
+- Synced settings, text size, new tabs, counts, labels on phones
+- Show header actions as buttons while there is room for them
+
+### Fixes
+
+- Sending with undo from a custom IMAP account now removes the draft from that server
+- The app no longer contacts Forward Email at launch when every account is on your own mail server
+- Accounts on your own mail server can now use Calendar with your provider's CalDAV server (desktop)
+- Accounts on your own mail server can now use Contacts with your provider's CardDAV server (desktop)
+- Accounts on your own mail server can use a calendar server and a contacts server on different hosts, with a lookup that finds Forward Email's and those published in DNS
+- The sign-in form for your own mail server now says calendar and contacts servers can be added in Settings
+- Signing in to your own mail server needs only your address and password, opens your inbox right away, and finishes setting up sending, calendar and contacts in the background
+- Settings now shows all of an account's servers (incoming, sending, calendar and contacts) in one Servers list, and compose tells you when an account cannot send yet
+- Links to Settings > Servers, such as Set up and Fix on the setup card above the inbox, now open the Servers section instead of General
+- Custom mail servers stay connected after the app reloads, and servers reachable on only IPv4 or only IPv6 connect reliably
+- Accounts on your own mail server stay safe when a folder is reset, a connection drops mid-save, or the password changes; the mailbox now asks for a new password instead of signing you out
+- Accounts on your own mail server reconnect quickly after the computer wakes or changes networks, and connection errors now say whether the server name or the port is wrong
+- Calendars and contacts on your own server open much faster after a restart, accounts on your own mail server use far fewer server requests, and Microsoft 365 no longer gets two copies of each sent message
+- Signing in with iCloud, Yahoo, AOL, Fastmail, Zoho, GMX or Proton Mail Bridge now says up front which password to use and links to where it is made, self-signed certificates can be trusted by fingerprint, and the sign-in screen offers Forward Email or another provider as two clear choices
+- Settings can now check each mail server's connection step by step and copy a report for support, the sign-in screen offers one-click presets for common providers and can import server settings from Thunderbird, and mail server messages can now be translated
+- The sign-in screen now says whether calendar and contacts work with your provider, and work or school accounts that need IT approval, or that have sending from mail apps turned off, get a clear explanation instead of a wrong-password error
+- The sign-in screen for other email providers no longer offers provider shortcuts; enter your address and the settings are looked up, or enter your server details yourself
+- Signing in on the desktop now starts with just your email address: Forward Email addresses go straight to the usual sign-in, and other addresses get their server settings filled in wherever they can be found
+- Fixed signing in on desktop before the sign-in form was ready
+- Fixed email content sometimes running with weaker isolation after a slow app start on desktop
+- Fixed "Other email provider" sometimes missing at sign-in on Windows
+- Custom mail servers: a change the server refuses is no longer shown as done, and mail another app has marked deleted is hidden
+- Editing an event, task or contact no longer loses details added by other apps, and events on CalDAV servers such as Radicale can be edited
+- Custom servers: sign-in now works with servers that disable LOGIN or need SCRAM, shared read-only calendars and address books are respected, and contacts from all address books are shown
+- Custom servers: server-side filters (Sieve), extra From addresses for an account, and new-mail notifications for folders your server files mail into
+- Sign in to any IMAP/SMTP provider from the desktop app. Fixes replies from message tabs breaking threads, lost inline images in drafts, and event exports dropping recurrence
+- Find text inside a message with Ctrl+F, undo a delete or archive, keep the app running in the tray, set quiet hours for notifications, and zoom message text
+- Fixed crashes with some mail servers, garbled text in older non-UTF-8 email, Delete on servers whose trash is not called Trash, Forward Email sign-in for domains behind another mail filter, and the close-to-tray setting. Browser zoom keys work again in the web app
+- Sent copies of mail sent as another Forward Email account through its own outgoing server now go to that account's Sent folder. Custom mail servers no longer cause a connection to Forward Email while App Lock is locked
+- Custom mail servers: fixed messages occasionally being sent twice or reported as failed when they were sent, folder renames reported as failed after they worked, missed read/unread changes in very large folders, and saves that hung when the server sent a notice first
+- Custom servers: approving a server on your local network now allows only that port, calendar and contacts passwords are never sent to another server without asking, and calendars that sync in parts or reset their sync state no longer lose events or get stuck
+- Calendar: recurring events now show at the right time in every time zone, editing a whole series from a later occurrence no longer removes the earlier ones, and moving a series keeps its skipped and edited occurrences
+- After switching folders, the message shown in the reader is highlighted in the list and can be clicked again
+- In the new layout, when the message list fills the window, the search box now sits in the middle of the list's title row
+- New mail is now downloaded as it arrives, so opening it from a notification is immediate instead of taking a few seconds
+- Undo is offered only on the notification for the move it undoes, Ctrl+Z inside a form in an email undoes your typing, and undo no longer tries to restore mail from a folder that was just emptied
+- On phones, the message toolbar stays on one row, and Print is in the "…" menu
+- You can now change "this and following events" in a recurring series. Repeating all-day events show on the right day in every time zone, and a series' end date keeps its last occurrence
+- Typing in the Find bar no longer loses letters when you pause between them
+- Accounts on your own mail server are no longer signed in again and again with a password the server has refused, and large messages download on slow connections
+- Switching accounts while a message is opening no longer asks the other account's server for it, and messages no longer show up twice with no sender in folders on your own mail server
+- Weekly events created late in the day no longer repeat on the wrong weekday, and calendars with many repeating events load faster
+- With the app closed in a browser, new mail during quiet hours or for a muted account now arrives without sound
+- Calendar and contacts servers with a self-signed certificate can now be trusted, like mail servers
+- Fixed emails sometimes showing at a fixed height with links that did nothing on Windows _(Desktop)_
+- Allow the email frame script from an opaque origin _(Desktop)_
+- Account avatars use the profile name
+- Read the iOS certificate secrets the release workflow uses
+- Let the sign-in screen scroll, and the secret scan pass
+- Keep the terminal client on the classic layout _(Terminal)_
+- Never send another provider's password to Forward Email, and pull test images through a mirror
+- Update unread badges in demo mode, and fix the desktop tests on macOS and Windows
+- Load the extension's development build, and stop the test when it is not loaded
+- One-click Select all, rails on every page, Gmail folders, extension updates, and reported issues
+- The AI Assistant's model is now picked from one list, its Settings entry is named in every language, and a model server that does not offer chat says why
+- The AI Assistant works with models that think before they answer, and a saved API key is only ever sent to the address it was entered for
+- All inboxes now shows new mail from every account as it arrives, keeps its rows while a message opens, and loads faster with fewer requests
+- Fixed an email that could stay blank in the Windows app. The demo now includes a few tasks
+- Search shows matching messages as you type, and tapping one opens it _(Android, iOS)_
+- A search still running when the account switches no longer comes back over the new inbox
+- Open a notification's message after signing in, and fix the desktop tasks and terminal sort tests
+- AI reply drafts keep their numbering and no longer drop the model's notes on what to check
+- Faster account lookup, CI on every platform, new layout regressions, patched dependencies
+- Security, accounts, compose, calendar, search, transfer and platform fixes
+- Give the keyboard back to the message when a reply is discarded _(Terminal)_
+- Column menu that closed when pressed, and the AI button over the tasks Add field
+- Fatal screen over a working app on Android, demo notification prompt, and right-to-left width on iPhone _(Android, iOS)_
+- Delete or move a message that is still being moved
+- Answer on iPhones and Safari before 17.4
+- A short drag on a row no longer opens it on iPhone _(Android, iOS)_
+- ? opens the shortcut list on every page and keyboard
+- Swipe back from a message on iPad with the folder list open _(Android, iOS)_
+- Pass the Rust audit after the zbus advisories of 26 and 29 December
+- Finish Sign in with Google when its server closes without close_notify
+- macOS notifications, Google calendar, engine stack overflow
+- Zbus advisory of 31 December, tests that broke at New Year
+
 ## 1.2.7 (2026-12-10)
 
 ### New
