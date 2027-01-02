@@ -1,6 +1,6 @@
 {
   "name": "forwardemail",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Forward Email in your terminal: the webmail, calendar and contacts",
   "keywords": [
     "email",
