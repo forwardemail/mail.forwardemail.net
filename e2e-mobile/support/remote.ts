@@ -117,6 +117,30 @@ export async function markBrowserstackSession(
 }
 
 /**
+ * Do the work of ending a session, and wait for it no longer than `ms`.
+ * BrowserStack now and then does not answer when a session is marked or
+ * ended, and the client waits 5 minutes for it before it asks again. All the
+ * tests of gestures.spec.ts had passed when that wait outlasted the hook and
+ * failed the file (run 53162175967). A session nobody ended is closed by
+ * BrowserStack itself once it has been idle. Says whether the work finished.
+ */
+export async function atMost(ms: number, work: () => Promise<unknown>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  const done = work().then(
+    () => true,
+    () => true,
+  );
+  try {
+    return await Promise.race([done, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Add a spec file's session id (or why no session started) to
  * reports/browserstack-sessions.json, where scripts/browserstack.mjs report
  * reads them to fetch each session's link, video and logs for the run page.

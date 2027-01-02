@@ -4,6 +4,7 @@ import { e2ePlatform } from './app.js';
 import { AppiumPhone, type Phone, type Point } from './phone.js';
 import {
   appiumRemote,
+  atMost,
   markBrowserstackSession,
   onRealDevice,
   recordBrowserstackSession,
@@ -413,8 +414,11 @@ export function useApp(name: string, { demo = true } = {}): App {
   });
 
   afterAll(async () => {
-    await markBrowserstackSession(app.phone?.browser, failed ? 'failed' : 'passed');
-    await closeBrowser();
+    // Within the hook's minute, so a slow goodbye fails no file (atMost).
+    await atMost(45_000, async () => {
+      await markBrowserstackSession(app.phone?.browser, failed ? 'failed' : 'passed');
+      await closeBrowser();
+    });
   });
 
   return app;
