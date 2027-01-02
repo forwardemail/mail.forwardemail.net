@@ -1,0 +1,3 @@
+# Check text files out with LF everywhere. Prettier, the shell scripts and
+# several tests expect it, and Git for Windows would otherwise write CRLF.
+* text=auto eol=lf
